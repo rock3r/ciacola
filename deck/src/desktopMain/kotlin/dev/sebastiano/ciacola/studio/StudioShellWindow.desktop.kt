@@ -61,7 +61,6 @@ import dev.sebastiano.ciacola.review.LocalAudiencePresenting
 import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUp
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpNotice
-import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpWindow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -178,7 +177,6 @@ internal fun StudioShell(
     content: @Composable () -> Unit,
 ) {
     StudioShortcutsDialog(workspace)
-    if (warmUp != null) PresentationWarmUpWindow(warmUp)
     val overviewOpen = LocalOverviewOpen.current
     val fullscreen = LocalPresentingFullscreen.current
     SideEffect {

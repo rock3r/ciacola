@@ -38,8 +38,9 @@ data class WarmUpSchedule(
  *
  * The warm-up runs while the deck is open in Studio. It never runs while presenting: Present starts
  * at once, and the warm-up is held ([presenting]) until Studio is back. Work is also held while the
- * user pauses it ([userPaused]), while they use Studio ([heldByActivity]), and from an edit until the
- * new plan is scheduled ([awaitingPlan]), so Studio stays smooth.
+ * user pauses it ([userPaused]), while they use Studio ([heldByActivity]), from an edit until the
+ * new plan is scheduled ([awaitingPlan]), so Studio stays smooth, and while Studio is not visible
+ * ([surfaceHidden]), because then it gets no frames to draw in.
  *
  * A hold never throws work away. Units are remembered by [WarmUpUnit.key], and a unit stopped
  * part-way goes on from its next point ([resumePoint]). After an edit, [schedule] queues only the
@@ -60,6 +61,12 @@ class PresentationWarmUpController {
 
     /** Set while presenting. Present never waits for the warm-up. */
     var presenting: Boolean by mutableStateOf(false)
+
+    /**
+     * Set while the window that draws the warm-up gets no frames, or too few: it is minimised,
+     * covered, or on another Space (see [WarmUpSurfaceWatch]). Time while it is set is not work.
+     */
+    var surfaceHidden: Boolean by mutableStateOf(false)
 
     /**
      * Set by [onContentChanged] after an edit, until [schedule] receives the new plan. The queued
@@ -95,7 +102,8 @@ class PresentationWarmUpController {
 
     /** `true` when units are left and nothing holds the work. */
     val canRun: Boolean
-        get() = phase == WarmUpPhase.Warming && !userPaused && !heldByActivity && !presenting && !awaitingPlan
+        get() = phase == WarmUpPhase.Warming && !userPaused && !heldByActivity && !presenting && !awaitingPlan &&
+            !surfaceHidden
 
     /** The next unit to draw, or `null` when none is left. */
     val nextUnit: WarmUpUnit? get() = pending.firstOrNull()

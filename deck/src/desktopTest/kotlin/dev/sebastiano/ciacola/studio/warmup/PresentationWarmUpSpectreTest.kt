@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Frame
 import java.awt.Point
 import java.awt.event.KeyEvent
 import kotlin.test.Test
@@ -142,6 +143,53 @@ class PresentationWarmUpSpectreTest {
                 boundsAfter.left > boundsBefore.left && boundsAfter.top > boundsBefore.top,
                 "the live bounds follow the drag ($boundsBefore -> $boundsAfter)",
             )
+        }
+    }
+
+    @Test
+    fun minimisingStudioPausesTheWarmUpWithoutGrowingTheEstimate(): Unit = runSpectreTest(timeout = 180.seconds) {
+        val studio = qa.launchStudio(
+            deckId = DeckCatalog.FOUNDATION_ID,
+            timelineDocked = true,
+            worker = "warmup-minimise",
+            presentationWarmUp = true,
+        )
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            automator.waitUntil(description = "the warm-up starts in Studio", timeout = 15.seconds) {
+                warmUpController.phase == WarmUpPhase.Warming && completedUnits() > 0
+            }
+            // The sample deck warms up in a few seconds: queue the plan a few times over, so the warm-up
+            // is still running when the window is minimised and restored.
+            onUi {
+                val plan = PresentationWarmUpPlanner.plan(animatic.stateDescriptors)
+                warmUpController.reset()
+                warmUpController.schedule((0 until 8).flatMap { copy -> plan.map { it.copy(key = copy to it.key) } })
+            }
+            automator.waitUntil(description = "the long plan runs", timeout = 15.seconds) { completedUnits() >= 3 }
+            automator.waitForNode(tag = "ciacola-warmup-preview", timeout = 5.seconds)
+            val etaBefore = checkNotNull(warmUpController.progress?.etaMillis)
+
+            onUi { window.extendedState = Frame.ICONIFIED }
+            automator.waitUntil(description = "minimising pauses the warm-up", timeout = 5.seconds) {
+                warmUpController.surfaceHidden && !warmUpController.canRun
+            }
+            assertTrue(warmUpStatusText(warmUpController).contains("Studio is not visible"))
+            val hiddenAt = completedUnits()
+            val etaHidden = warmUpController.progress?.etaMillis
+            delay(3_000)
+            assertEquals(hiddenAt, completedUnits(), "no unit is drawn while Studio is minimised")
+            assertEquals(etaHidden, warmUpController.progress?.etaMillis, "the estimate does not grow while paused")
+
+            onUi { window.extendedState = Frame.NORMAL }
+            automator.waitUntil(description = "restoring resumes the warm-up", timeout = 10.seconds) {
+                !warmUpController.surfaceHidden && completedUnits() >= hiddenAt + 3
+            }
+            // The unit that was cut short by the minimise must not carry the 3 s pause in its time.
+            val meanMillis = checkNotNull(warmUpController.progress?.meanUnitNanos) / 1_000_000L
+            assertTrue(meanMillis < 1_000L, "recent units took $meanMillis ms on average: the pause was counted")
+            val etaAfter = checkNotNull(warmUpController.progress?.etaMillis)
+            assertTrue(etaAfter <= etaBefore, "the estimate fell or held after the pause ($etaBefore -> $etaAfter ms)")
         }
     }
 
