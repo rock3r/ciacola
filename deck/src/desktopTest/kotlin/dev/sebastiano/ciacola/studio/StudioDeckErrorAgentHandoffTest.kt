@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.inspector.sync.DeckErrorHandoffResult
 import dev.sebastiano.ciacola.review.ReviewAgentHeartbeat
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.agentHeartbeatFile
 import java.nio.file.Files
 import java.nio.file.Path
@@ -17,10 +18,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.Rule
 
 /** The invalid-deck Details popup hands its report to a listening agent, or to the clipboard. */
 @OptIn(ExperimentalPathApi::class)
 class StudioDeckErrorAgentHandoffTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     private val now: Instant = Instant.parse("2026-12-04T10:00:00Z")
 
@@ -36,18 +40,18 @@ class StudioDeckErrorAgentHandoffTest {
 
     private fun withStore(block: suspend (ReviewCommentStore, Path) -> Unit) {
         val root = Files.createTempDirectory("deck-error-handoff-")
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = root.resolve(".storyboard").also(Files::createDirectories),
             workspaceRoot = root,
             defaultDeckId = "error-handoff",
             defaultDeckFilePath = root.resolve("error-handoff.deck.json").toString(),
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         try {
             runBlocking { block(store, root) }
         } finally {
-            store.close()
+            reviewStores.closeAll()
             root.deleteRecursively()
         }
     }

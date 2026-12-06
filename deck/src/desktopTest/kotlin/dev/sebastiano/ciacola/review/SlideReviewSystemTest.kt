@@ -39,9 +39,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 class SlideReviewSystemTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     @Test
     fun resolveBestReviewHitPrefersLeafTargetAndMergesClickedTokenWithContainerContext() {
@@ -140,11 +143,11 @@ class SlideReviewSystemTest {
             )
             Files.setPosixFilePermissions(fakeAgentApi, PosixFilePermissions.fromString("rwxr-xr-x"))
 
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempRoot,
                 envProvider = { key -> if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else System.getenv(key) },
-            )
+            ))
             store.saveConfig(
                 ReviewConfig(
                     conversationId = "conv-test-42",
@@ -225,7 +228,7 @@ class SlideReviewSystemTest {
     fun pressingEscapeClosesOpenCommentPopupWithoutTriggeringEaselOverviewGrid() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("ciacola-review-esc")
         val storyboardDir = tempRoot.resolve(".storyboard").also { Files.createDirectories(it) }
-        val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+        val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
 
         setContent {
             val stageCoordinator = rememberReviewStageCoordinator()
@@ -276,7 +279,7 @@ class SlideReviewSystemTest {
     fun storeReloadsAgentAppliedResolutionFromDiskWithoutLosingComments() = runBlocking {
         val tempRoot = Files.createTempDirectory("ciacola-review-sync")
         val storyboardDir = tempRoot.resolve(".storyboard").also { Files.createDirectories(it) }
-        val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+        val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
 
         val queued = store.submitComment(
             comment = SlideReviewComment(

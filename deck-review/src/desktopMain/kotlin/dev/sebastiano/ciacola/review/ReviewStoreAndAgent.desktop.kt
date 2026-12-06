@@ -9,6 +9,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.writeBytes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -189,6 +190,11 @@ class ReviewCommentStore(
         initializeOnIo()
     }
 
+    init {
+        // Last of the initialisers, so a constructor that throws earlier is not counted as open.
+        OPEN_STORES.incrementAndGet()
+    }
+
     /** Suspends until the initial async load and `$PATH` executable discovery have finished. */
     suspend fun awaitReady() {
         initialLoadJob.join()
@@ -291,6 +297,7 @@ class ReviewCommentStore(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        OPEN_STORES.decrementAndGet()
         stopWatching()
         val remaining = snapshotOf(pendingJobs)
         if (remaining.isEmpty()) {
@@ -894,7 +901,18 @@ class ReviewCommentStore(
 
     fun formatAgentMessage(items: List<SlideReviewComment>): String = formatAgentMessageInternal(items)
 
-    private companion object {
+    companion object {
+        private val OPEN_STORES = AtomicInteger(0)
+
+        /**
+         * How many stores in this JVM are open: created and not yet [closed][close].
+         *
+         * A store that nobody closes keeps its IO scope and its watcher running. Tests read this
+         * count to fail when they leave a store open (#288).
+         */
+        val openStoreCount: Int
+            get() = OPEN_STORES.get()
+
         /**
          * How long a queue transaction waits for another process before giving up.
          *

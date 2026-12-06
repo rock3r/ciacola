@@ -23,6 +23,7 @@ import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
@@ -31,9 +32,12 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class ReviewPromptUiIntegrationTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     @Test
     fun copyPromptButtonsInComposerFeedAndCardCopyDeckAwareAgentPromptWithCopiedFeedback() = runComposeUiTest {
@@ -43,7 +47,7 @@ class ReviewPromptUiIntegrationTest {
             Files.writeString(it, "{}")
         }
         val copiedPrompts = mutableListOf<String>()
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             defaultDeckId = "custom-talk",
@@ -51,7 +55,7 @@ class ReviewPromptUiIntegrationTest {
             clipboardWriter = { copiedPrompts += it },
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         try {
 
             lateinit var reviewWindow: SlideReviewWindow

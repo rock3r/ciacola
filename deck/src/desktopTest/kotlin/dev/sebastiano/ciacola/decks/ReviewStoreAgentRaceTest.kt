@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewConfig
 import dev.sebastiano.ciacola.review.ReviewQueueFile
+import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.ReviewTargetHit
 import dev.sebastiano.ciacola.review.SlideReviewComment
 import java.nio.file.Files
@@ -14,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.Rule
 
 /**
  * The two real writers of `review-comments.json`, run against each other.
@@ -23,6 +25,8 @@ import kotlinx.coroutines.runBlocking
  * commits a verdict. Between them they cover both orders, which is where comments used to vanish.
  */
 class ReviewStoreAgentRaceTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     private fun comment(id: String) = SlideReviewComment(
         id = id,
@@ -44,12 +48,12 @@ class ReviewStoreAgentRaceTest {
     fun queueingWhileAnAgentResolvesLosesNeitherTheCommentNorTheVerdict() {
         repeat(15) { run ->
             val dir = Files.createTempDirectory("review-store-race")
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = dir,
                 workspaceRoot = dir,
                 envProvider = { null },
                 systemPropertyProvider = { null },
-            )
+            ))
             runBlocking { store.submitComment(comment("rc-existing"), dispatchImmediate = false) }
 
             val bothRunning = CyclicBarrier(2)
@@ -78,6 +82,7 @@ class ReviewStoreAgentRaceTest {
                 onDisk.single { it.id == "rc-existing" }.status,
                 "lost the agent's verdict on run $run",
             )
+            reviewStores.closeAll()
         }
     }
 
@@ -88,14 +93,14 @@ class ReviewStoreAgentRaceTest {
             Files.writeString(this, "#!/bin/sh\nexit 0\n")
             toFile().setExecutable(true)
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { key ->
                 if (key == "CIACOLA_AGENTAPI_BIN") fakeAgent.toAbsolutePath().toString() else null
             },
             systemPropertyProvider = { null },
-        )
+        ))
         store.saveConfig(ReviewConfig(conversationId = "conv-1"))
         runBlocking {
             store.submitComment(comment("rc-held"), dispatchImmediate = false)
@@ -118,12 +123,12 @@ class ReviewStoreAgentRaceTest {
     @Test
     fun retrySkipsAClaimedCommentAndSaysSo() {
         val dir = Files.createTempDirectory("review-store-retry")
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         runBlocking { store.submitComment(comment("rc-held"), dispatchImmediate = false) }
         ReviewClaims.write(dir.resolve(ReviewClaims.FILE_NAME), listOf(dev.sebastiano.ciacola.review.ReviewClaim("rc-held")))
         store.reloadClaims()
@@ -140,12 +145,12 @@ class ReviewStoreAgentRaceTest {
     @Test
     fun releasingAClaimPutsTheCommentBackInTheQueue() {
         val dir = Files.createTempDirectory("review-store-release")
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         runBlocking { store.submitComment(comment("rc-held"), dispatchImmediate = false) }
         val claimsFile = dir.resolve(ReviewClaims.FILE_NAME)
         ReviewClaims.write(claimsFile, listOf(dev.sebastiano.ciacola.review.ReviewClaim("rc-held")))
@@ -162,12 +167,12 @@ class ReviewStoreAgentRaceTest {
     @Test
     fun resolvingAcommentGivesItsClaimBackSoTheHudStopsCountingIt() {
         val dir = Files.createTempDirectory("review-store-resolve-claim")
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         runBlocking { store.submitComment(comment("rc-done"), dispatchImmediate = false) }
         val claimsFile = dir.resolve(ReviewClaims.FILE_NAME)
         val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
@@ -202,12 +207,12 @@ class ReviewStoreAgentRaceTest {
     @Test
     fun clearingAppliedCommentsDropsTheirClaims() {
         val dir = Files.createTempDirectory("review-store-clear-claims")
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         runBlocking { store.submitComment(comment("rc-gone"), dispatchImmediate = false) }
         val claimsFile = dir.resolve(ReviewClaims.FILE_NAME)
         DeckReviewCli.claim(claimsFile, listOf("rc-gone"))
@@ -227,12 +232,12 @@ class ReviewStoreAgentRaceTest {
         val dir = Files.createTempDirectory("review-cli-clear-applied")
         val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
         val claimsFile = dir.resolve(ReviewClaims.FILE_NAME)
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         runBlocking {
             listOf("rc-done-1", "rc-done-2", "rc-open").forEach {
                 store.submitComment(comment(it), dispatchImmediate = false)
@@ -277,12 +282,12 @@ class ReviewStoreAgentRaceTest {
             val dir = Files.createTempDirectory("review-cli-clear-race")
             val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
             // Stands in for Studio, which keeps its own store open on the same queue.
-            val studio = ReviewCommentStore(
+            val studio = reviewStores.track(ReviewCommentStore(
                 storyboardDir = dir,
                 workspaceRoot = dir,
                 envProvider = { null },
                 systemPropertyProvider = { null },
-            )
+            ))
             runBlocking {
                 studio.submitComment(comment("rc-done"), dispatchImmediate = false)
                 studio.submitComment(comment("rc-open"), dispatchImmediate = false)
@@ -315,12 +320,12 @@ class ReviewStoreAgentRaceTest {
         val dir = Files.createTempDirectory("review-cli-clear-unwritable")
         val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
         val claimsFile = dir.resolve(ReviewClaims.FILE_NAME)
-        val studio = ReviewCommentStore(
+        val studio = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         runBlocking {
             studio.submitComment(comment("rc-done"), dispatchImmediate = false)
             studio.submitComment(comment("rc-open"), dispatchImmediate = false)
@@ -382,14 +387,14 @@ class ReviewStoreAgentRaceTest {
             )
             toFile().setExecutable(true)
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { key ->
                 if (key == "CIACOLA_AGENTAPI_BIN") fakeAgent.toAbsolutePath().toString() else null
             },
             systemPropertyProvider = { null },
-        )
+        ))
         store.saveConfig(ReviewConfig(conversationId = "conv-1"))
 
         runBlocking { store.submitComment(comment("rc-late"), dispatchImmediate = true) }
@@ -405,12 +410,12 @@ class ReviewStoreAgentRaceTest {
     @Test
     fun aQueueHeldByAnotherProcessKeepsTheNoteInsteadOfLosingIt() {
         val dir = Files.createTempDirectory("review-store-busy")
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
 
         val locked = CyclicBarrier(2)
         val release = CyclicBarrier(2)
@@ -445,14 +450,14 @@ class ReviewStoreAgentRaceTest {
             Files.writeString(this, "#!/bin/sh\necho pushed >> '" + pushLog.toAbsolutePath() + "'\nexit 0\n")
             toFile().setExecutable(true)
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { key ->
                 if (key == "CIACOLA_AGENTAPI_BIN") fakeAgent.toAbsolutePath().toString() else null
             },
             systemPropertyProvider = { null },
-        )
+        ))
         store.saveConfig(ReviewConfig(conversationId = "conv-1"))
         runBlocking { store.submitComment(comment("rc-just-done"), dispatchImmediate = false) }
 
@@ -480,12 +485,12 @@ class ReviewStoreAgentRaceTest {
     fun markingAppliedByHandLeavesAnAgentsVerdictAlone() {
         val dir = Files.createTempDirectory("review-store-stale-mark")
         val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = dir,
             workspaceRoot = dir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         runBlocking { store.submitComment(comment("rc-raced"), dispatchImmediate = false) }
 
         DeckReviewCli.runResolve(
