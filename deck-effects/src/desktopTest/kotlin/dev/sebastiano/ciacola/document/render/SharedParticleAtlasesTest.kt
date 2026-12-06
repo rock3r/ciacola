@@ -1,5 +1,12 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.document.ContainerPayload
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticleLook
+import dev.sebastiano.ciacola.document.ParticleLookKinds
+import dev.sebastiano.ciacola.document.ParticlesPayload
+import dev.sebastiano.ciacola.document.SlideSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -45,5 +52,42 @@ class SharedParticleAtlasesTest {
         assertEquals(1, builds, "A node created after another one left still reuses the atlas")
         second.dispose()
         third.dispose()
+    }
+
+    @Test
+    fun aPrewarmedGlyphAtlasIsReusedByTheFirstNodeThatDrawsIt() {
+        val look = ParticleLook(kind = ParticleLookKinds.GLYPH, glyphs = "ab-${System.nanoTime()}")
+        prewarmParticleAtlas(look, fontResolverHandle = null)
+
+        var builds = 0
+        val node = ParticleDrawCache()
+        node.ensureAtlas(particleAtlasKey(look, null)) { builds++; atlas() }
+
+        assertEquals(0, builds, "The node draws with the atlas the prewarm built")
+        assertNotNull(node.atlas)
+        node.dispose()
+    }
+
+    @Test
+    fun prewarmCollectsTheGlyphLooksOfShownSlidesOnly() {
+        val glyphs = ParticleLook(kind = ParticleLookKinds.GLYPH, glyphs = "xy")
+        val skippedGlyphs = ParticleLook(kind = ParticleLookKinds.GLYPH, glyphs = "zz")
+        fun particles(id: String, look: ParticleLook) = NodeSpec(id = id, particles = ParticlesPayload(look = look))
+        val doc = DeckDocument(
+            id = "prewarm",
+            slides = listOf(
+                SlideSpec(
+                    id = "a",
+                    nodes = listOf(
+                        NodeSpec(id = "group", stack = ContainerPayload(children = listOf(particles("nested", glyphs)))),
+                        particles("dots", ParticleLook(kind = ParticleLookKinds.DOT)),
+                    ),
+                ),
+                SlideSpec(id = "b", nodes = listOf(particles("again", glyphs))),
+                SlideSpec(id = "c", skipped = true, nodes = listOf(particles("hidden", skippedGlyphs))),
+            ),
+        )
+
+        assertEquals(listOf(glyphs), particleGlyphLooks(doc))
     }
 }

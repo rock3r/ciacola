@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.MotionChannelMath
 import dev.sebastiano.ciacola.document.MotionChannelSpec
@@ -29,6 +30,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleBlendModes
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import dev.sebastiano.ciacola.document.ParticleLook
+import dev.sebastiano.ciacola.document.ParticleLookKinds
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.ParticlesSimMapping
 import dev.sebastiano.ciacola.document.PhysicsBodySpec
@@ -46,6 +48,9 @@ import dev.sebastiano.ciacola.sim.SimSegment
 import dev.sebastiano.ciacola.sim.SimScript
 import dev.sebastiano.ciacola.sim.SimState
 import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Simulation and beat clock of one particles node, retained per render session so stepping
@@ -108,6 +113,40 @@ internal expect fun DrawScope.drawParticleBatch(
     cache: ParticleDrawCache,
     fontResolverHandle: Any?,
 )
+
+/** Builds the sprite atlas that [look] draws with, unless it is built already. Safe off the UI thread. */
+internal expect fun prewarmParticleAtlas(look: ParticleLook, fontResolverHandle: Any?)
+
+/** The distinct glyph looks of every `particles` node in [doc], in slide order. */
+internal fun particleGlyphLooks(doc: DeckDocument): List<ParticleLook> {
+    val looks = LinkedHashSet<ParticleLook>()
+    fun visit(node: NodeSpec) {
+        node.particles?.look?.takeIf { it.kind == ParticleLookKinds.GLYPH }?.let(looks::add)
+        node.children.forEach(::visit)
+    }
+    doc.slides.filterNot { it.skipped }.forEach { slide -> slide.nodes.forEach(::visit) }
+    return looks.toList()
+}
+
+/**
+ * Builds the glyph atlases of every particles node in [doc] on a background thread. A glyph atlas
+ * shapes each glyph with font fallback, which costs tens of milliseconds per glyph. Without this,
+ * the first frame that shows a particles node pays that cost: a look with glyphs from many scripts
+ * held one frame for about 0.8 s when the presentation warm-up was off.
+ */
+@Composable
+internal fun PrewarmParticleAtlasesEffect(doc: DeckDocument, fontResolverHandle: Any?) {
+    val looks = remember(doc.slides) { particleGlyphLooks(doc) }
+    LaunchedEffect(looks, fontResolverHandle) {
+        if (looks.isEmpty()) return@LaunchedEffect
+        withContext(Dispatchers.Default) {
+            for (look in looks) {
+                ensureActive()
+                prewarmParticleAtlas(look, fontResolverHandle)
+            }
+        }
+    }
+}
 
 /**
  * Target points (node units) inside the letters of a `goal` field's text node, or `null` when the
