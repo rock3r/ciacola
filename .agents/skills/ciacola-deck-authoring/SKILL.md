@@ -1,11 +1,11 @@
 ---
 name: ciacola-deck-authoring
-description: Create, edit, lint, visually inspect, and export Ciacola presentation decks using `.deck.json` and the headless `:deck:*` Gradle CLI tools. Use when authoring new slides or talks, fixing visual/contrast/layout review comments, or verifying slide PNGs and MP4 exports without writing Kotlin boilerplate.
+description: Create, edit, lint, visually inspect, and export Ciacola presentation decks using `.deck.json` and the headless deck tools (`scripts/ciacola-cli`). Use when authoring new slides or talks, fixing visual/contrast/layout review comments, or verifying slide PNGs and MP4 exports without writing Kotlin boilerplate.
 ---
 
 # Ciacola Deck Authoring
 
-Author presentations directly as declarative `<deckId>.deck.json` files (Format v1) rather than writing Kotlin slide code. Ciacola dynamically discovers any `*.deck.json` placed in `deck/src/desktopMain/resources/decks/` (or `-Dciacola.decks.dir`), reloads edits live via `DeckFileSync`, and provides dedicated headless CLI tasks for linting, PNG rendering, and MP4 export.
+Author presentations directly as declarative `<deckId>.deck.json` files (Format v1) rather than writing Kotlin slide code. Ciacola dynamically discovers any `*.deck.json` placed in `deck/src/desktopMain/resources/decks/` (or `-Dciacola.decks.dir`), reloads edits live via `DeckFileSync`, and provides headless tools for linting, PNG rendering, and MP4 export.
 
 ## Core References
 
@@ -13,6 +13,33 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
 - Distill another speaker’s own style guide from past decks (any format): [ciacola-distill-style](../ciacola-distill-style/SKILL.md)
 - Full JSON schema, themes, builds, curves, effects, and specimen catalog: [docs/DECK-SCHEMA.md](../../../docs/DECK-SCHEMA.md)
 - Quick effect & specimen cheat sheet: [references/effects-and-specimens.md](references/effects-and-specimens.md)
+
+## Running the Headless Tools
+
+Use `scripts/ciacola-cli` for every headless deck command. Do not call `./gradlew :deck:<task>`
+for them.
+
+- It runs the tools without Gradle. A lint takes about 1 second and about 2 CPU seconds. The same
+  lint through Gradle takes about 4 seconds, and starts or wakes Gradle and Kotlin daemons that
+  use several CPU cores.
+- When Kotlin or build files changed since the last run, the script first runs
+  `./gradlew :deck:stageCli` once, by itself. You do not need to do it. Editing `.deck.json` files,
+  assets or fonts never needs it. `scripts/ciacola-cli --rebuild <command>` forces it.
+- Two agents can call it at the same time. If both need a new stage, one builds it and the other
+  waits.
+- Commands use the tool's own flags: `lint --deck=<id> --json`. The Gradle task names with
+  `-Pciacola.*` properties also work: `lintDeck -Pciacola.deck=<id>`.
+- `scripts/ciacola-cli help` lists the commands.
+- Chain commands with `--then` to pay for start-up once. It stops at the first failure:
+  ```bash
+  scripts/ciacola-cli format --then lint --deck=<deckId> --json --then capture-request /tmp/req.json
+  ```
+- For several frames or videos, write one capture request file and run
+  `scripts/ciacola-cli capture-request <file.json>` instead of many `capture-frames` calls. The format
+  is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
+- The exit code is the tool's own (for example 2 for an abstaining `verify-rewrite`, 3 for a
+  `review-wait` timeout). Gradle turned every failure into 1.
+- Use `./gradlew` only for work on Kotlin code: builds, tests, `:deck:run`.
 
 ## End-to-End Agent Workflow
 
@@ -26,43 +53,43 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
 
 2. **Format canonically (when working on tracked `decks/`):**
    ```bash
-   ./gradlew :deck:formatDecks
+   scripts/ciacola-cli format
    ```
 
 3. **Lint schema, layout, bounds, WCAG contrast, and Insights (`DocumentDeckLintEngine`):**
    ```bash
-   ./gradlew :deck:lintDeck -Pciacola.deck=<deckId-or-path>
-   # Machine-readable JSON output + fail on warnings (-q suppresses Gradle task headers from stdout):
-   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.json=true -Pciacola.failOn=warning
+   scripts/ciacola-cli lint --deck=<deckId-or-path>
+   # Machine-readable JSON output + fail on warnings:
+   scripts/ciacola-cli lint --deck=<deckId-or-path> --json --fail-on=warning
    # Control Insights tier (default: structure; off disables Insights; all adds /v1/systemone copy/notes checks):
-   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=structure -Pciacola.json=true
-   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=all -Pciacola.json=true
+   scripts/ciacola-cli lint --deck=<deckId-or-path> --insights=structure --json
+   scripts/ciacola-cli lint --deck=<deckId-or-path> --insights=all --json
    # Headless mechanical-playback frame-budget check (flags < 60 fps transitions/loops as FRAME_BUDGET_DROP Insights):
-   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.playbackCheck=true -Pciacola.json=true
+   scripts/ciacola-cli lint --deck=<deckId-or-path> --playback-check --json
    # Override per-frame budget threshold in ms for software-rendered CI environments (default: 16.67 ms):
-   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.playbackCheck=true -Pciacola.frameBudgetMs=33.3 -Pciacola.json=true
+   scripts/ciacola-cli lint --deck=<deckId-or-path> --playback-check --frame-budget-ms=33.3 --json
    # Visual critique of rendered slide stills (needs insights=all and a vision-capable model such as Clef):
-   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=all -Pciacola.visualCritique=true -Pciacola.json=true
+   scripts/ciacola-cli lint --deck=<deckId-or-path> --insights=all --visual-critique --json
    # Same, against a specific speaker style guide (library ID or Markdown path):
-   ./gradlew -q :deck:lintDeck -Pciacola.deck=<deckId-or-path> -Pciacola.insights=all -Pciacola.visualCritique=true -Pciacola.styleGuide=<id-or-file.md> -Pciacola.json=true
+   scripts/ciacola-cli lint --deck=<deckId-or-path> --insights=all --visual-critique --style-guide=<id-or-file.md> --json
    # List, import (and pick) or pick the style guide the visual critique uses (shared with Studio's Hector picker):
-   ./gradlew -q :deck:styleGuides [-Pciacola.import=<file.md> | -Pciacola.select=<id>] [-Pciacola.json=true]
+   scripts/ciacola-cli style-guides [--import=<file.md> | --select=<id>] [--json]
    ```
    - Fix all `ERROR` findings (unknown keys, missing assets, out-of-bounds text, low WCAG contrast) and check warnings (`SAFE_AREA_BLEED`, `TINY_STAGE_TEXT`, `TEXT_OVERLAP`, `CODE_NATURAL_SIZE_EXCEEDS_BOX`).
-   - Insights (`severity: "insight"`) flag presentation-craft issues (`TEMPLATE_REPETITION`, `CARDITIS`, `DECORATIVE_EYEBROW`, `WEAK_TYPOGRAPHIC_HIERARCHY`, `STAGE_DENSITY`, `MARGIN_JITTER`, `THEME_TOKEN_BYPASS`, `EMOJI_AS_ICON`, `ANIMATION_SPAM`, runtime playback hotspots `FRAME_BUDGET_DROP`, and under `all`: `chatbot_corporate_filler`, `formulaic_antithesis`, `stage_prose_wall`, `notes_verbatim_redundancy`) without failing normal `error`/`warning` exit gates unless `-Pciacola.failOn=insight` is passed.
-   - `-Pciacola.playbackCheck=true` runs an offscreen mechanical sweep across non-skipped transitions and continuous animations (ignoring static `0 Hz` resting beats and warmup frames), outputs the same `LintCliJsonIssue` JSON shape (`code: "FRAME_BUDGET_DROP"`, `source: "PlaybackPerformance"`), and honors `<deckId>.insights-ignores.json`.
-   - `-Pciacola.visualCritique=true` (CLI `--visual-critique`, Studio: Hector → **Visual critique…**) renders each slide's final beat in the active theme (or `-Pciacola.theme`), checks the model against a bundled visual calibration deck, then asks image questions per slide: `visual_focal_point`, `visual_hierarchy`, `visual_back_row_readability`, `visual_pacing` (previous, current and next slide), when a deck brief exists, `visual_talk_specificity`, and `visual_style_fit` against the speaker's style guide. Findings use `source: "VisualInsight"`. The model never sees lint results; afterwards a visual finding is dropped when an overlapping mechanical issue (for example `TEMPLATE_REPETITION` for pacing, `WEAK_TYPOGRAPHIC_HIERARCHY` for hierarchy) is already on that slide. Stills and verdicts are cached, so reruns only re-ask about changed slides.
-   - Full-deck lint runs with insights on (no `-Pciacola.slides`) save a trend snapshot under the app data folder's `insights-history/<deckId>/` (latest 30 kept, CLI and Studio histories kept apart). From the second run, `--json` output carries a `trend` object (`resolvedCount`, `newCount`, `openCount`, `changedSlideCount`, `unchangedSlideCount`, `resolvedByCategory`) and text output adds a `Trend:` line, so you can confirm a fix pass actually resolved findings.
-   - `visual_style_fit` checks each slide against the picked style guide (default: the bundled `seb` preset, `docs/SEB-STYLE-GUIDE.md`; override per run with `-Pciacola.styleGuide`). Only the guide's anti-pattern, principle and exception sections are sent. The deck brief and the slide's speaker notes override the guide, so write "deliberate: …" in the notes of a slide that breaks the guide on purpose. `--json` output names the guide in `styleGuide`. To build a guide for a new speaker, use the `ciacola-distill-style` skill, then import the Markdown file with `:deck:styleGuides -Pciacola.import=<file.md>`.
+   - Insights (`severity: "insight"`) flag presentation-craft issues (`TEMPLATE_REPETITION`, `CARDITIS`, `DECORATIVE_EYEBROW`, `WEAK_TYPOGRAPHIC_HIERARCHY`, `STAGE_DENSITY`, `MARGIN_JITTER`, `THEME_TOKEN_BYPASS`, `EMOJI_AS_ICON`, `ANIMATION_SPAM`, runtime playback hotspots `FRAME_BUDGET_DROP`, and under `all`: `chatbot_corporate_filler`, `formulaic_antithesis`, `stage_prose_wall`, `notes_verbatim_redundancy`) without failing normal `error`/`warning` exit gates unless `--fail-on=insight` is passed.
+   - `--playback-check` runs an offscreen mechanical sweep across non-skipped transitions and continuous animations (ignoring static `0 Hz` resting beats and warmup frames), outputs the same `LintCliJsonIssue` JSON shape (`code: "FRAME_BUDGET_DROP"`, `source: "PlaybackPerformance"`), and honors `<deckId>.insights-ignores.json`.
+   - `--visual-critique` (Studio: Hector → **Visual critique…**) renders each slide's final beat in the active theme (or `--theme`), checks the model against a bundled visual calibration deck, then asks image questions per slide: `visual_focal_point`, `visual_hierarchy`, `visual_back_row_readability`, `visual_pacing` (previous, current and next slide), when a deck brief exists, `visual_talk_specificity`, and `visual_style_fit` against the speaker's style guide. Findings use `source: "VisualInsight"`. The model never sees lint results; afterwards a visual finding is dropped when an overlapping mechanical issue (for example `TEMPLATE_REPETITION` for pacing, `WEAK_TYPOGRAPHIC_HIERARCHY` for hierarchy) is already on that slide. Stills and verdicts are cached, so reruns only re-ask about changed slides.
+   - Full-deck lint runs with insights on (no `--slides`) save a trend snapshot under the app data folder's `insights-history/<deckId>/` (latest 30 kept, CLI and Studio histories kept apart). From the second run, `--json` output carries a `trend` object (`resolvedCount`, `newCount`, `openCount`, `changedSlideCount`, `unchangedSlideCount`, `resolvedByCategory`) and text output adds a `Trend:` line, so you can confirm a fix pass actually resolved findings.
+   - `visual_style_fit` checks each slide against the picked style guide (default: the bundled `seb` preset, `docs/SEB-STYLE-GUIDE.md`; override per run with `--style-guide`). Only the guide's anti-pattern, principle and exception sections are sent. The deck brief and the slide's speaker notes override the guide, so write "deliberate: …" in the notes of a slide that breaks the guide on purpose. `--json` output names the guide in `styleGuide`. To build a guide for a new speaker, use the `ciacola-distill-style` skill, then import the Markdown file with `scripts/ciacola-cli style-guides --import=<file.md>`.
    - The optional deck brief is `<deckId>.brief.md` next to `<deckId>.deck.json`: a few lines of Markdown on audience, thesis, tone and intentional aesthetic choices (up to about 4,000 characters are sent).
-   - `-Pciacola.insights=all` resolves `/v1/systemone` settings from `CiacolaAppPaths.configDir/insights.json` (override path with `-Pciacola.home.dir=<dir>`) and environment variables (`CIACOLA_INSIGHTS_PROVIDER` / `SYSTEMONE_PROVIDER`, `CIACOLA_INSIGHTS_ENDPOINT` / `SYSTEMONE_ENDPOINT`, `CIACOLA_INSIGHTS_MODEL` / `SYSTEMONE_MODEL`, `CIACOLA_INSIGHTS_API_KEY` / `SYSTEMONE_API_KEY` / provider env vars, `CIACOLA_INSIGHTS_SAMPLES`, `CIACOLA_INSIGHTS_TIMEOUT_MS`).
+   - `--insights=all` resolves `/v1/systemone` settings from `CiacolaAppPaths.configDir/insights.json` (override path with `-Dciacola.home.dir=<dir>`) and environment variables (`CIACOLA_INSIGHTS_PROVIDER` / `SYSTEMONE_PROVIDER`, `CIACOLA_INSIGHTS_ENDPOINT` / `SYSTEMONE_ENDPOINT`, `CIACOLA_INSIGHTS_MODEL` / `SYSTEMONE_MODEL`, `CIACOLA_INSIGHTS_API_KEY` / `SYSTEMONE_API_KEY` / provider env vars, `CIACOLA_INSIGHTS_SAMPLES`, `CIACOLA_INSIGHTS_TIMEOUT_MS`).
 
 4. **Render deterministic slide PNGs & inspect visually:**
    ```bash
-   ./gradlew :deck:renderSlides -Pciacola.deck=<deckId-or-path> -Pciacola.slides=1,3-5 -Pciacola.out=/tmp/deck-stills -Pciacola.size=1280x720
+   scripts/ciacola-cli render-slides --deck=<deckId-or-path> --slides=1,3-5 --out=/tmp/deck-stills --size=1280x720
    ```
    - Inspect `/tmp/deck-stills/manifest.json` and open the generated PNG files directly with `read_file` to verify alignment, typography wrapping, spacing, overlap, and dark/light theme readability!
-   - Pass `-Pciacola.theme=light` to verify the light theme as well.
+   - Pass `--theme=light` to verify the light theme as well.
 
 5. **Live preview in Ciacola Studio:**
    ```bash
@@ -72,10 +99,10 @@ Author presentations directly as declarative `<deckId>.deck.json` files (Format 
 
 6. **Export stage-ready MP4 video (when requested):**
    ```bash
-   ./gradlew :deck:exportVideo -Pciacola.deck=<deckId-or-path> -Pciacola.out=/tmp/deck-video -Pciacola.fps=60 -Pciacola.size=1920x1080
+   scripts/ciacola-cli export-video --deck=<deckId-or-path> --out=/tmp/deck-video --fps=60 --size=1920x1080
    ```
-   Add `-Pciacola.direction=backward` to play from the last beat back to the first, for example to
-   check a backward Magic Move (`-Pciacola.slides=13-14` limits it to one transition).
+   Add `--backward` to play from the last beat back to the first, for example to
+   check a backward Magic Move (`--slides=13-14` limits it to one transition).
 
 ## Authoring Atomic Specimens (Custom Composables Are the Exception, Not the Norm)
 
@@ -94,14 +121,13 @@ When a user sends or copies a `Ctrl+Click` review prompt from Ciacola:
 3. Edit the target node/build/slide directly in `<deckId>.deck.json` (remembering `beats[0]` is base state and `beats[k]` changes use `builds` with `"kind": "change"`, `"enter"`, `"exit"`, `"emphasis"`, or `"playback"` for animated images).
 4. If the edit rewrites technical claims, constraints, versions, or caveats (or addresses a copy-tightening comment), verify meaning preservation with `--verify-rewrite`:
    ```bash
-   ./gradlew -q :deck:verifyRewrite -Pciacola.before="<original>" -Pciacola.after="<rewritten>" -Pciacola.slide=<slideId> -Pciacola.json=true
+   scripts/ciacola-cli verify-rewrite --before="<original>" --after="<rewritten>" --slide=<slideId> --json
    # Or read multi-line copy from files via @path:
-   ./gradlew -q :deck:verifyRewrite -Pciacola.before=@/tmp/before.txt -Pciacola.after=@/tmp/after.txt -Pciacola.json=true
-   # Direct CLI invocation preserves distinct numeric exit codes (0 = pass, 1 = fail, 2 = abstain):
-   # DeckAgentCli --verify-rewrite --before=... --after=... [--slide=<slideId>] [--json]
+   scripts/ciacola-cli verify-rewrite --before=@/tmp/before.txt --after=@/tmp/after.txt --json
+   # Exit codes: 0 = pass, 1 = fail, 2 = abstain.
    ```
-5. Run `./gradlew :deck:lintDeck -Pciacola.deck=<deckId>` (optionally `-Pciacola.insights=all`) and `./gradlew :deck:renderSlides -Pciacola.deck=<deckId> -Pciacola.slides=<N>` to verify the fix visually.
-6. Close each comment with `./gradlew :deck:reviewResolve -Pciacola.deck=<deckId> -Pciacola.comment=<commentId> -Pciacola.resolution="<what you changed>"`. This takes the queue lock and turns the live viewer's pin green. Never edit `.storyboard/.../review-comments.json` by hand: the deck writes that file too, and an unlocked write can erase a comment queued at the same moment. Pass `-Pciacola.reviewStatus=queued` instead to hand a comment back if you cannot act on it.
+5. Run `scripts/ciacola-cli lint --deck=<deckId>` (optionally `--insights=all`) and `scripts/ciacola-cli render-slides --deck=<deckId> --slides=<N>` to verify the fix visually.
+6. Close each comment with `scripts/ciacola-cli review-resolve <commentId> --deck=<deckId> --resolution="<what you changed>"`. This takes the queue lock and turns the live viewer's pin green. Never edit `.storyboard/.../review-comments.json` by hand: the deck writes that file too, and an unlocked write can erase a comment queued at the same moment. Pass `--review-status=queued` instead to hand a comment back if you cannot act on it.
 
 ### Suppressing Intentional Exceptions (`<deckId>.insights-ignores.json`)
 
@@ -124,14 +150,14 @@ Intentional design choices that trigger an Insight live in `<deckId>.insights-ig
 - `scope` is `"element"` (requires `slideId` + `nodeId`), `"slide"` (requires `slideId`), or `"deck"`. `note` is optional.
 - Manage suppressions atomically with the CLI tasks instead of hand-editing JSON:
   ```bash
-  ./gradlew -q :deck:insightsIgnoreList -Pciacola.deck=<deckId-or-path> -Pciacola.json=true
-  ./gradlew -q :deck:insightsIgnoreAdd -Pciacola.deck=<deckId-or-path> -Pciacola.rule=EMOJI_AS_ICON -Pciacola.scope=slide -Pciacola.slide=s06 -Pciacola.note="Demonstrates ZWJ rendering"
-  ./gradlew -q :deck:insightsIgnoreRestore -Pciacola.deck=<deckId-or-path> -Pciacola.rule=EMOJI_AS_ICON -Pciacola.scope=slide -Pciacola.slide=s06 -Pciacola.deleteWhenEmpty=true
+  scripts/ciacola-cli insights-ignore-list --deck=<deckId-or-path> --json
+  scripts/ciacola-cli insights-ignore-add --deck=<deckId-or-path> --rule=EMOJI_AS_ICON --scope=slide --slide=s06 --note="Demonstrates ZWJ rendering"
+  scripts/ciacola-cli insights-ignore-restore --deck=<deckId-or-path> --rule=EMOJI_AS_ICON --scope=slide --slide=s06 --delete-when-empty
   ```
 
 ### Waiting for comments instead of being pushed to
 
-`./gradlew :deck:reviewWait -Pciacola.deck=<deckId> -Pciacola.timeout=30m` blocks until the author queues a comment, prints it and records it taken, so the notes land in the conversation that called it. It exits non-zero on timeout — run it again to keep waiting. `./gradlew :deck:reviewExport -Pciacola.deck=<deckId> -Pciacola.json=true` prints what is queued without taking it (add `-Pciacola.includeTaken=true` to see what other agents hold).
+`scripts/ciacola-cli review-wait --deck=<deckId> --timeout=30m` blocks until the author queues a comment, prints it and records it taken, so the notes land in the conversation that called it. It exits non-zero on timeout — run it again to keep waiting. `scripts/ciacola-cli review-export --deck=<deckId> --json` prints what is queued without taking it (add `--include-taken` to see what other agents hold).
 
 ## Minimal Starter Template
 

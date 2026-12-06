@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Runs the headless deck tools (lint, format, capture, render, review) without Gradle.
+#
+#   scripts/ciacola-cli [--rebuild] <command> [args] [--then <command> [args]]...
+#
+# Commands take the tool's own flags (`lint --deck=foundation --json`), or the `:deck:` Gradle task
+# name with the same -Pciacola.* properties (`lintDeck -Pciacola.deck=foundation`). Run
+# `scripts/ciacola-cli help` for the list.
+#
+# The script runs the runtime that `./gradlew :deck:stageCli` staged in deck/build/cli. When the
+# stage is missing, or a Kotlin or build file is newer than it, the script runs that task once
+# first (its output goes to stderr). --rebuild always runs it. A lock folder keeps two callers
+# from staging at the same time. The command runs from the repository root, like the Gradle
+# tasks, so relative paths mean the same thing.
+#
+# Output and exit code are the tool's own. Gradle turns every failure into exit code 1; this
+# script keeps the tool's code (for example 3 when review-wait times out).
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$script_dir/.." && pwd)"
+cli_dir="$repo_root/deck/build/cli"
+lock_dir="$cli_dir/stage.lock"
+
+rebuild=0
+if [[ "${1:-}" == "--rebuild" ]]; then
+  rebuild=1
+  shift
+fi
+
+current_stage_dir() {
+  local id
+  [[ -f "$cli_dir/current" ]] || return 1
+  id="$(<"$cli_dir/current")"
+  [[ -n "$id" && -f "$cli_dir/stages/$id/cli.args" && -f "$cli_dir/stages/$id/java" ]] || return 1
+  printf '%s\n' "$cli_dir/stages/$id"
+}
+
+# Prints the source and build files the stage is made from, one per line, or with a stamp file
+# only the ones newer than it. Deck files and the deck resources folder are left out: the staged
+# runtime reads them from disk.
+source_files() {
+  local newer=()
+  [[ $# -gt 0 ]] && newer=(-newer "$1")
+  (
+    cd "$repo_root"
+    find . -mindepth 1 -maxdepth 3 \( -name build -o -name '.*' -o -name node_modules \) -prune -o \
+      \( -name '*.kts' -o -name 'gradle.properties' -o -name 'libs.versions.toml' \) \
+      ${newer[@]+"${newer[@]}"} -print
+    # Module sources: <module>/src and third-party/<module>/src.
+    find ./*/src ./third-party/*/src \
+      -path './deck/src/desktopMain/resources' -prune -o \
+      -path '*/src/*Test' -prune -o \
+      -path '*/src/test' -prune -o \
+      -type f ${newer[@]+"${newer[@]}"} -print 2>/dev/null || true
+  )
+}
+
+# A checksum of the list of source and build files. A deleted or renamed file changes it, even
+# though no file is newer than the stamp.
+source_inventory() {
+  source_files | LC_ALL=C sort | shasum -a 256 | cut -d ' ' -f 1
+}
+
+is_stale() {
+  local stage
+  stage="$(current_stage_dir)" || return 0
+  [[ -f "$stage/stamp" && -f "$stage/inputs" ]] || return 0
+  [[ -z "$(source_files "$stage/stamp" | head -n 1)" ]] || return 0
+  [[ "$(<"$stage/inputs")" == "$(source_inventory)" ]] || return 0
+  return 1
+}
+
+release_lock() {
+  rm -rf "$lock_dir"
+}
+
+acquire_lock() {
+  mkdir -p "$cli_dir"
+  local waited=0
+  while ! mkdir "$lock_dir" 2>/dev/null; do
+    local owner
+    owner="$(cat "$lock_dir/pid" 2>/dev/null || true)"
+    # A lock left by a process that no longer runs is stale.
+    # So is one older than 30 minutes without a pid (its owner died before writing one).
+    if { [[ -n "$owner" ]] && ! kill -0 "$owner" 2>/dev/null; } ||
+      { [[ -z "$owner" ]] && [[ -n "$(find "$lock_dir" -maxdepth 0 -mmin +30 2>/dev/null)" ]]; }; then
+      rm -rf "$lock_dir"
+      continue
+    fi
+    if (( waited == 0 )); then
+      echo "ciacola-cli: waiting for another caller to finish staging the runtime..." >&2
+    fi
+    sleep 0.5
+    waited=$((waited + 1))
+    # Staging takes minutes at most; after 20 minutes give up instead of hanging forever.
+    if (( waited > 2400 )); then
+      echo "ciacola-cli: timed out waiting for $lock_dir. Remove it if no build is running." >&2
+      exit 1
+    fi
+  done
+  echo $$ >"$lock_dir/pid"
+  trap release_lock EXIT
+}
+
+stage() {
+  acquire_lock
+  # Another caller may have staged while this one waited.
+  if (( rebuild == 1 )) || is_stale; then
+    local marker="$lock_dir/started"
+    # The stamp gets the time staging started, so a file saved during the build counts as newer.
+    touch "$marker"
+    local inventory
+    inventory="$(source_inventory)"
+    echo "ciacola-cli: Kotlin or build files changed; staging the runtime with Gradle..." >&2
+    (cd "$repo_root" && ./gradlew --quiet :deck:stageCli) >&2
+    local staged
+    staged="$(current_stage_dir)" || {
+      echo "ciacola-cli: :deck:stageCli did not write a stage in $cli_dir" >&2
+      exit 1
+    }
+    touch -r "$marker" "$staged/stamp"
+    # The list from before the build: a file added or deleted during it restages next time.
+    printf '%s\n' "$inventory" >"$staged/inputs"
+  fi
+  release_lock
+  trap - EXIT
+}
+
+if (( rebuild == 1 )) || is_stale; then
+  stage
+fi
+
+stage_dir="$(current_stage_dir)"
+java_bin="$(<"$stage_dir/java")"
+if [[ ! -x "$java_bin" ]]; then
+  echo "ciacola-cli: $java_bin is missing; run scripts/ciacola-cli --rebuild" >&2
+  exit 1
+fi
+
+cd "$repo_root"
+jvm_args=("@$stage_dir/cli.args")
+if [[ -f "$stage_dir/cli.aot" && "${CIACOLA_CLI_AOT:-1}" != "0" ]]; then
+  jvm_args+=("-XX:AOTCache=$stage_dir/cli.aot" "-Xlog:aot=off" "-Xlog:cds=off")
+fi
+exec "$java_bin" "${jvm_args[@]}" dev.sebastiano.ciacola.decks.DeckCli "$@"

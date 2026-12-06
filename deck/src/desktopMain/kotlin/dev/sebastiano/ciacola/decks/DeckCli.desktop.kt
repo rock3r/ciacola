@@ -1,0 +1,254 @@
+package dev.sebastiano.ciacola.decks
+
+import kotlin.system.exitProcess
+
+/**
+ * Entry point of scripts/ciacola-cli: runs the headless deck tools without Gradle.
+ *
+ * Each step is a command and its arguments. A command is either a short name with the tool's own
+ * flags (`lint --deck=foundation --json`) or a `:deck:` Gradle task name with the same
+ * `-Pciacola.*` properties the task takes (`lintDeck -Pciacola.deck=foundation`). Both run the
+ * same code with the same arguments as the Gradle task, so the output and the outcome are the same.
+ *
+ * Steps separated by `--then` run one after the other in this JVM and stop at the first failure,
+ * like `&&` in a shell. The exit code is the code of the last step that ran.
+ */
+object DeckCli {
+    const val THEN: String = "--then"
+
+    /** Set by the staged argument file: the repository decks folder, which format and verify always use. */
+    private const val DEFAULT_DECKS_DIR_PROPERTY = "ciacola.cli.defaultDecksDir"
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val code = run(args)
+        System.out.flush()
+        System.err.flush()
+        exitProcess(code)
+    }
+
+    /** True when [args] start with a deck command, so the app should run it instead of opening a window. */
+    fun isCommand(args: Array<String>): Boolean {
+        val first = args.firstOrNull() ?: return false
+        return first == "agent" || DeckCliCommands.find(first) != null
+    }
+
+    fun run(args: Array<String>): Int {
+        if (args.isEmpty() || args.first() in setOf("help", "--help", "-h")) {
+            printUsage()
+            return if (args.isEmpty()) 1 else 0
+        }
+        val steps = splitSteps(args.toList())
+        var code = 0
+        for (step in steps) {
+            val invocation = runCatching { resolve(step) }.getOrElse { error ->
+                System.err.println("Error: ${error.message}")
+                return 2
+            }
+            code = runInvocation(invocation)
+            if (code != 0) return code
+        }
+        return code
+    }
+
+    /** A resolved step: which tool, its arguments, and the system properties to set while it runs. */
+    internal data class Invocation(
+        val tool: DeckCliTool,
+        val args: List<String>,
+        val systemProperties: Map<String, String> = emptyMap(),
+        val warnings: List<String> = emptyList(),
+    )
+
+    internal fun splitSteps(args: List<String>): List<List<String>> {
+        val steps = mutableListOf<MutableList<String>>(mutableListOf())
+        for (arg in args) {
+            if (arg == THEN) steps += mutableListOf<String>() else steps.last() += arg
+        }
+        require(steps.none { it.isEmpty() }) { "Every $THEN must have a command before and after it." }
+        return steps
+    }
+
+    internal fun resolve(step: List<String>): Invocation {
+        val name = step.first()
+        val rest = step.drop(1)
+        if (name == "agent") return withSystemProperties(rest) { args, _ -> Invocation(DeckCliTool.Agent, args) }
+        val command = DeckCliCommands.find(name)
+            ?: throw IllegalArgumentException("Unknown command '$name'. Run `scripts/ciacola-cli help` for the list.")
+        val isGradleName = command.gradleTask.isNotEmpty() && name.removePrefix(":deck:") == command.gradleTask
+        return if (isGradleName) {
+            resolveGradleStyle(command, rest)
+        } else {
+            withSystemProperties(rest) { args, properties ->
+                resolveNative(command, args, properties[DECKS_DIR_SYSTEM_PROPERTY])
+            }
+        }
+    }
+
+    /** Takes `-D<key>=<value>` arguments out of [args] and sets them while the step runs. */
+    private fun withSystemProperties(
+        args: List<String>,
+        resolve: (List<String>, Map<String, String>) -> Invocation,
+    ): Invocation {
+        val (properties, rest) = args.partition { it.startsWith("-D") && it.length > 2 }
+        val systemProperties = properties.associate { arg ->
+            val definition = arg.substring(2)
+            definition.substringBefore('=') to definition.substringAfter('=', "")
+        }
+        val invocation = resolve(rest, systemProperties)
+        return invocation.copy(systemProperties = invocation.systemProperties + systemProperties)
+    }
+
+    private fun defaultDecksDir(command: DeckCliCommand, override: String?): String? {
+        val repositoryDir = System.getProperty(DEFAULT_DECKS_DIR_PROPERTY)
+            ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY)
+        // Like :deck:formatDecks and :deck:verifyDecksCanonical, format and verify always use the
+        // repository decks folder unless --dir is given.
+        return if (command.tool == DeckCliTool.Canonicalizer) repositoryDir else override ?: repositoryDir
+    }
+
+    /** `lint --deck=x --json`: the tool's own flags, plus the mode flag and the default --dir. */
+    private fun resolveNative(command: DeckCliCommand, rest: List<String>, decksOverride: String?): Invocation {
+        val args = mutableListOf<String>()
+        when (command.name) {
+            "capture-request" -> {
+                val file = rest.firstOrNull { !it.startsWith("--") }
+                args += rest.filter { it != file }
+                if (file != null) args += "${DeckAgentCliCapture.REQUEST_PREFIX}$file"
+                require(args.any { it.startsWith(DeckAgentCliCapture.REQUEST_PREFIX) }) {
+                    "capture-request needs a request file: capture-request <file.json>"
+                }
+                return Invocation(DeckCliTool.Agent, args)
+            }
+            "review-resolve" -> {
+                val id = rest.firstOrNull { !it.startsWith("--") }
+                args += "--review-resolve=" + (id ?: "")
+                args += rest.filter { it != id }
+                return Invocation(DeckCliTool.Agent, args)
+            }
+        }
+        args += command.modeArgs
+        if (command.addsDir && rest.none { it.startsWith("--dir=") }) {
+            defaultDecksDir(command, decksOverride)?.let { args += "--dir=$it" }
+        }
+        args += rest
+        return Invocation(command.tool, args)
+    }
+
+    /** `lintDeck -Pciacola.deck=x`: the same arguments and system properties as the Gradle task. */
+    private fun resolveGradleStyle(command: DeckCliCommand, rest: List<String>): Invocation {
+        val properties = LinkedHashMap<String, String>()
+        val passThrough = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        var index = 0
+        while (index < rest.size) {
+            val arg = rest[index]
+            val inline = when {
+                arg.startsWith("-P") && arg.length > 2 -> arg.substring(2)
+                arg.startsWith("-D") && arg.length > 2 -> arg.substring(2)
+                (arg == "-P" || arg == "-D") && index + 1 < rest.size -> rest[++index]
+                else -> null
+            }
+            if (inline == null) {
+                passThrough += arg
+            } else {
+                val key = inline.substringBefore('=')
+                properties[key] = if ('=' in inline) inline.substringAfter('=') else ""
+            }
+            index++
+        }
+
+        val decksOverride = properties["ciacola.decks.dir"]
+        val systemProperties = LinkedHashMap<String, String>()
+        if (command.tool == DeckCliTool.Agent) {
+            properties["ciacola.deck"]?.let { systemProperties["ciacola.deck"] = it }
+            DeckCliCommands.forwardedSystemProperties.forEach { key ->
+                properties[key]?.let { systemProperties[key] = it }
+            }
+        }
+        val forwarded = if (command.tool == DeckCliTool.Agent) {
+            DeckCliCommands.forwardedSystemProperties + "ciacola.deck"
+        } else {
+            emptyList()
+        }
+        val known = command.properties.keys.map { "ciacola.$it" }.toSet() + forwarded + extraKnownProperties(command)
+        properties.keys.filter { it !in known }.forEach { key ->
+            warnings += "ciacola-cli: ${command.gradleTask} does not read -P$key; ignoring it."
+        }
+
+        val args = mutableListOf<String>()
+        val requestFile = properties["ciacola.request"]
+        if (command.name.startsWith("capture-") && requestFile != null) {
+            args += "${DeckAgentCliCapture.REQUEST_PREFIX}$requestFile"
+            return Invocation(command.tool, args + passThrough, systemProperties, warnings)
+        }
+        if (command.name == "review-resolve") {
+            args += "--review-resolve=" + (properties["ciacola.comment"] ?: "")
+        }
+        args += command.modeArgs
+        if (command.addsDir) defaultDecksDir(command, decksOverride)?.let { args += "--dir=$it" }
+        // Same order as the task: the capture tasks add their own flags after the shared ones.
+        for ((name, property) in command.properties) {
+            val raw = properties["ciacola.$name"] ?: continue
+            when (property) {
+                is DeckCliProperty.Value -> args += "--${property.flag}=$raw"
+                is DeckCliProperty.Switch -> if (raw.equals("true", ignoreCase = true)) args += "--${property.flag}"
+            }
+        }
+        if (command.name == "export-video") {
+            properties["ciacola.direction"]?.let { direction ->
+                when (direction.trim().lowercase()) {
+                    "forward", "" -> Unit
+                    "backward" -> args += "--backward"
+                    else -> throw IllegalArgumentException(
+                        "Invalid -Pciacola.direction=$direction (use forward or backward)",
+                    )
+                }
+            }
+        }
+        return Invocation(command.tool, args + passThrough, systemProperties, warnings)
+    }
+
+    internal fun extraKnownProperties(command: DeckCliCommand): Set<String> = when (command.name) {
+        "capture-frames", "capture-video" -> setOf("ciacola.request")
+        "review-resolve" -> setOf("ciacola.comment")
+        "export-video" -> setOf("ciacola.direction")
+        else -> emptySet()
+    }
+
+    private fun runInvocation(invocation: Invocation): Int {
+        invocation.warnings.forEach(System.err::println)
+        val previous = invocation.systemProperties.keys.associateWith { System.getProperty(it) }
+        invocation.systemProperties.forEach { (key, value) -> System.setProperty(key, value) }
+        try {
+            val args = invocation.args.toTypedArray()
+            return when (invocation.tool) {
+                DeckCliTool.Canonicalizer -> DeckCanonicalizerCli.run(args)
+                DeckCliTool.Agent -> DeckAgentCli.runCli(args)
+            }
+        } finally {
+            previous.forEach { (key, value) ->
+                if (value == null) System.clearProperty(key) else System.setProperty(key, value)
+            }
+        }
+    }
+
+    private fun printUsage() {
+        val names = DeckCliCommands.all.joinToString("\n") { command ->
+            val alias = if (command.gradleTask.isEmpty()) "" else "  (or ${command.gradleTask} -Pciacola.*=...)"
+            "  ${command.name}$alias"
+        }
+        System.err.println(
+            """
+            |Usage: scripts/ciacola-cli [--rebuild] <command> [args] [--then <command> [args]]...
+            |
+            |Commands take the tool's own flags (lint --deck=foundation --json), or the Gradle task
+            |name with the same -Pciacola.* properties (lintDeck -Pciacola.deck=foundation).
+            |`agent <flags>` passes flags to the deck agent tool unchanged.
+            |-D<name>=<value> sets a system property, such as -Dciacola.home.dir=<dir>.
+            |--then runs the next command in the same JVM; it stops at the first failure.
+            |
+            |$names
+            """.trimMargin(),
+        )
+    }
+}

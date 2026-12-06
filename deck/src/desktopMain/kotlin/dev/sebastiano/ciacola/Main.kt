@@ -129,9 +129,18 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.reload.AfterHotReloadEffect
 import org.jetbrains.compose.reload.DelicateHotReloadApi
 import kotlin.system.exitProcess
+import dev.sebastiano.ciacola.decks.DeckCli
 
 @OptIn(ExperimentalJewelApi::class)
-fun main() {
+fun main(args: Array<String>) {
+    // `<app> lint --deck=<id> --dir=<decks folder>` and the other commands of scripts/ciacola-cli run
+    // without a window, so the packaged app binary also works as the command line tool. Any other
+    // argument is ignored, as before.
+    if (DeckCli.isCommand(args)) {
+        System.setProperty("apple.awt.UIElement", "true")
+        DeckCli.main(args)
+        return
+    }
     // Names the macOS application menu "Ciacola" instead of the main class. It must be set before AWT
     // starts; the run configuration and the packaged app also pass it (with -Xdock:name) on launch.
     if (System.getProperty("apple.awt.application.name") == null) {
