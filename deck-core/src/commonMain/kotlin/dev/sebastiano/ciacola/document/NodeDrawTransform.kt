@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
 
 /**
@@ -36,9 +37,18 @@ object NodeDrawTransform {
         h = layout.height.toDouble(),
     )
 
-    /** The axis-aligned bounds of what [node] draws when it is laid out at [layout] (same space). */
-    fun drawnBounds(node: NodeSpec, layout: Rect): Rect =
-        if (!hasTransform(node)) layout else mappedBounds(matrix(node, layout), layout.width, layout.height)
+    /**
+     * The axis-aligned bounds of what [node] draws when it is laid out at [layout] (same space).
+     *
+     * With [content] (see [NodeContentExtent]), only that part of the box from its top-left corner
+     * is drawn. The transform still pivots about the full [layout] box, as the renderer's layer
+     * does, and only the corners of the drawn part are mapped through it.
+     */
+    fun drawnBounds(node: NodeSpec, layout: Rect, content: Size? = null): Rect {
+        val drawn = NodeContentExtent.clip(Rect(0f, 0f, layout.width, layout.height), content)
+        if (!hasTransform(node)) return drawn.translate(layout.left, layout.top)
+        return mappedBounds(matrix(node, layout), drawn.width, drawn.height)
+    }
 
     /**
      * The layout rect whose drawn bounds are [drawn], where [forward] maps a layout rect to the
@@ -103,12 +113,23 @@ object NodeDrawTransform {
      * graphics layer (where `onPlaced` modifiers ahead of it in the chain sit). Ancestor layers are
      * already in [coordinates]; this adds the node's own layer by mapping the four corners of its
      * transformed box. With a `null` [node] it is the plain layout bounding box.
+     *
+     * With [content] (see [NodeContentExtent]), the box is first clipped to the part the node draws
+     * in. The node's own transform still uses its full box, as the renderer's layer does.
      */
-    fun drawnBoundsIn(root: LayoutCoordinates, coordinates: LayoutCoordinates, node: NodeSpec?): Rect {
-        if (node == null || !hasTransform(node)) return root.localBoundingBoxOf(coordinates, clipBounds = false)
-        val w = coordinates.size.width.toFloat()
-        val h = coordinates.size.height.toFloat()
-        val m = matrix(node, Rect(0f, 0f, w, h))
+    fun drawnBoundsIn(
+        root: LayoutCoordinates,
+        coordinates: LayoutCoordinates,
+        node: NodeSpec?,
+        content: Size? = null,
+    ): Rect {
+        val boxW = coordinates.size.width.toFloat()
+        val boxH = coordinates.size.height.toFloat()
+        if ((node == null || !hasTransform(node)) && content == null) return root.localBoundingBoxOf(coordinates, clipBounds = false)
+        val clipped = NodeContentExtent.clip(Rect(0f, 0f, boxW, boxH), content)
+        val w = clipped.width
+        val h = clipped.height
+        val m = if (node != null && hasTransform(node)) matrix(node, Rect(0f, 0f, boxW, boxH)) else Affine2D.Identity
         val corners = listOf(m.mapPoint(0.0, 0.0), m.mapPoint(w.toDouble(), 0.0), m.mapPoint(0.0, h.toDouble()), m.mapPoint(w.toDouble(), h.toDouble()))
             .map { root.localPositionOf(coordinates, Offset(it.x.toFloat(), it.y.toFloat())) }
         return Rect(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x }, corners.maxOf { it.y })

@@ -15,6 +15,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.modifier.modifierLocalConsumer
@@ -133,6 +134,7 @@ class StageInspectionRegistry {
     private val coordinatesProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val stageRootProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val drawnBoundsProviders = mutableMapOf<String, () -> Rect?>()
+    private val contentSizeProviders = mutableMapOf<String, () -> Size?>()
 
     private fun bumpBoundsVersion() {
         plainBoundsVersion += 1L
@@ -149,6 +151,7 @@ class StageInspectionRegistry {
         drawnBoundsProvider: (() -> Rect?)? = null,
         onStageProvider: (() -> Boolean)? = null,
         contentOnStageProvider: (() -> Boolean)? = null,
+        contentSizeProvider: (() -> Size?)? = null,
     ) {
         if (owner != null) {
             nodeOwners[snapshot.elementId] = owner
@@ -173,6 +176,9 @@ class StageInspectionRegistry {
         }
         if (drawnBoundsProvider != null) {
             drawnBoundsProviders[snapshot.elementId] = drawnBoundsProvider
+        }
+        if (contentSizeProvider != null) {
+            contentSizeProviders[snapshot.elementId] = contentSizeProvider
         }
         Snapshot.withoutReadObservation {
             val drawnChanged = nodes[snapshot.elementId]?.drawnBounds != snapshot.drawnBounds
@@ -268,6 +274,13 @@ class StageInspectionRegistry {
         return nodes[elementId]?.drawnStageBounds
     }
 
+    /**
+     * The size [elementId] draws in from the top-left corner of its layout box, in document units
+     * before its own transform, when it draws less than the box (see `NodeContentExtent`). `null`
+     * when it fills its box. A live read: chrome that calls it follows content size changes.
+     */
+    fun contentSizeOf(elementId: String): Size? = contentSizeProviders[elementId]?.invoke()
+
     fun recordMetadata(meta: StageElementMetadata, owner: Any? = null) {
         if (owner != null) {
             metadataOwners[meta.elementId] = owner
@@ -291,6 +304,7 @@ class StageInspectionRegistry {
         coordinatesProviders.remove(elementId)
         stageRootProviders.remove(elementId)
         drawnBoundsProviders.remove(elementId)
+        contentSizeProviders.remove(elementId)
         nodes.remove(elementId)
         metadata.remove(elementId)
         if (recordedBounds.remove(elementId) != null) {
@@ -308,6 +322,7 @@ class StageInspectionRegistry {
             coordinatesProviders.remove(elementId)
             stageRootProviders.remove(elementId)
             drawnBoundsProviders.remove(elementId)
+            contentSizeProviders.remove(elementId)
             nodes.remove(elementId)
             if (recordedBounds.remove(elementId) != null) {
                 bumpBoundsVersion()
@@ -343,6 +358,7 @@ class StageInspectionRegistry {
         coordinatesProviders.clear()
         stageRootProviders.clear()
         drawnBoundsProviders.clear()
+        contentSizeProviders.clear()
         nodes.clear()
         metadata.clear()
         if (recordedBounds.isNotEmpty()) {

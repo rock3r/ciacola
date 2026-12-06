@@ -1,12 +1,15 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -188,5 +191,102 @@ class ScaledNodeChromeBoundsTest {
         val pulledLayout = NodeDrawTransform.layoutForDrawn(centred, pulled)
         assertEquals(1190f + 50f, pulledLayout.width, 0.01f, "the frame widens by 70 / 1.4")
         assertRectNear(pulled, NodeDrawTransform.drawnBounds(centred, pulledLayout), "the drawn right edge stays put")
+    }
+
+    @Test
+    fun transformedCodeCardThatHugsItsCodePivotsAboutItsFullFrame() {
+        val frame = Rect(60f, 80f, 860f, 200f)
+        val card = Size(300f, 120f)
+        for (node in listOf(
+            NodeSpec(id = "rot", frame = FrameSpec(x = 60.0, y = 80.0, w = 800.0, h = 120.0), rotation = 90.0, code = CodePayload(value = "val x = 1")),
+            NodeSpec(
+                id = "org",
+                frame = FrameSpec(x = 60.0, y = 80.0, w = 800.0, h = 120.0),
+                scale = ScaleValue.Uniform(1.5),
+                origin = Vec2(1.0, 1.0),
+                code = CodePayload(value = "val x = 1"),
+            ),
+        )) {
+            val c = controller(node)
+            // The overlay passes the full frame and the card size: the same bounds the renderer reports.
+            assertRectNear(
+                NodeDrawTransform.drawnBounds(node, frame, card),
+                DocumentElementArrangeOps.nodeDrawnStageBounds(c, node.id, layoutOverride = frame, content = card),
+                "${node.id}: drawn bounds of the card",
+            )
+            assertRectNear(
+                NodeDrawTransform.drawnBounds(node, frame, card),
+                DocumentElementArrangeOps.nodeDrawnStageBounds(c, node.id, content = card),
+                "${node.id}: drawn bounds from the document frame",
+            )
+        }
+    }
+
+    private fun hugCardInColumn(transform: (NodeSpec) -> NodeSpec): DocumentElementInspectorController {
+        // A flow child: its bounds are measured on the stage, so they already include the column's layer.
+        val card = NodeSpec(id = "card", code = CodePayload(value = "val x = 1"))
+        val column = NodeSpec(
+            id = "column",
+            frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 600.0),
+            column = ContainerPayload(children = listOf(card)),
+        )
+        return controller(transform(column))
+    }
+
+    private fun assertHugCard(c: DocumentElementInspectorController, measured: Rect, onScreen: Rect) {
+        val provider = { id: String -> if (id == "card") measured else null }
+        // The card's local box is 400 x 100; its code covers 300 x 80 of it, from the top-left corner.
+        val code = Size(300f, 80f)
+        val layout = DocumentElementArrangeOps.nodeChromeLayoutBounds(c, "card", provider)
+        assertRectNear(measured, layout, "the measured layout box")
+        assertRectNear(
+            onScreen,
+            DocumentElementArrangeOps.contentLayoutBounds(c, "card", layout!!, code, provider),
+            "the layout box clipped to the code",
+        )
+        assertRectNear(onScreen, DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", provider, content = code), "the drawn bounds")
+    }
+
+    @Test
+    fun codeCardThatHugsItsCodeInsideAScaledColumnIsClippedInLocalSpace() {
+        val c = hugCardInColumn { it.copy(scale = ScaleValue.Uniform(2.0), origin = Vec2(0.0, 0.0)) }
+        // The column doubles the 400 x 100 box about (200, 100); the code's 300 x 80 becomes 600 x 160.
+        assertHugCard(c, measured = Rect(200f, 100f, 1000f, 300f), onScreen = Rect(200f, 100f, 800f, 260f))
+    }
+
+    @Test
+    fun codeCardThatHugsItsCodeInsideATurnedColumnIsClippedWhereItDraws() {
+        val c = hugCardInColumn { it.copy(rotation = 180.0) }
+        // The column turns about its centre (600, 400): the box at (200, 100)-(600, 200) draws at
+        // (600, 600)-(1000, 700), and the code's left part draws on the right, at (700, 620)-(1000, 700).
+        assertHugCard(c, measured = Rect(600f, 600f, 1000f, 700f), onScreen = Rect(700f, 620f, 1000f, 700f))
+    }
+
+    @Test
+    fun codeCardThatHugsItsCodeInsideAScaledStackKeepsItsLocalSize() {
+        // Placed from its frame: the layout box is local and the stack's layer is applied once.
+        val card = NodeSpec(id = "card", frame = FrameSpec(x = 100.0, y = 50.0, w = 400.0, h = 100.0), code = CodePayload(value = "val x = 1"))
+        val stack = NodeSpec(
+            id = "stack",
+            frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 600.0),
+            scale = ScaleValue.Uniform(2.0),
+            origin = Vec2(0.0, 0.0),
+            stack = ContainerPayload(children = listOf(card)),
+        )
+        val c = controller(stack)
+        val code = Size(300f, 80f)
+        val layout = Rect(300f, 150f, 700f, 250f)
+        assertRectNear(layout, DocumentElementArrangeOps.nodeChromeLayoutBounds(c, "card"), "the local layout box")
+        assertRectNear(
+            Rect(300f, 150f, 600f, 230f),
+            DocumentElementArrangeOps.contentLayoutBounds(c, "card", layout, code),
+            "the local layout box clipped to the code",
+        )
+        // The code covers (300, 150)-(600, 230); the stack doubles it about (200, 100).
+        assertRectNear(
+            Rect(400f, 200f, 1000f, 360f),
+            DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", content = code),
+            "the drawn bounds of the card",
+        )
     }
 }

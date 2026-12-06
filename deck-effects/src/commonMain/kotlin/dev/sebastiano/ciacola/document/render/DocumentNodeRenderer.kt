@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
@@ -359,6 +360,8 @@ internal fun DocumentNodeItem(
     val textMetricsHolder = remember(rawNode.id) {
         if (settledNode.kind == NodeKind.Text || rawNode.kind == NodeKind.Text) LookaheadTextMetricsHolder() else null
     }
+    // A code card can draw less than its frame; it reports what it covers so chrome hugs it.
+    val contentExtent = if (settledNode.kind == NodeKind.Code) remember(rawNode.id) { NodeContentExtent() } else null
     val stageHooksMod = rememberStageNodeHooksModifier(
         nodeId = rawNode.id,
         node = settledNode,
@@ -382,6 +385,7 @@ internal fun DocumentNodeItem(
         onStageProvider = { evalProvider().isOnStage },
         // Children of a loupe keep drawing before its lens enters, so they stay on stage.
         contentOnStageProvider = if (settledNode.kind == NodeKind.Loupe) ({ true }) else null,
+        contentExtent = contentExtent,
     )
 
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
@@ -404,6 +408,7 @@ internal fun DocumentNodeItem(
                     nodeId = rawNode.id,
                     // The node's own graphics layer comes later in this chain, so the review target maps through it.
                     drawnNode = settledNode,
+                    contentExtent = contentExtent,
                 )
             }
         }
@@ -712,6 +717,7 @@ internal fun DocumentNodeItem(
                     modifier = nodeModifier,
                     fontResolverHandle = ctx.fontResolverHandle,
                     resolvedNodeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode }) else null,
+                    contentExtent = contentExtent,
                 )
             }
             NodeKind.Shape -> {
