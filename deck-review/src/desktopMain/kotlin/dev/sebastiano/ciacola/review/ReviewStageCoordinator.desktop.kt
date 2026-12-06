@@ -110,7 +110,6 @@ data class PendingReviewSelection(
     val stageFormatSize: IntSize,
     val capturedBitmap: ImageBitmap?,
     val initialNote: String? = null,
-    val skipDraftRestoredBanner: Boolean = false,
 )
 
 private data class RegisteredEntry(
@@ -165,11 +164,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
     var pendingSelection by mutableStateOf<PendingReviewSelection?>(null)
     var selectedPinCommentId by mutableStateOf<String?>(null)
     var composerDraftText by mutableStateOf("")
-    var composerDraftTarget by mutableStateOf<ReviewTargetHit?>(null)
 
     fun clearComposerDraft() {
         composerDraftText = ""
-        composerDraftTarget = null
     }
 
     /**
