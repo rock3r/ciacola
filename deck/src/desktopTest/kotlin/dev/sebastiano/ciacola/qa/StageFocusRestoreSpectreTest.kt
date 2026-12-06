@@ -127,9 +127,41 @@ class StageFocusRestoreSpectreTest {
     }
 
     /**
+     * Right after a mode change Studio gives the keyboard back to the stage when the layout takes it.
+     * Tab moves it on purpose: the control it reaches must keep it, so arrows drive that control
+     * instead of nudging the stage.
+     */
+    @Test
+    fun tabToAnAuthoringControlRightAfterAModeChangeKeepsFocusThere(): Unit = runSpectreTest(timeout = 120.seconds) {
+        val studio = qa.launchStudio(worker = "fix-stage")
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            onUi { studioWorkspace.switchMode(StudioMode.Review) }
+            automator.waitUntil(description = "Review mode", timeout = 5.seconds) { studioWorkspace.mode == StudioMode.Review }
+            onUi { studioWorkspace.switchMode(StudioMode.Edit) }
+            awaitStageKeyboard("Edit hands the keyboard to the stage")
+
+            automator.pressKey(KeyEvent.VK_TAB)
+            automator.waitUntil(description = "Tab moves the keyboard to an authoring control", timeout = 5.seconds) {
+                timelineWindow.focusOnAuthoringControl
+            }
+            // Watch past the end of Studio's recovery window: the stage must never take it back.
+            onUi {
+                val until = System.nanoTime() + STAGE_RECOVERY_WATCH.inWholeNanoseconds
+                while (System.nanoTime() < until) {
+                    withFrameNanos { }
+                    check(!review.stageHasFocus && timelineWindow.focusOnAuthoringControl) {
+                        "the stage took the keyboard back from the control Tab reached"
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Waits until the stage holds the keyboard for [STAGE_KEYBOARD_HELD_FRAMES] frames in a row. After a
      * mode change or a closed popup, focus can reach the stage and leave it again for a few frames,
-     * while Studio keeps asking for it until it holds (StudioWorkspaceAuthoring). A key sent in that
+     * while Studio gives it back whenever it loses it (StudioWorkspaceAuthoring). A key sent in that
      * window has no recipient.
      */
     private suspend fun QaStudio.awaitStageKeyboard(description: String) {
@@ -147,5 +179,8 @@ class StageFocusRestoreSpectreTest {
 
     private companion object {
         const val STAGE_KEYBOARD_HELD_FRAMES = 3
+
+        /** Longer than Studio's two-second recovery window after a mode change. */
+        val STAGE_RECOVERY_WATCH = 3.seconds
     }
 }
