@@ -268,11 +268,12 @@ object DocumentElementArrangeOps {
      * hit testing, marquee and smart guides use these bounds; layout edits keep [nodeStageBounds].
      *
      * A node placed from measured stage bounds (no explicit `frame.x` / `frame.y`, or a flow child)
-     * already has its ancestors' layers in those bounds, so only its own transform is added.
+     * already has its ancestors' layers in those bounds. Its local box is recovered from them (see
+     * [measuredLocalMap]), so its own transform and [content] apply in local space, as drawn.
      *
-     * [content] is the part of the layout box the node draws in, in that box's space (a code card
-     * that hugs its code, see `NodeContentExtent` and [chromeContentSize]). The transform still
-     * pivots about the full layout box.
+     * [content] is the part of the node's local box it draws in, from its top-left corner, in its
+     * own units (a code card that hugs its code, see `NodeContentExtent`). The transform still
+     * pivots about the full box; only the corners of the drawn part are mapped to the stage.
      */
     fun nodeDrawnStageBounds(
         controller: DocumentElementInspectorController,
@@ -285,35 +286,68 @@ object DocumentElementArrangeOps {
         val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
         val layout = layoutOverride ?: nodeChromeLayoutBounds(controller, nodeId, stageBoundsProvider) ?: return null
-        // The transform pivots about the full layout box; only the drawn part's corners are mapped.
-        var m = NodeDrawTransform.matrix(node, layout)
-        if (isPlacedFromFrame(node, chain)) ancestorLayers(controller, chain, stageBoundsProvider)?.let { m = it * m }
-        val drawn = NodeContentExtent.clip(Rect(0f, 0f, layout.width, layout.height), content)
+        val measured = measuredLocalMap(controller, chain, node, layout, stageBoundsProvider)
+        val local = measured?.second ?: Size(layout.width, layout.height)
+        val m = when {
+            measured != null -> measured.first * NodeDrawTransform.matrix(node, Rect(Offset.Zero, local))
+            isPlacedFromFrame(node, chain) ->
+                ancestorLayers(controller, chain, stageBoundsProvider)?.let { it * NodeDrawTransform.matrix(node, layout) }
+                    ?: NodeDrawTransform.matrix(node, layout)
+            else -> NodeDrawTransform.matrix(node, layout)
+        }
+        val drawn = NodeContentExtent.clip(Rect(Offset.Zero, local), content)
         return NodeDrawTransform.mappedBounds(m, drawn.width, drawn.height)
     }
 
     /**
-     * [content] (the part of [nodeId]'s box it draws in, in its own unscaled units) in the space of
-     * its [nodeChromeLayoutBounds]. A node placed from its frame has a local layout box, so the size
-     * is kept. A node placed from measured stage bounds (a flow child, or one without `frame.x` /
-     * `frame.y`) has a measured axis that already includes its ancestors' layers, so the size is
-     * taken through them on that axis. An axis that comes from `frame.w` / `frame.h` stays local.
+     * [layout] (from [nodeChromeLayoutBounds]) clipped to the part [content] covers, as the
+     * ancestors' layers place it: the stage chrome's layout box for a node that draws less than
+     * its box and has no transform of its own. The clip is taken in the node's local space, then
+     * its corners are mapped through the ancestors, so a scaled or turned row or column puts it
+     * where the node draws it.
      */
-    fun chromeContentSize(
+    fun contentLayoutBounds(
         controller: DocumentElementInspectorController,
         nodeId: String,
+        layout: Rect,
         content: Size?,
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
-    ): Size? {
-        if (content == null) return null
-        val chain = controller.activeSlide()?.let { findAncestorChain(it.nodes, nodeId) } ?: return content
+    ): Rect {
+        if (content == null) return layout
+        val chain = controller.activeSlide()?.let { findAncestorChain(it.nodes, nodeId) }
+            ?: return NodeContentExtent.clip(layout, content)
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
-        if (isPlacedFromFrame(node, chain)) return content
-        val m = ancestorLayers(controller, chain, stageBoundsProvider) ?: return content
-        // The box of w × h through the layers is (|a| w + |c| h) × (|b| w + |d| h).
-        val w = if (node.frame?.w != null) content.width else (abs(m.a) * content.width + abs(m.c) * content.height).toFloat()
-        val h = if (node.frame?.h != null) content.height else (abs(m.b) * content.width + abs(m.d) * content.height).toFloat()
-        return Size(w, h)
+        val (toStage, local) = measuredLocalMap(controller, chain, node, layout, stageBoundsProvider)
+            ?: return NodeContentExtent.clip(layout, content)
+        val drawn = NodeContentExtent.clip(Rect(Offset.Zero, local), content)
+        return NodeDrawTransform.mappedBounds(toStage, drawn.width, drawn.height)
+    }
+
+    /**
+     * For a node placed from measured stage bounds under ancestors with a layer: the map from its
+     * local box to the stage through those layers, and the local box size. The measured [layout] is
+     * the axis-aligned box of the local box through the layers, so the map is the layers' linear
+     * part, moved so that box starts at [layout]'s top-left corner. `null` for a node placed from
+     * its frame, without such ancestors, or when the layers cannot be inverted.
+     */
+    private fun measuredLocalMap(
+        controller: DocumentElementInspectorController,
+        chain: List<NodeSpec>,
+        node: NodeSpec,
+        layout: Rect,
+        stageBoundsProvider: ((String) -> Rect?)?,
+    ): Pair<Affine2D, Size>? {
+        if (isPlacedFromFrame(node, chain)) return null
+        val layers = ancestorLayers(controller, chain, stageBoundsProvider) ?: return null
+        val frameW = node.frame?.w
+        val frameH = node.frame?.h
+        val (w, h) = if (frameW != null && frameH != null) frameW to frameH
+        else unlayeredSize(layers, layout.width.toDouble(), layout.height.toDouble(), frameW, frameH) ?: return null
+        if (w <= 0.0 || h <= 0.0) return null
+        val linear = Affine2D(a = layers.a, b = layers.b, c = layers.c, d = layers.d)
+        val corners = listOf(linear.mapPoint(0.0, 0.0), linear.mapPoint(w, 0.0), linear.mapPoint(0.0, h), linear.mapPoint(w, h))
+        val shift = Affine2D.translation(layout.left - corners.minOf { it.x }, layout.top - corners.minOf { it.y })
+        return shift * linear to Size(w.toFloat(), h.toFloat())
     }
 
     private fun isPlacedFromFrame(node: NodeSpec, chain: List<NodeSpec>): Boolean =

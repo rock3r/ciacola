@@ -244,25 +244,35 @@ fun DocumentStageDirectEditOverlay(
         }
     }
 
-    // The node's layout bounds (its frame on the stage), for text baselines and the W × H readout.
-    // A measured size is taken back out of scaled ancestors, so the drawn bounds scale it once.
-    // What a node that draws less than its frame (a code card that hugs its code) covers in it,
-    // in the space of its layout box below (measured axes already include scaled ancestors).
-    fun contentOf(n: NodeSpec): Size? = DocumentElementArrangeOps.chromeContentSize(
+    // What a node that draws less than its frame (a code card that hugs its code) covers of its
+    // local box, from the top-left corner, in its own units.
+    fun contentOf(n: NodeSpec): Size? = inspectionRegistry?.contentSizeOf(n.id)
+
+    // The node's full layout box (its frame on the stage). A measured size is taken back out of
+    // scaled ancestors placed from their frame, so the drawn bounds scale it once.
+    fun chromeLayoutOf(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeChromeLayoutBounds(
         controller = controller,
         nodeId = n.id,
-        content = inspectionRegistry?.contentSizeOf(n.id),
         stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
     )
 
-    // The node's layout bounds. Without its own transform, a hugging node is clipped to what it draws,
-    // so the readout and the resize start from the visible card. With a transform, the full frame is
-    // kept: the transform pivots about it, and the drawn bounds below clip only the mapped corners.
-    fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeChromeLayoutBounds(
-        controller = controller,
-        nodeId = n.id,
-        stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-    )?.let { if (NodeDrawTransform.hasTransform(n)) it else NodeContentExtent.clip(it, contentOf(n)) }
+    // The node's layout bounds, for text baselines and the W × H readout. Without its own transform, a hugging node is clipped to what it draws
+    // (in local space, then through scaled or turned ancestors), so the readout and the resize start
+    // from the visible card. With a transform, the full frame is kept: the transform pivots about it,
+    // and the drawn bounds below clip only the mapped corners.
+    fun nodeStageBounds(n: NodeSpec): Rect? = chromeLayoutOf(n)?.let { layout ->
+        if (NodeDrawTransform.hasTransform(n)) {
+            layout
+        } else {
+            DocumentElementArrangeOps.contentLayoutBounds(
+                controller = controller,
+                nodeId = n.id,
+                layout = layout,
+                content = contentOf(n),
+                stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
+            )
+        }
+    }
 
     // Where the node draws: its layout bounds through its `scale` about `origin`, `rotation` and `offset`,
     // clipped to what it draws when [clipToContent]. Smart guides snap to these, never to the widened
@@ -272,7 +282,7 @@ fun DocumentStageDirectEditOverlay(
             controller = controller,
             nodeId = n.id,
             stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-            layoutOverride = layoutOverride ?: nodeStageBounds(n),
+            layoutOverride = layoutOverride ?: chromeLayoutOf(n),
             content = if (clipToContent) contentOf(n) else null,
         )
 

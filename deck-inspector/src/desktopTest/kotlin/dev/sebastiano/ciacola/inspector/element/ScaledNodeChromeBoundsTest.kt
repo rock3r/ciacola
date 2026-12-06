@@ -222,32 +222,44 @@ class ScaledNodeChromeBoundsTest {
         }
     }
 
-    @Test
-    fun codeCardThatHugsItsCodeInsideAScaledColumnIsClippedInStageSpace() {
-        // A flow child: its bounds are measured on the stage, so they already include the column's 2x.
+    private fun hugCardInColumn(transform: (NodeSpec) -> NodeSpec): DocumentElementInspectorController {
+        // A flow child: its bounds are measured on the stage, so they already include the column's layer.
         val card = NodeSpec(id = "card", code = CodePayload(value = "val x = 1"))
         val column = NodeSpec(
             id = "column",
             frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 600.0),
-            scale = ScaleValue.Uniform(2.0),
-            origin = Vec2(0.0, 0.0),
             column = ContainerPayload(children = listOf(card)),
         )
-        val c = controller(column)
-        // The card's 400 x 100 box draws 800 x 200 on the stage; its code covers 300 x 80 of the box.
-        val measured = mapOf("card" to Rect(200f, 100f, 1000f, 300f))
-        val provider = { id: String -> measured[id] }
+        return controller(transform(column))
+    }
+
+    private fun assertHugCard(c: DocumentElementInspectorController, measured: Rect, onScreen: Rect) {
+        val provider = { id: String -> if (id == "card") measured else null }
+        // The card's local box is 400 x 100; its code covers 300 x 80 of it, from the top-left corner.
         val code = Size(300f, 80f)
-        val inLayout = DocumentElementArrangeOps.chromeContentSize(c, "card", code, provider)
-        assertEquals(Size(600f, 160f), inLayout, "the code size through the column's layer")
-        val onScreen = Rect(200f, 100f, 800f, 260f)
         val layout = DocumentElementArrangeOps.nodeChromeLayoutBounds(c, "card", provider)
-        assertRectNear(onScreen, layout?.let { NodeContentExtent.clip(it, inLayout) }, "the clipped layout box")
+        assertRectNear(measured, layout, "the measured layout box")
         assertRectNear(
             onScreen,
-            DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", provider, content = inLayout),
-            "the drawn bounds of the card",
+            DocumentElementArrangeOps.contentLayoutBounds(c, "card", layout!!, code, provider),
+            "the layout box clipped to the code",
         )
+        assertRectNear(onScreen, DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", provider, content = code), "the drawn bounds")
+    }
+
+    @Test
+    fun codeCardThatHugsItsCodeInsideAScaledColumnIsClippedInLocalSpace() {
+        val c = hugCardInColumn { it.copy(scale = ScaleValue.Uniform(2.0), origin = Vec2(0.0, 0.0)) }
+        // The column doubles the 400 x 100 box about (200, 100); the code's 300 x 80 becomes 600 x 160.
+        assertHugCard(c, measured = Rect(200f, 100f, 1000f, 300f), onScreen = Rect(200f, 100f, 800f, 260f))
+    }
+
+    @Test
+    fun codeCardThatHugsItsCodeInsideATurnedColumnIsClippedWhereItDraws() {
+        val c = hugCardInColumn { it.copy(rotation = 180.0) }
+        // The column turns about its centre (600, 400): the box at (200, 100)-(600, 200) draws at
+        // (600, 600)-(1000, 700), and the code's left part draws on the right, at (700, 620)-(1000, 700).
+        assertHugCard(c, measured = Rect(600f, 600f, 1000f, 700f), onScreen = Rect(700f, 620f, 1000f, 700f))
     }
 
     @Test
@@ -263,12 +275,17 @@ class ScaledNodeChromeBoundsTest {
         )
         val c = controller(stack)
         val code = Size(300f, 80f)
-        val inLayout = DocumentElementArrangeOps.chromeContentSize(c, "card", code)
-        assertEquals(code, inLayout, "a local layout box keeps the local size")
-        // Layout (300, 150)-(700, 250); the code covers (300, 150)-(600, 230); the stack doubles it about (200, 100).
+        val layout = Rect(300f, 150f, 700f, 250f)
+        assertRectNear(layout, DocumentElementArrangeOps.nodeChromeLayoutBounds(c, "card"), "the local layout box")
+        assertRectNear(
+            Rect(300f, 150f, 600f, 230f),
+            DocumentElementArrangeOps.contentLayoutBounds(c, "card", layout, code),
+            "the local layout box clipped to the code",
+        )
+        // The code covers (300, 150)-(600, 230); the stack doubles it about (200, 100).
         assertRectNear(
             Rect(400f, 200f, 1000f, 360f),
-            DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", content = inLayout),
+            DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", content = code),
             "the drawn bounds of the card",
         )
     }
