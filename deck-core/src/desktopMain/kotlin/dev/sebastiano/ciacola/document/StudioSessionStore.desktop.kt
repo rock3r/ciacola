@@ -37,6 +37,8 @@ data class WorkspaceLayoutState(
     val collapsedInspectorSections: List<String> = emptyList(),
     /** For each set of connected screens, the id of the screen that shows the slides when presenting. */
     val presentScreenChoices: Map<String, String> = emptyMap(),
+    /** For each set of connected screens, the id of the screen that shows the presenter view when presenting. */
+    val presenterScreenChoices: Map<String, String> = emptyMap(),
     /** Whether presenting starts with a warm-up that draws every beat and transition once. */
     val presentationWarmUp: Boolean = true,
 )

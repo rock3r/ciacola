@@ -140,8 +140,8 @@ internal object WindowStateSerializer : KSerializer<WindowState> {
     }
 
     override fun serialize(encoder: Encoder, value: WindowState) = encoder.encodeStructure(descriptor) {
-        encodeStringElement(descriptor, 0, value.placement.name)
-        // Never persist isMinimized = true so quitting while minimized never launches invisible.
+        // Never persist full screen or isMinimized = true: a launch must open a normal, visible window.
+        encodeStringElement(descriptor, 0, launchPlacement(value.placement).name)
         encodeBooleanElement(descriptor, 1, false)
         if (value.position != WindowPosition.PlatformDefault) {
             encodeSerializableElement(descriptor, 2, WindowPositionSerializer, value.position)
@@ -171,6 +171,13 @@ internal object WindowStateSerializer : KSerializer<WindowState> {
             }
         }
         val safePosition = clampWindowPositionToScreens(position, size, connectedScreenBounds())
-        WindowState(placement, isMinimized = false, safePosition, size)
+        WindowState(launchPlacement(placement), isMinimized = false, safePosition, size)
     }
 }
+
+/**
+ * The placement a window opens with for a saved [placement]. Full screen is only ever entered on
+ * purpose (to present), so a launch never starts there: it opens floating instead.
+ */
+internal fun launchPlacement(placement: WindowPlacement): WindowPlacement =
+    if (placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else placement

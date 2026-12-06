@@ -855,6 +855,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
     LaunchedEffect(presenterWindow, presentMode) {
         if (presentMode) presenterWindow.controller.logNavigation()
     }
+    // A presenter view the speaker moves to another screen goes back there next time.
+    LaunchedEffect(presenterWindow, presentMode) {
+        if (presentMode) presenterWindow.controller.rememberPresenterScreenWhilePresenting()
+    }
 
     var reviewWindowHolder by remember { mutableStateOf<SlideReviewWindow?>(null) }
     val prevReviewVisible = reviewWindowHolder?.visible == true

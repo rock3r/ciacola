@@ -9,11 +9,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
+import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import java.nio.file.Files
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -21,6 +24,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 
 @OptIn(ExperimentalTestApi::class, ExperimentalPathApi::class)
 class WindowStateFirstRunTest {
@@ -76,6 +80,36 @@ class WindowStateFirstRunTest {
                 opened = true
                 settle()
                 assertTrue(dir.resolve("timeline.json").exists(), "An opened window persists its state")
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun goingFullScreenKeepsTheFloatingBoundsOnDisk() {
+        val dir = Files.createTempDirectory("window-fullscreen-persist")
+        try {
+            runComposeUiTest {
+                var state: WindowState? = null
+                setContent {
+                    CompositionLocalProvider(LocalStoryboardDir provides dir) {
+                        state = rememberWindowState(fileName = "Story", defaultSize = DefaultStoryWindowSize)
+                    }
+                }
+                settle()
+                val file = dir.resolve("story.json")
+                val floating = file.readText()
+
+                // Presenting: the window goes full screen and takes the screen's size.
+                state!!.placement = WindowPlacement.Fullscreen
+                state!!.size = DpSize(1920.dp, 1080.dp)
+                settle()
+
+                assertEquals(floating, file.readText(), "Full screen must not replace the floating bounds")
+                val relaunched = Json.decodeFromString(WindowStateSerializer, file.readText())
+                assertEquals(WindowPlacement.Floating, relaunched.placement)
+                assertEquals(DpSize(1280.dp, 720.dp), relaunched.size)
             }
         } finally {
             dir.deleteRecursively()
