@@ -693,4 +693,86 @@ class AwtDisplayRouterTest {
         assertEquals(WindowPlacement.Floating, story.placement)
         assertEquals(Rectangle(100, 80, 1280, 720), story.bounds, "The second exit restores the first saved bounds")
     }
+
+    @Test
+    fun exitStoryFullscreenPutsTheWindowOnAConnectedScreenWhenItsScreenWasUnplugged() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(2100, 100, 1280, 720))
+        story.nowMsProvider = { scheduler.nowMs }
+        var screens = listOf(display1, display2)
+        val router = AwtDisplayRouter(
+            targetLister = { listOf(story) },
+            screensProvider = { screens },
+            scheduler = scheduler,
+            clockMillis = { scheduler.nowMs },
+            isMacOs = true,
+        )
+
+        assertTrue(router.presentStoryOn(display2))
+        scheduler.drain()
+        assertEquals(WindowPlacement.Fullscreen, story.placement)
+
+        // The external screen is unplugged while presenting: macOS moves the window to the laptop.
+        screens = listOf(display1)
+        story.setFloatingRestoreBounds(display1.bounds)
+        story.simulatedFullscreenExitDurationMs = 800L
+        story.placement = WindowPlacement.Floating
+        scheduler.drain()
+        story.placement = WindowPlacement.Fullscreen
+
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(
+            Rectangle(320, 180, 1280, 720),
+            story.bounds,
+            "The window keeps its size but lands on a connected screen, not where the unplugged one was",
+        )
+    }
+
+    @Test
+    fun boundsOnConnectedScreensKeepsBoundsWhoseTitleBarIsOnAScreen() {
+        val screens = listOf(display1.bounds, display2.bounds)
+        val onSecond = Rectangle(2100, 100, 1280, 720)
+        assertEquals(onSecond, AwtDisplayRouter.boundsOnConnectedScreens(onSecond, screens, display1.bounds))
+
+        // Straddling both screens, or hanging off the bottom, is fine: the title bar is visible.
+        val straddling = Rectangle(1500, 100, 1280, 720)
+        assertEquals(straddling, AwtDisplayRouter.boundsOnConnectedScreens(straddling, screens, display1.bounds))
+        val hangingOffTheBottom = Rectangle(100, 900, 1280, 720)
+        assertEquals(
+            hangingOffTheBottom,
+            AwtDisplayRouter.boundsOnConnectedScreens(hangingOffTheBottom, screens, display1.bounds),
+        )
+    }
+
+    @Test
+    fun boundsOnConnectedScreensMovesBoundsOffEveryScreenOntoTheFallbackAndShrinksThem() {
+        val laptopOnly = listOf(display1.bounds)
+        // Left on an unplugged screen to the right.
+        assertEquals(
+            Rectangle(320, 180, 1280, 720),
+            AwtDisplayRouter.boundsOnConnectedScreens(Rectangle(2100, 100, 1280, 720), laptopOnly, display1.bounds),
+        )
+        // Only the bottom of the window is on a screen: its title bar is above the top edge.
+        assertEquals(
+            Rectangle(320, 180, 1280, 720),
+            AwtDisplayRouter.boundsOnConnectedScreens(Rectangle(100, -700, 1280, 720), laptopOnly, display1.bounds),
+        )
+        // Bigger than the screen that is left: it shrinks to fit.
+        assertEquals(
+            Rectangle(0, 0, 1920, 1080),
+            AwtDisplayRouter.boundsOnConnectedScreens(Rectangle(2000, 0, 2560, 1440), laptopOnly, display1.bounds),
+        )
+        // A screen with a negative origin (to the left of the primary one).
+        val leftScreen = Rectangle(-1440, 0, 1440, 900)
+        assertEquals(
+            Rectangle(-1360, 90, 1280, 720),
+            AwtDisplayRouter.boundsOnConnectedScreens(Rectangle(5000, 100, 1280, 720), listOf(leftScreen), leftScreen),
+        )
+        // No screen to put it on: unchanged.
+        val lost = Rectangle(5000, 100, 1280, 720)
+        assertEquals(lost, AwtDisplayRouter.boundsOnConnectedScreens(lost, emptyList(), null))
+    }
 }

@@ -319,7 +319,20 @@ class AwtDisplayRouter internal constructor(
             // Kept until a restore completes, so presenting again mid-restore cannot replace it with
             // the transitional, screen-sized bounds.
             val saved = storyBoundsBeforeFullscreen[storyWin.key] ?: return@runOnEdt
-            restoreBoundsAfterExit(storyWin, saved, startedAtMs = clockMillis())
+            // The screen the window was on before presenting may be gone (unplugged) or smaller now.
+            val screens = screensProvider()
+            val fallback = screenForWindow(storyWin, screens)
+                ?: screens.firstOrNull { it.isPrimary }
+                ?: screens.firstOrNull()
+            val target = boundsOnConnectedScreens(saved, screens.map { it.bounds }, fallback?.bounds)
+            if (target != saved) {
+                CiacolaLoggers.Present.info(
+                    "Bounds from before presenting ({}) are not on a connected screen; restoring to {}",
+                    saved.logDescription(),
+                    target.logDescription(),
+                )
+            }
+            restoreBoundsAfterExit(storyWin, target, startedAtMs = clockMillis())
         }
         return true
     }
@@ -648,6 +661,37 @@ class AwtDisplayRouter internal constructor(
     }
 
     companion object {
+        /** The height of a macOS title bar, in points: the part of a window the user drags it by. */
+        private const val TITLE_BAR_HEIGHT = 28
+        private const val MIN_VISIBLE_TITLE_BAR_WIDTH = 64
+
+        /**
+         * [saved] when its title bar is on one of [screens], so the user can still see and drag the
+         * window. Otherwise [saved]'s size, shrunk to fit, centred on [fallback]. This happens when
+         * the screen the window was on before presenting is unplugged, or moves or shrinks so that
+         * the title bar is on no screen. macOS does not fix such bounds well: it keeps only a small
+         * corner of the window on screen. Returns [saved] when there is no screen to put it on.
+         */
+        internal fun boundsOnConnectedScreens(
+            saved: Rectangle,
+            screens: List<Rectangle>,
+            fallback: Rectangle?,
+        ): Rectangle {
+            if (saved.width <= 0 || saved.height <= 0) return saved
+            val titleBar = Rectangle(saved.x, saved.y, saved.width, minOf(TITLE_BAR_HEIGHT, saved.height))
+            val titleBarVisible = screens.any { screen ->
+                val visible = screen.intersection(titleBar)
+                !visible.isEmpty &&
+                    visible.width >= minOf(MIN_VISIBLE_TITLE_BAR_WIDTH, saved.width) &&
+                    visible.height >= titleBar.height
+            }
+            if (titleBarVisible) return saved
+            val screen = fallback?.takeIf { it.width > 0 && it.height > 0 } ?: return saved
+            val w = minOf(saved.width, screen.width)
+            val h = minOf(saved.height, screen.height)
+            return Rectangle(screen.x + (screen.width - w) / 2, screen.y + (screen.height - h) / 2, w, h)
+        }
+
         internal fun isBoundsFillingDisplay(windowBounds: Rectangle, displayBounds: Rectangle): Boolean {
             if (windowBounds.width <= 0 || windowBounds.height <= 0 ||
                 displayBounds.width <= 0 || displayBounds.height <= 0
