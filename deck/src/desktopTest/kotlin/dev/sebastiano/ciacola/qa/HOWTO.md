@@ -4,6 +4,8 @@ Package: `dev.sebastiano.ciacola.qa` (`QaStudio.kt`, `QaEvidence.kt`).
 
 All `*SpectreTest` suites run on JetBrains Runtime 25 with `apple.awt.UIElement=true`, `window.isAutoRequestFocus = false`, and Spectre's synthetic AWT driver (`RobotDriver.synthetic()`), so running tests **never steals focus or pops windows in front of the active app**, and captures **Ciacola window surfaces only** (`SkiaLayer.screenshot()`).
 
+While a `QaStudioRule` test runs, `OsMouseEventFilter` drops the mouse events that macOS sends for the real cursor. Without it, the real cursor resting over a test window could end a synthetic drag early, because its events have no button down.
+
 ## 1. Writing a scenario (`*SpectreTest.kt`)
 
 Name the class `*SpectreTest` (only `*SpectreTest` runs in `:deck:spectreTest`, and it is excluded from `:deck:desktopTest`).
