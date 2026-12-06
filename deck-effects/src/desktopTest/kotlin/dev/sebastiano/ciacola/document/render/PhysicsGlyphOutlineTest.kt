@@ -12,13 +12,24 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import kotlin.math.abs
+import org.jetbrains.skia.Font
+import org.jetbrains.skia.TextLine
+import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontStyle
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class PhysicsGlyphOutlineTest {
+
+    init {
+        // Register the Compose text stack here: the test must not depend on another class running first.
+        MagicTextV2TestSupport.ensureComposeRegistered()
+    }
 
     private fun layout(text: String, letterSpacing: TextUnit = TextUnit.Unspecified): TextLayoutResult {
         val density = Density(1f, 1f)
@@ -82,5 +93,31 @@ class PhysicsGlyphOutlineTest {
         val big = assertNotNull(glyphOutline(layout, 1..1, fontResolver = null)).bounds
         assertTrue(abs(word.right - big.right) < 0.5f, "word ends at ${word.right}, big H at ${big.right}")
         assertTrue(abs(word.top - big.top) < 0.5f, "the big H sets the word's top")
+    }
+
+    @Test
+    fun aSecondOutlineOfTheSameTextIsIdenticalToTheFirst() {
+        // The second call reuses the shaped run of the first; the outline must not change.
+        val first = assertNotNull(glyphOutline(layout("Physics"), 0..6, fontResolver = null))
+        val second = assertNotNull(glyphOutline(layout("Physics"), 0..6, fontResolver = null))
+        assertContentEquals(first.serializeToBytes(), second.serializeToBytes())
+    }
+
+    @Test
+    fun shapedRunsAreKeptApartBySizeAndText() {
+        val typeface = assertNotNull(FontMgr.default.legacyMakeTypeface("", FontStyle.NORMAL))
+        Font(typeface, 40f).use { small ->
+            Font(typeface, 80f).use { large ->
+                val a = shapeRun(small, typeface.uniqueId, "AV")
+                val b = shapeRun(large, typeface.uniqueId, "AV")
+                val c = shapeRun(small, typeface.uniqueId, "VA")
+                assertTrue(b.positions[2] > a.positions[2] * 1.5f, "the larger run is wider")
+                assertContentEquals(a.glyphs.reversedArray(), c.glyphs)
+                TextLine.make("AV", small).use { fresh ->
+                    assertContentEquals(fresh.glyphs, a.glyphs)
+                    assertContentEquals(fresh.positions, a.positions)
+                }
+            }
+        }
     }
 }

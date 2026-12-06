@@ -129,7 +129,7 @@ internal fun glyphOutline(layout: TextLayoutResult, range: IntRange, fontResolve
                 Font(typeface, sizePx).use { font ->
                     font.isSubpixel = true
                     font.hinting = FontHinting.NONE
-                    if (!addShaped(out, font, piece, layout, i)) return null
+                    if (!addShaped(out, font, typeface.uniqueId, piece, layout, i)) return null
                 }
             }
             i = end
@@ -151,19 +151,46 @@ private fun spanStyleAt(layout: TextLayoutResult, offset: Int): SpanStyle {
 private fun charSize(text: String, i: Int, last: Int): Int = if (text[i].isHighSurrogate() && i < last) 2 else 1
 
 /** Adds [chars] shaped with [font] at the layout position of [offset] to [out]; false when a glyph has no outline. */
-private fun addShaped(out: PathBuilder, font: Font, chars: String, layout: TextLayoutResult, offset: Int): Boolean {
+private fun addShaped(out: PathBuilder, font: Font, typefaceId: Int, chars: String, layout: TextLayoutResult, offset: Int): Boolean {
     val originX = layout.getHorizontalPosition(offset, usePrimaryDirection = true)
     val baseline = layout.getLineBaseline(layout.getLineForOffset(offset))
-    TextLine.make(chars, font).use { shaped ->
-        val glyphs = shaped.glyphs
-        val positions = shaped.positions
-        for (g in glyphs.indices) {
-            val path = font.getPath(glyphs[g]) ?: return false
-            out.addPath(path, originX + positions[g * 2], baseline + positions[g * 2 + 1])
-            path.close()
-        }
+    val shaped = shapeRun(font, typefaceId, chars)
+    val glyphs = shaped.glyphs
+    val positions = shaped.positions
+    for (g in glyphs.indices) {
+        val path = font.getPath(glyphs[g]) ?: return false
+        out.addPath(path, originX + positions[g * 2], baseline + positions[g * 2 + 1])
+        path.close()
     }
     return true
+}
+
+/** The glyph IDs of a shaped run and their `x, y` positions, as [TextLine] returns them. */
+internal class ShapedRun(val glyphs: ShortArray, val positions: FloatArray)
+
+/**
+ * Shapes [chars] with [font] (whose typeface has [typefaceId]), reusing an earlier result for the same typeface, size and text.
+ *
+ * Shaping every piece again costs tens of milliseconds on the first frame of a physics slide, and
+ * each render session (the warm-up, the stage, the presenter's preview) builds its own bodies. The
+ * font settings that change shaping are fixed by [glyphOutline], so the key needs only the typeface,
+ * the size and the text. Callers must not change the returned arrays.
+ */
+internal fun shapeRun(font: Font, typefaceId: Int, chars: String): ShapedRun {
+    val key = ShapeKey(typefaceId, font.size.toRawBits(), chars)
+    synchronized(shapedRuns) { shapedRuns[key] }?.let { return it }
+    val run = TextLine.make(chars, font).use { ShapedRun(it.glyphs, it.positions) }
+    synchronized(shapedRuns) { shapedRuns[key] = run }
+    return run
+}
+
+private data class ShapeKey(val typefaceId: Int, val sizeBits: Int, val chars: String)
+
+private const val SHAPED_RUN_CACHE_SIZE = 4096
+
+/** Least recently used shaped runs, shared by every render session. */
+private val shapedRuns = object : LinkedHashMap<ShapeKey, ShapedRun>(256, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ShapeKey, ShapedRun>): Boolean = size > SHAPED_RUN_CACHE_SIZE
 }
 
 private const val DEFAULT_TEXT_PX = 16f
