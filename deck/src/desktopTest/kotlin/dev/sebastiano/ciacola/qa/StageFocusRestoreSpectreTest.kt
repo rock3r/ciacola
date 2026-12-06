@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.qa
 
+import androidx.compose.runtime.withFrameNanos
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
 import dev.sebastiano.ciacola.studio.StudioMode
@@ -7,7 +8,7 @@ import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.event.KeyEvent
 import kotlin.test.Test
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 
 /**
@@ -34,7 +35,8 @@ class StageFocusRestoreSpectreTest {
             settle()
             automator.click(automator.waitForNode(tag = "ciacola-app-bar-mode-present", timeout = 5.seconds))
             automator.waitUntil(description = "studio closed in Present mode", timeout = 5.seconds) { !timelineWindow.authoringActive }
-            settle()
+            // Keys go to the element that has the keyboard: wait until Present hands it to the stage.
+            awaitStageKeyboard("Present hands the keyboard to the stage")
 
             automator.pressKey(KeyEvent.VK_RIGHT)
             automator.waitUntil(description = "→ after closing Studio reaches (0, 1)", timeout = 5.seconds) {
@@ -70,9 +72,7 @@ class StageFocusRestoreSpectreTest {
             automator.waitUntil(description = "F5 from the X field starts presenting", timeout = 5.seconds) {
                 studioWorkspace.mode == StudioMode.Present
             }
-            automator.waitUntil(description = "Present hands the keyboard to the stage", timeout = 5.seconds) {
-                review.stageHasFocus
-            }
+            awaitStageKeyboard("Present hands the keyboard to the stage")
             automator.pressKey(KeyEvent.VK_PAGE_DOWN)
             automator.waitUntil(description = "Page Down then steps one build step", timeout = 5.seconds) {
                 animatic.currentIndex == Storyboard.Index(0, 1)
@@ -89,9 +89,7 @@ class StageFocusRestoreSpectreTest {
             automator.waitUntil(description = "Shift+F5 stops presenting", timeout = 5.seconds) {
                 studioWorkspace.mode == StudioMode.Edit
             }
-            automator.waitUntil(description = "the stage has the keyboard again", timeout = 5.seconds) {
-                review.stageHasFocus
-            }
+            awaitStageKeyboard("the stage has the keyboard again")
             // Esc stopping the show is covered by ClickerKeysTest: this harness's overview does not
             // route an unhandled Esc to the workspace.
         }
@@ -113,8 +111,7 @@ class StageFocusRestoreSpectreTest {
             automator.waitUntil(description = "composer closed", timeout = 5.seconds) { review.pendingSelection == null }
             onUi { review.inspectModeEnabled = false }
             automator.waitUntil(description = "inspect off", timeout = 5.seconds) { !review.inspectModeEnabled }
-            settle()
-            delay(700)
+            awaitStageKeyboard("the stage has the keyboard again")
 
             val before = animatic.currentIndex
             automator.pressKey(KeyEvent.VK_RIGHT)
@@ -127,5 +124,28 @@ class StageFocusRestoreSpectreTest {
                 automator.findByText("FOUNDATION / PROVISIONAL", true).size > 1
             }
         }
+    }
+
+    /**
+     * Waits until the stage holds the keyboard for [STAGE_KEYBOARD_HELD_FRAMES] frames in a row. After a
+     * mode change or a closed popup, focus can reach the stage and leave it again for a few frames,
+     * while Studio keeps asking for it until it holds (StudioWorkspaceAuthoring). A key sent in that
+     * window has no recipient.
+     */
+    private suspend fun QaStudio.awaitStageKeyboard(description: String) {
+        automator.waitUntil(description = description, timeout = 5.seconds) { review.stageHasFocus }
+        onUi {
+            withTimeout(5.seconds) {
+                var held = 0
+                while (held < STAGE_KEYBOARD_HELD_FRAMES) {
+                    withFrameNanos { }
+                    held = if (review.stageHasFocus) held + 1 else 0
+                }
+            }
+        }
+    }
+
+    private companion object {
+        const val STAGE_KEYBOARD_HELD_FRAMES = 3
     }
 }

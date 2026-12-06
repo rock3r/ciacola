@@ -250,34 +250,6 @@ class QaStudioRule : TestRule {
 }
 
 /**
- * Reflective handle on Spectre's internal `SyntheticRobotAdapter` so tests can perform gestures
- * that hold modifier keys across wheel notches, drag with middle/secondary mouse buttons, or hold
- * `Space` / `Ctrl` during drags without touching real OS HID input or stealing focus.
- */
-class SyntheticInput(rootWindow: AwtWindow? = null) {
-    private val adapter: Any = run {
-        val cls = Class.forName("dev.sebastiano.spectre.core.SyntheticRobotAdapter")
-        if (rootWindow != null) {
-            cls.getConstructor(AwtWindow::class.java).newInstance(rootWindow)
-        } else {
-            cls.getConstructor().newInstance()
-        }
-    }
-
-    private fun call(name: String, vararg args: Int) {
-        val types = Array(args.size) { Int::class.javaPrimitiveType!! }
-        adapter.javaClass.getMethod(name, *types).invoke(adapter, *args.toTypedArray())
-    }
-
-    fun mouseMove(x: Int, y: Int) = call("mouseMove", x, y)
-    fun mousePress(buttons: Int = InputEvent.BUTTON1_DOWN_MASK) = call("mousePress", buttons)
-    fun mouseRelease(buttons: Int = InputEvent.BUTTON1_DOWN_MASK) = call("mouseRelease", buttons)
-    fun mouseWheel(notches: Int) = call("mouseWheel", notches)
-    fun keyPress(keyCode: Int) = call("keyPress", keyCode)
-    fun keyRelease(keyCode: Int) = call("keyRelease", keyCode)
-}
-
-/**
  * Live handle to an isolated document-backed Ciacola Studio session running inside a real
  * [ComposeWindow] without stealing OS focus.
  */
@@ -360,7 +332,8 @@ class QaStudio internal constructor(
     val warmUpController: PresentationWarmUpController
         get() = checkNotNull(warmUpControllerRef.get()) { "Presentation warm-up is not wired" }
 
-    val input: SyntheticInput by lazy { SyntheticInput() }
+    /** Input for the Story window: keys that no focused element takes go to it, as to the key window. */
+    val input: SyntheticInput by lazy { SyntheticInput(window) }
 
     val detachedTimelineWindow: ComposeWindow?
         get() = detachedTimelineWindowRef.get()

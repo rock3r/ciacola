@@ -163,8 +163,9 @@ class ShowModeNavigationFocusSpectreTest {
             assertFalse(presenterWindow.visible, "Presenter View must start closed")
             settle()
 
-            // Press F2 from Story window -> opens Presenter View.
-            automator.pressKey(KeyEvent.VK_F2)
+            // Press F2 from Story window -> opens Presenter View. Nothing in it has the keyboard yet, so the key
+            // goes to the window itself, as it does when the Story window is the key window.
+            inputFor(window).tap(KeyEvent.VK_F2)
             automator.waitUntil(description = "F2 opens Presenter View window", timeout = 10.seconds) {
                 presenterWindow.visible && presenterComposeWindow?.isShowing == true
             }
