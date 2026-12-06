@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -245,24 +246,28 @@ fun DocumentStageDirectEditOverlay(
 
     // The node's layout bounds (its frame on the stage), for text baselines and the W × H readout.
     // A measured size is taken back out of scaled ancestors, so the drawn bounds scale it once.
-    // A node that draws less than its frame (a code card that hugs its code) is clipped to what it
-    // draws, so the outline, handles, readout and resize start from the visible card.
+    // What a node that draws less than its frame (a code card that hugs its code) covers in it.
+    fun contentOf(n: NodeSpec): Size? = inspectionRegistry?.contentSizeOf(n.id)
+
+    // The node's layout bounds. Without its own transform, a hugging node is clipped to what it draws,
+    // so the readout and the resize start from the visible card. With a transform, the full frame is
+    // kept: the transform pivots about it, and the drawn bounds below clip only the mapped corners.
     fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeChromeLayoutBounds(
         controller = controller,
         nodeId = n.id,
         stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-    )?.let { NodeContentExtent.clip(it, inspectionRegistry?.contentSizeOf(n.id)) }
+    )?.let { if (NodeDrawTransform.hasTransform(n)) it else NodeContentExtent.clip(it, contentOf(n)) }
 
-    // Where the node draws: its layout bounds through its `scale` about `origin`, `rotation` and `offset`.
-    // Smart guides snap to these, never to the widened hit rect below. [clipToContent] also clips a
-    // [layoutOverride] (a resize preview) to the content; resize mapping turns it off to stay linear.
+    // Where the node draws: its layout bounds through its `scale` about `origin`, `rotation` and `offset`,
+    // clipped to what it draws when [clipToContent]. Smart guides snap to these, never to the widened
+    // hit rect below. Resize mapping turns the clip off, so its layout-to-drawn map stays linear.
     fun nodeDrawnBounds(n: NodeSpec, layoutOverride: Rect? = null, clipToContent: Boolean = true): Rect? =
         DocumentElementArrangeOps.nodeDrawnStageBounds(
             controller = controller,
             nodeId = n.id,
             stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-            layoutOverride = (layoutOverride ?: nodeStageBounds(n))
-                ?.let { if (clipToContent) NodeContentExtent.clip(it, inspectionRegistry?.contentSizeOf(n.id)) else it },
+            layoutOverride = layoutOverride ?: nodeStageBounds(n),
+            content = if (clipToContent) contentOf(n) else null,
         )
 
     // Selection chrome and hit testing: at least 16 overlay px per side, so tiny nodes stay grabbable.

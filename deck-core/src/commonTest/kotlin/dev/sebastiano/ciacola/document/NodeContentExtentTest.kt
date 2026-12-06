@@ -33,4 +33,15 @@ class NodeContentExtentTest {
         extent.update(null)
         assertEquals(null, extent.size)
     }
+
+    @Test
+    fun drawnBoundsPivotAboutTheFullFrameAndMapOnlyTheDrawnPart() {
+        // Frame 800 x 200 at (100, 100), centre (500, 200). The card covers its left 300 units.
+        val node = NodeSpec(id = "code", scale = ScaleValue.Uniform(2.0))
+        val content = Size(300f, 200f)
+        // x: 100..400 scaled 2x about 500 gives -300..300; y: 100..300 about 200 gives 0..400.
+        assertEquals(Rect(-300f, 0f, 300f, 400f), NodeDrawTransform.drawnBounds(node, frame.copy(top = 100f, bottom = 300f), content))
+        // Without a transform the drawn part is the clipped frame.
+        assertEquals(Rect(100f, 50f, 400f, 250f), NodeDrawTransform.drawnBounds(NodeSpec(id = "plain"), frame, content))
+    }
 }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.platform.testTag
@@ -81,6 +82,7 @@ class NodeDrawnBoundsTest {
         val liveDrawnBounds: Rect?,
         val reviewBounds: Rect?,
         val contentBounds: Rect?,
+        val contentSize: Size?,
     )
 
     private fun render(node: NodeSpec, contentTag: String? = "panel-content"): Rendered {
@@ -123,6 +125,7 @@ class NodeDrawnBoundsTest {
                     liveDrawnBounds = registry.liveDrawnStageBoundsOf(node.id),
                     reviewBounds = review,
                     contentBounds = content,
+                    contentSize = registry.contentSizeOf(node.id),
                 )
             }
         }
@@ -201,14 +204,45 @@ class NodeDrawnBoundsTest {
         assertRectNear(expected, r.reviewBounds, "review target bounds")
     }
 
-    private fun huggingCode(id: String, scale: Double? = null) = NodeSpec(
+    private fun huggingCode(
+        id: String,
+        scale: Double? = null,
+        origin: Vec2? = scale?.let { Vec2(0.0, 0.0) },
+        rotation: Double = 0.0,
+    ) = NodeSpec(
         id = id,
         // Far wider than one short line of code: the card hugs the code at the frame's left edge.
         frame = FrameSpec(x = 60.0, y = 80.0, w = 800.0, h = 120.0),
         scale = scale?.let { ScaleValue.Uniform(it) },
-        origin = scale?.let { Vec2(0.0, 0.0) },
+        origin = origin,
+        rotation = rotation,
         code = CodePayload(value = "val x = 1", language = "kotlin"),
     )
+
+    /**
+     * A transformed card that hugs its code pivots about its full frame, as the renderer's layer
+     * does. Studio's outline (the same [NodeDrawTransform.drawnBounds] the stage overlay uses), the
+     * live inspection bounds and the review target all agree on it.
+     */
+    private fun checkTransformedHuggingCard(node: NodeSpec) {
+        val r = render(node, contentTag = null)
+        val size = assertNotNull(r.contentSize, "the card reports its drawn size")
+        val frame = Rect(60f, 80f, 860f, 200f)
+        val expected = NodeDrawTransform.drawnBounds(node, frame, size)
+        assertRectNear(expected, r.liveDrawnBounds, "live inspection bounds")
+        assertRectNear(expected, r.reviewBounds, "review target bounds")
+        // A pivot about the clipped card instead of the frame lands elsewhere: the check can tell them apart.
+        val wrongPivot = NodeDrawTransform.drawnBounds(node, Rect(60f, 80f, 60f + size.width, 80f + size.height))
+        assertTrue(abs(wrongPivot.left - expected.left) > 20f || abs(wrongPivot.top - expected.top) > 20f, "fixture discriminates pivots")
+    }
+
+    @Test
+    fun `rotated code card that hugs its code pivots about its full frame`() =
+        checkTransformedHuggingCard(huggingCode("rot", rotation = 90.0))
+
+    @Test
+    fun `code card scaled about a corner origin pivots about its full frame`() =
+        checkTransformedHuggingCard(huggingCode("org", scale = 1.5, origin = Vec2(1.0, 1.0)))
 
     @Test
     fun `code card that hugs its code is outlined at the card, not the frame`() {

@@ -37,9 +37,18 @@ object NodeDrawTransform {
         h = layout.height.toDouble(),
     )
 
-    /** The axis-aligned bounds of what [node] draws when it is laid out at [layout] (same space). */
-    fun drawnBounds(node: NodeSpec, layout: Rect): Rect =
-        if (!hasTransform(node)) layout else mappedBounds(matrix(node, layout), layout.width, layout.height)
+    /**
+     * The axis-aligned bounds of what [node] draws when it is laid out at [layout] (same space).
+     *
+     * With [content] (see [NodeContentExtent]), only that part of the box from its top-left corner
+     * is drawn. The transform still pivots about the full [layout] box, as the renderer's layer
+     * does, and only the corners of the drawn part are mapped through it.
+     */
+    fun drawnBounds(node: NodeSpec, layout: Rect, content: Size? = null): Rect {
+        val drawn = NodeContentExtent.clip(Rect(0f, 0f, layout.width, layout.height), content)
+        if (!hasTransform(node)) return drawn.translate(layout.left, layout.top)
+        return mappedBounds(matrix(node, layout), drawn.width, drawn.height)
+    }
 
     /**
      * The layout rect whose drawn bounds are [drawn], where [forward] maps a layout rect to the

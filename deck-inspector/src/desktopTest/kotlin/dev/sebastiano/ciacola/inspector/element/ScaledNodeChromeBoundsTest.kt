@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -188,5 +190,34 @@ class ScaledNodeChromeBoundsTest {
         val pulledLayout = NodeDrawTransform.layoutForDrawn(centred, pulled)
         assertEquals(1190f + 50f, pulledLayout.width, 0.01f, "the frame widens by 70 / 1.4")
         assertRectNear(pulled, NodeDrawTransform.drawnBounds(centred, pulledLayout), "the drawn right edge stays put")
+    }
+
+    @Test
+    fun transformedCodeCardThatHugsItsCodePivotsAboutItsFullFrame() {
+        val frame = Rect(60f, 80f, 860f, 200f)
+        val card = Size(300f, 120f)
+        for (node in listOf(
+            NodeSpec(id = "rot", frame = FrameSpec(x = 60.0, y = 80.0, w = 800.0, h = 120.0), rotation = 90.0, code = CodePayload(value = "val x = 1")),
+            NodeSpec(
+                id = "org",
+                frame = FrameSpec(x = 60.0, y = 80.0, w = 800.0, h = 120.0),
+                scale = ScaleValue.Uniform(1.5),
+                origin = Vec2(1.0, 1.0),
+                code = CodePayload(value = "val x = 1"),
+            ),
+        )) {
+            val c = controller(node)
+            // The overlay passes the full frame and the card size: the same bounds the renderer reports.
+            assertRectNear(
+                NodeDrawTransform.drawnBounds(node, frame, card),
+                DocumentElementArrangeOps.nodeDrawnStageBounds(c, node.id, layoutOverride = frame, content = card),
+                "${node.id}: drawn bounds of the card",
+            )
+            assertRectNear(
+                NodeDrawTransform.drawnBounds(node, frame, card),
+                DocumentElementArrangeOps.nodeDrawnStageBounds(c, node.id, content = card),
+                "${node.id}: drawn bounds from the document frame",
+            )
+        }
     }
 }

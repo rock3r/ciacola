@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -268,20 +269,26 @@ object DocumentElementArrangeOps {
      *
      * A node placed from measured stage bounds (no explicit `frame.x` / `frame.y`, or a flow child)
      * already has its ancestors' layers in those bounds, so only its own transform is added.
+     *
+     * [content] is the part of the layout box the node draws in (a code card that hugs its code,
+     * see `NodeContentExtent`). The transform still pivots about the full layout box.
      */
     fun nodeDrawnStageBounds(
         controller: DocumentElementInspectorController,
         nodeId: String,
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
         layoutOverride: Rect? = null,
+        content: Size? = null,
     ): Rect? {
         val slide = controller.activeSlide() ?: return null
         val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
         val layout = layoutOverride ?: nodeChromeLayoutBounds(controller, nodeId, stageBoundsProvider) ?: return null
+        // The transform pivots about the full layout box; only the drawn part's corners are mapped.
         var m = NodeDrawTransform.matrix(node, layout)
         if (isPlacedFromFrame(node, chain)) ancestorLayers(controller, chain, stageBoundsProvider)?.let { m = it * m }
-        return NodeDrawTransform.mappedBounds(m, layout.width, layout.height)
+        val drawn = NodeContentExtent.clip(Rect(0f, 0f, layout.width, layout.height), content)
+        return NodeDrawTransform.mappedBounds(m, drawn.width, drawn.height)
     }
 
     private fun isPlacedFromFrame(node: NodeSpec, chain: List<NodeSpec>): Boolean =
