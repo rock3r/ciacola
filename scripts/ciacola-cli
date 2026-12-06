@@ -36,31 +36,38 @@ current_stage_dir() {
   printf '%s\n' "$cli_dir/stages/$id"
 }
 
-# Prints the first source or build file that is newer than the stamp, if there is one. Deck files
-# and the deck resources folder are left out: the staged runtime reads them from disk.
-first_newer_source() {
-  local stamp="$1"
+# Prints the source and build files the stage is made from, one per line, or with a stamp file
+# only the ones newer than it. Deck files and the deck resources folder are left out: the staged
+# runtime reads them from disk.
+source_files() {
+  local newer=()
+  [[ $# -gt 0 ]] && newer=(-newer "$1")
   (
     cd "$repo_root"
-    {
-      find . -mindepth 1 -maxdepth 3 \( -name build -o -name '.*' -o -name node_modules \) -prune -o \
-        \( -name '*.kts' -o -name 'gradle.properties' -o -name 'libs.versions.toml' \) \
-        -newer "$stamp" -print
-      # Module sources: <module>/src and third-party/<module>/src.
-      find ./*/src ./third-party/*/src \
-        -path './deck/src/desktopMain/resources' -prune -o \
-        -path '*/src/*Test' -prune -o \
-        -path '*/src/test' -prune -o \
-        -type f -newer "$stamp" -print 2>/dev/null
-    } | head -n 1
+    find . -mindepth 1 -maxdepth 3 \( -name build -o -name '.*' -o -name node_modules \) -prune -o \
+      \( -name '*.kts' -o -name 'gradle.properties' -o -name 'libs.versions.toml' \) \
+      ${newer[@]+"${newer[@]}"} -print
+    # Module sources: <module>/src and third-party/<module>/src.
+    find ./*/src ./third-party/*/src \
+      -path './deck/src/desktopMain/resources' -prune -o \
+      -path '*/src/*Test' -prune -o \
+      -path '*/src/test' -prune -o \
+      -type f ${newer[@]+"${newer[@]}"} -print 2>/dev/null || true
   )
+}
+
+# A checksum of the list of source and build files. A deleted or renamed file changes it, even
+# though no file is newer than the stamp.
+source_inventory() {
+  source_files | LC_ALL=C sort | shasum -a 256 | cut -d ' ' -f 1
 }
 
 is_stale() {
   local stage
   stage="$(current_stage_dir)" || return 0
-  [[ -f "$stage/stamp" ]] || return 0
-  [[ -z "$(first_newer_source "$stage/stamp")" ]] || return 0
+  [[ -f "$stage/stamp" && -f "$stage/inputs" ]] || return 0
+  [[ -z "$(source_files "$stage/stamp" | head -n 1)" ]] || return 0
+  [[ "$(<"$stage/inputs")" == "$(source_inventory)" ]] || return 0
   return 1
 }
 
@@ -103,6 +110,8 @@ stage() {
     local marker="$lock_dir/started"
     # The stamp gets the time staging started, so a file saved during the build counts as newer.
     touch "$marker"
+    local inventory
+    inventory="$(source_inventory)"
     echo "ciacola-cli: Kotlin or build files changed; staging the runtime with Gradle..." >&2
     (cd "$repo_root" && ./gradlew --quiet :deck:stageCli) >&2
     local staged
@@ -111,6 +120,8 @@ stage() {
       exit 1
     }
     touch -r "$marker" "$staged/stamp"
+    # The list from before the build: a file added or deleted during it restages next time.
+    printf '%s\n' "$inventory" >"$staged/inputs"
   fi
   release_lock
   trap - EXIT

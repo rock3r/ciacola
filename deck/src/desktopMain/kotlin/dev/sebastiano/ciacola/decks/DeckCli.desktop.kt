@@ -71,25 +71,30 @@ object DeckCli {
     internal fun resolve(step: List<String>): Invocation {
         val name = step.first()
         val rest = step.drop(1)
-        if (name == "agent") return withSystemProperties(rest) { Invocation(DeckCliTool.Agent, it) }
+        if (name == "agent") return withSystemProperties(rest) { args, _ -> Invocation(DeckCliTool.Agent, args) }
         val command = DeckCliCommands.find(name)
             ?: throw IllegalArgumentException("Unknown command '$name'. Run `scripts/ciacola-cli help` for the list.")
         val isGradleName = command.gradleTask.isNotEmpty() && name.removePrefix(":deck:") == command.gradleTask
         return if (isGradleName) {
             resolveGradleStyle(command, rest)
         } else {
-            withSystemProperties(rest) { resolveNative(command, it) }
+            withSystemProperties(rest) { args, properties ->
+                resolveNative(command, args, properties[DECKS_DIR_SYSTEM_PROPERTY])
+            }
         }
     }
 
     /** Takes `-D<key>=<value>` arguments out of [args] and sets them while the step runs. */
-    private fun withSystemProperties(args: List<String>, resolve: (List<String>) -> Invocation): Invocation {
+    private fun withSystemProperties(
+        args: List<String>,
+        resolve: (List<String>, Map<String, String>) -> Invocation,
+    ): Invocation {
         val (properties, rest) = args.partition { it.startsWith("-D") && it.length > 2 }
-        val invocation = resolve(rest)
         val systemProperties = properties.associate { arg ->
             val definition = arg.substring(2)
             definition.substringBefore('=') to definition.substringAfter('=', "")
         }
+        val invocation = resolve(rest, systemProperties)
         return invocation.copy(systemProperties = invocation.systemProperties + systemProperties)
     }
 
@@ -102,7 +107,7 @@ object DeckCli {
     }
 
     /** `lint --deck=x --json`: the tool's own flags, plus the mode flag and the default --dir. */
-    private fun resolveNative(command: DeckCliCommand, rest: List<String>): Invocation {
+    private fun resolveNative(command: DeckCliCommand, rest: List<String>, decksOverride: String?): Invocation {
         val args = mutableListOf<String>()
         when (command.name) {
             "capture-request" -> {
@@ -123,7 +128,7 @@ object DeckCli {
         }
         args += command.modeArgs
         if (command.addsDir && rest.none { it.startsWith("--dir=") }) {
-            defaultDecksDir(command, null)?.let { args += "--dir=$it" }
+            defaultDecksDir(command, decksOverride)?.let { args += "--dir=$it" }
         }
         args += rest
         return Invocation(command.tool, args)

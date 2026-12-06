@@ -45,6 +45,15 @@ class DeckCliTest {
     }
 
     @Test
+    fun `a decks folder system property replaces the default dir of a native command`() {
+        val invocation = resolve("insights-ignore-add", "--deck=x", "-Dciacola.decks.dir=/other", "--rule=r")
+        assertEquals(listOf("--insights-ignore-add", "--dir=/other", "--deck=x", "--rule=r"), invocation.args)
+        assertEquals("/other", invocation.systemProperties["ciacola.decks.dir"])
+        // format and verify keep the repository folder, like their Gradle tasks.
+        assertEquals(listOf("--format", "--dir=$decksDir"), resolve("format", "-Dciacola.decks.dir=/other").args)
+    }
+
+    @Test
     fun `gradle task name with properties gives the task's arguments and system properties`() {
         val invocation = resolve(
             "lintDeck",
