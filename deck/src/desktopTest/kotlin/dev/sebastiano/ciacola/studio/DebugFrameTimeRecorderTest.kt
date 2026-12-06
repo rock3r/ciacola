@@ -23,8 +23,10 @@ class DebugFrameTimeRecorderTest {
         assertEquals(33.3, summary.p95Ms)
         assertEquals(50.0, summary.maxMs)
         assertEquals(3, summary.droppedFrames)
+        assertEquals(2, summary.overBudget)
+        assertEquals(1, summary.overTwoBudgets)
         assertEquals(
-            "rest slide 1 beat 0: frames=20 p50=16.7ms p95=33.3ms max=50.0ms dropped=3",
+            "rest slide 1 beat 0: frames=20 p50=16.7ms p95=33.3ms max=50.0ms dropped=3 over1x=2 over2x=1",
             summary.format(),
         )
     }

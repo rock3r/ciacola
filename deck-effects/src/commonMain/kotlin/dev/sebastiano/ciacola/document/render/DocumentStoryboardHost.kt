@@ -498,6 +498,7 @@ private fun DocumentStageHostDecorator(
     val movableSlotPool = remember { MovableSpecimenSlotPool() }
     val rootTransition = LocalStoryboardTransition.current
     val isAnimatedMount = rootTransition != null
+    if (isAnimatedMount) PrewarmParticleAtlasesEffect(doc, fontResolverHandle)
     val lookaheadStore = remember(isAnimatedMount) {
         if (isAnimatedMount) CrossSlideLookaheadGeometryStore() else null
     }

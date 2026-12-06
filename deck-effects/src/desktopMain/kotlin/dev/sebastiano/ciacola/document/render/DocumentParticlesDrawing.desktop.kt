@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.document.ParticleLook
 import dev.sebastiano.ciacola.document.ParticleLookKinds
 import dev.sebastiano.ciacola.sim.SimRandom
 import dev.sebastiano.ciacola.sim.SimState
@@ -118,8 +119,25 @@ internal object SharedParticleAtlases {
             size > MAX_ENTRIES
     }
 
-    @Synchronized
-    fun getOrBuild(key: Any, build: () -> Pair<Image, Int>): Pair<Image, Int> = lru.getOrPut(key, build)
+    /**
+     * Returns the atlas for [key], building it with [build] when there is none. The build runs
+     * outside the lock, so a slow background build (see [prewarmParticleAtlas]) never makes a frame
+     * wait for an atlas with another key. Two threads that build the same key at once both build
+     * it, and the first one to finish wins.
+     */
+    fun getOrBuild(key: Any, build: () -> Pair<Image, Int>): Pair<Image, Int> {
+        synchronized(this) { lru[key] }?.let { return it }
+        val built = build()
+        return synchronized(this) { lru.getOrPut(key) { built } }
+    }
+}
+
+/** The [SharedParticleAtlases] key of [look]. The resolver handle decides the glyph typeface. */
+internal fun particleAtlasKey(look: ParticleLook, fontResolverHandle: Any?): Any =
+    listOf(look.kind, look.glyphs, look.path, look.font, fontResolverHandle)
+
+internal actual fun prewarmParticleAtlas(look: ParticleLook, fontResolverHandle: Any?) {
+    SharedParticleAtlases.getOrBuild(particleAtlasKey(look, fontResolverHandle)) { buildAtlas(look, fontResolverHandle) }
 }
 
 internal actual fun DrawScope.drawParticleBatch(
@@ -133,10 +151,7 @@ internal actual fun DrawScope.drawParticleBatch(
     val n = p.count
     if (n == 0) return
     val spec = look.look
-    // The resolver handle is part of the key because it decides the glyph typeface.
-    cache.ensureAtlas(listOf(spec.kind, spec.glyphs, spec.path, spec.font, fontResolverHandle)) {
-        buildAtlas(look, fontResolverHandle)
-    }
+    cache.ensureAtlas(particleAtlasKey(spec, fontResolverHandle)) { buildAtlas(spec, fontResolverHandle) }
     val shader = cache.shader ?: return
     cache.ensureCapacity(n)
     val pos = cache.positions
@@ -210,8 +225,7 @@ internal actual fun DrawScope.drawParticleBatch(
 }
 
 /** Renders the look's sprites white into an atlas row of [ParticleDrawCache.CELL] cells. */
-private fun buildAtlas(look: ResolvedParticleLook, fontResolverHandle: Any?): Pair<Image, Int> {
-    val spec = look.look
+private fun buildAtlas(spec: ParticleLook, fontResolverHandle: Any?): Pair<Image, Int> {
     val cell = ParticleDrawCache.CELL
     val glyphs = if (spec.kind == ParticleLookKinds.GLYPH) {
         spec.glyphs.orEmpty().codePoints().toArray().map { String(Character.toChars(it)) }.ifEmpty { listOf("•") }
