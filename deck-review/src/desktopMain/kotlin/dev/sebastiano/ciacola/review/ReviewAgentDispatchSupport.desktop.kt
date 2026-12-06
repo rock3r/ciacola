@@ -368,6 +368,13 @@ fun generateReviewCommentId(): String {
     return "rc-$ts-$rand"
 }
 
+/**
+ * The slide as the author saw it, with the selection and the click point marked, as PNG bytes.
+ *
+ * Returns null when there is no stage picture to draw ([stageBitmap] is missing, empty, or cannot
+ * be drawn). A PNG with only the marks on a blank background would tell the agent the slide is
+ * empty, so the comment goes out without a picture and the agent renders the slide itself.
+ */
 fun encodeAnnotatedStagePng(
     stageBitmap: ImageBitmap?,
     stageWidth: Float,
@@ -375,19 +382,19 @@ fun encodeAnnotatedStagePng(
     stageX: Float,
     stageY: Float,
     highlightRect: StageRectDto?,
-): ByteArray {
-    val width = (stageBitmap?.width ?: 960).coerceAtLeast(64)
-    val height = (stageBitmap?.height ?: 540).coerceAtLeast(64)
+): ByteArray? {
+    if (stageBitmap == null || stageBitmap.width <= 0 || stageBitmap.height <= 0) return null
+    val width = stageBitmap.width.coerceAtLeast(64)
+    val height = stageBitmap.height.coerceAtLeast(64)
     val surface = Surface.makeRasterN32Premul(width, height)
     val canvas: Canvas = surface.canvas
     canvas.clear(0xFF0B0D12.toInt())
 
-    if (stageBitmap != null && stageBitmap.width > 0 && stageBitmap.height > 0) {
-        runCatching {
-            val skiaImage = Image.makeFromBitmap(stageBitmap.asSkiaBitmap())
-            canvas.drawImage(skiaImage, 0f, 0f)
-        }
-    }
+    val drewStage = runCatching {
+        val skiaImage = Image.makeFromBitmap(stageBitmap.asSkiaBitmap())
+        canvas.drawImage(skiaImage, 0f, 0f)
+    }.isSuccess
+    if (!drewStage) return null
 
     val scaleX = width / stageWidth.coerceAtLeast(1f)
     val scaleY = height / stageHeight.coerceAtLeast(1f)
@@ -430,7 +437,7 @@ fun encodeAnnotatedStagePng(
     canvas.drawCircle(px, py, radius, pinOuter)
     canvas.drawCircle(px, py, radius * 0.42f, pinInner)
 
-    return surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)?.bytes ?: ByteArray(0)
+    return surface.makeImageSnapshot().encodeToData(EncodedImageFormat.PNG)?.bytes
 }
 
 private fun SkiaRect.withRadii(radius: Float): org.jetbrains.skia.RRect =
