@@ -63,6 +63,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.LocalHostWindowDensity
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.ReviewStatusPalette
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.labelText
@@ -362,40 +363,43 @@ internal fun AnchoredCommentComposerPopup(
                         }
                     }
 
-                    TextArea(
-                        state = noteState,
-                        outline = if (validationError != null && noteState.text.isBlank()) Outline.Error else Outline.None,
-                        placeholder = {
-                            Text(
-                                text = if (pushAvailable) {
-                                    "Describe what to change (${primaryShortcutText(Key.Enter)} sends)…"
-                                } else {
-                                    "Describe what to change (${primaryShortcutText(Key.Enter)} queues)…"
-                                },
-                                style = JewelTheme.typography.regular,
-                            )
-                        },
-                        lineLimits = TextFieldLineLimits.MultiLine(
-                            minHeightInLines = 3,
-                            maxHeightInLines = 6,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onPlaced {
-                                if (!initialFocusDone && !noteFocused) {
-                                    runCatching { noteFocusRequester.requestFocus() }
+                    // Code focuses the note after a click: without this, ⌘A shows touch handles (#435).
+                    NoTouchSelectionHandles {
+                        TextArea(
+                            state = noteState,
+                            outline = if (validationError != null && noteState.text.isBlank()) Outline.Error else Outline.None,
+                            placeholder = {
+                                Text(
+                                    text = if (pushAvailable) {
+                                        "Describe what to change (${primaryShortcutText(Key.Enter)} sends)…"
+                                    } else {
+                                        "Describe what to change (${primaryShortcutText(Key.Enter)} queues)…"
+                                    },
+                                    style = JewelTheme.typography.regular,
+                                )
+                            },
+                            lineLimits = TextFieldLineLimits.MultiLine(
+                                minHeightInLines = 3,
+                                maxHeightInLines = 6,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .onPlaced {
+                                    if (!initialFocusDone && !noteFocused) {
+                                        runCatching { noteFocusRequester.requestFocus() }
+                                    }
                                 }
-                            }
-                            .onFocusChanged { state ->
-                                if (state.isFocused) {
-                                    noteFocused = true
-                                    initialFocusDone = true
+                                .onFocusChanged { state ->
+                                    if (state.isFocused) {
+                                        noteFocused = true
+                                        initialFocusDone = true
+                                    }
                                 }
-                            }
-                            .focusRequester(noteFocusRequester)
-                            .trackAuthoringTextInputFocus()
-                            .testTag("ciacola-review-note-input"),
-                    )
+                                .focusRequester(noteFocusRequester)
+                                .trackAuthoringTextInputFocus()
+                                .testTag("ciacola-review-note-input"),
+                        )
+                    }
 
                     if (validationError != null) {
                         Text(
@@ -409,16 +413,18 @@ internal fun AnchoredCommentComposerPopup(
                     // the composer only queues, and the field is a question with no purpose.
                     if (store.effectiveConversationId().isBlank() && store.agentPushAvailable()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextField(
-                                state = convIdState,
-                                outline = if (validationError != null && noteState.text.isNotBlank()) Outline.Error else Outline.None,
-                                placeholder = { Text("Target Agent Conversation ID") },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(convIdFocusRequester)
-                                    .trackAuthoringTextInputFocus()
-                                    .testTag("ciacola-review-conv-id-input"),
-                            )
+                            NoTouchSelectionHandles {
+                                TextField(
+                                    state = convIdState,
+                                    outline = if (validationError != null && noteState.text.isNotBlank()) Outline.Error else Outline.None,
+                                    placeholder = { Text("Target Agent Conversation ID") },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(convIdFocusRequester)
+                                        .trackAuthoringTextInputFocus()
+                                        .testTag("ciacola-review-conv-id-input"),
+                                )
+                            }
                             InfoText("Saved to .storyboard/review-config.json for live agentapi push.")
                         }
                     }
