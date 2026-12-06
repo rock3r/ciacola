@@ -177,7 +177,7 @@ class PresentationWarmUpSpectreTest {
             assertTrue(warmUpStatusText(warmUpController).contains("Studio is not visible"))
             val hiddenAt = completedUnits()
             val etaHidden = warmUpController.progress?.etaMillis
-            delay(3_000)
+            delay(HIDDEN_MILLIS)
             assertEquals(hiddenAt, completedUnits(), "no unit is drawn while Studio is minimised")
             assertEquals(etaHidden, warmUpController.progress?.etaMillis, "the estimate does not grow while paused")
 
@@ -185,12 +185,29 @@ class PresentationWarmUpSpectreTest {
             automator.waitUntil(description = "restoring resumes the warm-up", timeout = 10.seconds) {
                 !warmUpController.surfaceHidden && completedUnits() >= hiddenAt + 3
             }
-            // The unit that was cut short by the minimise must not carry the 3 s pause in its time.
-            val meanMillis = checkNotNull(warmUpController.progress?.meanUnitNanos) / 1_000_000L
-            assertTrue(meanMillis < 1_000L, "recent units took $meanMillis ms on average: the pause was counted")
-            val etaAfter = checkNotNull(warmUpController.progress?.etaMillis)
-            assertTrue(etaAfter <= etaBefore, "the estimate fell or held after the pause ($etaBefore -> $etaAfter ms)")
+            // The unit that was cut short by the minimise must not carry the pause in its time. The
+            // recent units include it, and a unit normally takes a fraction of a second.
+            val longestMillis = checkNotNull(warmUpController.progress?.longestRecentUnitNanos) / 1_000_000L
+            assertTrue(
+                longestMillis < HIDDEN_MILLIS / 2,
+                "a recent unit took $longestMillis ms: the $HIDDEN_MILLIS ms pause was counted as work",
+            )
+            // The estimate is the mean of a few recent units, and units cost different amounts, so it
+            // moves a little from one unit to the next. Over the next units it must fall back below the
+            // estimate before the pause. A pause counted as work would keep it several times higher.
+            automator.waitUntil(
+                description = "the estimate falls to its value before the pause ($etaBefore ms) or below",
+                timeout = 5.seconds,
+            ) {
+                val eta = warmUpController.progress?.etaMillis
+                eta != null && eta <= etaBefore
+            }
         }
+    }
+
+    private companion object {
+        /** How long the minimise test keeps Studio minimised. */
+        const val HIDDEN_MILLIS = 3_000L
     }
 
     private suspend fun QaStudio.assertNavigationWorks(start: Storyboard.Index) {

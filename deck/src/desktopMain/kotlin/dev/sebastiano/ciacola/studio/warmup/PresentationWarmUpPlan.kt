@@ -156,6 +156,13 @@ class WarmUpProgress(totalUnits: Int, private val window: Int = DEFAULT_WINDOW) 
     val meanUnitNanos: Long?
         get() = if (recentNanos.isEmpty()) null else recentNanos.sum() / recentNanos.size
 
+    /**
+     * Active time of the slowest of the recent units, or `null` before the first unit finishes. A
+     * hold that was counted as work would show here as one unit as long as the hold.
+     */
+    val longestRecentUnitNanos: Long?
+        get() = recentNanos.maxOrNull()
+
     /** Estimated time left in milliseconds, or `null` while there is no estimate yet. */
     val etaMillis: Long?
         get() {
