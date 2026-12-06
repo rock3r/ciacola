@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -501,35 +502,38 @@ private fun TransportSearchField(
         if (hadFocus) latestOnFocused()
     }
     ShortcutTooltip("Filter tracks", shortcutText(TimelineShortcuts.FindTrack)) {
-        SearchTextField(
-            state = searchState,
-            placeholder = {
-                Text(
-                    text = "Filter tracks",
-                    style = studioCaptionStyle(),
-                    color = studioSecondaryTextColor(JewelTheme.isDark),
-                    maxLines = 1,
-                )
-            },
-            modifier = Modifier
-                .width(width)
-                .height(STUDIO_CONTROL_HEIGHT)
-                .focusRequester(focusRequester)
-                .onFocusChanged { st ->
-                    if (!hadFocus && st.hasFocus) onFocused()
-                    if (hadFocus && !st.hasFocus && searchState.textFieldState.text.isEmpty()) onBlurEmpty()
-                    hadFocus = st.hasFocus
-                }
-                // Esc clears the query and leaves the field, instead of reaching the timeline's own
-                // Esc (which would clear the track selection).
-                .shortcut(StudioActions.Cancel) {
-                    searchState.textFieldState.clearText()
-                    controller.trackSearchQuery = ""
-                    focusManager.clearFocus()
-                }
-                .studioTextInputFocus()
-                .testTag("ciacola-doc-timeline-search"),
-        )
+        // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+        NoTouchSelectionHandles {
+            SearchTextField(
+                state = searchState,
+                placeholder = {
+                    Text(
+                        text = "Filter tracks",
+                        style = studioCaptionStyle(),
+                        color = studioSecondaryTextColor(JewelTheme.isDark),
+                        maxLines = 1,
+                    )
+                },
+                modifier = Modifier
+                    .width(width)
+                    .height(STUDIO_CONTROL_HEIGHT)
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { st ->
+                        if (!hadFocus && st.hasFocus) onFocused()
+                        if (hadFocus && !st.hasFocus && searchState.textFieldState.text.isEmpty()) onBlurEmpty()
+                        hadFocus = st.hasFocus
+                    }
+                    // Esc clears the query and leaves the field, instead of reaching the timeline's own
+                    // Esc (which would clear the track selection).
+                    .shortcut(StudioActions.Cancel) {
+                        searchState.textFieldState.clearText()
+                        controller.trackSearchQuery = ""
+                        focusManager.clearFocus()
+                    }
+                    .studioTextInputFocus()
+                    .testTag("ciacola-doc-timeline-search"),
+            )
+        }
     }
 }
 

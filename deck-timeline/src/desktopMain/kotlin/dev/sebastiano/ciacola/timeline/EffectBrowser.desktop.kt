@@ -48,6 +48,7 @@ import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.Link
@@ -122,26 +123,29 @@ internal fun EffectBrowserPopup(
                         )
                     },
                 )
-                SearchTextField(
-                    state = searchState,
-                    placeholder = { Text("Search effects", style = studioLabelStyle()) },
-                    undecorated = false,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(searchFocus)
-                        // Enter in the field takes the first match, as in Quick Jump.
-                        .onPreviewKeyEvent { ev ->
-                            val enter = ev.key.isEnterKey()
-                            if (ev.type == KeyEventType.KeyDown && enter) {
-                                groups.firstOrNull()?.entries?.firstOrNull()?.let(::pick)
-                                true
-                            } else {
-                                false
+                // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+                NoTouchSelectionHandles {
+                    SearchTextField(
+                        state = searchState,
+                        placeholder = { Text("Search effects", style = studioLabelStyle()) },
+                        undecorated = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(searchFocus)
+                            // Enter in the field takes the first match, as in Quick Jump.
+                            .onPreviewKeyEvent { ev ->
+                                val enter = ev.key.isEnterKey()
+                                if (ev.type == KeyEventType.KeyDown && enter) {
+                                    groups.firstOrNull()?.entries?.firstOrNull()?.let(::pick)
+                                    true
+                                } else {
+                                    false
+                                }
                             }
-                        }
-                        .studioTextInputFocus()
-                        .testTag("$tagPrefix-search"),
-                )
+                            .studioTextInputFocus()
+                            .testTag("$tagPrefix-search"),
+                    )
+                }
                 if (groups.isEmpty()) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp).testTag("$tagPrefix-no-results"),

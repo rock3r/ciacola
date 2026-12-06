@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -259,16 +260,20 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextField(
-                        state = convIdState,
-                        placeholder = { Text("Paste the agent's Conversation ID") },
-                        textStyle = inspectorBodyStyle(),
-                        modifier = Modifier
-                            .weight(1f)
-                            .focusRequester(convIdFocusRequester)
-                            .trackAuthoringTextInputFocus()
-                            .testTag("ciacola-review-panel-conv-id-input"),
-                    )
+                    // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
+                    // It adds no layout node, so the field stays the Row's weighted child.
+                    NoTouchSelectionHandles {
+                        TextField(
+                            state = convIdState,
+                            placeholder = { Text("Paste the agent's Conversation ID") },
+                            textStyle = inspectorBodyStyle(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(convIdFocusRequester)
+                                .trackAuthoringTextInputFocus()
+                                .testTag("ciacola-review-panel-conv-id-input"),
+                        )
+                    }
                     OutlinedButton(
                         onClick = {
                             store.saveConfig(
