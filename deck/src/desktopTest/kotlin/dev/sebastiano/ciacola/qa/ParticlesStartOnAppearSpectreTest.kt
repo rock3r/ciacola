@@ -90,24 +90,33 @@ class ParticlesStartOnAppearSpectreTest {
                 // Rest on beat 0 a while: a slide-start clock would have filled the systems by now.
                 delay(2500)
 
-                // The arrow keys' own navigation call: a real animated step, not a jump.
-                suspend fun stepTo(beat: Int, direction: AdvanceDirection) {
+                // The arrow keys' own navigation call: a real animated step, not a jump. Returns the first
+                // frame drawn after the step: the window keeps showing the last frame until the next one is
+                // drawn, and an inactive window can take a few hundred milliseconds to draw it.
+                suspend fun stepTo(beat: Int, direction: AdvanceDirection): BufferedImage {
+                    val before = screenshot(settleDelayMs = 0L)
                     onUi { animatic.advance(direction) }
                     automator.waitUntil(description = "stepped to beat $beat", timeout = 5.seconds) {
                         animatic.presentedIndex == Storyboard.Index(0, beat)
                     }
+                    val deadline = System.nanoTime() + 5.seconds.inWholeNanoseconds
+                    while (System.nanoTime() < deadline) {
+                        val current = screenshot(settleDelayMs = 0L)
+                        if (differingFraction(before, current, channelTolerance = 2) > 0.0) return current
+                        delay(10)
+                    }
+                    error("No frame of beat $beat was drawn within 5 s of the step")
                 }
 
-                suspend fun litCounts(name: String): Pair<Int, Int> {
-                    val image = screenshot(settleDelayMs = 0L)
+                fun litCounts(name: String, image: BufferedImage): Pair<Int, Int> {
                     ImageIO.write(image, "png", File(captures.apply { mkdirs() }, "$name.png"))
                     return lit(image, "cold") to lit(image, "warm")
                 }
 
-                stepTo(1, AdvanceDirection.Forward)
-                val (coldEarly, warmEarly) = litCounts("particles-appear-1-first-frames")
+                val firstFrame = stepTo(1, AdvanceDirection.Forward)
+                val (coldEarly, warmEarly) = litCounts("particles-appear-1-first-frames", firstFrame)
                 delay(2000)
-                val (coldLate, warmLate) = litCounts("particles-appear-2-after-2s")
+                val (coldLate, warmLate) = litCounts("particles-appear-2-after-2s", screenshot(settleDelayMs = 0L))
                 println("particles-appear: cold $coldEarly -> $coldLate, warm $warmEarly -> $warmLate, captures in $captures")
 
                 assertTrue(coldLate > 0, "the cold system emits after it appears")
@@ -117,9 +126,11 @@ class ParticlesStartOnAppearSpectreTest {
 
                 // Back and forward again: the cold system starts from empty again.
                 stepTo(0, AdvanceDirection.Backward)
-                settle()
-                stepTo(1, AdvanceDirection.Forward)
-                val (coldAgain, _) = litCounts("particles-appear-3-stepped-again")
+                // Beat 0 draws no particles: wait until it stops changing, so the next step's first frame is
+                // told apart from the last frames of this one.
+                waitForWindowVisualIdle()
+                val againFrame = stepTo(1, AdvanceDirection.Forward)
+                val (coldAgain, _) = litCounts("particles-appear-3-stepped-again", againFrame)
                 assertTrue(coldAgain * 3 < coldLate, "stepping back and forward starts empty again ($coldAgain vs $coldLate)")
             }
         }

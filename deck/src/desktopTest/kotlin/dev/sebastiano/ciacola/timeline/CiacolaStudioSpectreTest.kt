@@ -215,7 +215,12 @@ class CiacolaStudioSpectreTest {
 
                 // 0-ms "+" insert beat & right-click "Delete Build Step" structural beat editing on DeckDocumentStore.
                 assertEquals(3, store.document.slides[0].beats.size)
+                // The header "+" opens a menu (#145); Add Build Step appends the click step.
                 automator.click(automator.waitForNode(tag = "ciacola-doc-timeline-insert-beat", timeout = 5.seconds))
+                automator.waitUntil(description = "Add menu shows Add Build Step", timeout = 5.seconds) {
+                    automator.findByText("Add Build Step", exact = true).isNotEmpty()
+                }
+                awtClick(automator.findByText("Add Build Step", exact = true).first().centerOnScreen)
                 automator.waitUntil(description = "Slide 1 beat count 4", timeout = 5.seconds) {
                     store.document.slides[0].beats.size == 4
                 }
