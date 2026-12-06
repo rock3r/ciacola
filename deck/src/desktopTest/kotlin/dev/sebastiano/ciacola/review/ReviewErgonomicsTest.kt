@@ -56,9 +56,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.jetbrains.jewel.ui.component.Text
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 class ReviewErgonomicsTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     @Test
     fun composerRetainsTypedDraftAcrossEscapeAndOutsideClickUntilClearedOrSubmitted() = runComposeUiTest {
@@ -68,11 +71,11 @@ class ReviewErgonomicsTest {
             writeText("#!/bin/sh\nexit 0\n")
             Files.setPosixFilePermissions(this, PosixFilePermissions.fromString("rwxr-xr-x"))
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = { key -> if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else System.getenv(key) },
-        )
+        ))
         store.saveConfig(
             ReviewConfig(
                 conversationId = "conv-draft-retention",
@@ -231,11 +234,11 @@ class ReviewErgonomicsTest {
             writeText("#!/bin/sh\nexit 0\n")
             Files.setPosixFilePermissions(this, PosixFilePermissions.fromString("rwxr-xr-x"))
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = { key -> if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else System.getenv(key) },
-        )
+        ))
         store.saveConfig(
             ReviewConfig(
                 conversationId = "conv-pin-inspect",
@@ -336,12 +339,12 @@ class ReviewErgonomicsTest {
         val fakeEnv = mapOf(
             "ANTIGRAVITY_CONVERSATION_ID" to "conv-autodetected-ag-77",
         )
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = fakeEnv::get,
             systemPropertyProvider = { null },
-        )
+        ))
 
         assertEquals("", store.config.conversationId, "Precondition: review-config.json has blank conversationId")
         val resolved = store.resolveConversationId()
@@ -435,18 +438,18 @@ class ReviewErgonomicsTest {
         val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
 
         // 1. ANTIGRAVITY_CONVERSATION_ID fallback when others are absent.
-        val agOnlyStore = ReviewCommentStore(
+        val agOnlyStore = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = mapOf("ANTIGRAVITY_CONVERSATION_ID" to "ag-id-3")::get,
             systemPropertyProvider = { null },
-        )
+        ))
         assertEquals("ag-id-3", agOnlyStore.effectiveConversationId())
         assertTrue(agOnlyStore.resolveConversationId().isAutoDetected)
         assertEquals("ANTIGRAVITY_CONVERSATION_ID", agOnlyStore.resolveConversationId().sourceName)
 
         // 2. AGENT_CONVERSATION_ID takes precedence over ANTIGRAVITY_CONVERSATION_ID.
-        val agentAndAgStore = ReviewCommentStore(
+        val agentAndAgStore = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = mapOf(
@@ -454,12 +457,12 @@ class ReviewErgonomicsTest {
                 "ANTIGRAVITY_CONVERSATION_ID" to "ag-id-3",
             )::get,
             systemPropertyProvider = { null },
-        )
+        ))
         assertEquals("agent-id-2", agentAndAgStore.effectiveConversationId())
         assertEquals("AGENT_CONVERSATION_ID", agentAndAgStore.resolveConversationId().sourceName)
 
         // 3. CIACOLA_CONVERSATION_ID takes precedence over AGENT_CONVERSATION_ID and ANTIGRAVITY_CONVERSATION_ID.
-        val allEnvStore = ReviewCommentStore(
+        val allEnvStore = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = mapOf(
@@ -468,7 +471,7 @@ class ReviewErgonomicsTest {
                 "ANTIGRAVITY_CONVERSATION_ID" to "ag-id-3",
             )::get,
             systemPropertyProvider = { null },
-        )
+        ))
         assertEquals("ciacola-id-1", allEnvStore.effectiveConversationId())
         assertEquals("CIACOLA_CONVERSATION_ID", allEnvStore.resolveConversationId().sourceName)
 
@@ -555,11 +558,11 @@ class ReviewErgonomicsTest {
                 writeText("#!/bin/sh\nexit 0\n")
                 Files.setPosixFilePermissions(this, PosixFilePermissions.fromString("rwxr-xr-x"))
             }
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempRoot,
                 envProvider = { key -> if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else null },
-            )
+            ))
             store.saveConfig(ReviewConfig(conversationId = "conv-sidecar"))
             lateinit var coordinator: ReviewStageCoordinator
             lateinit var window: SlideReviewWindow
@@ -597,6 +600,7 @@ class ReviewErgonomicsTest {
             assertNotNull(selection, "Expected C from focused Review sidecar chrome to pin a comment")
             assertEquals(null, selection.target.nodeId, "Stale preferredTargetNodeId without visible bounds must not stick")
         } finally {
+            reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
         }
     }
@@ -668,7 +672,9 @@ class ReviewErgonomicsTest {
             try {
                 runComposeUiTest {
                     val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
-                    val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+                    val store = reviewStores.track(
+                        ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot),
+                    )
                     lateinit var coordinator: ReviewStageCoordinator
                     lateinit var tracker: AuthoringTextInputFocusTracker
                     setKeymapContent {
@@ -708,6 +714,7 @@ class ReviewErgonomicsTest {
                     captured = coordinator.pendingSelection
                 }
             } finally {
+                reviewStores.closeAll()
                 tempRoot.toFile().deleteRecursively()
             }
             return captured

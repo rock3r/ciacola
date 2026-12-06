@@ -10,6 +10,7 @@ import dev.bnorm.storyboard.easel.resolveDefaultStoryboardDir
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.ReviewTargetHit
 import dev.sebastiano.ciacola.review.SlideReviewComment
 import java.nio.file.Files
@@ -18,9 +19,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class RepoRootWorkingDirTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
+
     @Test
     fun animaticPersistenceWalksUpFromModuleSubdirectoryToRepositoryRootStoryboardDir() = runComposeUiTest {
         val fakeRepoRoot = Files.createTempDirectory("ciacola-repo-root-test").toRealPath()
@@ -69,10 +74,10 @@ class RepoRootWorkingDirTest {
         assertEquals(fakeRepoRoot, resolvedRoot)
         assertEquals(fakeRepoRoot.resolve(".storyboard"), resolvedStoryboard)
 
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = resolvedStoryboard,
             workspaceRoot = resolvedRoot,
-        )
+        ))
         val msg = store.formatAgentMessage(
             listOf(
                 SlideReviewComment(

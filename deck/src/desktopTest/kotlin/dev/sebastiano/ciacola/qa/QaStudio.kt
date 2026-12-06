@@ -156,6 +156,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
@@ -737,6 +738,9 @@ class QaStudio internal constructor(
         val story = storyWindowRef.getAndSet(null)
         val windows = listOfNotNull(detached, reviewWin, presenterWin, story)
         closeQaWindowsSafely(windows = windows, exitApp = exitApp, appThread = appThread)
+        // Closing the windows may not dispose the composition, so close the store here too, and
+        // let its IO finish before its folder goes (#288). close() runs only once per store.
+        runCatching { reviewStoreRef.getAndSet(null)?.let { runBlocking { it.closeAndAwait() } } }
         runCatching { workspaceRoot.toFile().deleteRecursively() }
     }
 }
@@ -911,6 +915,8 @@ fun launchStudio(
             val reviewStore = remember(deckStoryboardDir, tempRoot) {
                 ReviewCommentStore(storyboardDir = deckStoryboardDir, workspaceRoot = tempRoot)
             }.also(reviewStoreRef::set)
+            // A deck switch replaces the store; close the one it replaces, as Main does (#288).
+            DisposableEffect(reviewStore) { onDispose { reviewStore.close() } }
 
             val textInputTracker = remember { AuthoringTextInputFocusTracker() }.also(textInputTrackerRef::set)
             val stageInspectionRegistry = remember(activeDeck.id) { StageInspectionRegistry() }.also(inspectionRegistryRef::set)

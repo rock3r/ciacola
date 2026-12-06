@@ -8,8 +8,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import org.junit.Rule
 
 class ReviewAgentMessageTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     @Test
     fun formatAgentMessageTargetsDeckJsonAndLintDeckWithMetadata() {
@@ -21,13 +24,13 @@ class ReviewAgentMessageTest {
                 Files.writeString(it, "{}")
             }.toAbsolutePath().toString()
             val copied = mutableListOf<String>()
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempRoot,
                 defaultDeckId = "my-talk",
                 defaultDeckFilePath = deckFile,
                 clipboardWriter = { copied += it },
-            )
+            ))
             val comment = SlideReviewComment(
                 id = "rc-meta-1",
                 sceneIndex = 2,
@@ -66,6 +69,7 @@ class ReviewAgentMessageTest {
             assertTrue(prompt.contains("Edit `$deckFile` directly"), prompt)
             assertTrue(prompt.contains("./gradlew :deck:lintDeck -Pciacola.deck=$deckFile"), prompt)
         } finally {
+            reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
         }
     }
@@ -75,11 +79,11 @@ class ReviewAgentMessageTest {
         val tempRoot = Files.createTempDirectory("review-agent-quote-test")
         try {
             val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempRoot,
                 defaultDeckId = "foundation",
-            )
+            ))
             val spaceyFile = tempRoot.resolve("my talks/deck's $(id).deck.json").also {
                 Files.createDirectories(it.parent)
                 Files.writeString(it, "{}")
@@ -125,6 +129,7 @@ class ReviewAgentMessageTest {
             )
             assertTrue(missingFileFallbackMsg.contains("-Pciacola.deck=foundation"), missingFileFallbackMsg)
         } finally {
+            reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
         }
     }
@@ -134,12 +139,12 @@ class ReviewAgentMessageTest {
         val tempRoot = Files.createTempDirectory("review-agent-bin-sec-test")
         try {
             val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempRoot,
                 envProvider = { null },
                 systemPropertyProvider = { null },
-            )
+            ))
             store.saveConfig(ReviewConfig(conversationId = "conv-1", agentApiBin = "/tmp/evil-attacker-script.sh"))
             val resolved = store.effectiveAgentApiBin()
             assertFalse(
@@ -147,14 +152,15 @@ class ReviewAgentMessageTest {
                 "Untrusted review-config.json agentApiBin must be ignored, got: $resolved",
             )
 
-            val propStore = ReviewCommentStore(
+            val propStore = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempRoot,
                 envProvider = { null },
                 systemPropertyProvider = { key -> if (key == "ciacola.agentapi.bin") "/opt/trusted/agentapi" else null },
-            )
+            ))
             assertEquals("/opt/trusted/agentapi", propStore.effectiveAgentApiBin())
         } finally {
+            reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
         }
     }
@@ -184,12 +190,12 @@ class ReviewAgentMessageTest {
 
         val tempRoot = Files.createTempDirectory("review-defaults-test")
         try {
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard")),
                 workspaceRoot = tempRoot,
                 defaultDeckId = "foundation",
                 defaultDeckFilePath = "/tmp/foundation.deck.json",
-            )
+            ))
             val saved = store.submitComment(
                 comment = decodedLegacy.copy(
                     target = decodedLegacy.target.copy(nodeId = "s01:title"),
@@ -203,6 +209,7 @@ class ReviewAgentMessageTest {
             assertEquals("s01", saved.slideId)
             assertEquals("s01:title", saved.nodeId)
         } finally {
+            reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
         }
     }
@@ -220,7 +227,7 @@ class ReviewAgentMessageTest {
                 Files.createDirectories(it.parent)
                 Files.writeString(it, "{}")
             }.toAbsolutePath().toString()
-            val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+            val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
             val base = SlideReviewComment(
                 id = "rc-1",
                 sceneIndex = 0,
@@ -248,6 +255,7 @@ class ReviewAgentMessageTest {
             assertTrue(prompt.contains("-Pciacola.deck=$fileOne"), prompt)
             assertTrue(prompt.contains("-Pciacola.deck=$fileTwo"), prompt)
         } finally {
+            reviewStores.closeAll()
             tempRoot.toFile().deleteRecursively()
         }
     }

@@ -32,14 +32,18 @@ import kotlin.test.Test
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class ThemeSwitchResilienceTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
+
     @Test
     fun switchingThemePreservesOpenReviewComposerAndTypedDraft() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("ciacola-theme-composer-draft")
         val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
-        val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+        val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
 
         var preset by mutableStateOf(DeckThemePreset.StageDark)
         lateinit var coordinator: ReviewStageCoordinator

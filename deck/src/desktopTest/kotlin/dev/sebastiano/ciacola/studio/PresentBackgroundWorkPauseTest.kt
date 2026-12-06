@@ -48,6 +48,7 @@ import dev.sebastiano.ciacola.review.ReviewClaims
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.ReviewTargetHit
 import dev.sebastiano.ciacola.review.SlideReviewComment
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
@@ -69,9 +70,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class PresentBackgroundWorkPauseTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     private val reviewJson = Json {
         prettyPrint = true
@@ -302,12 +306,12 @@ class PresentBackgroundWorkPauseTest {
         )
         runBlocking { fileSync.open() }
 
-        val reviewStore = ReviewCommentStore(
+        val reviewStore = reviewStores.track(ReviewCommentStore(
             storyboardDir = reviewDir,
             workspaceRoot = tempDir,
             envProvider = { null },
             systemPropertyProvider = { null },
-        )
+        ))
         val lintController = DocumentDeckLintController(store = store, specimens = DeckSpecimenRegistry.Empty)
         lateinit var workspace: StudioWorkspaceController
         lateinit var timelineController: DocumentTimelineController
@@ -491,6 +495,7 @@ class PresentBackgroundWorkPauseTest {
             assertFalse(lintController.isPaused)
             assertFalse(lintController.isAuditing, "Idle lint controller must stay idle on exit")
         } finally {
+            reviewStores.closeAll()
             fileSync.close()
             lintController.close()
             tempDir.toFile().deleteRecursively()

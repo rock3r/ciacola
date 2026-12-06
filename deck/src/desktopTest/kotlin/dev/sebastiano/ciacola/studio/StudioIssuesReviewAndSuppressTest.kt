@@ -61,6 +61,7 @@ import dev.sebastiano.ciacola.inspector.lint.StructuralInsightRules
 import dev.sebastiano.ciacola.inspector.lint.plainLintSentence
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
@@ -78,9 +79,12 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class, ExperimentalPathApi::class)
 class StudioIssuesReviewAndSuppressTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     private fun testDoc(): DeckDocument = DeckDocument(
         id = "issues-review-doc",
@@ -158,14 +162,14 @@ class StudioIssuesReviewAndSuppressTest {
                 appPaths = appPaths,
                 configStore = configStore,
             )
-            val reviewStore = ReviewCommentStore(
+            val reviewStore = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempRoot,
                 defaultDeckId = "issues-review-doc",
                 defaultDeckFilePath = deckFile.toString(),
                 envProvider = { null },
                 systemPropertyProvider = { null },
-            )
+            ))
 
             lateinit var workspace: StudioWorkspaceController
             lateinit var reviewWindow: SlideReviewWindow
@@ -335,6 +339,7 @@ class StudioIssuesReviewAndSuppressTest {
 
             insightsController.close()
         } finally {
+            reviewStores.closeAll()
             tempRoot.deleteRecursively()
         }
     }

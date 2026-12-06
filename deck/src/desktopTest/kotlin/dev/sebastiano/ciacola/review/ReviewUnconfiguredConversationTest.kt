@@ -29,9 +29,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class ReviewUnconfiguredConversationTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
+
     @Test
     fun blankConversationIdValidatesInlineOnSendAndHudOpensReviewConfigurationPanel() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("ciacola-review-unconfigured")
@@ -43,12 +47,12 @@ class ReviewUnconfiguredConversationTest {
             // setPosixFilePermissions throws on Windows; toFile().setExecutable is portable.
             toFile().setExecutable(true)
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = { key -> if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else null },
             systemPropertyProvider = { null },
-        )
+        ))
         assertEquals("", store.effectiveConversationId(), "Precondition: fresh store must have blank Conversation ID")
 
         lateinit var coordinator: ReviewStageCoordinator

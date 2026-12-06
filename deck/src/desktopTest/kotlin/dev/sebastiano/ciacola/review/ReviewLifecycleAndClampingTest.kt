@@ -47,9 +47,12 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 class ReviewLifecycleAndClampingTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     @Test
     fun stageClampingAndDisplayNumberingHelpersEnforceBoundsAndGlobalOrdering() {
@@ -79,7 +82,7 @@ class ReviewLifecycleAndClampingTest {
     fun hudKeepsCtrlClickHintWhileApplyingHidesInOverviewAndIgnoresDragsFromHud() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("ciacola-review-hud-overview")
         val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
-        val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+        val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
         runBlocking {
             store.submitComment(
                 comment = SlideReviewComment(
@@ -185,11 +188,11 @@ class ReviewLifecycleAndClampingTest {
             writeText("#!/bin/sh\nexit 0\n")
             Files.setPosixFilePermissions(this, PosixFilePermissions.fromString("rwxr-xr-x"))
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = { key -> if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else System.getenv(key) },
-        )
+        ))
         store.saveConfig(ReviewConfig(conversationId = "conv-slide-cap"))
 
         lateinit var coordinator: ReviewStageCoordinator
@@ -299,11 +302,11 @@ class ReviewLifecycleAndClampingTest {
             writeText("#!/bin/sh\nexit 0\n")
             Files.setPosixFilePermissions(this, PosixFilePermissions.fromString("rwxr-xr-x"))
         }
-        val store = ReviewCommentStore(
+        val store = reviewStores.track(ReviewCommentStore(
             storyboardDir = storyboardDir,
             workspaceRoot = tempRoot,
             envProvider = { key -> if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else System.getenv(key) },
-        )
+        ))
         store.saveConfig(ReviewConfig(conversationId = "conv-life"))
 
         lateinit var coordinator: ReviewStageCoordinator

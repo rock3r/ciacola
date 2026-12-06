@@ -23,16 +23,19 @@ import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.junit.Rule
 
 /** Holding Ctrl arms the comment pin only where the host allows it (not in Studio's Edit mode). */
 @OptIn(ExperimentalTestApi::class)
 class ReviewHoldToInspectGateTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     private fun ctrlClickOnStage(allowed: Boolean, check: (ReviewStageCoordinator) -> Unit) =
         runComposeUiTest {
             val tempRoot = Files.createTempDirectory("ciacola-review-hold-gate")
             val storyboardDir = tempRoot.resolve(".storyboard").also { Files.createDirectories(it) }
-            val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+            val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
             lateinit var coordinator: ReviewStageCoordinator
             setContent {
                 val stageCoordinator = rememberReviewStageCoordinator()

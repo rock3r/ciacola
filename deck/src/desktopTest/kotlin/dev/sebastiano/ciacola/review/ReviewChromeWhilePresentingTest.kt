@@ -18,15 +18,20 @@ import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.test.Test
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class ReviewChromeWhilePresentingTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     /** Fullscreen presenting is audience-facing: the review HUD (and pins) stay off it unless reviewing. */
     @Test
     fun reviewHudHidesWhilePresentingFullscreenUnlessInspecting() = runComposeUiTest {
         val dir = Files.createTempDirectory("ciacola-review-presenting")
-        val store = ReviewCommentStore(storyboardDir = dir.resolve(".storyboard"), workspaceRoot = dir)
+        val store = reviewStores.track(
+            ReviewCommentStore(storyboardDir = dir.resolve(".storyboard"), workspaceRoot = dir),
+        )
         var fullscreen by mutableStateOf(false)
         lateinit var coordinator: ReviewStageCoordinator
         setContent {

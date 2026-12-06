@@ -23,9 +23,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class ReviewFeedCardsLayoutTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     private fun createFakeAgentApi(dir: java.nio.file.Path, exitCode: Int = 0): java.nio.file.Path =
         dir.resolve("fake-agentapi-$exitCode.sh").apply {
@@ -40,7 +43,7 @@ class ReviewFeedCardsLayoutTest {
         try {
             val fakeAgentSuccess = createFakeAgentApi(tempDirQueued, exitCode = 0)
             val fakeAgentFail = createFakeAgentApi(tempDirFailed, exitCode = 1)
-            val queuedStore = ReviewCommentStore(
+            val queuedStore = reviewStores.track(ReviewCommentStore(
                 storyboardDir = Files.createDirectories(tempDirQueued.resolve(".storyboard")),
                 workspaceRoot = tempDirQueued,
                 defaultDeckId = "test-deck",
@@ -52,8 +55,8 @@ class ReviewFeedCardsLayoutTest {
                     }
                 },
                 systemPropertyProvider = { null },
-            ).apply { saveConfig(config.copy(conversationId = "conv-460")) }
-            val failedStore = ReviewCommentStore(
+            )).apply { saveConfig(config.copy(conversationId = "conv-460")) }
+            val failedStore = reviewStores.track(ReviewCommentStore(
                 storyboardDir = Files.createDirectories(tempDirFailed.resolve(".storyboard")),
                 workspaceRoot = tempDirFailed,
                 defaultDeckId = "test-deck",
@@ -65,7 +68,7 @@ class ReviewFeedCardsLayoutTest {
                     }
                 },
                 systemPropertyProvider = { null },
-            ).apply { saveConfig(config.copy(conversationId = "conv-460")) }
+            )).apply { saveConfig(config.copy(conversationId = "conv-460")) }
 
             val queued = SlideReviewComment(
                 id = "rc-460-queued",
@@ -163,6 +166,7 @@ class ReviewFeedCardsLayoutTest {
             waitForIdle()
             onNodeWithTag("ciacola-review-card-discard-confirm-${queued.id}", useUnmergedTree = true).assertIsDisplayed()
         } finally {
+            reviewStores.closeAll()
             tempDirQueued.toFile().deleteRecursively()
             tempDirFailed.toFile().deleteRecursively()
         }
@@ -173,7 +177,7 @@ class ReviewFeedCardsLayoutTest {
         val tempDir = Files.createTempDirectory("ciacola-review-card-delivered-")
         try {
             val fakeAgentSuccess = createFakeAgentApi(tempDir, exitCode = 0)
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = Files.createDirectories(tempDir.resolve(".storyboard")),
                 workspaceRoot = tempDir,
                 defaultDeckId = "test-deck",
@@ -185,7 +189,7 @@ class ReviewFeedCardsLayoutTest {
                     }
                 },
                 systemPropertyProvider = { null },
-            ).apply { saveConfig(config.copy(conversationId = "conv-delivered")) }
+            )).apply { saveConfig(config.copy(conversationId = "conv-delivered")) }
             val delivered = SlideReviewComment(
                 id = "rc-delivered",
                 sceneIndex = 0,
@@ -234,6 +238,7 @@ class ReviewFeedCardsLayoutTest {
             onNodeWithTag("ciacola-review-mark-applied-${delivered.id}", useUnmergedTree = true).assertIsDisplayed()
             onNodeWithTag("ciacola-review-resolve-${delivered.id}", useUnmergedTree = true).assertIsDisplayed()
         } finally {
+            reviewStores.closeAll()
             tempDir.toFile().deleteRecursively()
         }
     }
@@ -244,7 +249,7 @@ class ReviewFeedCardsLayoutTest {
         try {
             val storyboardDir = Files.createDirectories(tempDir.resolve(".storyboard"))
             val fakeAgentApi = createFakeAgentApi(tempDir)
-            val store = ReviewCommentStore(
+            val store = reviewStores.track(ReviewCommentStore(
                 storyboardDir = storyboardDir,
                 workspaceRoot = tempDir,
                 defaultDeckId = "test-deck",
@@ -252,7 +257,7 @@ class ReviewFeedCardsLayoutTest {
                     if (key == "CIACOLA_AGENTAPI_BIN") fakeAgentApi.toAbsolutePath().toString() else null
                 },
                 systemPropertyProvider = { null },
-            )
+            ))
             val queued = SlideReviewComment(
                 id = "rc-460-unconfigured",
                 sceneIndex = 0,
@@ -311,6 +316,7 @@ class ReviewFeedCardsLayoutTest {
                 )
             }
         } finally {
+            reviewStores.closeAll()
             tempDir.toFile().deleteRecursively()
         }
     }

@@ -24,9 +24,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Rule
 
 @OptIn(ExperimentalTestApi::class)
 class ReviewPolishAndPositioningTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     @Test
     fun composerAnchorsOutsideTargetRectBelowAboveOrSideClampedToWindow() {
@@ -93,7 +96,7 @@ class ReviewPolishAndPositioningTest {
     fun emptyReviewWindowCollapsesAgentConfigBehindDisclosureAndHidesDisabledChrome() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("ciacola-review-empty-state")
         val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
-        val store = ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot)
+        val store = reviewStores.track(ReviewCommentStore(storyboardDir = storyboardDir, workspaceRoot = tempRoot))
         assertTrue(store.comments.isEmpty())
 
         setContent {
