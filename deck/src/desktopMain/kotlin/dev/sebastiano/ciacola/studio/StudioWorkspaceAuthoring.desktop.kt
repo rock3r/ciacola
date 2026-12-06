@@ -325,8 +325,9 @@ fun StudioWorkspaceSyncEffects(
     // the window entering or leaving full screen), the stage is rebuilt in a new place in the tree and
     // the slide surface around it asks for focus for itself. On a busy machine that happens well after
     // the stage first got focus. So for a fixed time after each change, give focus back to the stage
-    // whenever it loses it, but never while a text field, a popup or Studio chrome holds the keyboard,
-    // and never after the user has clicked somewhere (the inspector, a menu) since the change.
+    // when the layout took it: when the slide surface or a focus fallback holds it, or nothing does.
+    // Stop for good once the keyboard lands anywhere else (a text field, a popup, Studio chrome, a
+    // timeline or Layers control), whatever moved it there, or once the user clicks or presses Tab.
     val mode = workspace.mode
     val fullscreen = workspace.isFullscreenPresenting
     val lastLayout = remember { mutableStateOf(mode to fullscreen) }
@@ -334,7 +335,7 @@ fun StudioWorkspaceSyncEffects(
         val previous = lastLayout.value
         if (previous == (mode to fullscreen)) return@LaunchedEffect
         lastLayout.value = mode to fullscreen
-        val pressesAtChange = workspace.pointerPressCount
+        val focusMovesAtChange = workspace.userFocusMoveCount
         if (previous.first != mode) {
             withFrameNanos { }
             workspace.onRestoreStageFocus?.invoke()
@@ -343,7 +344,7 @@ fun StudioWorkspaceSyncEffects(
             while (true) {
                 snapshotFlow { workspace.isStageFocusedProvider() }.first { focused -> !focused }
                 withFrameNanos { }
-                if (!workspace.mayReturnFocusToStage(pressesAtChange)) break
+                if (!workspace.mayReturnFocusToStage(focusMovesAtChange)) break
                 if (!workspace.isStageFocusedProvider()) workspace.onRestoreStageFocus?.invoke()
             }
         }
@@ -556,8 +557,10 @@ internal fun importImageAssetWithResult(
 private const val STAGE_FOCUS_SETTLE_MS = 2_000L
 
 /**
- * Whether Studio may take the keyboard back for the stage: no text field, popup, Studio chrome or
- * overview holds it, and the user has not clicked anywhere since the press count was [pressesBefore].
+ * Whether Studio may take the keyboard back for the stage: no text field, popup, Studio chrome,
+ * authoring control or overview holds it, and the user has not clicked or pressed Tab since the
+ * count was [movesBefore].
  */
-private fun StudioWorkspaceController.mayReturnFocusToStage(pressesBefore: Int): Boolean =
-    !isTextInputActiveProvider() && !chromeHasFocus && !overviewOpen && pointerPressCount == pressesBefore
+private fun StudioWorkspaceController.mayReturnFocusToStage(movesBefore: Int): Boolean =
+    !isTextInputActiveProvider() && !chromeHasFocus && !overviewOpen &&
+        timelineWindow?.focusOnAuthoringControl != true && userFocusMoveCount == movesBefore

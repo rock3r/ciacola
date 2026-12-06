@@ -227,6 +227,8 @@ internal fun StudioShell(
                 // while presenting, so no light window paint ever bleeds through as a 1px stage edge.
                 .background(studioShellBackground(chromeVisible, chromeBackground))
                 .onPreviewKeyEvent { ev ->
+                    // Tab moves the keyboard on purpose: Studio must not pull it back to the stage.
+                    if (ev.key == Key.Tab && ev.type == KeyEventType.KeyDown) workspace.userFocusMoveCount++
                     if (ev.key != Key.Escape) return@onPreviewKeyEvent false
                     if (ev.type == KeyEventType.KeyUp && swallowEscapeKeyUp) {
                         swallowEscapeKeyUp = false
@@ -247,7 +249,7 @@ internal fun StudioShell(
                     // Initial pass, nothing consumed: only notes that the user clicked something.
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        workspace.pointerPressCount++
+                        workspace.userFocusMoveCount++
                     }
                 }
                 .testTag("ciacola-studio-shell"),

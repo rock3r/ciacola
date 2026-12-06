@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -111,6 +113,30 @@ class DocumentTimelineWindow(
      * chrome rendered outside this decorator: App Bar, Theme sheet, Issues dock).
      */
     var suppressFocusRecoveryProvider: () -> Boolean = { suppressShortcutsProvider() }
+
+    private var windowHasFocus by mutableStateOf(false)
+    // Keyed per story slot: when the stage moves to a new slot, the old slot's last focus event must
+    // not hide that the new one holds the keyboard.
+    private val storySlotsWithFocus = mutableStateMapOf<Any, Boolean>()
+    private val storyHasFocus: Boolean get() = storySlotsWithFocus.values.any { it }
+    private var fallbackIsFocused by mutableStateOf(false)
+    private var dockedRootIsFocused by mutableStateOf(false)
+
+    /**
+     * Whether the keyboard is on a control of this window outside the story (a timeline row, a Layers
+     * entry, an inspector control): not on the stage or the slide surface around it, and not on one
+     * of the window's own focus fallbacks, which only hold focus while the layout is changing.
+     */
+    val focusOnAuthoringControl: Boolean
+        get() = windowHasFocus && !storyHasFocus && !fallbackIsFocused && !dockedRootIsFocused
+
+    /** Notes whether the story (the stage and the slide surface around it) holds the keyboard. */
+    @Composable
+    private fun Modifier.trackStoryFocus(): Modifier {
+        val slot = remember { Any() }
+        DisposableEffect(slot) { onDispose { storySlotsWithFocus.remove(slot) } }
+        return onFocusChanged { storySlotsWithFocus[slot] = it.hasFocus }
+    }
 
     /** Snapshot-backed so a deck switch (new controller / pane) always recomposes the window. */
     var controller: DocumentTimelineController by mutableStateOf(controller)
@@ -218,12 +244,16 @@ class DocumentTimelineWindow(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onFocusChanged { subtreeHasFocus = it.hasFocus }
+                .onFocusChanged {
+                    subtreeHasFocus = it.hasFocus
+                    windowHasFocus = it.hasFocus
+                    fallbackIsFocused = it.isFocused
+                }
                 .focusRequester(fallbackFocusRequester)
                 .focusable(),
         ) {
             if (hideChrome) {
-                Box(Modifier.fillMaxSize().testTag("ciacola-preview-viewport")) { content() }
+                Box(Modifier.fillMaxSize().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
             } else {
                 StudioDecoratedContent(content)
             }
@@ -292,6 +322,7 @@ class DocumentTimelineWindow(
                                 if (state.hasFocus) rootHadFocus = true
                                 rootHasFocus = state.hasFocus
                                 rootIsFocused = state.isFocused
+                                dockedRootIsFocused = state.isFocused
                             }
                             .focusRequester(rootFocusRequester)
                             .timelineRootCommandBindings(
@@ -311,10 +342,10 @@ class DocumentTimelineWindow(
                                 Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
                             }
                         } else if (detachedWindowVisible && hoistedPane != null) {
-                            Box(Modifier.weight(1f).fillMaxHeight().testTag("ciacola-preview-viewport")) { content() }
+                            Box(Modifier.weight(1f).fillMaxHeight().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
                             Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
                         } else {
-                            Box(Modifier.fillMaxSize().testTag("ciacola-preview-viewport")) { content() }
+                            Box(Modifier.fillMaxSize().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
                         }
                     }
                 }
@@ -328,7 +359,7 @@ class DocumentTimelineWindow(
     /** Docked (Edit) stage preview: a crisp 8dp inset against the App Bar, inspector and dock. */
     @Composable
     private fun EditStageInset(content: @Composable () -> Unit) {
-        Box(Modifier.fillMaxSize().padding(EDIT_STAGE_INSET).testTag("ciacola-edit-stage-inset")) { content() }
+        Box(Modifier.fillMaxSize().padding(EDIT_STAGE_INSET).trackStoryFocus().testTag("ciacola-edit-stage-inset")) { content() }
     }
 
     /** Stage on top; below it either the collapsed bar, the expanded timeline, or the alternate tab. */
