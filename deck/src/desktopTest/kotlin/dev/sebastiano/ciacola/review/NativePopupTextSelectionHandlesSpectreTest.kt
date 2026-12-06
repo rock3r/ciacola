@@ -64,6 +64,7 @@ import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
+import org.jetbrains.skiko.hostOs
 import org.junit.Rule
 
 /**
@@ -122,7 +123,8 @@ class NativePopupTextSelectionHandlesSpectreTest {
         automator.waitUntil(description = "text typed", timeout = 5.seconds) {
             note(automator).editableText?.contains("lazy dog") == true
         }
-        automator.pressKey(KeyEvent.VK_A, InputEvent.META_DOWN_MASK)
+        // ⌘A on macOS, Ctrl+A elsewhere.
+        automator.pressKey(KeyEvent.VK_A, if (hostOs.isMacOS) InputEvent.META_DOWN_MASK else InputEvent.CTRL_DOWN_MASK)
         automator.waitUntil(description = "all text selected", timeout = 5.seconds) {
             note(automator).selection() == TextRange(0, 43)
         }
