@@ -368,7 +368,6 @@ internal fun handleIssueSendToReview(
                 stageFormatSize = payload.stageFormatSize,
                 capturedBitmap = capturedBitmap,
                 initialNote = payload.note,
-                skipDraftRestoredBanner = true,
             )
         }
         return

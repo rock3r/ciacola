@@ -11,6 +11,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -320,12 +321,9 @@ class StudioIssuesReviewAndSuppressTest {
             }
             waitForIdle()
             onNodeWithTag("ciacola-review-composer-popup", useUnmergedTree = true).assertIsDisplayed()
-            assertEquals(
-                0,
-                onAllNodesWithTag("ciacola-review-draft-restored-hint", useUnmergedTree = true)
-                    .fetchSemanticsNodes().size,
-                "Alt-click prefill must not display 'Draft restored'",
-            )
+            val prefilledNote = onNodeWithTag("ciacola-review-note-input").fetchSemanticsNode()
+                .config[SemanticsProperties.EditableText].text
+            assertTrue(prefilledNote.isNotBlank(), "Alt-click must open the composer with the insight's note")
             onNodeWithTag("ciacola-review-queue-button", useUnmergedTree = true).performClick()
             waitUntil(timeoutMillis = 8_000) { reviewStore.comments.size == 2 }
 

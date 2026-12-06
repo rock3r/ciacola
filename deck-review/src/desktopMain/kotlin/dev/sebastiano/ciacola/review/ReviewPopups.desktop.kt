@@ -61,12 +61,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.ui.DismissOnOwnerWindowClick
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.LocalHostWindowDensity
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.ReviewStatusPalette
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.labelText
+import dev.sebastiano.ciacola.ui.popupsUseNativeWindows
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.time.Instant
@@ -109,12 +111,9 @@ internal fun AnchoredCommentComposerPopup(
     outerBoundsInRoot: Rect?,
     stageBoundsInRoot: Rect?,
     noteState: TextFieldState = rememberTextFieldState(),
-    draftRestored: Boolean = false,
-    restoredFromTarget: ReviewTargetHit? = null,
     deckId: String? = null,
     deckFilePath: String? = null,
     slideId: String? = null,
-    onClearDraft: () -> Unit = {},
     onDismiss: (fromEscapeKey: Boolean) -> Unit,
     onSubmit: (SlideReviewComment, Boolean, ByteArray) -> Unit,
     entryPoint: ReviewComposerEntryPoint = ReviewComposerEntryPoint.Unknown,
@@ -267,6 +266,10 @@ internal fun AnchoredCommentComposerPopup(
         return false
     }
 
+    // In a native popup window, Jewel's click-outside flag also closes the popup when the user switches
+    // to another application, and a half-written note would go with it. The composer keeps the click
+    // outside in Studio by hand and stays open across application switches.
+    val nativePopup = popupsUseNativeWindows()
     ReviewPopupAnchorBox {
         PopupContainer(
             onDismissRequest = { onDismiss(false) },
@@ -275,7 +278,7 @@ internal fun AnchoredCommentComposerPopup(
             popupProperties = PopupProperties(
                 focusable = true,
                 dismissOnBackPress = false,
-                dismissOnClickOutside = true,
+                dismissOnClickOutside = !nativePopup,
             ),
             modifier = Modifier
                 .width(336.dp)
@@ -292,6 +295,7 @@ internal fun AnchoredCommentComposerPopup(
             // content sees it.
             onPreviewKeyEvent = ::handleComposerKeyEvent,
         ) {
+            if (nativePopup) DismissOnOwnerWindowClick(onDismiss = { onDismiss(false) })
             // The popup's native window must take the keyboard too, or the focused note field shows a
             // caret while typing still goes to the Studio window.
             FocusPopupWindowOnOpen(onFirstFocus = { runCatching { noteFocusRequester.requestFocus() } }) {
@@ -323,44 +327,6 @@ internal fun AnchoredCommentComposerPopup(
                     }
                     if (quotePreview.isNotBlank()) {
                         QuotedTargetPreview(quotePreview)
-                    }
-
-                    if (draftRestored && noteState.text.isNotBlank()) {
-                        val hintLabel = if (
-                            restoredFromTarget != null &&
-                            restoredFromTarget.label.isNotBlank() &&
-                            restoredFromTarget.label != pending.target.label
-                        ) {
-                            "Draft restored · from ${restoredFromTarget.label}"
-                        } else {
-                            "Draft restored"
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = hintLabel,
-                                style = JewelTheme.typography.small,
-                                color = globalColors.text.info,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp)
-                                    .testTag("ciacola-review-draft-restored-hint"),
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    onClearDraft()
-                                    runCatching { noteFocusRequester.requestFocus() }
-                                },
-                                modifier = Modifier.testTag("ciacola-review-clear-draft-button"),
-                            ) {
-                                Text("Clear", style = JewelTheme.typography.small)
-                            }
-                        }
                     }
 
                     // Code focuses the note after a click: without this, ⌘A shows touch handles (#435).
@@ -428,8 +394,6 @@ internal fun AnchoredCommentComposerPopup(
                             InfoText("Saved to .storyboard/review-config.json for live agentapi push.")
                         }
                     }
-
-                    Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
 
                     val hasNote = noteState.text.isNotBlank()
                     // One action row: copy the agent prompt on the left, Queue / Send on the right

@@ -209,8 +209,6 @@ private fun ReviewOuterWindowOverlay(
     val stageHostTheme = remember(preset) { DeckThemes.forPreset(preset) }
 
     val composerNoteState = rememberTextFieldState(initialText = coordinator.composerDraftText)
-    var draftWasRestored by remember { mutableStateOf(false) }
-    var restoredFromTarget by remember { mutableStateOf<ReviewTargetHit?>(null) }
     var lastSeenPending by remember { mutableStateOf<PendingReviewSelection?>(null) }
     var lastStoryboard by remember { mutableStateOf(animatic.storyboard) }
     var rebuildRestoredSelection by remember { mutableStateOf<PendingReviewSelection?>(null) }
@@ -227,22 +225,8 @@ private fun ReviewOuterWindowOverlay(
     if (rawPending != null && rawPending !== lastSeenPending) {
         if (rawPending !== rebuildRestoredSelection) {
             val prefilled = rawPending.initialNote?.trim()?.takeIf { it.isNotEmpty() }
-            if (prefilled != null) {
-                restoredFromTarget = null
-                composerNoteState.setTextAndPlaceCursorAtEnd(prefilled)
-                draftWasRestored = !rawPending.skipDraftRestoredBanner
-            } else {
-                val savedDraft = coordinator.composerDraftText
-                if (savedDraft.isNotBlank()) {
-                    restoredFromTarget = coordinator.composerDraftTarget
-                    composerNoteState.setTextAndPlaceCursorAtEnd(savedDraft)
-                    draftWasRestored = true
-                } else {
-                    restoredFromTarget = null
-                    composerNoteState.setTextAndPlaceCursorAtEnd("")
-                    draftWasRestored = false
-                }
-            }
+            // A prefilled note wins; otherwise the composer reopens with the saved draft, if any.
+            composerNoteState.setTextAndPlaceCursorAtEnd(prefilled ?: coordinator.composerDraftText)
         }
         lastSeenPending = rawPending
         rebuildRestoredSelection = null
@@ -252,10 +236,6 @@ private fun ReviewOuterWindowOverlay(
 
     val pending = rawPending ?: rebuildRestoredSelection
     val liveDraftText = composerNoteState.text.toString()
-    if (pending != null && draftWasRestored && liveDraftText.isBlank()) {
-        draftWasRestored = false
-        restoredFromTarget = null
-    }
     SideEffect {
         val restore = rebuildRestoredSelection
         if (coordinator.pendingSelection == null && restore != null) {
@@ -266,9 +246,6 @@ private fun ReviewOuterWindowOverlay(
         if (pending != null) {
             if (liveDraftText.isNotBlank()) {
                 coordinator.composerDraftText = liveDraftText
-                if (coordinator.composerDraftTarget == null || !draftWasRestored) {
-                    coordinator.composerDraftTarget = pending.target
-                }
             } else {
                 coordinator.clearComposerDraft()
             }
@@ -279,9 +256,6 @@ private fun ReviewOuterWindowOverlay(
         val currentText = composerNoteState.text.toString()
         if (currentText.isNotBlank()) {
             coordinator.composerDraftText = currentText
-            if (pending != null && coordinator.composerDraftTarget == null) {
-                coordinator.composerDraftTarget = pending.target
-            }
         } else {
             coordinator.clearComposerDraft()
         }
@@ -476,23 +450,13 @@ private fun ReviewOuterWindowOverlay(
                     outerBoundsInRoot = outerBoundsInRoot,
                     stageBoundsInRoot = coordinator.stageBoundsInRoot,
                     noteState = composerNoteState,
-                    draftRestored = draftWasRestored,
-                    restoredFromTarget = restoredFromTarget,
                     deckId = windowController.deckIdProvider(),
                     deckFilePath = windowController.deckFilePathProvider(),
                     slideId = windowController.slideIdProvider?.invoke(pending.sceneIndex),
-                    onClearDraft = {
-                        draftWasRestored = false
-                        restoredFromTarget = null
-                        coordinator.clearComposerDraft()
-                        composerNoteState.setTextAndPlaceCursorAtEnd("")
-                    },
                     onDismiss = { _ -> dismissComposerPreservingDraft() },
                     onSubmit = { comment, dispatchImmediate, pngBytes ->
                         rebuildRestoredSelection = null
                         lastSeenPending = null
-                        draftWasRestored = false
-                        restoredFromTarget = null
                         val submittedNote = composerNoteState.text.toString()
                         coordinator.clearComposerDraft()
                         composerNoteState.setTextAndPlaceCursorAtEnd("")
@@ -506,9 +470,8 @@ private fun ReviewOuterWindowOverlay(
                             if (saved == null) {
                                 // The queue was busy and nothing was written. A notice alone
                                 // would leave the author retyping a note they had already
-                                // sent, so the draft comes back with its target.
+                                // sent, so the draft comes back.
                                 coordinator.composerDraftText = submittedNote
-                                coordinator.composerDraftTarget = comment.target
                             }
                         }
                     },

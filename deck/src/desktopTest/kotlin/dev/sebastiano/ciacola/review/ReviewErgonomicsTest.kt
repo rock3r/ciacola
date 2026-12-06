@@ -22,6 +22,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasText
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -64,7 +66,7 @@ class ReviewErgonomicsTest {
     val reviewStores = ReviewStoreLeakRule()
 
     @Test
-    fun composerRetainsTypedDraftAcrossEscapeAndOutsideClickUntilClearedOrSubmitted() = runComposeUiTest {
+    fun composerRetainsTypedDraftAcrossEscapeAndOutsideClickUntilEmptiedOrSubmitted() = runComposeUiTest {
         val tempRoot = Files.createTempDirectory("ciacola-review-draft-retention")
         val storyboardDir = Files.createDirectories(tempRoot.resolve(".storyboard"))
         val fakeAgentApi = tempRoot.resolve("fake-agentapi.sh").apply {
@@ -117,11 +119,7 @@ class ReviewErgonomicsTest {
         waitForIdle()
 
         assertNotNull(coordinator.pendingSelection, "Precondition: composer opened")
-        assertEquals(
-            0,
-            onAllNodesWithTag("ciacola-review-draft-restored-hint").fetchSemanticsNodes().size,
-            "Fresh composer open must not show Draft restored hint",
-        )
+        onNodeWithTag("ciacola-review-note-input").assert(hasText(""))
 
         val draftSentence = "Tighten headline kerning by 2%. Also soften the card border alpha."
         onNodeWithTag("ciacola-review-note-input").performTextInput(draftSentence)
@@ -145,9 +143,7 @@ class ReviewErgonomicsTest {
         waitForIdle()
 
         assertNotNull(coordinator.pendingSelection, "Composer should reopen")
-        onNode(hasText(draftSentence, substring = true)).assertIsDisplayed()
-        onNodeWithTag("ciacola-review-draft-restored-hint").assertIsDisplayed()
-        onNode(hasText("Draft restored", substring = true)).assertIsDisplayed()
+        onNodeWithTag("ciacola-review-note-input").assert(hasText(draftSentence))
 
         // 3. Dismiss via accidental outside click on the stage: draft must also survive.
         onNodeWithTag("ciacola-review-stage", useUnmergedTree = true).performMouseInput {
@@ -166,22 +162,12 @@ class ReviewErgonomicsTest {
         waitForIdle()
 
         assertNotNull(coordinator.pendingSelection, "Composer should reopen after outside-click dismissal")
-        onNode(hasText(draftSentence, substring = true)).assertIsDisplayed()
-        onNodeWithTag("ciacola-review-draft-restored-hint").assertIsDisplayed()
+        onNodeWithTag("ciacola-review-note-input").assert(hasText(draftSentence))
 
-        // 4. Explicit Clear/Discard button wipes the restored draft and hides the hint.
-        onNodeWithTag("ciacola-review-clear-draft-button").performClick()
+        // 4. Emptying the note by hand drops the draft.
+        onNodeWithTag("ciacola-review-note-input").performTextClearance()
         waitForIdle()
-        assertEquals(
-            0,
-            onAllNodesWithTag("ciacola-review-draft-restored-hint").fetchSemanticsNodes().size,
-            "Clearing draft must hide the Draft restored hint",
-        )
-        assertEquals(
-            0,
-            onAllNodes(hasText(draftSentence, substring = true)).fetchSemanticsNodes().size,
-            "Clearing draft must wipe the text field",
-        )
+        assertEquals("", coordinator.composerDraftText, "An empty note must leave no draft behind")
 
         // 5. Type a new draft, dismiss via Escape, reopen, then Send — submission must clear draft!
         val finalNote = "Increase subtitle contrast in Stage Dark."
@@ -206,7 +192,7 @@ class ReviewErgonomicsTest {
         waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 }
         assertEquals(finalNote, store.comments.toList().single().note)
 
-        // Reopen after Send (away from Pin #1 at 300,240): composer must be empty with no Draft restored hint.
+        // Reopen after Send (away from Pin #1 at 300,240): composer must be empty.
         onNodeWithTag("ciacola-review-stage", useUnmergedTree = true).performMouseInput {
             click(position = Offset(520f, 360f))
         }
@@ -214,11 +200,7 @@ class ReviewErgonomicsTest {
         mainClock.advanceTimeBy(250)
         waitForIdle()
         assertNotNull(coordinator.pendingSelection, "After Send, clicking empty stage must reopen composer")
-        assertEquals(
-            0,
-            onAllNodesWithTag("ciacola-review-draft-restored-hint").fetchSemanticsNodes().size,
-            "After Send, next composer open must not show Draft restored",
-        )
+        onNodeWithTag("ciacola-review-note-input").assert(hasText(""))
         assertEquals(
             0,
             onAllNodes(hasText(finalNote, substring = true)).fetchSemanticsNodes().size,
