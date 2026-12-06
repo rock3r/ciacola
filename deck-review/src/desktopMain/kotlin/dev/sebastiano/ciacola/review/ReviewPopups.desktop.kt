@@ -115,7 +115,7 @@ internal fun AnchoredCommentComposerPopup(
     deckFilePath: String? = null,
     slideId: String? = null,
     onDismiss: (fromEscapeKey: Boolean) -> Unit,
-    onSubmit: (SlideReviewComment, Boolean, ByteArray) -> Unit,
+    onSubmit: (SlideReviewComment, Boolean, ByteArray?) -> Unit,
     entryPoint: ReviewComposerEntryPoint = ReviewComposerEntryPoint.Unknown,
     slideDensity: Float? = null,
 ) {
