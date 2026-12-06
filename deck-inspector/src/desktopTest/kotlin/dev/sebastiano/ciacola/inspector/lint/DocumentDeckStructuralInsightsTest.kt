@@ -16,6 +16,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDocument
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreEntry
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
@@ -307,6 +309,58 @@ class DocumentDeckStructuralInsightsTest {
             val neg = engine.lintFullDeck(alignedDoc)
             assertEquals(0, neg.issues.count { it.code == DocumentDeckStructuralInsights.RULE_MARGIN_JITTER })
         }
+    }
+
+    private suspend fun marginJitterHits(doc: DeckDocument): List<DocumentLintIssue> =
+        DocumentDeckLintEngine().use { engine ->
+            engine.lintFullDeck(doc).issues.filter { it.code == StructuralInsightRules.MARGIN_JITTER }
+        }
+
+    private fun titleSlides(titles: List<NodeSpec>): List<SlideSpec> =
+        titles.mapIndexed { i, node -> SlideSpec(id = "s${i + 1}", title = "S${i + 1}", nodes = listOf(node)) }
+
+    private fun concentricTitles(): List<NodeSpec> = listOf(200.0 to 1520.0, 210.0 to 1500.0, 220.0 to 1480.0)
+        .mapIndexed { i, (x, w) -> textNode("t${i + 1}", x, 280.0, w, 112.0, "Title", style = "heading") }
+
+    @Test
+    fun `margin jitter ignores text that is not start-aligned`() = runBlocking {
+        for (align in listOf("center", "end", "right")) {
+            val titles = concentricTitles().map { it.copy(text = it.text!!.copy(align = align)) }
+            assertEquals(emptyList(), marginJitterHits(baseDoc(titleSlides(titles))), "align = $align")
+        }
+        assertEquals(1, marginJitterHits(baseDoc(titleSlides(concentricTitles()))).size)
+    }
+
+    @Test
+    fun `margin jitter takes the alignment from the theme's typography role`() = runBlocking {
+        val doc = baseDoc(titleSlides(concentricTitles()))
+        val centredHeadings = doc.copy(
+            themes = doc.themes.mapValues { (_, theme) ->
+                theme.copy(typography = mapOf("heading" to TextStyleOverride(align = "center")))
+            },
+        )
+        assertEquals(emptyList(), marginJitterHits(centredHeadings))
+    }
+
+    @Test
+    fun `margin jitter compares where scaled text starts on the stage`() = runBlocking {
+        fun scaled(id: String, x: Double, scale: Double, origin: Vec2? = null) =
+            textNode(id, x, 110.0, 520.0, 90.0, "Title", size = 72.0)
+                .copy(scale = ScaleValue.Uniform(scale), origin = origin)
+
+        val aligned = listOf(scaled("t1", 155.0, 0.95), scaled("t2", 142.0, 0.9), scaled("t3", 129.0, 0.85))
+        assertEquals(emptyList(), marginJitterHits(baseDoc(titleSlides(aligned))))
+
+        val topLeft = Vec2(0.0, 0.0)
+        val alignedFromTopLeft = listOf(
+            scaled("t1", 168.0, 0.95, topLeft),
+            scaled("t2", 168.0, 0.9, topLeft),
+            scaled("t3", 168.0, 0.85, topLeft),
+        )
+        assertEquals(emptyList(), marginJitterHits(baseDoc(titleSlides(alignedFromTopLeft))))
+
+        val sameFrameDifferentScale = listOf(scaled("t1", 150.0, 1.0), scaled("t2", 150.0, 0.96), scaled("t3", 150.0, 0.92))
+        assertEquals(1, marginJitterHits(baseDoc(titleSlides(sameFrameDifferentScale))).size)
     }
 
     @Test

@@ -592,12 +592,7 @@ class DocumentDeckLintEngine(
                     val laidOut = DocumentDeckLintLayout.layoutSlideAtBeat(slide, restingBeat, document, themeSpec)
                     CachedDeckWideSummary(
                         key = summaryKey,
-                        summary = DocumentDeckStructuralInsights.summarizeForDeckWide(
-                            slideIndex = idx,
-                            laidOut = laidOut,
-                            stageWidth = stageW,
-                            stageHeight = stageH,
-                        ),
+                        summary = DocumentDeckStructuralInsights.summarizeForDeckWide(idx, laidOut, themeSpec, stageW, stageH),
                     )
                 }
             }
@@ -968,12 +963,8 @@ class DocumentDeckLintEngine(
             themeName = themeName,
             precomputedRestingLaidOut = restingLaidOut,
         )
-        val summary = DocumentDeckStructuralInsights.summarizeForDeckWide(
-            slideIndex = slideIndex,
-            laidOut = restingLaidOut,
-            stageWidth = stageW,
-            stageHeight = stageH,
-        )
+        val summary =
+            DocumentDeckStructuralInsights.summarizeForDeckWide(slideIndex, restingLaidOut, themeSpec, stageW, stageH)
 
         return CachedSlideResult(
             issues = issues,
