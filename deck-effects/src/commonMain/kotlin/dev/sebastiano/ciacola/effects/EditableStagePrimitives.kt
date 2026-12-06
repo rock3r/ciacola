@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.takeOrElse
@@ -86,21 +87,23 @@ internal fun resolveStageBounds(
 
 /**
  * Like [resolveStageBounds], plus [node]'s own layer transform (`offset`, `rotation`, `scale` about
- * `origin`): the bounds the node draws at, through [NodeDrawTransform.drawnBoundsIn].
+ * `origin`): the bounds the node draws at, through [NodeDrawTransform.drawnBoundsIn]. With
+ * [content], the layout box is first clipped to the part the node draws in (`NodeContentExtent`).
  */
 internal fun resolveDrawnStageBounds(
     coords: LayoutCoordinates?,
     rootHolder: StageRootCoordinatesHolder?,
     node: NodeSpec?,
+    content: Size? = null,
 ): Rect? {
-    if (node == null || !NodeDrawTransform.hasTransform(node)) return resolveStageBounds(coords, rootHolder)
+    if ((node == null || !NodeDrawTransform.hasTransform(node)) && content == null) return resolveStageBounds(coords, rootHolder)
     val c = coords?.takeIf { it.isAttached } ?: return null
     val root = if (rootHolder != null) {
         rootHolder.coordinates?.takeIf { it.isAttached } ?: return null
     } else {
         runCatching { c.findRootCoordinates() }.getOrNull() ?: return null
     }
-    return runCatching { NodeDrawTransform.drawnBoundsIn(root, c, node) }.getOrNull()
+    return runCatching { NodeDrawTransform.drawnBoundsIn(root, c, node, content) }.getOrNull()
 }
 
 internal fun compositeBackgroundOver(fill: Color, parentBackground: Color): Color = when {

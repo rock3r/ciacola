@@ -7,6 +7,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.layout.ApproachLayoutModifierNode
 import androidx.compose.ui.layout.ApproachMeasureScope
@@ -23,6 +24,7 @@ import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
@@ -56,6 +58,8 @@ internal fun rememberStageNodeHooksModifier(
     onStageProvider: (() -> Boolean)? = null,
     /** Whether the node's children can be on stage; `null` follows [onStageProvider]. */
     contentOnStageProvider: (() -> Boolean)? = null,
+    /** What the node draws in, when its renderer draws less than its layout box. */
+    contentExtent: NodeContentExtent? = null,
 ): Modifier {
     if (!enabled) return Modifier
     val ownerToken = remember(nodeId) { Any() }
@@ -66,8 +70,9 @@ internal fun rememberStageNodeHooksModifier(
     val placedCoordsHolder = remember(nodeId) { object { var coords: LayoutCoordinates? = null } }
     // What the node draws: its layout bounds through its own layer transform (`scale` about `origin`, …).
     val drawnBoundsProvider: () -> Rect? = {
-        resolveDrawnStageBounds(placedCoordsHolder.coords, stageRootHolder, nodeProvider?.invoke() ?: node)
+        resolveDrawnStageBounds(placedCoordsHolder.coords, stageRootHolder, nodeProvider?.invoke() ?: node, contentExtent?.size)
     }
+    val contentSizeProvider: (() -> Size?)? = contentExtent?.let { extent -> { extent.size } }
 
     val isAnchorCandidate = node.kind != NodeKind.Connector
     if (anchorRegistry != null && isAnchorCandidate) {
@@ -104,7 +109,7 @@ internal fun rememberStageNodeHooksModifier(
                         resolvedText = node.text?.value?.plainText.orEmpty(),
                         effectiveAlpha = effectiveAlphaProvider(),
                         parentElementId = parentElementId,
-                        drawnBounds = resolveDrawnStageBounds(placedCoordsHolder.coords, stageRootHolder, node)?.takeIf { it != bounds },
+                        drawnBounds = resolveDrawnStageBounds(placedCoordsHolder.coords, stageRootHolder, node, contentExtent?.size)?.takeIf { it != bounds },
                     ),
                     owner = ownerToken,
                     alphaProvider = effectiveAlphaProvider,
@@ -114,6 +119,7 @@ internal fun rememberStageNodeHooksModifier(
                     drawnBoundsProvider = drawnBoundsProvider,
                     onStageProvider = onStageProvider,
                     contentOnStageProvider = contentOnStageProvider,
+                    contentSizeProvider = contentSizeProvider,
                 )
             }
         }
@@ -151,7 +157,7 @@ internal fun rememberStageNodeHooksModifier(
                         resolvedText = activeNode.text?.value?.plainText.orEmpty(),
                         effectiveAlpha = effectiveAlphaProvider(),
                         parentElementId = parentElementId,
-                        drawnBounds = resolveDrawnStageBounds(coords, stageRootHolder, activeNode)?.takeIf { it != bounds },
+                        drawnBounds = resolveDrawnStageBounds(coords, stageRootHolder, activeNode, contentExtent?.size)?.takeIf { it != bounds },
                     ),
                     owner = ownerToken,
                     alphaProvider = effectiveAlphaProvider,
@@ -161,6 +167,7 @@ internal fun rememberStageNodeHooksModifier(
                     drawnBoundsProvider = drawnBoundsProvider,
                     onStageProvider = onStageProvider,
                     contentOnStageProvider = contentOnStageProvider,
+                    contentSizeProvider = contentSizeProvider,
                 )
             }
         }
