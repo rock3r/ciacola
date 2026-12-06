@@ -93,7 +93,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Stage callouts:** visible when the Issues dock is open; errors (`E#`), warnings (`W#`), and insights (`I#`) outline affected element bounds with compact corner tags whose tooltips carry the full message without blocking direct-edit clicks inside bounds.
 - **Insights (Hector icon beside `Issues`):** click the Hector control in the App Bar to switch inspection scope between **`Off`**, **`Structure`** (layout, hierarchy, repetition, and token checks), and **`All`** (adds copy and speaker-notes checks via a `/v1/systemone` endpoint). Use **`Check deck`** / **`Check this slide`**, **`Show in Issues`**, or **`Configure…`** to set provider, endpoint, model, API key reference, samples, verdict cache, and logs under `CiacolaAppPaths.configDir/insights.json`.
 - **Visual critique (Hector → `Visual critique…`, at `All`):** renders each slide in the active theme and asks the configured vision model about focal point, reading order, back-row readability, slide-to-slide pacing and, when `<deckId>.brief.md` sits next to the deck, whether a slide is specific to this talk. The model is first checked against a bundled calibration deck, and the critique never sees the mechanical findings; visual findings that repeat an existing Issue on the same slide are dropped. Progress and **`Cancel`** show under the action, it pauses silently while presenting, and results appear in **`Issues` → `Insights`** with the usual **`Send to Review`** and **`Hide`** actions.
-- **Style guide (Hector → `Style guide`, at `All`):** the visual critique also asks whether each slide breaks a rule in your personal style guide. The picker lists every bundled preset (Sebastiano's style guide is the default) and the guides you imported. **`Import style guide…`** takes a Markdown file shaped like `docs/SEB-STYLE-GUIDE.md` and picks it; **`Create style guide…`** copies a prompt for your coding agent, which builds a guide from your past talks with the `ciacola-distill-style` skill. The critique sends the guide's anti-pattern, principle and exception sections (up to about 6,000 characters). Deck-specific context wins: when the deck brief or a slide's speaker notes call a choice deliberate, such as a parody slide or a running gag, it is not flagged. Imported guides and the pick live under the app config folder's `style-guides/`, shared with the `:deck:styleGuides` command.
+- **Style guide (Hector → `Style guide`, at `All`):** the visual critique also asks whether each slide breaks a rule in your personal style guide. The picker lists every bundled preset (Sebastiano's style guide is the default) and the guides you imported. **`Import style guide…`** takes a Markdown file shaped like `docs/SEB-STYLE-GUIDE.md` and picks it; **`Create style guide…`** copies a prompt for your coding agent, which builds a guide from your past talks with the `ciacola-distill-style` skill. The critique sends the guide's anti-pattern, principle and exception sections (up to about 6,000 characters). Deck-specific context wins: when the deck brief or a slide's speaker notes call a choice deliberate, such as a parody slide or a running gag, it is not flagged. Imported guides and the pick live under the app config folder's `style-guides/`, shared with the `style-guides` command.
 - **Trend since last check:** every full-deck **`Check deck`** at `Structure` or `All` that finishes cleanly saves a small snapshot (per-slide content hashes and the open findings, not the slide text) under the app data folder's `insights-history/<deckId>/`, keeping the latest 30. From the second check on, the Insights popup shows a quiet line under **`Check deck`** such as `3 resolved · 1 new since last check`. Visual critique and playback performance findings are left out of the snapshots, and cancelled, paused or failed checks (including `All` checks without a usable model) record nothing.
 
 ### Deck Theme & Motion (`F7`)
@@ -117,11 +117,11 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - In `Review` mode, press **`C`** or **`⌘M`** (`Ctrl+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
 - To ask your coding agent to change one element from any mode, right-click it on the stage or in Layers and choose **Ask Agent…**, use **Edit → Ask Agent…**, or press **`⌥⌘M`** (`Ctrl+Alt+M`). The comment composer opens, aimed at that element.
 - A dot in the App Bar shows your agent's status. Green means listening, blue means working, grey means seen earlier, an empty circle means no agent has connected, and red means a request needs your attention. Hover the dot for the status, such as **Agent working on 1 request** or **No agent, 1 waiting**, and an explanation. Click it to ask the agent, copy a setup prompt that gets an agent listening, or open the Review panel.
-- The status is real. While `:deck:reviewWait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `:deck:reviewResolve` also counts as a sign of life. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
+- The status is real. While `review-wait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `review-resolve` also counts as a sign of life. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
 - Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send Now, Mark as Applied, Take Back from Agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed.
 - Open the companion Review feed window with **`F4`** (or **Deck ▸ Review Comments ▸ Show Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
-- To delete every applied comment from the command line, run `./gradlew :deck:reviewClearApplied -Pciacola.deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
+- To delete every applied comment from the command line, run `scripts/ciacola-cli review-clear-applied --deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
 
 ---
 
@@ -257,64 +257,87 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 
 ### From the Command Line
 
+`scripts/ciacola-cli` runs the headless deck tools without Gradle. Each command takes about one
+second. A Gradle call takes about four seconds even when the Gradle daemon is already running.
+
+- When a Kotlin file, a Gradle file, `gradle/libs.versions.toml` or `gradle.properties` changed
+  since the last run, the script first runs `./gradlew :deck:stageCli` once. This builds the code
+  and writes the runtime to `deck/build/cli/`. Deck files, assets and fonts never need it: the
+  tools read them from disk.
+- `--rebuild` as the first argument always runs `:deck:stageCli` first.
+- Each command takes the tool's own flags, as in the examples below. The `:deck:` Gradle task
+  names with the same `-Pciacola.*` properties also work, for example
+  `scripts/ciacola-cli lintDeck -Pciacola.deck=foundation`.
+- `--then` runs several commands in one start-up, one after the other. It stops at the first
+  command that fails, like `&&` in a shell:
+  `scripts/ciacola-cli format --then lint --deck=foundation --then capture-request req.json`.
+- `-Dciacola.<name>=<value>` sets a system property, for example `-Dciacola.home.dir=<dir>`.
+- The output is the same as from the Gradle task. The exit code is the tool's own code. Gradle
+  reports every failure as exit code 1.
+- The script runs from the repository root, like the Gradle tasks, so relative paths mean the same.
+- `./gradlew :deck:<task>` still works. It is the same code.
+
+To capture several frames or videos, prefer one `capture-request` file over many
+`capture-frames` calls: the deck loads once for all of them.
+
 ```shell
-# Lint a deck (optional --slides / -Pciacola.theme / -Pciacola.json=true / -Pciacola.insights=off|structure|all)
-./gradlew :deck:lintDeck -Pciacola.deck=foundation
+# Lint a deck (optional --slides / --theme / --json / --insights=off|structure|all)
+scripts/ciacola-cli lint --deck=foundation
 
 # Check that transitions and loops fit the frame budget (FRAME_BUDGET_DROP insights).
 # The default backend is CPU raster. Use playbackBackend=gpu to measure on the real GPU
 # (Metal on macOS, Direct3D on Windows). The report names the backend in `playbackBackend`.
 # If no GPU context is available, the check uses raster and says why in `playbackBackendFallback`.
-./gradlew :deck:lintDeck -Pciacola.deck=foundation -Pciacola.playbackCheck=true -Pciacola.playbackBackend=gpu -Pciacola.json=true
+scripts/ciacola-cli lint --deck=foundation --playback-check --playback-backend=gpu --json
 
 # Verify that rewritten slide copy preserves technical rules and caveats
-./gradlew :deck:verifyRewrite -Pciacola.before=@before.txt -Pciacola.after=@after.txt -Pciacola.json=true
+scripts/ciacola-cli verify-rewrite --before=@before.txt --after=@after.txt --json
 
 # Manage <deckId>.insights-ignores.json suppressions headlessly
-./gradlew :deck:insightsIgnoreList -Pciacola.deck=foundation -Pciacola.json=true
-./gradlew :deck:insightsIgnoreAdd -Pciacola.deck=foundation -Pciacola.rule=EMOJI_AS_ICON -Pciacola.scope=slide -Pciacola.slide=s06
+scripts/ciacola-cli insights-ignore-list --deck=foundation --json
+scripts/ciacola-cli insights-ignore-add --deck=foundation --rule=EMOJI_AS_ICON --scope=slide --slide=s06
 
 # Render PNG stills + manifest.json headlessly
-./gradlew :deck:renderSlides -Pciacola.deck=foundation -Pciacola.out=build/stills
+scripts/ciacola-cli render-slides --deck=foundation --out=build/stills
 
 # Export CFR H.264 MP4 headlessly
-./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/out.mp4
+scripts/ciacola-cli export-video --deck=foundation --out=build/out.mp4
 # The same, played backward from the last beat. Live navigation steps back instantly;
 # this export plays every transition in reverse, to check how backward transitions look
-./gradlew :deck:exportVideo -Pciacola.deck=foundation -Pciacola.out=build/back.mp4 -Pciacola.direction=backward
+scripts/ciacola-cli export-video --deck=foundation --out=build/back.mp4 --backward
 
 # Capture a frame at any moment. Times are in milliseconds on the Studio Timeline.
 # Beat 2 of slide "beats", 0 ms, 120 ms and 240 ms into the transition that leads into it:
-./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=beats -Pciacola.beat=2 -Pciacola.atMs=0,120,240
+scripts/ciacola-cli capture-frames --deck=foundation --slide=beats --beat=2 --at-ms=0,120,240
 # Deck times, and a loop sampled at 0 ms and 1000 ms after its slide started:
-./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.timeMs=3600,9000
-./gradlew :deck:captureFrames -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopMs=0,1000
+scripts/ciacola-cli capture-frames --deck=foundation --time-ms=3600,9000
+scripts/ciacola-cli capture-frames --deck=foundation --slide=ambient-loop --loop-ms=0,1000
 
 # Capture an MP4 of a range: beat to beat, a deck time range, or one beat's loops for a while
-./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.from=beats:1 -Pciacola.to=shared-move:0
-./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.fromMs=3000 -Pciacola.toMs=6000 -Pciacola.fps=60
-./gradlew :deck:captureVideo -Pciacola.deck=foundation -Pciacola.slide=ambient-loop -Pciacola.loopDurationMs=4000
+scripts/ciacola-cli capture-video --deck=foundation --from=beats:1 --to=shared-move:0
+scripts/ciacola-cli capture-video --deck=foundation --from-ms=3000 --to-ms=6000 --fps=60
+scripts/ciacola-cli capture-video --deck=foundation --slide=ambient-loop --loop-duration-ms=4000
 
 # Canonicalize or verify tracked *.deck.json files
-./gradlew :deck:formatDecks
-./gradlew :deck:verifyDecksCanonical
+scripts/ciacola-cli format
+scripts/ciacola-cli verify-canonical
 ```
 
-`captureFrames` and `captureVideo` print one JSON summary on stdout. It lists the absolute path
+`capture-frames` and `capture-video` print one JSON summary on stdout. It lists the absolute path
 of every file with the slide, beat and deck time it shows, and the same summary is saved as
-`capture.json` next to the files. Without `-Pciacola.out`, the files go into a new temporary
+`capture.json` next to the files. Without `--out`, the files go into a new temporary
 directory.
 
 - A slide is its ID or its number among the slides that are not skipped. Beats count from 0.
-- `-Pciacola.atMs` is the offset into the transition that leads into the beat. For beat 0 of a
+- `--at-ms` is the offset into the transition that leads into the beat. For beat 0 of a
   slide, that transition is the slide change plus the slide's entrance. Without it, the frame
   shows the beat at rest. An offset past the end of the transition shows the beat at rest.
 - Deck time follows the Studio Timeline, including its 1.5-second click holds between beats.
 - The loop clock is the time since the slide started. It follows the deck time unless you set
-  `-Pciacola.loopMs`.
-- `-Pciacola.request=<file.json>` runs a JSON capture request instead, with any mix of frames and
+  `--loop-ms`.
+- `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames and
   videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
-- `exportVideo` and `renderSlides` are unchanged. Videos need `ffmpeg` on `PATH`.
+- `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH`.
 
 ---
 

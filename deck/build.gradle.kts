@@ -636,6 +636,12 @@ val stageAotCoverageDeck = tasks.register<Sync>("stageAotCoverageDeck") {
 
 apply(from = "aot-run-cache.gradle.kts")
 
+val cliJbr25 by extra(jbr25)
+val cliDecksSourceDir by extra(decksSourceDir)
+val cliClassesDirs by extra(desktopMainCompilation.output.classesDirs)
+val cliRuntimeFiles by extra(desktopMainCompilation.runtimeDependencyFiles)
+apply(from = "cli-stage.gradle.kts")
+
 // ---------------------------------------------------------------------------------------------
 // App packaging with Construo and Roast. See docs/RELEASING.md.
 //

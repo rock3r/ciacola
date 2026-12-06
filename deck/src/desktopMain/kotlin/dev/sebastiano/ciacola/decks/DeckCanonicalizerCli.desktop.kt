@@ -17,16 +17,24 @@ import kotlin.system.exitProcess
 object DeckCanonicalizerCli {
     @JvmStatic
     fun main(args: Array<String>) {
+        val code = run(args)
+        if (code != 0) {
+            exitProcess(code)
+        }
+    }
+
+    /** Runs one command and returns its exit code, so that [DeckCli] can run several in one JVM. */
+    fun run(args: Array<String>): Int {
         if ("--import-legacy-overrides" in args) {
             LegacyOverridesImporterCli.run(args, ::resolveDecksDir)
-            return
+            return 0
         }
         val verifyOnly = "--verify" in args
         val dirArg = args.firstOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
         val decksDir = resolveDecksDir(dirArg)
         if (!decksDir.isDirectory) {
             System.err.println("Decks directory not found: ${decksDir.absolutePath}")
-            exitProcess(1)
+            return 1
         }
 
         val deckFiles = decksDir.listFiles { f ->
@@ -36,7 +44,7 @@ object DeckCanonicalizerCli {
             .orEmpty()
         if (deckFiles.isEmpty()) {
             System.err.println("No *.deck.json files found in ${decksDir.absolutePath}")
-            exitProcess(1)
+            return 1
         }
 
         var failed = false
@@ -92,9 +100,7 @@ object DeckCanonicalizerCli {
             }
         }
 
-        if (failed) {
-            exitProcess(1)
-        }
+        return if (failed) 1 else 0
     }
 
     private fun resolveDecksDir(dirArg: String?): File = if (dirArg != null) {
