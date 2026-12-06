@@ -45,6 +45,7 @@ class PresentationWarmUpSpectreTest {
             }
             automator.waitForNode(tag = "ciacola-warmup-notice", timeout = 5.seconds)
             automator.waitForNode(tag = "ciacola-warmup-status", timeout = 5.seconds)
+            saveScreenshot("warmup-notice-preparing.png")
 
             automator.click(automator.waitForNode(tag = "ciacola-warmup-pause", timeout = 5.seconds))
             automator.waitUntil(description = "Pause holds the run", timeout = 5.seconds) {
@@ -96,6 +97,9 @@ class PresentationWarmUpSpectreTest {
             automator.waitForNode(tag = "ciacola-warmup-ready", timeout = 5.seconds)
             assertTrue(warmUpController.pending.isEmpty())
             assertEquals(100, warmUpController.progress?.percent)
+            automator.waitUntil(description = "the ready notice goes away on its own", timeout = 5.seconds) {
+                automator.findOneByTestTag("ciacola-warmup-notice") == null
+            }
 
             automator.click(automator.waitForNode(tag = "ciacola-app-bar-mode-present", timeout = 5.seconds))
             automator.waitUntil(description = "Present starts", timeout = 5.seconds) {
@@ -105,6 +109,30 @@ class PresentationWarmUpSpectreTest {
             assertNull(automator.findOneByTestTag("ciacola-warmup-notice"), "no notice on stage")
             assertNull(automator.findOneByTestTag("ciacola-warmup-ready"), "no ready text on stage")
             assertNavigationWorks(Storyboard.Index(0, 0))
+        }
+    }
+
+    @Test
+    fun theCloseButtonDismissesTheReadyNotice(): Unit = runSpectreTest(timeout = 240.seconds) {
+        val studio = qa.launchStudio(
+            deckId = DeckCatalog.FOUNDATION_ID,
+            timelineDocked = true,
+            worker = "warmup-ready-dismiss",
+            presentationWarmUp = true,
+        )
+        with(studio) {
+            // Long enough that only the close button can remove the notice during this test.
+            warmUpController.readyNoticeMillis = 600_000L
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            automator.waitUntil(description = "the whole deck is warmed up", timeout = 180.seconds) {
+                warmUpController.phase == WarmUpPhase.Ready
+            }
+            automator.waitForNode(tag = "ciacola-warmup-ready", timeout = 5.seconds)
+            saveScreenshot("warmup-notice-ready.png")
+            automator.click(automator.waitForNode(tag = "ciacola-warmup-ready-dismiss", timeout = 5.seconds))
+            automator.waitUntil(description = "the close button removes the notice", timeout = 5.seconds) {
+                automator.findOneByTestTag("ciacola-warmup-notice") == null
+            }
         }
     }
 

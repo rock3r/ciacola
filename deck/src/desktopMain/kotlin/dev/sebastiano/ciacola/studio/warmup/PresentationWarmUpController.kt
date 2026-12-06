@@ -62,6 +62,9 @@ class PresentationWarmUpController {
     /** Set while presenting. Present never waits for the warm-up. */
     var presenting: Boolean by mutableStateOf(false)
 
+    /** How long the Studio notice says "Presentation ready" before it goes away on its own. */
+    internal var readyNoticeMillis: Long = READY_NOTICE_MS
+
     /**
      * Set while the window that draws the warm-up gets no frames, or too few: it is minimised,
      * covered, or on another Space (see [WarmUpSurfaceWatch]). Time while it is set is not work.
