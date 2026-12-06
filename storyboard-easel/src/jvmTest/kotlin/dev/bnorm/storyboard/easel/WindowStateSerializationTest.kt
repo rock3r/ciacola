@@ -8,6 +8,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import dev.bnorm.storyboard.easel.internal.clampWindowPositionToScreens
+import dev.bnorm.storyboard.easel.internal.launchPlacement
 import java.nio.file.Files
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -64,5 +65,32 @@ class WindowStateSerializationTest {
         val unpluggedPos = WindowPosition((-3400).dp, (-1200).dp)
         val clamped = clampWindowPositionToScreens(unpluggedPos, DpSize(1440.dp, 920.dp), primaryOnly)
         assertEquals(WindowPosition(0.dp, 0.dp), clamped)
+    }
+
+    @Test
+    fun aSavedFullScreenWindowLaunchesFloatingWithItsSavedBounds() {
+        val rawJson = """{"placement":"Fullscreen","isMinimized":false,"position":{"x":40.0,"y":30.0},"size":{"width":1280.0,"height":720.0}}"""
+        val decoded = Json.decodeFromString(WindowStateSerializer, rawJson)
+
+        assertEquals(WindowPlacement.Floating, decoded.placement)
+        assertEquals(DpSize(1280.dp, 720.dp), decoded.size)
+    }
+
+    @Test
+    fun aFullScreenWindowIsWrittenAsFloating() {
+        val fullScreen = WindowState(
+            placement = WindowPlacement.Fullscreen,
+            position = WindowPosition(0.dp, 0.dp),
+            size = DpSize(1920.dp, 1080.dp),
+        )
+        val encoded = Json.encodeToString(WindowStateSerializer, fullScreen)
+
+        assertEquals(WindowPlacement.Floating, Json.decodeFromString(WindowStateSerializer, encoded).placement)
+    }
+
+    @Test
+    fun maximizedIsStillRestored() {
+        assertEquals(WindowPlacement.Maximized, launchPlacement(WindowPlacement.Maximized))
+        assertEquals(WindowPlacement.Floating, launchPlacement(WindowPlacement.Fullscreen))
     }
 }

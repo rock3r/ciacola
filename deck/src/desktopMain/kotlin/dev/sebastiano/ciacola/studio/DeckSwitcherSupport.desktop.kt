@@ -207,36 +207,48 @@ fun persistPresenterNotesFontSizeSp(rootStoryboardDir: Path, fontSizeSp: Float) 
 }
 
 /**
- * Remembers the screen that shows the slides for each set of connected screens, in
- * `.storyboard/session.json`. Reads once at creation; writes happen off the UI thread.
+ * Remembers the screens that show the slides and the presenter view for each set of connected
+ * screens, in `.storyboard/session.json`. Reads once at creation; writes happen off the UI thread.
  */
 internal class SessionPresentScreenMemory(
     private val rootStoryboardDir: Path,
     private val scope: CoroutineScope,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : PresentScreenMemory {
-    private val choices = java.util.concurrent.ConcurrentHashMap<String, String>(
-        runCatching {
-            val store = studioSessionStore(rootStoryboardDir)
-            if (java.nio.file.Files.isRegularFile(store.sessionFile)) {
-                store.load().workspaceLayout.presentScreenChoices
-            } else {
-                emptyMap()
-            }
-        }.getOrDefault(emptyMap()),
-    )
+    private val saved = runCatching {
+        val store = studioSessionStore(rootStoryboardDir)
+        if (java.nio.file.Files.isRegularFile(store.sessionFile)) store.load().workspaceLayout else null
+    }.getOrNull()
+    private val choices = java.util.concurrent.ConcurrentHashMap(saved?.presentScreenChoices.orEmpty())
+    private val presenterChoices = java.util.concurrent.ConcurrentHashMap(saved?.presenterScreenChoices.orEmpty())
 
     override fun slidesScreenIdFor(layoutKey: String): String? = choices[layoutKey]
 
     override fun rememberSlidesScreen(layoutKey: String, screenId: String) {
         if (choices.put(layoutKey, screenId) == screenId) return
+        persist()
+    }
+
+    override fun presenterScreenIdFor(layoutKey: String): String? = presenterChoices[layoutKey]
+
+    override fun rememberPresenterScreen(layoutKey: String, screenId: String) {
+        if (presenterChoices.put(layoutKey, screenId) == screenId) return
+        persist()
+    }
+
+    private fun persist() {
         scope.launch(ioDispatcher) {
             runCatching {
                 // Writes the latest choices, read under the store lock, so a write that runs late
                 // never brings back an older choice.
                 studioSessionStore(rootStoryboardDir).update { state ->
-                    val updated = state.workspaceLayout.presentScreenChoices + choices
-                    state.copy(workspaceLayout = state.workspaceLayout.copy(presentScreenChoices = updated))
+                    val layout = state.workspaceLayout
+                    state.copy(
+                        workspaceLayout = layout.copy(
+                            presentScreenChoices = layout.presentScreenChoices + choices,
+                            presenterScreenChoices = layout.presenterScreenChoices + presenterChoices,
+                        ),
+                    )
                 }
             }
         }

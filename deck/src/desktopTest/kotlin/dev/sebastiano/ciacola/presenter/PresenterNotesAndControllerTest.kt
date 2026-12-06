@@ -30,6 +30,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
 
 class PresenterNotesAndControllerTest {
 
@@ -247,6 +248,8 @@ class PresenterNotesAndControllerTest {
 
         override fun swapSlidesDestinationId(): String? = presenterOn
 
+        override fun presenterScreenId(): String? = presenterOn
+
         override fun exitStoryFullscreen(): Boolean {
             events += "exit"
             return true
@@ -333,6 +336,47 @@ class PresenterNotesAndControllerTest {
         }
     }
 
+    private val secondMonitor =
+        DisplayScreenInfo("monitor", "Display 3", Rectangle(3432, 0, 1920, 1080), isPrimary = false, isBuiltIn = false)
+
+    /** Runs [PresenterController.rememberPresenterScreenWhilePresenting] briefly, with short waits. */
+    private fun PresenterController.watchPresenterScreenBriefly() = kotlinx.coroutines.runBlocking {
+        val job = launch { rememberPresenterScreenWhilePresenting(settleMs = 0L, pollMs = 5L) }
+        kotlinx.coroutines.delay(100L)
+        job.cancel()
+    }
+
+    @Test
+    fun aPresenterViewMovedToAnotherScreenGoesBackThereNextTime() {
+        val router = RecordingRouter(listOf(laptopScreen, projectorScreen, secondMonitor))
+        withPresenterController(router) { controller ->
+            controller.startPresenting {}
+            // The speaker drags the presenter view to the second monitor.
+            router.presenterOn = secondMonitor.id
+            controller.watchPresenterScreenBriefly()
+            router.events.clear()
+
+            controller.startPresenting {}
+
+            assertEquals(listOf("presenter:monitor", "story:projector"), router.events)
+        }
+    }
+
+    @Test
+    fun aPresenterViewOnTheSlidesScreenIsNotRemembered() {
+        val router = RecordingRouter(listOf(laptopScreen, projectorScreen))
+        withPresenterController(router) { controller ->
+            controller.startPresenting {}
+            router.presenterOn = projectorScreen.id
+            controller.watchPresenterScreenBriefly()
+            router.events.clear()
+
+            controller.startPresenting {}
+
+            assertEquals(listOf("presenter:laptop", "story:projector"), router.events)
+        }
+    }
+
     @Test
     fun stopPresentingLeavesFullScreenOnlyAfterStartPresenting() {
         val router = RecordingRouter(listOf(laptopScreen))
@@ -359,8 +403,13 @@ class PresenterNotesAndControllerTest {
             assertEquals(null, first.slidesScreenIdFor("laptop,projector"))
             first.rememberSlidesScreen("laptop,projector", "laptop")
 
+            assertEquals(null, first.presenterScreenIdFor("laptop,monitor,projector"))
+            first.rememberPresenterScreen("laptop,monitor,projector", "monitor")
+
             val second = dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(dir, scope)
             assertEquals("laptop", second.slidesScreenIdFor("laptop,projector"))
+            assertEquals("monitor", second.presenterScreenIdFor("laptop,monitor,projector"))
+            assertEquals(null, second.presenterScreenIdFor("laptop,projector"))
             job.cancel()
         } finally {
             dir.toFile().deleteRecursively()

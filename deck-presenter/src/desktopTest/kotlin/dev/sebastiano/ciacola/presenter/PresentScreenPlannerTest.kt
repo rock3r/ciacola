@@ -148,4 +148,49 @@ class PresentScreenPlannerTest {
             PresentScreenPlanner.layoutKey(listOf(projector, laptop)),
         )
     }
+
+    @Test
+    fun rememberedPresenterScreenWinsForTheSameScreens() {
+        val second = screen("second", 3840, isBuiltIn = false)
+        val screens = listOf(laptop, projector, second)
+        val memory = InMemoryPresentScreenMemory()
+        memory.rememberPresenterScreen(PresentScreenPlanner.layoutKey(screens), second.id)
+
+        val plan = PresentScreenPlanner.plan(screens, memory)!!
+
+        assertEquals(projector, plan.slides)
+        assertEquals(second, plan.presenter)
+    }
+
+    @Test
+    fun rememberedPresenterScreenThatShowsTheSlidesFallsBackToTheDefault() {
+        val plan = PresentScreenPlanner.plan(
+            listOf(laptop, projector),
+            rememberedSlidesScreenId = projector.id,
+            rememberedPresenterScreenId = projector.id,
+        )!!
+
+        assertEquals(projector, plan.slides)
+        assertEquals(laptop, plan.presenter)
+    }
+
+    @Test
+    fun rememberedPresenterScreenThatIsGoneFallsBackToTheDefault() {
+        val plan = PresentScreenPlanner.plan(listOf(laptop, projector), rememberedPresenterScreenId = "unplugged")!!
+
+        assertEquals(projector, plan.slides)
+        assertEquals(laptop, plan.presenter)
+    }
+
+    @Test
+    fun rememberedPresenterScreenDoesNotApplyAfterTheScreensChange() {
+        val second = screen("second", 3840, isBuiltIn = false)
+        val memory = InMemoryPresentScreenMemory()
+        memory.rememberPresenterScreen(PresentScreenPlanner.layoutKey(listOf(laptop, projector, second)), second.id)
+        val otherVenue = screen("venue-projector", 1920, isBuiltIn = false)
+
+        val plan = PresentScreenPlanner.plan(listOf(laptop, otherVenue, second), memory)!!
+
+        assertEquals(laptop, plan.presenter)
+    }
 }

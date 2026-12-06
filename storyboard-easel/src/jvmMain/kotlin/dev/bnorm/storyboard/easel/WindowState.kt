@@ -3,6 +3,7 @@ package dev.bnorm.storyboard.easel
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,9 @@ fun rememberWindowState(
  * Changes are written back while [persist] is `true`, or once the file exists (it was loaded or
  * written before). Pass `persist = false` for a window that has never been shown, so merely
  * declaring a window does not create its state file.
+ *
+ * Full screen is never written or restored: while the window is full screen the file keeps the
+ * last floating bounds, so quitting while presenting full screen relaunches a normal window.
  */
 @Composable
 fun rememberWindowState(
@@ -89,6 +93,8 @@ fun rememberWindowState(
 private fun LaunchedStateWriter(state: WindowState?, path: Path, format: StringFormat, onWritten: () -> Unit) {
     state ?: return
     LaunchedEffect(state.hash(), path, format) {
+        // Full screen bounds are the screen's, not the window's: keep the floating bounds on disk.
+        if (state.placement == WindowPlacement.Fullscreen) return@LaunchedEffect
         try {
             runInterruptible(Dispatchers.IO) {
                 path.createParentDirectories()

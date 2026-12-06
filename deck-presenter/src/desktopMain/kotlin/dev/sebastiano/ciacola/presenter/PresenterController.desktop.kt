@@ -18,6 +18,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
@@ -257,6 +258,9 @@ class PresenterController(
 
     /** `true` after [startPresenting] put the Story window in full screen, until [stopPresenting]. */
     private var presentingFullscreen = false
+
+    /** The screen the slides were last sent to while presenting, or `null` before any. */
+    private var slidesScreenId: String? = null
 
     private var advanceJob: Job? = null
 
@@ -540,9 +544,38 @@ class PresenterController(
     }
 
     private fun rememberSlidesScreen(screenId: String) {
+        slidesScreenId = screenId
         val screens = availableDisplays
         if (screens.size < 2 || screens.none { it.id == screenId }) return
         presentScreenMemory.rememberSlidesScreen(PresentScreenPlanner.layoutKey(screens), screenId)
+    }
+
+    /**
+     * Remembers the screen the presenter view is on while presenting, so the next start puts it
+     * back there when the speaker moved it. Call it only while presenting; it runs until cancelled.
+     * It waits [settleMs] first, so the start's own move of the presenter view finishes, then
+     * checks every [pollMs] and remembers a screen only when it is seen twice in a row and does not
+     * show the slides.
+     */
+    suspend fun rememberPresenterScreenWhilePresenting(settleMs: Long = 3_000L, pollMs: Long = 1_000L) {
+        delay(settleMs)
+        var lastSeen: String? = null
+        while (true) {
+            val seen = displayRouter.presenterScreenId()
+            if (seen != null && seen == lastSeen) rememberPresenterScreen(seen)
+            lastSeen = seen
+            delay(pollMs)
+        }
+    }
+
+    private fun rememberPresenterScreen(screenId: String) {
+        if (screenId == slidesScreenId) return
+        val screens = displayRouter.screens()
+        if (screens.size < 2 || screens.none { it.id == screenId }) return
+        val key = PresentScreenPlanner.layoutKey(screens)
+        if (presentScreenMemory.presenterScreenIdFor(key) == screenId) return
+        CiacolaLoggers.Present.info("Remembering the presenter view screen {} for these screens", screenId)
+        presentScreenMemory.rememberPresenterScreen(key, screenId)
     }
 
     /**
@@ -563,6 +596,7 @@ class PresenterController(
             plan.slides.logDescription(),
             plan.presenter?.logDescription() ?: "none",
         )
+        slidesScreenId = plan.slides.id
         setPresenterViewVisible(plan.presenter != null)
         plan.presenter?.let { displayRouter.placePresenterOn(it) }
         presentingFullscreen = displayRouter.presentStoryOn(plan.slides)

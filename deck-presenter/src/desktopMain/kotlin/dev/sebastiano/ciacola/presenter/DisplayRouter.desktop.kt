@@ -44,6 +44,12 @@ interface DisplayRoutingAdapter {
      */
     fun swapSlidesDestinationId(): String? = null
 
+    /**
+     * The id of the screen the presenter view is on now, or `null` when it is not open, is still
+     * moving, or is on no known screen.
+     */
+    fun presenterScreenId(): String? = null
+
     /** Leaves full screen on the Story window. */
     fun exitStoryFullscreen(): Boolean = false
 }
@@ -280,6 +286,12 @@ class AwtDisplayRouter internal constructor(
         val storyWin = findStoryWindow() ?: return null
         val presenterWin = findPresenterWindow() ?: return null
         return swapScreens(storyWin, presenterWin, allScreens).second.id
+    }
+
+    override fun presenterScreenId(): String? {
+        val presenterWin = findPresenterWindow() ?: return null
+        if (!isWindowAlive(presenterWin) || pendingTransitions.containsKey(presenterWin.key)) return null
+        return screenForWindow(presenterWin, screens())?.id
     }
 
     /**
