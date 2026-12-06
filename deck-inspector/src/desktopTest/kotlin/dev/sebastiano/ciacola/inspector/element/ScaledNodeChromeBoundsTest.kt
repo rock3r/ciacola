@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -219,5 +220,56 @@ class ScaledNodeChromeBoundsTest {
                 "${node.id}: drawn bounds from the document frame",
             )
         }
+    }
+
+    @Test
+    fun codeCardThatHugsItsCodeInsideAScaledColumnIsClippedInStageSpace() {
+        // A flow child: its bounds are measured on the stage, so they already include the column's 2x.
+        val card = NodeSpec(id = "card", code = CodePayload(value = "val x = 1"))
+        val column = NodeSpec(
+            id = "column",
+            frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 600.0),
+            scale = ScaleValue.Uniform(2.0),
+            origin = Vec2(0.0, 0.0),
+            column = ContainerPayload(children = listOf(card)),
+        )
+        val c = controller(column)
+        // The card's 400 x 100 box draws 800 x 200 on the stage; its code covers 300 x 80 of the box.
+        val measured = mapOf("card" to Rect(200f, 100f, 1000f, 300f))
+        val provider = { id: String -> measured[id] }
+        val code = Size(300f, 80f)
+        val inLayout = DocumentElementArrangeOps.chromeContentSize(c, "card", code, provider)
+        assertEquals(Size(600f, 160f), inLayout, "the code size through the column's layer")
+        val onScreen = Rect(200f, 100f, 800f, 260f)
+        val layout = DocumentElementArrangeOps.nodeChromeLayoutBounds(c, "card", provider)
+        assertRectNear(onScreen, layout?.let { NodeContentExtent.clip(it, inLayout) }, "the clipped layout box")
+        assertRectNear(
+            onScreen,
+            DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", provider, content = inLayout),
+            "the drawn bounds of the card",
+        )
+    }
+
+    @Test
+    fun codeCardThatHugsItsCodeInsideAScaledStackKeepsItsLocalSize() {
+        // Placed from its frame: the layout box is local and the stack's layer is applied once.
+        val card = NodeSpec(id = "card", frame = FrameSpec(x = 100.0, y = 50.0, w = 400.0, h = 100.0), code = CodePayload(value = "val x = 1"))
+        val stack = NodeSpec(
+            id = "stack",
+            frame = FrameSpec(x = 200.0, y = 100.0, w = 800.0, h = 600.0),
+            scale = ScaleValue.Uniform(2.0),
+            origin = Vec2(0.0, 0.0),
+            stack = ContainerPayload(children = listOf(card)),
+        )
+        val c = controller(stack)
+        val code = Size(300f, 80f)
+        val inLayout = DocumentElementArrangeOps.chromeContentSize(c, "card", code)
+        assertEquals(code, inLayout, "a local layout box keeps the local size")
+        // Layout (300, 150)-(700, 250); the code covers (300, 150)-(600, 230); the stack doubles it about (200, 100).
+        assertRectNear(
+            Rect(400f, 200f, 1000f, 360f),
+            DocumentElementArrangeOps.nodeDrawnStageBounds(c, "card", content = inLayout),
+            "the drawn bounds of the card",
+        )
     }
 }

@@ -246,8 +246,14 @@ fun DocumentStageDirectEditOverlay(
 
     // The node's layout bounds (its frame on the stage), for text baselines and the W × H readout.
     // A measured size is taken back out of scaled ancestors, so the drawn bounds scale it once.
-    // What a node that draws less than its frame (a code card that hugs its code) covers in it.
-    fun contentOf(n: NodeSpec): Size? = inspectionRegistry?.contentSizeOf(n.id)
+    // What a node that draws less than its frame (a code card that hugs its code) covers in it,
+    // in the space of its layout box below (measured axes already include scaled ancestors).
+    fun contentOf(n: NodeSpec): Size? = DocumentElementArrangeOps.chromeContentSize(
+        controller = controller,
+        nodeId = n.id,
+        content = inspectionRegistry?.contentSizeOf(n.id),
+        stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
+    )
 
     // The node's layout bounds. Without its own transform, a hugging node is clipped to what it draws,
     // so the readout and the resize start from the visible card. With a transform, the full frame is

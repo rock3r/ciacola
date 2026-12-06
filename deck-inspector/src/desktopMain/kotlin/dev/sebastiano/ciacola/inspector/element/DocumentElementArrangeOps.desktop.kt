@@ -270,8 +270,9 @@ object DocumentElementArrangeOps {
      * A node placed from measured stage bounds (no explicit `frame.x` / `frame.y`, or a flow child)
      * already has its ancestors' layers in those bounds, so only its own transform is added.
      *
-     * [content] is the part of the layout box the node draws in (a code card that hugs its code,
-     * see `NodeContentExtent`). The transform still pivots about the full layout box.
+     * [content] is the part of the layout box the node draws in, in that box's space (a code card
+     * that hugs its code, see `NodeContentExtent` and [chromeContentSize]). The transform still
+     * pivots about the full layout box.
      */
     fun nodeDrawnStageBounds(
         controller: DocumentElementInspectorController,
@@ -289,6 +290,30 @@ object DocumentElementArrangeOps {
         if (isPlacedFromFrame(node, chain)) ancestorLayers(controller, chain, stageBoundsProvider)?.let { m = it * m }
         val drawn = NodeContentExtent.clip(Rect(0f, 0f, layout.width, layout.height), content)
         return NodeDrawTransform.mappedBounds(m, drawn.width, drawn.height)
+    }
+
+    /**
+     * [content] (the part of [nodeId]'s box it draws in, in its own unscaled units) in the space of
+     * its [nodeChromeLayoutBounds]. A node placed from its frame has a local layout box, so the size
+     * is kept. A node placed from measured stage bounds (a flow child, or one without `frame.x` /
+     * `frame.y`) has a measured axis that already includes its ancestors' layers, so the size is
+     * taken through them on that axis. An axis that comes from `frame.w` / `frame.h` stays local.
+     */
+    fun chromeContentSize(
+        controller: DocumentElementInspectorController,
+        nodeId: String,
+        content: Size?,
+        stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
+    ): Size? {
+        if (content == null) return null
+        val chain = controller.activeSlide()?.let { findAncestorChain(it.nodes, nodeId) } ?: return content
+        val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
+        if (isPlacedFromFrame(node, chain)) return content
+        val m = ancestorLayers(controller, chain, stageBoundsProvider) ?: return content
+        // The box of w × h through the layers is (|a| w + |c| h) × (|b| w + |d| h).
+        val w = if (node.frame?.w != null) content.width else (abs(m.a) * content.width + abs(m.c) * content.height).toFloat()
+        val h = if (node.frame?.h != null) content.height else (abs(m.b) * content.width + abs(m.d) * content.height).toFloat()
+        return Size(w, h)
     }
 
     private fun isPlacedFromFrame(node: NodeSpec, chain: List<NodeSpec>): Boolean =
