@@ -641,6 +641,7 @@ val cliDecksSourceDir by extra(decksSourceDir)
 val cliClassesDirs by extra(desktopMainCompilation.output.classesDirs)
 val cliRuntimeFiles by extra(desktopMainCompilation.runtimeDependencyFiles)
 apply(from = "cli-stage.gradle.kts")
+kotlin.sourceSets.getByName("desktopMain").resources.srcDir(tasks.named("generateBuildStamp"))
 
 // ---------------------------------------------------------------------------------------------
 // App packaging with Construo and Roast. See docs/RELEASING.md.

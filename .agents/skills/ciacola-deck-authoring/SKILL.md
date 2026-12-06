@@ -39,6 +39,12 @@ for them.
   is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - The exit code is the tool's own (for example 2 for an abstaining `verify-rewrite`, 3 for a
   `review-wait` timeout). Gradle turned every failure into 1.
+- If Ciacola is open on the same deck and built from the same code, read-only commands (lint,
+  render, captures) run inside the app and take about 0.3 seconds. They read the deck file on disk,
+  so save in the app first if it has unsaved edits. The app refuses while it presents; the command
+  then runs in its own JVM. `scripts/ciacola-cli --no-app <command>` always runs it in its own JVM.
+- `format` fails while the open app has unsaved changes to a deck in the same folder. Ask the
+  author to save, then format again.
 - Use `./gradlew` only for work on Kotlin code: builds, tests, `:deck:run`.
 
 ## End-to-End Agent Workflow

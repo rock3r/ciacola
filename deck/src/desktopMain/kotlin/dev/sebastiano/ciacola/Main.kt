@@ -130,6 +130,7 @@ import org.jetbrains.compose.reload.AfterHotReloadEffect
 import org.jetbrains.compose.reload.DelicateHotReloadApi
 import kotlin.system.exitProcess
 import dev.sebastiano.ciacola.decks.DeckCli
+import dev.sebastiano.ciacola.cli.AppCommandServerEffect
 
 @OptIn(ExperimentalJewelApi::class)
 fun main(args: Array<String>) {
@@ -868,6 +869,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
     LaunchedEffect(presenterWindow, presentMode) {
         if (presentMode) presenterWindow.controller.rememberPresenterScreenWhilePresenting()
     }
+    // Lets scripts/ciacola-cli run read-only commands for this deck in this app instead of a new JVM.
+    AppCommandServerEffect(deckFilePath = resolvedDeckFilePath, presenting = presentMode, store = store)
 
     var reviewWindowHolder by remember { mutableStateOf<SlideReviewWindow?>(null) }
     val prevReviewVisible = reviewWindowHolder?.visible == true

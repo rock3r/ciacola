@@ -239,13 +239,14 @@ object DeckCli {
         }
         System.err.println(
             """
-            |Usage: scripts/ciacola-cli [--rebuild] <command> [args] [--then <command> [args]]...
+            |Usage: scripts/ciacola-cli [--rebuild] [--no-app] <command> [args] [--then <command> [args]]...
             |
             |Commands take the tool's own flags (lint --deck=foundation --json), or the Gradle task
             |name with the same -Pciacola.* properties (lintDeck -Pciacola.deck=foundation).
             |`agent <flags>` passes flags to the deck agent tool unchanged.
             |-D<name>=<value> sets a system property, such as -Dciacola.home.dir=<dir>.
             |--then runs the next command in the same JVM; it stops at the first failure.
+            |--no-app runs read-only commands here even when a Ciacola app has the deck open.
             |
             |$names
             """.trimMargin(),
