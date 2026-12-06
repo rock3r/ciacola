@@ -9,6 +9,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
 
 interface ReviewStageBridge {
@@ -28,6 +29,11 @@ interface ReviewStageBridge {
          * with `NodeDrawTransform.drawnBoundsIn`, so the target covers what the node draws.
          */
         drawnNode: NodeSpec? = null,
+        /**
+         * The part of [coordinates] the node draws in, when it draws less than its layout box (a
+         * code card that hugs its code). The stage clips the target to it. `null` fills the box.
+         */
+        contentExtent: NodeContentExtent? = null,
     )
     fun unregisterTarget(key: Any)
 }
@@ -50,6 +56,7 @@ fun Modifier.reviewTarget(
     isContainer: Boolean = false,
     nodeId: String? = null,
     drawnNode: NodeSpec? = null,
+    contentExtent: NodeContentExtent? = null,
 ): Modifier {
     val bridge = LocalReviewStageBridge.current ?: return this
     val targetKey = remember { Any() }
@@ -62,6 +69,7 @@ fun Modifier.reviewTarget(
         isContainer = isContainer,
         nodeId = nodeId,
         drawnNode = drawnNode,
+        contentExtent = contentExtent,
     )
 }
 
@@ -74,6 +82,7 @@ private data class ReviewTargetElement(
     val isContainer: Boolean,
     val nodeId: String?,
     val drawnNode: NodeSpec?,
+    val contentExtent: NodeContentExtent?,
 ) : ModifierNodeElement<ReviewTargetNode>() {
     override fun create(): ReviewTargetNode = ReviewTargetNode(
         bridge = bridge,
@@ -84,6 +93,7 @@ private data class ReviewTargetElement(
         isContainer = isContainer,
         nodeId = nodeId,
         drawnNode = drawnNode,
+        contentExtent = contentExtent,
     )
 
     override fun update(node: ReviewTargetNode) {
@@ -95,6 +105,7 @@ private data class ReviewTargetElement(
         node.isContainer = isContainer
         node.nodeId = nodeId
         node.drawnNode = drawnNode
+        node.contentExtent = contentExtent
         node.publishCurrentCoordinates()
     }
 
@@ -115,6 +126,7 @@ private class ReviewTargetNode(
     var isContainer: Boolean,
     var nodeId: String?,
     var drawnNode: NodeSpec?,
+    var contentExtent: NodeContentExtent?,
 ) : LayoutAwareModifierNode, Modifier.Node() {
     private var lastCoordinates: LayoutCoordinates? = null
 
@@ -135,6 +147,7 @@ private class ReviewTargetNode(
                 coordinates = coords,
                 nodeId = nodeId,
                 drawnNode = drawnNode,
+                contentExtent = contentExtent,
             )
         }
     }

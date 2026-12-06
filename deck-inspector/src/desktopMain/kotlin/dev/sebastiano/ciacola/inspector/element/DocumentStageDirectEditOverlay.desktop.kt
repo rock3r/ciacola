@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
@@ -244,20 +245,25 @@ fun DocumentStageDirectEditOverlay(
 
     // The node's layout bounds (its frame on the stage), for text baselines and the W × H readout.
     // A measured size is taken back out of scaled ancestors, so the drawn bounds scale it once.
+    // A node that draws less than its frame (a code card that hugs its code) is clipped to what it
+    // draws, so the outline, handles, readout and resize start from the visible card.
     fun nodeStageBounds(n: NodeSpec): Rect? = DocumentElementArrangeOps.nodeChromeLayoutBounds(
         controller = controller,
         nodeId = n.id,
         stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-    )
+    )?.let { NodeContentExtent.clip(it, inspectionRegistry?.contentSizeOf(n.id)) }
 
     // Where the node draws: its layout bounds through its `scale` about `origin`, `rotation` and `offset`.
-    // Smart guides snap to these, never to the widened hit rect below.
-    fun nodeDrawnBounds(n: NodeSpec, layoutOverride: Rect? = null): Rect? = DocumentElementArrangeOps.nodeDrawnStageBounds(
-        controller = controller,
-        nodeId = n.id,
-        stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
-        layoutOverride = layoutOverride,
-    )
+    // Smart guides snap to these, never to the widened hit rect below. [clipToContent] also clips a
+    // [layoutOverride] (a resize preview) to the content; resize mapping turns it off to stay linear.
+    fun nodeDrawnBounds(n: NodeSpec, layoutOverride: Rect? = null, clipToContent: Boolean = true): Rect? =
+        DocumentElementArrangeOps.nodeDrawnStageBounds(
+            controller = controller,
+            nodeId = n.id,
+            stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
+            layoutOverride = (layoutOverride ?: nodeStageBounds(n))
+                ?.let { if (clipToContent) NodeContentExtent.clip(it, inspectionRegistry?.contentSizeOf(n.id)) else it },
+        )
 
     // Selection chrome and hit testing: at least 16 overlay px per side, so tiny nodes stay grabbable.
     fun nodeStageRect(n: NodeSpec, scale: Float = latestSafeScale): Rect? {
@@ -290,7 +296,9 @@ fun DocumentStageDirectEditOverlay(
 
     fun buildSnapSnapshots(nodes: List<NodeSpec>): List<StageNodeSnapshot> {
         // The marquee picks what it touches on screen: each node's drawn bounds.
-        val inspected = inspectionRegistry?.nodes?.values?.map { it.copy(stageBounds = it.drawnStageBounds) }.orEmpty()
+        val inspected = inspectionRegistry?.nodes?.values
+            ?.map { it.copy(stageBounds = inspectionRegistry.liveDrawnStageBoundsOf(it.elementId) ?: it.drawnStageBounds) }
+            .orEmpty()
         if (inspected.isNotEmpty()) return inspected
         return nodes.mapNotNull { n ->
             val r = nodeStageRect(n) ?: return@mapNotNull null
@@ -325,6 +333,14 @@ fun DocumentStageDirectEditOverlay(
             }
             .minWithOrNull(compareBy<Triple<NodeSpec, Float, Int>> { it.second }.thenByDescending { it.third })
             ?.first
+    }
+
+    // A live specimen region (`stageHitRegion`) gets the press only once its node is selected (see
+    // [liveRegionKeepsClick]). Alt+click still selects the container of a live region.
+    fun stageHitAt(stagePt: Offset, nodes: List<NodeSpec>): NodeSpec? {
+        val hitNode = hitTestNonInteractiveNodeAt(stagePt, nodes)
+        if (interactiveRegistry?.hitTestEntry(stagePt) == null) return hitNode
+        return hitNode?.takeIf { !liveRegionKeepsClick(it.id, controller.selectedNodeIds) }
     }
 
     CiacolaContextMenuArea(
@@ -374,11 +390,7 @@ fun DocumentStageDirectEditOverlay(
                             val pos = event.changes.firstOrNull()?.position ?: continue
                             val scale = latestSafeScale
                             val stagePt = Offset(pos.x / scale, pos.y / scale)
-                            val hitNode = if (interactiveRegistry?.hitTestEntry(stagePt) == null) {
-                                hitTestNonInteractiveNodeAt(stagePt, latestResolvedNodes)
-                            } else {
-                                null
-                            }
+                            val hitNode = stageHitAt(stagePt, latestResolvedNodes)
                             lastContextMenuStagePt = stagePt
                             lastContextMenuHitNodeId = hitNode?.id
                             if (hitNode != null && hitNode.id !in controller.selectedNodeIds) {
@@ -428,8 +440,12 @@ fun DocumentStageDirectEditOverlay(
                     val scale = latestSafeScale
                     val nodes = latestResolvedNodes
                     val stagePt = Offset(down.position.x / scale, down.position.y / scale)
-                    if (interactiveRegistry?.hitTestEntry(stagePt) != null) return@awaitEachGesture
+                    val liveRegion = interactiveRegistry?.hitTestEntry(stagePt)
                     val hitNode = hitTestNonInteractiveNodeAt(stagePt, nodes)
+                    if (liveRegion != null && hitNode == null) return@awaitEachGesture
+                    // A selected live specimen sees the press first. If it takes the gesture (consumes
+                    // it), the stage lets go; if it ignores it, the node moves like any other.
+                    val specimenFirst = liveRegion != null && liveRegionKeepsClick(hitNode?.id, controller.selectedNodeIds)
                     val pointerId = down.id
                     val slop = viewConfiguration.touchSlop
 
@@ -476,7 +492,7 @@ fun DocumentStageDirectEditOverlay(
                         return@awaitEachGesture
                     }
 
-                    down.consume()
+                    if (!specimenFirst) down.consume()
                     var dragging = false
                     var dragChecked = false
                     var rawStageDx = 0f
@@ -493,6 +509,7 @@ fun DocumentStageDirectEditOverlay(
                         while (true) {
                             val event = awaitPointerEvent(pass = PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (specimenFirst && !dragging && change.isConsumed) break
                             if (!change.pressed) {
                                 change.consume()
                                 upUptimeMs = change.uptimeMillis
@@ -589,6 +606,7 @@ fun DocumentStageDirectEditOverlay(
                 nodeRect = { nodeStageRect(it, safeScale) },
                 layoutRect = { nodeStageBounds(it) },
                 drawnRect = { n, layout -> nodeDrawnBounds(n, layout) },
+                transformedRect = { n, layout -> nodeDrawnBounds(n, layout, clipToContent = false) },
             )
         }
 
@@ -708,6 +726,8 @@ private fun StageSelectionChrome(
     nodeRect: (NodeSpec) -> Rect?,
     layoutRect: (NodeSpec) -> Rect?,
     drawnRect: (NodeSpec, Rect) -> Rect?,
+    /** [drawnRect] without the content clip: the linear layout-to-drawn map the handle drag inverts. */
+    transformedRect: (NodeSpec, Rect) -> Rect? = drawnRect,
 ) {
     val density = LocalDensity.current
     val accent = inspectorAccent()
@@ -821,7 +841,7 @@ private fun StageSelectionChrome(
                 ?.takeIf { singleRect != layoutRects[single] }
                 ?.let { node ->
                     val reference = layoutRects[single] ?: singleRect
-                    { drawn: Rect -> NodeDrawTransform.layoutForDrawn({ drawnRect(node, it) ?: it }, reference, drawn) }
+                    { drawn: Rect -> NodeDrawTransform.layoutForDrawn({ transformedRect(node, it) ?: it }, reference, drawn) }
                 },
         )
         resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
@@ -851,3 +871,13 @@ private fun StageSelectionChrome(
         )
     }
 }
+
+/**
+ * Whether a press inside a live specimen region (`stageHitRegion`) goes to the specimen first. It
+ * does when the element under the pointer is already selected, or when no element is under it.
+ * Otherwise the press selects that element, as on any other element. Before this rule, every press in
+ * a live region went to the specimen, so a specimen that marks its frame as a live region but handles
+ * no pointer input could never be selected on the stage.
+ */
+internal fun liveRegionKeepsClick(hitNodeId: String?, selectedIds: Set<String>): Boolean =
+    hitNodeId == null || hitNodeId in selectedIds

@@ -76,6 +76,7 @@ import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.LocalStoryboard
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.sebastiano.ciacola.document.NodeDrawTransform
+import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import java.awt.Window as AwtWindow
@@ -120,6 +121,7 @@ private data class RegisteredEntry(
     val coordinates: LayoutCoordinates,
     val nodeId: String? = null,
     val drawnNode: NodeSpec? = null,
+    val contentExtent: NodeContentExtent? = null,
 )
 
 /**
@@ -297,6 +299,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
         coordinates: LayoutCoordinates,
         nodeId: String?,
         drawnNode: NodeSpec?,
+        contentExtent: NodeContentExtent?,
     ) {
         entries[key] = RegisteredEntry(
             kind = kind,
@@ -306,6 +309,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
             coordinates = coordinates,
             nodeId = nodeId,
             drawnNode = drawnNode,
+            contentExtent = contentExtent,
         )
     }
 
@@ -317,8 +321,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
         val root = stageRootCoordinates?.takeIf { it.isAttached } ?: return emptyList()
         return entries.mapNotNull { (key, entry) ->
             val coords = entry.coordinates.takeIf { it.isAttached } ?: return@mapNotNull null
-            // What the node draws, after its own `scale` about `origin`, not just its layout frame.
-            val rect = runCatching { NodeDrawTransform.drawnBoundsIn(root, coords, entry.drawnNode) }.getOrNull()
+            // What the node draws, after its own `scale` about `origin`, not just its layout frame,
+            // and only the part of the frame it draws in (a code card that hugs its code).
+            val rect = runCatching { NodeDrawTransform.drawnBoundsIn(root, coords, entry.drawnNode, entry.contentExtent?.size) }.getOrNull()
                 ?: return@mapNotNull null
             if (rect.width <= 0f || rect.height <= 0f) return@mapNotNull null
             RegisteredTargetSnapshot(
