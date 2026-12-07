@@ -537,6 +537,72 @@ class InspectorNumberFieldTest {
     }
 
     @Test
+    fun tabCommitsTheTypedValueAndMovesToTheNextFieldAndShiftTabComesBack() = runComposeUiTest {
+        var first by mutableIntStateOf(100)
+        var second by mutableIntStateOf(200)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Column {
+                    InspectorNumberField(label = "A", value = first, onValueChange = { v, _ -> first = v }, tag = "a", modifier = Modifier.width(200.dp))
+                    InspectorNumberField(label = "B", value = second, onValueChange = { v, _ -> second = v }, tag = "b", modifier = Modifier.width(200.dp))
+                }
+            }
+        }
+        val a = onNodeWithTag("ciacola-scrub-input-a", useUnmergedTree = true)
+        val b = onNodeWithTag("ciacola-scrub-input-b", useUnmergedTree = true)
+        a.performClick()
+        waitForIdle()
+        a.performTextInput("150")
+        a.performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        assertEquals(150, first, "leaving with Tab commits the typed value")
+        b.assertIsFocused()
+        // Focus arriving from the keyboard selects the value too, so typing replaces it.
+        b.performTextInput("250")
+        b.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        waitForIdle()
+        assertEquals(250, second)
+        a.assertIsFocused()
+        a.assertTextEquals("150")
+    }
+
+    @Test
+    fun strayKeystrokesAreIgnoredAndAltStepsATenth() = runComposeUiTest {
+        var value by mutableDoubleStateOf(1.0)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    label = "S",
+                    value = value,
+                    onValueChange = { next, _ -> value = next },
+                    tag = "s",
+                    range = 0.0..10.0,
+                    decimals = 1,
+                    modifier = Modifier.width(200.dp),
+                )
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-s", useUnmergedTree = true)
+        input.assertTextEquals("1.0")
+        input.performClick()
+        waitForIdle()
+        input.performTextInput("2")
+        input.performTextInput("x")
+        input.performTextInput(".")
+        input.performTextInput(".")
+        input.performTextInput("5")
+        input.performTextInput("5")
+        input.assertTextEquals("2.5")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(2.5, value, 1e-9)
+        input.performKeyInput { withKeyDown(Key.AltLeft) { pressKey(Key.DirectionUp) } }
+        waitForIdle()
+        assertEquals(2.6, value, 1e-9)
+        input.assertTextEquals("2.6")
+    }
+
+    @Test
     fun aRightClickResetsAndTheEmptyPlaceholderCanBeRenamed() = runComposeUiTest {
         var resets = 0
         setKeymapContent {
