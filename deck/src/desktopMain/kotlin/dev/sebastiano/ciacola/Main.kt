@@ -415,6 +415,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         )
         it.isPresenterVisibleProvider = isPresenterVisibleProvider
         dev.sebastiano.ciacola.studio.bindInspectorLayoutPersistence(it, rootStoryboardDir)
+        dev.sebastiano.ciacola.studio.bindWarmUpNoticePersistence(it, rootStoryboardDir)
         workspaceHolder = it
     }
     // Studio's window-global commands, bound in every window that serves them (#329).

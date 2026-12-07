@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.studio.warmup
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,7 +26,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.LocalAwtWindow
@@ -49,6 +46,7 @@ import org.jetbrains.jewel.ui.component.HorizontalProgressBar
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.ui.theme.popupContainerStyle
 import org.slf4j.LoggerFactory
 
 /** Frames drawn at each sampled point, so the point is recorded and flushed to the GPU at least once. */
@@ -73,6 +71,12 @@ internal const val READY_NOTICE_MS = 2_000L
 
 /** How often the warm-up checks that the frames it waits for still come. */
 private const val WATCH_POLL_MS = 100L
+
+/**
+ * Space between the notice frame and its content. Jewel's popup content padding is zero, and each
+ * Ciacola popup sets its own inset inside it; this is the one the notice always had.
+ */
+private val NOTICE_INSET = 12.dp
 
 /** Width to height of the preview box; the slide is letterboxed inside it. */
 private const val PREVIEW_ASPECT = 16f / 9f
@@ -179,6 +183,9 @@ fun rememberPresentationWarmUp(
  * here warms the context that Present uses. It also means the warm-up gets frames only while Studio
  * is visible. [WarmUpSurfaceWatch] notices when Studio is minimised, covered or on another Space,
  * and pauses the work until frames come back.
+ *
+ * For the same reason the notice frame around this preview is not a Jewel `PopupContainer`: a popup is
+ * its own native window, so the notice only takes Jewel's popup style ([warmUpNoticeFrame]).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -292,10 +299,17 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
  * The small Studio notice: what the warm-up is doing, a live preview of the slide it draws, how far
  * it got, Pause/Resume and Present now. When the whole deck is drawn it says "Presentation ready"
  * for [PresentationWarmUpController.readyNoticeMillis], or until its close button is clicked, then goes away. It is never shown
- * while presenting. A shadow sets it apart from the stage and panels under it.
+ * while presenting. Its frame uses Jewel's popup style ([warmUpNoticeFrame]), whose shadow sets it
+ * apart from the stage and panels under it. [dragHandle] goes on its title, the part the user drags
+ * it by (see [PresentationWarmUpNoticeLayer]).
  */
 @Composable
-fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Unit, modifier: Modifier = Modifier) {
+fun PresentationWarmUpNotice(
+    warmUp: PresentationWarmUp,
+    onPresentNow: () -> Unit,
+    modifier: Modifier = Modifier,
+    dragHandle: Modifier = Modifier,
+) {
     val controller = warmUp.controller
     var showReady by remember { mutableStateOf(false) }
     var sawWork by remember { mutableStateOf(false) }
@@ -322,22 +336,19 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
     val version = controller.progressVersion
     val progress = controller.progress
     val colors = JewelTheme.globalColors
-    val shape = RoundedCornerShape(6.dp)
     Column(
         modifier = modifier
             .width(280.dp)
-            .shadow(elevation = 14.dp, shape = shape)
-            .background(colors.panelBackground, shape)
-            .border(1.dp, colors.borders.normal, shape)
-            .padding(12.dp)
-            .testTag("ciacola-warmup-notice"),
+            .testTag("ciacola-warmup-notice")
+            .warmUpNoticeFrame(JewelTheme.popupContainerStyle)
+            .padding(NOTICE_INSET),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!warming) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     "Presentation ready",
-                    modifier = Modifier.weight(1f).testTag("ciacola-warmup-ready"),
+                    modifier = Modifier.weight(1f).then(dragHandle).testTag("ciacola-warmup-ready"),
                 )
                 AppBarButton(
                     icon = AllIconsKeys.Actions.Close,
@@ -349,7 +360,7 @@ fun PresentationWarmUpNotice(warmUp: PresentationWarmUp, onPresentNow: () -> Uni
             }
             return@Column
         }
-        Text("Optimising presentation")
+        Text("Optimising presentation", modifier = Modifier.fillMaxWidth().then(dragHandle))
         PresentationWarmUpPreview(warmUp)
         HorizontalProgressBar(
             progress = progress?.fraction ?: 0f,

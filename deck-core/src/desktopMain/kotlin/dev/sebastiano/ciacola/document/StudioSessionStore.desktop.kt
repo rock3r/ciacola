@@ -43,6 +43,12 @@ data class WorkspaceLayoutState(
     val presenterScreenChoices: Map<String, String> = emptyMap(),
     /** Whether presenting starts with a warm-up that draws every beat and transition once. */
     val presentationWarmUp: Boolean = true,
+    /**
+     * Where the presentation warm-up notice sits over the stage: the share of the free width to its
+     * left and of the free height above it. `1, 1` is the bottom-right corner.
+     */
+    val warmUpNoticeX: Float = 1f,
+    val warmUpNoticeY: Float = 1f,
 )
 
 /**

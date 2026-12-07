@@ -66,6 +66,7 @@ import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.studio.warmup.WarmUpNoticePosition
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -185,6 +186,38 @@ fun bindInspectorLayoutPersistence(workspace: StudioWorkspaceController, rootSto
     workspace.onInspectorWidthPersisted = { widthDp -> persistInspectorWidthDp(rootStoryboardDir, widthDp) }
     workspace.onSpeakerNotesSplitPersisted = { fraction -> persistSpeakerNotesSplitFraction(rootStoryboardDir, fraction) }
     bindInspectorSectionPersistence(workspace.inspectorSections, rootStoryboardDir)
+}
+
+/**
+ * Restores the warm-up notice position saved in `.storyboard/session.json` into [workspace], and saves
+ * it there whenever the user moves or resets the notice.
+ */
+fun bindWarmUpNoticePersistence(workspace: StudioWorkspaceController, rootStoryboardDir: Path) {
+    // Restore once: a later bind (each recomposition binds again) must not undo a move in progress.
+    if (workspace.onWarmUpNoticePositionPersisted == null) {
+        workspace.warmUpNoticePosition = loadPersistedWarmUpNoticePosition(rootStoryboardDir)
+    }
+    workspace.onWarmUpNoticePositionPersisted = { position -> persistWarmUpNoticePosition(rootStoryboardDir, position) }
+}
+
+/** Loads the warm-up notice position from `.storyboard/session.json`, or the default bottom-right corner. */
+fun loadPersistedWarmUpNoticePosition(rootStoryboardDir: Path): WarmUpNoticePosition = runCatching {
+    val store = studioSessionStore(rootStoryboardDir)
+    if (!java.nio.file.Files.isRegularFile(store.sessionFile)) return@runCatching WarmUpNoticePosition.Default
+    val layout = store.load().workspaceLayout
+    WarmUpNoticePosition(layout.warmUpNoticeX, layout.warmUpNoticeY).clamped()
+}.getOrDefault(WarmUpNoticePosition.Default)
+
+/** Saves the warm-up notice position to `.storyboard/session.json`. */
+fun persistWarmUpNoticePosition(rootStoryboardDir: Path, position: WarmUpNoticePosition) {
+    runCatching {
+        val clamped = position.clamped()
+        studioSessionStore(rootStoryboardDir).update { state ->
+            state.copy(
+                workspaceLayout = state.workspaceLayout.copy(warmUpNoticeX = clamped.x, warmUpNoticeY = clamped.y),
+            )
+        }
+    }
 }
 
 /**
