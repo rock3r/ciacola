@@ -514,8 +514,11 @@ class DeckFileSync(
 
     fun listRecoveryCopies(): List<Path> = SyncFilesHelper.listRecoveryCopies(recoveryRootDir, targetFile)
 
+    /** `true` once [close] ran. A closed sync never watches the file again. */
+    val isClosed: Boolean get() = closed.get()
+
     override fun close() {
-        closed.set(true)
+        if (!closed.compareAndSet(false, true)) return
         watcherJob?.cancel()
         watcherJob = null
         releaseLock()

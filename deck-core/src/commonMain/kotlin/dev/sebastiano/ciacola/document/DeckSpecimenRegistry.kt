@@ -123,6 +123,10 @@ interface SpecimenScope {
 
 /**
  * Static, composition-free declaration of a specimen registered via [deckSpecimens].
+ *
+ * @param codeGeneration The hot-reload generation that built [content]. See [SpecimenCodeReloads].
+ * @param contentSite Where `content {}` was called. Recorded only in hot-reload runs, to find
+ *   which specimen threw when its content recomposes on its own.
  */
 @Immutable
 data class SpecimenDeclaration(
@@ -132,6 +136,8 @@ data class SpecimenDeclaration(
     val tracks: List<TrackHandle>,
     val loops: List<LoopHandle>,
     val content: @Composable SpecimenScope.() -> Unit,
+    val codeGeneration: Int = SpecimenCodeReloads.currentStamp,
+    val contentSite: SpecimenContentSite? = null,
 ) {
     private val paramsByName: Map<String, ParamSpec<*>> = params.associateBy { it.name }
     private val tracksByName: Map<String, TrackHandle> = tracks.associateBy { it.name }
@@ -192,6 +198,7 @@ class SpecimenBuilder internal constructor(
     private val tracks = mutableListOf<TrackHandle>()
     private val loops = mutableListOf<LoopHandle>()
     private var contentBlock: (@Composable SpecimenScope.() -> Unit)? = null
+    private var contentSite: SpecimenContentSite? = null
 
     private fun claimName(name: String, kind: String) {
         require(name.isNotBlank()) { "Specimen '$id' $kind name must not be blank." }
@@ -328,6 +335,7 @@ class SpecimenBuilder internal constructor(
     fun content(block: @Composable SpecimenScope.() -> Unit) {
         require(contentBlock == null) { "Specimen '$id' may declare content {} only once." }
         contentBlock = block
+        if (SpecimenCodeReloads.isHotReloadSession) contentSite = captureSpecimenContentSite()
     }
 
     internal fun build(): SpecimenDeclaration {
@@ -339,6 +347,7 @@ class SpecimenBuilder internal constructor(
             tracks = tracks.toList(),
             loops = loops.toList(),
             content = block,
+            contentSite = contentSite,
         )
     }
 }

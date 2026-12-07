@@ -229,6 +229,7 @@ fun StudioAppBar(
     actions: StudioAppBarActions,
     deckSwitcher: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    hotReloadStatus: (@Composable () -> Unit)? = null,
 ) {
     val globalColors = JewelTheme.globalColors
     BoxWithConstraints(
@@ -272,6 +273,8 @@ fun StudioAppBar(
                         },
                     )
                 }
+                // Only hot-reload runs pass a status; normal runs keep the bar exactly as before.
+                hotReloadStatus?.invoke()
                 if (showBreadcrumb) {
                     Divider(Orientation.Vertical, Modifier.height(16.dp))
                     AppBarBreadcrumb(

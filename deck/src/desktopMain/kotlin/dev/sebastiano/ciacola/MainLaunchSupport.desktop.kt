@@ -8,6 +8,8 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
+import dev.sebastiano.ciacola.studio.StudioDeckSessionHolder
+import dev.sebastiano.ciacola.studio.StudioSafeExit
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.openInitialDeckSession
 import dev.sebastiano.ciacola.studio.resolveInitialDeckId
@@ -55,6 +57,12 @@ internal class StudioLaunch(
     val recoveryRootDir: Path,
     val initialSession: ActiveDeckSession,
 ) {
+    /** The active deck session. It outlives any one composition of the Studio window. */
+    val sessions = StudioDeckSessionHolder(initialSession)
+
+    /** Saves the deck and review comments before any exit, even while the Studio window is stuck. */
+    val safeExit = StudioSafeExit(sessions)
+
     companion object {
         fun resolve(workspaceRoot: Path, rootStoryboardDir: Path): StudioLaunch {
             val recoveryRootDir = resolveAppDataRecoveryRoot()

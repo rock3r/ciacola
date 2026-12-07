@@ -399,6 +399,7 @@ fun StudioAppBarHost(
     insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
     reviewStore: ReviewCommentStore? = null,
     onOpenReviewPanel: (() -> Unit)? = null,
+    hotReloadStatus: (@Composable () -> Unit)? = null,
     deckSwitcher: @Composable () -> Unit,
 ) {
     StudioAppBarHost(
@@ -417,6 +418,7 @@ fun StudioAppBarHost(
         insightsScope = insightsScope,
         reviewStore = reviewStore,
         onOpenReviewPanel = onOpenReviewPanel,
+        hotReloadStatus = hotReloadStatus,
         deckSwitcher = deckSwitcher,
     )
 }
@@ -439,6 +441,7 @@ fun StudioAppBarHost(
     insightsScope: kotlinx.coroutines.CoroutineScope = rememberCoroutineScope(),
     reviewStore: ReviewCommentStore? = null,
     onOpenReviewPanel: (() -> Unit)? = null,
+    hotReloadStatus: (@Composable () -> Unit)? = null,
     deckSwitcher: @Composable () -> Unit,
 ) {
     val store = workspace.store
@@ -572,7 +575,7 @@ fun StudioAppBarHost(
             ),
         )
     }
-    StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher)
+    StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher, hotReloadStatus = hotReloadStatus)
 }
 
 /** Overview chrome palette and typeface taken from the Studio's Jewel theme. */
