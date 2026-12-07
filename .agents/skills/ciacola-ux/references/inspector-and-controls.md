@@ -71,7 +71,7 @@ with one shared Jewel-backed `InspectorNumberField` in `deck-core`:
   `SimpleListItem`) so multi-build elements (for example Enter@0 + Exit@1) are all discoverable, reorderable,
   duplicable, and removable via `DeckStructureEdits`.
 - **Actionable empty state:** When a selected element has zero animations, keep the same `Animations` header, one short
-  `InfoText` line, and `CiacolaPrimaryButton("Add Animation…")`. Never instruct the user to hunt for a timeline button.
+  `InfoText` line, and a Jewel `DefaultButton` (`"Add Animation…"`). Never instruct the user to hunt for a timeline button.
 - **Editable animation properties:** Expose Effect (grouped `ListComboBox`), Direction (`SegmentedControl` when
   declared), generated `ParamSpec` rows, Deliver by, Build Step, and Start trigger (`On click` / `With previous` /
   `After previous`) above Timing and Curve — never render the effect as a read-only caption.

@@ -18,18 +18,26 @@ timeline, app bar, popups, and keyboard flows.
 - **Share cross-module chrome in `deck-core`.** Both `deck-inspector` and `deck-timeline` (plus `deck`, `deck-review`,
   and `deck-presenter`) depend on `api(project(":deck-core"))`. Shared Studio controls, tokens, and popup wrappers live
   in `deck-core/.../ciacola/ui/` — never copy-paste a control between `deck-inspector` and `deck-timeline`.
-- **Native desktop popups are enabled.** Studio windows open via `CiacolaJewelWindow`
-  (`JewelFlags.useCustomPopupRenderer = true`), rendering `PopupMenu`, `Dropdown`, and `Tooltip` in native `JDialog`
-  surfaces so popups do not clip to the parent canvas.
+- **Native desktop popups are enabled.** Set `JewelFlags.useCustomPopupRenderer = true` **once** at application startup
+  in `main()` and open Studio windows via `CiacolaJewelWindow`, rendering `PopupMenu`, `Dropdown`, and `Tooltip` in
+  native `JDialog` surfaces so popups do not clip to the parent canvas.
 
 ## Non-Negotiable Studio Invariants
 
-1. **Use Jewel and `deck-core` built-ins first.** Use `GroupHeader`, `TabStrip`, `SegmentedControl`, `ListComboBox`,
-   `DefaultSplitButton` / `OutlinedSplitButton`, `SearchTextField`, `InlineInformationBanner`, `IconActionButton`,
-   `SelectableIconActionButton`, `ToggleableIconActionButton`, `Tooltip`, `Divider`, `CiacolaPrimaryButton`, and
-   `AllIconsKeys` / `IconKey` instead of hand-rolling pills, `"..."` text buttons, chevrons, dropdowns, or Material
-   widgets. Avoid web-style rounded pills altogether (use plain icon + text, or Jewel badge components sparingly when
-   strictly warranted).
+1. **Use Jewel and `deck-core` built-ins first — never fork core Jewel controls for contrast.** Use `GroupHeader`,
+   `TabStrip`, `SegmentedControl`, `ListComboBox`, `DefaultButton`, `OutlinedButton`, `DefaultSplitButton` /
+   `OutlinedSplitButton`, `SearchTextField`, `InlineInformationBanner`, `IconActionButton`,
+   `SelectableIconActionButton`, `ToggleableIconActionButton`, `Tooltip`, `Divider`, and `AllIconsKeys` / `IconKey`
+   instead of hand-rolling pills, `"..."` text buttons, chevrons, dropdowns, custom `BasicTextField`s (use Jewel
+   `TextField` with custom decorators), or Material widgets. Avoid web-style rounded pills altogether (use plain icon +
+   text, or Jewel badge components sparingly when strictly warranted).
+   - **WCAG 2.2 scope — app usage, never forking core Jewel controls:** Follow WCAG 2.2 and IntelliJ Platform
+     accessibility expectations across keyboard-only operation, predictable focus order without traps, accessible names /
+     roles / states (`contentDescription = null` for decorative or duplicate icons, never `""`), color-never-alone,
+     `>= 24.dp` targets on custom clickables, and contrast (`>= 4.5:1` text / `>= 3:1` graphical) on **app-chosen**
+     color pairings (custom canvases, stage overlays, deck themes). Do **not** wrap, fork, or recolor stock Jewel
+     controls (such as `DefaultButton`) to override their contrast ratios — WCAG applies to how the app uses controls,
+     not to overriding Jewel's built-in component themes.
    - **Never use stock `ContextMenuArea` in Studio.** Stock `ContextMenuArea` opens on secondary-button *press*, which
      causes native `JDialog` popups to dismiss on the *release* of the same right-click. Always use
      `CiacolaContextMenuArea`.
