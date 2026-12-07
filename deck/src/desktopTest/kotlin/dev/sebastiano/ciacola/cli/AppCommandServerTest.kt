@@ -196,7 +196,6 @@ class AppCommandServerTest {
             assertEquals(AppCommandClient.FALLBACK, client(*args.toTypedArray()).code, args.toString())
         }
         assertFalse(ran)
-        assertTrue(AppCommandRouting.isReadOnly(listOf("--lint", "--deck=talk", "--insights=all", "--insights=off")))
         assertEquals(0, client("lint", "--deck=talk", "--insights=structure").code)
         assertTrue(ran)
     }
@@ -258,6 +257,48 @@ class AppCommandServerTest {
         assertTrue("unsaved changes" in refused.err)
         server.state = AppCommandAppState(deckPath = canonicalDeckPath(deckFile.path))
         assertEquals(AppCommandClient.FALLBACK, client("format").code)
+    }
+
+    @Test
+    fun `format with its own decks folder is checked against that folder, as the canonicalizer formats it`() {
+        val other = root.resolve("other").toFile().apply { mkdirs() }
+        File(other, "x.deck.json").writeText("{}")
+        // The app has unsaved changes in the default decks folder.
+        server(state = AppCommandAppState(deckPath = canonicalDeckPath(deckFile.path), unsavedChanges = true))
+        for (name in listOf("formatDecks", "format", ":deck:formatDecks")) {
+            val args = listOf(name, "--dir=${other.path}")
+            val invocation = dev.sebastiano.ciacola.decks.DeckCli.resolve(args)
+            assertEquals(
+                canonicalDeckPath(other.path),
+                canonicalDeckPath(dev.sebastiano.ciacola.decks.DeckCanonicalizerCli.decksDir(invocation.args).path),
+                name,
+            )
+            // Another folder: no unsaved changes there, so format runs on its own.
+            assertEquals(AppCommandClient.FALLBACK, client(*args.toTypedArray()).code, name)
+        }
+        // The default folder has the unsaved deck: refused.
+        assertEquals(1, client("formatDecks").code)
+        assertEquals(1, client("formatDecks", "--dir=${decksDir.path}").code)
+        // A repeated --dir is never guessed at: the command line refuses it before anything runs.
+        val repeated = client("format", "--dir=${other.path}", "--dir=${decksDir.path}")
+        assertEquals(AppCommandClient.FALLBACK, repeated.code)
+        assertEquals(
+            2,
+            dev.sebastiano.ciacola.decks.DeckCli.run(arrayOf("format", "--dir=${other.path}", "--dir=${decksDir.path}")),
+        )
+    }
+
+    @Test
+    fun `a flag given twice never goes to the app`() {
+        var ran = false
+        server(runStep = { ran = true; 0 })
+        assertEquals(AppCommandClient.FALLBACK, client("lint", "--deck=talk", "--deck=other").code)
+        assertEquals(AppCommandClient.FALLBACK, client("lint", "--deck=talk", "--insights=off", "--insights=all").code)
+        assertFalse(ran)
+        assertFalse(AppCommandRouting.isReadOnly(listOf("--lint", "--deck=talk", "--dir=${decksDir.path}", "--dir=/x")))
+        assertTrue(AppCommandRouting.isReadOnly(listOf("--lint", "--deck=talk", "--dir=${decksDir.path}")))
+        // Without an explicit --deck and --dir the app's own defaults could fill them in.
+        assertFalse(AppCommandRouting.isReadOnly(listOf("--lint", "--deck=talk")))
     }
 
     @Test

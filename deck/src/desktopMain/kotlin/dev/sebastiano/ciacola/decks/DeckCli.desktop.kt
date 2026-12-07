@@ -68,7 +68,27 @@ object DeckCli {
         return steps
     }
 
+    /**
+     * The first `--name=value` flag that [args] give more than once, or null. The tools do not
+     * agree on which copy wins (the canonicalizer and magic-move-pairs take the first, the agent
+     * tool the last), so [resolve] refuses a repeated flag instead of guessing.
+     */
+    internal fun repeatedFlag(args: List<String>): String? {
+        val seen = mutableSetOf<String>()
+        return args.filter { it.startsWith("--") && '=' in it }
+            .map { it.substringBefore('=') }
+            .firstOrNull { !seen.add(it) }
+    }
+
     internal fun resolve(step: List<String>): Invocation {
+        val invocation = resolveStep(step)
+        repeatedFlag(invocation.args)?.let { flag ->
+            throw IllegalArgumentException("$flag is given more than once. Give it once.")
+        }
+        return invocation
+    }
+
+    private fun resolveStep(step: List<String>): Invocation {
         val name = step.first()
         val rest = step.drop(1)
         if (name == "agent") return withSystemProperties(rest) { args, _ -> Invocation(DeckCliTool.Agent, args) }
@@ -185,7 +205,9 @@ object DeckCli {
             args += "--review-resolve=" + (properties["ciacola.comment"] ?: "")
         }
         args += command.modeArgs
-        if (command.addsDir) defaultDecksDir(command, decksOverride)?.let { args += "--dir=$it" }
+        if (command.addsDir && passThrough.none { it.startsWith("--dir=") }) {
+            defaultDecksDir(command, decksOverride)?.let { args += "--dir=$it" }
+        }
         // Same order as the task: the capture tasks add their own flags after the shared ones.
         for ((name, property) in command.properties) {
             val raw = properties["ciacola.$name"] ?: continue

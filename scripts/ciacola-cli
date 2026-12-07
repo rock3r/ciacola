@@ -45,8 +45,9 @@ current_stage_dir() {
 }
 
 # Prints the source and build files the stage is made from, one per line, or with a stamp file
-# only the ones newer than it. Deck files and the deck resources folder are left out: the staged
-# runtime reads them from disk.
+# only the ones newer than it. The deck resources folder counts (fonts and deck assets are part of
+# the build stamp an open app is compared with), except the JSON files directly in its decks
+# folder: every command reads those from disk.
 source_files() {
   local newer=()
   [[ $# -gt 0 ]] && newer=(-newer "$1")
@@ -57,7 +58,7 @@ source_files() {
       ${newer[@]+"${newer[@]}"} -print
     # Module sources: <module>/src and third-party/<module>/src.
     find ./*/src ./third-party/*/src \
-      -path './deck/src/desktopMain/resources' -prune -o \
+      -path './deck/src/desktopMain/resources/decks/*.json' -prune -o \
       -path '*/src/*Test' -prune -o \
       -path '*/src/test' -prune -o \
       -type f ${newer[@]+"${newer[@]}"} -print 2>/dev/null || true

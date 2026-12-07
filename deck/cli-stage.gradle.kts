@@ -28,10 +28,13 @@ val cliClassesDirs: FileCollection by extra
 val cliRuntimeFiles: FileCollection by extra
 val cliResourcesDir = project.file("src/desktopMain/resources")
 
-// The build stamp (see AppBuildStamp): a SHA-256 of the source and build files this build is made
-// from. The app and the staged command line read it as the resource ciacola-build-stamp.txt, so
-// scripts/ciacola-cli sends commands only to an app built from the same code. Deck files, assets and
-// fonts are left out: both read them from disk.
+// The build stamp (see AppBuildStamp): a SHA-256 of the source, resource and build files this build
+// is made from. The app and the staged command line read it as the resource ciacola-build-stamp.txt,
+// so scripts/ciacola-cli sends commands only to an app built from the same code and the same bundled
+// resources (fonts, deck assets). The app reads resources from the copy made when it was built; the
+// staged command line reads the live folder, and scripts/ciacola-cli restages when a file in it
+// changes. Only the JSON files directly in the decks folder (decks and their sidecars) are left out:
+// both read those from disk on every command.
 val cliBuildStampDir: Provider<Directory> = layout.buildDirectory.dir("generated/buildStamp")
 val generateBuildStamp = tasks.register("generateBuildStamp") {
     description = "Writes the build stamp that scripts/ciacola-cli compares with a running app's."
@@ -39,7 +42,7 @@ val generateBuildStamp = tasks.register("generateBuildStamp") {
     val sources = rootProject.fileTree(rootProject.projectDir) {
         include("*/src/*Main/**", "third-party/*/src/*Main/**", "third-party/*/src/main/**")
         include("**/*.gradle.kts", "gradle/libs.versions.toml", "gradle.properties")
-        exclude("**/build/**", "**/.*/**", "**/.*", "deck/src/desktopMain/resources/**")
+        exclude("**/build/**", "**/.*/**", "**/.*", "deck/src/desktopMain/resources/decks/*.json")
     }
     inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
     val root = rootProject.projectDir

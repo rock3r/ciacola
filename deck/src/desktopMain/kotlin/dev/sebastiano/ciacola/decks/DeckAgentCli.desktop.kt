@@ -513,7 +513,41 @@ object DeckAgentCli {
     private fun resolveAndDecodeDeck(options: CliOptions): ResolvedDeckInput =
         resolveAndDecodeDeck(options.deckArg, options.dirArg)
 
-    internal fun resolveAndDecodeDeck(deckArg: String, dirArg: String?): ResolvedDeckInput {
+    /** Where the deck named by [deckArg] and [dirArg] comes from, without reading it. */
+    internal data class DeckLocation(val entry: DeckEntry, val source: DeckSource, val decksDir: Path?)
+
+    /**
+     * The command router's view of [args], parsed exactly as [runCli] parses them. [mode] is
+     * `magic-move-pairs`, `capture` or a mode of this tool (`Lint`, `InsightsIgnoreList`, ...).
+     * Null when the arguments do not parse.
+     */
+    internal data class RoutingView(
+        val mode: String,
+        val deckArg: String?,
+        val dirArg: String?,
+        val insightsAll: Boolean = false,
+        val playbackCheck: Boolean = false,
+        val visualCritique: Boolean = false,
+    )
+
+    internal fun routingView(args: Array<String>): RoutingView? = when {
+        DeckAgentCliCapture.handles(args) -> RoutingView("capture", null, null)
+        DeckMagicMovePairsCli.handles(args) ->
+            DeckMagicMovePairsCli.deckArgs(args).let { (deck, dir) -> RoutingView("magic-move-pairs", deck, dir) }
+        else -> runCatching { parseArgs(args) }.getOrNull()?.let { parsed ->
+            RoutingView(
+                mode = parsed.mode.name,
+                deckArg = parsed.deckArg,
+                dirArg = parsed.dirArg,
+                insightsAll = parsed.insightsLevel == InsightsLevel.All,
+                playbackCheck = parsed.playbackCheck,
+                visualCritique = parsed.visualCritique,
+            )
+        }
+    }
+
+    /** Finds the deck as [resolveAndDecodeDeck] does; the command router uses it to compare decks. */
+    internal fun locateDeck(deckArg: String, dirArg: String?): DeckLocation {
         val decksDir = resolveDefaultDecksDirectory(dirArg)
         val deckPathCandidate = Path.of(deckArg)
         val isDirectPath = deckArg.endsWith(".deck.json") ||
@@ -534,6 +568,11 @@ object DeckAgentCli {
         }
 
         val source = resolveDeckSource(entry, decksDir?.toAbsolutePath()?.toString())
+        return DeckLocation(entry, source, decksDir)
+    }
+
+    internal fun resolveAndDecodeDeck(deckArg: String, dirArg: String?): ResolvedDeckInput {
+        val (entry, source, decksDir) = locateDeck(deckArg, dirArg)
         val decodeResult = when (source) {
             is DeckSource.File -> {
                 val rawText = Files.readString(source.file, StandardCharsets.UTF_8)
