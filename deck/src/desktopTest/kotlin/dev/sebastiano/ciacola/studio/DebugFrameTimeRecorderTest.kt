@@ -3,8 +3,10 @@ package dev.sebastiano.ciacola.studio
 import dev.bnorm.storyboard.Storyboard
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlinx.coroutines.runBlocking
 
 class DebugFrameTimeRecorderTest {
 
@@ -77,7 +79,7 @@ class DebugFrameTimeRecorderTest {
         recorder.onFrame(otherStage, 100 * ms)
         recorder.onFrame(otherStage, 116 * ms)
 
-        val windows = recorder.finish()
+        val windows = runBlocking { recorder.finish() }
 
         assertEquals(listOf(2, 2), windows.map { it.frames })
         assertEquals(16.0, windows[0].maxMs)
@@ -90,6 +92,7 @@ class DebugFrameTimeRecorderTest {
         val recorder = DebugFrameTimeRecorder(
             budgetMs = 1_000.0 / 60.0,
             logger = org.slf4j.LoggerFactory.getLogger("test"),
+            keepRawIntervals = true,
         )
         recorder.labelProvider = { "rest slide 1 beat 0" }
         val stage = Any()
@@ -117,7 +120,7 @@ class DebugFrameTimeRecorderTest {
         } finally {
             java.nio.file.Files.deleteIfExists(csv)
         }
-        assertEquals(listOf(1, 1), recorder.finish().map { it.frames })
+        assertEquals(listOf(1, 1), runBlocking { recorder.finish() }.map { it.frames })
     }
 
     @Test
@@ -125,6 +128,7 @@ class DebugFrameTimeRecorderTest {
         val recorder = DebugFrameTimeRecorder(
             budgetMs = 1_000.0 / 60.0,
             logger = org.slf4j.LoggerFactory.getLogger("test"),
+            keepRawIntervals = true,
         )
         recorder.labelProvider = { "rest slide 1 beat 0" }
         val stage = Any()
@@ -136,7 +140,7 @@ class DebugFrameTimeRecorderTest {
         recorder.pass = DebugFrameTimeRecorder.BACKWARD_PASS
         recorder.onFrame(stage, 20 * ms)
         recorder.onFrame(stage, 30 * ms)
-        assertEquals(listOf("rest slide 1 beat 0", "back rest slide 1 beat 0"), recorder.finish().map { it.label })
+        assertEquals(listOf("rest slide 1 beat 0", "back rest slide 1 beat 0"), runBlocking { recorder.finish() }.map { it.label })
 
         // Second run, for example after switching decks.
         recorder.reset()
@@ -154,7 +158,7 @@ class DebugFrameTimeRecorderTest {
         } finally {
             java.nio.file.Files.deleteIfExists(csv)
         }
-        val windows = recorder.finish()
+        val windows = runBlocking { recorder.finish() }
         assertEquals(listOf("rest slide 1 beat 0"), windows.map { it.label })
         assertEquals(2, windows.single().frames)
     }
@@ -166,6 +170,7 @@ class DebugFrameTimeRecorderTest {
         val recorder = DebugFrameTimeRecorder(
             budgetMs = 1_000.0 / 60.0,
             logger = org.slf4j.LoggerFactory.getLogger("test"),
+            keepRawIntervals = true,
         )
         recorder.labelProvider = { label }
         val stage = Any()
@@ -211,6 +216,51 @@ class DebugFrameTimeRecorderTest {
         }
         if (field.isNotEmpty() || fields.isNotEmpty()) { fields += field.toString(); records += fields }
         return records
+    }
+
+    @Test
+    fun `without the csv export no raw intervals are kept, and the summaries are the same`() {
+        fun record(keepRaw: Boolean): Pair<DebugFrameTimeRecorder, List<FrameTimeSummary>> {
+            val recorder = DebugFrameTimeRecorder(
+                budgetMs = 1_000.0 / 60.0,
+                logger = org.slf4j.LoggerFactory.getLogger("test"),
+                keepRawIntervals = keepRaw,
+            )
+            var label = "rest slide 1 beat 0"
+            recorder.labelProvider = { label }
+            val stage = Any()
+            val ms = 1_000_000L
+            // More frames than the window's first array holds, so it has to grow.
+            var t = 0L
+            repeat(600) {
+                recorder.onFrame(stage, t)
+                t += if (it % 100 == 99) 40 * ms else 8 * ms
+            }
+            label = "transition to slide 2 beat 0"
+            repeat(10) {
+                recorder.onFrame(stage, t)
+                t += 8 * ms
+            }
+            return recorder to runBlocking { recorder.finish() }
+        }
+
+        val (withoutExport, plainWindows) = record(keepRaw = false)
+        val (withExport, exportWindows) = record(keepRaw = true)
+
+        assertEquals(0, withoutExport.keptWindowCount)
+        assertEquals(2, withExport.keptWindowCount)
+        assertEquals(exportWindows, plainWindows)
+        assertEquals(listOf(599, 10), plainWindows.map { it.frames })
+        assertEquals(40.0, plainWindows[0].maxMs)
+        assertEquals(5, plainWindows[0].overBudget)
+        val csv = kotlin.io.path.createTempFile("frame-times", ".csv")
+        try {
+            assertFailsWith<IllegalStateException> { withoutExport.writeCsv(csv) }
+            withExport.writeCsv(csv)
+            assertEquals(1 + 599 + 10, java.nio.file.Files.readAllLines(csv).size)
+        } finally {
+            java.nio.file.Files.deleteIfExists(csv)
+        }
     }
 
     @Test
