@@ -30,8 +30,10 @@ object DeckCanonicalizerCli {
             return 0
         }
         val verifyOnly = "--verify" in args
-        val dirArg = args.firstOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
-        val decksDir = resolveDecksDir(dirArg)
+        val decksDir = runCatching { decksDir(args.toList()) }.getOrElse { error ->
+            System.err.println("Error: ${error.message}")
+            return 2
+        }
         if (!decksDir.isDirectory) {
             System.err.println("Decks directory not found: ${decksDir.absolutePath}")
             return 1
@@ -103,10 +105,23 @@ object DeckCanonicalizerCli {
         return if (failed) 1 else 0
     }
 
-    private fun resolveDecksDir(dirArg: String?): File = if (dirArg != null) {
-        File(dirArg)
+    /**
+     * The decks folder that [run] formats or verifies for [args]: `--dir=<folder>`, or the
+     * repository decks folder. Relative paths resolve against [cwd] (the JVM's working folder when
+     * null). The format preflight in the command line uses this too, so both always agree. A
+     * repeated `--dir` is an error.
+     */
+    fun decksDir(args: List<String>, cwd: File? = null): File {
+        val dirs = args.filter { it.startsWith("--dir=") }.map { it.removePrefix("--dir=") }
+        require(dirs.size <= 1) { "--dir is given more than once. Give it once." }
+        fun file(path: String) = File(path).let { if (it.isAbsolute || cwd == null) it else File(cwd, path) }
+        return dirs.singleOrNull()?.let(::file) ?: resolveDecksDir(null, ::file)
+    }
+
+    private fun resolveDecksDir(dirArg: String?, file: (String) -> File = ::File): File = if (dirArg != null) {
+        file(dirArg)
     } else {
-        File("deck/src/desktopMain/resources/decks").takeIf { it.isDirectory }
-            ?: File("src/desktopMain/resources/decks")
+        file("deck/src/desktopMain/resources/decks").takeIf { it.isDirectory }
+            ?: file("src/desktopMain/resources/decks")
     }
 }

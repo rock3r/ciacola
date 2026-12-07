@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the headless deck tools (lint, format, capture, render, review) without Gradle.
 #
-#   scripts/ciacola-cli [--rebuild] <command> [args] [--then <command> [args]]...
+#   scripts/ciacola-cli [--rebuild] [--no-app] <command> [args] [--then <command> [args]]...
 #
 # Commands take the tool's own flags (`lint --deck=foundation --json`), or the `:deck:` Gradle task
 # name with the same -Pciacola.* properties (`lintDeck -Pciacola.deck=foundation`). Run
@@ -13,6 +13,11 @@
 # from staging at the same time. The command runs from the repository root, like the Gradle
 # tasks, so relative paths mean the same thing.
 #
+# When a Ciacola app runs with the same deck open and the same build, lint, magic-move-pairs and
+# insights-ignore-list run inside it instead (see AppCommandRouting). --no-app always runs them here.
+# Waits for the app are bounded (see AppTimeouts): CIACOLA_CLI_APP_CONNECT_TIMEOUT (2 s),
+# CIACOLA_CLI_APP_IDLE_TIMEOUT (15 s) and CIACOLA_CLI_APP_TOTAL_TIMEOUT (30 min), in seconds.
+#
 # Output and exit code are the tool's own. Gradle turns every failure into exit code 1; this
 # script keeps the tool's code (for example 3 when review-wait times out).
 set -euo pipefail
@@ -23,10 +28,15 @@ cli_dir="$repo_root/deck/build/cli"
 lock_dir="$cli_dir/stage.lock"
 
 rebuild=0
-if [[ "${1:-}" == "--rebuild" ]]; then
-  rebuild=1
+use_app=1
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --rebuild) rebuild=1 ;;
+    --no-app) use_app=0 ;;
+    *) break ;;
+  esac
   shift
-fi
+done
 
 current_stage_dir() {
   local id
@@ -37,8 +47,9 @@ current_stage_dir() {
 }
 
 # Prints the source and build files the stage is made from, one per line, or with a stamp file
-# only the ones newer than it. Deck files and the deck resources folder are left out: the staged
-# runtime reads them from disk.
+# only the ones newer than it. The deck resources folder counts (fonts and deck assets are part of
+# the build stamp an open app is compared with), except the JSON files directly in its decks
+# folder: every command reads those from disk.
 source_files() {
   local newer=()
   [[ $# -gt 0 ]] && newer=(-newer "$1")
@@ -49,7 +60,7 @@ source_files() {
       ${newer[@]+"${newer[@]}"} -print
     # Module sources: <module>/src and third-party/<module>/src.
     find ./*/src ./third-party/*/src \
-      -path './deck/src/desktopMain/resources' -prune -o \
+      -path './deck/src/desktopMain/resources/decks/*.json' -prune -o \
       -path '*/src/*Test' -prune -o \
       -path '*/src/test' -prune -o \
       -type f ${newer[@]+"${newer[@]}"} -print 2>/dev/null || true
@@ -142,5 +153,42 @@ cd "$repo_root"
 jvm_args=("@$stage_dir/cli.args")
 if [[ -f "$stage_dir/cli.aot" && "${CIACOLA_CLI_AOT:-1}" != "0" ]]; then
   jvm_args+=("-XX:AOTCache=$stage_dir/cli.aot" "-Xlog:aot=off" "-Xlog:cds=off")
+fi
+
+# A running Ciacola app with the same deck open and the same build runs read-only commands itself,
+# which saves starting a JVM for the tools. The client below asks it; exit code 75 means "run it
+# here". The registry folder is checked first, so with no app running no extra JVM starts.
+registry_dir="${CIACOLA_CLI_REGISTRY_DIR:-}"
+if [[ -z "$registry_dir" ]]; then
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    registry_dir="$HOME/Library/Application Support/Ciacola/cli"
+  else
+    registry_dir="$HOME/.local/share/ciacola/cli"
+  fi
+fi
+# Only these commands may involve the app: the ones it runs, and format, which must first check
+# that the app has no unsaved changes. Any word that names format counts, wherever it is, so a
+# format step is never missed; the client reads the chain properly. When that check cannot be
+# completed, the client refuses the chain (exit code 1 or 2) and nothing runs.
+app_command=0
+first="${1:-}"
+first="${first#:deck:}"
+case "${first#deck:}" in
+  lint | lintDeck | magic-move-pairs | magicMovePairs | insights-ignore-list | insightsIgnoreList) app_command=1 ;;
+esac
+for arg in "$@"; do
+  name="${arg#:deck:}"
+  case "${name#deck:}" in
+    format | formatDecks) app_command=1 ;;
+  esac
+done
+if ((use_app == 1 && app_command == 1)) && compgen -G "$registry_dir/*.json" >/dev/null; then
+  set +e
+  "$java_bin" "${jvm_args[@]}" dev.sebastiano.ciacola.cli.AppCommandClient "$@"
+  code=$?
+  set -e
+  if ((code != 75)); then
+    exit "$code"
+  fi
 fi
 exec "$java_bin" "${jvm_args[@]}" dev.sebastiano.ciacola.decks.DeckCli "$@"

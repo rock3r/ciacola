@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.decks
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -51,6 +52,16 @@ class DeckCliTest {
         assertEquals("/other", invocation.systemProperties["ciacola.decks.dir"])
         // format and verify keep the repository folder, like their Gradle tasks.
         assertEquals(listOf("--format", "--dir=$decksDir"), resolve("format", "-Dciacola.decks.dir=/other").args)
+    }
+
+    @Test
+    fun `a value flag given twice is an error, and an explicit dir replaces the default one`() {
+        assertFailsWith<IllegalArgumentException> { resolve("lint", "--deck=a", "--deck=b") }
+        assertFailsWith<IllegalArgumentException> { resolve("lintDeck", "-Pciacola.deck=a", "--deck=b") }
+        assertEquals(listOf("--format", "--dir=/other"), resolve("formatDecks", "--dir=/other").args)
+        assertEquals(listOf("--lint", "--deck=x", "--dir=/other"), resolve("lintDeck", "-Pciacola.deck=x", "--dir=/other").args)
+        assertEquals("--dir", DeckCli.repeatedFlag(listOf("--dir=a", "--json", "--json", "--dir=b")))
+        assertNull(DeckCli.repeatedFlag(listOf("--dir=a", "--json", "--json")))
     }
 
     @Test

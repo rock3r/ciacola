@@ -20,13 +20,17 @@ internal object DeckMagicMovePairsCli {
 
     fun handles(args: Array<String>): Boolean = FLAG in args
 
+    /** The `--deck` and `--dir` values [run] uses. */
+    internal fun deckArgs(args: Array<String>): Pair<String?, String?> =
+        args.firstOrNull { it.startsWith("--deck=") }?.removePrefix("--deck=") to
+            args.firstOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
+
     fun run(args: Array<String>, out: PrintStream = System.out): Int {
-        val deckArg = args.firstOrNull { it.startsWith("--deck=") }?.removePrefix("--deck=")
+        val (deckArg, dirArg) = deckArgs(args)
         if (deckArg.isNullOrBlank()) {
             System.err.println("Error: $FLAG needs --deck=<id|path>")
             return 1
         }
-        val dirArg = args.firstOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
         val resolved = runCatching { DeckAgentCli.resolveAndDecodeDeck(deckArg, dirArg) }.getOrElse { err ->
             System.err.println("Error: ${err.message ?: "Failed to open deck"}")
             return 1

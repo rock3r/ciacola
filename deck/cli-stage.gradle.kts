@@ -28,12 +28,49 @@ val cliClassesDirs: FileCollection by extra
 val cliRuntimeFiles: FileCollection by extra
 val cliResourcesDir = project.file("src/desktopMain/resources")
 
+// The build stamp (see AppBuildStamp): a SHA-256 of the source, resource and build files this build
+// is made from. The app and the staged command line read it as the resource ciacola-build-stamp.txt,
+// so scripts/ciacola-cli sends commands only to an app built from the same code and the same bundled
+// resources (fonts, deck assets). The app reads resources from the copy made when it was built; the
+// staged command line reads the live folder, and scripts/ciacola-cli restages when a file in it
+// changes. Only the JSON files directly in the decks folder (decks and their sidecars) are left out:
+// both read those from disk on every command.
+val cliBuildStampDir: Provider<Directory> = layout.buildDirectory.dir("generated/buildStamp")
+val generateBuildStamp = tasks.register("generateBuildStamp") {
+    description = "Writes the build stamp that scripts/ciacola-cli compares with a running app's."
+    group = "build"
+    val sources = rootProject.fileTree(rootProject.projectDir) {
+        include("*/src/*Main/**", "third-party/*/src/*Main/**", "third-party/*/src/main/**")
+        include("**/*.gradle.kts", "gradle/libs.versions.toml", "gradle.properties")
+        exclude("**/build/**", "**/.*/**", "**/.*", "deck/src/desktopMain/resources/decks/*.json")
+    }
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    val root = rootProject.projectDir
+    val output = cliBuildStampDir
+    outputs.dir(output)
+    doLast {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        sources.files.sortedBy { it.relativeTo(root).invariantSeparatorsPath }.forEach { file ->
+            digest.update(file.relativeTo(root).invariantSeparatorsPath.toByteArray())
+            digest.update(0)
+            digest.update(file.readBytes())
+        }
+        val stamp = digest.digest().joinToString("") { "%02x".format(it) }
+        val dir = output.get().asFile.apply { mkdirs() }
+        File(dir, "ciacola-build-stamp.txt").writeText(stamp + "\n")
+    }
+}
+
+
 val cliClassesJar = tasks.register<Jar>("cliClassesJar") {
     description = "Packs the deck's compiled desktop classes into one jar for the staged command line runtime."
     group = "distribution"
     archiveFileName.set("ciacola-deck-cli-classes.jar")
     destinationDirectory.set(layout.buildDirectory.dir("cli/work"))
     from(cliClassesDirs)
+    // The deck's processed resources carry the stamp too, but the stage reads the resources folder
+    // itself, which does not: put the stamp in the classes jar.
+    from(generateBuildStamp)
 }
 
 /**

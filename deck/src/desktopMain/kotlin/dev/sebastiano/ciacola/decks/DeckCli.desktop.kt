@@ -11,7 +11,8 @@ import kotlin.system.exitProcess
  * same code with the same arguments as the Gradle task, so the output and the outcome are the same.
  *
  * Steps separated by `--then` run one after the other in this JVM and stop at the first failure,
- * like `&&` in a shell. The exit code is the code of the last step that ran.
+ * like `&&` in a shell. The exit code is the code of the last step that ran. Every step is read and
+ * checked before the first one runs, so a mistake in a later step never leaves the chain half done.
  */
 object DeckCli {
     const val THEN: String = "--then"
@@ -38,13 +39,12 @@ object DeckCli {
             printUsage()
             return if (args.isEmpty()) 1 else 0
         }
-        val steps = splitSteps(args.toList())
+        val invocations = runCatching { resolveChain(args.toList()) }.getOrElse { error ->
+            System.err.println("Error: ${error.message}")
+            return 2
+        }
         var code = 0
-        for (step in steps) {
-            val invocation = runCatching { resolve(step) }.getOrElse { error ->
-                System.err.println("Error: ${error.message}")
-                return 2
-            }
+        for (invocation in invocations) {
             code = runInvocation(invocation)
             if (code != 0) return code
         }
@@ -68,7 +68,61 @@ object DeckCli {
         return steps
     }
 
+    /**
+     * The first `--name=value` flag that [args] give more than once, or null. The tools do not
+     * agree on which copy wins (the canonicalizer and magic-move-pairs take the first, the agent
+     * tool the last), so [resolve] refuses a repeated flag instead of guessing.
+     */
+    internal fun repeatedFlag(args: List<String>): String? {
+        val seen = mutableSetOf<String>()
+        return args.filter { it.startsWith("--") && '=' in it }
+            .map { it.substringBefore('=') }
+            .firstOrNull { !seen.add(it) }
+    }
+
+    /**
+     * Splits [args] into steps, resolves every step and, in a chain of more than one step, checks
+     * each step's arguments the way its tool parses them. Throws [IllegalArgumentException] for the
+     * first problem, before anything runs. A single step is left to its tool, which reports its own
+     * argument errors before it does any work.
+     */
+    internal fun resolveChain(args: List<String>): List<Invocation> {
+        val steps = splitSteps(args)
+        val invocations = steps.map(::resolve)
+        if (invocations.size > 1) {
+            invocations.forEachIndexed { index, invocation ->
+                argumentError(invocation)?.let { problem ->
+                    val step = "step ${index + 1} (${steps[index].first()})"
+                    throw IllegalArgumentException("$step: ${problem.trimEnd('.')}. No step ran.")
+                }
+            }
+        }
+        return invocations
+    }
+
+    /** What the step's tool would reject in its arguments, or null; nothing runs. */
+    private fun argumentError(invocation: Invocation): String? = withProperties(invocation) {
+        val args = invocation.args.toTypedArray()
+        when (invocation.tool) {
+            DeckCliTool.Agent -> DeckAgentCli.argumentError(args)
+            DeckCliTool.Canonicalizer -> if ("--import-legacy-overrides" in args) {
+                null
+            } else {
+                runCatching { DeckCanonicalizerCli.decksDir(args.toList()) }.exceptionOrNull()
+                    ?.let { it.message ?: it::class.simpleName }
+            }
+        }
+    }
+
     internal fun resolve(step: List<String>): Invocation {
+        val invocation = resolveStep(step)
+        repeatedFlag(invocation.args)?.let { flag ->
+            throw IllegalArgumentException("$flag is given more than once. Give it once.")
+        }
+        return invocation
+    }
+
+    private fun resolveStep(step: List<String>): Invocation {
         val name = step.first()
         val rest = step.drop(1)
         if (name == "agent") return withSystemProperties(rest) { args, _ -> Invocation(DeckCliTool.Agent, args) }
@@ -185,7 +239,9 @@ object DeckCli {
             args += "--review-resolve=" + (properties["ciacola.comment"] ?: "")
         }
         args += command.modeArgs
-        if (command.addsDir) defaultDecksDir(command, decksOverride)?.let { args += "--dir=$it" }
+        if (command.addsDir && passThrough.none { it.startsWith("--dir=") }) {
+            defaultDecksDir(command, decksOverride)?.let { args += "--dir=$it" }
+        }
         // Same order as the task: the capture tasks add their own flags after the shared ones.
         for ((name, property) in command.properties) {
             val raw = properties["ciacola.$name"] ?: continue
@@ -217,14 +273,21 @@ object DeckCli {
 
     private fun runInvocation(invocation: Invocation): Int {
         invocation.warnings.forEach(System.err::println)
-        val previous = invocation.systemProperties.keys.associateWith { System.getProperty(it) }
-        invocation.systemProperties.forEach { (key, value) -> System.setProperty(key, value) }
-        try {
+        return withProperties(invocation) {
             val args = invocation.args.toTypedArray()
-            return when (invocation.tool) {
+            when (invocation.tool) {
                 DeckCliTool.Canonicalizer -> DeckCanonicalizerCli.run(args)
                 DeckCliTool.Agent -> DeckAgentCli.runCli(args)
             }
+        }
+    }
+
+    /** Runs [block] with the step's system properties set, then restores the previous values. */
+    private fun <T> withProperties(invocation: Invocation, block: () -> T): T {
+        val previous = invocation.systemProperties.keys.associateWith { System.getProperty(it) }
+        invocation.systemProperties.forEach { (key, value) -> System.setProperty(key, value) }
+        try {
+            return block()
         } finally {
             previous.forEach { (key, value) ->
                 if (value == null) System.clearProperty(key) else System.setProperty(key, value)
@@ -239,13 +302,14 @@ object DeckCli {
         }
         System.err.println(
             """
-            |Usage: scripts/ciacola-cli [--rebuild] <command> [args] [--then <command> [args]]...
+            |Usage: scripts/ciacola-cli [--rebuild] [--no-app] <command> [args] [--then <command> [args]]...
             |
             |Commands take the tool's own flags (lint --deck=foundation --json), or the Gradle task
             |name with the same -Pciacola.* properties (lintDeck -Pciacola.deck=foundation).
             |`agent <flags>` passes flags to the deck agent tool unchanged.
             |-D<name>=<value> sets a system property, such as -Dciacola.home.dir=<dir>.
             |--then runs the next command in the same JVM; it stops at the first failure.
+            |--no-app runs lint and other light commands here even when a Ciacola app has the deck open.
             |
             |$names
             """.trimMargin(),
