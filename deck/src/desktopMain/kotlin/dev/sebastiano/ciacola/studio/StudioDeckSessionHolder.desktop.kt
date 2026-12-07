@@ -1,0 +1,90 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import dev.sebastiano.ciacola.document.DeckFileSync
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Owns the deck session that Studio shows, and the resources of that session.
+ *
+ * The app launch creates this holder outside composition. A composition can leave and enter again
+ * without a real deck change, for example when a code reload remounts the window. So the holder,
+ * not a composition effect, decides when a [DeckFileSync] closes:
+ * - [switchTo] closes the sync of the session it replaces;
+ * - [close] closes the sync of the active session when the app exits.
+ *
+ * Each sync is closed at most once. A composition only starts the background sync of the active
+ * session (see [ActiveDeckFileSyncEffect]); it never closes it.
+ *
+ * @param closeSync Closes one sync. Tests replace it to count calls.
+ */
+@Stable
+internal class StudioDeckSessionHolder(
+    initial: ActiveDeckSession,
+    private val closeSync: (DeckFileSync) -> Unit = DeckFileSync::close,
+) {
+    /** The session that Studio shows. */
+    var active: ActiveDeckSession by mutableStateOf(initial)
+        private set
+
+    /** Number of real deck switches since launch. */
+    var switchCount: Int by mutableIntStateOf(0)
+        private set
+
+    private val latestSwitchToken = AtomicInteger(initial.loadToken)
+    private val closedSyncs = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<DeckFileSync, Boolean>())
+    private var isClosed = false
+
+    /** Starts a new switch attempt and returns its token. A newer attempt makes older tokens stale. */
+    fun nextSwitchToken(): Int = latestSwitchToken.incrementAndGet()
+
+    /** `true` while [token] belongs to the latest switch attempt. */
+    fun isLatestSwitchToken(token: Int): Boolean = latestSwitchToken.get() == token
+
+    /**
+     * Makes [next] the active session, then closes the sync of the session it replaces.
+     * [alsoInSnapshot] runs in the same snapshot as the swap, for state that must change with it.
+     */
+    fun switchTo(next: ActiveDeckSession, alsoInSnapshot: () -> Unit = {}) {
+        val previous = active
+        Snapshot.withMutableSnapshot {
+            switchCount++
+            active = next
+            alsoInSnapshot()
+        }
+        val previousSync = previous.fileSync
+        if (previousSync != null && previousSync !== next.fileSync) closeOnce(previousSync)
+    }
+
+    /** Closes the sync of the active session. Call it once, when the app exits. */
+    fun close() {
+        if (isClosed) return
+        isClosed = true
+        active.fileSync?.let(::closeOnce)
+    }
+
+    private fun closeOnce(sync: DeckFileSync) {
+        val first = synchronized(closedSyncs) { closedSyncs.add(sync) }
+        if (first) runCatching { closeSync(sync) }
+    }
+}
+
+/**
+ * Runs the background sync of [fileSync] while this composition is active.
+ *
+ * Leaving composition stops the watcher but keeps the sync open, so a remount starts it again.
+ * [StudioDeckSessionHolder] closes the sync on a real deck switch or on app exit.
+ */
+@Composable
+internal fun ActiveDeckFileSyncEffect(fileSync: DeckFileSync?) {
+    LaunchedEffect(fileSync) {
+        fileSync?.startBackgroundSync(this)
+    }
+}

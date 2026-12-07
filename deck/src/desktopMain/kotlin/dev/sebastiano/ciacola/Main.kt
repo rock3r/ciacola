@@ -6,7 +6,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
@@ -32,6 +31,7 @@ import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.document.DeckDisplayNames
+import dev.sebastiano.ciacola.document.SpecimenCodeReloads
 import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
@@ -56,6 +56,7 @@ import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
+import dev.sebastiano.ciacola.studio.ActiveDeckFileSyncEffect
 import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
@@ -68,6 +69,11 @@ import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
 import dev.sebastiano.ciacola.studio.HotReloadSpecimensSyncEffect
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
+import dev.sebastiano.ciacola.studio.HotReloadCompositionWatchdog
+import dev.sebastiano.ciacola.studio.HotReloadProblemWindow
+import dev.sebastiano.ciacola.studio.HotReloadStatusIndicator
+import dev.sebastiano.ciacola.studio.StudioHotReload
+import dev.sebastiano.ciacola.studio.rememberHotReloadProblemWindow
 import dev.sebastiano.ciacola.studio.StudioIssuesDock
 import dev.sebastiano.ciacola.studio.StudioMenuActions
 import dev.sebastiano.ciacola.studio.StudioThemeSheet
@@ -96,7 +102,6 @@ import dev.sebastiano.ciacola.studio.pickDeckJsonFile
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.presentedLocation
-import dev.sebastiano.ciacola.studio.refreshSpecimensAfterHotReload
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
@@ -127,8 +132,6 @@ import org.jetbrains.jewel.foundation.JewelFlags
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.reload.AfterHotReloadEffect
-import org.jetbrains.compose.reload.DelicateHotReloadApi
 import kotlin.system.exitProcess
 import dev.sebastiano.ciacola.decks.DeckCli
 import dev.sebastiano.ciacola.cli.AppCommandServerEffect
@@ -151,6 +154,7 @@ fun main(args: Array<String>) {
     val logFile = CiacolaLogging.install()
     CiacolaLogging.installUncaughtExceptionHandler()
     CiacolaLogging.logStartup(logFile)
+    StudioHotReload.install()
     val smokeDirectory = System.getenv("DECK_VISUAL_SMOKE_DIR")
     // Enable native JDialog popups only for real desktop Studio/sidecar windows, not the
     // plain Compose smoke-capture window where LocalPopupRenderer stays DefaultPopupRenderer.
@@ -166,6 +170,8 @@ fun main(args: Array<String>) {
         null
     }
     ciacolaApplication(smokeDirectory, launch)
+    launch?.sessions?.close()
+    StudioHotReload.relaunchIfRequested()
     CiacolaLogging.logExit()
     CiacolaLogging.shutdown()
     // application() would call exitProcess itself; doing it here lets the exit be logged first.
@@ -186,6 +192,15 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     val windowExceptionHandlerFactory = remember { LoggingWindowExceptionHandlerFactory() }
     CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides windowExceptionHandlerFactory) {
         DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
+            if (StudioHotReload.isActive && smokeDirectory == null) {
+                HotReloadCompositionWatchdog(StudioHotReload.supervisor)
+                HotReloadProblemWindow(
+                    supervisor = StudioHotReload.supervisor,
+                    isDark = true,
+                    onRetry = StudioHotReload::retry,
+                    onRestart = { StudioHotReload.requestRestart(); exitApplication() },
+                )
+            }
             if (smokeDirectory == null && launch != null) {
                 CiacolaStudioApplication(
                     launch = launch,
@@ -210,7 +225,7 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     }
 }
 
-@OptIn(DelicateHotReloadApi::class, ExperimentalJewelApi::class)
+@OptIn(ExperimentalJewelApi::class)
 @Composable
 private fun ApplicationScope.CiacolaStudioApplication(
     launch: StudioLaunch,
@@ -228,10 +243,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val rootStoryboardDir = launch.rootStoryboardDir
     val recoveryRootDir = launch.recoveryRootDir
 
-    // Atomic deck session: decoded & opened BEFORE state swap for zero-flash deck switching.
-    var activeSession by remember { mutableStateOf(launch.initialSession) }
-    var deckSwitchCount by remember { mutableIntStateOf(0) }
-    var switchToken by remember { mutableIntStateOf(0) }
+    // Atomic deck session: decoded & opened BEFORE state swap for zero-flash deck switching. The
+    // launch owns it, so a remount (for example after a code reload) keeps the session and its sync.
+    val sessions = launch.sessions
+    val activeSession = sessions.active
+    val deckSwitchCount = sessions.switchCount
     var switchJob by remember { mutableStateOf<Job?>(null) }
     var switchingToDeckId by remember { mutableStateOf<String?>(null) }
     val deckSwitchTimer = remember { DeckSwitchTimer() }
@@ -240,8 +256,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val store = activeSession.store
     val fileSync = activeSession.fileSync
 
-    var hotReloadEpoch by remember { mutableIntStateOf(0) }
-    AfterHotReloadEffect(remember { { refreshSpecimensAfterHotReload { hotReloadEpoch++ } } })
+    // Bumped by StudioHotReload's reload hook before any recomposition; 0 in normal runs.
+    val hotReloadEpoch = SpecimenCodeReloads.generation
     val activeSpecimens = remember(activeDeck.id, hotReloadEpoch) {
         AllDocumentDecks.resolveSpecimensForDeck(activeDeck.id)
     }
@@ -283,12 +299,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         )
     }
 
-    LaunchedEffect(fileSync) {
-        fileSync?.startBackgroundSync(this)
-    }
-    DisposableEffect(fileSync) {
-        onDispose { fileSync?.close() }
-    }
+    ActiveDeckFileSyncEffect(fileSync)
     DisposableEffect(Unit) {
         onDispose {
             switchJob?.cancel()
@@ -546,7 +557,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         if (isSameDeckTarget(target, activeSession.entry) && switchingToDeckId == null) return
         if (target.id == switchingToDeckId && target.externalFilePath == null) return
         switchJob?.cancel()
-        val token = ++switchToken
+        val token = sessions.nextSwitchToken()
         val outgoingRevision = store.revision
         val outgoingDirty = store.isDirty
         switchingToDeckId = target.id
@@ -560,7 +571,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                     decksDirProperty = decksDirOverride ?: System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
                 )
                 deckSwitchTimer.markPreOpened()
-                if (token != switchToken) {
+                if (!sessions.isLatestSwitchToken(token)) {
                     runCatching { nextSession.fileSync?.close() }
                     return@launch
                 }
@@ -570,7 +581,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                     pendingCloseAction = { performSwitchToDeck(target, decksDirOverride) }
                     return@launch
                 }
-                if (token != switchToken) {
+                if (!sessions.isLatestSwitchToken(token)) {
                     runCatching { nextSession.fileSync?.close() }
                     return@launch
                 }
@@ -581,11 +592,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 reviewStageCoordinator.dismissActivePopups()
                 presenterWindowHolder?.controller?.cancelEditingNotes()
                 persistActiveDeckId(rootStoryboardDir, target.id)
-                Snapshot.withMutableSnapshot {
-                    deckSwitchCount++
-                    activeSession = nextSession
-                    switchingToDeckId = null
-                }
+                sessions.switchTo(nextSession) { switchingToDeckId = null }
                 awaitNextDrawnFrame()
                 deckSwitchTimer.markFirstFrameDrawn()
             } catch (c: CancellationException) {
@@ -594,7 +601,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 val detail = t.message?.takeIf { it.isNotBlank() } ?: t::class.simpleName.orEmpty()
                 studioWorkspace.showShortcutToast("Failed to open '${target.title}': $detail")
             } finally {
-                if (switchToken == token) switchingToDeckId = null
+                if (sessions.isLatestSwitchToken(token)) switchingToDeckId = null
             }
         }
     }
@@ -947,6 +954,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 insightsScope = appScope,
                 reviewStore = reviewStore,
                 onOpenReviewPanel = { reviewWindowHolder?.visible = true },
+                hotReloadStatus = if (StudioHotReload.isActive) {
+                    { HotReloadStatusIndicator(StudioHotReload.supervisor.status) }
+                } else null,
                 deckSwitcher = {
                     val availableDecks = currentAvailableDecks()
                     DeckSwitcherDropdown(
@@ -1010,15 +1020,25 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isAudiencePresentingProvider = isAudiencePresentingProvider,
     )
 
+    // Hot-reload runs only: a banner above the Studio chrome for reload and specimen failures.
+    val hotReloadWindow = if (StudioHotReload.isActive) {
+        rememberHotReloadProblemWindow(
+            supervisor = StudioHotReload.supervisor,
+            isPresentingProvider = { presentMode || isAudiencePresentingProvider() },
+            onRetry = StudioHotReload::retry,
+            onRestart = { StudioHotReload.requestRestart(); requestExitApplication() },
+        )
+    } else null
+
     // Outermost first: the shell sits directly outside the timeline so the App Bar spans the stage
     // and the hoisted right inspector.
     val decoratedWindows = remember(
         deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow, lintWindow,
-        freeClockWindow,
+        freeClockWindow, hotReloadWindow,
     ) {
-        listOf(
-            deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow,
-            lintWindow, freeClockWindow,
+        listOfNotNull(
+            deckMenuWindow, syncGateWindow, hotReloadWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow,
+            themeWindow, lintWindow, freeClockWindow,
         )
     }
     val menuWindows = remember(deckMenuWindow, presenterWindow, shellWindow, timelineWindow, reviewWindow, themeWindow, lintWindow) {

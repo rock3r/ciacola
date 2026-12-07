@@ -2,13 +2,13 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.SpecimenCodeReloads
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.refreshCatalogForHotReload
@@ -17,14 +17,17 @@ import kotlinx.coroutines.CoroutineScope
 
 /**
  * Rebuilds built-in specimen registries and invalidates [DeckCatalog] caches after a Compose Hot
- * Reload pass, then executes [onRefreshed] inside a mutable snapshot.
+ * Reload pass, then publishes the new [SpecimenCodeReloads.generation].
+ *
+ * The hot-reload agent calls this on the UI thread after it redefines the classes and before any
+ * recomposition. Every specimen view reads the generation, so in the next frame each view recomposes
+ * before the specimen content inside it and swaps an outdated declaration for the rebuilt one.
  */
-internal fun refreshSpecimensAfterHotReload(onRefreshed: () -> Unit) {
+internal fun refreshSpecimensAfterHotReload() {
+    SpecimenCodeReloads.beginReload()
     AllDocumentDecks.refreshSpecimens()
     DeckCatalog.refreshCatalogForHotReload()
-    Snapshot.withMutableSnapshot {
-        onRefreshed()
-    }
+    SpecimenCodeReloads.publish()
 }
 
 /**
