@@ -234,7 +234,6 @@ object StudioHotReload {
     private fun relaunchArgFile(): String? =
         System.getProperty("compose.reload.argfile")?.takeIf { File(it).isFile }
 
-    /** Handles a specimen failure on the UI thread, after the failed frame has unwound. */
     /**
      * Matches the current composition errors to on-screen specimens and shows their error cards.
      *
@@ -249,6 +248,7 @@ object StudioHotReload {
         return failures.isNotEmpty()
     }
 
+    /** Handles a specimen failure on the UI thread, after the failed frame has unwound. */
     internal fun handleSpecimenFailure(failure: SpecimenFailure) {
         val alreadyShown = SpecimenFailures.all.any {
             it.specimenId == failure.specimenId && it.codeGeneration == failure.codeGeneration
