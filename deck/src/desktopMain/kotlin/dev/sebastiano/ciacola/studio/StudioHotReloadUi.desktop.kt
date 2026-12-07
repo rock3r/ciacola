@@ -246,21 +246,43 @@ fun rememberHotReloadProblemWindow(
  */
 @Composable
 fun HotReloadCompositionWatchdog(supervisor: HotReloadSupervisor, pollMillis: Long = 500L) {
-    LaunchedEffect(supervisor) {
-        var previous: Throwable? = null
+    HotReloadCompositionWatchdog(remember(supervisor) { CompositionErrorPoller(supervisor) }, pollMillis)
+}
+
+@Composable
+internal fun HotReloadCompositionWatchdog(poller: CompositionErrorPoller, pollMillis: Long = 500L) {
+    LaunchedEffect(poller) {
         while (true) {
             delay(pollMillis)
-            var current = HotReloadCompositionRecovery.currentErrors().firstOrNull()
-            // A specimen that threw inside its own recomposition: swap in its error card first.
-            if (current != null && StudioHotReload.recoverOnScreenSpecimenFailures()) {
-                current = HotReloadCompositionRecovery.currentErrors().firstOrNull()
-            }
-            // Report an error only once it survived a full poll, so specimen recovery can clear it first.
-            if (current != null && current === previous && supervisor.problem?.kind != HotReloadProblem.Kind.Composition) {
-                supervisor.onCompositionError(current)
-            }
-            previous = current
+            poller.poll()
         }
+    }
+}
+
+/** One step of [HotReloadCompositionWatchdog], apart from its timer so tests can drive it. */
+internal class CompositionErrorPoller(
+    private val supervisor: HotReloadSupervisor,
+    private val currentError: () -> Throwable? = CurrentCompositionError,
+    private val recoverSpecimens: () -> Boolean = OnScreenSpecimenRecovery,
+) {
+    private var previous: Throwable? = null
+
+    fun poll() {
+        var current = currentError()
+        // A specimen that threw inside its own recomposition: swap in its error card first.
+        if (current != null && recoverSpecimens()) current = currentError()
+        // Report an error only once it survived a full poll, so specimen recovery can clear it first.
+        // The supervisor opens each error once, so a dismissed error stays closed while it persists.
+        if (current == null || current === previous) supervisor.onCompositionErrorPolled(current)
+        previous = current
+    }
+
+    private object CurrentCompositionError : () -> Throwable? {
+        override fun invoke(): Throwable? = HotReloadCompositionRecovery.currentErrors().firstOrNull()
+    }
+
+    private object OnScreenSpecimenRecovery : () -> Boolean {
+        override fun invoke(): Boolean = StudioHotReload.recoverOnScreenSpecimenFailures()
     }
 }
 

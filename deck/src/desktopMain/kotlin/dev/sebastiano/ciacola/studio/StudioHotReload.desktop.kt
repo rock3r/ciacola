@@ -71,6 +71,11 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
     private var statusBeforeBuild: HotReloadStatus = HotReloadStatus.Idle
     private var reloadRequestedSinceBuildStart = false
 
+    // What was already reported, kept apart from [problem]: Dismiss clears the problem, but an error
+    // that is still there must not open it again. Only a new or changed error, a reload or Retry does.
+    private var reportedCompositionError: Throwable? = null
+    private val reportedSpecimenFailures = mutableSetOf<Pair<String, Int>>()
+
     fun onBuildStarted() = update {
         if (status != HotReloadStatus.Reloading) statusBeforeBuild = status
         reloadRequestedSinceBuildStart = false
@@ -92,6 +97,7 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
         status = HotReloadStatus.Reloaded(atMillis = clock(), count = reloadCount)
         // New code replaces whatever failed before: reload and specimen problems are stale now.
         if (problem?.kind != HotReloadProblem.Kind.Composition) problem = null
+        reportedSpecimenFailures.clear()
     }
 
     fun onReloadFailed(message: String?, stackTrace: List<StackTraceElement>?) = update {
@@ -121,7 +127,9 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
         )
     }
 
+    /** Shows [failure] unless the same specimen already reported a failure for the same code. */
     fun onSpecimenFailed(failure: SpecimenFailure) = update {
+        if (!reportedSpecimenFailures.add(failure.specimenId to failure.codeGeneration)) return@update
         problem = HotReloadProblem(
             kind = HotReloadProblem.Kind.Specimen,
             exceptionType = failure.exceptionType,
@@ -131,7 +139,24 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
         )
     }
 
-    fun onCompositionError(error: Throwable) = update {
+    /**
+     * The composition error that a recomposer still holds after a poll, or `null` when none is left.
+     * Each error opens the problem once: after Dismiss it stays closed until the error clears or
+     * changes. When the reported error clears, its problem closes too.
+     */
+    fun onCompositionErrorPolled(error: Throwable?) = update {
+        if (error == null) {
+            if (reportedCompositionError != null && problem?.kind == HotReloadProblem.Kind.Composition) problem = null
+            reportedCompositionError = null
+        } else if (error !== reportedCompositionError) {
+            showCompositionError(error)
+        }
+    }
+
+    fun onCompositionError(error: Throwable) = update { showCompositionError(error) }
+
+    private fun showCompositionError(error: Throwable) {
+        reportedCompositionError = error
         problem = HotReloadProblem(
             kind = HotReloadProblem.Kind.Composition,
             exceptionType = error::class.simpleName ?: "Throwable",
@@ -141,7 +166,15 @@ class HotReloadSupervisor(private val clock: () -> Long = System::currentTimeMil
         )
     }
 
+    /** Closes the problem. The errors behind it stay reported, so polling does not open it again. */
     fun dismissProblem() = update { problem = null }
+
+    /** Closes the problem before a Retry and forgets every reported error, so one that persists shows again. */
+    fun onRetry() = update {
+        problem = null
+        reportedCompositionError = null
+        reportedSpecimenFailures.clear()
+    }
 
     private inline fun update(crossinline block: () -> Unit) {
         Snapshot.withMutableSnapshot { block() }
@@ -195,7 +228,7 @@ object StudioHotReload {
     /** Rebuilds specimen registries from the current code, then clears recorded failures. */
     fun retry() {
         SpecimenFailures.clear()
-        supervisor.dismissProblem()
+        supervisor.onRetry()
         HotReloadCompositionRecovery.recover(beforeRetry = { refreshSpecimensAfterHotReload() })
     }
 

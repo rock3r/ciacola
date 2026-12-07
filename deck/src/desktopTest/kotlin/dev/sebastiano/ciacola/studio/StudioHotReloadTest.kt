@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,6 +92,103 @@ class StudioHotReloadTest {
         supervisor.onBuildFailed(":deck:compileKotlinDesktop", listOf("e: Unresolved reference"))
         assertEquals(HotReloadStatus.Failed("Build failed: :deck:compileKotlinDesktop"), supervisor.status)
         assertEquals("BuildFailure", supervisor.problem?.exceptionType)
+    }
+
+    @Test
+    fun aDismissedCompositionErrorStaysClosedWhileItPersistsAndAChangedOneShowsAgain() = runComposeUiTest {
+        val supervisor = HotReloadSupervisor()
+        var error: Throwable? = IllegalStateException("first")
+        val poller = CompositionErrorPoller(supervisor, currentError = { error }, recoverSpecimens = { false })
+        mainClock.autoAdvance = false
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                HotReloadCompositionWatchdog(poller, pollMillis = 500L)
+                Box(Modifier.size(900.dp, 300.dp)) {
+                    // The same reads as the in-window decorator and the separate problem window.
+                    supervisor.problem?.let { problem ->
+                        HotReloadProblemBanner(problem, "", onRetry = {}, onRestart = {}, onDismiss = supervisor::dismissProblem)
+                    }
+                }
+            }
+        }
+        fun banners() = onAllNodesWithTag(HotReloadUiTestTags.BANNER).fetchSemanticsNodes().size
+
+        mainClock.advanceTimeBy(1_100L)
+        onNodeWithText("Studio stopped updating: IllegalStateException").assertIsDisplayed()
+
+        onNodeWithContentDescription("Dismiss").performClick()
+        mainClock.advanceTimeBy(5_000L) // Ten polls with the same error still in the recomposer.
+        assertEquals(0, banners(), "a dismissed error must not reopen the banner")
+        assertNull(supervisor.problem, "nor the problem window, which reads the same problem")
+
+        error = IllegalStateException("second")
+        mainClock.advanceTimeBy(1_100L)
+        assertEquals(1, banners(), "a changed error shows again")
+
+        error = null
+        mainClock.advanceTimeBy(600L)
+        assertEquals(0, banners(), "the problem closes once its error clears")
+    }
+
+    @Test
+    fun retryShowsAnErrorAgainWhenItPersists() {
+        val supervisor = HotReloadSupervisor()
+        val error = IllegalStateException("stuck")
+        val poller = CompositionErrorPoller(supervisor, currentError = { error }, recoverSpecimens = { false })
+        repeat(2) { poller.poll() }
+        assertEquals(HotReloadProblem.Kind.Composition, supervisor.problem?.kind)
+
+        supervisor.dismissProblem()
+        repeat(10) { poller.poll() }
+        assertNull(supervisor.problem)
+
+        supervisor.onRetry()
+        assertNull(supervisor.problem, "Retry closes the problem while it runs")
+        repeat(2) { poller.poll() }
+        assertEquals(HotReloadProblem.Kind.Composition, supervisor.problem?.kind, "a Retry that did not help must say so")
+    }
+
+    @Test
+    fun aSpecimenFailureReportedAgainDoesNotReopenADismissedBanner() {
+        val supervisor = HotReloadSupervisor()
+        supervisor.onSpecimenFailed(SpecimenFailure("demo.card", 1, IllegalStateException("boom")))
+        supervisor.dismissProblem()
+
+        // The same specimen fails again for the same code, for example on another surface.
+        supervisor.onSpecimenFailed(SpecimenFailure("demo.card", 1, IllegalStateException("boom")))
+        assertNull(supervisor.problem)
+
+        supervisor.onSpecimenFailed(SpecimenFailure("demo.other", 1, IllegalStateException("boom")))
+        assertTrue(supervisor.problem!!.source.startsWith("specimen demo.other"), "another specimen still shows")
+        supervisor.dismissProblem()
+
+        supervisor.onCodeReloaded()
+        supervisor.onSpecimenFailed(SpecimenFailure("demo.card", 2, IllegalStateException("boom")))
+        assertTrue(supervisor.problem!!.source.startsWith("specimen demo.card"), "new code that fails again shows")
+        supervisor.dismissProblem()
+
+        supervisor.onRetry()
+        supervisor.onSpecimenFailed(SpecimenFailure("demo.card", 2, IllegalStateException("boom")))
+        assertTrue(supervisor.problem!!.source.startsWith("specimen demo.card"), "a failed Retry shows again")
+    }
+
+    @Test
+    fun dismissLeavesTheStatusIndicatorOnTheLastReloadResult() {
+        val supervisor = HotReloadSupervisor()
+        supervisor.onReloadFailed("java.lang.IllegalStateException: boom", stackTrace = null)
+        supervisor.dismissProblem()
+        assertEquals("Reload failed", hotReloadStatusLabel(supervisor.status, 0L), "Dismiss hides the banner, not the result")
+        assertNull(supervisor.problem)
+
+        // A build that reloads nothing restores the old status and must not bring the banner back.
+        supervisor.onBuildStarted()
+        supervisor.onBuildFinished()
+        assertEquals("Reload failed", hotReloadStatusLabel(supervisor.status, 0L))
+        assertNull(supervisor.problem)
+
+        supervisor.onCompositionError(IllegalStateException("stuck"))
+        supervisor.dismissProblem()
+        assertEquals("Reload failed", hotReloadStatusLabel(supervisor.status, 0L))
     }
 
     @Test
