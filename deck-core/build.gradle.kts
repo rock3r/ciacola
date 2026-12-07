@@ -33,6 +33,8 @@ kotlin {
             implementation(compose.uiTest)
             // The vendored Jewel shortcut tests use the JUnit4 compose rule.
             implementation(compose.desktop.uiTestJUnit4)
+            // The Jewel-first check reads Studio sources with the real Kotlin lexer.
+            implementation(libs.kotlin.compiler.embeddable)
         }
     }
 }
@@ -47,3 +49,25 @@ compose.resources {
         },
     )
 }
+
+// The Jewel-first check: Studio UI must use Jewel, not raw Compose APIs that Jewel replaces. The rules
+// live in src/desktopTest/.../jewelfirst/JewelFirstRules.kt and the baseline in config/. The test reads
+// sources from other modules, so they are declared as inputs to keep up-to-date checks honest.
+val deckCoreDesktopTest = tasks.named<Test>("desktopTest")
+deckCoreDesktopTest.configure { exclude("**/jewelfirst/**") }
+val jewelFirstCheck = tasks.register<Test>("jewelFirstCheck") {
+    description = "Fails when Studio UI code uses a raw Compose API that has a Jewel equivalent."
+    group = "verification"
+    testClassesDirs = deckCoreDesktopTest.get().testClassesDirs
+    classpath = deckCoreDesktopTest.get().classpath
+    include("**/jewelfirst/**")
+    val root = rootProject.layout.projectDirectory
+    inputs.files(
+        listOf("deck", "deck-core", "deck-inspector", "deck-timeline", "deck-review", "deck-presenter").map { module ->
+            root.dir("$module/src").asFileTree.matching { include("*Main/**/*.kt") }
+        },
+    ).withPropertyName("studioSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(root.file("config/jewel-first-baseline.txt"))
+        .withPropertyName("jewelFirstBaseline").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+tasks.named("check") { dependsOn(jewelFirstCheck) }
