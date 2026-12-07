@@ -72,7 +72,8 @@ class LoopPaneLayoutTest {
     @Test
     fun `choosing Count moves nothing and enables the count field`() = runComposeUiTest {
         val (controller, loopId) = loopController()
-        showPane(controller)
+        // The default inspector width. At 360dp "Forever" lacks about 1px, so the options become a dropdown.
+        showPane(controller, width = 388)
         val tags = listOf("ciacola-loop-repeat-once-$loopId", "ciacola-loop-repeat-count-$loopId", "ciacola-loop-repeat-forever-$loopId", "ciacola-scrub-field-loop-repeat-count")
         // Segment labels sit inside buttons that merge their semantics.
         fun node(tag: String) = onNodeWithTag(tag, useUnmergedTree = true)

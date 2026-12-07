@@ -42,6 +42,7 @@ import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorInset
 import dev.sebastiano.ciacola.ui.InspectorHeaderContent
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -70,8 +71,6 @@ import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.ListItemState
 import org.jetbrains.jewel.ui.component.PopupMenu
-import org.jetbrains.jewel.ui.component.SegmentedControl
-import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
@@ -1008,40 +1007,26 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
     // The count Count returns to: the last one set here, else the loop's own, else 2.
     var lastCount by remember(ref.loopId) { mutableStateOf(ref.defaultIterations?.takeIf { it >= 2 } ?: 2) }
     SideEffect { if (iterations != null && iterations >= 2) lastCount = iterations }
-    val buttonStyle = rememberCompactSegmentedStyle()
     InspectorRow("Repeat", labelStyle = studioLabelStyle()) {
         // The options take the room the count field leaves, so the field keeps its slot at any width.
-        Box(Modifier.weight(1f)) {
-            SegmentedControl(
-                buttons = LoopRepeatMode.entries.map { option ->
-                    SegmentedControlButtonData(
-                        selected = option == mode,
-                        content = { _ ->
-                            Text(
-                                option.label,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("ciacola-loop-repeat-${option.name.lowercase()}-${ref.loopId}"),
-                            )
-                        },
-                        onSelect = {
-                            if (option != mode) {
-                                val next = when (option) {
-                                    LoopRepeatMode.Once -> 1
-                                    LoopRepeatMode.Count -> lastCount
-                                    LoopRepeatMode.Forever -> null
-                                }
-                                controller.setLoopIterations(ref.loopId, next)
-                            }
-                        },
-                    )
-                },
-                enabled = LocalInspectorEnabled.current,
-                buttonStyle = buttonStyle,
-                textStyle = studioLabelStyle(),
-                modifier = Modifier.testTag("ciacola-loop-repeat-${ref.loopId}"),
-            )
-        }
+        // When the segments do not fit that room whole, they become a dropdown instead of clipping.
+        InspectorChoiceControl(
+            options = LoopRepeatMode.entries,
+            selected = mode,
+            label = { it.label },
+            onSelect = { option ->
+                val next = when (option) {
+                    LoopRepeatMode.Once -> 1
+                    LoopRepeatMode.Count -> lastCount
+                    LoopRepeatMode.Forever -> null
+                }
+                controller.setLoopIterations(ref.loopId, next)
+            },
+            modifier = Modifier.weight(1f).testTag("ciacola-loop-repeat-${ref.loopId}"),
+            tag = { "ciacola-loop-repeat-${it.name.lowercase()}-${ref.loopId}" },
+            textStyle = studioLabelStyle(),
+            segmentedButtonStyle = rememberCompactSegmentedStyle(),
+        )
         InspectorNumberField(
             label = "",
             value = if (mode == LoopRepeatMode.Count) iterations!! else lastCount,

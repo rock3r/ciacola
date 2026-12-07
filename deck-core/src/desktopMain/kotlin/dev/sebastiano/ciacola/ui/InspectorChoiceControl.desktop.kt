@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -10,12 +12,16 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonMetrics
 import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
+import org.jetbrains.jewel.ui.theme.segmentedControlStyle
 
 /**
  * A single choice for an inspector row. It shows a Jewel [SegmentedControl] when every option fits
@@ -125,3 +131,32 @@ fun <T> InspectorChoiceControl(
 private enum class ChoiceSlot { Probe, Segments, Menu }
 
 private const val UNAVAILABLE_ALPHA = 0.4f
+
+/**
+ * Jewel's own segmented button style, sized for a Design pane row: the whole control is exactly
+ * [InspectorTokens.RowHeight] tall, like every other control in the row grid, and segments are
+ * tighter so a row fits the narrowest inspector.
+ *
+ * The default style pads each segment by 6dp above and below the text, so the control is about
+ * 30dp tall. In a 24dp row (see `InspectorLabeledRow`) that leaves the text 10dp of its 16dp line,
+ * and the label draws cut through. Here the segment has no vertical padding: its minimum height
+ * (the row height minus the control's border) centres the text instead.
+ */
+@Composable
+fun rememberInspectorRowSegmentedStyle(): SegmentedControlButtonStyle {
+    val baseStyle = JewelTheme.segmentedControlButtonStyle
+    // The control insets its segments by its own border width.
+    val controlBorder = JewelTheme.segmentedControlStyle.metrics.borderWidth
+    return remember(baseStyle, controlBorder) {
+        val metrics = baseStyle.metrics
+        SegmentedControlButtonStyle(
+            colors = baseStyle.colors,
+            metrics = SegmentedControlButtonMetrics(
+                cornerSize = metrics.cornerSize,
+                segmentedButtonPadding = PaddingValues(horizontal = 8.dp),
+                minSize = DpSize(metrics.minSize.width, InspectorTokens.RowHeight - controlBorder * 2),
+                borderWidth = metrics.borderWidth,
+            ),
+        )
+    }
+}

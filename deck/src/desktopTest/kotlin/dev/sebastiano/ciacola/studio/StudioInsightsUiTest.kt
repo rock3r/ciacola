@@ -401,6 +401,8 @@ class StudioInsightsUiTest {
             assertEquals(InsightsLevel.All, controller.level)
             onNodeWithTag("ciacola-hector-no-model-row").assertIsDisplayed()
             onNodeWithTag("ciacola-hector-inline-configure").assertIsDisplayed()
+            val clipped = clippedTextOnScreen()
+            assertTrue(clipped.isEmpty(), "Insights popup text drawn cut off:\n" + clipped.joinToString("\n"))
 
             // Esc closes the popup and restores focus to stage without closing the shell.
             onNodeWithTag("ciacola-hector-popup").performKeyInput { pressKey(Key.Escape) }
