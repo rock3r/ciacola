@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,6 +54,7 @@ object HotReloadUiTestTags {
     const val BANNER = "hot-reload-problem-banner"
     const val STACK_TRACE = "hot-reload-problem-stack-trace"
     const val PROBLEM_WINDOW = "hot-reload-problem-window"
+    const val SAVE_FAILURE = "hot-reload-save-failure"
 }
 
 /** Short App Bar label for [status] at [nowMillis]. */
@@ -289,17 +291,27 @@ internal class CompositionErrorPoller(
 /**
  * Separate Jewel window for a composition error that stopped the Studio window from updating, where
  * the in-window banner cannot appear. It belongs to the application composition, which keeps running.
+ *
+ * It also opens when a save before exit failed (see [StudioSafeExit]). It then says why the deck was
+ * not saved and offers to save a recovery copy, or to exit without saving, as secondary actions.
  */
 @Composable
-fun HotReloadProblemWindow(
+internal fun HotReloadProblemWindow(
     supervisor: HotReloadSupervisor,
+    safeExit: StudioSafeExit?,
     isDark: Boolean,
     onRetry: () -> Unit,
     onRestart: () -> Unit,
 ) {
-    val problem = supervisor.problem?.takeIf { it.kind == HotReloadProblem.Kind.Composition } ?: return
+    val problem = supervisor.problem?.takeIf { it.kind == HotReloadProblem.Kind.Composition }
+    val saveFailure = safeExit?.saveFailure
+    if (problem == null && saveFailure == null) return
+    val scope = rememberCoroutineScope()
     CiacolaJewelWindow(
-        onCloseRequest = supervisor::dismissProblem,
+        onCloseRequest = {
+            supervisor.dismissProblem()
+            safeExit?.cancelHeldExit()
+        },
         state = rememberWindowState(width = 720.dp, height = 360.dp),
         title = "Hot reload problem",
     ) {
@@ -308,19 +320,45 @@ fun HotReloadProblemWindow(
                 modifier = Modifier.fillMaxSize().padding(8.dp).testTag(HotReloadUiTestTags.PROBLEM_WINDOW),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                HotReloadProblemBanner(
-                    problem = problem,
-                    restartDescription = StudioHotReload.restartDescription,
-                    onRetry = onRetry,
-                    onRestart = onRestart,
-                    onDismiss = supervisor::dismissProblem,
-                    initiallyExpanded = true,
-                )
+                if (problem != null) {
+                    HotReloadProblemBanner(
+                        problem = problem,
+                        restartDescription = StudioHotReload.restartDescription,
+                        onRetry = onRetry,
+                        onRestart = onRestart,
+                        onDismiss = supervisor::dismissProblem,
+                        initiallyExpanded = true,
+                    )
+                }
+                if (safeExit != null && saveFailure != null) {
+                    UnsavedDeckNotice(safeExit, saveFailure, onSaveCopy = { safeExit.saveCopyThenExit(scope) })
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DefaultButton(onClick = onRetry) { Text("Retry") }
-                    OutlinedButton(onClick = onRestart) { Text("Restart App") }
+                    DefaultButton(onClick = onRetry, enabled = safeExit?.isSaving != true) { Text("Retry") }
+                    OutlinedButton(onClick = onRestart, enabled = safeExit?.isSaving != true) { Text("Restart App") }
                 }
             }
+        }
+    }
+}
+
+/** Why the deck was not saved before exit, with the two ways to finish the exit anyway. */
+@Composable
+internal fun UnsavedDeckNotice(safeExit: StudioSafeExit, reason: String, onSaveCopy: () -> Unit) {
+    val verb = if (safeExit.heldExitIsRestart) "Restart" else "Quit"
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(HotReloadUiTestTags.SAVE_FAILURE),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("The deck could not be saved, so Studio did not ${verb.lowercase()}.", color = JewelTheme.globalColors.text.error)
+        Text(reason, color = JewelTheme.globalColors.text.info)
+        Text(
+            "Your unsaved edits are still in Studio. Fix the cause and try again, or choose one of these:",
+            color = JewelTheme.globalColors.text.info,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("Save a recovery copy and ${verb.lowercase()}") }
+            OutlinedButton(onClick = safeExit::exitWithoutSaving, enabled = !safeExit.isSaving) { Text("$verb without saving") }
         }
     }
 }

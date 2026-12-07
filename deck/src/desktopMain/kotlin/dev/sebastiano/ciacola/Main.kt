@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.document.DeckDisplayNames
+import dev.sebastiano.ciacola.document.HotReloadCompositionRecovery
 import dev.sebastiano.ciacola.document.SpecimenCodeReloads
 import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
@@ -187,6 +188,7 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
     val systemReducedMotion = rememberSystemReducedMotion()
     val effectiveReducedMotion = resolveEffectiveReducedMotion(motionMode, systemReducedMotion)
     val textInputTracker = remember { AuthoringTextInputFocusTracker() }
+    val exitScope = rememberCoroutineScope()
 
     // Log window crashes with their stack trace before Compose shows its error dialog.
     val windowExceptionHandlerFactory = remember { LoggingWindowExceptionHandlerFactory() }
@@ -196,9 +198,13 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
                 HotReloadCompositionWatchdog(StudioHotReload.supervisor)
                 HotReloadProblemWindow(
                     supervisor = StudioHotReload.supervisor,
+                    safeExit = launch?.safeExit,
                     isDark = true,
                     onRetry = StudioHotReload::retry,
-                    onRestart = { StudioHotReload.requestRestart(); exitApplication() },
+                    // Works without the Studio composition: it saves the deck and reviews, then restarts.
+                    onRestart = {
+                        launch?.safeExit?.saveThenExit(exitScope, restart = true) { StudioHotReload.requestRestart(); exitApplication() }
+                    },
                 )
             }
             if (smokeDirectory == null && launch != null) {
@@ -275,7 +281,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         it.defaultDeckFilePath = resolvedDeckFilePath
     }
     DisposableEffect(reviewStore) {
-        onDispose { reviewStore.close() }
+        launch.safeExit.reviewStore = reviewStore
+        onDispose {
+            if (launch.safeExit.reviewStore === reviewStore) launch.safeExit.reviewStore = null
+            reviewStore.close()
+        }
     }
     var discoveredCatalogEntries by remember { mutableStateOf(DeckCatalog.cachedEntries()) }
     val catalogRefreshCoordinator = remember { DeckCatalogRefreshCoordinator() }
@@ -549,6 +559,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
     SideEffect { studioWorkspace.pendingTextEdits.leavingProvider = leavingDeck }
+    SideEffect { launch.safeExit.prepareToLeave = { prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller) } }
 
     fun isSameDeckTarget(a: DeckEntry, b: DeckEntry): Boolean =
         a.id == b.id && a.externalFilePath == b.externalFilePath
@@ -648,6 +659,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
 
     fun requestExitApplication() {
+        // A stuck Studio composition cannot show the close-hold dialog: save from outside it instead.
+        if (StudioHotReload.isActive && HotReloadCompositionRecovery.currentErrors().isNotEmpty()) {
+            return launch.safeExit.saveThenExit(appScope, restart = false, onExitApplication)
+        }
         // Cancel uncommitted gestures and commit an open speaker-notes draft BEFORE flushing/closing.
         prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller)
         val sync = syncController
@@ -1026,7 +1041,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             supervisor = StudioHotReload.supervisor,
             isPresentingProvider = { presentMode || isAudiencePresentingProvider() },
             onRetry = StudioHotReload::retry,
-            onRestart = { StudioHotReload.requestRestart(); requestExitApplication() },
+            onRestart = { launch.safeExit.saveThenExit(appScope, restart = true) { StudioHotReload.requestRestart(); onExitApplication() } },
         )
     } else null
 
