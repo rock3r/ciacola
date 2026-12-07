@@ -22,7 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.inspector.element.ColorPopoverPositionProvider
 import dev.sebastiano.ciacola.inspector.element.ColorSwatch
-import org.jetbrains.jewel.ui.component.Popup
+import org.jetbrains.jewel.ui.component.PopupContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,7 +105,6 @@ internal fun ThemeColorSwatchPicker(
     onCommit: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val globalColors = JewelTheme.globalColors
     val focusRingColor = rememberAccessibleFocusRingColor()
     var open by remember(tokenId) { mutableStateOf(false) }
     val hexText = color.toHexString()
@@ -147,15 +146,18 @@ internal fun ThemeColorSwatchPicker(
                 ColorPopoverPositionProvider(gapPx = with(density) { 4.dp.roundToPx() }, marginPx = with(density) { 8.dp.roundToPx() })
             }
             val focusRequester = remember { FocusRequester() }
-            val shape = RoundedCornerShape(6.dp)
-            Popup(
-                popupPositionProvider = positionProvider,
+            // Jewel's popup container gives the popover the native popup window's rounded corners,
+            // border and shadow. A bare Popup opens a square, opaque window whose corners show black
+            // around a rounded background.
+            PopupContainer(
                 onDismissRequest = { close(revert = false) },
-                properties = PopupProperties(focusable = true),
+                horizontalAlignment = Alignment.End,
+                popupProperties = PopupProperties(focusable = true),
+                popupPositionProvider = positionProvider,
                 // Esc reverts the colour and closes the popover. Left by hand: the popup treats Esc as a
                 // back press and dismisses itself (committing) before its content would see the key.
                 onPreviewKeyEvent = { ev ->
-                    if (ev.key != Key.Escape) return@Popup false
+                    if (ev.key != Key.Escape) return@PopupContainer false
                     if (ev.type == KeyEventType.KeyDown) close(revert = true)
                     true
                 },
@@ -164,9 +166,6 @@ internal fun ThemeColorSwatchPicker(
                     Column(
                         modifier = Modifier
                             .width(268.dp)
-                            .clip(shape)
-                            .background(globalColors.panelBackground)
-                            .border(1.dp, globalColors.borders.normal, shape)
                             .focusRequester(focusRequester)
                             .focusable()
                             .padding(10.dp)
