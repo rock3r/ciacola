@@ -86,6 +86,41 @@ class DebugFrameTimeRecorderTest {
     }
 
     @Test
+    fun `reset drops earlier frames, and the csv keeps every interval with its pass`() {
+        val recorder = DebugFrameTimeRecorder(
+            budgetMs = 1_000.0 / 60.0,
+            logger = org.slf4j.LoggerFactory.getLogger("test"),
+        )
+        recorder.labelProvider = { "rest slide 1 beat 0" }
+        val stage = Any()
+        val ms = 1_000_000L
+
+        // Frames before the run starts, for example while the warm-up draws.
+        recorder.onFrame(stage, 0L)
+        recorder.onFrame(stage, 500 * ms)
+        recorder.reset()
+        recorder.onFrame(stage, 600 * ms)
+        recorder.onFrame(stage, 610 * ms)
+        recorder.pass = DebugFrameTimeRecorder.BACKWARD_PASS
+        recorder.onFrame(stage, 630 * ms)
+        val csv = kotlin.io.path.createTempFile("frame-times", ".csv")
+        try {
+            recorder.writeCsv(csv)
+            assertEquals(
+                listOf(
+                    "pass,window,intervalMs",
+                    "fwd,rest slide 1 beat 0,10.000",
+                    "back,back rest slide 1 beat 0,20.000",
+                ),
+                java.nio.file.Files.readAllLines(csv),
+            )
+        } finally {
+            java.nio.file.Files.deleteIfExists(csv)
+        }
+        assertEquals(listOf(1, 1), recorder.finish().map { it.frames })
+    }
+
+    @Test
     fun `recording is off unless a debug property is set`() {
         val keys = listOf(DebugFrameTimes.ENABLED_PROPERTY, DebugFrameTimes.AUTO_ADVANCE_PROPERTY)
         val saved = keys.associateWith { System.getProperty(it) }

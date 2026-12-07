@@ -10,6 +10,8 @@ import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -26,6 +28,10 @@ import org.slf4j.LoggerFactory
  *   transition to the app log (`ciacola.log`).
  * - `-Dciacola.debug.autoAdvanceMs=<ms>` also enters Present mode after the deck loads, jumps to
  *   the first beat and steps forward through the whole deck, resting `<ms>` on each beat so looping beats get measured.
+ * - `-Dciacola.debug.autoAdvanceBackward=true` makes the automatic run also step backward from the
+ *   last beat to the first, after the forward pass.
+ * - `-Dciacola.debug.frameTimesCsv=<path>` writes every frame interval of the automatic run to a
+ *   CSV file (`pass,window,intervalMs`), for percentiles the log does not show.
  * - `-Dciacola.debug.exitAfterAutoAdvance=true` quits the app when the automatic run ends.
  * - `-Dciacola.debug.frameBudgetMs=<ms>` sets the frame budget for counting dropped frames
  *   (default 16.67 ms, which is 60 Hz).
@@ -34,6 +40,8 @@ internal object DebugFrameTimes {
     const val ENABLED_PROPERTY: String = "ciacola.debug.frameTimes"
     const val AUTO_ADVANCE_PROPERTY: String = "ciacola.debug.autoAdvanceMs"
     const val EXIT_PROPERTY: String = "ciacola.debug.exitAfterAutoAdvance"
+    const val BACKWARD_PROPERTY: String = "ciacola.debug.autoAdvanceBackward"
+    const val CSV_PROPERTY: String = "ciacola.debug.frameTimesCsv"
     const val BUDGET_PROPERTY: String = "ciacola.debug.frameBudgetMs"
 
     const val DEFAULT_FRAME_BUDGET_MS: Double = 1_000.0 / 60.0
@@ -58,6 +66,12 @@ internal object DebugFrameTimes {
 
     val exitAfterAutoAdvance: Boolean
         get() = System.getProperty(EXIT_PROPERTY).toBoolean()
+
+    val autoAdvanceBackward: Boolean
+        get() = System.getProperty(BACKWARD_PROPERTY).toBoolean()
+
+    val csvPath: Path?
+        get() = System.getProperty(CSV_PROPERTY)?.trim()?.takeIf { it.isNotEmpty() }?.let { Path.of(it) }
 
     val frameBudgetMs: Double
         get() = System.getProperty(BUDGET_PROPERTY)?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 }
@@ -100,6 +114,9 @@ internal class FrameTimeWindow(val label: String, private val frameBudgetMs: Dou
 
     /** How many intervals the window holds. */
     val size: Int get() = intervalsMs.size
+
+    /** The intervals in the order the frames arrived. */
+    val intervals: List<Double> get() = intervalsMs
 
     fun add(intervalMs: Double) {
         intervalsMs += intervalMs
@@ -155,7 +172,11 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
     /** Names the window for the current frame. The composition that owns the animatic sets it. */
     var labelProvider: (() -> String)? = null
 
+    /** Prefixes every window label, to tell the forward pass of the automatic run from the backward one. */
+    var pass: String = ""
+
     private val finished = ArrayList<FrameTimeSummary>()
+    private val rawRows = ArrayList<String>()
     private var window: FrameTimeWindow? = null
     private var lastFrameNanos = -1L
     private var owner: Any? = null
@@ -176,7 +197,7 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
     fun onFrame(token: Any, nanos: Long) {
         if (owner == null) owner = token
         if (owner !== token) return
-        val label = labelProvider?.invoke() ?: return
+        val label = labelProvider?.invoke()?.let { pass + it } ?: return
         if (window?.label != label) {
             closeWindow()
             window = FrameTimeWindow(label, budgetMs)
@@ -208,13 +229,31 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
         }
     }
 
+    /** Forgets every frame recorded so far, so the automatic run does not count the frames before it. */
+    fun reset() {
+        window = null
+        finished.clear()
+        rawRows.clear()
+        lastFrameNanos = -1L
+    }
+
     /** Closes the open window and returns every window recorded so far. */
     fun finish(): List<FrameTimeSummary> {
         closeWindow()
         return finished.toList()
     }
 
+    /** Writes every interval recorded so far as `pass,window,intervalMs` rows to [path]. */
+    fun writeCsv(path: Path) {
+        closeWindow()
+        Files.write(path, listOf("pass,window,intervalMs") + rawRows)
+    }
+
     private fun closeWindow() {
+        window?.let { closing ->
+            val passName = if (closing.label.startsWith(BACKWARD_PASS)) "back" else "fwd"
+            closing.intervals.forEach { rawRows += String.format(Locale.ROOT, "%s,%s,%.3f", passName, closing.label, it) }
+        }
         window?.summary()?.let { summary ->
             finished += summary
             logger.info(summary.format())
@@ -223,6 +262,9 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
     }
 
     companion object {
+        /** The [pass] prefix of the backward pass of the automatic run. */
+        const val BACKWARD_PASS: String = "back "
+
         /** The single recorder for this process, or `null` while recording is off. */
         val instance: DebugFrameTimeRecorder? by lazy {
             if (!DebugFrameTimes.enabled) return@lazy null
@@ -270,12 +312,22 @@ internal fun DebugFrameTimeRecorderEffect(
         latestEnterPresent()
         // The app restores the last viewed beat, so start the run from the first beat.
         animatic.jumpTo(animatic.storyboard.indices.first())
+        recorder.reset()
         delay(dwellMs)
+        val first = animatic.storyboard.indices.first()
         val last = animatic.storyboard.indices.last()
         while (isActive && animatic.currentIndex != last) {
             if (!animatic.advance(AdvanceDirection.Forward)) break
             delay(dwellMs)
         }
+        if (DebugFrameTimes.autoAdvanceBackward) {
+            recorder.pass = DebugFrameTimeRecorder.BACKWARD_PASS
+            while (isActive && animatic.currentIndex != first) {
+                if (!animatic.advance(AdvanceDirection.Backward)) break
+                delay(dwellMs)
+            }
+        }
+        DebugFrameTimes.csvPath?.let { recorder.writeCsv(it) }
         val windows = recorder.finish()
         val logger = LoggerFactory.getLogger("dev.sebastiano.ciacola.FrameTimes")
         logger.info("Automatic run finished: ${windows.size} windows")
