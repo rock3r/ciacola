@@ -151,7 +151,7 @@ class AppCommandServer internal constructor(
         request.version != AppCommandProtocol.VERSION -> "it speaks another protocol version"
         request.type != AppCommandRequest.TYPE_RUN -> "it does not know the request type"
         request.stamp != stamp -> "it was built from different code"
-        request.environment != environment -> "it was started with other environment variables"
+        request.environment != environment -> "it runs with other settings (environment, properties, folders or locale)"
         current.presenting -> "it is presenting"
         current.deckPath == null || request.deckPath != current.deckPath -> "it has another deck open"
         request.steps.isEmpty() -> "the request has no command"

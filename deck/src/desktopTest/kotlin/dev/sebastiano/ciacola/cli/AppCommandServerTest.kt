@@ -11,6 +11,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -206,13 +207,47 @@ class AppCommandServerTest {
         server(runStep = { ran = true; 0 }, environment = "env-app")
         val result = client("lint", "--deck=talk", environment = "env-shell")
         assertEquals(AppCommandClient.FALLBACK, result.code)
-        assertTrue("other environment variables" in result.err, result.err)
+        assertTrue("other settings" in result.err, result.err)
         assertFalse(ran)
-        val base = mapOf("CIACOLA_INSIGHTS_MODEL" to "a", "PATH" to "/bin")
-        assertEquals(AppEnvironment.fingerprint(base), AppEnvironment.fingerprint(base + ("PATH" to "/usr/bin")))
-        assertEquals(AppEnvironment.fingerprint(base), AppEnvironment.fingerprint(base + ("CIACOLA_CLI_AOT" to "0")))
-        assertFalse(AppEnvironment.fingerprint(base) == AppEnvironment.fingerprint(base + ("CIACOLA_INSIGHTS_MODEL" to "b")))
-        assertFalse(AppEnvironment.fingerprint(base) == AppEnvironment.fingerprint(base + ("XDG_DATA_HOME" to "/x")))
+    }
+
+    @Test
+    fun `the fingerprint covers the environment, ciacola properties and the resolved app folders`() {
+        val env = mapOf("CIACOLA_INSIGHTS_MODEL" to "a", "PATH" to "/bin")
+        val props = mapOf("user.home" to "/home/a", "os.name" to "Linux", "java.version" to "25")
+        fun print(e: Map<String, String> = env, p: Map<String, String> = props) = AppEnvironment.fingerprint(e, p)
+        val base = print()
+        // Variables and properties the tools do not read, and launch-only ones, do not count.
+        assertEquals(base, print(e = env + ("PATH" to "/usr/bin")))
+        assertEquals(base, print(e = env + ("CIACOLA_CLI_AOT" to "0")))
+        assertEquals(base, print(p = props + ("java.version" to "26")))
+        assertEquals(base, print(p = props + ("ciacola.cli.stage" to "1") + ("ciacola.decks.dir" to "/d")))
+        assertEquals(base, print(p = props + ("ciacola.deck" to "talk")))
+        // Everything that changes what a command reads or writes does.
+        assertNotEquals(base, print(e = env + ("CIACOLA_INSIGHTS_MODEL" to "b")))
+        assertNotEquals(base, print(e = env + ("XDG_DATA_HOME" to "/x")))
+        assertNotEquals(base, print(p = props + ("ciacola.data.dir" to "/elsewhere")))
+        assertNotEquals(base, print(p = props + ("ciacola.home.dir" to "/elsewhere")))
+        assertNotEquals(base, print(p = props + ("ciacola.log.level" to "debug")))
+        assertNotEquals(base, print(p = props + ("user.home" to "/home/b")))
+        assertNotEquals(
+            AppEnvironment.fingerprint(env, props, locales = listOf(java.util.Locale.US)),
+            AppEnvironment.fingerprint(env, props, locales = listOf(java.util.Locale.GERMANY)),
+        )
+    }
+
+    @Test
+    fun `an app with only another data folder property does not run the command`() {
+        var ran = false
+        val props = mapOf("user.home" to "/home/a", "os.name" to "Mac OS X")
+        server(
+            runStep = { ran = true; 0 },
+            environment = AppEnvironment.fingerprint(emptyMap(), props + ("ciacola.data.dir" to "/studio-data")),
+        )
+        val result = client("lint", "--deck=talk", environment = AppEnvironment.fingerprint(emptyMap(), props))
+        assertEquals(AppCommandClient.FALLBACK, result.code)
+        assertTrue("other settings" in result.err, result.err)
+        assertFalse(ran)
     }
 
     @Test
