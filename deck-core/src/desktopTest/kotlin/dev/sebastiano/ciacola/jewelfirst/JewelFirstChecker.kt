@@ -109,7 +109,8 @@ class JewelFirstChecker(
 
     private fun scanFile(text: String): FileScan {
         val lines = text.lines()
-        val code = stripComments(lines)
+        val stripped = strip(lines)
+        val code = stripped.code
         val uses = mutableListOf<Pair<Int, BannedApi>>()
         val markers = mutableMapOf<Int, Marker>()
 
@@ -147,10 +148,10 @@ class JewelFirstChecker(
             }
         }
 
-        lines.forEachIndexed { index, line ->
+        // Only real comment text counts: a string that spells the marker is not one.
+        stripped.comments.forEachIndexed { index, line ->
             val at = line.indexOf(MARKER)
-            // Comments are blank in the stripped code, so a marker there sits in a comment.
-            if (at < 0 || code[index].getOrNull(at) != ' ') return@forEachIndexed
+            if (at < 0) return@forEachIndexed
             val reason = line.substring(at + MARKER.length)
                 .removePrefix(":")
                 .substringBefore("*/")
@@ -193,11 +194,24 @@ class JewelFirstChecker(
 
         private fun globMatcher(glob: String): PathMatcher = FileSystems.getDefault().getPathMatcher("glob:$glob")
 
-        /** Replaces comments and string contents with spaces, keeping line and column positions. */
-        internal fun stripComments(lines: List<String>): List<String> {
+        /**
+         * Splits source into code and comment text, keeping line and column positions.
+         *
+         * In [Stripped.code], comments and string contents are spaces. In [Stripped.comments], only
+         * comment text is kept and everything else is spaces. Triple-quoted raw strings and block
+         * comments may span lines; ordinary strings and char literals stay on one line.
+         */
+        internal fun strip(lines: List<String>): Stripped {
             var inBlock = false
-            return lines.map { line ->
+            var inRawString = false
+            val code = mutableListOf<String>()
+            val comments = mutableListOf<String>()
+            for (line in lines) {
                 val out = StringBuilder(line.length)
+                val comment = StringBuilder(line.length)
+                fun keep(text: String) { out.append(text); comment.append(" ".repeat(text.length)) }
+                fun blank(n: Int) { out.append(" ".repeat(n)); comment.append(" ".repeat(n)) }
+                fun commentText(text: String) { out.append(" ".repeat(text.length)); comment.append(text) }
                 var i = 0
                 var inString = false
                 while (i < line.length) {
@@ -205,31 +219,40 @@ class JewelFirstChecker(
                     val next = line.getOrNull(i + 1)
                     when {
                         inBlock -> {
-                            if (c == '*' && next == '/') { inBlock = false; out.append("  "); i += 2; continue }
-                            out.append(' ')
+                            if (c == '*' && next == '/') { inBlock = false; commentText("*/"); i += 2; continue }
+                            commentText(c.toString())
+                        }
+                        inRawString -> {
+                            if (line.startsWith("\"\"\"", i)) { inRawString = false; keep("\"\"\""); i += 3; continue }
+                            blank(1)
                         }
                         inString -> {
-                            if (c == '\\' && next != null) { out.append("  "); i += 2; continue }
-                            if (c == '"') inString = false
-                            out.append(if (c == '"') c else ' ')
+                            if (c == '\\' && next != null) { blank(2); i += 2; continue }
+                            if (c == '"') { inString = false; keep("\"") } else blank(1)
                         }
-                        c == '/' && next == '/' -> { while (i < line.length) { out.append(' '); i++ }; continue }
-                        c == '/' && next == '*' -> { inBlock = true; out.append("  "); i += 2; continue }
-                        c == '"' -> { inString = true; out.append(c) }
+                        c == '/' && next == '/' -> { commentText(line.substring(i)); i = line.length; continue }
+                        c == '/' && next == '*' -> { inBlock = true; commentText("/*"); i += 2; continue }
+                        line.startsWith("\"\"\"", i) -> { inRawString = true; keep("\"\"\""); i += 3; continue }
+                        c == '"' -> { inString = true; keep("\"") }
                         c == '\'' -> {
                             // A char literal such as '"' or '\n': blank it so its quote opens no string.
                             val end = line.indexOf('\'', startIndex = i + if (next == '\\') 3 else 2)
-                            if (end < 0) { out.append(c); i++; continue }
-                            while (i <= end) { out.append(' '); i++ }
+                            if (end < 0) { keep("'"); i++; continue }
+                            blank(end - i + 1)
+                            i = end + 1
                             continue
                         }
-                        else -> out.append(c)
+                        else -> keep(c.toString())
                     }
                     i++
                 }
-                out.toString()
+                code += out.toString()
+                comments += comment.toString()
             }
+            return Stripped(code, comments)
         }
+
+        internal class Stripped(val code: List<String>, val comments: List<String>)
 
         /** The failure message: every problem, with the fix for each kind. */
         fun format(report: JewelFirstReport): String = buildString {

@@ -104,6 +104,33 @@ class JewelFirstCheckerTest {
     }
 
     @Test
+    fun `a raw string spanning lines is not code and does not open a comment`() {
+        val q = "\"\"\""
+        val source = listOf(
+            "val doc = $q",
+            "    androidx.compose.ui.window.Popup is the raw API /* not a comment",
+            "    androidx.compose.material.Button",
+            "$q",
+            "fun show() = androidx.compose.ui.window.Popup(onDismissRequest = {}) {}",
+        ).joinToString("\n")
+        val report = checker.check(mapOf(studioFile to source), "")
+        assertEquals(listOf(5), report.violations.map { it.line }, JewelFirstChecker.format(report))
+    }
+
+    @Test
+    fun `a string that spells the marker is not a marker`() {
+        val report = check(
+            """
+            val hint = "jewel-exception: this text only documents the marker format"
+            import androidx.compose.ui.window.Popup
+            """,
+        )
+        assertTrue(report.unusedMarkers.isEmpty(), JewelFirstChecker.format(report))
+        assertTrue(report.badMarkers.isEmpty(), JewelFirstChecker.format(report))
+        assertEquals(2, report.violations.single().line)
+    }
+
+    @Test
     fun `a marker with a reason passes on the same line or the line above`() {
         val report = check(
             """
