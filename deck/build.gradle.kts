@@ -145,6 +145,8 @@ compose.desktop {
             "ciacola.debug.autoAdvanceMs",
             "ciacola.debug.exitAfterAutoAdvance",
             "ciacola.debug.frameBudgetMs",
+            "ciacola.debug.autoAdvanceBackward",
+            "ciacola.debug.frameTimesCsv",
         ).forEach { key ->
             providers.systemProperty(key).orElse(providers.gradleProperty(key)).orNull?.let { jvmArgs += "-D$key=$it" }
         }
