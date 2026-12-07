@@ -184,7 +184,7 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
     var labelProvider: (() -> String)? = null
 
     /** Prefixes every window label, to tell the forward pass of the automatic run from the backward one. */
-    var pass: String = ""
+    var pass: String = FORWARD_PASS
 
     private val finished = ArrayList<FrameTimeSummary>()
     private val rawRows = ArrayList<String>()
@@ -240,8 +240,13 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
         }
     }
 
-    /** Forgets every frame recorded so far, so the automatic run does not count the frames before it. */
+    /**
+     * Forgets every frame recorded so far, so the automatic run does not count the frames before it,
+     * and goes back to the forward pass. It keeps [labelProvider], which the composition owns, and
+     * the stage that records, which stays mounted.
+     */
     fun reset() {
+        pass = FORWARD_PASS
         window = null
         finished.clear()
         rawRows.clear()
@@ -273,6 +278,9 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
     }
 
     companion object {
+        /** The [pass] prefix of the forward pass of the automatic run: no prefix. */
+        const val FORWARD_PASS: String = ""
+
         /** The [pass] prefix of the backward pass of the automatic run. */
         const val BACKWARD_PASS: String = "back "
 
@@ -324,6 +332,7 @@ internal fun DebugFrameTimeRecorderEffect(
         // The app restores the last viewed beat, so start the run from the first beat.
         animatic.jumpTo(animatic.storyboard.indices.first())
         recorder.reset()
+        recorder.pass = DebugFrameTimeRecorder.FORWARD_PASS
         delay(dwellMs)
         val first = animatic.storyboard.indices.first()
         val last = animatic.storyboard.indices.last()

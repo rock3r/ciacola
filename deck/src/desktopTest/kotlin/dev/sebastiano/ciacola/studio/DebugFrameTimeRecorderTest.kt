@@ -121,6 +121,45 @@ class DebugFrameTimeRecorderTest {
     }
 
     @Test
+    fun `a run after reset is forward again, with nothing left from the run before`() {
+        val recorder = DebugFrameTimeRecorder(
+            budgetMs = 1_000.0 / 60.0,
+            logger = org.slf4j.LoggerFactory.getLogger("test"),
+        )
+        recorder.labelProvider = { "rest slide 1 beat 0" }
+        val stage = Any()
+        val ms = 1_000_000L
+
+        // First run: forward, then backward, then finished without quitting the app.
+        recorder.onFrame(stage, 0L)
+        recorder.onFrame(stage, 10 * ms)
+        recorder.pass = DebugFrameTimeRecorder.BACKWARD_PASS
+        recorder.onFrame(stage, 20 * ms)
+        recorder.onFrame(stage, 30 * ms)
+        assertEquals(listOf("rest slide 1 beat 0", "back rest slide 1 beat 0"), recorder.finish().map { it.label })
+
+        // Second run, for example after switching decks.
+        recorder.reset()
+        assertEquals(DebugFrameTimeRecorder.FORWARD_PASS, recorder.pass)
+        recorder.onFrame(stage, 1_000 * ms)
+        recorder.onFrame(stage, 1_012 * ms)
+        recorder.onFrame(stage, 1_024 * ms)
+        val csv = kotlin.io.path.createTempFile("frame-times", ".csv")
+        try {
+            recorder.writeCsv(csv)
+            assertEquals(
+                listOf("pass,window,intervalMs", "fwd,rest slide 1 beat 0,12.000", "fwd,rest slide 1 beat 0,12.000"),
+                java.nio.file.Files.readAllLines(csv),
+            )
+        } finally {
+            java.nio.file.Files.deleteIfExists(csv)
+        }
+        val windows = recorder.finish()
+        assertEquals(listOf("rest slide 1 beat 0"), windows.map { it.label })
+        assertEquals(2, windows.single().frames)
+    }
+
+    @Test
     fun `csv escapes window labels whose slide id holds commas, quotes or line breaks`() {
         val slideId = "intro,\"x\"\nnext"
         val label = frameTimeWindowLabel(Storyboard.Index(0, 0), Storyboard.Index(0, 0)) { slideId }
