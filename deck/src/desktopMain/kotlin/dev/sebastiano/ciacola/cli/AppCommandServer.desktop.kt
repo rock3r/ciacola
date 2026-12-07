@@ -2,14 +2,11 @@ package dev.sebastiano.ciacola.cli
 
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckAgentCli
-import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
-import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.PrintStream
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
-import java.nio.channels.Channels
 import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.nio.charset.StandardCharsets
@@ -18,7 +15,11 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /** What the app shows right now, as the command server needs it. Written from the UI thread. */
 data class AppCommandAppState(
@@ -103,12 +104,13 @@ class AppCommandServer internal constructor(
         }
     }
 
-    internal fun handle(connection: SocketChannel) {
-        val output = Channels.newOutputStream(connection)
-        val writer = EventWriter(output)
-        val line = runCatching {
-            BufferedReader(InputStreamReader(Channels.newInputStream(connection), StandardCharsets.UTF_8)).readLine()
-        }.getOrNull() ?: return
+    internal fun handle(channel: SocketChannel) {
+        val connection = AppConnection(channel)
+        val writer = EventWriter(connection)
+        // A client that connects and sends nothing must not hold a thread: the read has a deadline.
+        connection.deadline(REQUEST_TIMEOUT)
+        val line = runCatching { connection.readLine() }.getOrNull() ?: return
+        connection.clearDeadline()
         val request = runCatching { AppCommandProtocol.decodeRequest(line) }.getOrElse {
             writer.send(AppCommandEvent(refused = "the request could not be read"))
             return
@@ -140,6 +142,7 @@ class AppCommandServer internal constructor(
             return
         }
         try {
+            writer.send(AppCommandEvent(accepted = true))
             writer.send(AppCommandEvent(exit = runSteps(request.steps, writer)))
         } finally {
             busy.set(false)
@@ -186,7 +189,19 @@ class AppCommandServer internal constructor(
                 }
             }
         }
-        runCatching { worker.get() }
+        // The heartbeat tells the command line that the app still works while the command is silent.
+        while (true) {
+            try {
+                worker.get(HEARTBEAT.inWholeMilliseconds, TimeUnit.MILLISECONDS)
+                break
+            } catch (_: TimeoutException) {
+                writer.send(AppCommandEvent(alive = true))
+            } catch (_: Exception) {
+                // The command did not finish normally: never report success for it.
+                code = 1
+                break
+            }
+        }
         outSink.flush()
         errSink.flush()
         return code
@@ -199,17 +214,32 @@ class AppCommandServer internal constructor(
         threads.shutdown()
     }
 
-    private class EventWriter(private val output: OutputStream) {
+    /**
+     * Sends events. A client that stops reading (suspended, for example) must not block the command
+     * forever: each write has a deadline, after which the connection closes and the command runs to
+     * its end with its output dropped.
+     */
+    private class EventWriter(private val connection: AppConnection) {
         @Synchronized
         fun send(event: AppCommandEvent) {
             runCatching {
-                output.write((AppCommandProtocol.encodeEvent(event) + "\n").toByteArray(StandardCharsets.UTF_8))
-                output.flush()
+                connection.deadline(WRITE_TIMEOUT)
+                connection.writeLine(AppCommandProtocol.encodeEvent(event))
+                connection.clearDeadline()
             }
         }
     }
 
     companion object {
+        /** How long the server waits for the request line after a client connects. */
+        private val REQUEST_TIMEOUT: Duration = 5.seconds
+
+        /** How long one event may take to write before the server drops the connection. */
+        private val WRITE_TIMEOUT: Duration = 10.seconds
+
+        /** How often the server tells the client that a silent command still runs. */
+        internal val HEARTBEAT: Duration = 1.seconds
+
         /** Starts the server, or returns null (and logs why) when it cannot: the app then works as before. */
         fun startOrNull(directory: Path = AppCommandRegistry.directory()): AppCommandServer? {
             if (System.getProperty("ciacola.cli.server")?.equals("false", ignoreCase = true) == true) return null

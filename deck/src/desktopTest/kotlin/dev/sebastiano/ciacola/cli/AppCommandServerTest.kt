@@ -281,7 +281,7 @@ class AppCommandServerTest {
         assertEquals(1, client("formatDecks", "--dir=${decksDir.path}").code)
         // A repeated --dir is never guessed at: the command line refuses it before anything runs.
         val repeated = client("format", "--dir=${other.path}", "--dir=${decksDir.path}")
-        assertEquals(AppCommandClient.FALLBACK, repeated.code)
+        assertEquals(AppCommandClient.INVALID, repeated.code)
         assertEquals(
             2,
             dev.sebastiano.ciacola.decks.DeckCli.run(arrayOf("format", "--dir=${other.path}", "--dir=${decksDir.path}")),

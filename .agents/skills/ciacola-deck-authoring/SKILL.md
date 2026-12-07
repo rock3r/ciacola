@@ -46,7 +46,11 @@ for them.
   `--visual-critique` and `--playback-check` always run in their own JVM.
   `scripts/ciacola-cli --no-app <command>` always runs a command in its own JVM.
 - `format` fails while the open app has unsaved changes to a deck in the same folder, also as a
-  later step of a `--then` chain. Ask the author to save, then format again.
+  later step of a `--then` chain. Ask the author to save, then format again. It also fails, with
+  no step run, when an open app does not answer or a step in the chain is invalid.
+- A `--then` chain is checked before its first step runs, so an invalid later step runs nothing.
+- If the app accepted a command and then stops answering, the script exits 1 and does not run
+  the command again. Run it again with `--no-app`.
 - Use `./gradlew` only for work on Kotlin code: builds, tests, `:deck:run`.
 
 ## End-to-End Agent Workflow

@@ -294,6 +294,18 @@ second. A Gradle call takes about four seconds even when the Gradle daemon is al
 - `format` refuses to run while the open app has unsaved changes to a deck in the same folder.
   This is also true for a `format` step later in a `--then` chain: no step runs. Save or undo the
   changes first. Without unsaved changes, the app reloads the formatted file.
+- A chain with a `format` step fails closed. If the script cannot complete the check for unsaved
+  changes, it refuses the whole chain and no step runs: for example when a running app does not
+  answer, or when a later step has an unknown command, a flag given twice or a flag its tool
+  rejects. `--no-app` skips the check.
+- Every `--then` chain is checked before its first step runs, also without an app. A mistake in
+  a later step stops the chain before anything runs.
+- The script never waits for the app without a limit. It waits 2 seconds for the app to answer;
+  a command that only reads then runs in the script's own JVM. While the app runs a command, it
+  sends a heartbeat every second. After 15 seconds without one, or after 30 minutes in total, the
+  script stops with exit code 1. It does not run the command again, because part of the output
+  may already be printed. `CIACOLA_CLI_APP_CONNECT_TIMEOUT`, `CIACOLA_CLI_APP_IDLE_TIMEOUT` and
+  `CIACOLA_CLI_APP_TOTAL_TIMEOUT` change these limits, in seconds.
 
 To capture several frames or videos, prefer one `capture-request` file over many
 `capture-frames` calls: the deck loads once for all of them.

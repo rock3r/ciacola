@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.cli
 import dev.sebastiano.ciacola.decks.DeckAgentCli
 import dev.sebastiano.ciacola.decks.DeckCanonicalizerCli
 import dev.sebastiano.ciacola.decks.DeckCli
+import dev.sebastiano.ciacola.decks.DeckCliCommands
 import dev.sebastiano.ciacola.decks.DeckCliTool
 import dev.sebastiano.ciacola.decks.DeckSource
 import java.io.File
@@ -74,6 +75,15 @@ internal object AppCommandRouting {
             steps += step
         }
         return Decision.App(deckPath ?: return Decision.Direct("it has no steps"), steps)
+    }
+
+    /**
+     * True when [args] may contain a step that formats decks, read without resolving anything: any
+     * word that names a format command counts. It is deliberately broad, because the command line
+     * uses it to refuse, not run, a chain whose check failed.
+     */
+    fun mayFormat(args: List<String>): Boolean = args.any { word ->
+        DeckCliCommands.find(word)?.let { it.tool == DeckCliTool.Canonicalizer && "--verify" !in it.modeArgs } == true
     }
 
     fun isFormat(invocation: DeckCli.Invocation): Boolean =

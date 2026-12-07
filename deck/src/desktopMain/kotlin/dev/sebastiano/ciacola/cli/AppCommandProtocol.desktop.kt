@@ -14,9 +14,9 @@ import kotlinx.serialization.json.Json
  *
  * The app listens on a Unix domain socket in [AppCommandRegistry.directory], a folder only the
  * same user can open (0700), and describes itself in a registry entry next to it. A connection
- * carries one [AppCommandRequest] line and gets back [AppCommandEvent] lines: output lines, then
- * one event with the exit code or with the reason the app refused to run the command. Every line is
- * one JSON object.
+ * carries one [AppCommandRequest] line and gets back [AppCommandEvent] lines: first one event that
+ * says whether the app accepted the command or refused it (and why), then output lines and
+ * heartbeats, then one event with the exit code. Every line is one JSON object.
  */
 object AppCommandProtocol {
     const val VERSION: Int = 1
@@ -62,9 +62,11 @@ data class AppCommandRequest(
 data class AppCommandStep(val tool: String, val args: List<String>)
 
 /**
- * One response line. Exactly one of these is set: [out] or [err] (a line of output, with
- * [newline] false for a last line that has no line break), [exit] (the command finished), [refused]
- * (the app did not run it, and why), or [status] (the answer to a `status` request).
+ * One response line. Exactly one of these is set: [accepted] (the app starts the command; before
+ * this event nothing has run), [refused] (the app did not run it, and why), [out] or [err] (a line
+ * of output, with [newline] false for a last line that has no line break), [alive] (a heartbeat,
+ * sent every second while the command runs), [exit] (the command finished), or [status] (the
+ * answer to a `status` request).
  */
 @Serializable
 data class AppCommandEvent(
@@ -74,6 +76,8 @@ data class AppCommandEvent(
     val exit: Int? = null,
     val refused: String? = null,
     val status: AppCommandStatus? = null,
+    val accepted: Boolean? = null,
+    val alive: Boolean? = null,
 )
 
 /** What the app has open right now. */
@@ -151,6 +155,16 @@ object AppCommandRegistry {
                 )
             }.getOrNull()
         }
+    }
+
+    /**
+     * Entry files that do not parse. Entries are written atomically, so one of these is damaged or
+     * foreign; the command line refuses to format while one exists, since it may be a running app.
+     */
+    fun unreadable(dir: Path): List<Path> {
+        val files = dir.toFile().listFiles { file -> file.isFile && file.name.endsWith(".json") }.orEmpty()
+        val read = readAll(dir).map { it.first }.toSet()
+        return files.map { it.toPath() }.filter { it !in read }.sorted()
     }
 
     /** Deletes the entry and the socket of [pid]. */

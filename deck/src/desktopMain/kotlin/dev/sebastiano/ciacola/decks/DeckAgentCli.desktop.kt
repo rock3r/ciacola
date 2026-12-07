@@ -546,6 +546,17 @@ object DeckAgentCli {
         }
     }
 
+    /**
+     * The error [runCli] would report for [args] before it does any work, or null. It follows the
+     * same order as [runCli]: captures and magic-move-pairs parse their own arguments, and help
+     * needs none. Nothing runs.
+     */
+    internal fun argumentError(args: Array<String>): String? = when {
+        DeckAgentCliCapture.handles(args) || DeckMagicMovePairsCli.handles(args) -> null
+        "--help" in args || "-h" in args || args.isEmpty() -> null
+        else -> runCatching { parseArgs(args) }.exceptionOrNull()?.let { it.message ?: it::class.simpleName }
+    }
+
     /** Finds the deck as [resolveAndDecodeDeck] does; the command router uses it to compare decks. */
     internal fun locateDeck(deckArg: String, dirArg: String?): DeckLocation {
         val decksDir = resolveDefaultDecksDirectory(dirArg)
