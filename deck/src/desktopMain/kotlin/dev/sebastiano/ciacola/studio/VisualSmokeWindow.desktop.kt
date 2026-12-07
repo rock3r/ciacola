@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.unit.dp
+// jewel-exception: slide-only capture window for DECK_VISUAL_SMOKE_DIR; it draws no Studio chrome
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.rememberWindowState
 import dev.bnorm.storyboard.AdvanceDirection

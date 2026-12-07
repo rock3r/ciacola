@@ -61,6 +61,11 @@ and exercise forward and backward navigation. `:deck:run` auto-provisions JetBra
 Before every push, the relevant checks must pass and `git diff --check` must be clean. After a
 rebase, verify that the key changes survived before pushing.
 
+`check` also runs `:deck-core:jewelFirstCheck`. It fails when Studio UI code uses a raw Compose API
+that has a Jewel equivalent. The `ciacola-ux` skill describes the rules, the
+`// jewel-exception: <reason>` marker, and the shrink-only baseline in
+`config/jewel-first-baseline.txt`.
+
 ### Pull request delivery
 
 After completing and verifying a batch of work on a non-main branch (unless the user asks to hold

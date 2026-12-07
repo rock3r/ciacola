@@ -1,0 +1,14 @@
+# Jewel-first baseline: known raw Compose uses in Studio UI that still need a Jewel migration.
+#
+# One `path:API` entry per line. An entry allows every use of that API in that file.
+# This file may only shrink. The check fails when an entry no longer matches a violation:
+# delete the line once the file uses Jewel. Do not add new entries; migrate to Jewel, or add a
+# `// jewel-exception: <reason>` comment next to a use that really needs the raw API.
+# Rules and scope: deck-core/src/desktopTest/kotlin/dev/sebastiano/ciacola/jewelfirst/JewelFirstRules.kt
+
+# The stagger popover. Raw popups are moving to Jewel PopupContainer in separate work.
+deck-timeline/src/desktopMain/kotlin/dev/sebastiano/ciacola/timeline/DocumentMotionStaggerHelpers.desktop.kt:androidx.compose.ui.window.Popup
+
+# The scrubbable inspector number field (drag-to-scrub, select-all on focus, Esc revert). Moving it to
+# Jewel TextField needs its own change and its own interaction tests.
+deck-core/src/desktopMain/kotlin/dev/sebastiano/ciacola/ui/InspectorNumberField.desktop.kt:androidx.compose.foundation.text.BasicTextField

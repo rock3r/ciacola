@@ -66,6 +66,24 @@ timeline, app bar, popups, and keyboard flows.
 8. **Measure toolbar overflow instead of clipping.** App Bar and toolbars must collapse lower-priority controls into `⋯`
    before clipping essential actions (`⋯`, Inspector toggle, Presenter) across narrow widths (820–1000dp).
 
+## Jewel-First Build Check
+
+`./gradlew :deck-core:jewelFirstCheck` (part of `check`) fails when Studio UI code uses a raw Compose API that has a
+Jewel equivalent. It needs no display and runs in seconds.
+
+- **Banned:** raw `Popup`, `BasicTextField`, `BasicText`, foundation scrollbars and `rememberScrollbarAdapter`,
+  `TooltipArea`, stock `ContextMenuArea`, raw `Window` / `singleWindowApplication`, and every `androidx.compose.material*`
+  package. The failure message names the Jewel replacement for each. `PopupProperties` and `PopupPositionProvider`
+  stay allowed because Jewel popups take them as parameters.
+- **Scope:** main sources of `deck`, `deck-core` (`ui/` only), `deck-inspector`, `deck-timeline`, `deck-review` and
+  `deck-presenter`. Slide content is out of scope: `deck/.../replications/**` and `deck/.../decks/*Specimens.desktop.kt`,
+  plus `deck-effects`, the `storyboard-*` modules, `examples/` and all tests. The list lives in
+  `deck-core/src/desktopTest/kotlin/dev/sebastiano/ciacola/jewelfirst/JewelFirstRules.kt`.
+- **Exceptions:** when the raw API is really needed, put `// jewel-exception: <reason>` on the same line or the line
+  above. The reason needs at least 20 characters. A marker that covers nothing also fails.
+- **Baseline:** `config/jewel-first-baseline.txt` lists old violations as `path:API`. It may only shrink: an entry with
+  no matching violation fails the check, so delete the line when you migrate the file. Never add entries for new code.
+
 ## Verification Loop
 
 Before finishing any Studio UI change, run targeted checks, inspect visuals, fix regressions, and re-run:
