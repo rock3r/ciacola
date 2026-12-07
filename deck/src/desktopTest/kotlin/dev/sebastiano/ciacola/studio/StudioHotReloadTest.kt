@@ -2,7 +2,9 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -128,6 +130,44 @@ class StudioHotReloadTest {
         error = null
         mainClock.advanceTimeBy(600L)
         assertEquals(0, banners(), "the problem closes once its error clears")
+    }
+
+    @Test
+    fun openingAndDismissingTheBannerKeepsTheStudioContentAlive() = runComposeUiTest {
+        val supervisor = HotReloadSupervisor()
+        var presenting by mutableStateOf(false)
+        var creations = 0
+        var disposals = 0
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                val window = rememberHotReloadProblemWindow(supervisor, { presenting }, onRetry = {}, onRestart = {})
+                Box(Modifier.size(900.dp, 500.dp)) {
+                    window.decorator.decorate {
+                        val instance = remember { ++creations }
+                        DisposableEffect(Unit) { onDispose { disposals++ } }
+                        Text("Studio content $instance")
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithText("Studio content 1").assertIsDisplayed()
+
+        supervisor.onBuildFailed(":deck:compileKotlinDesktop", listOf("e: Unresolved reference"))
+        waitForIdle()
+        onNodeWithTag(HotReloadUiTestTags.BANNER).assertIsDisplayed()
+        presenting = true
+        waitForIdle()
+        assertEquals(0, onAllNodesWithTag(HotReloadUiTestTags.BANNER).fetchSemanticsNodes().size, "presenting hides it")
+        presenting = false
+        waitForIdle()
+        onNodeWithContentDescription("Dismiss").performClick()
+        waitForIdle()
+        assertEquals(0, onAllNodesWithTag(HotReloadUiTestTags.BANNER).fetchSemanticsNodes().size)
+
+        onNodeWithText("Studio content 1").assertIsDisplayed()
+        assertEquals(1, creations, "the content keeps its remembered state")
+        assertEquals(0, disposals, "the content is never disposed")
     }
 
     @Test

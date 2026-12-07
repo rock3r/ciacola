@@ -164,6 +164,42 @@ class StudioDeckSessionHolderTest {
     }
 
     @Test
+    fun afterManySwitchesTheHolderReferencesOnlyTheActiveSync() {
+        val sessions = (0..4).map { openSession("deck$it", loadToken = it) }
+        val holder = StudioDeckSessionHolder(sessions.first(), closeSync = ::countingClose)
+        sessions.drop(1).forEach { holder.switchTo(it) }
+
+        val active = requireNotNull(holder.active.fileSync)
+        assertEquals(listOf(active), syncsReachableFrom(holder), "a closed sync keeps its document and undo history alive")
+        sessions.dropLast(1).forEach { assertEquals(1, closeCalls[it.fileSync], "every replaced sync closes once") }
+
+        // DeckFileSync.close() is idempotent, so the holder needs no record of what it closed.
+        val old = requireNotNull(sessions.first().fileSync)
+        old.close()
+        assertTrue(old.isClosed)
+        holder.close()
+        assertEquals(1, closeCalls[active])
+    }
+
+    /** Every [DeckFileSync] that the holder's own fields point at, directly or through a collection or state. */
+    private fun syncsReachableFrom(holder: StudioDeckSessionHolder): List<DeckFileSync> {
+        fun expand(value: Any?): List<Any?> = when (value) {
+            is DeckFileSync -> listOf(value)
+            is ActiveDeckSession -> listOf(value.fileSync)
+            is androidx.compose.runtime.State<*> -> expand(value.value)
+            is Iterable<*> -> value.flatMap(::expand)
+            is Map<*, *> -> value.keys.flatMap(::expand) + value.values.flatMap(::expand)
+            is Array<*> -> value.flatMap(::expand)
+            else -> emptyList()
+        }
+        return StudioDeckSessionHolder::class.java.declaredFields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }
+            .flatMap { field -> field.isAccessible = true; expand(field.get(holder)) }
+            .filterIsInstance<DeckFileSync>()
+            .distinct()
+    }
+
+    @Test
     fun staleSwitchTokensAreRecognized() {
         val holder = StudioDeckSessionHolder(openSession("initial", loadToken = 0), closeSync = ::countingClose)
         val first = holder.nextSwitchToken()

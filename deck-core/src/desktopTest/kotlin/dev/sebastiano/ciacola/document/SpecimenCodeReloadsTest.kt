@@ -122,6 +122,23 @@ class SpecimenCodeReloadsTest {
         assertTrue(SpecimenFailure("demo.a", 0, NoSuchMethodError()).isLinkageError)
     }
 
+    @Test
+    fun retryForgetsFailuresButKeepsTrackingSpecimensThatAreStillOnScreen() {
+        val declaration = declarationAt("demo.kept", "build\$lambda\$1", 10)
+        SpecimenFailures.onMounted(declaration)
+        SpecimenFailures.markFailed(SpecimenFailure("demo.kept", declaration.codeGeneration, IllegalStateException("x")))
+
+        SpecimenFailures.clear() // What Retry does.
+
+        assertNull(SpecimenFailures.failureFor(declaration))
+        assertEquals(listOf(declaration), SpecimenFailures.mounted, "the view is still on screen")
+        val error = errorAt(frame(DEMO_CLASS, "build\$lambda\$1\$0", 12))
+        assertSame(declaration, SpecimenFailures.attribute(error), "a failure after Retry still finds its specimen")
+
+        SpecimenFailures.onUnmounted(declaration)
+        assertTrue(SpecimenFailures.mounted.isEmpty())
+    }
+
     private fun registerProbeSpecimen(): DeckSpecimenRegistry = deckSpecimens {
         specimen("demo.probe") { content {} }
     }

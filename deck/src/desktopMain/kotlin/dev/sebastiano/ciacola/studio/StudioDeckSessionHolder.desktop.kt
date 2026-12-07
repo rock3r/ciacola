@@ -20,8 +20,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * - [switchTo] closes the sync of the session it replaces;
  * - [close] closes the sync of the active session when the app exits.
  *
- * Each sync is closed at most once. A composition only starts the background sync of the active
- * session (see [ActiveDeckFileSyncEffect]); it never closes it.
+ * The holder keeps no reference to a sync it closed: only the active session's sync stays reachable,
+ * so an old document and its undo history can be collected. [DeckFileSync.close] is idempotent, so a
+ * repeated close is safe. A composition only starts the background sync of the active session (see
+ * [ActiveDeckFileSyncEffect]); it never closes it.
  *
  * @param closeSync Closes one sync. Tests replace it to count calls.
  */
@@ -39,7 +41,6 @@ internal class StudioDeckSessionHolder(
         private set
 
     private val latestSwitchToken = AtomicInteger(initial.loadToken)
-    private val closedSyncs = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<DeckFileSync, Boolean>())
     private var isClosed = false
 
     /** Starts a new switch attempt and returns its token. A newer attempt makes older tokens stale. */
@@ -60,19 +61,18 @@ internal class StudioDeckSessionHolder(
             alsoInSnapshot()
         }
         val previousSync = previous.fileSync
-        if (previousSync != null && previousSync !== next.fileSync) closeOnce(previousSync)
+        if (previousSync != null && previousSync !== next.fileSync) closeQuietly(previousSync)
     }
 
     /** Closes the sync of the active session. Call it once, when the app exits. */
     fun close() {
         if (isClosed) return
         isClosed = true
-        active.fileSync?.let(::closeOnce)
+        active.fileSync?.let(::closeQuietly)
     }
 
-    private fun closeOnce(sync: DeckFileSync) {
-        val first = synchronized(closedSyncs) { closedSyncs.add(sync) }
-        if (first) runCatching { closeSync(sync) }
+    private fun closeQuietly(sync: DeckFileSync) {
+        runCatching { closeSync(sync) }
     }
 }
 

@@ -212,11 +212,11 @@ fun rememberHotReloadProblemWindow(
             override val name: String = "HotReloadProblems"
             override var visible: Boolean = false
             override val decorator: ContentDecorator = ContentDecorator { content ->
-                val problem = supervisor.problem
-                if (problem == null || latestIsPresenting()) {
-                    content()
-                } else {
-                    Column(Modifier.fillMaxSize()) {
+                val problem = supervisor.problem?.takeUnless { latestIsPresenting() }
+                // One layout and one content() call site whether or not the banner shows: moving
+                // content between call sites would dispose and rebuild the whole Studio subtree.
+                Column(Modifier.fillMaxSize()) {
+                    if (problem != null) {
                         HotReloadProblemBanner(
                             problem = problem,
                             restartDescription = StudioHotReload.restartDescription,
@@ -224,8 +224,8 @@ fun rememberHotReloadProblemWindow(
                             onRestart = { latestOnRestart() },
                             onDismiss = supervisor::dismissProblem,
                         )
-                        Box(Modifier.fillMaxWidth().weight(1f)) { content() }
                     }
+                    Box(Modifier.fillMaxWidth().weight(1f), propagateMinConstraints = true) { content() }
                 }
             }
 

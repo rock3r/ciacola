@@ -82,7 +82,7 @@ object SpecimenCodeReloads {
         freshLookup = null
         isHotReloadSession = false
         Snapshot.withMutableSnapshot { publishedGeneration.intValue = 0 }
-        SpecimenFailures.clear()
+        SpecimenFailures.resetForTesting()
         SpecimenFailures.onFailureReported = null
     }
 }
@@ -167,11 +167,19 @@ object SpecimenFailures {
         Snapshot.withMutableSnapshot { failures[failure.specimenId] = failure }
     }
 
-    /** Forgets every failure so the specimens are composed again. */
+    /**
+     * Forgets every failure so the specimens are composed again. What is mounted stays tracked: the
+     * views that show it are still on screen, and only their own dispose may forget them.
+     */
     fun clear() {
         lastReported = null
-        mountedCounts.clear()
         Snapshot.withMutableSnapshot { failures.clear() }
+    }
+
+    /** Forgets failures and mounts. Tests only: a real run tracks mounts through their views. */
+    fun resetForTesting() {
+        clear()
+        mountedCounts.clear()
     }
 }
 
