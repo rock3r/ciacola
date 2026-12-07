@@ -207,6 +207,7 @@ class QaStudioRule : TestRule {
         captureDir: File? = defaultSpectreCaptureDir(),
         presentationWarmUp: Boolean = false,
         mountSyncGate: Boolean = false,
+        nativePopups: Boolean = false,
     ): QaStudio = launchStudio(
         automator = automator,
         preset = preset,
@@ -234,6 +235,7 @@ class QaStudioRule : TestRule {
         captureDir = captureDir,
         presentationWarmUp = presentationWarmUp,
         mountSyncGate = mountSyncGate,
+        nativePopups = nativePopups,
     ).also { launchedStudios += it }
 
     override fun apply(base: Statement, description: Description): Statement {
@@ -784,6 +786,8 @@ fun launchStudio(
     presentationWarmUp: Boolean = false,
     /** Mounts the app's sync gate (banners and the reload border sweep) for a file-backed deck. */
     mountSyncGate: Boolean = false,
+    /** Opens the Story window as the app does, so Jewel popups get their own native windows. */
+    nativePopups: Boolean = false,
 ): QaStudio {
     val resolvedWorker = QaPaths.resolveWorker(worker)
     val resolvedEvidenceDir = evidenceDir ?: QaPaths.evidenceDir(worker = resolvedWorker, qaRoot = qaRoot)
@@ -1599,7 +1603,8 @@ fun launchStudio(
                 ) {
                     CiacolaJewelTheme(isDark = activePreset == DeckThemePreset.StageDark) {
                         DeckHostTheme(hostTheme) {
-                            Window(
+                            QaStoryWindow(
+                                nativePopups = nativePopups,
                                 onCloseRequest = ::exitApplication,
                                 title = "${animatic.storyboard.title} - Story",
                                 state = rememberWindowState(position = windowPosition, size = windowSize),

@@ -69,6 +69,7 @@ import org.jetbrains.jewel.ui.component.SplitLayoutState
 import org.jetbrains.jewel.ui.component.VerticalSplitLayout
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.theme.dividerStyle
 import org.jetbrains.jewel.ui.typography
 
 /**
@@ -154,15 +155,20 @@ fun StudioUnifiedInspectorPane(
         PersistSpeakerNotesSplit(workspace, splitState)
 
         if (notesShown && notesExpanded) {
+            val dividerThickness = JewelTheme.dividerStyle.metrics.thickness
             // The author drags the divider above Speaker Notes to make the notes taller or shorter.
             VerticalSplitLayout(
                 first = { Box(Modifier.fillMaxSize().testTag(StudioInspectorPaneTags.TAB_PANE)) { tabContent() } },
                 second = {
+                    // Jewel places this pane over the lower half of the divider's drag handle. The
+                    // gap keeps the Speaker Notes header out of that half, so the whole handle drags.
+                    val handleClearance = (SPEAKER_NOTES_SPLIT_HANDLE_DP.dp / 2 - dividerThickness).coerceAtLeast(0.dp)
                     Box(Modifier.fillMaxSize().testTag(StudioInspectorPaneTags.NOTES_PANE)) {
-                        notesPanel(Modifier.fillMaxSize())
+                        notesPanel(Modifier.fillMaxSize().padding(top = handleClearance))
                     }
                 },
                 modifier = Modifier.weight(1f).fillMaxWidth().testTag(StudioInspectorPaneTags.NOTES_SPLIT),
+                draggableWidth = SPEAKER_NOTES_SPLIT_HANDLE_DP.dp,
                 firstPaneMinWidth = SPEAKER_NOTES_SPLIT_TAB_MIN_HEIGHT_DP.dp,
                 secondPaneMinWidth = SPEAKER_NOTES_SPLIT_NOTES_MIN_HEIGHT_DP.dp,
                 state = splitState,
@@ -190,6 +196,9 @@ internal const val SPEAKER_NOTES_SPLIT_TAB_MIN_HEIGHT_DP = 160f
 
 /** Speaker Notes under the divider never get shorter than this: the header and a few lines. */
 internal const val SPEAKER_NOTES_SPLIT_NOTES_MIN_HEIGHT_DP = 100f
+
+/** The height of the drag handle centred on the divider above Speaker Notes (Jewel's default). */
+internal const val SPEAKER_NOTES_SPLIT_HANDLE_DP = 8f
 
 /** How long the divider above Speaker Notes must rest before its position is saved. */
 internal const val SPEAKER_NOTES_SPLIT_PERSIST_DEBOUNCE_MS = 300L

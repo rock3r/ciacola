@@ -46,6 +46,7 @@ import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.VerticallyScrollableContainer
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /** Test tags of the hot-reload status indicator, banner, and fallback window. */
@@ -321,14 +322,18 @@ internal fun HotReloadProblemWindow(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (problem != null) {
-                    HotReloadProblemBanner(
-                        problem = problem,
-                        restartDescription = StudioHotReload.restartDescription,
-                        onRetry = onRetry,
-                        onRestart = onRestart,
-                        onDismiss = supervisor::dismissProblem,
-                        initiallyExpanded = true,
-                    )
+                    // The banner and its stack trace scroll, so the save failure and the buttons
+                    // below them stay in the window.
+                    VerticallyScrollableContainer(modifier = Modifier.weight(1f, fill = false)) {
+                        HotReloadProblemBanner(
+                            problem = problem,
+                            restartDescription = StudioHotReload.restartDescription,
+                            onRetry = onRetry,
+                            onRestart = onRestart,
+                            onDismiss = supervisor::dismissProblem,
+                            initiallyExpanded = true,
+                        )
+                    }
                 }
                 if (safeExit != null && saveFailure != null) {
                     UnsavedDeckNotice(safeExit, saveFailure, onSaveCopy = { safeExit.saveCopyThenExit(scope) })
