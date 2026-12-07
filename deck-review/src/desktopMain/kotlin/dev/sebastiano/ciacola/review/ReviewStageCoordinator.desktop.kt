@@ -111,6 +111,11 @@ data class PendingReviewSelection(
     val stageFormatSize: IntSize,
     val capturedBitmap: ImageBitmap?,
     val initialNote: String? = null,
+    /** The timeline animation the comment is about (see [openComposerForAnimation]). */
+    val animation: ReviewAnimationRef? = null,
+    /** The timeline bar or tick the composer opens next to, in its window's root coordinates. */
+    val anchorBoundsInRoot: Rect? = null,
+    val anchorWindowToken: Any? = null,
 )
 
 private data class RegisteredEntry(
@@ -182,6 +187,9 @@ class ReviewStageCoordinator : ReviewStageBridge {
         (currentSlideCommentsProvider().indexOfFirst { it.id == id } + 1).coerceAtLeast(1)
     }
     internal var currentSlideContextProvider: () -> SlideCaptureContext = { SlideCaptureContext() }
+
+    /** How many Build Steps slide [sceneIndex] has; set by the review overlay. */
+    internal var frameCountProvider: (sceneIndex: Int) -> Int = { 1 }
     internal var hudBoundsInRoot by mutableStateOf<Rect?>(null)
     internal var stagePinsVisible by mutableStateOf(false)
     internal var stagePinRadiusPx: Float = 12f
@@ -212,7 +220,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
         if (!showStageBadges || !stagePinsVisible) return null
         val root = stageRootCoordinates?.takeIf { it.isAttached }
         val fallbackRadius = stagePinRadiusPx.coerceAtLeast(1f)
-        return currentSlideCommentsProvider().asReversed().firstOrNull { comment ->
+        return currentSlideCommentsProvider().filter { it.hasStagePin }.asReversed().firstOrNull { comment ->
             val coords = pinCoordinates[comment.id]?.takeIf { it.isAttached }
             val bounds = if (root != null && coords != null) {
                 runCatching { root.localBoundingBoxOf(coords, clipBounds = false) }.getOrNull()
@@ -911,7 +919,7 @@ private fun ReviewStageHighlightsAndPins(
     val pinsVisible = coordinator.showStageBadges && !hidePinsForAudience
     coordinator.stagePinsVisible = pinsVisible
     if (pinsVisible) {
-        val slideComments = coordinator.currentSlideCommentsProvider()
+        val slideComments = coordinator.currentSlideCommentsProvider().filter { it.hasStagePin }
         val density = LocalDensity.current
         val pinSizeDp = 24.dp
         val pinHalfPx = with(density) { (pinSizeDp / 2).roundToPx() }

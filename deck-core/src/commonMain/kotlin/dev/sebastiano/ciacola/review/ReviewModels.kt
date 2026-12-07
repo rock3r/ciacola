@@ -72,7 +72,80 @@ data class SlideReviewComment(
     val deckFilePath: String? = null,
     val slideId: String? = null,
     val nodeId: String? = null,
+    /** The animation the comment is about, when it was asked from the timeline; null for stage comments. */
+    val animation: ReviewAnimationRef? = null,
 )
+
+/** What kind of timeline item a [ReviewAnimationRef] points at. */
+@Serializable
+enum class ReviewAnimationKind {
+    /** One entry of `slides[].nodes[].builds[]`. */
+    @SerialName("build") Build,
+
+    /** A slide's `transition`, which plays when leaving that slide. */
+    @SerialName("transition") Transition,
+
+    /** One entry of `slides[].beats[]` (a Build Step). */
+    @SerialName("buildStep") BuildStep,
+}
+
+/**
+ * The animation a review comment is about, precise enough to find it in the `.deck.json`:
+ * [slideId], then [nodeId] and [buildIndex] for a build (`nodes[id=nodeId].builds[buildIndex]`,
+ * nodes can be nested in containers), the slide's `transition` for a transition, or `beats[beat]`
+ * for a Build Step.
+ *
+ * [summary] is a short description of the animation as the timeline showed it (kind, effect,
+ * delay, duration and easing). The deck file stays the source of truth.
+ */
+@Serializable
+data class ReviewAnimationRef(
+    val kind: ReviewAnimationKind = ReviewAnimationKind.Build,
+    val slideId: String,
+    val nodeId: String? = null,
+    val buildIndex: Int? = null,
+    val buildId: String? = null,
+    /** The 0-based Build Step the animation starts on. */
+    val beat: Int = 0,
+    /** The element's name as the timeline shows it, for the review feed. */
+    val elementLabel: String = "",
+    val summary: String = "",
+    /** For a transition: the slide it leads to. */
+    val toSlideId: String? = null,
+) {
+    /**
+     * A short label for the feed and the composer, such as "Title · animation 2" (the element's
+     * second animation, `builds[1]`).
+     */
+    val displayLabel: String
+        get() = when (kind) {
+            ReviewAnimationKind.Build -> buildString {
+                append(elementLabel.ifBlank { nodeId ?: "Element" })
+                if (buildIndex != null) append(" · animation ").append(buildIndex + 1)
+            }
+            ReviewAnimationKind.Transition -> buildString {
+                append("Transition")
+                if (elementLabel.isNotBlank()) append(" · ").append(elementLabel)
+            }
+            ReviewAnimationKind.BuildStep -> "Build Step ${beat + 1}"
+        }
+
+    /**
+     * Where the animation lives in the `.deck.json`, for example
+     * `slides[id="s1"].nodes[id="s1:title"].builds[1]`. Nodes may sit inside containers, so the node
+     * is named by id, not by position.
+     */
+    val deckPath: String
+        get() = when (kind) {
+            ReviewAnimationKind.Build -> buildString {
+                append("slides[id=\"").append(slideId).append("\"]")
+                append(".nodes[id=\"").append(nodeId ?: "?").append("\"]")
+                append(".builds[").append(buildIndex ?: "?").append("]")
+            }
+            ReviewAnimationKind.Transition -> "slides[id=\"$slideId\"].transition"
+            ReviewAnimationKind.BuildStep -> "slides[id=\"$slideId\"].beats[$beat]"
+        }
+}
 
 @Serializable
 data class ReviewConfig(

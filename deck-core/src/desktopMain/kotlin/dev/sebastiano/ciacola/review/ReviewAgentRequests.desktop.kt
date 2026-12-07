@@ -20,6 +20,13 @@ fun interface ReviewAgentRequester {
      * cannot open now (presenting, or a composer is already open).
      */
     fun askAbout(nodeId: String?): Boolean
+
+    /**
+     * Opens the composer about one animation (a build, a transition or a Build Step), next to the
+     * timeline item that asked. Returns false when it cannot open now, or when this requester does
+     * not handle animations (the default).
+     */
+    fun askAboutAnimation(request: ReviewAnimationRequest): Boolean = false
 }
 
 /** The Studio's [ReviewAgentRequester], provided for every Studio window; null outside Studio. */

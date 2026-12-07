@@ -11,6 +11,9 @@ internal enum class ReviewComposerEntryPoint(val logName: String) {
     /** "Ask Agent…" in the stage context menu. */
     AskAgent("stage menu Ask Agent"),
 
+    /** "Ask Agent…" on a timeline bar or beat tick. */
+    TimelineAskAgent("timeline Ask Agent"),
+
     /** A click or a drag on the stage in Review mode. */
     ReviewClick("Review-mode click"),
 

@@ -310,6 +310,10 @@ private fun ReviewOuterWindowOverlay(
         )
     }
 
+    coordinator.frameCountProvider = { sceneIndex ->
+        animatic.storyboard.scenes.getOrNull(sceneIndex)?.frames?.size ?: 1
+    }
+
     var outerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     Box(

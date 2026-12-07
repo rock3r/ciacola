@@ -75,6 +75,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
+import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalWindowInfo
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -627,6 +631,8 @@ internal fun TimelineHeaderBand(
         }
 
         // 2. Beat ticks (only visible ones are composed) with select/seek + `Add Beat After` / `Delete Beat` menu.
+        val askAgent = LocalReviewAgentRequester.current
+        val windowToken = LocalWindowInfo.current
         val tickHalfPx = with(density) { (BEAT_TICK_HIT_WIDTH / 2).toPx() }
         for (beat in beats) {
             val x = viewport.xForTime(beat.startMs.toFloat(), surface)
@@ -652,9 +658,16 @@ internal fun TimelineHeaderBand(
                 overlapsActiveTransition(transitionsByToScene[info.sceneIndex]) ||
                     overlapsActiveTransition(transitionsByFromScene[info.sceneIndex])
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
-            Box(Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)) {
+            val tickCoords = remember(info.slideId, info.beatIndex) { arrayOfNulls<LayoutCoordinates>(1) }
+            Box(
+                Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)
+                    .onPlaced { tickCoords[0] = it },
+            ) {
             CiacolaContextMenuArea(
-                entries = { beatTickMenuEntries(controller, info.slideId, info.beatIndex) },
+                entries = {
+                    val anchor = tickCoords[0]?.timelineMenuAnchor(windowToken)
+                    beatTickMenuEntries(controller, info.slideId, info.beatIndex, askAgent, info.sceneIndex, anchor)
+                },
             ) {
                 Tooltip(tooltip = { Text("${beat.label} · $slideTitle") }) {
                     // No Material ripple: the tick shows a hover tint and its selected marker instead.

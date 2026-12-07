@@ -49,6 +49,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -139,7 +140,13 @@ internal fun AnchoredCommentComposerPopup(
         outerBoundsInRoot = outerBoundsInRoot,
         stageBoundsInRoot = stageBoundsInRoot,
     )
-    val anchorPx = if (outerBoundsInRoot != null && stageBoundsInRoot != null) {
+    // Asked from a timeline bar or tick: open next to it, not next to the element on stage.
+    val windowInfo = LocalWindowInfo.current
+    val windowSizePx = Size(windowInfo.containerSize.width.toFloat(), windowInfo.containerSize.height.toFloat())
+    val timelineAnchor = timelineAnchorInRoot(pending, windowInfo, windowSizePx)
+    val anchorPx = if (timelineAnchor != null && outerBoundsInRoot != null) {
+        timelinePopupOffsetInOverlay(timelineAnchor, outerBoundsInRoot, popupSizePx, windowSizePx, gapPx, marginPx)
+    } else if (outerBoundsInRoot != null && stageBoundsInRoot != null) {
         computePopupOffsetOutsideTarget(
             targetRectInOuter = targetRectInOuter,
             clickPointInOuter = clickPointPx,
@@ -212,8 +219,9 @@ internal fun AnchoredCommentComposerPopup(
         createdAt = Instant.now().toString(),
         deckId = deckId ?: store.defaultDeckId,
         deckFilePath = deckFilePath ?: store.defaultDeckFilePath,
-        slideId = slideId,
+        slideId = pending.animation?.slideId ?: slideId,
         nodeId = pending.target.nodeId,
+        animation = pending.animation,
     )
 
     fun submit(dispatchImmediate: Boolean) {

@@ -304,7 +304,8 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
                 }
             )
             appendLine("  Theme preset: `${c.themePreset}`")
-            appendLine(
+            // A comment about an animation whose element was not on stage has no stage position.
+            if (c.hasStagePin) appendLine(
                 "  Stage position (1920x1080): (${c.stageX.toInt()}, ${c.stageY.toInt()})" +
                     (c.selectionBounds?.let { b ->
                         " · Bounds: [${b.left.toInt()}, ${b.top.toInt()} -> ${b.right.toInt()}, ${b.bottom.toInt()}]"
@@ -320,6 +321,7 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
             if (c.target.textSnippet.isNotBlank()) {
                 appendLine("  Element text: \"${c.target.textSnippet}\"")
             }
+            c.animation?.let { animation -> animationPromptLines(animation).forEach(::appendLine) }
             if (!c.screenshotPath.isNullOrBlank()) {
                 appendLine("  Annotated slide PNG: `${c.screenshotPath}`")
             }

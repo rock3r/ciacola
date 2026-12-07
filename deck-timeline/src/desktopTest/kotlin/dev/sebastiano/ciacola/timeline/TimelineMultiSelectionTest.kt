@@ -169,6 +169,13 @@ class TimelineMultiSelectionTest {
         val entries = trackRowMenuEntries(controller, controller.snapshot.trackRefsByTrackId.getValue(prose))
         val labels = entries.map { (it as CiacolaContextMenuEntry.Action).label }
         assertEquals(listOf("Delete 2 Animations"), labels)
+        // "Ask Agent…" is about one animation, so a multi-row selection leaves it out.
+        val withRequester = trackRowMenuEntries(
+            controller,
+            controller.snapshot.trackRefsByTrackId.getValue(prose),
+            askAgent = dev.sebastiano.ciacola.review.ReviewAgentRequester { true },
+        )
+        assertEquals(labels, withRequester.map { (it as CiacolaContextMenuEntry.Action).label })
         (entries.single() as CiacolaContextMenuEntry.Action).onClick()
         assertTrue(controller.builds("s1:prose").isEmpty() && controller.builds("s1:aside").isEmpty())
         controller.store.undo()
