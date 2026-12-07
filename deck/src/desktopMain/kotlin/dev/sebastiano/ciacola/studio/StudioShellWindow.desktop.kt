@@ -64,7 +64,7 @@ import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.review.LocalAudiencePresenting
 import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUp
-import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpNotice
+import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpNoticeLayer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -286,10 +286,13 @@ internal fun StudioShell(
                         content()
                     }
                     if (chromeVisible && warmUp != null) {
-                        PresentationWarmUpNotice(
+                        PresentationWarmUpNoticeLayer(
                             warmUp = warmUp,
+                            position = { workspace.warmUpNoticePosition },
+                            onPositionChange = { workspace.warmUpNoticePosition = it },
+                            onPositionCommit = { workspace.commitWarmUpNoticePosition(it) },
                             onPresentNow = { workspace.switchMode(StudioMode.Present) },
-                            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                            modifier = Modifier.matchParentSize(),
                         )
                     }
                     if (chromeVisible && workspace.themeSheetOpen) {

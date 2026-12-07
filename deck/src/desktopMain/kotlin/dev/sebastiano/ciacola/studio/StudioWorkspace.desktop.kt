@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import java.nio.file.Path
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import dev.sebastiano.ciacola.studio.warmup.WarmUpNoticePosition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -220,6 +221,20 @@ class StudioWorkspaceController(
 
     /** Saves [speakerNotesSplitFraction] after the author moves the divider above Speaker Notes. */
     var onSpeakerNotesSplitPersisted: ((Float) -> Unit)? = null
+
+    /** Where the presentation warm-up notice sits over the stage. The user moves it by its title. */
+    var warmUpNoticePosition: WarmUpNoticePosition by mutableStateOf(WarmUpNoticePosition.Default)
+
+    /** Saves the warm-up notice position when a move ends; set by [bindWarmUpNoticePersistence]. */
+    var onWarmUpNoticePositionPersisted: ((WarmUpNoticePosition) -> Unit)? = null
+
+    /** Moves the warm-up notice to [position] and saves it, at the end of a drag or on a reset. */
+    fun commitWarmUpNoticePosition(position: WarmUpNoticePosition) {
+        val clamped = position.clamped()
+        warmUpNoticePosition = clamped
+        onWarmUpNoticePositionPersisted?.invoke(clamped)
+    }
+
     var onTogglePresenter: (() -> Unit)? = null
     var onToggleDockedTimeline: (() -> Unit)? = null
     var onToggleDetachedTimeline: (() -> Unit)? = null
