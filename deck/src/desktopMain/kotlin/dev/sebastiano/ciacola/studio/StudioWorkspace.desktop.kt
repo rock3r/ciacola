@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
+import dev.sebastiano.ciacola.review.ReviewAnimationRequest
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.InspectorSectionState
@@ -216,8 +217,21 @@ class StudioWorkspaceController(
      */
     var onAskAgentAbout: ((nodeId: String?) -> Boolean)? = null
 
-    /** [askAgentAbout] as the hook the stage, layers and timeline context menus call. */
-    val reviewAgentRequester: ReviewAgentRequester = ReviewAgentRequester { nodeId -> askAgentAbout(nodeId) }
+    /**
+     * Opens the review request composer about one timeline animation, next to the timeline item
+     * that asked (wired to `ReviewStageCoordinator`). See [askAgentAboutAnimation].
+     */
+    var onAskAgentAboutAnimation: ((ReviewAnimationRequest) -> Boolean)? = null
+
+    /**
+     * [askAgentAbout] and [askAgentAboutAnimation] as the hook the stage, layers and timeline
+     * context menus call.
+     */
+    val reviewAgentRequester: ReviewAgentRequester = object : ReviewAgentRequester {
+        override fun askAbout(nodeId: String?): Boolean = askAgentAbout(nodeId)
+
+        override fun askAboutAnimation(request: ReviewAnimationRequest): Boolean = askAgentAboutAnimation(request)
+    }
 
     /** Captures the currently selected element ID before entering Review mode (cleared on Edit/Present). */
     var onCaptureReviewTargetNodeId: ((String?) -> Unit)? = null
@@ -663,6 +677,19 @@ class StudioWorkspaceController(
         cancelAnyActiveGesture()
         elementController.saveInlineTextEdit()
         return open(nodeId)
+    }
+
+    /**
+     * "Ask Agent…" on a timeline bar or beat tick: opens the same review composer as [askAgentAbout],
+     * about that animation, next to the timeline item. Returns false when presenting or when the
+     * composer cannot open.
+     */
+    fun askAgentAboutAnimation(request: ReviewAnimationRequest): Boolean {
+        if (isAudiencePresenting) return false
+        val open = onAskAgentAboutAnimation ?: return false
+        cancelAnyActiveGesture()
+        elementController.saveInlineTextEdit()
+        return open(request)
     }
 
     /** Adds a Build Step at the end of the presented slide (`⇧⌘B` / `Ctrl+Shift+B`, Edit ▸ Add Build Step). */

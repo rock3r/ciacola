@@ -551,6 +551,23 @@ class DeckReviewCliTest {
         assertTrue(line.contains("node=title:role"), line)
         assertTrue(line.contains("Senior Android Engineer"), line)
         assertTrue(line.contains("wrong job title"), line)
+        assertTrue("animation=" !in line, "a stage comment names no animation")
+    }
+
+    @Test
+    fun aCommentAboutAnAnimationNamesItsEntryInTheDeckFile() {
+        val animation = dev.sebastiano.ciacola.review.ReviewAnimationRef(
+            slideId = "title",
+            nodeId = "title:role",
+            buildIndex = 0,
+            beat = 1,
+            summary = "enter dissolve · delay 0 ms · duration 300 ms · easing easeOut",
+        )
+        val line = DeckReviewCli.formatComment(comment("rc-10").copy(animation = animation))
+        assertTrue(
+            """animation=slides[id="title"].nodes[id="title:role"].builds[0] startsOnBeat=2 (enter dissolve""" in line,
+            line,
+        )
     }
 
     @Test

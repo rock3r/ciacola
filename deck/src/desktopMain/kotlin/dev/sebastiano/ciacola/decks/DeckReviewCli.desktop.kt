@@ -133,6 +133,11 @@ internal object DeckReviewCli {
             append(" beat=").append(comment.frameIndex + 1)
             if (node != null) append(" node=").append(node)
             if (target != null) append(" | target=").append(singleLine(target.take(80)))
+            comment.animation?.let { animation ->
+                append(" | animation=").append(animation.deckPath)
+                append(" startsOnBeat=").append(animation.beat + 1)
+                if (animation.summary.isNotBlank()) append(" (").append(singleLine(animation.summary)).append(")")
+            }
             append(" | note=").append(singleLine(comment.note))
             comment.screenshotPath?.takeIf { it.isNotBlank() }?.let { append(" | capture=").append(it) }
         }

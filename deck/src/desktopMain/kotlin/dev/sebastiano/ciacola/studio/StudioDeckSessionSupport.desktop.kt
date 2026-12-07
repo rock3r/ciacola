@@ -24,6 +24,8 @@ import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.DeckSpeakerNotes
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.review.openComposerForAnimation
+import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import java.awt.FileDialog
 import java.awt.Frame
@@ -360,6 +362,7 @@ internal fun wireReviewAndWorkspaceCallbacks(
     studioWorkspace.onActiveSlideChanged = { reviewStageCoordinator.preferredTargetNodeId = null }
     studioWorkspace.onPinReviewComment = { reviewStageCoordinator.pinCommentAtCurrentTarget(appScope) }
     studioWorkspace.onAskAgentAbout = { nodeId -> reviewStageCoordinator.openComposerForElement(appScope, nodeId) }
+    wireAskAgentAboutAnimation(studioWorkspace, reviewStageCoordinator, appScope) { reviewWindowHolderProvider()?.animatic }
     studioWorkspace.setReviewInspectMode = { enabled ->
         reviewStageCoordinator.inspectModeEnabled = enabled
         if (enabled) reviewStageCoordinator.showStageBadges = true else reviewStageCoordinator.dismissActivePopups()
@@ -372,6 +375,25 @@ internal fun wireReviewAndWorkspaceCallbacks(
     studioWorkspace.onOpenReviewPanel = { reviewWindowHolderProvider()?.visible = true }
     studioWorkspace.onEnterCleanShowMode = closeAuthoringChrome
     studioWorkspace.onRestoreStageFocus = restoreStageFocus
+}
+
+/**
+ * Wires "Ask Agent…" on timeline bars and beat ticks to the review composer. The composer takes a
+ * stage screenshot only of the moment asked about: the stage must rest on the animation's slide and
+ * Build Step.
+ */
+internal fun wireAskAgentAboutAnimation(
+    studioWorkspace: StudioWorkspaceController,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    appScope: CoroutineScope,
+    animaticProvider: () -> Animatic?,
+) {
+    studioWorkspace.onAskAgentAboutAnimation = { request ->
+        val animatic = animaticProvider()
+        val atRest = animatic != null && (animatic.activeFraction <= 0f || animatic.activeFraction >= 1f)
+        val stageShowsStart = atRest && animatic.presentedLocation() == (request.sceneIndex to request.frameIndex)
+        reviewStageCoordinator.openComposerForAnimation(appScope, request, stageShowsStart)
+    }
 }
 
 /**

@@ -59,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import java.awt.Cursor
 import kotlin.math.abs
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -80,6 +81,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -130,6 +132,8 @@ internal fun DocumentTrackRowItem(
     val latestOrderedRows by rememberUpdatedState(orderedRows)
     // The bar under the last right-click: a merged row's menu acts on that build, not the row's first.
     var menuBarTrackId by remember(row.trackId) { mutableStateOf<String?>(null) }
+    val askAgent = LocalReviewAgentRequester.current
+    val menuAnchors = rememberTimelineRowAnchorTracker(row.trackId)
     // No Material ripple: the row shows hover, selection and keyboard focus itself, like a Jewel list.
     val rowInteraction = remember(row.trackId) { MutableInteractionSource() }
     val rowFocused by rowInteraction.collectIsFocusedAsState()
@@ -139,7 +143,7 @@ internal fun DocumentTrackRowItem(
     CiacolaContextMenuArea(
         entries = {
             val target = row.menuTargetTrackId(menuBarTrackId, controller.selectedTrackIds)
-            trackRowMenuEntries(controller, refs[target] ?: ref)
+            trackRowMenuEntries(controller, refs[target] ?: ref, askAgent, row.name, menuAnchors.anchor())
         },
     ) {
     Row(
@@ -157,7 +161,10 @@ internal fun DocumentTrackRowItem(
             .accessibleFocusRing(rowFocused, focusRingColor, cornerRadius = 0.dp, strokeWidth = 1.dp)
             // Runs before the lane's handler below, which sets the bar when the click is on one.
             .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) {
-                if (it.buttons.isSecondaryPressed) menuBarTrackId = null
+                if (it.buttons.isSecondaryPressed) {
+                    menuBarTrackId = null
+                    menuAnchors.onSecondaryPress(null, null)
+                }
             }
             .onPointerEvent(PointerEventType.Enter) { controller.hoveredTrackId = row.trackId }
             .onPointerEvent(PointerEventType.Exit) {
@@ -185,6 +192,7 @@ internal fun DocumentTrackRowItem(
                     }
                 },
             )
+            .onPlaced { menuAnchors.rowCoordinates = it }
             .testTag("ciacola-doc-track-row-${row.trackId}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -268,10 +276,13 @@ internal fun DocumentTrackRowItem(
                     },
                     overrideDescendants = activeDragMode != 0,
                 )
+                .onPlaced { menuAnchors.laneCoordinates = it }
                 .onPointerEvent(PointerEventType.Press) { event ->
                     if (event.buttons.isSecondaryPressed) {
                         val x = event.changes.firstOrNull()?.position?.x ?: return@onPointerEvent
-                        menuBarTrackId = latestRow.hitBar(controller, surface, x)?.first?.trackId
+                        val hit = latestRow.hitBar(controller, surface, x)
+                        menuBarTrackId = hit?.first?.trackId
+                        menuAnchors.onSecondaryPress(hit?.second, hit?.third)
                     }
                 }
                 .pointerInput(row.trackId, surface) {

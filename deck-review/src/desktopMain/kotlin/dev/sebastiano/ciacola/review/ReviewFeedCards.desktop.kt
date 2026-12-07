@@ -626,10 +626,7 @@ private fun ReviewCommentRowCard(
                 }
             }
 
-            val meta = buildString {
-                append("#$indexNumber · Build ${item.frameIndex + 1} · ${item.target.kind}")
-                if (item.target.textSnippet.isNotBlank()) append(" · “${item.target.textSnippet}”")
-            }
+            val meta = reviewFeedTargetCaption(item, indexNumber)
             if (item.target.textSnippet.isNotBlank()) {
                 Tooltip(tooltip = { Text(item.target.textSnippet) }) {
                     Text(

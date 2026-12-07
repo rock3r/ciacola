@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.review.ReviewAgentRequester
+import dev.sebastiano.ciacola.review.askAgentAboutAnimationEntry
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import java.util.WeakHashMap
 import dev.sebastiano.ciacola.ui.joinContextMenuSections
@@ -11,10 +13,17 @@ import dev.sebastiano.ciacola.ui.shortcut.shortcutText
  * delete a build (`Delete` / `Backspace` also delete it), open a loop (#170). Deleting keeps the
  * element selected. On a row that is part of a multi-row selection the menu acts on the whole
  * selection instead (see [multiRowMenuEntries]).
+ *
+ * With an [askAgent] requester, a build or transition bar also offers "Ask Agent…" about that
+ * animation, last and on its own, as the stage and Layers menus do. [elementLabel] is the row's
+ * element name and [anchor] the clicked bar, where the composer opens.
  */
 internal fun trackRowMenuEntries(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef?,
+    askAgent: ReviewAgentRequester? = null,
+    elementLabel: String = "",
+    anchor: TimelineMenuAnchor? = null,
 ): List<CiacolaContextMenuEntry> {
     if (ref != null && controller.hasMultiRowSelection && ref.trackId in controller.selectedTrackIds) {
         return multiRowMenuEntries(controller)
@@ -53,6 +62,9 @@ internal fun trackRowMenuEntries(
                     ) { controller.deleteBuild(it.slideId, it.nodeId, it.buildIndex) }
                 },
             ),
+            listOfNotNull(
+                askAgentAboutAnimationEntry(askAgent, askAgent?.let { controller.askAgentRequestFor(ref, elementLabel, anchor) }),
+            ),
         ),
     )
 }
@@ -77,14 +89,22 @@ private fun multiRowMenuEntries(controller: DocumentTimelineController): List<Ci
 
 /**
  * The right-click menu of a beat tick: add a beat after it, and delete it unless it is the slide's
- * first beat, so even the first tick has something to offer (#170).
+ * first beat, so even the first tick has something to offer (#170). With an [askAgent] requester
+ * it also offers "Ask Agent…" about that Build Step, opening the composer at [anchor].
  */
 internal fun beatTickMenuEntries(
     controller: DocumentTimelineController,
     slideId: String,
     beatIndex: Int,
+    askAgent: ReviewAgentRequester? = null,
+    sceneIndex: Int = 0,
+    anchor: TimelineMenuAnchor? = null,
 ): List<CiacolaContextMenuEntry> {
     if (controller.store.isReadOnly) return emptyList()
+    val askEntry = askAgentAboutAnimationEntry(
+        askAgent,
+        askAgent?.let { controller.askAgentRequestForBeat(slideId, sceneIndex, beatIndex, anchor) },
+    )
     return joinContextMenuSections(
         listOf(
             listOf(
@@ -103,6 +123,7 @@ internal fun beatTickMenuEntries(
                     null
                 },
             ),
+            listOfNotNull(askEntry),
         ),
     )
 }

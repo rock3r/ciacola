@@ -49,6 +49,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -132,17 +133,19 @@ internal fun AnchoredCommentComposerPopup(
         outerBoundsInRoot = outerBoundsInRoot,
         stageBoundsInRoot = stageBoundsInRoot,
     )
-    val targetRectInOuter = stageRectToOuterRect(
+    // Asked from a timeline bar or tick: open next to it, not next to the element on stage.
+    val timelineAnchor = timelineAnchorInOverlay(pending, outerBoundsInRoot, LocalWindowInfo.current)
+    val targetRectInOuter = timelineAnchor ?: stageRectToOuterRect(
         stageRect = pending.selectionBounds ?: pending.target.bounds,
         fallbackClickPx = clickPointPx,
         stageFormatSize = pending.stageFormatSize,
         outerBoundsInRoot = outerBoundsInRoot,
         stageBoundsInRoot = stageBoundsInRoot,
     )
-    val anchorPx = if (outerBoundsInRoot != null && stageBoundsInRoot != null) {
+    val anchorPx = if (outerBoundsInRoot != null && (stageBoundsInRoot != null || timelineAnchor != null)) {
         computePopupOffsetOutsideTarget(
             targetRectInOuter = targetRectInOuter,
-            clickPointInOuter = clickPointPx,
+            clickPointInOuter = timelineAnchor?.center ?: clickPointPx,
             popupSizePx = popupSizePx,
             windowSizePx = Size(outerBoundsInRoot.width, outerBoundsInRoot.height),
             gapPx = gapPx,
@@ -212,8 +215,9 @@ internal fun AnchoredCommentComposerPopup(
         createdAt = Instant.now().toString(),
         deckId = deckId ?: store.defaultDeckId,
         deckFilePath = deckFilePath ?: store.defaultDeckFilePath,
-        slideId = slideId,
+        slideId = pending.animation?.slideId ?: slideId,
         nodeId = pending.target.nodeId,
+        animation = pending.animation,
     )
 
     fun submit(dispatchImmediate: Boolean) {
