@@ -177,6 +177,37 @@ class DocumentStoryboardHotReloadSpecimensTest {
         onNodeWithText("Outside text 2").assertIsDisplayed()
     }
 
+    /** Codex review on #472: only the specimen that threw gets the card, not its sibling. */
+    @Test
+    fun onlyTheThrowingSpecimenOfTwoFromOneBuilderGetsTheErrorCard() = runComposeUiTest {
+        SpecimenCodeReloads.isHotReloadSession = true
+        HotReloadCompositionRecovery.setHotReloadModeForTesting(true)
+        val store = DeckDocumentStore(
+            initialDocument = specimenDeck("demo.healthy", "demo.flaky"),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        var broken by mutableStateOf(false)
+        var firstText by mutableStateOf("First specimen 1")
+        val registry = buildTwoSpecimens(secondBroken = { broken }, firstText = { firstText })
+        mountSpecimenSlide(store, registry)
+        onNodeWithText("First specimen 1").assertIsDisplayed()
+        onNodeWithText("Second specimen").assertIsDisplayed()
+
+        runOnIdle { broken = true }
+        waitForIdle()
+        val recovered = runOnIdle { HotReloadCompositionRecovery.recoverSpecimenFailures() }
+        waitForIdle()
+
+        assertEquals(listOf("demo.flaky"), recovered.map { it.specimenId })
+        onNodeWithText("Specimen failed: IllegalStateException").assertIsDisplayed()
+        onNodeWithText("demo.flaky").assertIsDisplayed()
+        onNodeWithText("Second specimen").assertDoesNotExist()
+        onNodeWithText("demo.healthy").assertDoesNotExist()
+        runOnIdle { firstText = "First specimen 2" }
+        waitForIdle()
+        onNodeWithText("First specimen 2").assertIsDisplayed()
+    }
+
     @Test
     fun specimenThatThrowsWhenItFirstAppearsIsReportedByTheRenderer() = runComposeUiTest {
         SpecimenCodeReloads.isHotReloadSession = true
@@ -238,8 +269,8 @@ class DocumentStoryboardHotReloadSpecimensTest {
         return animatic
     }
 
-    private fun specimenDeck(ref: String) = DeckDocument(
-        id = "hotreload-$ref",
+    private fun specimenDeck(vararg refs: String) = DeckDocument(
+        id = "hotreload-${refs.first()}",
         defaultTheme = "dark",
         themes = mapOf(
             "dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("canvas" to "#111827", "ink" to "#F8FAFC")),
@@ -250,16 +281,29 @@ class DocumentStoryboardHotReloadSpecimensTest {
                 id = "s2",
                 title = "Slide 2",
                 background = Fill.Solid("#111827"),
-                nodes = listOf(
+                nodes = refs.mapIndexed { index, ref ->
                     NodeSpec(
-                        id = "sp1",
-                        frame = FrameSpec(x = 120.0, y = 120.0, w = 600.0, h = 300.0),
+                        id = "sp${index + 1}",
+                        frame = FrameSpec(x = 120.0 + index * 700.0, y = 120.0, w = 600.0, h = 300.0),
                         specimen = SpecimenPayload(ref = ref),
-                    ),
-                ),
+                    )
+                },
             ),
         ),
     )
+
+    /** Two specimens declared by one builder function, like the ones of a real deck. */
+    private fun buildTwoSpecimens(secondBroken: () -> Boolean, firstText: () -> String) = deckSpecimens {
+        specimen("demo.healthy") {
+            content { Text(firstText()) }
+        }
+        specimen("demo.flaky") {
+            content {
+                check(!secondBroken()) { "Deliberate failure of the second specimen" }
+                Text("Second specimen")
+            }
+        }
+    }
 
     @Test
     fun updatingConfigSpecimensInPlaceReplacesMissingPlaceholderWithoutResettingAnimatic() = runComposeUiTest {

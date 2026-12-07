@@ -51,17 +51,62 @@ class SpecimenCodeReloadsTest {
         val registry = registerProbeSpecimen()
         val declaration = registry.find("demo.probe")!!
         val site = declaration.contentSite!!
-        assertEquals(SpecimenCodeReloadsTest::class.java.name, site.className)
-        assertEquals("registerProbeSpecimen", site.methodName)
+        assertEquals(SpecimenCodeReloadsTest::class.java.name.substringBefore('$'), site.className.substringBefore('$'))
+        assertTrue(site.methodName.startsWith("registerProbeSpecimen"), site.methodName)
 
-        val linkage = NoSuchMethodError("'void ${site.className}.registerProbeSpecimen\$lambda\$0(int)'")
-        assertTrue(site.matches(linkage), "a missing synthetic method of the specimen names its site")
-        assertFalse(site.matches(IllegalStateException("elsewhere")))
+        val linkage = NoSuchMethodError("'void ${site.className}.${site.methodName}\$0(int)'")
+        assertTrue(site.namedBy(linkage), "a missing synthetic method of the specimen names its site")
+        assertFalse(site.namedBy(IllegalStateException("elsewhere")))
 
         SpecimenFailures.onMounted(declaration)
         assertSame(declaration, SpecimenFailures.attribute(linkage))
         SpecimenFailures.onUnmounted(declaration)
         assertNull(SpecimenFailures.attribute(linkage), "only on-screen specimens are candidates")
+    }
+
+    @Test
+    fun twoSpecimensFromOneBuilderAreToldApartByTheirLambdaNames() {
+        val first = declarationAt("demo.first", method = "buildDemoSpecimens\$lambda\$0", line = 20)
+        val second = declarationAt("demo.second", method = "buildDemoSpecimens\$lambda\$1", line = 40)
+        SpecimenFailures.onMounted(first)
+        SpecimenFailures.onMounted(second)
+
+        val fromSecond = errorAt(frame(DEMO_CLASS, "buildDemoSpecimens\$lambda\$1\$0", 44))
+        assertSame(second, SpecimenFailures.attribute(fromSecond))
+        val fromFirst = errorAt(frame(DEMO_CLASS, "buildDemoSpecimens\$lambda\$0\$0\$2", 23))
+        assertSame(first, SpecimenFailures.attribute(fromFirst))
+
+        // `$lambda$1` must not claim `$lambda$10`.
+        val tenth = declarationAt("demo.tenth", method = "buildDemoSpecimens\$lambda\$10", line = 200)
+        SpecimenFailures.onMounted(tenth)
+        assertSame(tenth, SpecimenFailures.attribute(errorAt(frame(DEMO_CLASS, "buildDemoSpecimens\$lambda\$10\$0", 204))))
+    }
+
+    @Test
+    fun hoistedContentLambdasAreMatchedByFileAndLine() {
+        val first = declarationAt("demo.first", method = "buildDemoSpecimens\$lambda\$0", line = 20)
+        val second = declarationAt("demo.second", method = "buildDemoSpecimens\$lambda\$1", line = 40)
+        SpecimenFailures.onMounted(first)
+        SpecimenFailures.onMounted(second)
+        val singletons = "dev.demo.ComposableSingletons\$DemoSpecimensKt"
+        assertSame(second, SpecimenFailures.attribute(errorAt(frame(singletons, "lambda_12\$lambda\$0", 42))))
+        assertSame(first, SpecimenFailures.attribute(errorAt(frame(singletons, "lambda_11\$lambda\$0", 22))))
+    }
+
+    @Test
+    fun anErrorThatPointsAtTwoSpecimensMarksNeither() {
+        val first = declarationAt("demo.first", method = "buildDemoSpecimens\$lambda\$0", line = 20)
+        val second = declarationAt("demo.second", method = "buildDemoSpecimens\$lambda\$1", line = 40)
+        SpecimenFailures.onMounted(first)
+        SpecimenFailures.onMounted(second)
+        val both = errorAt(
+            frame(DEMO_CLASS, "buildDemoSpecimens\$lambda\$1\$0", 44),
+            frame(DEMO_CLASS, "buildDemoSpecimens\$lambda\$0\$0", 22),
+        )
+        assertNull(SpecimenFailures.attribute(both))
+        assertNull(SpecimenFailures.attribute(errorAt(frame("dev.demo.OtherKt", "helper", 3))), "no match, no card")
+        // JVM lambda wrapper classes are shared by every lambda of a file and match nothing.
+        assertNull(SpecimenFailures.attribute(errorAt(frame("$DEMO_CLASS\$\$Lambda/0x01", "invoke", -1))))
     }
 
     @Test
@@ -79,5 +124,19 @@ class SpecimenCodeReloadsTest {
 
     private fun registerProbeSpecimen(): DeckSpecimenRegistry = deckSpecimens {
         specimen("demo.probe") { content {} }
+    }
+
+    private fun declarationAt(id: String, method: String, line: Int): SpecimenDeclaration =
+        deckSpecimens { specimen(id) { content {} } }.find(id)!!
+            .copy(contentSite = SpecimenContentSite(DEMO_CLASS, method, "DemoSpecimens.kt", line))
+
+    private fun frame(className: String, method: String, line: Int) =
+        StackTraceElement(className, method, "DemoSpecimens.kt", line)
+
+    private fun errorAt(vararg frames: StackTraceElement) =
+        IllegalStateException("boom").apply { stackTrace = arrayOf(*frames) }
+
+    private companion object {
+        const val DEMO_CLASS = "dev.demo.DemoSpecimensKt"
     }
 }

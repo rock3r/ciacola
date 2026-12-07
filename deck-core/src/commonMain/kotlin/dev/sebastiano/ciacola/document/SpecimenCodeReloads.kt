@@ -181,8 +181,11 @@ expect fun Throwable.isLinkageErrorLike(): Boolean
 /**
  * Source location of the code that called `SpecimenBuilder.content`.
  *
- * @param className The class that declares the call, for example `MySpecimensKt`.
- * @param methodName The declaring function without synthetic suffixes, for example `registerMySpecimen`.
+ * @param className The class that runs the call, for example `MySpecimensKt`.
+ * @param methodName The method that runs the call, synthetic lambda suffix included, for example
+ *   `buildMySpecimens$lambda$3`. The suffix tells apart specimens declared by the same function.
+ * @param fileName The source file, when the class records it.
+ * @param lineNumber The source line of the `content {}` call.
  */
 @Immutable
 data class SpecimenContentSite(val className: String, val methodName: String, val fileName: String?, val lineNumber: Int)
