@@ -32,8 +32,12 @@ internal object AppCommandRouting {
      */
     private val appModes = setOf("Lint", "InsightsIgnoreList", "magic-move-pairs")
 
-    /** System properties that the step's own arguments already carry (`--deck`, `--dir`). */
-    private val propertiesInArgs = setOf("ciacola.deck", "ciacola.decks.dir")
+    /**
+     * System properties a routed step may set: `ciacola.deck` is only the default of `--deck`,
+     * which a routed step gives itself. Any other property, `ciacola.decks.dir` included (the
+     * renderer reads it for fonts and assets), makes the step run on its own.
+     */
+    private val propertiesInArgs = setOf("ciacola.deck")
 
     /** Flags whose value is a path that must be made absolute before the app sees it. */
     private val pathFlags = listOf("--out=", "--dir=", "--storyboard-dir=")

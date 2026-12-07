@@ -220,12 +220,14 @@ class AppCommandServerTest {
         assertEquals(base, print(e = env + ("PATH" to "/usr/bin")))
         assertEquals(base, print(e = env + ("CIACOLA_CLI_AOT" to "0")))
         assertEquals(base, print(p = props + ("java.version" to "26")))
-        assertEquals(base, print(p = props + ("ciacola.cli.stage" to "1") + ("ciacola.decks.dir" to "/d")))
+        assertEquals(base, print(p = props + ("ciacola.cli.stage" to "1") + ("ciacola.cli.defaultDecksDir" to "/d")))
         assertEquals(base, print(p = props + ("ciacola.deck" to "talk")))
         // Everything that changes what a command reads or writes does.
         assertNotEquals(base, print(e = env + ("CIACOLA_INSIGHTS_MODEL" to "b")))
         assertNotEquals(base, print(e = env + ("XDG_DATA_HOME" to "/x")))
         assertNotEquals(base, print(p = props + ("ciacola.data.dir" to "/elsewhere")))
+        // The renderer reads ciacola.decks.dir for fonts and assets, so it counts too.
+        assertNotEquals(base, print(p = props + ("ciacola.decks.dir" to "/d")))
         assertNotEquals(base, print(p = props + ("ciacola.home.dir" to "/elsewhere")))
         assertNotEquals(base, print(p = props + ("ciacola.log.level" to "debug")))
         assertNotEquals(base, print(p = props + ("user.home" to "/home/b")))
@@ -233,6 +235,26 @@ class AppCommandServerTest {
             AppEnvironment.fingerprint(env, props, locales = listOf(java.util.Locale.US)),
             AppEnvironment.fingerprint(env, props, locales = listOf(java.util.Locale.GERMANY)),
         )
+    }
+
+    @Test
+    fun `an app with only another decks folder property does not run the command`() {
+        var ran = false
+        val props = mapOf("user.home" to "/home/a", "os.name" to "Mac OS X", "ciacola.decks.dir" to decksDir.path)
+        server(
+            runStep = { ran = true; 0 },
+            environment = AppEnvironment.fingerprint(emptyMap(), props + ("ciacola.decks.dir" to "/studio-decks")),
+        )
+        val result = client("lint", "--deck=talk", environment = AppEnvironment.fingerprint(emptyMap(), props))
+        assertEquals(AppCommandClient.FALLBACK, result.code)
+        assertTrue("other settings" in result.err, result.err)
+        assertFalse(ran)
+        // A step that sets the property itself runs on its own, without asking the app.
+        assertEquals(
+            AppCommandClient.FALLBACK,
+            client("lint", "--deck=talk", "-Dciacola.decks.dir=/studio-decks").code,
+        )
+        assertFalse(ran)
     }
 
     @Test

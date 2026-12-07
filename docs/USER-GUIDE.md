@@ -282,8 +282,9 @@ second. A Gradle call takes about four seconds even when the Gradle daemon is al
   takes about 0.3 seconds. `lint` with `--insights=all`, `--visual-critique` or `--playback-check`
   runs in its own JVM. "The same settings" means the same app folders (config, cache, logs, data),
   the same `ciacola.*` system properties, the same `CIACOLA_*`, `SYSTEMONE_*` and `XDG_*`
-  environment variables, the same home folder and the same locale. Only `ciacola.cli.*`,
-  `ciacola.deck` and `ciacola.decks.dir` may differ.
+  environment variables, the same home folder and the same locale. Only `ciacola.cli.*` and
+  `ciacola.deck` may differ. `ciacola.decks.dir` must match too: `:deck:run` and the script both
+  set it to the repository decks folder.
 - The app reads the deck file on disk, not edits it has not saved yet, and the script says so on
   stderr. The app never runs a command while it presents, and never changes the slide, the
   selection, the undo history or the windows.

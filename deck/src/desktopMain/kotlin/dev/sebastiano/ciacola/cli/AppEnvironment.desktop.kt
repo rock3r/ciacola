@@ -49,12 +49,15 @@ object AppEnvironment {
      * they may differ between the two:
      * - `ciacola.cli.*`: the command line's own settings (stage id, default decks folder, registry
      *   folder, the app's command server switch).
-     * - `ciacola.deck` and `ciacola.decks.dir`: which deck the app opens at start, and the folder
-     *   the command line uses when no `--dir` is given. A routed step always carries an absolute
-     *   `--deck` and `--dir`, and the app checks that the deck is the one it has open.
+     * - `ciacola.deck`: the deck the app opens at start. In the routed commands only the deck
+     *   agent tool reads it, as the default of `--deck`, and a routed step must give `--deck`
+     *   itself. The other readers are the captures (never routed) and Studio's deck switcher.
+     *
+     * `ciacola.decks.dir` is not launch-only: the document renderer reads it at run time as a
+     * fallback folder for fonts and assets, whatever `--dir` says. `:deck:run` and the staged
+     * command line both set it to the repository decks folder, so the usual case still matches.
      */
-    fun launchOnlyProperty(name: String): Boolean =
-        name.startsWith("ciacola.cli.") || name == "ciacola.deck" || name == "ciacola.decks.dir"
+    fun launchOnlyProperty(name: String): Boolean = name.startsWith("ciacola.cli.") || name == "ciacola.deck"
 
     fun fingerprint(
         env: Map<String, String>,
