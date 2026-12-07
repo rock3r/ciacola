@@ -37,10 +37,17 @@ class TimelineAskAgentSpectreTest {
             restOnBeat(sceneIndex = 0, frameIndex = ref.beatIndex)
             openTimeline()
 
-            val rowNode = automator.waitForNode(tag = "ciacola-doc-track-row-${row.trackId}", timeout = 5.seconds)
+            val rowTag = "ciacola-doc-track-row-${row.trackId}"
+            val rowNode = automator.findOneByTestTag(rowTag) ?: error(
+                "no $rowTag; rows shown: " +
+                    automator.allNodes().mapNotNull { it.testTag }.filter { it.startsWith("ciacola-doc-track-row-") },
+            )
             val barPoint = Point(rulerPoint(ruler, bar.startMs + bar.durationMs / 2).x, rowNode.center().y)
             awtClick(barPoint, buttonMask = InputEvent.BUTTON3_DOWN_MASK)
-            val askItem = automator.waitForNode(tag = "ciacola-context-ask-agent-animation", timeout = 5.seconds)
+            settle()
+            // Menu rows carry no test tag here; the row is found by its label.
+            val askItem = automator.allNodes().lastOrNull { it.text == "Ask Agent…" || "Ask Agent…" in it.texts }
+                ?: error("no Ask Agent item at $barPoint; texts: " + automator.allNodes().mapNotNull { it.text }.take(80))
             settle()
             saveScreenshot("timeline-ask-agent-1-menu.png")
 
@@ -57,7 +64,12 @@ class TimelineAskAgentSpectreTest {
             val rowBounds = checkNotNull(rowNode.boundsOnScreen)
             val gapAbove = rowBounds.y - (composerBounds.y + composerBounds.height)
             val gapBelow = composerBounds.y - (rowBounds.y + rowBounds.height)
-            assertTrue(gapAbove in 0..40 || gapBelow in 0..40, "composer $composerBounds is not next to row $rowBounds")
+            val p = review.pendingSelection
+            assertTrue(
+                gapAbove in 0..40 || gapBelow in 0..40,
+                "composer $composerBounds is not next to row $rowBounds; anchor=${p?.anchorBoundsInRoot} " +
+                    "token=${p?.anchorWindowToken?.let { it.javaClass.name + "@" + System.identityHashCode(it) }}",
+            )
             assertTrue(
                 barPoint.x in (composerBounds.x - 400)..(composerBounds.x + composerBounds.width + 400),
                 "composer $composerBounds is far from the bar at $barPoint",

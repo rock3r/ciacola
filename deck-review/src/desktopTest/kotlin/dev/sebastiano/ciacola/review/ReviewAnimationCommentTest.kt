@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.review
 
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.IntSize
 import java.nio.file.Files
 import kotlin.test.Test
@@ -188,12 +189,24 @@ class ReviewAnimationCommentTest {
             sceneHeader = "",
             stageFormatSize = IntSize(1920, 1080),
             capturedBitmap = null,
-            anchorBoundsInRoot = Rect(400f, 700f, 520f, 724f),
+            anchorBoundsInRoot = Rect(577f, 1384f, 598f, 1480f),
             anchorWindowToken = window,
         )
-        val outer = Rect(0f, 40f, 1600f, 1000f)
-        assertEquals(Rect(400f, 660f, 520f, 684f), timelineAnchorInOverlay(pending, outer, window))
-        assertNull(timelineAnchorInOverlay(pending, outer, Any()))
-        assertNull(timelineAnchorInOverlay(pending.copy(anchorBoundsInRoot = null), outer, window))
+        val windowSize = Size(1934f, 1500f)
+        val anchor = timelineAnchorInRoot(pending, window, windowSize)
+        assertEquals(Rect(577f, 1384f, 598f, 1480f), anchor)
+        assertNull(timelineAnchorInRoot(pending, Any(), windowSize))
+        assertNull(timelineAnchorInRoot(pending.copy(anchorBoundsInRoot = null), window, windowSize))
+        assertNull(timelineAnchorInRoot(pending, window, Size(800f, 600f)))
+
+        // The timeline sits below the overlay, which covers only the stage area: the composer still
+        // lands right next to the bar, in window terms.
+        val outer = Rect(16f, 88f, 1918f, 1153f)
+        val popup = Size(336f, 290f)
+        val offset = timelinePopupOffsetInOverlay(anchor!!, outer, popup, windowSize, gapPx = 8f, marginPx = 8f)
+        val topLeftInRoot = offset + outer.topLeft
+        val popupInRoot = Rect(topLeftInRoot, popup)
+        assertTrue(popupInRoot.bottom <= anchor.top && anchor.top - popupInRoot.bottom <= 16f, "$popupInRoot")
+        assertTrue(popupInRoot.left <= anchor.right && popupInRoot.right >= anchor.left, "$popupInRoot")
     }
 }

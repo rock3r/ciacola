@@ -133,19 +133,23 @@ internal fun AnchoredCommentComposerPopup(
         outerBoundsInRoot = outerBoundsInRoot,
         stageBoundsInRoot = stageBoundsInRoot,
     )
-    // Asked from a timeline bar or tick: open next to it, not next to the element on stage.
-    val timelineAnchor = timelineAnchorInOverlay(pending, outerBoundsInRoot, LocalWindowInfo.current)
-    val targetRectInOuter = timelineAnchor ?: stageRectToOuterRect(
+    val targetRectInOuter = stageRectToOuterRect(
         stageRect = pending.selectionBounds ?: pending.target.bounds,
         fallbackClickPx = clickPointPx,
         stageFormatSize = pending.stageFormatSize,
         outerBoundsInRoot = outerBoundsInRoot,
         stageBoundsInRoot = stageBoundsInRoot,
     )
-    val anchorPx = if (outerBoundsInRoot != null && (stageBoundsInRoot != null || timelineAnchor != null)) {
+    // Asked from a timeline bar or tick: open next to it, not next to the element on stage.
+    val windowInfo = LocalWindowInfo.current
+    val windowSizePx = Size(windowInfo.containerSize.width.toFloat(), windowInfo.containerSize.height.toFloat())
+    val timelineAnchor = timelineAnchorInRoot(pending, windowInfo, windowSizePx)
+    val anchorPx = if (timelineAnchor != null && outerBoundsInRoot != null) {
+        timelinePopupOffsetInOverlay(timelineAnchor, outerBoundsInRoot, popupSizePx, windowSizePx, gapPx, marginPx)
+    } else if (outerBoundsInRoot != null && stageBoundsInRoot != null) {
         computePopupOffsetOutsideTarget(
             targetRectInOuter = targetRectInOuter,
-            clickPointInOuter = timelineAnchor?.center ?: clickPointPx,
+            clickPointInOuter = clickPointPx,
             popupSizePx = popupSizePx,
             windowSizePx = Size(outerBoundsInRoot.width, outerBoundsInRoot.height),
             gapPx = gapPx,

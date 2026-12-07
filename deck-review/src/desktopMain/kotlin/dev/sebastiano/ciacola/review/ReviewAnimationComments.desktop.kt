@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.review
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -81,22 +82,44 @@ private fun ReviewStageCoordinator.stageBoundsOfNode(nodeId: String): Rect? {
 }
 
 /**
- * The composer's target rectangle in the review overlay, when [pending] asks to open next to a
- * timeline item in the overlay's own window; null to place it next to the stage target as usual.
+ * The timeline item the composer opens next to, in window root coordinates, when [pending] asks for
+ * one in the overlay's own window ([overlayWindowToken]) and it lies inside the window
+ * ([windowSizePx]); null to place the composer next to the stage target as usual.
+ *
+ * The review overlay covers only the stage area, so the timeline sits outside it: the composer is
+ * placed within the whole window, then offset from the overlay's corner.
  */
-internal fun timelineAnchorInOverlay(
+internal fun timelineAnchorInRoot(
     pending: PendingReviewSelection,
-    outerBoundsInRoot: Rect?,
     overlayWindowToken: Any?,
+    windowSizePx: Size,
 ): Rect? {
     val anchor = pending.anchorBoundsInRoot ?: return null
-    val outer = outerBoundsInRoot ?: return null
     if (pending.anchorWindowToken == null || pending.anchorWindowToken !== overlayWindowToken) return null
     if (anchor.width <= 0f && anchor.height <= 0f) return null
-    val local = anchor.translate(-outer.left, -outer.top)
-    // An anchor outside the overlay (a stale layout) would pin the composer to a corner instead.
-    return local.takeIf { it.overlaps(Rect(0f, 0f, outer.width, outer.height)) }
+    // An anchor outside the window (a stale layout) would pin the composer to a corner instead.
+    return anchor.takeIf { it.overlaps(Rect(0f, 0f, windowSizePx.width, windowSizePx.height)) }
 }
+
+/**
+ * The composer's offset from the review overlay's corner that puts it next to [anchorInRoot]
+ * (above, below or beside it) while keeping it inside the window.
+ */
+internal fun timelinePopupOffsetInOverlay(
+    anchorInRoot: Rect,
+    outerBoundsInRoot: Rect,
+    popupSizePx: Size,
+    windowSizePx: Size,
+    gapPx: Float,
+    marginPx: Float,
+): Offset = computePopupOffsetOutsideTarget(
+    targetRectInOuter = anchorInRoot,
+    clickPointInOuter = anchorInRoot.center,
+    popupSizePx = popupSizePx,
+    windowSizePx = windowSizePx,
+    gapPx = gapPx,
+    marginPx = marginPx,
+) - outerBoundsInRoot.topLeft
 
 /**
  * The lines of the agent message that say which animation a comment is about, so the agent edits
