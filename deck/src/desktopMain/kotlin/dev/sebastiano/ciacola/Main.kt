@@ -84,6 +84,7 @@ import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.installDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
+import dev.sebastiano.ciacola.studio.loadPersistedSpeakerNotesSplitFraction
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
 import dev.sebastiano.ciacola.studio.openRecoveryCopyIntoStore
@@ -400,6 +401,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             syncController = syncController,
             keyboardController = keyboardController,
             initialInspectorWidthDp = loadPersistedInspectorWidthDp(rootStoryboardDir),
+            initialSpeakerNotesSplitFraction = loadPersistedSpeakerNotesSplitFraction(rootStoryboardDir),
         )
     }.also {
         it.updateBindings(

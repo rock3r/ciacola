@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -170,6 +171,8 @@ class StudioSpeakerNotesPanelTest {
         waitForIdle()
         val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
         field.assertTextEquals("Hello")
+        // The panel shows only the notes: no caption naming the beat they belong to.
+        onNodeWithText("Shown on", substring = true, useUnmergedTree = true).assertDoesNotExist()
 
         field.performClick()
         waitForIdle()

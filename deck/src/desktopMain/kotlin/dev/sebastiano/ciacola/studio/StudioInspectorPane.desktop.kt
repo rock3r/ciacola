@@ -26,6 +26,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
@@ -56,10 +58,15 @@ import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.awt.Cursor
 import java.nio.file.Path
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
+import org.jetbrains.jewel.ui.component.SplitLayoutState
+import org.jetbrains.jewel.ui.component.VerticalSplitLayout
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.typography
@@ -103,37 +110,113 @@ fun StudioUnifiedInspectorPane(
         // Sections keep their expansion in the workspace, and each tab keeps its scroll position
         // (its saveable state) while the other tab is showing.
         val tabStates = rememberSaveableStateHolder()
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            CompositionLocalProvider(LocalInspectorSectionState provides workspace.inspectorSections) {
-                val tab = workspace.activeTab
-                tabStates.SaveableStateProvider(tab.name) {
-                    when (tab) {
-                        StudioInspectorTab.Design -> DocumentElementInspectorUi(
-                            controller = workspace.elementController,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+        // Movable, so collapsing or expanding Speaker Notes moves the tab and the notes between the
+        // split and the plain column without resetting them.
+        val tabContent = remember(workspace, tabStates) {
+            movableContentOf {
+                CompositionLocalProvider(LocalInspectorSectionState provides workspace.inspectorSections) {
+                    val tab = workspace.activeTab
+                    tabStates.SaveableStateProvider(tab.name) {
+                        when (tab) {
+                            StudioInspectorTab.Design -> DocumentElementInspectorUi(
+                                controller = workspace.elementController,
+                                modifier = Modifier.fillMaxSize(),
+                            )
 
-                        StudioInspectorTab.Animate -> DocumentTimelineMotionInspector(
-                            controller = workspace.timelineController,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                            StudioInspectorTab.Animate -> DocumentTimelineMotionInspector(
+                                controller = workspace.timelineController,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }
         }
-
         // Speaker notes for the slide and beat on the stage, under both tabs.
-        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-        CompositionLocalProvider(LocalInspectorSectionState provides workspace.inspectorSections) {
-            val element = workspace.elementController
-            StudioSpeakerNotesPanel(
-                store = element.store,
-                slideId = element.activeSlideId,
-                beatIndex = element.activeBeat,
+        val notesPanel = remember(workspace) {
+            movableContentOf { panelModifier: Modifier ->
+                CompositionLocalProvider(LocalInspectorSectionState provides workspace.inspectorSections) {
+                    val element = workspace.elementController
+                    StudioSpeakerNotesPanel(
+                        store = element.store,
+                        slideId = element.activeSlideId,
+                        beatIndex = element.activeBeat,
+                        modifier = panelModifier,
+                    )
+                }
+            }
+        }
+        val element = workspace.elementController
+        val notesShown = hasSpeakerNotesLocation(element.store, element.activeSlideId, element.activeBeat)
+        val notesExpanded = workspace.inspectorSections.isExpanded(SpeakerNotesPanelTags.SECTION)
+        // Kept while the notes are collapsed, so expanding them again restores the divider.
+        val splitState = remember(workspace) { SplitLayoutState(workspace.speakerNotesSplitFraction) }
+        PersistSpeakerNotesSplit(workspace, splitState)
+
+        if (notesShown && notesExpanded) {
+            // The author drags the divider above Speaker Notes to make the notes taller or shorter.
+            VerticalSplitLayout(
+                first = { Box(Modifier.fillMaxSize().testTag(StudioInspectorPaneTags.TAB_PANE)) { tabContent() } },
+                second = {
+                    Box(Modifier.fillMaxSize().testTag(StudioInspectorPaneTags.NOTES_PANE)) {
+                        notesPanel(Modifier.fillMaxSize())
+                    }
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag(StudioInspectorPaneTags.NOTES_SPLIT),
+                firstPaneMinWidth = SPEAKER_NOTES_SPLIT_TAB_MIN_HEIGHT_DP.dp,
+                secondPaneMinWidth = SPEAKER_NOTES_SPLIT_NOTES_MIN_HEIGHT_DP.dp,
+                state = splitState,
             )
+        } else {
+            Box(Modifier.weight(1f).fillMaxWidth().testTag(StudioInspectorPaneTags.TAB_PANE)) { tabContent() }
+            if (notesShown) {
+                // Collapsed: only the Speaker Notes header, pinned at the bottom.
+                Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+                notesPanel(Modifier)
+            }
         }
     }
 }
+
+/** Test tags of the inspector's split between the active tab and Speaker Notes. */
+object StudioInspectorPaneTags {
+    const val NOTES_SPLIT = "ciacola-studio-speaker-notes-split"
+    const val TAB_PANE = "ciacola-studio-inspector-tab-pane"
+    const val NOTES_PANE = "ciacola-studio-speaker-notes-pane"
+}
+
+/** The tab above the Speaker Notes divider never gets shorter than this. */
+internal const val SPEAKER_NOTES_SPLIT_TAB_MIN_HEIGHT_DP = 160f
+
+/** Speaker Notes under the divider never get shorter than this: the header and a few lines. */
+internal const val SPEAKER_NOTES_SPLIT_NOTES_MIN_HEIGHT_DP = 100f
+
+/** How long the divider above Speaker Notes must rest before its position is saved. */
+internal const val SPEAKER_NOTES_SPLIT_PERSIST_DEBOUNCE_MS = 300L
+
+/** Smaller moves than this are layout rounding, not the author moving the divider. */
+private const val SPEAKER_NOTES_SPLIT_PERSIST_EPSILON = 0.002f
+
+/**
+ * Copies the divider position of [splitState] into the workspace and saves it once the divider
+ * rests. Jewel's split layout has no drag-end callback, so this watches the position instead.
+ */
+@Composable
+private fun PersistSpeakerNotesSplit(workspace: StudioWorkspaceController, splitState: SplitLayoutState) {
+    // Read here, so a drag recomposes only this scope; each move restarts the wait (a debounce).
+    val fraction = splitState.dividerPosition
+    LaunchedEffect(workspace, fraction) {
+        if (abs(fraction - workspace.speakerNotesSplitFraction) <= SPEAKER_NOTES_SPLIT_PERSIST_EPSILON) return@LaunchedEffect
+        delay(SPEAKER_NOTES_SPLIT_PERSIST_DEBOUNCE_MS)
+        val safe = sanitizeSpeakerNotesSplitFraction(fraction)
+        workspace.speakerNotesSplitFraction = safe
+        workspace.onSpeakerNotesSplitPersisted?.invoke(safe)
+    }
+}
+
+/** Whether [store] has a slide [slideId] with a beat [beatIndex], so Speaker Notes have somewhere to go. */
+private fun hasSpeakerNotesLocation(store: DeckDocumentStore, slideId: String, beatIndex: Int): Boolean =
+    store.document.slides.firstOrNull { it.id == slideId }?.beats?.indices?.contains(beatIndex) == true
 
 /** How far one arrow key moves the focused inspector divider. */
 internal const val INSPECTOR_SPLITTER_KEY_STEP_DP = 16f

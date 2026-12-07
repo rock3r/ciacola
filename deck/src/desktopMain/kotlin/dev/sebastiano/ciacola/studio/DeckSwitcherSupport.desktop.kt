@@ -158,9 +158,32 @@ fun persistInspectorWidthDp(rootStoryboardDir: Path, widthDp: Float) {
     }
 }
 
-/** Saves [workspace]'s inspector width and collapsed sections to `.storyboard/session.json` as they change. */
+/** Loads where the divider above the Studio Speaker Notes sits from `.storyboard/session.json`. */
+fun loadPersistedSpeakerNotesSplitFraction(rootStoryboardDir: Path): Float = runCatching {
+    val store = studioSessionStore(rootStoryboardDir)
+    if (!java.nio.file.Files.isRegularFile(store.sessionFile)) {
+        return@runCatching DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION
+    }
+    sanitizeSpeakerNotesSplitFraction(store.load().workspaceLayout.speakerNotesSplitFraction)
+}.getOrDefault(DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION)
+
+/** Persists where the divider above the Studio Speaker Notes sits to `.storyboard/session.json`. */
+fun persistSpeakerNotesSplitFraction(rootStoryboardDir: Path, fraction: Float) {
+    runCatching {
+        val safe = sanitizeSpeakerNotesSplitFraction(fraction)
+        studioSessionStore(rootStoryboardDir).update { state ->
+            state.copy(workspaceLayout = state.workspaceLayout.copy(speakerNotesSplitFraction = safe))
+        }
+    }
+}
+
+/**
+ * Saves [workspace]'s inspector width, Speaker Notes split and collapsed sections to
+ * `.storyboard/session.json` as they change.
+ */
 fun bindInspectorLayoutPersistence(workspace: StudioWorkspaceController, rootStoryboardDir: Path) {
     workspace.onInspectorWidthPersisted = { widthDp -> persistInspectorWidthDp(rootStoryboardDir, widthDp) }
+    workspace.onSpeakerNotesSplitPersisted = { fraction -> persistSpeakerNotesSplitFraction(rootStoryboardDir, fraction) }
     bindInspectorSectionPersistence(workspace.inspectorSections, rootStoryboardDir)
 }
 

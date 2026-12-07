@@ -26,7 +26,6 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
-import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -39,11 +38,13 @@ import org.jetbrains.jewel.ui.component.TextArea
 /** How long typing must pause before the notes are saved as one undo step. */
 const val SPEAKER_NOTES_DEBOUNCE_MS: Long = 700L
 
+/** The notes field never gets shorter than this, so a few lines always show. */
+internal const val SPEAKER_NOTES_FIELD_MIN_HEIGHT_DP = 56f
+
 /** Test tags of the Studio speaker notes panel. */
 object SpeakerNotesPanelTags {
     const val SECTION = "ciacola-studio-speaker-notes"
     const val FIELD = "ciacola-studio-speaker-notes-field"
-    const val CAPTION = "ciacola-studio-speaker-notes-caption"
 }
 
 /**
@@ -107,9 +108,11 @@ class SpeakerNotesDraft(
 }
 
 /**
- * The collapsible **Speaker Notes** section pinned under the Design and Animate tabs: plain,
- * multi-line notes for the slide and beat on the stage. It saves through [saveSpeakerNote], one undo
- * step per burst of typing, and holds the Studio's single-key shortcuts while it has focus.
+ * The collapsible **Speaker Notes** section under the Design and Animate tabs: plain, multi-line
+ * notes for the slide and beat on the stage. While expanded it fills the height it is given, and the
+ * notes field fills the space under the header and scrolls inside it. It saves through
+ * [saveSpeakerNote], one undo step per burst of typing, and holds the Studio's single-key shortcuts
+ * while it has focus.
  */
 @Composable
 internal fun StudioSpeakerNotesPanel(
@@ -121,17 +124,23 @@ internal fun StudioSpeakerNotesPanel(
     val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return
     if (beatIndex !in slide.beats.indices) return
     val documentNotes = slide.beats[beatIndex].notes.orEmpty()
-    InspectorSection(title = "Speaker Notes", testTag = SpeakerNotesPanelTags.SECTION, modifier = modifier) {
+    InspectorSection(
+        title = "Speaker Notes",
+        testTag = SpeakerNotesPanelTags.SECTION,
+        modifier = modifier,
+        fillHeight = true,
+    ) {
         // Keyed by location: moving to another slide or beat disposes the field, which saves its own notes.
         key(slideId, beatIndex) {
-            SpeakerNotesField(store, slideId, beatIndex, documentNotes, enabled = !store.isReadOnly)
+            SpeakerNotesField(
+                store,
+                slideId,
+                beatIndex,
+                documentNotes,
+                enabled = !store.isReadOnly,
+                modifier = Modifier.weight(1f),
+            )
         }
-        Text(
-            text = if (beatIndex <= 0) "Shown on the slide’s Base" else "Shown on Build $beatIndex",
-            style = inspectorCaptionStyle(),
-            color = JewelTheme.globalColors.text.info,
-            modifier = Modifier.testTag(SpeakerNotesPanelTags.CAPTION),
-        )
     }
 }
 
@@ -142,6 +151,7 @@ private fun SpeakerNotesField(
     beatIndex: Int,
     documentNotes: String,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val latestStore by rememberUpdatedState(store)
     val scope = rememberCoroutineScope()
@@ -173,12 +183,12 @@ private fun SpeakerNotesField(
         state = state,
         enabled = enabled,
         readOnly = leaving,
-        lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 8),
+        lineLimits = TextFieldLineLimits.MultiLine(),
         placeholder = { Text("What do you want to say here?", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info) },
         textStyle = inspectorBodyStyle(),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 64.dp, max = 180.dp)
+            .heightIn(min = SPEAKER_NOTES_FIELD_MIN_HEIGHT_DP.dp)
             .onFocusChanged { s ->
                 if (focused && !s.hasFocus) draft.flush()
                 focused = s.hasFocus

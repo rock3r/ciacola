@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -42,6 +43,9 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
  * while focused. Whether it is open is kept by
  * [testTag] in the host's shared state, so it survives tab switches. The header is tagged
  * `$testTag-header` and the chevron `$testTag-chevron`.
+ *
+ * With [fillHeight], an expanded section fills the height it is given and its [content] column
+ * takes the space under the header, so a child can fill it with `Modifier.weight(1f)`.
  */
 @Composable
 fun InspectorSection(
@@ -49,6 +53,7 @@ fun InspectorSection(
     testTag: String,
     modifier: Modifier = Modifier,
     initiallyExpanded: Boolean = true,
+    fillHeight: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -56,7 +61,8 @@ fun InspectorSection(
     val toggle = { expanded = !expanded }
     val headerInteractions = remember { MutableInteractionSource() }
     val headerFocused by headerInteractions.collectIsFocusedAsState()
-    Column(modifier = modifier.fillMaxWidth().testTag(testTag)) {
+    val sectionModifier = if (fillHeight && expanded) modifier.fillMaxSize() else modifier.fillMaxWidth()
+    Column(modifier = sectionModifier.testTag(testTag)) {
         GroupHeader(
             text = title,
             modifier = Modifier
@@ -92,6 +98,7 @@ fun InspectorSection(
         if (expanded) {
             Column(
                 modifier = Modifier
+                    .then(if (fillHeight) Modifier.weight(1f) else Modifier)
                     .fillMaxWidth()
                     .padding(
                         start = InspectorTokens.SectionHorizontalPadding,
