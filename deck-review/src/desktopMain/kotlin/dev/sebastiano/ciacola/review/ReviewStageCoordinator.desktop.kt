@@ -116,6 +116,8 @@ data class PendingReviewSelection(
     /** The timeline bar or tick the composer opens next to, in its window's root coordinates. */
     val anchorBoundsInRoot: Rect? = null,
     val anchorWindowToken: Any? = null,
+    /** The other selected elements, when "Ask Agent…" asks about several (see [openComposerForElements]). */
+    val additionalTargets: List<ReviewTargetHit> = emptyList(),
 )
 
 private data class RegisteredEntry(
@@ -895,7 +897,9 @@ private fun ReviewStageHighlightsAndPins(
             }
         }
 
-        coordinator.pendingSelection?.selectionBounds?.toRect()?.let { active ->
+        // One outline per selected element when the composer is about several of them.
+        coordinator.pendingSelection?.let(::highlightRectsFor).orEmpty().forEach { dto ->
+            val active = dto.toRect()
             drawRoundRect(
                 color = marqueeColor.copy(alpha = 0.14f),
                 topLeft = active.topLeft,

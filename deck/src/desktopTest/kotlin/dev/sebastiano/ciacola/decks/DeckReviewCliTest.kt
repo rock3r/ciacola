@@ -555,6 +555,20 @@ class DeckReviewCliTest {
     }
 
     @Test
+    fun aCommentAboutSeveralElementsNamesEveryNode() {
+        val line = DeckReviewCli.formatComment(
+            comment("rc-11").copy(
+                additionalTargets = listOf(
+                    ReviewTargetHit(kind = "Text", label = "Name", nodeId = "title:name"),
+                    ReviewTargetHit(kind = "Shape", label = "Bar", nodeId = "title:bar"),
+                ),
+            ),
+        )
+        assertTrue("node=title:role nodes=title:role,title:name,title:bar" in line, line)
+        assertTrue("nodes=" !in DeckReviewCli.formatComment(comment("rc-12")), "one element names one node")
+    }
+
+    @Test
     fun aCommentAboutAnAnimationNamesItsEntryInTheDeckFile() {
         val animation = dev.sebastiano.ciacola.review.ReviewAnimationRef(
             slideId = "title",

@@ -321,6 +321,7 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
             if (c.target.textSnippet.isNotBlank()) {
                 appendLine("  Element text: \"${c.target.textSnippet}\"")
             }
+            multiElementPromptLines(c).forEach(::appendLine)
             c.animation?.let { animation -> animationPromptLines(animation).forEach(::appendLine) }
             if (!c.screenshotPath.isNullOrBlank()) {
                 appendLine("  Annotated slide PNG: `${c.screenshotPath}`")
@@ -384,6 +385,8 @@ fun encodeAnnotatedStagePng(
     stageX: Float,
     stageY: Float,
     highlightRect: StageRectDto?,
+    /** Every rectangle to outline; by default [highlightRect]. Several selected elements get one each. */
+    highlightRects: List<StageRectDto> = listOfNotNull(highlightRect),
 ): ByteArray? {
     if (stageBitmap == null || stageBitmap.width <= 0 || stageBitmap.height <= 0) return null
     val width = stageBitmap.width.coerceAtLeast(64)
@@ -401,7 +404,7 @@ fun encodeAnnotatedStagePng(
     val scaleX = width / stageWidth.coerceAtLeast(1f)
     val scaleY = height / stageHeight.coerceAtLeast(1f)
 
-    if (highlightRect != null) {
+    for (highlightRect in highlightRects) {
         val r = SkiaRect.makeLTRB(
             highlightRect.left * scaleX,
             highlightRect.top * scaleY,

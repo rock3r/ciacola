@@ -212,10 +212,10 @@ class StudioWorkspaceController(
     var onPinReviewComment: (() -> Boolean)? = null
 
     /**
-     * Opens the review request composer aimed at an element id (null: the slide), in whatever mode
-     * Studio is in (wired to `ReviewStageCoordinator`). See [askAgentAbout].
+     * Opens the review request composer aimed at element ids, primary first (empty: the slide), in
+     * whatever mode Studio is in (wired to `ReviewStageCoordinator`). See [askAgentAbout].
      */
-    var onAskAgentAbout: ((nodeId: String?) -> Boolean)? = null
+    var onAskAgentAbout: ((nodeIds: List<String>) -> Boolean)? = null
 
     /**
      * Opens the review request composer about one timeline animation, next to the timeline item
@@ -228,7 +228,9 @@ class StudioWorkspaceController(
      * context menus call.
      */
     val reviewAgentRequester: ReviewAgentRequester = object : ReviewAgentRequester {
-        override fun askAbout(nodeId: String?): Boolean = askAgentAbout(nodeId)
+        override fun askAbout(nodeId: String?): Boolean = askAgentAbout(listOfNotNull(nodeId))
+
+        override fun askAboutElements(nodeIds: List<String>): Boolean = askAgentAbout(nodeIds)
 
         override fun askAboutAnimation(request: ReviewAnimationRequest): Boolean = askAgentAboutAnimation(request)
     }
@@ -665,18 +667,20 @@ class StudioWorkspaceController(
 
     /**
      * Ask Agent (`⌥⌘M` / `Ctrl+Alt+M`, Edit ▸ Ask Agent…, and the element context menus): opens the
-     * review request composer aimed at [nodeId], by default the primary selection. It stays in the
-     * current mode: the composer is the same one Review mode uses, so this adds a way in, not a way
-     * to send. Returns false when presenting or when the composer cannot open.
+     * review request composer aimed at [nodeIds], by default the whole selection with the primary
+     * element first. Several ids open one composer about all of them; none asks about the slide.
+     * The selection is left as it is. It stays in the current mode: the composer is the same one
+     * Review mode uses, so this adds a way in, not a way to send. Returns false when presenting or
+     * when the composer cannot open.
      */
-    fun askAgentAbout(nodeId: String? = elementController.selectedNodeId): Boolean {
+    fun askAgentAbout(nodeIds: List<String> = elementController.editTargetIds()): Boolean {
         if (isAudiencePresenting) return false
         val open = onAskAgentAbout ?: return false
         // The composer takes the keyboard; a half-finished drag or inline text edit must not stay
         // live underneath it.
         cancelAnyActiveGesture()
         elementController.saveInlineTextEdit()
-        return open(nodeId)
+        return open(nodeIds)
     }
 
     /**

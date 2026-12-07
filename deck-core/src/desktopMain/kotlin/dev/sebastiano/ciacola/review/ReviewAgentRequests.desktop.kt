@@ -22,6 +22,13 @@ fun interface ReviewAgentRequester {
     fun askAbout(nodeId: String?): Boolean
 
     /**
+     * Opens one composer about every element in [nodeIds], primary first, or about the slide when
+     * the list is empty. The default asks about the first element only, for requesters that know
+     * one target.
+     */
+    fun askAboutElements(nodeIds: List<String>): Boolean = askAbout(nodeIds.firstOrNull())
+
+    /**
      * Opens the composer about one animation (a build, a transition or a Build Step), next to the
      * timeline item that asked. Returns false when it cannot open now, or when this requester does
      * not handle animations (the default).
@@ -37,13 +44,26 @@ fun askAgentContextMenuEntry(
     requester: ReviewAgentRequester?,
     nodeId: String?,
     keymap: StudioKeymap = StudioKeymap.Default,
+): CiacolaContextMenuEntry.Action? = askAgentContextMenuEntry(requester, listOfNotNull(nodeId), keymap)
+
+/**
+ * The "Ask Agent…" context-menu row about every element in [nodeIds] (primary first), or null when
+ * there is no [requester]. Several ids open one composer about all of them; an empty list asks
+ * about the slide.
+ */
+fun askAgentContextMenuEntry(
+    requester: ReviewAgentRequester?,
+    nodeIds: List<String>,
+    keymap: StudioKeymap = StudioKeymap.Default,
 ): CiacolaContextMenuEntry.Action? {
     if (requester == null) return null
     return CiacolaContextMenuEntry.Action(
         label = StudioActions.AskAgent.title,
         shortcutHint = keymap.shortcutText(StudioActions.AskAgent),
         testTag = "ciacola-context-ask-agent",
-    ) { requester.askAbout(nodeId) }
+    ) {
+        if (nodeIds.size > 1) requester.askAboutElements(nodeIds) else requester.askAbout(nodeIds.firstOrNull())
+    }
 }
 
 /**

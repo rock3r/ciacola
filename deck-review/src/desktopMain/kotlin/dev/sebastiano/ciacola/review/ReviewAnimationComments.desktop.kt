@@ -165,6 +165,8 @@ internal fun reviewFeedTargetCaption(comment: SlideReviewComment, indexNumber: I
         } else {
             append("Build ${comment.frameIndex + 1} · Animation: ${animation.displayLabel}")
         }
+    } else if (comment.isMultiElement) {
+        append("#$indexNumber · Build ${comment.frameIndex + 1} · ${multiTargetCaption(comment.allTargets)}")
     } else {
         append("#$indexNumber · Build ${comment.frameIndex + 1} · ${comment.target.kind}")
         if (comment.target.textSnippet.isNotBlank()) append(" · “${comment.target.textSnippet}”")

@@ -222,6 +222,7 @@ internal fun AnchoredCommentComposerPopup(
         slideId = pending.animation?.slideId ?: slideId,
         nodeId = pending.target.nodeId,
         animation = pending.animation,
+        additionalTargets = pending.additionalTargets,
     )
 
     fun submit(dispatchImmediate: Boolean) {
@@ -255,6 +256,7 @@ internal fun AnchoredCommentComposerPopup(
                 stageX = pending.stageX,
                 stageY = pending.stageY,
                 highlightRect = pending.selectionBounds,
+                highlightRects = highlightRectsFor(pending),
             )
             onSubmit(comment, dispatchImmediate, pngBytes)
         } finally {
@@ -325,14 +327,12 @@ internal fun AnchoredCommentComposerPopup(
                         sceneNumber = pending.sceneIndex + 1,
                         frameNumber = pending.frameIndex + 1,
                         sceneTitle = pending.sceneTitle,
-                        targetKind = pending.target.kind,
+                        targetKind = composerTargetKind(pending),
                         accentColor = statusPalette.inspectAccent,
                         onClose = { onDismiss(false) },
                     )
 
-                    val quotePreview = pending.target.clickedToken.ifBlank {
-                        pending.target.textSnippet.ifBlank { pending.target.label }
-                    }
+                    val quotePreview = composerQuotePreview(pending)
                     if (quotePreview.isNotBlank()) {
                         QuotedTargetPreview(quotePreview)
                     }
