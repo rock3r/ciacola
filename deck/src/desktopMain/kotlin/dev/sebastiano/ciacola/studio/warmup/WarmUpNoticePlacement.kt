@@ -19,6 +19,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -175,12 +176,19 @@ fun PresentationWarmUpNoticeLayer(
         content = { PresentationWarmUpNotice(warmUp, onPresentNow = onPresentNow, dragHandle = dragHandle) },
         modifier = modifier,
     ) { measurables, constraints ->
-        val placeable = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        // Measure inside the margins, so a notice taller or wider than the area never spills past it.
+        val marginPx = WARM_UP_NOTICE_MARGIN.roundToPx()
+        val placeable = measurables.firstOrNull()?.measure(
+            Constraints(
+                maxWidth = (constraints.maxWidth - 2 * marginPx).coerceAtLeast(0),
+                maxHeight = (constraints.maxHeight - 2 * marginPx).coerceAtLeast(0),
+            ),
+        )
         layout(constraints.maxWidth, constraints.maxHeight) {
             if (placeable == null) return@layout
             geometry.area = IntSize(constraints.maxWidth, constraints.maxHeight)
             geometry.notice = IntSize(placeable.width, placeable.height)
-            geometry.marginPx = WARM_UP_NOTICE_MARGIN.roundToPx()
+            geometry.marginPx = marginPx
             placeable.place(geometry.offsetOf(latestPosition()))
         }
     }

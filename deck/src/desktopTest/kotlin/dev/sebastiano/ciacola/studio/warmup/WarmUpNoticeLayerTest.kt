@@ -115,6 +115,42 @@ class WarmUpNoticeLayerTest {
         assertEquals(start, notice.getBoundsInRoot(), "the notice is back in its default place")
     }
 
+    @Test
+    fun aNoticeLargerThanTheAreaStaysInsideTheMargins() = runComposeUiTest {
+        val store = createLoadedTestDeckStore()
+        val controller = warmingController()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                val config = remember {
+                    DocumentRenderConfig(themeName = "dark", specimens = AllDocumentDecks.foundation.specimens)
+                }
+                val session = remember { RenderSession.forPresent(store, freeClockMillis = { 0L }) }
+                val warmUp = remember {
+                    PresentationWarmUp(controller) { rememberDocumentStoryboard(session = session, config = config) }
+                }
+                // Shorter and narrower than the notice plus its margins.
+                Box(Modifier.size(250.dp, 200.dp)) {
+                    PresentationWarmUpNoticeLayer(
+                        warmUp = warmUp,
+                        position = { WarmUpNoticePosition.Default },
+                        onPositionChange = {},
+                        onPositionCommit = {},
+                        onPresentNow = {},
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        val margin = 12.dp
+        val bounds = onNodeWithTag("ciacola-warmup-notice").getBoundsInRoot()
+        assertTrue(bounds.left >= margin && bounds.top >= margin, "the notice starts inside the margins ($bounds)")
+        assertTrue(
+            bounds.right <= 250.dp - margin && bounds.bottom <= 200.dp - margin,
+            "the notice ends inside the margins ($bounds)",
+        )
+    }
+
     private fun assertColorNear(expected: Color, actual: Color, message: String) {
         val close = listOf(
             expected.red to actual.red,
