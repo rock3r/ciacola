@@ -42,9 +42,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.Slot
@@ -57,6 +61,7 @@ import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.InfoText
+import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.typography
 
@@ -419,28 +424,37 @@ internal fun InteractivePhaseBarsEditor(
                             )
                         }
 
-                        // Floating ms readout anchored 6.dp ABOVE the dragged bar so the cursor never covers it.
+                        // Floating ms readout anchored ABOVE the dragged bar so the cursor never covers it.
+                        // Jewel's popup container gives the native popup window rounded corners, border and
+                        // shadow; a bare popup opens a square window whose corners show black. The readout
+                        // never takes focus, so the drag keeps the pointer and the keys.
                         val liveLabel = activeDragLabel
                         if (liveLabel != null) {
                             val liftPx = with(density) { 26.dp.roundToPx() }
-                            Popup(
-                                alignment = Alignment.TopStart,
-                                offset = IntOffset(activeDragAnchorPx.coerceAtLeast(0), -liftPx),
+                            PopupContainer(
+                                onDismissRequest = {},
+                                horizontalAlignment = Alignment.Start,
+                                popupProperties = PopupProperties(focusable = false),
+                                popupPositionProvider = AnchorTopStartOffsetPositionProvider(
+                                    IntOffset(activeDragAnchorPx.coerceAtLeast(0), -liftPx),
+                                ),
+                                modifier = Modifier.testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-drag-readout"),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0xEE181A20))
-                                        .border(1.dp, accent, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    // The phase colour marks the phase; the text uses the popup's text colour,
+                                    // which reads on both the dark and the light popup background.
+                                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(accent))
                                     Text(
                                         text = "${phase.name} $liveLabel",
                                         style = JewelTheme.typography.small.copy(
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.SemiBold,
                                         ),
-                                        color = accent,
+                                        color = JewelTheme.globalColors.text.normal,
                                         maxLines = 1,
                                     )
                                 }
@@ -460,6 +474,19 @@ internal fun InteractivePhaseBarsEditor(
             onPhaseUpdated = onPhaseUpdated,
         )
     }
+}
+
+/**
+ * Places a popup's top-left corner at [offset] from its anchor's top-left corner, as a Compose
+ * `Popup` with `Alignment.TopStart` and that offset does in a left-to-right layout.
+ */
+private data class AnchorTopStartOffsetPositionProvider(private val offset: IntOffset) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset = anchorBounds.topLeft + offset
 }
 
 private val PhaseNameColumn = 56.dp
