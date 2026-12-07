@@ -193,6 +193,19 @@ class JewelFirstCheckerTest {
     }
 
     @Test
+    fun `a template spanning lines inside an ordinary string keeps the string open`() {
+        assertEquals(
+            listOf(3),
+            violationLines(
+                "val s = \"\${",
+                "42",
+                "} androidx.compose.ui.window.Popup\"; $popupUse",
+                "val after = 1",
+            ),
+        )
+    }
+
+    @Test
     fun `comment markers inside strings and quotes inside comments`() {
         assertEquals(
             listOf(2, 4),

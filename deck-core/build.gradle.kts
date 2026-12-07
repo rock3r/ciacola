@@ -33,6 +33,8 @@ kotlin {
             implementation(compose.uiTest)
             // The vendored Jewel shortcut tests use the JUnit4 compose rule.
             implementation(compose.desktop.uiTestJUnit4)
+            // The Jewel-first check reads Studio sources with the real Kotlin lexer.
+            implementation(libs.kotlin.compiler.embeddable)
         }
     }
 }

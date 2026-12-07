@@ -4,6 +4,8 @@ import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Path
 import java.nio.file.PathMatcher
+import org.jetbrains.kotlin.lexer.KotlinLexer
+import org.jetbrains.kotlin.lexer.KtTokens
 
 /** One use of a banned API: [path] is repository-relative, [line] is 1-based. */
 data class Violation(val path: String, val line: Int, val api: BannedApi)
@@ -108,8 +110,7 @@ class JewelFirstChecker(
     private class FileScan(val uses: List<Pair<Int, BannedApi>>, val markers: Map<Int, Marker>)
 
     private fun scanFile(text: String): FileScan {
-        val lines = text.lines()
-        val stripped = strip(lines)
+        val stripped = strip(text)
         val code = stripped.code
         val uses = mutableListOf<Pair<Int, BannedApi>>()
         val markers = mutableMapOf<Int, Marker>()
@@ -194,84 +195,44 @@ class JewelFirstChecker(
 
         private fun globMatcher(glob: String): PathMatcher = FileSystems.getDefault().getPathMatcher("glob:$glob")
 
+        private val CommentTokens = setOf(KtTokens.EOL_COMMENT, KtTokens.BLOCK_COMMENT, KtTokens.DOC_COMMENT)
+
+        /** String and char literal content. Template code inside a string comes as ordinary tokens. */
+        private val StringContentTokens = setOf(
+            KtTokens.OPEN_QUOTE,
+            KtTokens.CLOSING_QUOTE,
+            KtTokens.REGULAR_STRING_PART,
+            KtTokens.ESCAPE_SEQUENCE,
+            KtTokens.CHARACTER_LITERAL,
+        )
+
         /**
-         * Splits source into code and comment text, keeping line and column positions.
+         * Splits source into code and comment text with the Kotlin compiler's own lexer, keeping
+         * line and column positions.
          *
-         * In [Stripped.code], comments and string contents are spaces. In [Stripped.comments], only
-         * comment text is kept and everything else is spaces.
-         *
-         * It follows the Kotlin lexing rules that matter here: block comments nest and may span
-         * lines, raw strings (`"""`) may span lines, ordinary strings end at the line end, escapes
-         * (`\"`) and char literals (`'"'`, `'\''`) open no string, and the code inside a `${...}`
-         * template is code again, with its own strings and braces.
+         * In [Stripped.code], comments and string contents are spaces; the code inside `${...}` and
+         * `$name` templates stays. In [Stripped.comments], only comment text is kept.
          */
-        internal fun strip(lines: List<String>): Stripped {
-            // The innermost lexing context is last. The bottom frame is the file's own code.
-            val stack = ArrayDeque<Frame>().apply { addLast(Frame.Code()) }
-            var commentDepth = 0
-            val code = mutableListOf<String>()
-            val comments = mutableListOf<String>()
-            for (line in lines) {
-                val out = StringBuilder(line.length)
-                val comment = StringBuilder(line.length)
-                fun keep(text: String) { out.append(text); comment.append(" ".repeat(text.length)) }
-                fun blank(n: Int) { out.append(" ".repeat(n)); comment.append(" ".repeat(n)) }
-                fun commentText(text: String) { out.append(" ".repeat(text.length)); comment.append(text) }
-                var i = 0
-                while (i < line.length) {
-                    val c = line[i]
-                    val next = line.getOrNull(i + 1)
-                    val frame = stack.last()
-                    when {
-                        commentDepth > 0 -> when {
-                            c == '/' && next == '*' -> { commentDepth++; commentText("/*"); i += 2 }
-                            c == '*' && next == '/' -> { commentDepth--; commentText("*/"); i += 2 }
-                            else -> { commentText(c.toString()); i++ }
-                        }
-                        frame is Frame.Str || frame is Frame.Raw -> when {
-                            c == '$' && next == '{' -> { keep("\${"); stack.addLast(Frame.Code()); i += 2 }
-                            frame is Frame.Raw && line.startsWith(TripleQuote, i) -> {
-                                stack.removeLast(); keep(TripleQuote); i += 3
-                            }
-                            frame is Frame.Str && c == '\\' && next != null -> { blank(2); i += 2 }
-                            frame is Frame.Str && c == '"' -> { stack.removeLast(); keep("\""); i++ }
-                            else -> { blank(1); i++ }
-                        }
-                        frame is Frame.Code -> when {
-                            c == '/' && next == '/' -> { commentText(line.substring(i)); i = line.length }
-                            c == '/' && next == '*' -> { commentDepth = 1; commentText("/*"); i += 2 }
-                            line.startsWith(TripleQuote, i) -> { stack.addLast(Frame.Raw); keep(TripleQuote); i += 3 }
-                            c == '"' -> { stack.addLast(Frame.Str); keep("\""); i++ }
-                            c == '\'' -> {
-                                // A char literal such as '"' or '\'': blank it so its quote opens no string.
-                                val end = line.indexOf('\'', startIndex = i + if (next == '\\') 3 else 2)
-                                if (end < 0) { keep("'"); i++ } else { blank(end - i + 1); i = end + 1 }
-                            }
-                            c == '{' -> { frame.braces++; keep("{"); i++ }
-                            c == '}' && frame.braces == 0 && stack.size > 1 -> {
-                                // The end of a ${...} template: back to the string around it.
-                                stack.removeLast(); keep("}"); i++
-                            }
-                            c == '}' -> { if (frame.braces > 0) frame.braces--; keep("}"); i++ }
-                            else -> { keep(c.toString()); i++ }
-                        }
+        internal fun strip(text: String): Stripped {
+            val code = CharArray(text.length) { if (text[it] == '\n') '\n' else ' ' }
+            val comments = code.copyOf()
+            val lexer = KotlinLexer()
+            lexer.start(text)
+            while (true) {
+                val type = lexer.tokenType ?: break
+                val target = when (type) {
+                    in CommentTokens -> comments
+                    in StringContentTokens, KtTokens.WHITE_SPACE -> null
+                    else -> code
+                }
+                if (target != null) {
+                    for (i in lexer.tokenStart until lexer.tokenEnd) {
+                        if (text[i] != '\n') target[i] = text[i]
                     }
                 }
-                // An ordinary string cannot span lines; drop any left open by malformed source.
-                val openString = stack.indexOfFirst { it is Frame.Str }
-                if (openString >= 0) while (stack.size > openString) stack.removeLast()
-                code += out.toString()
-                comments += comment.toString()
+                lexer.advance()
             }
-            return Stripped(code, comments)
-        }
-
-        private const val TripleQuote = "\"\"\""
-
-        private sealed interface Frame {
-            class Code(var braces: Int = 0) : Frame
-            data object Str : Frame
-            data object Raw : Frame
+            return Stripped(String(code).split('\n'), String(comments).split('\n'))
         }
 
         internal class Stripped(val code: List<String>, val comments: List<String>)
