@@ -144,6 +144,17 @@ internal class FrameTimeWindow(val label: String, private val frameBudgetMs: Dou
 
 private const val WARM_UP_POLL_MS = 100L
 
+/**
+ * Quotes [value] as one CSV field (RFC 4180) when it holds a comma, a double quote, a carriage
+ * return or a line feed, and doubles every double quote inside it. Slide ids can hold any of these.
+ */
+internal fun csvField(value: String): String =
+    if (value.any { it == ',' || it == '"' || it == '\r' || it == '\n' }) {
+        "\"" + value.replace("\"", "\"\"") + "\""
+    } else {
+        value
+    }
+
 /** A frame that takes this many budgets or more is logged on its own line. */
 private const val LATE_FRAME_LOG_BUDGETS = 1.5
 
@@ -252,7 +263,7 @@ internal class DebugFrameTimeRecorder(private val budgetMs: Double, private val 
     private fun closeWindow() {
         window?.let { closing ->
             val passName = if (closing.label.startsWith(BACKWARD_PASS)) "back" else "fwd"
-            closing.intervals.forEach { rawRows += String.format(Locale.ROOT, "%s,%s,%.3f", passName, closing.label, it) }
+            closing.intervals.forEach { rawRows += String.format(Locale.ROOT, "%s,%s,%.3f", passName, csvField(closing.label), it) }
         }
         window?.summary()?.let { summary ->
             finished += summary

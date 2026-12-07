@@ -121,6 +121,60 @@ class DebugFrameTimeRecorderTest {
     }
 
     @Test
+    fun `csv escapes window labels whose slide id holds commas, quotes or line breaks`() {
+        val slideId = "intro,\"x\"\nnext"
+        val label = frameTimeWindowLabel(Storyboard.Index(0, 0), Storyboard.Index(0, 0)) { slideId }
+        val recorder = DebugFrameTimeRecorder(
+            budgetMs = 1_000.0 / 60.0,
+            logger = org.slf4j.LoggerFactory.getLogger("test"),
+        )
+        recorder.labelProvider = { label }
+        val stage = Any()
+        val ms = 1_000_000L
+        recorder.onFrame(stage, 0L)
+        recorder.onFrame(stage, 10 * ms)
+        recorder.onFrame(stage, 30 * ms)
+        val csv = kotlin.io.path.createTempFile("frame-times", ".csv")
+        try {
+            recorder.writeCsv(csv)
+            val records = parseCsv(java.nio.file.Files.readString(csv))
+            assertEquals(3, records.size)
+            records.forEach { assertEquals(3, it.size, "record $it") }
+            assertEquals(listOf("pass", "window", "intervalMs"), records[0])
+            assertEquals(listOf("fwd", label, "10.000"), records[1])
+            assertEquals(listOf("fwd", label, "20.000"), records[2])
+        } finally {
+            java.nio.file.Files.deleteIfExists(csv)
+        }
+        assertEquals("plain", csvField("plain"))
+        assertEquals("\"a,\"\"b\"\"\"", csvField("a,\"b\""))
+    }
+
+    /** A small RFC 4180 reader: quoted fields may hold commas, doubled quotes and line breaks. */
+    private fun parseCsv(text: String): List<List<String>> {
+        val records = ArrayList<List<String>>()
+        var fields = ArrayList<String>()
+        val field = StringBuilder()
+        var inQuotes = false
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            when {
+                inQuotes && c == '"' && text.getOrNull(i + 1) == '"' -> { field.append('"'); i++ }
+                inQuotes && c == '"' -> inQuotes = false
+                inQuotes -> field.append(c)
+                c == '"' -> inQuotes = true
+                c == ',' -> { fields += field.toString(); field.clear() }
+                c == '\n' -> { fields += field.toString(); field.clear(); records += fields; fields = ArrayList() }
+                c != '\r' -> field.append(c)
+            }
+            i++
+        }
+        if (field.isNotEmpty() || fields.isNotEmpty()) { fields += field.toString(); records += fields }
+        return records
+    }
+
+    @Test
     fun `recording is off unless a debug property is set`() {
         val keys = listOf(DebugFrameTimes.ENABLED_PROPERTY, DebugFrameTimes.AUTO_ADVANCE_PROPERTY)
         val saved = keys.associateWith { System.getProperty(it) }
