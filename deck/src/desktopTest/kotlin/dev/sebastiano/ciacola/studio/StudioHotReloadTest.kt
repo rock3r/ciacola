@@ -131,7 +131,7 @@ class StudioHotReloadTest {
             }
         }
         waitForIdle()
-        onNodeWithText("NoSuchMethodError in specimen demo.card (DemoSpecimens.kt:42)").assertIsDisplayed()
+        onNodeWithText("Specimen failed: NoSuchMethodError").assertIsDisplayed()
         onNodeWithText("Source: specimen demo.card (DemoSpecimens.kt:42)").assertIsDisplayed()
         assertEquals(0, onAllNodesWithTag(HotReloadUiTestTags.STACK_TRACE).fetchSemanticsNodes().size)
 

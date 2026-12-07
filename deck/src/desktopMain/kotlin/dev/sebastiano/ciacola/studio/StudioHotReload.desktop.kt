@@ -50,7 +50,7 @@ data class HotReloadProblem(
     val title: String
         get() = when (kind) {
             Kind.Reload -> "Hot reload failed: $exceptionType"
-            Kind.Specimen -> "$exceptionType in $source"
+            Kind.Specimen -> "Specimen failed: $exceptionType"
             Kind.Composition -> "Studio stopped updating: $exceptionType"
         }
 }
