@@ -43,6 +43,20 @@ const val DEFAULT_STUDIO_INSPECTOR_WIDTH_DP = 388f
 const val MIN_STUDIO_INSPECTOR_WIDTH_DP = 320f
 const val MAX_STUDIO_INSPECTOR_WIDTH_DP = 520f
 
+/**
+ * Where the divider above Speaker Notes sits by default: the share of the inspector's height under
+ * the tab row that the Design or Animate tab takes. Speaker Notes take the rest.
+ */
+const val DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION = 0.7f
+const val MIN_SPEAKER_NOTES_SPLIT_FRACTION = 0.05f
+const val MAX_SPEAKER_NOTES_SPLIT_FRACTION = 0.95f
+
+/** A saved split position made safe to use: finite and inside the allowed range, else the default. */
+fun sanitizeSpeakerNotesSplitFraction(fraction: Float): Float =
+    fraction.takeIf { it.isFinite() }
+        ?.coerceIn(MIN_SPEAKER_NOTES_SPLIT_FRACTION, MAX_SPEAKER_NOTES_SPLIT_FRACTION)
+        ?: DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION
+
 /** Below this window width the right inspector is clamped to [NARROW_WINDOW_INSPECTOR_WIDTH_DP]. */
 const val NARROW_WINDOW_THRESHOLD_DP = 1200f
 const val NARROW_WINDOW_INSPECTOR_WIDTH_DP = 320f
@@ -122,6 +136,7 @@ class StudioWorkspaceController(
     keyboardController: DocumentKeyboardCaptureController? = null,
     var isTextInputActiveProvider: () -> Boolean = { false },
     initialInspectorWidthDp: Float = DEFAULT_STUDIO_INSPECTOR_WIDTH_DP,
+    initialSpeakerNotesSplitFraction: Float = DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION,
     /** Studio command bindings shared by the menu bar and [studioCommandBindings]. */
     val keymap: StudioKeymap = StudioKeymap.Default,
 ) {
@@ -197,6 +212,14 @@ class StudioWorkspaceController(
     var setLintSidecarVisible: (Boolean) -> Unit = {}
 
     var onInspectorWidthPersisted: ((Float) -> Unit)? = null
+
+    /** Where the divider above Speaker Notes sits; see [DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION]. */
+    var speakerNotesSplitFraction: Float by mutableFloatStateOf(
+        sanitizeSpeakerNotesSplitFraction(initialSpeakerNotesSplitFraction),
+    )
+
+    /** Saves [speakerNotesSplitFraction] after the author moves the divider above Speaker Notes. */
+    var onSpeakerNotesSplitPersisted: ((Float) -> Unit)? = null
     var onTogglePresenter: (() -> Unit)? = null
     var onToggleDockedTimeline: (() -> Unit)? = null
     var onToggleDetachedTimeline: (() -> Unit)? = null
