@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.VerticallyScrollableContainer
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /** Test tags of the hot-reload status indicator, banner, and fallback window. */
@@ -293,7 +295,7 @@ internal class CompositionErrorPoller(
  * the in-window banner cannot appear. It belongs to the application composition, which keeps running.
  *
  * It also opens when a save before exit failed (see [StudioSafeExit]). It then says why the deck was
- * not saved and offers to save a recovery copy, or to exit without saving, as secondary actions.
+ * not saved and offers to save a recovery copy (the default), or to exit without saving.
  */
 @Composable
 internal fun HotReloadProblemWindow(
@@ -317,25 +319,30 @@ internal fun HotReloadProblemWindow(
     ) {
         CiacolaJewelTheme(isDark = isDark) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(8.dp).testTag(HotReloadUiTestTags.PROBLEM_WINDOW),
+                // The window paints nothing itself: fill it with the theme's panel colour.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(JewelTheme.globalColors.panelBackground)
+                    .padding(8.dp)
+                    .testTag(HotReloadUiTestTags.PROBLEM_WINDOW),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (problem != null) {
-                    HotReloadProblemBanner(
-                        problem = problem,
-                        restartDescription = StudioHotReload.restartDescription,
-                        onRetry = onRetry,
-                        onRestart = onRestart,
-                        onDismiss = supervisor::dismissProblem,
-                        initiallyExpanded = true,
-                    )
+                    // Retry and Restart App are the banner's links. The banner and its stack trace
+                    // scroll, so the save failure and its two choices below stay in the window.
+                    VerticallyScrollableContainer(modifier = Modifier.weight(1f, fill = false)) {
+                        HotReloadProblemBanner(
+                            problem = problem,
+                            restartDescription = StudioHotReload.restartDescription,
+                            onRetry = onRetry,
+                            onRestart = onRestart,
+                            onDismiss = supervisor::dismissProblem,
+                            initiallyExpanded = true,
+                        )
+                    }
                 }
                 if (safeExit != null && saveFailure != null) {
                     UnsavedDeckNotice(safeExit, saveFailure, onSaveCopy = { safeExit.saveCopyThenExit(scope) })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DefaultButton(onClick = onRetry, enabled = safeExit?.isSaving != true) { Text("Retry") }
-                    OutlinedButton(onClick = onRestart, enabled = safeExit?.isSaving != true) { Text("Restart App") }
                 }
             }
         }
@@ -357,7 +364,8 @@ internal fun UnsavedDeckNotice(safeExit: StudioSafeExit, reason: String, onSaveC
             color = JewelTheme.globalColors.text.info,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("Save a recovery copy and ${verb.lowercase()}") }
+            // The recovery copy keeps the edits, so it is the default choice.
+            DefaultButton(onClick = onSaveCopy, enabled = !safeExit.isSaving) { Text("Save a recovery copy and ${verb.lowercase()}") }
             OutlinedButton(onClick = safeExit::exitWithoutSaving, enabled = !safeExit.isSaving) { Text("$verb without saving") }
         }
     }
