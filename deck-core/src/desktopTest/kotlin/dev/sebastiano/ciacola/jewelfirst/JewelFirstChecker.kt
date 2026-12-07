@@ -198,12 +198,17 @@ class JewelFirstChecker(
          * Splits source into code and comment text, keeping line and column positions.
          *
          * In [Stripped.code], comments and string contents are spaces. In [Stripped.comments], only
-         * comment text is kept and everything else is spaces. Triple-quoted raw strings and block
-         * comments may span lines; ordinary strings and char literals stay on one line.
+         * comment text is kept and everything else is spaces.
+         *
+         * It follows the Kotlin lexing rules that matter here: block comments nest and may span
+         * lines, raw strings (`"""`) may span lines, ordinary strings end at the line end, escapes
+         * (`\"`) and char literals (`'"'`, `'\''`) open no string, and the code inside a `${...}`
+         * template is code again, with its own strings and braces.
          */
         internal fun strip(lines: List<String>): Stripped {
-            var inBlock = false
-            var inRawString = false
+            // The innermost lexing context is last. The bottom frame is the file's own code.
+            val stack = ArrayDeque<Frame>().apply { addLast(Frame.Code()) }
+            var commentDepth = 0
             val code = mutableListOf<String>()
             val comments = mutableListOf<String>()
             for (line in lines) {
@@ -213,43 +218,60 @@ class JewelFirstChecker(
                 fun blank(n: Int) { out.append(" ".repeat(n)); comment.append(" ".repeat(n)) }
                 fun commentText(text: String) { out.append(" ".repeat(text.length)); comment.append(text) }
                 var i = 0
-                var inString = false
                 while (i < line.length) {
                     val c = line[i]
                     val next = line.getOrNull(i + 1)
+                    val frame = stack.last()
                     when {
-                        inBlock -> {
-                            if (c == '*' && next == '/') { inBlock = false; commentText("*/"); i += 2; continue }
-                            commentText(c.toString())
+                        commentDepth > 0 -> when {
+                            c == '/' && next == '*' -> { commentDepth++; commentText("/*"); i += 2 }
+                            c == '*' && next == '/' -> { commentDepth--; commentText("*/"); i += 2 }
+                            else -> { commentText(c.toString()); i++ }
                         }
-                        inRawString -> {
-                            if (line.startsWith("\"\"\"", i)) { inRawString = false; keep("\"\"\""); i += 3; continue }
-                            blank(1)
+                        frame is Frame.Str || frame is Frame.Raw -> when {
+                            c == '$' && next == '{' -> { keep("\${"); stack.addLast(Frame.Code()); i += 2 }
+                            frame is Frame.Raw && line.startsWith(TripleQuote, i) -> {
+                                stack.removeLast(); keep(TripleQuote); i += 3
+                            }
+                            frame is Frame.Str && c == '\\' && next != null -> { blank(2); i += 2 }
+                            frame is Frame.Str && c == '"' -> { stack.removeLast(); keep("\""); i++ }
+                            else -> { blank(1); i++ }
                         }
-                        inString -> {
-                            if (c == '\\' && next != null) { blank(2); i += 2; continue }
-                            if (c == '"') { inString = false; keep("\"") } else blank(1)
+                        frame is Frame.Code -> when {
+                            c == '/' && next == '/' -> { commentText(line.substring(i)); i = line.length }
+                            c == '/' && next == '*' -> { commentDepth = 1; commentText("/*"); i += 2 }
+                            line.startsWith(TripleQuote, i) -> { stack.addLast(Frame.Raw); keep(TripleQuote); i += 3 }
+                            c == '"' -> { stack.addLast(Frame.Str); keep("\""); i++ }
+                            c == '\'' -> {
+                                // A char literal such as '"' or '\'': blank it so its quote opens no string.
+                                val end = line.indexOf('\'', startIndex = i + if (next == '\\') 3 else 2)
+                                if (end < 0) { keep("'"); i++ } else { blank(end - i + 1); i = end + 1 }
+                            }
+                            c == '{' -> { frame.braces++; keep("{"); i++ }
+                            c == '}' && frame.braces == 0 && stack.size > 1 -> {
+                                // The end of a ${...} template: back to the string around it.
+                                stack.removeLast(); keep("}"); i++
+                            }
+                            c == '}' -> { if (frame.braces > 0) frame.braces--; keep("}"); i++ }
+                            else -> { keep(c.toString()); i++ }
                         }
-                        c == '/' && next == '/' -> { commentText(line.substring(i)); i = line.length; continue }
-                        c == '/' && next == '*' -> { inBlock = true; commentText("/*"); i += 2; continue }
-                        line.startsWith("\"\"\"", i) -> { inRawString = true; keep("\"\"\""); i += 3; continue }
-                        c == '"' -> { inString = true; keep("\"") }
-                        c == '\'' -> {
-                            // A char literal such as '"' or '\n': blank it so its quote opens no string.
-                            val end = line.indexOf('\'', startIndex = i + if (next == '\\') 3 else 2)
-                            if (end < 0) { keep("'"); i++; continue }
-                            blank(end - i + 1)
-                            i = end + 1
-                            continue
-                        }
-                        else -> keep(c.toString())
                     }
-                    i++
                 }
+                // An ordinary string cannot span lines; drop any left open by malformed source.
+                val openString = stack.indexOfFirst { it is Frame.Str }
+                if (openString >= 0) while (stack.size > openString) stack.removeLast()
                 code += out.toString()
                 comments += comment.toString()
             }
             return Stripped(code, comments)
+        }
+
+        private const val TripleQuote = "\"\"\""
+
+        private sealed interface Frame {
+            class Code(var braces: Int = 0) : Frame
+            data object Str : Frame
+            data object Raw : Frame
         }
 
         internal class Stripped(val code: List<String>, val comments: List<String>)

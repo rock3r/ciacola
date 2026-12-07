@@ -117,6 +117,94 @@ class JewelFirstCheckerTest {
         assertEquals(listOf(5), report.violations.map { it.line }, JewelFirstChecker.format(report))
     }
 
+    private fun violationLines(vararg lines: String): List<Int> {
+        val report = checker.check(mapOf(studioFile to lines.joinToString("\n")), "")
+        assertTrue(report.badMarkers.isEmpty() && report.unusedMarkers.isEmpty(), JewelFirstChecker.format(report))
+        return report.violations.map { it.line }
+    }
+
+    private val popupUse = "fun show() = androidx.compose.ui.window.Popup(onDismissRequest = {}) {}"
+
+    @Test
+    fun `nested block comments stay comments until the outer end`() {
+        assertEquals(
+            listOf(5),
+            violationLines(
+                "/* outer /* inner */ androidx.compose.ui.window.Popup */",
+                "/* a /* b */ still comment androidx.compose.material.Button",
+                popupUse,
+                "*/",
+                popupUse,
+            ),
+        )
+        assertEquals(
+            listOf(3),
+            violationLines(
+                "/* outer /* inner */ androidx.compose.ui.window.Popup */",
+                "/* a /* b */ c */",
+                popupUse,
+            ),
+        )
+        assertEquals(
+            emptyList<Int>(),
+            violationLines(
+                "/* a /* b */",
+                popupUse,
+                "*/",
+            ),
+        )
+    }
+
+    @Test
+    fun `char literals open no string`() {
+        assertEquals(
+            listOf(1, 2, 3),
+            violationLines(
+                "val q = '\"'; $popupUse",
+                "val a = '\\''; $popupUse",
+                "val u = '\\u0022'; $popupUse",
+            ),
+        )
+    }
+
+    @Test
+    fun `escaped quotes stay inside the string`() {
+        assertEquals(
+            listOf(2),
+            violationLines(
+                "val s = \"say \\\"androidx.compose.ui.window.Popup\\\" here\"",
+                "val t = \"a\\\\\"; $popupUse",
+            ),
+        )
+    }
+
+    @Test
+    fun `string templates are code with their own strings`() {
+        assertEquals(
+            listOf(2, 3, 4),
+            violationLines(
+                "val s = \"\${foo(\"androidx.compose.ui.window.Popup\")} text\"",
+                "val t = \"\${foo(\"a\")}\"; $popupUse",
+                "val r = \"\"\"\${\"x\"}\"\"\"; $popupUse",
+                "val u = \"\${androidx.compose.ui.window.Popup::class} { }\"",
+                "val m = \"\${mapOf(1 to \"}\").size} androidx.compose.ui.window.Popup\"",
+            ),
+        )
+    }
+
+    @Test
+    fun `comment markers inside strings and quotes inside comments`() {
+        assertEquals(
+            listOf(2, 4),
+            violationLines(
+                "val url = \"https://example.com/androidx.compose.ui.window.Popup\"",
+                "val u = \"http://x\"; $popupUse",
+                "// a \"quoted\" word and an open \" quote",
+                popupUse,
+            ),
+        )
+    }
+
     @Test
     fun `a string that spells the marker is not a marker`() {
         val report = check(
