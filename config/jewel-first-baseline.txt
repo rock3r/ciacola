@@ -5,7 +5,3 @@
 # delete the line once the file uses Jewel. Do not add new entries; migrate to Jewel, or add a
 # `// jewel-exception: <reason>` comment next to a use that really needs the raw API.
 # Rules and scope: deck-core/src/desktopTest/kotlin/dev/sebastiano/ciacola/jewelfirst/JewelFirstRules.kt
-
-# The scrubbable inspector number field (drag-to-scrub, select-all on focus, Esc revert). Moving it to
-# Jewel TextField needs its own change and its own interaction tests.
-deck-core/src/desktopMain/kotlin/dev/sebastiano/ciacola/ui/InspectorNumberField.desktop.kt:androidx.compose.foundation.text.BasicTextField

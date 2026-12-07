@@ -3,20 +3,22 @@
 package dev.sebastiano.ciacola.ui
 
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -27,9 +29,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -53,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,7 +65,9 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -222,6 +223,7 @@ fun InspectorNumberField(
     val latestEditTarget by rememberUpdatedState(editTarget)
     val unit = 10.0.pow(-decimals)
     val latestUnit by rememberUpdatedState(unit)
+    val latestDecimals by rememberUpdatedState(decimals)
 
     fun round(v: Double): Double = (v / latestUnit).roundToLong() * latestUnit
     fun snap(v: Double): Double = round(v).coerceIn(latestRange.start, latestRange.endInclusive)
@@ -232,11 +234,20 @@ fun InspectorNumberField(
     }
     fun shown(v: Double) = if (latestMixed) "" else format(v)
 
-    var field by remember(tag) { mutableStateOf(TextFieldValue(shown(value))) }
+    val field = remember(tag) { TextFieldState(shown(value)) }
+    // Shows [text] with the caret at the end, or all of it selected. This is the field showing a value,
+    // not the user typing, so the text field's own undo history starts again from it.
+    fun show(text: String, selectAll: Boolean) {
+        field.edit {
+            if (asCharSequence().toString() != text) replace(0, length, text)
+            selection = if (selectAll) TextRange(0, text.length) else TextRange(text.length)
+        }
+        field.undoState.clearHistory()
+    }
     var focused by remember(tag) { mutableStateOf(false) }
     var invalid by remember(tag) { mutableStateOf(false) }
-    // The click that focuses the field moves the caret (on press and again on release); until that
-    // release, or an edit, a caret-only change after a pointer focus is turned back into select-all.
+    // The click that focuses the field moves the caret (on press and again on release). Unless the
+    // user edits or steps first, that release selects the value again, so typing replaces it.
     var selectAllOnNextCaret by remember(tag) { mutableStateOf(false) }
     // Whether the text holds an edit that is not committed yet. Until it does, the field follows the
     // value (an undo, a stage drag) even while focused, and leaving it commits nothing.
@@ -248,7 +259,7 @@ fun InspectorNumberField(
     LaunchedEffect(value, mixed, focused) {
         if (!focused || !edited) {
             val text = shown(value)
-            if (field.text != text) field = TextFieldValue(text, selection = if (focused) TextRange(0, text.length) else TextRange(text.length))
+            if (!field.text.contentEquals(text)) show(text, selectAll = focused)
             invalid = false
         }
     }
@@ -256,8 +267,7 @@ fun InspectorNumberField(
     fun revert() {
         edited = false
         pending.clear()
-        val text = shown(latestValue)
-        field = TextFieldValue(text, selection = TextRange(0, text.length))
+        show(shown(latestValue), selectAll = true)
         invalid = false
     }
 
@@ -275,13 +285,12 @@ fun InspectorNumberField(
         edited = false
         invalid = false
         true
-    } else when (val input = parseNumberInput(field.text, typedRange())) {
+    } else when (val input = parseNumberInput(field.text.toString(), typedRange())) {
         is NumberFieldInput.Valid -> {
             edited = false
             invalid = false
             val next = round(input.value).coerceIn(typedRange())
-            val text = format(next)
-            field = field.copy(text = text, selection = TextRange(text.length))
+            show(format(next), selectAll = false)
             val target = pending.onChange
             if (target == null) {
                 emit(next, inGesture = false)
@@ -310,8 +319,7 @@ fun InspectorNumberField(
         val moved = value != pending.base || mixed != pending.mixed || editTarget != pending.target
         if (focused && edited && pending.onChange != null && moved) {
             if (!commitTyped()) revert()
-            val text = shown(value)
-            field = TextFieldValue(text, selection = TextRange(0, text.length))
+            show(shown(value), selectAll = true)
         }
     }
 
@@ -368,25 +376,20 @@ fun InspectorNumberField(
             ) }
             if (tooltip != null) InspectorTooltip(tooltip, labelText) else labelText()
         }
-        Row(
+        // The box carries the scrub and the click handling; the field itself is Jewel's stock text field,
+        // with its own background, border, focus ring and error outline.
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .widthIn(min = MIN_FIELD_WIDTH)
                 .height(InspectorTokens.RowHeight)
-                .clip(FieldShape)
-                .border(
-                    1.dp,
-                    when {
-                        !isEnabled -> colors.borders.disabled
-                        invalid -> colors.outlines.error
-                        focused -> inspectorAccent()
-                        else -> colors.borders.normal
-                    },
-                    FieldShape,
-                )
                 // The chain keeps one shape whatever the focus, so the scrub's pointer input is never
-                // re-created mid-gesture; only the cursor changes.
-                .pointerHoverIcon(if (isEnabled && !focused) ScrubCursor else PointerIcon.Text)
+                // re-created mid-gesture; only the cursor changes. An unfocused field shows the scrub
+                // cursor over its text too, since a drag there scrubs.
+                .pointerHoverIcon(
+                    if (isEnabled && !focused) ScrubCursor else PointerIcon.Text,
+                    overrideDescendants = isEnabled && !focused,
+                )
                 .scrub(scrubber, key = tag) { !focused }
                 .pointerInput(tag) {
                     awaitEachGesture {
@@ -398,49 +401,47 @@ fun InspectorNumberField(
                             reset()
                         } else {
                             selectAllOnNextCaret = !focused
-                            // The release moves the caret too; once the field has handled it, later
+                            // The press and the release move the caret. Once the field has handled the
+                            // release, a click that focused the field selects the value; later
                             // caret-only changes come from the keyboard and stay as they are.
                             while (true) {
                                 val next = awaitPointerEvent(PointerEventPass.Final)
                                 if (next.type == PointerEventType.Release) break
                             }
+                            if (selectAllOnNextCaret && focused && field.selection.collapsed) {
+                                show(field.text.toString(), selectAll = true)
+                            }
                             selectAllOnNextCaret = false
                         }
                     }
                 }
-                .testTag("ciacola-scrub-box-$tag")
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .testTag("ciacola-scrub-box-$tag"),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            BasicTextField(
-                value = field,
-                onValueChange = { typed ->
-                    // A comma is a decimal point in much of the world.
-                    val next = if (',' in typed.text) typed.copy(text = typed.text.replace(',', '.')) else typed
-                    if (selectAllOnNextCaret && next.text == field.text && next.selection.collapsed) {
-                        field = next.copy(selection = TextRange(0, next.text.length))
-                        return@BasicTextField
-                    }
-                    selectAllOnNextCaret = false
-                    val text = sanitizeNumberEdit(field.text, next.text, allowNegative = range.start < 0.0, decimals = decimals)
-                    if (text != next.text) return@BasicTextField
-                    if (text != field.text) {
+            val numberInput = remember(tag) {
+                NumberInputTransformation(
+                    allowNegative = { latestRange.start < 0.0 },
+                    decimals = { latestDecimals },
+                    onEdit = {
+                        selectAllOnNextCaret = false
                         invalid = false
                         if (!edited) pending.begin(latestOnChange, latestValue, latestMixed, latestEditTarget, latestRange)
                         edited = true
-                    }
-                    field = next
-                },
+                    },
+                )
+            }
+            val showSuffix = suffix.isNotEmpty() && !(mixed && field.text.isEmpty())
+            TextField(
+                state = field,
                 enabled = isEnabled,
-                singleLine = true,
-                textStyle = inspectorBodyStyle().copy(
-                    color = if (isEnabled) colors.text.normal else colors.text.disabled,
-                    textAlign = TextAlign.End,
-                ),
-                cursorBrush = SolidColor(colors.text.normal),
-                decorationBox = { inner ->
-                    Box(contentAlignment = Alignment.CenterEnd) {
-                        if (mixed && field.text.isEmpty()) {
+                inputTransformation = numberInput,
+                textStyle = inspectorBodyStyle().copy(textAlign = TextAlign.End),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                onKeyboardAction = KeyboardActionHandler { commitTyped() },
+                outline = if (invalid) Outline.Error else Outline.None,
+                placeholder = if (mixed) {
+                    {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             Text(
                                 placeholder,
                                 style = inspectorCaptionStyle(),
@@ -449,18 +450,30 @@ fun InspectorNumberField(
                                 modifier = Modifier.testTag("ciacola-scrub-placeholder-$tag"),
                             )
                         }
-                        inner()
                     }
+                } else {
+                    null
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { commitTyped() }),
+                trailingIcon = if (showSuffix) {
+                    {
+                        Text(
+                            suffix,
+                            style = inspectorCaptionStyle(),
+                            color = if (isEnabled) colors.text.info else colors.text.disabled,
+                            maxLines = 1,
+                            modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxSize()
                     .then(textInputModifier)
                     .trackAuthoringTextInputFocus()
                     .onFocusChanged { state ->
                         if (!focused && state.isFocused) {
-                            field = field.copy(selection = TextRange(0, field.text.length))
+                            show(field.text.toString(), selectAll = true)
                         }
                         if (focused && !state.isFocused && !commitTyped()) revert()
                         if (!state.isFocused) selectAllOnNextCaret = false
@@ -474,10 +487,7 @@ fun InspectorNumberField(
                         val magnitude = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
                         val delta = round(if (ev.key == Key.DirectionUp) magnitude else -magnitude)
                         val next = snap(latestValue + delta)
-                        if (!mixed) {
-                            val text = format(next)
-                            field = TextFieldValue(text, selection = TextRange(text.length))
-                        }
+                        if (!mixed) show(format(next), selectAll = false)
                         invalid = false
                         edited = false
                         pending.clear()
@@ -493,15 +503,6 @@ fun InspectorNumberField(
                     .semantics { if (invalid) this.error("Enter a number from ${format(range.start)} to ${format(range.endInclusive)}") }
                     .testTag("ciacola-scrub-input-$tag"),
             )
-            if (suffix.isNotEmpty() && !(mixed && field.text.isEmpty())) {
-                Text(
-                    suffix,
-                    style = inspectorCaptionStyle(),
-                    color = if (isEnabled) colors.text.info else colors.text.disabled,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = 2.dp),
-                )
-            }
         }
     }
 }
@@ -509,7 +510,6 @@ fun InspectorNumberField(
 /** The narrowest an [InspectorNumberField] gets: room for five digits and a unit. */
 val MIN_FIELD_WIDTH: Dp = 56.dp
 
-private val FieldShape = RoundedCornerShape(InspectorTokens.Corner)
 private val ScrubCursor = PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))
 
 /** The target of a typed edit, taken when the edit starts: the value change, and the value it started from. */
@@ -544,6 +544,34 @@ private class PendingEdit {
 
     fun clear() {
         onChange = null
+    }
+}
+
+/**
+ * Lets a typed edit through only when it is a plausible partial number ([sanitizeNumberEdit]), with a
+ * comma typed as a decimal point; anything else leaves the text as it was. [onEdit] runs when the
+ * text changes.
+ */
+private class NumberInputTransformation(
+    private val allowNegative: () -> Boolean,
+    private val decimals: () -> Int,
+    private val onEdit: () -> Unit,
+) : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        if (changes.changeCount == 0) return
+        // A comma is a decimal point in much of the world.
+        val typed = asCharSequence().toString()
+        val comma = typed.indexOf(',')
+        if (comma >= 0) {
+            for (i in typed.indices) if (typed[i] == ',') replace(i, i + 1, ".")
+        }
+        val next = asCharSequence().toString()
+        val previous = originalText.toString()
+        if (sanitizeNumberEdit(previous, next, allowNegative(), decimals()) != next) {
+            revertAllChanges()
+            return
+        }
+        if (next != previous) onEdit()
     }
 }
 
