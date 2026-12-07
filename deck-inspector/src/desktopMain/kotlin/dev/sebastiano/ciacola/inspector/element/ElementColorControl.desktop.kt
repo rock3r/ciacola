@@ -24,7 +24,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +78,8 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.OutlinedButton
-import org.jetbrains.jewel.ui.component.Popup
+import org.jetbrains.jewel.ui.component.PopupContainer
+import org.jetbrains.jewel.ui.component.VerticallyScrollableContainer
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
@@ -187,10 +189,14 @@ internal fun InspectorColorRow(
                     marginPx = with(density) { 8.dp.roundToPx() },
                 )
             }
-            Popup(
-                popupPositionProvider = positionProvider,
+            // Jewel's popup container gives the popover the native popup window's rounded corners,
+            // border and shadow. A bare Popup opens a square, opaque window whose corners show black
+            // around a rounded background.
+            PopupContainer(
                 onDismissRequest = { open = false },
-                properties = PopupProperties(focusable = true),
+                horizontalAlignment = Alignment.End,
+                popupProperties = PopupProperties(focusable = true),
+                popupPositionProvider = positionProvider,
             ) {
                 // A popup is a scene of its own: its pickers' keys need a shortcut root.
                 StudioPopupShortcutRoot {
@@ -227,9 +233,7 @@ private fun ColorPopoverContent(
     onPick: (String?, Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = JewelTheme.globalColors
     val accent = inspectorAccent()
-    val shape = RoundedCornerShape(6.dp)
     val baseColor = resolved ?: Color.White
     var hsv by remember(tagPrefix, currentValue) { mutableStateOf(baseColor.toHsv()) }
     val hexText = resolved?.toHexString(includeAlpha = resolved.alpha < 0.999f) ?: ""
@@ -249,9 +253,6 @@ private fun ColorPopoverContent(
     Column(
         modifier = Modifier
             .width(268.dp)
-            .clip(shape)
-            .background(colors.panelBackground)
-            .border(1.dp, colors.borders.normal, shape)
             .padding(10.dp)
             .testTag("ciacola-$tagPrefix-popover"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -270,34 +271,45 @@ private fun ColorPopoverContent(
             }
         }
         Text("Theme colors", style = inspectorCaptionStyle(), color = inspectorSecondaryTextColor())
-        Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 216.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+        // The list is taller than its box. The selected colour scrolls into view when the popover
+        // opens, and Jewel's scrollbar follows the platform rules (on macOS it shows while scrolling).
+        val listScroll = rememberScrollState()
+        val selectedInView = remember { BringIntoViewRequester() }
+        LaunchedEffect(Unit) { selectedInView.bringIntoView() }
+        VerticallyScrollableContainer(
+            scrollState = listScroll,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 216.dp).testTag("ciacola-$tagPrefix-token-list"),
         ) {
-            // One column so every token name (`Elevated Surface`, `Chip Background`) reads in full.
-            for (pair in DOCUMENT_THEME_COLOR_KEYS.chunked(1)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (token in pair) {
-                        val selected = token == currentValue?.trim()
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(22.dp)
-                                .clip(RoundedCornerShape(InspectorTokens.Corner))
-                                .then(
-                                    if (selected) Modifier.background(accent.copy(alpha = 0.16f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner)) else Modifier,
-                                )
-                                .clickable {
-                                    onPick(token, false)
-                                    onClose()
-                                }
-                                .padding(horizontal = 4.dp)
-                                .testTag("ciacola-$tagPrefix-token-$token"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            ColorSwatch(tokenColor(token), 14.dp)
-                            Text(humanizeTokenKey(token), style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                // One column so every token name (`Elevated Surface`, `Chip Background`) reads in full.
+                for (pair in DOCUMENT_THEME_COLOR_KEYS.chunked(1)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (token in pair) {
+                            val selected = token == currentValue?.trim()
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .then(if (selected) Modifier.bringIntoViewRequester(selectedInView) else Modifier)
+                                    .height(22.dp)
+                                    .clip(RoundedCornerShape(InspectorTokens.Corner))
+                                    .then(
+                                        if (selected) Modifier.background(accent.copy(alpha = 0.16f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner)) else Modifier,
+                                    )
+                                    .clickable {
+                                        onPick(token, false)
+                                        onClose()
+                                    }
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("ciacola-$tagPrefix-token-$token"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                ColorSwatch(tokenColor(token), 14.dp)
+                                Text(humanizeTokenKey(token), style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
