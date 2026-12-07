@@ -627,6 +627,9 @@ internal fun <T> InspectorSegmented(
                                 fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
                                 maxLines = 1,
                                 softWrap = false,
+                                // Equal segments can be narrower than a label in the narrowest inspector:
+                                // end it with an ellipsis there rather than cutting a letter in half.
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

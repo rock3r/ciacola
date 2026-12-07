@@ -1,7 +1,5 @@
 package dev.sebastiano.ciacola.inspector.element
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -11,8 +9,10 @@ import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import kotlin.math.ceil
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -21,9 +21,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.ui.component.CheckboxRow
-import org.jetbrains.jewel.ui.component.SegmentedControl
-import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
-import org.jetbrains.jewel.ui.component.Text
 
 /**
  * This node as a text area: the frame keeps the size the text box renders at ([renderedWidth] when
@@ -128,60 +125,45 @@ internal fun textLayoutSwitchPatch(before: NodeSpec, after: NodeSpec): JsonObjec
 
 /**
  * The Text section's layout controls: a text box or a text area, and for a text area where its text
- * sits and whether it shrinks to fit.
+ * sits and whether it shrinks to fit. Both choices are [InspectorChoiceControl]s sized for the 24dp
+ * row ([rememberInspectorRowSegmentedStyle]), so their labels are never cut, and they become
+ * dropdowns when the inspector is too narrow for the segments.
  */
 @Composable
 internal fun TextLayoutControls(controller: DocumentElementInspectorController, text: TextPayload) {
     val enabled = LocalInspectorEnabled.current
+    val segmentStyle = rememberInspectorRowSegmentedStyle()
     InspectorLabeledRow("Layout") {
-        Box(Modifier.fillMaxWidth()) {
-            SegmentedControl(
-                enabled = enabled,
-                buttons = listOf(true, false).map { box ->
-                    SegmentedControlButtonData(
-                        selected = text.isTextBox == box,
-                        content = { _ ->
-                            Text(
-                                if (box) "Text box" else "Text area",
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag(if (box) "ciacola-doc-text-layout-box" else "ciacola-doc-text-layout-area"),
-                            )
-                        },
-                        onSelect = { if (text.isTextBox != box) controller.switchTextLayout(toBox = box) },
-                    )
-                },
-            )
-        }
+        InspectorChoiceControl(
+            options = listOf(true, false),
+            selected = text.isTextBox,
+            label = { box -> if (box) "Text box" else "Text area" },
+            onSelect = { box -> controller.switchTextLayout(toBox = box) },
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+            tag = { box -> if (box) "ciacola-doc-text-layout-box" else "ciacola-doc-text-layout-area" },
+            textStyle = inspectorBodyStyle(),
+            segmentedButtonStyle = segmentStyle,
+        )
     }
     if (text.isTextBox) return
     val current = text.verticalAlign ?: TextVerticalAligns.TOP
     InspectorLabeledRow("Vertical") {
-        Box(Modifier.fillMaxWidth()) {
-            SegmentedControl(
-                enabled = enabled,
-                buttons = listOf(TextVerticalAligns.TOP, TextVerticalAligns.MIDDLE, TextVerticalAligns.BOTTOM).map { align ->
-                    SegmentedControlButtonData(
-                        selected = current == align,
-                        content = { _ ->
-                            Text(
-                                align.replaceFirstChar { it.uppercase() },
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("ciacola-doc-text-vertical-$align"),
-                            )
-                        },
-                        onSelect = {
-                            if (current != align) {
-                                // Top is the default, so it is stored as no value.
-                                val value = if (align == TextVerticalAligns.TOP) JsonNull else JsonPrimitive(align)
-                                controller.setTextProperty("verticalAlign", value)
-                            }
-                        },
-                    )
-                },
-            )
-        }
+        InspectorChoiceControl(
+            options = listOf(TextVerticalAligns.TOP, TextVerticalAligns.MIDDLE, TextVerticalAligns.BOTTOM),
+            selected = current,
+            label = { align -> align.replaceFirstChar { it.uppercase() } },
+            onSelect = { align ->
+                // Top is the default, so it is stored as no value.
+                val value = if (align == TextVerticalAligns.TOP) JsonNull else JsonPrimitive(align)
+                controller.setTextProperty("verticalAlign", value)
+            },
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+            tag = { align -> "ciacola-doc-text-vertical-$align" },
+            textStyle = inspectorBodyStyle(),
+            segmentedButtonStyle = segmentStyle,
+        )
     }
     CheckboxRow(
         text = "Shrink text to fit",
