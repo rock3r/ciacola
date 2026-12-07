@@ -74,7 +74,49 @@ data class SlideReviewComment(
     val nodeId: String? = null,
     /** The animation the comment is about, when it was asked from the timeline; null for stage comments. */
     val animation: ReviewAnimationRef? = null,
+    /**
+     * The other elements the comment is about, when the author asked about several selected
+     * elements at once. [target] and [nodeId] stay the primary element, so readers that know only
+     * one target still work. Empty for a comment about one element or the slide.
+     */
+    val additionalTargets: List<ReviewTargetHit> = emptyList(),
 )
+
+/** Every element the comment is about: [SlideReviewComment.target] first, then the others. */
+val SlideReviewComment.allTargets: List<ReviewTargetHit>
+    get() = listOf(target) + additionalTargets
+
+/** Whether the comment is about more than one element. */
+val SlideReviewComment.isMultiElement: Boolean
+    get() = additionalTargets.isNotEmpty()
+
+/** The node ids of every element the comment is about, primary first, without duplicates. */
+val SlideReviewComment.allNodeIds: List<String>
+    get() = buildList {
+        (nodeId ?: target.nodeId)?.takeIf(String::isNotBlank)?.let(::add)
+        additionalTargets.mapNotNullTo(this) { it.nodeId?.takeIf(String::isNotBlank) }
+    }.distinct()
+
+/**
+ * A short caption for several targets, such as "3 elements: Title, Subtitle, +1". It names at most
+ * [maxNames] elements and counts the rest. Each name is cut to [maxNameChars] characters.
+ */
+fun multiTargetCaption(targets: List<ReviewTargetHit>, maxNames: Int = 2, maxNameChars: Int = 24): String =
+    "${targets.size} elements: " + multiTargetNames(targets, maxNames, maxNameChars)
+
+/** The names part of [multiTargetCaption], such as "Title, Subtitle, +1". */
+fun multiTargetNames(targets: List<ReviewTargetHit>, maxNames: Int = 2, maxNameChars: Int = 24): String {
+    val names = targets.take(maxNames).map { hit ->
+        val name = hit.label.lineSequence().firstOrNull().orEmpty().trim().ifBlank { hit.nodeId ?: hit.kind }
+        if (name.length > maxNameChars) name.take(maxNameChars - 1).trimEnd() + "\u2026" else name
+    }
+    val rest = targets.size - names.size
+    return (if (rest > 0) names + "+$rest" else names).joinToString(", ")
+}
+
+/** Where element [nodeId] lives in the `.deck.json`, for example `slides[id="s1"].nodes[id="s1:title"]`. */
+fun elementDeckPath(slideId: String?, nodeId: String): String =
+    "slides[id=\"${slideId ?: "?"}\"].nodes[id=\"$nodeId\"]"
 
 /** What kind of timeline item a [ReviewAnimationRef] points at. */
 @Serializable

@@ -5,7 +5,7 @@ package dev.sebastiano.ciacola.qa
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.stagePressTakesKeyboard
-import dev.sebastiano.ciacola.studio.wireAskAgentAboutAnimation
+import dev.sebastiano.ciacola.studio.wireAskAgent
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
@@ -1244,8 +1244,8 @@ fun launchStudio(
             reviewStageCoordinator.claimFocusOnPressProvider = {
                 stagePressTakesKeyboard(studioWorkspace, reviewStageCoordinator)
             }
-            // As in the app: "Ask Agent…" on a timeline bar or beat tick opens the review composer.
-            wireAskAgentAboutAnimation(studioWorkspace, reviewStageCoordinator, appScope) { animatic }
+            // As in the app: "Ask Agent…" (stage selection, timeline bar or beat tick) opens the review composer.
+            wireAskAgent(studioWorkspace, reviewStageCoordinator, appScope) { animatic }
             studioWorkspace.inlineEditBlockedProvider = {
                 studioWorkspace.themeSheetOpen || reviewStageCoordinator.inspectModeEnabled ||
                     reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null

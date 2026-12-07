@@ -7,6 +7,8 @@ import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewQueueFile
 import dev.sebastiano.ciacola.review.SlideReviewComment
+import dev.sebastiano.ciacola.review.allNodeIds
+import dev.sebastiano.ciacola.review.isMultiElement
 import java.nio.file.Path
 import java.time.Instant
 import kotlinx.coroutines.runBlocking
@@ -132,6 +134,9 @@ internal object DeckReviewCli {
             append(" | slide=").append(slide)
             append(" beat=").append(comment.frameIndex + 1)
             if (node != null) append(" node=").append(node)
+            // A comment about several selected elements names all of them, primary first.
+            val nodes = comment.allNodeIds
+            if (comment.isMultiElement && nodes.size > 1) append(" nodes=").append(nodes.joinToString(","))
             if (target != null) append(" | target=").append(singleLine(target.take(80)))
             comment.animation?.let { animation ->
                 append(" | animation=").append(animation.deckPath)

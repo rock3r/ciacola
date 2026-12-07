@@ -566,8 +566,10 @@ internal object DocumentElementAuthoringOps {
         }
 
         // Asking the agent edits nothing here, so a read-only deck offers it too: the agent edits
-        // the file, not Studio.
-        val agentSection = listOfNotNull(askAgentContextMenuEntry(callbacks?.onAskAgent, primaryId))
+        // the file, not Studio. On an element of a multi-selection the menu acts on the whole
+        // selection, so the request is about every selected element, primary first.
+        val askIds = listOfNotNull(primaryId) + targetNodeIds.filter { it != primaryId }
+        val agentSection = listOfNotNull(askAgentContextMenuEntry(callbacks?.onAskAgent, askIds))
 
         return joinContextMenuSections(listOf(clipboardSection, lifecycleSection, orderSection, authoringSection, agentSection))
     }

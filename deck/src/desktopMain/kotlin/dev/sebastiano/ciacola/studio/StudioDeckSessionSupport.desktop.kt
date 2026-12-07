@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.DeckSpeakerNotes
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.review.openComposerForElements
 import dev.sebastiano.ciacola.review.openComposerForAnimation
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.review.SlideReviewWindow
@@ -361,8 +362,7 @@ internal fun wireReviewAndWorkspaceCallbacks(
     studioWorkspace.onCaptureReviewTargetNodeId = { nodeId -> reviewStageCoordinator.preferredTargetNodeId = nodeId }
     studioWorkspace.onActiveSlideChanged = { reviewStageCoordinator.preferredTargetNodeId = null }
     studioWorkspace.onPinReviewComment = { reviewStageCoordinator.pinCommentAtCurrentTarget(appScope) }
-    studioWorkspace.onAskAgentAbout = { nodeId -> reviewStageCoordinator.openComposerForElement(appScope, nodeId) }
-    wireAskAgentAboutAnimation(studioWorkspace, reviewStageCoordinator, appScope) { reviewWindowHolderProvider()?.animatic }
+    wireAskAgent(studioWorkspace, reviewStageCoordinator, appScope) { reviewWindowHolderProvider()?.animatic }
     studioWorkspace.setReviewInspectMode = { enabled ->
         reviewStageCoordinator.inspectModeEnabled = enabled
         if (enabled) reviewStageCoordinator.showStageBadges = true else reviewStageCoordinator.dismissActivePopups()
@@ -375,6 +375,20 @@ internal fun wireReviewAndWorkspaceCallbacks(
     studioWorkspace.onOpenReviewPanel = { reviewWindowHolderProvider()?.visible = true }
     studioWorkspace.onEnterCleanShowMode = closeAuthoringChrome
     studioWorkspace.onRestoreStageFocus = restoreStageFocus
+}
+
+/**
+ * Wires every "Ask Agent…" to the review composer: about the stage selection (all selected
+ * elements, primary first) and about one timeline animation ([wireAskAgentAboutAnimation]).
+ */
+internal fun wireAskAgent(
+    studioWorkspace: StudioWorkspaceController,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    appScope: CoroutineScope,
+    animaticProvider: () -> Animatic?,
+) {
+    studioWorkspace.onAskAgentAbout = { nodeIds -> reviewStageCoordinator.openComposerForElements(appScope, nodeIds) }
+    wireAskAgentAboutAnimation(studioWorkspace, reviewStageCoordinator, appScope, animaticProvider)
 }
 
 /**
