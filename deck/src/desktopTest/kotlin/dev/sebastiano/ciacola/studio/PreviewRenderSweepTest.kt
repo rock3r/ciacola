@@ -14,6 +14,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.timeline.EffectPreviewRequest
 import dev.sebastiano.ciacola.timeline.TransitionPreviewRequest
 import dev.sebastiano.ciacola.timeline.allEffectPreviewRequests
@@ -28,8 +29,9 @@ import kotlin.test.assertTrue
 /**
  * Renders the preview of EVERY effect in the standard registry and EVERY transition type, in the
  * dark and light Studio themes, at several points of its motion. Each preview must show something
- * (not only the background) and must change over its motion. Split into parts so each test stays
- * inside the per-test time limit.
+ * (not only the background) and must change over its motion. Each transition must also look unlike
+ * a Dissolve between the same sample slides, so a type that silently falls back to a dissolve
+ * fails. Split into parts so each test stays inside the per-test time limit.
  */
 @OptIn(ExperimentalTestApi::class)
 class PreviewRenderSweepTest {
@@ -42,7 +44,9 @@ class PreviewRenderSweepTest {
         data class Transition(val request: TransitionPreviewRequest) : Subject
     }
 
-    private fun ComposeUiTest.sweep(subjects: Map<String, (Float) -> Subject>, dark: Boolean): Map<String, String> {
+    private class SweepResult(val failures: Map<String, String>, val frames: Map<String, List<BufferedImage>>)
+
+    private fun ComposeUiTest.sweep(subjects: Map<String, (Float) -> Subject>, dark: Boolean): SweepResult {
         val renderer = StudioEffectPreviewRenderer().also { it.config = EffectPreviewDocuments.config(fontsDir) }
         var current: Subject? by mutableStateOf(null)
         setContent {
@@ -57,6 +61,7 @@ class PreviewRenderSweepTest {
             }
         }
         val failures = linkedMapOf<String, String>()
+        val allFrames = linkedMapOf<String, List<BufferedImage>>()
         for ((name, at) in subjects) {
             val frames = fractions.map { fraction ->
                 current = at(fraction)
@@ -65,6 +70,7 @@ class PreviewRenderSweepTest {
                 waitForIdle()
                 onNodeWithTag(TAG).captureToImage().toAwtImage()
             }
+            allFrames[name] = frames
             val drawn = frames.map(::drawnShare)
             val distinct = frames.map(::signature).toSet().size
             when {
@@ -73,7 +79,7 @@ class PreviewRenderSweepTest {
             }
         }
         current = null
-        return failures
+        return SweepResult(failures, allFrames)
     }
 
     private val effects: Map<String, (Float) -> Subject> = allEffectPreviewRequests().mapValues { (_, request) ->
@@ -87,9 +93,28 @@ class PreviewRenderSweepTest {
     private fun effectsPart(part: Int): Map<String, (Float) -> Subject> =
         effects.keys.sorted().filterIndexed { i, _ -> i % PARTS == part }.associateWith { effects.getValue(it) }
 
-    private fun check(kind: String, subjects: Map<String, (Float) -> Subject>, dark: Boolean) {
-        var failures: Map<String, String> = emptyMap()
-        runComposeUiTest { failures = sweep(subjects, dark) }
+    /**
+     * For every transition type but Dissolve, the same request as a Dissolve: the same sample
+     * slides (a `via` keeps the zoom thumbnail), so only the transition differs.
+     */
+    private val dissolveTwins: Map<String, (Float) -> Subject> =
+        allTransitionPreviewRequests().filterKeys { it != TransitionType.Dissolve.name }.entries.associate { (name, request) ->
+            val twin = request.copy(transition = request.transition.copy(type = TransitionType.Dissolve))
+            "$name$TWIN" to { f: Float -> Subject.Transition(twin.copy(stillFraction = f)) }
+        }
+
+    private fun check(kind: String, subjects: Map<String, (Float) -> Subject>, dark: Boolean, twins: Map<String, (Float) -> Subject> = emptyMap()) {
+        var result = SweepResult(emptyMap(), emptyMap())
+        runComposeUiTest { result = sweep(subjects + twins, dark) }
+        val failures = result.failures.filterKeys { it in subjects }.toMutableMap()
+        for (name in subjects.keys) {
+            val twin = result.frames["$name$TWIN"] ?: continue
+            val own = result.frames.getValue(name)
+            // The ends are the two slides for every type; the transition shows between them.
+            val difference = fractions.indices.filter { fractions[it] > 0f && fractions[it] < 1f }.maxOf { meanDistance(own[it], twin[it]) }
+            println("  $kind $name: differs from Dissolve by %.1f".format(difference))
+            if (difference < MIN_DISSOLVE_DIFFERENCE) failures[name] = "looks like a Dissolve (difference %.1f)".format(difference)
+        }
         val theme = if (dark) "dark" else "light"
         println("[$theme] $kind: ${subjects.size - failures.size}/${subjects.size} pass")
         failures.forEach { (k, v) -> println("  $kind $k: $v") }
@@ -113,9 +138,9 @@ class PreviewRenderSweepTest {
 
     @Test fun `effects, part 4 of 4, preview something that moves, light`() = check("effects", effectsPart(3), dark = false)
 
-    @Test fun `every transition previews something that moves, dark`() = check("transitions", transitions, dark = true)
+    @Test fun `every transition previews something that moves and is not a Dissolve, dark`() = check("transitions", transitions, dark = true, twins = dissolveTwins)
 
-    @Test fun `every transition previews something that moves, light`() = check("transitions", transitions, dark = false)
+    @Test fun `every transition previews something that moves and is not a Dissolve, light`() = check("transitions", transitions, dark = false, twins = dissolveTwins)
 
     /** Share of pixels that differ clearly from the background (the top-left corner). */
     private fun drawnShare(image: BufferedImage): Double {
@@ -146,6 +171,13 @@ class PreviewRenderSweepTest {
         }
     }
 
+    /** Mean colour distance of two same-size frames, per pixel, from 0 to 765. */
+    private fun meanDistance(a: BufferedImage, b: BufferedImage): Double {
+        var sum = 0L
+        for (y in 0 until a.height) for (x in 0 until a.width) sum += distance(a.getRGB(x, y), b.getRGB(x, y))
+        return sum.toDouble() / (a.width * a.height)
+    }
+
     private fun distance(a: Int, b: Int): Int =
         abs(((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)) +
             abs(((a shr 8) and 0xFF) - ((b shr 8) and 0xFF)) +
@@ -155,5 +187,9 @@ class PreviewRenderSweepTest {
         const val TAG = "preview-sweep"
         const val MIN_DRAWN = 0.004
         const val PARTS = 4
+        const val TWIN = " as Dissolve"
+
+        /** Below this mean difference a transition looks like a Dissolve. */
+        const val MIN_DISSOLVE_DIFFERENCE = 8.0
     }
 }

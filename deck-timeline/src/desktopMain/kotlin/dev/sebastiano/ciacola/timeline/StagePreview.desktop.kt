@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 
 /**
@@ -69,9 +70,9 @@ object StagePreviewDocuments {
     }
 
     /**
-     * The slide of [preview] alone, with the previewed build in place, or `null` when the slide or
-     * node is gone. A build on step 0 plays with the slide, which a one-slide deck cannot replay, so
-     * an empty step is put in front and the build plays on step 1.
+     * The deck with only the slide of [preview] playing and the previewed build in place, or `null`
+     * when the slide or node is gone. A build on step 0 plays with the slide, which a one-slide play
+     * cannot replay, so an empty step is put in front and the build plays on step 1.
      */
     fun effectScene(document: DeckDocument, preview: StageEffectPreview): StagePreviewScene? {
         DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
@@ -92,23 +93,35 @@ object StagePreviewDocuments {
         val edited = doc.slides.first { it.id == preview.slideId }
         // A new build may sit on a step the slide does not have yet (Add Animation adds it).
         val missing = (beat + 1 - edited.beats.size).coerceAtLeast(0)
-        val only = edited.copy(beats = edited.beats + List(missing) { BeatSpec() }, skipped = false)
-        return StagePreviewScene(doc.copy(slides = listOf(only)), PreviewPoint(0, beat - 1), PreviewPoint(0, beat))
+        val only = edited.copy(beats = edited.beats + List(missing) { BeatSpec() })
+        return StagePreviewScene(playing(doc, listOf(only)), PreviewPoint(0, beat - 1), PreviewPoint(0, beat))
     }
 
     /**
-     * The two slides of [preview] alone, the first carrying the previewed transition, from the
-     * first slide's last Build Step to the second slide's first. `null` when a slide is gone.
+     * The deck with only the two slides of [preview] playing, the first carrying the previewed
+     * transition, from the first slide's last Build Step to the second slide's first. `null` when a
+     * slide is gone.
      */
     fun transitionScene(document: DeckDocument, preview: StageTransitionPreview): StagePreviewScene? {
         val from = document.slides.firstOrNull { it.id == preview.fromSlideId } ?: return null
         val to = document.slides.firstOrNull { it.id == preview.toSlideId } ?: return null
-        val slides = listOf(from.copy(transition = preview.transition, skipped = false), to.copy(skipped = false))
         return StagePreviewScene(
-            document.copy(slides = slides),
+            playing(document, listOf(from.copy(transition = preview.transition), to)),
             PreviewPoint(0, (from.beats.size - 1).coerceAtLeast(0)),
             PreviewPoint(1, 0),
         )
+    }
+
+    /**
+     * [document] with only [played] playing, in that order. Every other slide stays in the deck as
+     * a skipped slide, so what the played slides reference by id still resolves: a zoom thumbnail
+     * draws its target, a reprise inherits its hub, and a zoom transition finds its via node.
+     * Scene indices count the played slides only, because the animatic leaves skipped slides out.
+     */
+    private fun playing(document: DeckDocument, played: List<SlideSpec>): DeckDocument {
+        val ids = played.mapTo(HashSet()) { it.id }
+        val rest = document.slides.filterNot { it.id in ids }.map { it.copy(skipped = true) }
+        return document.copy(slides = rest + played.map { it.copy(skipped = false) })
     }
 }
 

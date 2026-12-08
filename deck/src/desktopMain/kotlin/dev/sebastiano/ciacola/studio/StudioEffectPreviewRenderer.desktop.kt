@@ -29,7 +29,10 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
+import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
@@ -37,6 +40,7 @@ import dev.sebastiano.ciacola.timeline.EffectPreviewRenderer
 import dev.sebastiano.ciacola.timeline.EffectPreviewRequest
 import dev.sebastiano.ciacola.timeline.EffectPreviewSubject
 import dev.sebastiano.ciacola.timeline.PreviewPoint
+import dev.sebastiano.ciacola.timeline.TRANSITION_PREVIEW_ZOOM_VIA
 import dev.sebastiano.ciacola.timeline.TransitionPreviewRequest
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 
@@ -156,13 +160,23 @@ internal object EffectPreviewDocuments {
             frame = FrameSpec(x = x, y = (stage.height - letterSize * 1.2) / 2, w = 900.0, h = letterSize * 1.2),
             text = TextPayload(value = RichTextValue.Plain(text), size = letterSize, weight = 800, align = "center"),
         )
+        val bId = "$SLIDE_ID-b"
+        // A zoom flies through a thumbnail of the next slide. Without one (and a `via` naming it)
+        // the stage falls back to a dissolve, so the Zoom sample carries its own. A request with a
+        // `via` gets it whatever its type, so other types can be compared on the same slides.
+        val zoom = request.transition.type == TransitionType.Zoom || request.transition.via != null
+        val thumbnail = NodeSpec(
+            id = TRANSITION_PREVIEW_ZOOM_VIA,
+            frame = FrameSpec(x = 120.0, y = 360.0, w = 640.0, h = 360.0),
+            zoom = ZoomPayload(target = bId, border = StrokeSpec(color = "accent", width = 6.0)),
+        )
         val a = SlideSpec(
             id = "$SLIDE_ID-a",
-            nodes = listOf(letter("$NODE_ID-a", "A", 860.0), disc(200.0, 340.0, 400.0)),
-            transition = request.transition,
+            nodes = listOf(letter("$NODE_ID-a", "A", 860.0), if (zoom) thumbnail else disc(200.0, 340.0, 400.0)),
+            transition = if (zoom && request.transition.via == null) request.transition.copy(via = TRANSITION_PREVIEW_ZOOM_VIA) else request.transition,
         )
         val b = SlideSpec(
-            id = "$SLIDE_ID-b",
+            id = bId,
             background = Fill.Solid(SLIDE_B_BACKGROUND),
             nodes = listOf(letter("$NODE_ID-b", "B", 160.0), disc(1100.0, 190.0, 700.0)),
         )

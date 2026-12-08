@@ -153,10 +153,13 @@ internal object TransitionCatalog {
         }
     }
 
-    /** The preview of [type] between the two sample slides, with the type's defaults. */
+    /**
+     * The preview of [type] between the two sample slides, with the type's defaults. A zoom flies
+     * through the sample's thumbnail of the second slide, so it names that thumbnail as `via`.
+     */
     fun previewRequest(type: TransitionType): TransitionPreviewRequest =
         TransitionPreviewRequest(
-            TransitionSpec(type = type),
+            TransitionSpec(type = type, via = if (type == TransitionType.Zoom) TRANSITION_PREVIEW_ZOOM_VIA else null),
             sweepMs = if (type == TransitionType.None) 400 else 900,
             // Mid-way a fade through colour is only the colour: rest a little earlier, where both slides show.
             stillFraction = 0.35f,

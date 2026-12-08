@@ -81,6 +81,12 @@ data class TransitionPreviewRequest(
 )
 
 /**
+ * The id of the zoom thumbnail on the first sample slide of a transition preview. A request whose
+ * transition names it as `via` gets the thumbnail, which targets the second sample slide.
+ */
+const val TRANSITION_PREVIEW_ZOOM_VIA = "transition-preview-zoom"
+
+/**
  * Draws effect and transition previews with the real effect code. Studio provides one; without it
  * the pickers show a plain placeholder. `playing` is true only while the choice is hovered or
  * focused, so a preview that is not looked at does no work after its first frame.

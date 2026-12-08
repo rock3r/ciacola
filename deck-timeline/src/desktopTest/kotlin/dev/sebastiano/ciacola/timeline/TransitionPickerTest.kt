@@ -106,4 +106,11 @@ class TransitionPickerTest {
         waitForIdle()
         assertEquals(TransitionType.Cube, controller.transitionOfA()?.type)
     }
+
+    @Test
+    fun `only the zoom preview names the sample thumbnail it flies through`() {
+        val requests = allTransitionPreviewRequests()
+        assertEquals(TRANSITION_PREVIEW_ZOOM_VIA, requests.getValue(TransitionType.Zoom.name).transition.via)
+        assertTrue(requests.filterKeys { it != TransitionType.Zoom.name }.values.all { it.transition.via == null })
+    }
 }
