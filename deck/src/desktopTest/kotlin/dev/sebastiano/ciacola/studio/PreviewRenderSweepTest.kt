@@ -28,8 +28,8 @@ import kotlin.test.assertTrue
 /**
  * Renders the preview of EVERY effect in the standard registry and EVERY transition type, in the
  * dark and light Studio themes, at several points of its motion. Each preview must show something
- * (not only the background) and must change over its motion. Writes a summary to
- * `build/preview-sweep.txt`.
+ * (not only the background) and must change over its motion. Split into parts so each test stays
+ * inside the per-test time limit.
  */
 @OptIn(ExperimentalTestApi::class)
 class PreviewRenderSweepTest {
@@ -76,33 +76,46 @@ class PreviewRenderSweepTest {
         return failures
     }
 
-    @Test
-    fun `every effect and every transition previews something that moves, in both themes`() {
-        val effects = allEffectPreviewRequests().mapValues { (_, request) ->
-            { f: Float -> Subject.Effect(request.copy(stillFraction = f)) }
-        }
-        val transitions = allTransitionPreviewRequests().mapValues { (_, request) ->
-            { f: Float -> Subject.Transition(request.copy(stillFraction = f)) }
-        }
-        val report = StringBuilder()
-        val all = linkedMapOf<String, String>()
-        for (dark in listOf(true, false)) {
-            val theme = if (dark) "dark" else "light"
-            var effectFailures: Map<String, String> = emptyMap()
-            var transitionFailures: Map<String, String> = emptyMap()
-            runComposeUiTest { effectFailures = sweep(effects, dark) }
-            runComposeUiTest { transitionFailures = sweep(transitions, dark) }
-            report.appendLine("[$theme] effects: ${effects.size - effectFailures.size}/${effects.size} pass")
-            effectFailures.forEach { (k, v) -> report.appendLine("  effect $k: $v").also { all["$theme effect $k"] = v } }
-            report.appendLine("[$theme] transitions: ${transitions.size - transitionFailures.size}/${transitions.size} pass")
-            transitionFailures.forEach { (k, v) -> report.appendLine("  transition $k: $v").also { all["$theme transition $k"] = v } }
-        }
-        File("build").mkdirs()
-        File("build/preview-sweep.txt").writeText(report.toString())
-        println(report)
-        val unexpected = all.filterKeys { key -> EXPECTED.none { key.endsWith(it) } }
-        assertTrue(unexpected.isEmpty(), "previews that do not work:\n" + unexpected.entries.joinToString("\n") { "${it.key}: ${it.value}" })
+    private val effects: Map<String, (Float) -> Subject> = allEffectPreviewRequests().mapValues { (_, request) ->
+        { f: Float -> Subject.Effect(request.copy(stillFraction = f)) }
     }
+    private val transitions: Map<String, (Float) -> Subject> = allTransitionPreviewRequests().mapValues { (_, request) ->
+        { f: Float -> Subject.Transition(request.copy(stillFraction = f)) }
+    }
+
+    /** Every [PARTS]th effect from [part] on, so slow effects spread out and each test stays well inside the time limit. */
+    private fun effectsPart(part: Int): Map<String, (Float) -> Subject> =
+        effects.keys.sorted().filterIndexed { i, _ -> i % PARTS == part }.associateWith { effects.getValue(it) }
+
+    private fun check(kind: String, subjects: Map<String, (Float) -> Subject>, dark: Boolean) {
+        var failures: Map<String, String> = emptyMap()
+        runComposeUiTest { failures = sweep(subjects, dark) }
+        val theme = if (dark) "dark" else "light"
+        println("[$theme] $kind: ${subjects.size - failures.size}/${subjects.size} pass")
+        failures.forEach { (k, v) -> println("  $kind $k: $v") }
+        assertTrue(subjects.isNotEmpty())
+        assertTrue(failures.isEmpty(), "[$theme] $kind previews that do not work:\n" + failures.entries.joinToString("\n") { "${it.key}: ${it.value}" })
+    }
+
+    @Test fun `effects, part 1 of 4, preview something that moves, dark`() = check("effects", effectsPart(0), dark = true)
+
+    @Test fun `effects, part 2 of 4, preview something that moves, dark`() = check("effects", effectsPart(1), dark = true)
+
+    @Test fun `effects, part 3 of 4, preview something that moves, dark`() = check("effects", effectsPart(2), dark = true)
+
+    @Test fun `effects, part 4 of 4, preview something that moves, dark`() = check("effects", effectsPart(3), dark = true)
+
+    @Test fun `effects, part 1 of 4, preview something that moves, light`() = check("effects", effectsPart(0), dark = false)
+
+    @Test fun `effects, part 2 of 4, preview something that moves, light`() = check("effects", effectsPart(1), dark = false)
+
+    @Test fun `effects, part 3 of 4, preview something that moves, light`() = check("effects", effectsPart(2), dark = false)
+
+    @Test fun `effects, part 4 of 4, preview something that moves, light`() = check("effects", effectsPart(3), dark = false)
+
+    @Test fun `every transition previews something that moves, dark`() = check("transitions", transitions, dark = true)
+
+    @Test fun `every transition previews something that moves, light`() = check("transitions", transitions, dark = false)
 
     /** Share of pixels that differ clearly from the background (the top-left corner). */
     private fun drawnShare(image: BufferedImage): Double {
@@ -141,8 +154,6 @@ class PreviewRenderSweepTest {
     private companion object {
         const val TAG = "preview-sweep"
         const val MIN_DRAWN = 0.004
-
-        /** Previews known not to pass, each with its reason (kept empty when all pass). */
-        val EXPECTED: Set<String> = emptySet()
+        const val PARTS = 4
     }
 }
