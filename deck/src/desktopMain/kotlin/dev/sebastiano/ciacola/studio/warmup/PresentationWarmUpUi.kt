@@ -36,6 +36,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.studio.AppBarButton
+import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import java.awt.AWTEvent
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
@@ -393,6 +394,8 @@ fun PresentationWarmUpNotice(
                     )
                 },
                 style = JewelTheme.tooltipStyle.let { base -> remember(base) { immediateTooltipStyle(base) } },
+                // Above the button, so the note never covers it.
+                tooltipPlacement = TooltipAboveComponent,
             ) {
                 DefaultButton(
                     onClick = onPresentNow,
