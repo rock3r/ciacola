@@ -48,8 +48,8 @@ object SegmentPlanner {
                 if (build.beat != beat && step == null) continue
                 // Clip playback builds drive the image's own playhead, not segment tracks.
                 if (build is Build.Playback || build is Build.Sim) continue
-                // Beat 0 only runs Enter builds as the Entrance segment.
-                if (beat == 0 && build !is Build.Enter) continue
+                // Beat 0 (the Entrance) plays enters, exits and emphasis; a beat-0 change is the resting base.
+                if (beat == 0 && build is Build.Change) continue
 
                 val taskIndex = tasks.size
                 val phase = phaseOf(build)

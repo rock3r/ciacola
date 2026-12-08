@@ -198,7 +198,7 @@ object DocumentMotionEvaluator {
             ((clock.segment as? DocSegment.AtStart)?.slideId == slide.id || (clock.segment as? DocSegment.Cross)?.toSlideId == slide.id)
 
         val checkBeatForVisibility = when {
-            isPreEntrance -> -1
+            isPreEntrance || activeBuildBeat == 0 -> -1 // The Entrance starts from the pre-entrance state.
             isRestingOnSlide -> toBeat
             else -> fromBeat
         }

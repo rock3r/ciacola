@@ -47,7 +47,30 @@ data class TimelineBlockBar(
     val sharedKey: String? = null,
     val defaultOffsetXDp: Float = 0f,
     val defaultOffsetYDp: Float = 0f,
+    /**
+     * Where the bar's start is bound to, in timeline ms: the end of the animation it follows
+     * (After previous), or the start it shares before its own delay (With previous). `null` when
+     * the bar simply starts with its step. The lane draws a lead line from here to the bar.
+     */
+    val leadAnchorMs: Int? = null,
+    /** The bar starts after another animation ends (`after`, or an earlier build of its element). */
+    val isChained: Boolean = false,
 )
+
+/**
+ * The [TimelineBlockBar.leadAnchorMs] of [track] within its step: the end of the animation it
+ * follows when it is sequenced, else its start before [build]'s own delay when it has one.
+ * `null` when nothing binds the start, or when the anchor is not before or at the start
+ * (reduced motion starts every build at 0).
+ */
+internal fun timelineLeadAnchorMs(track: dev.sebastiano.ciacola.document.TrackPlan, build: dev.sebastiano.ciacola.document.Build?): Int? {
+    val anchor = when {
+        track.isSequenced -> track.dependencyEndMs
+        (build?.delayMs ?: 0) > 0 -> track.startMs - build!!.delayMs!!
+        else -> return null
+    }
+    return anchor.takeIf { it in 0..track.startMs }
+}
 
 /**
  * One timeline row. [label] is the full description (build or target slide, and element) for the

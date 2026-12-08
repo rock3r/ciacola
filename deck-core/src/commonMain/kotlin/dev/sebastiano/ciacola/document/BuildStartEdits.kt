@@ -28,6 +28,9 @@ enum class BuildStart(val label: String) {
  *   one before ([DeckStructureEdits.deleteBeat], which also merges notes and shifts later steps). After
  *   previous then sets `after` to the previous build: `node#id`, or `node` when it is that node's
  *   last build on the step, giving it a free `bN` id when it needs one.
+ *
+ * Exits and emphasis merged into step 0 play in the slide's entrance, timed like on any other step.
+ * A change cannot join step 0: there it is part of the slide's resting state and never animates.
  */
 object BuildStartEdits {
 
@@ -62,7 +65,11 @@ object BuildStartEdits {
         val target = order[i]
         // A previous build behind empty steps is out of reach: joining it would drop those clicks.
         val prev = order.getOrNull(i - 1)?.takeIf { it.build.beat >= target.build.beat - 1 }
-        if (startAt(order, i) == BuildStart.WithSlide) return setOf(BuildStart.WithSlide)
+        val current = startAt(order, i)
+        if (current == BuildStart.WithSlide) return setOf(BuildStart.WithSlide)
+        // Step 0 plays the slide's entrance, where a change is the slide's resting state and never animates.
+        val landsOnStepZero = target.build.beat == 0 || (target.build.beat == 1 && prev?.build?.beat == 0)
+        if (target.build is Build.Change && landsOnStepZero) return setOf(BuildStart.OnClick, current)
         return buildSet {
             add(BuildStart.OnClick)
             // Builds of one node on one step always play one after another, so "with" needs another node.
