@@ -96,6 +96,9 @@ class RenderSession private constructor(
     private val mountedLoopOriginStarts = HashMap<String, LoopStartSpec?>()
     private var lastPresentClockDomain: PresentClockDomain? = null
 
+    /** Each mounted loop's last elapsed time, so a switch to the free clock can carry it on. */
+    private val lastLoopElapsed = HashMap<String, Long>()
+
     private enum class PresentClockDomain {
         MasterPlayhead,
         FreeClock,
@@ -357,23 +360,41 @@ class RenderSession private constructor(
     private fun currentPresentRawMillis(): Long {
         val masterMs = masterPlayheadMillis()
         val domain = if (masterMs != null) PresentClockDomain.MasterPlayhead else PresentClockDomain.FreeClock
+        val rawMs = masterMs ?: freeClockMillis()
         if (lastPresentClockDomain != null && lastPresentClockDomain != domain) {
-            // Do not carry mounted-loop timestamps across incompatible clock domains.
+            // Timestamps do not carry across clock domains, so the origins are dropped. On a switch
+            // to the free clock (a scrub released, playback stopped), each mounted loop is re-based
+            // so it carries on from the progress it had instead of jumping back to its start.
+            val carried = if (domain == PresentClockDomain.FreeClock) HashMap(lastLoopElapsed) else emptyMap()
             mountedLoopOrigins.clear()
             mountedLoopOriginSlides.clear()
             mountedLoopOriginStarts.clear()
+            lastLoopElapsed.clear()
+            for ((loopId, elapsed) in carried) {
+                if ((mountedLoopCounts[loopId] ?: 0) <= 0) continue
+                val start = document.loopConfigs[loopId]?.start?.takeUnless { it.isDefault }
+                mountedLoopOrigins[loopId] = rawMs - elapsed - (start?.effectiveDelayMs ?: 0L)
+                mountedLoopOriginSlides[loopId] = currentStructuralClock().segment.loopStartSlideId()
+                mountedLoopOriginStarts[loopId] = start
+            }
         }
         lastPresentClockDomain = domain
-        return masterMs ?: freeClockMillis()
+        return rawMs
     }
 
     private fun forgetLoopOrigin(loopId: String) {
+        lastLoopElapsed.remove(loopId)
         mountedLoopOrigins.remove(loopId)
         mountedLoopOriginSlides.remove(loopId)
         mountedLoopOriginStarts.remove(loopId)
     }
 
-    private fun elapsedLoopSinceActivation(loopId: String, rawMs: Long): Long {
+    private fun elapsedLoopSinceActivation(loopId: String, rawMs: Long): Long =
+        computeElapsedLoopSinceActivation(loopId, rawMs).also {
+            if ((mountedLoopCounts[loopId] ?: 0) > 0) lastLoopElapsed[loopId] = it
+        }
+
+    private fun computeElapsedLoopSinceActivation(loopId: String, rawMs: Long): Long {
         val explicitOrigin = loopActivationOriginMillis(loopId, rawMs)
         if (explicitOrigin != null) {
             return (rawMs - explicitOrigin).coerceAtLeast(0L)

@@ -38,14 +38,16 @@ internal object DeckPhysicsValidation {
                 )
             }
         }
+        // Constraints may only join bodies; constraint ids share [ids] just to stay unique.
+        val bodyIds = physics.bodies.mapTo(hashSetOf()) { it.id }
         for ((i, c) in physics.constraints.withIndex()) {
             val cAddr = "$addr/constraints[$i]"
             c.id?.let { id -> if (!ids.add(id)) issues += loadError("PHYSICS_DUPLICATE_BODY", cAddr, "Constraint id '$id' is already used by a body or constraint.") }
             if (c.kind != "pin" && c.kind != "distance") {
                 issues += loadError("PHYSICS_UNKNOWN_CONSTRAINT", cAddr, "Unknown constraint '${c.kind}'; expected pin or distance.")
             }
-            if (c.body !in ids) issues += loadError("PHYSICS_UNKNOWN_BODY", cAddr, "Constraint references unknown body '${c.body}'.")
-            c.to?.let { if (it !in ids) issues += loadError("PHYSICS_UNKNOWN_BODY", cAddr, "Constraint references unknown body '$it'.") }
+            if (c.body !in bodyIds) issues += loadError("PHYSICS_UNKNOWN_BODY", cAddr, "Constraint references unknown body '${c.body}'.")
+            c.to?.let { if (it !in bodyIds) issues += loadError("PHYSICS_UNKNOWN_BODY", cAddr, "Constraint references unknown body '$it'.") }
             if (c.kind == "distance" && c.to == null && c.toAnchor == null) {
                 issues += loadError("PHYSICS_MISSING_ANCHOR", cAddr, "A distance constraint needs 'to' or a fixed 'toAnchor'.")
             }

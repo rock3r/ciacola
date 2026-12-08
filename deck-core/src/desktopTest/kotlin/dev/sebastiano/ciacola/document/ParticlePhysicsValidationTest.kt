@@ -248,6 +248,15 @@ class ParticlePhysicsValidationTest {
         assertEquals(listOf("PHYSICS_ATTACH_IGNORED"), chained)
         val clash = codes("""{ "bodies": [ { "id": "a", "w": 10, "h": 10 } ], "constraints": [ { "id": "a", "kind": "pin", "body": "a" } ] }""")
         assertTrue("PHYSICS_DUPLICATE_BODY" in clash, "$clash")
+        // A constraint joins bodies only: naming another constraint's id is an unknown body.
+        val onConstraint = codes(
+            """{ "bodies": [ { "id": "a", "w": 10, "h": 10 } ], "constraints": [
+                { "id": "nail", "kind": "pin", "body": "a" },
+                { "kind": "pin", "body": "nail" },
+                { "kind": "distance", "body": "a", "to": "nail" }
+            ] }""",
+        )
+        assertEquals(2, onConstraint.count { it == "PHYSICS_UNKNOWN_BODY" }, "$onConstraint")
     }
 
     @Test
