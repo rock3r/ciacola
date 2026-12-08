@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildStart
+import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -15,6 +17,7 @@ import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.qa.findSkiaLayer
 import dev.sebastiano.ciacola.qa.runOnEdt
+import dev.sebastiano.ciacola.studio.StudioInspectorTab
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.io.File
@@ -22,13 +25,16 @@ import javax.imageio.ImageIO
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.seconds
 import org.junit.Rule
 
 /**
  * Real-window check that a build step with `autoAdvanceMs` rests on the Timeline for that delay,
  * not for the click hold. Slide 1 auto-advances after 200 ms on its first two build steps and
- * waits for a click on the third. Set `CIACOLA_SPECTRE_CAPTURE_DIR` to save the Timeline panel.
+ * waits for a click on the third. The Inspector shows the build that opens step 2 as
+ * "After previous" with a 200 ms delay, and choosing "On click" there turns step 1's auto-advance
+ * off. Set `CIACOLA_SPECTRE_CAPTURE_DIR` to save the Timeline panel and the Inspector.
  */
 class TimelineAutoAdvanceHoldSpectreTest {
 
@@ -72,11 +78,12 @@ class TimelineAutoAdvanceHoldSpectreTest {
         ),
     )
 
-    private suspend fun QaStudio.captureTimeline(name: String) {
+    /** Saves the window, and the part of it under [tag], when `CIACOLA_SPECTRE_CAPTURE_DIR` is set. */
+    private suspend fun QaStudio.captureTagged(name: String, tag: String) {
         capture("$name-window.png")
         val dir = captureDir ?: return
         val image = screenshot(settleDelayMs = 40L)
-        val panel = automator.findOneByTestTag("ciacola-doc-timeline-panel")?.boundsOnScreen ?: return
+        val panel = automator.findOneByTestTag(tag)?.boundsOnScreen ?: return
         val (origin, layerWidth) = runOnEdt { checkNotNull(findSkiaLayer(window)).let { it.locationOnScreen to it.width } }
         val scale = image.width.toDouble() / layerWidth
         val x = ((panel.x - origin.x) * scale).roundToInt().coerceIn(0, image.width - 1)
@@ -85,6 +92,8 @@ class TimelineAutoAdvanceHoldSpectreTest {
         val h = (panel.height * scale).roundToInt().coerceAtMost(image.height - y)
         ImageIO.write(image.getSubimage(x, y, w, h), "png", File(dir, "$name.png"))
     }
+
+    private fun QaStudio.slide() = store.document.slides.first()
 
     @Test
     fun autoAdvanceBuildStepsRestForTheirDelay(): Unit = runSpectreTest(timeout = 180.seconds) {
@@ -103,11 +112,37 @@ class TimelineAutoAdvanceHoldSpectreTest {
             }
             settle()
             waitForWindowVisualIdle()
-            captureTimeline("timeline-auto-advance-hold")
-
+            captureTagged("timeline-auto-advance-hold", "ciacola-doc-timeline-panel")
             val spans = controller.snapshot.snapshot.stateSpans
+
+            // "two" opens step 2, which step 1 moves on to after 200 ms.
+            onUi {
+                val track = controller.snapshot.trackRefsByTrackId.values
+                    .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                    .single { it.nodeId == "two" }
+                controller.selectTrack(track.trackId)
+                studioWorkspace.activeTab = StudioInspectorTab.Animate
+            }
+            settle()
+            automator.waitForNode(tag = "ciacola-animate-section-track-effect", timeout = 5.seconds)
+            settle()
+            waitForWindowVisualIdle()
+            captureTagged("inspector-auto-advance-start", "ciacola-studio-unified-inspector")
             fun holdMs(beat: Int) = spans.single { it.isHold && it.sceneIndex == 0 && it.frameIndex == beat }.durationMs
             assertEquals(listOf(200, 200, 1_500), (0..2).map(::holdMs), "Holds follow autoAdvanceMs on screen")
+            assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(slide(), "two", 0))
+            assertEquals(200, BuildStartEdits.autoAdvanceWaitMs(slide(), "two", 0))
+
+            // Choosing On click with the pointer turns step 1's auto-advance off; undo brings it back.
+            automator.click(automator.findByText("On click", true).first())
+            settle()
+            assertNull(slide().beats[1].autoAdvanceMs)
+            assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(slide(), "two", 0))
+            waitForWindowVisualIdle()
+            captureTagged("inspector-auto-advance-start-on-click", "ciacola-studio-unified-inspector")
+            onUi { store.undo() }
+            settle()
+            assertEquals(200, slide().beats[1].autoAdvanceMs)
         }
     }
 }
