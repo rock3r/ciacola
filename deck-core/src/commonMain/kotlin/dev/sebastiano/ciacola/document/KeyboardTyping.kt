@@ -20,6 +20,7 @@ object KeyboardTyping {
     /**
      * Fits the keystrokes of [schedule] into [durationMs] when the build sets one: the last
      * keystroke then lands at the end of the build, and the gaps keep their (jittered) rhythm.
+     * Keystrokes that all start together (a single character) land at the end of the build.
      * Without a duration the typing speed sets the length.
      */
     fun fitToDuration(schedule: PieceSchedule, durationMs: Int?): PieceSchedule {
@@ -27,10 +28,12 @@ object KeyboardTyping {
         val lastStart = schedule.slots.maxOf { it.startMs }
         val keystroke = schedule.slots.first().durationMs.coerceAtMost(durationMs)
         val target = (durationMs - keystroke).coerceAtLeast(0)
-        if (lastStart <= 0) return schedule
-        val scale = target.toDouble() / lastStart
-        return schedule.copy(
-            slots = schedule.slots.map { it.copy(startMs = (it.startMs * scale).roundToInt(), durationMs = keystroke) },
-        )
+        val slots = if (lastStart <= 0) {
+            schedule.slots.map { it.copy(startMs = target, durationMs = keystroke) }
+        } else {
+            val scale = target.toDouble() / lastStart
+            schedule.slots.map { it.copy(startMs = (it.startMs * scale).roundToInt(), durationMs = keystroke) }
+        }
+        return schedule.copy(slots = slots)
     }
 }

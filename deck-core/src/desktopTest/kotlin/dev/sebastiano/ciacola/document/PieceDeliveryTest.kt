@@ -140,6 +140,10 @@ class PieceDeliveryTest {
         val fitted = track(text("abcd", Build.Enter(beat = 1, effect = "keyboard", durationMs = 1000)))
         assertEquals(1000, fitted.pieces!!.spanMs)
         assertEquals(1000, fitted.endMs - fitted.startMs)
+        // A single character has one keystroke at 0: it still lasts the whole duration.
+        val single = track(text("a", Build.Enter(beat = 1, effect = "keyboard", durationMs = 1000)))
+        assertEquals(1000, single.pieces!!.spanMs)
+        assertEquals(1000, single.endMs - single.startMs)
     }
 
     @Test
