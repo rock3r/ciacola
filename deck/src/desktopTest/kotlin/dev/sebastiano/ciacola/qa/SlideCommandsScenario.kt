@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.qa
 
+import androidx.compose.ui.input.key.nativeKeyCode
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.spectre.core.AutomatorNode
 import dev.sebastiano.spectre.core.ComposeAutomator
 import dev.sebastiano.spectre.core.RobotDriver
@@ -23,6 +26,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
 /**
  * The scenario of [SlideCommandsShowTheirSlideSpectreTest]. It runs in its own JVM, because it starts
@@ -74,7 +78,7 @@ private class SlideCommandsRun(private val decks: File) {
         // Insert Slide: shows the new, empty slide after the current one.
         goToSlide(2)
         val beforeInsert = captureStage("insert-before")
-        key(KeyEvent.VK_N, KeyEvent.VK_META, KeyEvent.VK_SHIFT)
+        press(StudioActions.InsertSlide)
         assertShows(slide = 3, count = 76, command = "Insert Slide")
         val afterInsert = captureStage("insert-after")
         assertTrue(stageDifference(beforeInsert, afterInsert) > 10.0, "The stage shows the new, empty slide")
@@ -82,16 +86,16 @@ private class SlideCommandsRun(private val decks: File) {
 
         // Duplicate Slide: shows the copy, right after the original.
         goToSlide(2)
-        key(KeyEvent.VK_D, KeyEvent.VK_META, KeyEvent.VK_SHIFT)
+        press(StudioActions.DuplicateSlide)
         assertShows(slide = 3, count = 77, command = "Duplicate Slide")
         captureStage("duplicate-after")
 
         // Move Slide Down: keeps showing the moved slide.
-        key(KeyEvent.VK_DOWN, KeyEvent.VK_META, KeyEvent.VK_ALT)
+        press(StudioActions.MoveSlideDown)
         assertShows(slide = 4, count = 77, command = "Move Slide Down")
 
         // Delete Slide: shows the slide that took its place.
-        key(KeyEvent.VK_BACK_SPACE, KeyEvent.VK_META, KeyEvent.VK_SHIFT)
+        press(StudioActions.DeleteSlide)
         assertShows(slide = 4, count = 76, command = "Delete Slide")
         captureStage("delete-after")
     }
@@ -164,12 +168,12 @@ private class SlideCommandsRun(private val decks: File) {
         val stage = checkNotNull(waitForTag("ciacola-review-stage", timeoutMs = 5_000)).boundsOnScreen
         // An empty corner of the stage: takes the keyboard without selecting an element.
         click(stage.x + 6, stage.y + stage.height - 6)
-        key(KeyEvent.VK_ESCAPE)
+        press(StudioActions.Cancel)
         repeat(20) {
             val at = checkNotNull(breadcrumb()) { "No breadcrumb" }
             when {
-                at.slide < slide -> key(KeyEvent.VK_RIGHT)
-                at.slide > slide || at.build > 1 -> key(KeyEvent.VK_LEFT)
+                at.slide < slide -> press(StudioActions.Advance)
+                at.slide > slide || at.build > 1 -> press(StudioActions.GoBack)
                 else -> {
                     delay(800)
                     return
@@ -189,11 +193,23 @@ private class SlideCommandsRun(private val decks: File) {
         delay(250)
     }
 
-    private suspend fun key(code: Int, vararg modifiers: Int) {
+    /**
+     * Presses the app's own binding for [action], read from the keymap the app uses, so the test follows
+     * any change to the binding and the host's primary modifier (⌘ on macOS, Ctrl elsewhere).
+     */
+    private suspend fun press(action: JewelAction) {
+        val stroke = checkNotNull(StudioKeymap.Default.strokeFor(action)) { "${action.id} has no key binding" }
+        val modifiers = buildList {
+            if (stroke.ctrl) add(KeyEvent.VK_CONTROL)
+            if (stroke.meta) add(KeyEvent.VK_META)
+            if (stroke.alt) add(KeyEvent.VK_ALT)
+            if (stroke.shift) add(KeyEvent.VK_SHIFT)
+        }
         modifiers.forEach {
             robot.keyPress(it)
             delay(30)
         }
+        val code = stroke.key.nativeKeyCode
         robot.keyPress(code)
         delay(50)
         robot.keyRelease(code)
