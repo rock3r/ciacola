@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.EffectTier
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
@@ -56,14 +57,14 @@ class EffectCatalogTest {
         val glow = EffectCatalog.entries(registry, BuildEffectEdits.Kind.Enter, NodeKind.Text).single { it.declaration.id == "glowFill" }
         assertEquals(EffectCatalog.ContentCategory, glow.category)
         assertEquals("Glow fill", glow.name)
-        val preview = EffectCatalog.previewRequest(glow, NodeKind.Text, nodeText = null)
-        assertEquals(EffectPreviewSubject.Text(EffectCatalog.DEFAULT_SAMPLE_TEXT), preview.subject)
+        val preview = EffectCatalog.previewRequest(glow, NodeKind.Text)
+        assertEquals(EffectPreviewSubject.Text(EffectCatalog.SAMPLE_WORD), preview.subject)
         assertEquals(1200, preview.sweepMs)
         assertEquals("glowFill", assertIs<Build.Enter>(preview.build).effect)
         assertEquals(1, preview.build.beat)
 
         val hairline = EffectCatalog.entries(registry, BuildEffectEdits.Kind.Emphasis, NodeKind.Shape).single { it.declaration.id == "hairline" }
-        val hairlinePreview = EffectCatalog.previewRequest(hairline, NodeKind.Shape, nodeText = null)
+        val hairlinePreview = EffectCatalog.previewRequest(hairline, NodeKind.Shape)
         assertEquals(EffectPreviewSubject.Shape, hairlinePreview.subject)
         assertTrue(hairlinePreview.sweepMs >= 500, "a very short effect still gets a readable sweep")
         assertFalse("hairline" in ids(registry, BuildEffectEdits.Kind.Enter, NodeKind.Shape), "emphasis only")
@@ -113,16 +114,36 @@ class EffectCatalogTest {
     }
 
     @Test
-    fun `previews use the element's own short text, and a placeholder when there is no sample`() {
+    fun `previews use fixed sample content, never the element's own text`() {
         val dissolve = EffectCatalog.entries(standard, BuildEffectEdits.Kind.Enter, NodeKind.Text).single { it.declaration.id == "dissolve" }
-        assertEquals(EffectPreviewSubject.Text("Hello"), EffectCatalog.previewRequest(dissolve, NodeKind.Text, "Hello").subject)
-        val long = EffectCatalog.sampleText("A scene begins with a single line of prose")
-        assertTrue(long.length <= 18 && "A scene begins".startsWith(long.substringBefore(' ')), long)
-        assertEquals(EffectCatalog.DEFAULT_SAMPLE_TEXT, EffectCatalog.sampleText("   "))
+        assertEquals(EffectPreviewSubject.Text(EffectCatalog.SAMPLE_WORD), EffectCatalog.previewRequest(dissolve, NodeKind.Text).subject)
+        // A shape or image element previews on a simple shape when the effect can play on one.
+        assertEquals(EffectPreviewSubject.Shape, EffectCatalog.previewRequest(dissolve, NodeKind.Image).subject)
 
         val emerge = EffectCatalog.entries(standard, BuildEffectEdits.Kind.Enter, NodeKind.Loupe).single { it.declaration.id == LoupeGlass.EMERGE }
-        assertEquals(EffectPreviewSubject.None, EffectCatalog.previewRequest(emerge, NodeKind.Loupe, null).subject)
+        assertEquals(EffectPreviewSubject.Loupe, EffectCatalog.previewRequest(emerge, NodeKind.Loupe).subject)
         val lineDraw = EffectCatalog.entries(standard, BuildEffectEdits.Kind.Enter, NodeKind.Connector).single { it.declaration.id == "lineDraw" }
-        assertEquals(EffectPreviewSubject.Shape, EffectCatalog.previewRequest(lineDraw, NodeKind.Connector, null).subject)
+        assertEquals(EffectPreviewSubject.Shape, EffectCatalog.previewRequest(lineDraw, NodeKind.Connector).subject)
+    }
+
+    @Test
+    fun `piece delivery previews on several words or lines`() {
+        val text = EffectCatalog.entries(standard, BuildEffectEdits.Kind.Enter, NodeKind.Text)
+        val byPiece = text.firstOrNull { it.declaration.supportsPieceDelivery }
+        if (byPiece != null) {
+            assertEquals(
+                EffectPreviewSubject.Text(EffectCatalog.SAMPLE_WORDS),
+                EffectCatalog.previewRequest(byPiece, NodeKind.Text, DeliveryBy.Word).subject,
+            )
+            assertEquals(
+                EffectPreviewSubject.Text(EffectCatalog.SAMPLE_LINES),
+                EffectCatalog.previewRequest(byPiece, NodeKind.Text, DeliveryBy.Paragraph).subject,
+            )
+        }
+        // Every effect in the standard registry gets a preview subject.
+        val all = allEffectPreviewRequests()
+        assertTrue(all.isNotEmpty())
+        val missing = all.filterValues { it.subject == EffectPreviewSubject.None }.keys
+        assertTrue(missing.isEmpty(), "effects without a preview: $missing")
     }
 }

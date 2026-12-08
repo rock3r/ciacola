@@ -1,17 +1,19 @@
 package dev.sebastiano.ciacola.timeline
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import org.jetbrains.jewel.ui.component.IconActionButton
-import org.jetbrains.jewel.ui.icons.AllIconsKeys
-import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.bnorm.storyboard.easel.isEnterKey
+import dev.sebastiano.ciacola.ui.InspectorPickerButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,10 +78,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                 val pick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit = { nextKind, next ->
                     edit("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}") { BuildEffectEdits.withEffect(it, nextKind, next, node) }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.weight(1f)) { EffectPicker(controller.effects, node.kind, kind, effect, pick) }
-                    BrowseEffectsButton(controller, node, kind, effect, ref.trackId, pick)
-                }
+                EffectPickerField(controller, ref, node, build, kind, effect, pick)
             }
             val directions = BuildEffectEdits.orderedDirections(decl)
             if (directions.isNotEmpty()) {
@@ -206,81 +205,61 @@ internal object BuildChangeEdits {
     }
 }
 
-/** The effect dropdown: the node's compatible effects in Enter, Emphasis and Exit submenus. */
-@Composable
-private fun EffectPicker(
-    registry: BuildEffectRegistry,
-    nodeKind: NodeKind?,
-    kind: BuildEffectEdits.Kind,
-    effect: String,
-    onPick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit,
-) {
-    InspectorMenuComboBox(
-        labelContent = { Text("${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}", style = studioLabelStyle()) },
-        enabled = LocalInspectorEnabled.current,
-        modifier = Modifier.fillMaxWidth().testTag("ciacola-track-effect"),
-        content = {
-            for (group in BuildEffectEdits.Kind.entries) {
-                val effects = BuildEffectEdits.effectsFor(registry, group, nodeKind)
-                val key = group.name.lowercase()
-                submenu(
-                    enabled = effects.isNotEmpty(),
-                    submenu = {
-                        for (decl in effects) {
-                            selectableItem(
-                                selected = group == kind && decl.id == effect,
-                                onClick = { if (group != kind || decl.id != effect) onPick(group, decl) },
-                            ) {
-                                Text(
-                                    TimelineDisplayNames.effectName(decl.id, exit = group == BuildEffectEdits.Kind.Exit),
-                                    style = studioLabelStyle(),
-                                    modifier = Modifier.testTag("ciacola-track-effect-$key-${decl.id}"),
-                                )
-                            }
-                        }
-                    },
-                ) { Text(group.name, style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-track-effect-group-$key")) }
-            }
-        },
-    )
-}
-
 /**
- * Opens the effect browser for this build: the same choice as [EffectPicker], with a preview of
- * each effect. Picking one is one undo step.
+ * The build's effect ("Enter · Dissolve"), as one picker. Clicking it, Enter or Space opens the
+ * effect browser under it: every effect this element can use for an enter, emphasis or exit build,
+ * with previews. The hovered or highlighted effect plays on the element on stage, without editing
+ * the document. Picking a different effect is one undo step, and the stage then plays the build once.
  */
 @Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun BrowseEffectsButton(
+private fun EffectPickerField(
     controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
     node: NodeSpec,
+    build: Build,
     kind: BuildEffectEdits.Kind,
     effect: String,
-    targetKey: String,
     onPick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit,
 ) {
-    var open by remember(targetKey) { mutableStateOf(false) }
-    Box {
-        IconActionButton(
-            key = AllIconsKeys.Actions.Preview,
-            contentDescription = "Browse effects",
-            enabled = LocalInspectorEnabled.current,
+    var open by remember(ref.trackId) { mutableStateOf(false) }
+    val enabled = LocalInspectorEnabled.current
+    val label = "${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}"
+    Box(Modifier.fillMaxWidth()) {
+        InspectorPickerButton(
             onClick = { open = !open },
-            modifier = Modifier.size(24.dp).testTag("ciacola-track-effect-browse"),
-            tooltip = { Text("Browse effects with previews") },
-        )
+            contentDescription = "Effect: $label. Opens the effect browser",
+            modifier = Modifier
+                .fillMaxWidth()
+                // Enter or Space opens the browser on key-down; the key-up is eaten too, so the
+                // button's own key handling does not close it again.
+                .onPreviewKeyEvent { ev ->
+                    val opens = enabled && (ev.key.isEnterKey() || ev.key == Key.Spacebar)
+                    if (opens && ev.type == KeyEventType.KeyDown) open = true
+                    opens
+                }
+                .testTag("ciacola-track-effect"),
+        ) {
+            Text(label, style = studioLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        }
         if (open) {
             EffectBrowserPopup(
                 controller = controller,
                 nodeKind = node.kind,
-                nodeText = node.text?.value?.plainText,
                 initialKind = kind,
                 currentEffect = effect,
                 tagPrefix = "ciacola-effect-browser",
                 rootTag = "ciacola-effect-browser",
                 horizontalAlignment = Alignment.End,
-                onPick = { nextKind, decl -> if (nextKind != kind || decl.id != effect) onPick(nextKind, decl) },
+                onPick = { nextKind, decl ->
+                    if (nextKind != kind || decl.id != effect) onPick(nextKind, decl)
+                    controller.playChosenBuild(ref.slideId, ref.nodeId, ref.buildIndex)
+                },
                 onDismiss = { open = false },
+                previewBy = BuildEffectEdits.byOf(build),
+                stagePreview = { entry ->
+                    val next = BuildEffectEdits.withEffect(build, entry.kind, entry.declaration, node)
+                    StageEffectPreview(ref.slideId, ref.nodeId, ref.buildIndex, next, stageSweepMs(next))
+                },
             )
         }
     }

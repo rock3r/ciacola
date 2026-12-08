@@ -80,6 +80,7 @@ import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineStageOverlay
+import dev.sebastiano.ciacola.studio.StagePreviewOverlay
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
@@ -157,6 +158,14 @@ internal fun rememberDirectEditStageDecorator(
                     onSelectIssue = { issue ->
                         selectLintIssueOnStage(issue, animaticRef[0], studioWorkspace, store.document, appScope)
                     },
+                )
+                // The effect or transition a picker hovers or just applied, played over the stage
+                // without touching it.
+                StagePreviewOverlay(
+                    preview = timelineController.stagePreview,
+                    document = store.document,
+                    presentedSlideId = timelineController.currentPresentedSlideId,
+                    onFinished = { done -> if (timelineController.stagePreview == done) timelineController.stagePreview = null },
                 )
                 StageShortcutToastOverlay(
                     toast = studioWorkspace.lastShortcutToast,

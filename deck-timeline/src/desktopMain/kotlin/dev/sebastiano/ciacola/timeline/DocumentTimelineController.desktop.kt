@@ -320,6 +320,7 @@ class DocumentTimelineController(
      */
     var onAddAnimationRequest: ((nodeId: String) -> Unit)? = null
     var effectPreviewRenderer: EffectPreviewRenderer? by mutableStateOf(null) // Effect browser previews; null shows placeholders.
+    var stagePreview: StagePreview? by mutableStateOf(null) // Motion the stage plays over itself from a picker; never saved.
 
     /** Node whose tracks are highlighted (from stage/Design selection or a track click). */
     /** Builds held by "Copy builds" for pasting onto other nodes (see [DocumentTimelineBuildClipboard]). */

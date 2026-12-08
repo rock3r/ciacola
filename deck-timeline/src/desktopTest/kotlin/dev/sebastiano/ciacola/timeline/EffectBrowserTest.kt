@@ -34,6 +34,11 @@ class EffectBrowserTest {
             val id = (request.build as? Build.Enter)?.effect ?: (request.build as? Build.Emphasis)?.effect ?: (request.build as? Build.Exit)?.effect
             SideEffect { this.playing[id.orEmpty()] = playing }
         }
+
+        @Composable
+        override fun TransitionPreview(request: TransitionPreviewRequest, playing: Boolean, modifier: Modifier) {
+            SideEffect { this.playing["transition-${request.transition.type}"] = playing }
+        }
     }
 
     private fun DocumentTimelineController.buildsOf(nodeId: String): List<Build> =
@@ -66,13 +71,16 @@ class EffectBrowserTest {
         assertEquals("pulse", added.effect)
         assertEquals(emptyMap(), added.args, "default args")
         assertTrue(onAllNodesWithTag("ciacola-animate-add-menu", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        val played = assertIs<StageEffectPreview>(controller.stagePreview)
+        assertTrue(played.once, "the added animation plays once on stage")
+        assertEquals(added, played.build)
 
         runOnIdle { controller.store.undo() }
         assertEquals(before, controller.buildsOf("s1:prose"))
     }
 
     @Test
-    fun `the browse button swaps the build's effect in one undo step and resets its arguments`() = runComposeUiTest {
+    fun `the effect picker swaps the build's effect in one undo step and resets its arguments`() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         val track = controller.snapshot.trackRefsByTrackId.values
@@ -86,7 +94,7 @@ class EffectBrowserTest {
         }
         waitForIdle()
 
-        onNodeWithTag("ciacola-track-effect-browse", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
         waitForIdle()
         onNodeWithTag("ciacola-effect-browser", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performTextInput("zoom")

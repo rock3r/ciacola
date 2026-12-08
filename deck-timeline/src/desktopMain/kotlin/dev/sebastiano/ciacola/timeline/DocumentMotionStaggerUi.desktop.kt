@@ -220,21 +220,13 @@ fun DocumentMotionStaggerInspector(
                 InspectorSection(title = "Transition", testTag = "ciacola-animate-section-transition-type") {
                     // One grid for the pane: a fixed label column and controls that end on one edge (#172).
                     InspectorRow("Type", labelStyle = studioLabelStyle()) {
-                        InspectorMenuComboBox(
-                            labelContent = { Text(TimelineDisplayNames.transitionTypeName(transition.type), style = studioLabelStyle()) },
-                            enabled = LocalInspectorEnabled.current,
-                            modifier = Modifier
-                                .weight(1f)
-                                .studioActivatableFocus(focusRingColor)
-                                .testTag("ciacola-transition-type-dropdown"),
-                            content = {
-                                for (type in TransitionType.entries) {
-                                    selectableItem(
-                                        selected = transition.type == type,
-                                        onClick = { controller.updateTransitionType(selection.fromSlideId, type) },
-                                    ) { Text(TimelineDisplayNames.transitionTypeName(type), style = studioLabelStyle()) }
-                                }
-                            },
+                        // One picker with previews; hovering a type plays it on the real slides on stage.
+                        TransitionTypePickerField(
+                            controller = controller,
+                            fromSlideId = selection.fromSlideId,
+                            toSlideId = selection.toSlideId,
+                            transition = transition,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                     if (directionOptions.isNotEmpty()) {

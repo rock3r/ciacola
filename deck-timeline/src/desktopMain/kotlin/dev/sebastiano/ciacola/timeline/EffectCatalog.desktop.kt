@@ -7,9 +7,11 @@ import androidx.compose.ui.Modifier
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.EffectTier
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.TransitionSpec
 
 /**
  * One group of the effect browser: layer effects, text, path, content and motion presets. A tier
@@ -32,17 +34,24 @@ internal data class EffectCatalogEntry(
 internal data class EffectCatalogGroup(val category: EffectCategory, val entries: List<EffectCatalogEntry>)
 
 /**
- * What a preview shows the effect on: sample text, a sample shape, or nothing when the effect only
- * works on node types the browser has no cheap sample for (a loupe, for example).
+ * What a preview shows the effect on. Previews never use the element itself: they show fixed sample
+ * content that every effect is known to draw well, so each tile reads the same whatever the deck.
  */
 @Immutable
 sealed interface EffectPreviewSubject {
+    /** Sample text; several words or lines when the effect plays per piece. */
     @Immutable
     data class Text(val sample: String) : EffectPreviewSubject
 
+    /** A filled rounded rectangle, for shape, connector and image elements. */
     @Immutable
     data object Shape : EffectPreviewSubject
 
+    /** A glass loupe over a sample word, for the effects only a loupe can play. */
+    @Immutable
+    data object Loupe : EffectPreviewSubject
+
+    /** No sample can show the effect. */
     @Immutable
     data object None : EffectPreviewSubject
 }
@@ -61,14 +70,28 @@ data class EffectPreviewRequest(
 )
 
 /**
- * Draws an [EffectPreviewRequest] with the real effect code. Studio provides one; without it the
- * browser shows a plain placeholder. [playing] is true only while the entry is hovered or focused,
- * so a preview that is not looked at does no work after its first frame.
+ * A preview of one slide transition: [transition] between two sample slides. The preview sweeps
+ * it over [sweepMs] while it plays, and rests at [stillFraction] of it otherwise.
+ */
+@Immutable
+data class TransitionPreviewRequest(
+    val transition: TransitionSpec,
+    val sweepMs: Int,
+    val stillFraction: Float = 0.5f,
+)
+
+/**
+ * Draws effect and transition previews with the real effect code. Studio provides one; without it
+ * the pickers show a plain placeholder. `playing` is true only while the choice is hovered or
+ * focused, so a preview that is not looked at does no work after its first frame.
  */
 @Stable
 interface EffectPreviewRenderer {
     @Composable
     fun Preview(request: EffectPreviewRequest, playing: Boolean, modifier: Modifier)
+
+    @Composable
+    fun TransitionPreview(request: TransitionPreviewRequest, playing: Boolean, modifier: Modifier)
 }
 
 /**
@@ -80,6 +103,8 @@ internal data class EffectPreviewHint(
     val subject: EffectPreviewSubject? = null,
     val direction: String? = null,
     val sweepMs: Int? = null,
+    /** How a whole-node preview delivers the text instead, for an effect that only moves pieces. */
+    val by: DeliveryBy? = null,
 )
 
 /** The effect browser's model: built from the effect registry, never from a copy of it. */
@@ -99,8 +124,6 @@ internal object EffectCatalog {
 
     private val categoryOrder = listOf(LayerCategory, TextCategory, PathCategory, ContentCategory, MotionCategory)
 
-    const val DEFAULT_SAMPLE_TEXT: String = "Ciacola"
-    private const val MAX_SAMPLE_LENGTH = 18
     private const val MIN_SWEEP_MS = 500
     private const val MAX_SWEEP_MS = 2400
 
@@ -110,6 +133,11 @@ internal object EffectCatalog {
         "moveIn" to EffectPreviewHint(direction = "left"),
         "wipe" to EffectPreviewHint(direction = "right"),
         "lineDraw" to EffectPreviewHint(subject = EffectPreviewSubject.Shape),
+        // These spread their motion over the pieces of the text: played on the whole node they
+        // do nothing, so their previews deliver the sample per character.
+        "trackingBreathe" to EffectPreviewHint(by = DeliveryBy.Character),
+        "axisWave" to EffectPreviewHint(by = DeliveryBy.Character),
+        "auroraFill" to EffectPreviewHint(by = DeliveryBy.Word),
     )
 
     fun categoryOf(decl: BuildEffectDeclaration): EffectCategory = when {
@@ -171,52 +199,68 @@ internal object EffectCatalog {
         return listOfNotNull(restriction, duration).joinToString(" · ")
     }
 
-    /** What the preview of [decl] shows: the element's own kind where the effect supports it. */
-    fun subjectFor(decl: BuildEffectDeclaration, nodeKind: NodeKind?, nodeText: String?): EffectPreviewSubject {
-        val supportsText = NodeKind.Text in decl.supportedNodeKinds
-        val supportsShape = NodeKind.Shape in decl.supportedNodeKinds
-        val prefersShape = hints[decl.id]?.subject == EffectPreviewSubject.Shape ||
-            nodeKind == NodeKind.Shape || nodeKind == NodeKind.Connector
+    /**
+     * What the preview of [decl] shows: a sample shape for shape-like elements (when the effect can
+     * play on a shape), else sample text, else a sample loupe. Text that plays per piece ([by], or a
+     * text effect that always types or sets it piece by piece) gets several words or lines.
+     */
+    fun subjectFor(decl: BuildEffectDeclaration, nodeKind: NodeKind?, by: DeliveryBy = DeliveryBy.Whole): EffectPreviewSubject {
+        val kinds = decl.supportedNodeKinds
+        val prefersShape = hints[decl.id]?.subject == EffectPreviewSubject.Shape || nodeKind in SHAPE_LIKE
         return when {
-            prefersShape && supportsShape -> EffectPreviewSubject.Shape
-            supportsText -> EffectPreviewSubject.Text(sampleText(nodeText))
-            supportsShape -> EffectPreviewSubject.Shape
+            prefersShape && NodeKind.Shape in kinds -> EffectPreviewSubject.Shape
+            NodeKind.Text in kinds -> EffectPreviewSubject.Text(sampleText(decl, by))
+            NodeKind.Shape in kinds -> EffectPreviewSubject.Shape
+            NodeKind.Loupe in kinds -> EffectPreviewSubject.Loupe
             else -> EffectPreviewSubject.None
         }
     }
 
-    /** The element's own text when it is short enough to read in a thumbnail, else a sample word. */
-    fun sampleText(nodeText: String?): String {
-        val firstLine = nodeText?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
-        return when {
-            firstLine.isEmpty() -> DEFAULT_SAMPLE_TEXT
-            firstLine.length <= MAX_SAMPLE_LENGTH -> firstLine
-            else -> firstLine.substringBeforeLast(' ', firstLine.take(MAX_SAMPLE_LENGTH))
-                .take(MAX_SAMPLE_LENGTH)
-                .ifBlank { DEFAULT_SAMPLE_TEXT }
-        }
+    /** The sample text for [decl] delivered by [by]: one word, a few words, or two lines. */
+    fun sampleText(decl: BuildEffectDeclaration, by: DeliveryBy): String = when (pieceBy(decl, by)) {
+        DeliveryBy.Paragraph -> SAMPLE_LINES
+        DeliveryBy.Word, DeliveryBy.Character -> SAMPLE_WORDS
+        else -> if (decl.tier == EffectTier.Text) SAMPLE_WORDS else SAMPLE_WORD
     }
 
-    /** The preview of [entry]: a build of the entry's kind with the effect's default arguments. */
-    fun previewRequest(entry: EffectCatalogEntry, nodeKind: NodeKind?, nodeText: String?): EffectPreviewRequest {
+    /** [by] when [decl] can play text per that piece, else whole. */
+    fun pieceBy(decl: BuildEffectDeclaration, by: DeliveryBy): DeliveryBy = when {
+        by !in TEXT_PIECES -> DeliveryBy.Whole
+        !decl.supportsPieceDelivery || NodeKind.Text !in decl.supportedNodeKinds -> DeliveryBy.Whole
+        decl.tier == EffectTier.Content || decl.tier == EffectTier.Path -> DeliveryBy.Whole
+        else -> by
+    }
+
+    /**
+     * The preview of [entry]: a build of the entry's kind with the effect's default arguments,
+     * delivered by [by] when the effect can play text per that piece.
+     */
+    fun previewRequest(entry: EffectCatalogEntry, nodeKind: NodeKind?, by: DeliveryBy = DeliveryBy.Whole): EffectPreviewRequest {
         val decl = entry.declaration
         val hint = hints[decl.id]
         val direction = hint?.direction?.takeIf { it in decl.supportedDirections }
+        val delivery = if (by == DeliveryBy.Whole) hint?.by ?: by else by
+        val subject = subjectFor(decl, nodeKind, delivery)
+        val pieces = if (subject is EffectPreviewSubject.Text) pieceBy(decl, delivery) else DeliveryBy.Whole
         val build = when (entry.kind) {
             BuildEffectEdits.Kind.Enter -> Build.Enter(
-                beat = 1, effect = decl.id, direction = direction, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
+                beat = 1, effect = decl.id, direction = direction, by = pieces,
+                durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
             )
             BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(
-                beat = 1, effect = decl.id, direction = direction, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
+                beat = 1, effect = decl.id, direction = direction, by = pieces,
+                durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
             )
             BuildEffectEdits.Kind.Exit -> Build.Exit(
-                beat = 1, effect = decl.id, direction = direction, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
+                beat = 1, effect = decl.id, direction = direction, by = pieces,
+                durationMs = decl.defaultDurationMs, curve = decl.defaultCurve,
             )
         }
+        val sweep = hint?.sweepMs ?: (decl.defaultDurationMs * if (pieces == DeliveryBy.Whole) 1 else 2)
         return EffectPreviewRequest(
             build = build,
-            subject = subjectFor(decl, nodeKind, nodeText),
-            sweepMs = (hint?.sweepMs ?: decl.defaultDurationMs).coerceIn(MIN_SWEEP_MS, MAX_SWEEP_MS),
+            subject = subject,
+            sweepMs = sweep.coerceIn(MIN_SWEEP_MS, MAX_SWEEP_MS),
             // An instant effect has no middle: it rests on its result.
             stillFraction = when {
                 decl.defaultDurationMs <= 0 -> 1f
@@ -228,4 +272,30 @@ internal object EffectCatalog {
             },
         )
     }
+
+    /** Previews of every effect for every build kind, keyed `<kind>-<id>` and `<kind>-<id>-by-word`. */
+    fun allPreviewRequests(registry: BuildEffectRegistry): Map<String, EffectPreviewRequest> = buildMap {
+        for (kind in BuildEffectEdits.Kind.entries) {
+            for (entry in entries(registry, kind, nodeKind = null)) {
+                val key = "${kind.name.lowercase()}-${entry.declaration.id}"
+                put(key, previewRequest(entry, nodeKind = null))
+                if (pieceBy(entry.declaration, DeliveryBy.Word) == DeliveryBy.Word) {
+                    put("$key-by-word", previewRequest(entry, nodeKind = null, by = DeliveryBy.Word))
+                }
+            }
+        }
+    }
+
+    private val SHAPE_LIKE = setOf(NodeKind.Shape, NodeKind.Connector, NodeKind.Image)
+    private val TEXT_PIECES = setOf(DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character)
+    const val SAMPLE_WORD: String = "Ciacola"
+    const val SAMPLE_WORDS: String = "Make it move"
+    const val SAMPLE_LINES: String = "Make it\nmove"
 }
+
+/**
+ * Previews of every effect the browser can offer, keyed `<kind>-<id>` (plus `-by-word` for effects
+ * that can play text word by word). For tools and tests that check each preview draws and moves.
+ */
+fun allEffectPreviewRequests(registry: BuildEffectRegistry = BuildEffectRegistry.Standard): Map<String, EffectPreviewRequest> =
+    EffectCatalog.allPreviewRequests(registry)

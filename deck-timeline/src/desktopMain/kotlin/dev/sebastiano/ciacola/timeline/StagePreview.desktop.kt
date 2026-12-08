@@ -1,0 +1,145 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.runtime.Immutable
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.TransitionSpec
+
+/**
+ * Motion the stage plays over itself without changing anything: the effect or transition a
+ * picker hovers (in a loop), or the one just chosen (once, [once]). Studio draws it over the stage
+ * from a copy of the document, so it never edits the document, adds an undo step or moves the
+ * playhead. Clearing [DocumentTimelineController.stagePreview] shows the stage exactly as it was.
+ */
+@Immutable
+sealed interface StagePreview {
+    /** `true` to play once and clear itself (play-on-choose); `false` to loop while hovered. */
+    val once: Boolean
+
+    /** How long to sweep the motion when the renderer cannot measure it. */
+    val sweepMs: Int
+
+    /** Whether the stage shows this preview while [slideId] is the presented slide. */
+    fun showsOn(slideId: String?): Boolean
+}
+
+/**
+ * [build] in place of build [buildIndex] of node [nodeId] on slide [slideId], or added to the node
+ * when [buildIndex] is `null` (the Add Animation browser).
+ */
+@Immutable
+data class StageEffectPreview(
+    val slideId: String,
+    val nodeId: String,
+    val buildIndex: Int?,
+    val build: Build,
+    override val sweepMs: Int,
+    override val once: Boolean = false,
+) : StagePreview {
+    override fun showsOn(slideId: String?): Boolean = slideId == this.slideId
+}
+
+/** [transition] between slides [fromSlideId] and [toSlideId] (stored on [fromSlideId]). */
+@Immutable
+data class StageTransitionPreview(
+    val fromSlideId: String,
+    val toSlideId: String,
+    val transition: TransitionSpec,
+    override val sweepMs: Int,
+    override val once: Boolean = false,
+) : StagePreview {
+    override fun showsOn(slideId: String?): Boolean = slideId == fromSlideId || slideId == toSlideId
+}
+
+/** A Build Step of a slide in a preview document: [scene] is the slide's index, [frame] its step. */
+@Immutable
+data class PreviewPoint(val scene: Int, val frame: Int)
+
+/** A small copy of the deck that plays a [StagePreview] from [from] to [to]. */
+@Immutable
+data class StagePreviewScene(val document: DeckDocument, val from: PreviewPoint, val to: PreviewPoint)
+
+/** Builds the documents [StagePreview]s play. */
+object StagePreviewDocuments {
+    fun scene(document: DeckDocument, preview: StagePreview): StagePreviewScene? = when (preview) {
+        is StageEffectPreview -> effectScene(document, preview)
+        is StageTransitionPreview -> transitionScene(document, preview)
+    }
+
+    /**
+     * The slide of [preview] alone, with the previewed build in place, or `null` when the slide or
+     * node is gone. A build on step 0 plays with the slide, which a one-slide deck cannot replay, so
+     * an empty step is put in front and the build plays on step 1.
+     */
+    fun effectScene(document: DeckDocument, preview: StageEffectPreview): StagePreviewScene? {
+        DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
+        var doc = DocumentTimelineMutationSupport.updateNodeOnSlide(document, preview.slideId, preview.nodeId) { node ->
+            val index = preview.buildIndex
+            val builds = if (index != null && index in node.builds.indices) {
+                node.builds.toMutableList().also { it[index] = preview.build }
+            } else {
+                node.builds + preview.build
+            }
+            node.copy(builds = builds)
+        }
+        var beat = preview.build.beat
+        if (beat == 0) {
+            doc = DeckStructureEdits.insertBeat(doc, preview.slideId, 0)
+            beat = 1
+        }
+        val edited = doc.slides.first { it.id == preview.slideId }
+        // A new build may sit on a step the slide does not have yet (Add Animation adds it).
+        val missing = (beat + 1 - edited.beats.size).coerceAtLeast(0)
+        val only = edited.copy(beats = edited.beats + List(missing) { BeatSpec() }, skipped = false)
+        return StagePreviewScene(doc.copy(slides = listOf(only)), PreviewPoint(0, beat - 1), PreviewPoint(0, beat))
+    }
+
+    /**
+     * The two slides of [preview] alone, the first carrying the previewed transition, from the
+     * first slide's last Build Step to the second slide's first. `null` when a slide is gone.
+     */
+    fun transitionScene(document: DeckDocument, preview: StageTransitionPreview): StagePreviewScene? {
+        val from = document.slides.firstOrNull { it.id == preview.fromSlideId } ?: return null
+        val to = document.slides.firstOrNull { it.id == preview.toSlideId } ?: return null
+        val slides = listOf(from.copy(transition = preview.transition, skipped = false), to.copy(skipped = false))
+        return StagePreviewScene(
+            document.copy(slides = slides),
+            PreviewPoint(0, (from.beats.size - 1).coerceAtLeast(0)),
+            PreviewPoint(1, 0),
+        )
+    }
+}
+
+/**
+ * Plays build [buildIndex] of node [nodeId] on stage once, as the document now has it: the
+ * play-on-choose after a picker applied its edit. Does nothing when the build is gone.
+ */
+internal fun DocumentTimelineController.playChosenBuild(slideId: String, nodeId: String, buildIndex: Int) {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return
+    val build = node.builds.getOrNull(buildIndex) ?: return
+    stagePreview = StageEffectPreview(slideId, nodeId, buildIndex, build, stageSweepMs(build), once = true)
+}
+
+/** As [playChosenBuild], for the transition now stored on [fromSlideId]. */
+internal fun DocumentTimelineController.playChosenTransition(fromSlideId: String, toSlideId: String) {
+    if (store.document.slides.none { it.id == fromSlideId }) return
+    val transition = effectiveTransitionSpec(fromSlideId)
+    stagePreview = StageTransitionPreview(fromSlideId, toSlideId, transition, stageSweepMs(transition), once = true)
+}
+
+/**
+ * How long the stage sweeps [build] when the renderer cannot measure its step: its delay and
+ * duration, kept long enough to see and short enough to repeat often.
+ */
+internal fun stageSweepMs(build: Build): Int =
+    ((build.delayMs ?: 0) + (build.durationMs ?: DEFAULT_STAGE_SWEEP_MS)).coerceIn(MIN_STAGE_SWEEP_MS, MAX_STAGE_SWEEP_MS)
+
+/** As [stageSweepMs], for a transition. */
+internal fun stageSweepMs(transition: TransitionSpec): Int =
+    ((transition.delayMs ?: 0) + (transition.durationMs ?: DEFAULT_STAGE_SWEEP_MS)).coerceIn(MIN_STAGE_SWEEP_MS, MAX_STAGE_SWEEP_MS)
+
+private const val DEFAULT_STAGE_SWEEP_MS = 500
+private const val MIN_STAGE_SWEEP_MS = 400
+private const val MAX_STAGE_SWEEP_MS = 3000
