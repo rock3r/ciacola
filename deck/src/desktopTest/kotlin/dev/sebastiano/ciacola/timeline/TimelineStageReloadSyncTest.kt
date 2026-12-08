@@ -271,6 +271,55 @@ class TimelineStageReloadSyncTest {
         assertStageMatchesPlayhead(controller, animatic, "after the first slide gets shorter again")
     }
 
+    @Test
+    fun stageFollowsTheRemappedPlayheadWhenAGestureThatRetimedTheDeckCommits() = runComposeUiTest {
+        val document = twoSlideDeck(firstStepDelayMs = 0)
+        val store = createLoadedTestDeckStore(document)
+        val controller = DocumentTimelineController(store)
+        val storyboard = buildFoundationTestStoryboard(document = document, store = store)
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+
+        setContent {
+            scope = rememberCoroutineScope()
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            TimelineAnimaticSyncEffects(
+                timelineController = controller,
+                animatic = animatic,
+                appScope = scope,
+            )
+            Box(Modifier.size(480.dp, 270.dp)) {
+                Easel(animatic)
+            }
+        }
+        waitForIdle()
+
+        // Park inside the last build step of the deck.
+        val span = controller.snapshot.snapshot.stateSpans
+            .first { !it.isHold && !it.isBoundary && it.sceneIndex == 1 && it.durationMs > 200 }
+        runOnIdle { controller.seekToMs(span.startMs + 200, allowCrossSlide = true, isTimelineScrub = true) }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        assertStageMatchesPlayhead(controller, animatic, "before the gesture")
+
+        // A drag makes the first slide's step 3 s longer while the gesture is still active.
+        runOnIdle {
+            assertTrue(controller.beginGesture("Drag build delay"))
+            assertTrue(controller.updateBuildTiming("s1", "line", buildIndex = 0, delayMs = 3000, useActiveGesture = true))
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+
+        // Committing the gesture changes nothing else. The stage must still follow the playhead.
+        runOnIdle { controller.commitActiveGesture() }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        val newSpan = controller.snapshot.snapshot.stateSpans.first { it.stateIndex == span.stateIndex && !it.isHold }
+        assertNotEquals(span.startMs, newSpan.startMs, "The drag must move the later step in time")
+        assertEquals(newSpan.startMs + 200, controller.playheadMs, "The playhead moves with its step")
+        assertStageMatchesPlayhead(controller, animatic, "after the gesture commits")
+    }
+
     private fun twoSlideDeck(firstStepDelayMs: Int): DeckDocument {
         fun slide(id: String, delayMs: Int) = SlideSpec(
             id = id,

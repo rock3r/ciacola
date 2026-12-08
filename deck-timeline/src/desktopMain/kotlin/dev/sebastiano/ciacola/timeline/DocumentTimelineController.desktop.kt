@@ -179,7 +179,8 @@ class DocumentTimelineController(
     var lastRefreshDurationNanos: Long by mutableLongStateOf(0L)
         private set
 
-    private var activeGestureTx: EditTransaction? = null
+    // Snapshot state, so effects that wait for a gesture to end wake up when it commits or cancels.
+    private var activeGestureTx: EditTransaction? by mutableStateOf(null)
     private var lastSyncedDocument: DeckDocument? = null
     private var lastSyncedThemeName: String? = null
     private var lastSyncedReducedMotion: Boolean = false
@@ -824,6 +825,7 @@ class DocumentTimelineController(
             return true
         }
         if (store.hasOpenTransaction) {
+            activeGestureTx = null
             store.cancelActiveTransaction()
             refreshSnapshot()
             return true
