@@ -140,7 +140,7 @@ internal fun TimelineHeaderBand(
     val colors = JewelTheme.globalColors
     val accent = studioAccentColor()
     val isDark = JewelTheme.isDark
-    val transitionAccent = if (isDark) Color(0xFFA77BFF) else Color(0xFF7A4CE0)
+    val transitionAccent = timelineTransitionAccent(isDark)
     val reducedMotion = LocalReducedMotion.current || controller.isReducedMotion
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()

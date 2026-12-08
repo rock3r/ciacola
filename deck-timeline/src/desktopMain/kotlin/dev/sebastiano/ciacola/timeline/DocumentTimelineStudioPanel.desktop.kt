@@ -172,6 +172,9 @@ fun DocumentTimelineStudioPanel(
     val activeHasOwnRows = remember(docSnapshot, activeSceneIndex) {
         docSnapshot.snapshot.tracks.any { timelineRowGroupScene(it, docSnapshot.trackRefsByTrackId[it.trackId]) == activeSceneIndex }
     }
+    // Slide, beat and transition guides behind the track rows, at the header band's positions.
+    val boundaryGuides = remember(docSnapshot) { buildTimelineGuides(buildHeaderBandEntries(docSnapshot)) }
+    val guideColors = timelineGuideColors(isDark, globalColors.text.info)
     val noTracksMessage = if (activeHasOwnRows) "No matching tracks on this slide" else timelineNoTracksMessage(docSnapshot, activeSceneIndex)
     val clearSearch: (() -> Unit)? = if (activeHasOwnRows) ({ controller.trackSearchQuery = "" }) else null
     val noTracksBeforeRow = if (activeGroupRow >= 0 || filteredTracks.isEmpty()) -1 else
@@ -551,6 +554,13 @@ fun DocumentTimelineStudioPanel(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
+                            .timelineBoundaryGuides(
+                                guides = { boundaryGuides },
+                                viewport = controller.viewport,
+                                surface = surface,
+                                laneStartDp = { controller.viewport.layerColumnWidthDp.dp + 5.dp },
+                                colors = guideColors,
+                            )
                             // Up/Down from a focused row step through the rows and scroll the list.
                             .shortcut(StudioActions.TimelineNextTrack, enabled = !textInputHasFocus) {
                                 selectTrackRowFromKeyboard(+1)
