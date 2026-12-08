@@ -145,7 +145,7 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
         slider("opacity", "Far opacity", repeat.opacity?.to ?: 1.0, 0f..1f, 0.01f, 1.0) { v, r ->
             r.copy(opacity = RepeatRamp(from = r.opacity?.from, to = v))
         }
-        RepeatCheckRow("Colour ramp", "colors", repeat.colors != null) { on ->
+        RepeatCheckRow("Color ramp", "colors", repeat.colors != null) { on ->
             controller.editRepeat("Toggle repeat colours") { it?.copy(colors = if (on) DefaultRepeat.colors else null) }
         }
         repeat.colors?.let { colors ->

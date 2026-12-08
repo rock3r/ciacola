@@ -81,7 +81,8 @@ internal data class PreviewBrowserGroup<T>(val key: String, val label: String, v
 /**
  * A searchable list of choices, each with an animated preview tile, in a popup anchored to the
  * picker that opens it. Typing filters ([groupsFor] gets the query), `↑`/`↓` move the highlight,
- * Enter picks the highlighted choice (or the first match), Esc closes. The hovered or highlighted
+ * Enter picks the highlighted choice (or the first match of a search), Esc closes. Enter with no
+ * search and no highlight keeps the current choice and only closes. The hovered or highlighted
  * choice plays in its [tile] and, through [stagePreview], on stage
  * ([DocumentTimelineController.stagePreview]); the stage preview ends when nothing is highlighted
  * or the popup closes. Picking closes the popup, then calls [onPick] once.
@@ -146,7 +147,8 @@ internal fun <T> PreviewBrowserPopup(
             ev.key == Key.DirectionUp -> { move(-1); true }
             ev.key == Key.Escape -> { onDismiss(); true }
             ev.key.isEnterKey() -> {
-                (highlighted ?: items.firstOrNull())?.let(::pick)
+                val choice = previewBrowserEnterChoice(items, highlighted, query)
+                if (choice != null) pick(choice) else onDismiss()
                 true
             }
             else -> false
@@ -207,6 +209,16 @@ internal fun <T> PreviewBrowserPopup(
         }
     }
 }
+
+/**
+ * The choice Enter takes in a [PreviewBrowserPopup]: the [highlighted] one, else the first match
+ * of a non-blank [query]. With no highlight and no search it is `null`, so the current choice stays.
+ */
+internal fun <T> previewBrowserEnterChoice(
+    items: List<PreviewBrowserItem<T>>,
+    highlighted: PreviewBrowserItem<T>?,
+    query: String,
+): PreviewBrowserItem<T>? = highlighted ?: if (query.isNotBlank()) items.firstOrNull() else null
 
 @Composable
 private fun <T> PreviewList(

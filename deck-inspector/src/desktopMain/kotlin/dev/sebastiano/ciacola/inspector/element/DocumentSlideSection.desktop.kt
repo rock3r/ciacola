@@ -138,7 +138,7 @@ private fun SlideTitleRow(controller: DocumentElementInspectorController, slide:
     }
 }
 
-private enum class BackgroundKind(val label: String) { Theme("Theme"), Color("Colour"), Gradient("Gradient"), Image("Image") }
+private enum class BackgroundKind(val label: String) { Theme("Theme"), Color("Color"), Gradient("Gradient"), Image("Image") }
 
 private fun Fill?.kind(): BackgroundKind = when (this) {
     null -> BackgroundKind.Theme
@@ -177,7 +177,7 @@ private fun SlideBackgroundRows(controller: DocumentElementInspectorController, 
     when (background) {
         null -> Unit
         is Fill.Solid -> InspectorColorRow(
-            label = "Colour",
+            label = "Color",
             currentValue = background.color,
             controller = controller,
             tagPrefix = "slide-background",

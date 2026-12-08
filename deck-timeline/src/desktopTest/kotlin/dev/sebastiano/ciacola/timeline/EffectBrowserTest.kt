@@ -5,12 +5,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -19,6 +23,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** The effect browser adds and swaps effects in one undo step each, and previews only what is looked at. */
@@ -109,6 +114,46 @@ class EffectBrowserTest {
 
         runOnIdle { controller.store.undo() }
         assertEquals("fadeMove", assertIs<Build.Enter>(controller.buildsOf("s1:prose").single()).effect)
+    }
+
+    @Test
+    fun `enter takes the highlighted choice, else the first search match, else keeps the current choice`() {
+        fun item(key: String, isCurrent: Boolean = false) =
+            PreviewBrowserItem(value = key, key = key, name = key, caption = "", tag = key, isCurrent = isCurrent)
+        val first = item("first")
+        val current = item("current", isCurrent = true)
+        val items = listOf(first, current)
+
+        assertNull(previewBrowserEnterChoice(items, highlighted = null, query = ""), "no search, no highlight")
+        assertNull(previewBrowserEnterChoice(items, highlighted = null, query = "  "), "a blank search is no search")
+        assertEquals(first, previewBrowserEnterChoice(items, highlighted = null, query = "fi"))
+        assertEquals(current, previewBrowserEnterChoice(items, highlighted = current, query = ""))
+        assertNull(previewBrowserEnterChoice(emptyList<PreviewBrowserItem<String>>(), highlighted = null, query = "zzz"))
+    }
+
+    @Test
+    fun `enter in the effect picker with no search and no highlight keeps the current effect`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val track = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.slideId == "s001" && it.nodeId == "s1:prose" }
+        controller.selectTrack(track.trackId)
+        val before = controller.buildsOf("s1:prose")
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.size(420.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+
+        onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).requestFocus().performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+
+        assertTrue(onAllNodesWithTag("ciacola-effect-browser", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), "Enter closes")
+        assertEquals(before, controller.buildsOf("s1:prose"), "the current effect stays")
     }
 
     @Test
