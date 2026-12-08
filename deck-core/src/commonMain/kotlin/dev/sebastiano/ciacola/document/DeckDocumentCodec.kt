@@ -687,12 +687,12 @@ object DeckDocumentCodec {
                     buildAddr,
                     "Build beat ${build.beat} out of range 0..${slide.beats.lastIndex}.",
                 )
-            } else if (build.beat == 0 && (build is Build.Exit || build is Build.Change || build is Build.Emphasis)) {
-                // Beat 0 only animates Enter builds (its Entrance segment); the rest jump to their end state.
+            } else if (build.beat == 0 && build is Build.Change) {
+                // Beat 0's Entrance plays enters, exits and emphasis; a change there is the slide's resting state.
                 issues += lintWarning(
                     "BEAT_ZERO_BUILD_SNAPS",
                     buildAddr,
-                    "A beat-0 ${build::class.simpleName?.lowercase()} build does not animate: it jumps to its end state when the slide settles. " +
+                    "A beat-0 change build does not animate: it jumps to its end state when the slide settles. " +
                         "Set the end state on the node itself (Magic Move tweens it in) or move the build to beat 1.",
                 )
             }

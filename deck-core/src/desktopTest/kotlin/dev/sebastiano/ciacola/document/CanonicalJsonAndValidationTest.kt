@@ -1443,4 +1443,36 @@ class CanonicalJsonAndValidationTest {
         assertEquals(1_000L, videoSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L, emittedFrameIndex = 120L, exportFps = 30))
         videoSession.onLoopUnmounted("demo/pulse")
     }
+
+    @Test
+    fun `only a beat-0 change build is linted as snapping, since step 0 plays exits and emphasis`() {
+        val json = """
+            {
+              "format": 1,
+              "id": "beat-zero",
+              "slides": [
+                {
+                  "id": "s0",
+                  "beats": [{}, {}],
+                  "nodes": [
+                    {
+                      "id": "a",
+                      "frame": { "x": 0, "y": 0, "w": 100, "h": 100 },
+                      "text": { "value": "A" },
+                      "builds": [
+                        { "kind": "exit", "beat": 0, "effect": "fade", "durationMs": 250 },
+                        { "kind": "emphasis", "beat": 0, "effect": "pulse", "durationMs": 250 },
+                        { "kind": "change", "beat": 0, "set": { "opacity": 0.5 } }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(json))
+        val snaps = decoded.lintIssues.filter { it.code == "BEAT_ZERO_BUILD_SNAPS" }
+        assertEquals(1, snaps.size, "$snaps")
+        assertTrue(snaps.single().message.contains("change"), snaps.single().message)
+    }
 }
