@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.ClasspathFontResourceLoader
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -35,6 +36,7 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -146,6 +148,20 @@ class EffectBrowserPreviewTest {
     private fun ComposeUiTest.windowImage(): ImageBitmap {
         val roots = onAllNodes(isRoot())
         return roots[roots.fetchSemanticsNodes().size - 1].captureToImage()
+    }
+
+    @Test
+    fun `axis effect samples use a bundled variable font, so they move on every platform`() {
+        val axis = EffectPreviewRequest(Build.Emphasis(beat = 1, effect = "axisWave"), EffectPreviewSubject.Text("Ciacola"), 900, 0.3f)
+        val doc = EffectPreviewDocuments.build(axis, dark = true)
+        val font = doc.fonts.single()
+        assertTrue(font.variable)
+        assertEquals(font.family, doc.slides.single().nodes.single().text?.font)
+        assertTrue(ClasspathFontResourceLoader().load(assertNotNull(font.src)) != null, "${font.src} is not on the classpath")
+
+        val other = EffectPreviewDocuments.build(axis.copy(build = Build.Emphasis(beat = 1, effect = "pulse")), dark = true)
+        assertTrue(other.fonts.isEmpty())
+        assertEquals(null, other.slides.single().nodes.single().text?.font)
     }
 
     private fun pixels(image: java.awt.image.BufferedImage): List<Int> =

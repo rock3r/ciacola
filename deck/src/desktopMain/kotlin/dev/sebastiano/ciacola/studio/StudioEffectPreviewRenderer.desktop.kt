@@ -14,7 +14,9 @@ import androidx.compose.ui.draw.clipToBounds
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -22,6 +24,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.LoupeModes
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
+import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -112,8 +115,12 @@ internal object EffectPreviewDocuments {
     /** One slide with two Build Steps; [request]'s build plays on the second. */
     fun build(request: EffectPreviewRequest, dark: Boolean): DeckDocument {
         val stage = StageSize()
+        // An axis effect moves a font axis, so its sample needs a variable font on every platform:
+        // the platform default font is variable on some systems and static on others.
+        val axis = request.build.effectId() in AXIS_EFFECTS
         val node = when (val subject = request.subject) {
-            is EffectPreviewSubject.Text -> textNode(NODE_ID, subject.sample, stage).copy(builds = listOf(request.build))
+            is EffectPreviewSubject.Text -> textNode(NODE_ID, subject.sample, stage, font = if (axis) AXIS_FONT.family else null)
+                .copy(builds = listOf(request.build))
             EffectPreviewSubject.Loupe -> NodeSpec(
                 id = NODE_ID,
                 frame = FrameSpec(x = 0.0, y = 0.0, w = stage.width.toDouble(), h = stage.height.toDouble()),
@@ -137,6 +144,7 @@ internal object EffectPreviewDocuments {
         return DeckDocument(
             id = "effect-preview",
             stage = stage,
+            fonts = if (axis) listOf(AXIS_FONT) else emptyList(),
             themes = mapOf(THEME to DeckThemeSpec(preset = if (dark) "stageDark" else "keynoteLight")),
             defaultTheme = THEME,
             slides = listOf(SlideSpec(id = SLIDE_ID, beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node))),
@@ -189,14 +197,26 @@ internal object EffectPreviewDocuments {
         )
     }
 
-    private fun textNode(id: String, sample: String, stage: StageSize): NodeSpec {
+    private fun Build.effectId(): String? = when (this) {
+        is Build.Enter -> effect
+        is Build.Exit -> effect
+        is Build.Emphasis -> effect
+        else -> null
+    }
+
+    private val AXIS_EFFECTS = setOf(MotionPresetDeclarations.AXIS_WAVE, MotionPresetDeclarations.AXIS_RISE)
+
+    /** A bundled font with a weight axis, for the samples of [AXIS_EFFECTS]. */
+    private val AXIS_FONT = DeckFontDeclaration(family = "Roboto", src = "fonts/Roboto-VariableFont_wdth_wght.ttf", variable = true)
+
+    private fun textNode(id: String, sample: String, stage: StageSize, font: String? = null): NodeSpec {
         val lines = sample.lines().size
         val size = if (lines > 1) MULTI_LINE_TEXT_SIZE else if (sample.length > 8) WORDS_TEXT_SIZE else TEXT_SIZE
         val height = size * 1.3 * lines
         return NodeSpec(
             id = id,
             frame = FrameSpec(x = 60.0, y = (stage.height - height) / 2, w = stage.width - 120.0, h = height),
-            text = TextPayload(value = RichTextValue.Plain(sample), size = size, weight = 700, align = "center"),
+            text = TextPayload(value = RichTextValue.Plain(sample), font = font, size = size, weight = 700, align = "center"),
         )
     }
 
