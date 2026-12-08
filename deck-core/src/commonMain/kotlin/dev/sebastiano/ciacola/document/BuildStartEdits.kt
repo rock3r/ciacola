@@ -67,28 +67,37 @@ object BuildStartEdits {
 
     /**
      * How long after the step before comes to rest [nodeId]'s build [buildIndex] starts, when it opens a
-     * step that the step before moves on to by itself: that step's `autoAdvanceMs` plus the build's own
-     * `delayMs`. `null` when the build waits for a click or plays with or after another build.
+     * step that the step before moves on to by itself: that step's `autoAdvanceMs`, plus the build's own
+     * `delayMs`, plus [inheritedMs] (the phase and stagger offsets the planner adds on top of that delay).
+     * `null` when the build waits for a click or plays with or after another build.
      */
-    fun autoAdvanceWaitMs(slide: SlideSpec, nodeId: String, buildIndex: Int): Int? {
+    fun autoAdvanceWaitMs(slide: SlideSpec, nodeId: String, buildIndex: Int, inheritedMs: Int = 0): Int? {
         val order = order(slide)
         val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
         if (i < 0) return null
         val auto = autoAdvanceAt(slide, order, i) ?: return null
-        return auto + (order[i].build.delayMs ?: 0)
+        return auto + (order[i].build.delayMs ?: 0) + inheritedMs.coerceAtLeast(0)
     }
 
     /**
      * Sets [autoAdvanceWaitMs] to [waitMs]: the step before's `autoAdvanceMs` takes the wait beyond the
-     * build's own `delayMs`. A wait shorter than that delay shortens the delay and auto-advances at once.
-     * Does nothing when the build does not open an auto-advanced step.
+     * build's own `delayMs` and [inheritedMs]. A wait shorter than those shortens the build's own delay
+     * and auto-advances at once; the inherited offsets are never shortened here, so the wait can not go
+     * below [inheritedMs]. Does nothing when the build does not open an auto-advanced step.
      */
-    fun setAutoAdvanceWait(document: DeckDocument, slideId: String, nodeId: String, buildIndex: Int, waitMs: Int): DeckDocument {
+    fun setAutoAdvanceWait(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        waitMs: Int,
+        inheritedMs: Int = 0,
+    ): DeckDocument {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return document
         val order = order(slide)
         val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
         if (i < 0 || autoAdvanceAt(slide, order, i) == null) return document
-        val wait = waitMs.coerceAtLeast(0)
+        val wait = (waitMs - inheritedMs.coerceAtLeast(0)).coerceAtLeast(0)
         val ownDelay = order[i].build.delayMs ?: 0
         val withAuto = setStepAutoAdvance(document, slideId, order[i].build.beat - 1, (wait - ownDelay).coerceAtLeast(0))
         return if (wait >= ownDelay) withAuto else updateBuild(withAuto, slideId, nodeId, buildIndex) { it.withDelay(wait) }

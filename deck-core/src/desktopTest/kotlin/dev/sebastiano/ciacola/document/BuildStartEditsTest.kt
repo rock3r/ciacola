@@ -172,6 +172,19 @@ class BuildStartEditsTest {
     }
 
     @Test
+    fun `the wait counts inherited phase and stagger offsets, which editing keeps`() {
+        // A 300 ms phase delay on b's step: b starts 200 + 50 + 300 ms after step 1 rests.
+        val slide = autoDeck(null, 200).slide()
+        assertEquals(550, BuildStartEdits.autoAdvanceWaitMs(slide, "b", 0, inheritedMs = 300))
+        val doc = BuildStartEdits.setAutoAdvanceWait(autoDeck(null, 200), "s", "b", 0, 700, inheritedMs = 300)
+        assertEquals(350, doc.slide().beats[1].autoAdvanceMs)
+        assertEquals(50, doc.build("b").delayMs)
+        val floor = BuildStartEdits.setAutoAdvanceWait(autoDeck(null, 200), "s", "b", 0, 100, inheritedMs = 300)
+        assertEquals(0, floor.slide().beats[1].autoAdvanceMs, "The inherited 300 ms is the shortest wait")
+        assertEquals(0, floor.build("b").delayMs)
+    }
+
+    @Test
     fun `merging an auto-advanced step keeps how the deck leaves it`() {
         // Step 1 auto-advances into step 2, step 2 auto-advances into step 3.
         val doc = BuildStartEdits.setStart(autoDeck(null, 200, 400), "s", "b", 0, BuildStart.WithPrevious)
@@ -268,5 +281,11 @@ class BuildStartEditsTest {
         assertEquals(setOf(BuildStart.OnClick), BuildStartEdits.available(slide, "c", 0))
         val onTwo = deck(text("a", enter(0)), text("b", enter(1)), text("c", change.copy(beat = 2))).slide()
         assertEquals(setOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious), BuildStartEdits.available(onTwo, "c", 0))
+        // After an auto-advancing step 0 the change plays by itself: that start stays the selectable current one.
+        val auto = deck(text("a", enter(0)), text("c", change)).let { d ->
+            d.copy(slides = d.slides.map { s -> s.copy(beats = s.beats.mapIndexed { i, b -> if (i == 0) b.copy(autoAdvanceMs = 200) else b }) })
+        }.slide()
+        assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(auto, "c", 0))
+        assertEquals(setOf(BuildStart.OnClick, BuildStart.AfterPrevious), BuildStartEdits.available(auto, "c", 0))
     }
 }

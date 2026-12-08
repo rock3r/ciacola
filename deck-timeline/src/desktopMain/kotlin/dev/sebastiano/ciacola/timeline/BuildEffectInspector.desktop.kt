@@ -327,7 +327,9 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
     val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return
     val current = BuildStartEdits.startOf(slide, ref.nodeId, ref.buildIndex) ?: return
     val available = BuildStartEdits.available(slide, ref.nodeId, ref.buildIndex)
-    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex)
+    val build = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)
+        ?.builds?.getOrNull(ref.buildIndex)
+    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedOffsetMs(ref, build))
     val options = if (current == BuildStart.WithSlide) listOf(BuildStart.WithSlide) else STARTS
     InspectorRow("Start", labelStyle = studioLabelStyle()) {
         CompositionLocalProvider(LocalInspectorEnabled provides (LocalInspectorEnabled.current && current != BuildStart.WithSlide)) {
@@ -379,7 +381,8 @@ internal fun BuildDelayField(
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return
-    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex)
+    val inheritedMs = inheritedOffsetMs(ref, build)
+    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedMs)
     InspectorNumberField(
         label = "Delay",
         labelWidth = labelWidth,
@@ -390,7 +393,7 @@ internal fun BuildDelayField(
         onValueChange = { v, g ->
             if (autoWaitMs != null) {
                 controller.applyDocumentMutation("Set delay of $nodeName", useActiveGesture = g) { doc ->
-                    BuildStartEdits.setAutoAdvanceWait(doc, ref.slideId, ref.nodeId, ref.buildIndex, v)
+                    BuildStartEdits.setAutoAdvanceWait(doc, ref.slideId, ref.nodeId, ref.buildIndex, v, inheritedMs)
                 }
             } else {
                 controller.updateBuildTiming(ref.slideId, ref.nodeId, ref.buildIndex, delayMs = v, useActiveGesture = g)
@@ -403,6 +406,13 @@ internal fun BuildDelayField(
         textInputModifier = Modifier.studioTextInputFocus(),
     )
 }
+
+/**
+ * The phase and stagger offsets the planner adds on top of [build]'s own `delayMs` (its planned start
+ * minus that delay), so an auto-advance wait shows when the build really starts.
+ */
+private fun inheritedOffsetMs(ref: DocumentTimelineTrackRef.SlideBuildTrack, build: Build?): Int =
+    (ref.trackPlan.startMs - (build?.delayMs ?: 0)).coerceAtLeast(0)
 
 private val STARTS = listOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious)
 
