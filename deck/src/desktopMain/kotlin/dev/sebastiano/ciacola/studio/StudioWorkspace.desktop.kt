@@ -744,6 +744,16 @@ class StudioWorkspaceController(
     /** Adds a Build Step at the end of the presented slide (`⇧⌘B` / `Ctrl+Shift+B`, Edit ▸ Add Build Step). */
     fun addBuildStep(): Boolean = addBuildStepImpl()
 
+    /**
+     * `true` from the start of an undoable gesture until it is committed or cancelled, in Timeline,
+     * Element, Theme, or Store.
+     */
+    val hasAnyActiveGesture: Boolean
+        get() = timelineController.hasActiveGesture ||
+            elementController.hasActiveTransaction ||
+            themeController.hasActiveTransaction ||
+            store.hasOpenTransaction
+
     /** Cancels any active gesture transaction across Timeline, Element, Theme, or Store. */
     fun cancelAnyActiveGesture(): Boolean = cancelAnyActiveGestureImpl()
 

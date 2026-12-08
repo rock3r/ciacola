@@ -61,7 +61,7 @@ class PresentationWarmUpHoldTest {
                 }
             }
         }
-        runOnIdle { controller.heldByActivity = true }
+        runOnIdle { controller.heldByPolicy = true }
         repeat(3) { mainClock.advanceTimeByFrame() }
 
         assertTrue(!renderer.mounted, "a hold removes the hidden renderers")
@@ -72,7 +72,7 @@ class PresentationWarmUpHoldTest {
         assertEquals(heldPending, controller.pending.size, "no unit is drawn while held")
 
         runOnIdle { controller.togglePause() }
-        runOnIdle { controller.heldByActivity = false }
+        runOnIdle { controller.heldByPolicy = false }
         repeat(30) { mainClock.advanceTimeByFrame() }
         assertTrue(!renderer.mounted, "Pause holds the renderers too")
         assertEquals(heldFrames, renderer.frames, "no renderer frame runs while paused")
