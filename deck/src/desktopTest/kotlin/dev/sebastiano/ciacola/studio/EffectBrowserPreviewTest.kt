@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.ClasspathFontResourceLoader
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -25,7 +26,6 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
-import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineMotionInspector
 import dev.sebastiano.ciacola.timeline.EffectPreviewRequest
@@ -36,6 +36,7 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
@@ -67,9 +68,7 @@ class EffectBrowserPreviewTest {
     private fun ComposeUiTest.showBrowser(dark: Boolean): DocumentTimelineController {
         val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store)
-        controller.effectPreviewRenderer = StudioEffectPreviewRenderer { store.document }.also {
-            it.config = DocumentRenderConfig(fontsDir = fontsDir, reducedMotion = false)
-        }
+        controller.effectPreviewRenderer = StudioEffectPreviewRenderer().also { it.config = EffectPreviewDocuments.config(fontsDir) }
         controller.updatePresentedLocation("s1", sceneIndex = 0, beatIndex = 0)
         controller.selectTracksForNode("s1", "title")
         controller.requestOpenAddAnimationMenu()
@@ -126,27 +125,43 @@ class EffectBrowserPreviewTest {
     }
 
     @Test
-    fun `the sample deck carries the deck's theme and puts the build on step 1`() {
+    fun `the sample deck follows Studio's theme and puts the build on step 1`() {
         val request = EffectPreviewRequest(
             build = Build.Enter(beat = 1, effect = "dissolve"),
             subject = EffectPreviewSubject.Text("Hi"),
             sweepMs = 600,
             stillFraction = 0.5f,
         )
-        val sample = EffectPreviewDocuments.build(request, deck().copy(defaultTheme = "night"))
-        assertEquals("night", sample.defaultTheme)
-        val slide = sample.slides.single()
+        val dark = EffectPreviewDocuments.build(request, dark = true)
+        assertEquals("stageDark", dark.themes.getValue(dark.defaultTheme!!).preset)
+        val light = EffectPreviewDocuments.build(request, dark = false)
+        assertEquals("keynoteLight", light.themes.getValue(light.defaultTheme!!).preset)
+        val slide = dark.slides.single()
         assertEquals(2, slide.beats.size)
         val node = slide.nodes.single()
         assertEquals("Hi", node.text?.value?.plainText)
         assertEquals(listOf<Build>(request.build), node.builds)
-        assertNotEquals(null, EffectPreviewDocuments.build(request.copy(subject = EffectPreviewSubject.Shape), deck()).slides.single().nodes.single().shape)
+        assertNotEquals(null, EffectPreviewDocuments.build(request.copy(subject = EffectPreviewSubject.Shape), dark = true).slides.single().nodes.single().shape)
     }
 
     /** The window with its popups: the last root draws the whole scene. */
     private fun ComposeUiTest.windowImage(): ImageBitmap {
         val roots = onAllNodes(isRoot())
         return roots[roots.fetchSemanticsNodes().size - 1].captureToImage()
+    }
+
+    @Test
+    fun `axis effect samples use a bundled variable font, so they move on every platform`() {
+        val axis = EffectPreviewRequest(Build.Emphasis(beat = 1, effect = "axisWave"), EffectPreviewSubject.Text("Ciacola"), 900, 0.3f)
+        val doc = EffectPreviewDocuments.build(axis, dark = true)
+        val font = doc.fonts.single()
+        assertTrue(font.variable)
+        assertEquals(font.family, doc.slides.single().nodes.single().text?.font)
+        assertTrue(ClasspathFontResourceLoader().load(assertNotNull(font.src)) != null, "${font.src} is not on the classpath")
+
+        val other = EffectPreviewDocuments.build(axis.copy(build = Build.Emphasis(beat = 1, effect = "pulse")), dark = true)
+        assertTrue(other.fonts.isEmpty())
+        assertEquals(null, other.slides.single().nodes.single().text?.font)
     }
 
     private fun pixels(image: java.awt.image.BufferedImage): List<Int> =

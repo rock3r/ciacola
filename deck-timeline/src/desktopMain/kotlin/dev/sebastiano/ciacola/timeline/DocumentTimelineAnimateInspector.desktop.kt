@@ -303,7 +303,6 @@ private fun ElementAnimationsSection(
                         slideId = slideId,
                         nodeId = nodeId,
                         nodeKind = node.kind,
-                        nodeText = node.text?.value?.plainText,
                         nodeOpacity = node.opacity,
                         beatCount = slide?.beats?.size ?: 1,
                         horizontalAlignment = Alignment.End,
@@ -336,7 +335,6 @@ private fun ElementAnimationsSection(
                                 slideId = slideId,
                                 nodeId = nodeId,
                                 nodeKind = node.kind,
-                                nodeText = node.text?.value?.plainText,
                                 nodeOpacity = node.opacity,
                                 beatCount = slide?.beats?.size ?: 1,
                                 horizontalAlignment = Alignment.Start,
@@ -562,7 +560,6 @@ private fun AddAnimationPopupMenu(
     slideId: String,
     nodeId: String,
     nodeKind: NodeKind?,
-    nodeText: String?,
     nodeOpacity: Double,
     beatCount: Int,
     horizontalAlignment: Alignment.Horizontal = Alignment.End,
@@ -580,39 +577,27 @@ private fun AddAnimationPopupMenu(
         1
     }
 
+    fun effectBuild(kind: BuildEffectEdits.Kind, decl: BuildEffectDeclaration): Build = when (kind) {
+        BuildEffectEdits.Kind.Enter -> Build.Enter(beat = enterBeat, effect = decl.id, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve)
+        BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(beat = nonEnterBeat, effect = decl.id, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve)
+        BuildEffectEdits.Kind.Exit -> Build.Exit(beat = nonEnterBeat, effect = decl.id, durationMs = decl.defaultDurationMs, curve = decl.defaultCurve)
+    }
+
     fun addEffectBuild(kind: BuildEffectEdits.Kind, decl: BuildEffectDeclaration) {
-        val build = when (kind) {
-            BuildEffectEdits.Kind.Enter -> Build.Enter(
-                beat = enterBeat,
-                effect = decl.id,
-                durationMs = decl.defaultDurationMs,
-                curve = decl.defaultCurve,
-            )
-            BuildEffectEdits.Kind.Emphasis -> Build.Emphasis(
-                beat = nonEnterBeat,
-                effect = decl.id,
-                durationMs = decl.defaultDurationMs,
-                curve = decl.defaultCurve,
-            )
-            BuildEffectEdits.Kind.Exit -> Build.Exit(
-                beat = nonEnterBeat,
-                effect = decl.id,
-                durationMs = decl.defaultDurationMs,
-                curve = decl.defaultCurve,
-            )
-        }
-        controller.addBuild(
+        val added = controller.addBuild(
             slideId = slideId,
             nodeId = nodeId,
-            build = build,
+            build = effectBuild(kind, decl),
             insertBeatIfNeeded = kind != BuildEffectEdits.Kind.Enter,
         )
+        // Play the new animation once on stage, as it now is in the document.
+        val count = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)?.builds?.size ?: 0
+        if (added && count > 0) controller.playChosenBuild(slideId, nodeId, count - 1)
     }
 
     EffectBrowserPopup(
         controller = controller,
         nodeKind = nodeKind,
-        nodeText = nodeText,
         initialKind = BuildEffectEdits.Kind.Enter,
         currentEffect = null,
         tagPrefix = "ciacola-add-anim",
@@ -620,6 +605,11 @@ private fun AddAnimationPopupMenu(
         horizontalAlignment = horizontalAlignment,
         onPick = ::addEffectBuild,
         onDismiss = onDismiss,
+        // The hovered effect plays on the element on stage, as a new animation would.
+        stagePreview = { entry ->
+            val build = effectBuild(entry.kind, entry.declaration)
+            StageEffectPreview(slideId, nodeId, buildIndex = null, build = build, sweepMs = stageSweepMs(build))
+        },
         footer = {
             // A property change is not an effect, so it is offered beside the list rather than in it.
             Link(

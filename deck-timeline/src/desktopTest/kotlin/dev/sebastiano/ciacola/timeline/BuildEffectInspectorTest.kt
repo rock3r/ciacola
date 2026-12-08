@@ -11,6 +11,12 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -59,10 +65,10 @@ class BuildEffectInspectorTest {
 
         onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-track-effect-group-exit", useUnmergedTree = true).performMouseInput { moveTo(center) }
-        mainClock.advanceTimeBy(400)
+        onNodeWithTag("ciacola-effect-browser", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-effect-browser-group-exit", useUnmergedTree = true).performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-track-effect-exit-dissolve", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-effect-browser-exit-dissolve", useUnmergedTree = true).performClick()
         waitForIdle()
 
         val exit = assertIs<Build.Exit>(controller.build("s1:prose"))
@@ -175,9 +181,50 @@ class BuildEffectInspectorTest {
         showBuildOf("s1:prose")
         onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-track-effect-group-exit", useUnmergedTree = true).performMouseInput { moveTo(center) }
-        mainClock.advanceTimeBy(400)
+        onNodeWithTag("ciacola-effect-browser-group-exit", useUnmergedTree = true).performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-track-effect-exit-moveIn", useUnmergedTree = true).assertTextEquals("Move out")
+        onNodeWithTag("ciacola-effect-browser-exit-moveIn").assertTextContains("Move out", substring = true)
+    }
+
+    @Test
+    fun `the Effect row is one control that says the kind and effect, and Enter opens the browser`() = runComposeUiTest {
+        showBuildOf("s1:prose")
+        onNodeWithTag("ciacola-track-effect").assertTextContains("Enter · Fade move", substring = true)
+        // The old dropdown and its separate browse button are gone.
+        assertTrue(onAllNodesWithTag("ciacola-track-effect-browse", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        onNodeWithTag("ciacola-track-effect").requestFocus()
+        onNodeWithTag("ciacola-track-effect").performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser", useUnmergedTree = true).assertIsDisplayed()
+        // Esc closes it.
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).requestFocus()
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertTrue(onAllNodesWithTag("ciacola-effect-browser", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test
+    fun `highlighting an effect previews it on stage without editing, and choosing it plays the edited build once`() = runComposeUiTest {
+        val controller = showBuildOf("s1:prose")
+        val before = controller.store.document
+        val undoBefore = controller.store.canUndo
+        onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performTextInput("dissolve")
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        val hovered = assertIs<StageEffectPreview>(controller.stagePreview)
+        assertEquals("dissolve", assertIs<Build.Enter>(hovered.build).effect)
+        assertEquals(false, hovered.once)
+        assertEquals(before, controller.store.document, "a preview never edits the document")
+        assertEquals(undoBefore, controller.store.canUndo)
+
+        onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("dissolve", assertIs<Build.Enter>(controller.build("s1:prose")).effect)
+        val chosen = assertIs<StageEffectPreview>(controller.stagePreview)
+        assertTrue(chosen.once, "the chosen build plays once")
+        assertEquals(controller.build("s1:prose"), chosen.build)
     }
 }

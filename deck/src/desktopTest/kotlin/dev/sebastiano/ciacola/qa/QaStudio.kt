@@ -981,6 +981,8 @@ fun launchStudio(
                     themeNameProvider = { themeController.activeThemeName },
                 )
             }.also(controllerRef::set)
+            // As in the app: effect and transition pickers draw previews with the real renderer.
+            dev.sebastiano.ciacola.studio.BindEffectPreviewRenderer(timelineController)
 
             val studioWorkspace = remember {
                 StudioWorkspaceController(
@@ -1083,6 +1085,12 @@ fun launchStudio(
                                         beatIndex = issue.beatIndex,
                                     )
                                 },
+                            )
+                            dev.sebastiano.ciacola.studio.StagePreviewOverlay(
+                                preview = timelineController.stagePreview,
+                                document = store.document,
+                                presentedSlideId = timelineController.currentPresentedSlideId,
+                                onFinished = { done -> if (timelineController.stagePreview == done) timelineController.stagePreview = null },
                             )
                             StageShortcutToastOverlay(
                                 toast = studioWorkspace.lastShortcutToast,

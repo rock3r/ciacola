@@ -192,7 +192,7 @@ class ClippedTextAuditTest {
                     controller.selectTrack(build)
                 }
                 // The effect browser popup, opened from the build's Effect row.
-                onNodeWithTag("ciacola-track-effect-browse", useUnmergedTree = true).performClick()
+                onNodeWithTag("ciacola-track-effect", useUnmergedTree = true).performClick()
                 waitForIdle()
                 onNodeWithTag("ciacola-effect-browser", useUnmergedTree = true).assertExists()
                 audit(found, "$where, effect browser open") {}
