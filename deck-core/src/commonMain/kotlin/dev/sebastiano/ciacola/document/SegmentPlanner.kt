@@ -273,11 +273,12 @@ object SegmentPlanner {
         val exitDur = resolveCurveDurationMs(exitCurve, exitPhaseTiming?.durationMs, defaultDuration)
         // Without fade, unmatched objects cut: out as the transition starts, in once the moves end.
         val cut = !transition.fadeUnmatched
-        // A node's own `magicMove.exit` / `enter` timing replaces the phase's (MagicMoveUnmatchedTiming).
+        // A top-level node's own `magicMove.exit` / `enter` timing replaces the phase's (MagicMoveUnmatchedTiming).
         val exitPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, exitPhaseTiming, exitBaseDelay, exitCurve, exitDur, defaultDuration)
         for (entry in exitNodes) {
             val st = staggerDelayFor(entry.node.id, exitRanks, stagger)
-            tracks += MagicMoveUnmatchedTiming.track(entry.node, exiting = true, st, exitPhase, cutAtMs = if (cut) transition.delayMs ?: 0 else null)
+            val cutAt = if (cut) transition.delayMs ?: 0 else null
+            tracks += MagicMoveUnmatchedTiming.track(entry.node, exiting = true, st, exitPhase, cutAt, ownMotion = entry.ancestors.isEmpty())
         }
 
         // Travelling (Move) tracks
@@ -350,7 +351,8 @@ object SegmentPlanner {
         val enterPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, enterPhaseTiming, enterBaseDelay, enterCurve, enterDur, defaultDuration)
         for (entry in enterNodes) {
             val st = staggerDelayFor(entry.node.id, enterRanks, stagger)
-            tracks += MagicMoveUnmatchedTiming.track(entry.node, exiting = false, st, enterPhase, cutAtMs = if (cut) cutInMs else null)
+            val cutAt = if (cut) cutInMs else null
+            tracks += MagicMoveUnmatchedTiming.track(entry.node, exiting = false, st, enterPhase, cutAt, ownMotion = entry.ancestors.isEmpty())
         }
 
         // If neither slide has nodes (background-only Magic Move), still produce a background dissolve track.

@@ -19,6 +19,8 @@ package dev.sebastiano.ciacola.document
  *   a node's `magicMove.enter` / `exit` must name a layer enter/exit effect (or none, to keep the
  *   transition's), on a slide that a Magic Move enters (for `enter`) or leaves (for `exit`). Its
  *   `delayMs`, `durationMs` and `curve` share the timing checks of builds and phases.
+ * - `NODE_MAGIC_MOVE_NESTED`: only a slide's top-level objects play their own `magicMove`; a nested
+ *   object leaves and arrives with the container that holds it.
  */
 internal object TransitionValidation {
 
@@ -69,6 +71,12 @@ internal object TransitionValidation {
                             "NODE_MAGIC_MOVE_IGNORED",
                             addr,
                             "No Magic Move ${if (side == "enter") "enters" else "leaves"} '${slide.id}', so this '$side' motion never plays.",
+                        )
+                        !MagicMoveUnmatchedTiming.playsOwnMotion(slide, node.id) -> issues += lintWarning(
+                            "NODE_MAGIC_MOVE_NESTED",
+                            addr,
+                            "'${node.id}' is inside a container, which carries it in and out of a Magic Move; " +
+                                "only top-level objects play their own '$side' motion.",
                         )
                     }
                 }

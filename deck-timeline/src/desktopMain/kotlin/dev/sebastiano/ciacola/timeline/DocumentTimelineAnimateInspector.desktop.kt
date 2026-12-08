@@ -877,7 +877,7 @@ private fun SelectedTrackInspectorSection(
     val moveElement = ref.magicMoveElement()
     if (moveElement != null) MagicMoveElementSection(controller, moveElement)
     // An unmatched element edits its own exit or enter: effect, direction, timing and stagger offset.
-    val unmatched = ref.magicMoveUnmatchedElement()
+    val unmatched = ref.magicMoveUnmatchedElement(controller.store.document)
     if (unmatched != null) MagicMoveUnmatchedSection(controller, unmatched)
     if (moveElement == null && unmatched == null) InspectorSection(
         title = "Timing",

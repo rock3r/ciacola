@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -77,9 +78,9 @@ class MagicMoveUnmatchedEditsTest {
     @Test
     fun unmatchedBarsAreRecognisedAndMatchedOnesAreNot() {
         val (_, c) = setup()
-        assertNotNull(c.enter("hook").magicMoveUnmatchedElement())
-        assertNotNull(c.bar("old", TrackKind.TransitionExit).magicMoveUnmatchedElement())
-        assertNull(c.bar("shared", TrackKind.TransitionMove).magicMoveUnmatchedElement())
+        assertNotNull(c.enter("hook").magicMoveUnmatchedElement(c.store.document))
+        assertNotNull(c.bar("old", TrackKind.TransitionExit).magicMoveUnmatchedElement(c.store.document))
+        assertNull(c.bar("shared", TrackKind.TransitionMove).magicMoveUnmatchedElement(c.store.document))
     }
 
     @Test
@@ -204,5 +205,24 @@ class MagicMoveUnmatchedEditsTest {
         onNodeWithTag("ciacola-mm-unmatched-open-transition", useUnmergedTree = true).performClick()
         waitForIdle()
         onNodeWithTag("ciacola-animate-section-magic-move-unmatched", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aNodeInsideAnUnmatchedContainerGetsNoMotionOfItsOwn() {
+        // Playback carries a nested object with its unmatched container, so its bar offers no own
+        // motion, and resizing it edits the shared enter phase as before.
+        val column = NodeSpec(
+            id = "column",
+            frame = FrameSpec(800.0, 300.0, 200.0, 200.0),
+            stack = ContainerPayload(children = listOf(box("child", 0.0, 0.0))),
+        )
+        val doc = deck().let { d -> d.copy(slides = listOf(d.slides[0], d.slides[1].copy(nodes = d.slides[1].nodes + column))) }
+        val (store, c) = setup(doc)
+        assertNotNull(c.enter("column").magicMoveUnmatchedElement(store.document))
+        assertNull(c.enter("child").magicMoveUnmatchedElement(store.document))
+
+        assertTrue(c.resizeTrackBarDuration(c.enter("child"), 840, useActiveGesture = false))
+        assertNull(store.document.slides[1].nodes.single { it.id == "column" }.stack!!.children.single().magicMove)
+        assertEquals(840, store.transition.phases?.enter?.durationMs, "The shared enter phase, as before")
     }
 }

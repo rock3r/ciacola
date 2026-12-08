@@ -8,8 +8,16 @@ package dev.sebastiano.ciacola.document
  * A node without its own timing keeps the transition's phase exactly, so decks that never set
  * those fields plan the same tracks as before. The node's stagger offset ([staggerMs]) always adds
  * on top of the delay, as it does for the shared phase.
+ *
+ * Only a slide's top-level nodes play their own motion: playback carries an unmatched container's
+ * descendants in and out with the container, so a nested node's own `magicMove` would never show.
+ * The planner, the Studio and the lint all use [playsOwnMotion] so no bar promises timing that
+ * playback ignores.
  */
 object MagicMoveUnmatchedTiming {
+
+    /** Whether [nodeId] on [slide] plays its own `magicMove` exit / enter: only a top-level node does. */
+    fun playsOwnMotion(slide: SlideSpec, nodeId: String): Boolean = slide.nodes.any { it.id == nodeId }
 
     /** The phase a side of the transition plays its unmatched objects on, before any node's own timing. */
     data class Phase(
@@ -43,7 +51,8 @@ object MagicMoveUnmatchedTiming {
 
     /**
      * The track of the unmatched [node] on [phase]. With [cutAtMs] set (a transition without
-     * `fadeUnmatched`) the object cuts at that time and its own timing is ignored.
+     * `fadeUnmatched`) the object cuts at that time and its own timing is ignored. A node that is
+     * not [ownMotion] (nested in an unmatched container, see [playsOwnMotion]) keeps the phase.
      */
     fun track(
         node: NodeSpec,
@@ -51,8 +60,10 @@ object MagicMoveUnmatchedTiming {
         staggerMs: Int,
         phase: Phase,
         cutAtMs: Int?,
+        ownMotion: Boolean,
     ): TrackPlan {
-        val own = resolve(node.magicMove?.let { if (exiting) it.exit else it.enter }, phase)
+        val motion = if (ownMotion) node.magicMove?.let { if (exiting) it.exit else it.enter } else null
+        val own = resolve(motion, phase)
         val start = cutAtMs ?: (own.baseDelayMs + staggerMs)
         return TrackPlan(
             nodeId = node.id,

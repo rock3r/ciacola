@@ -183,4 +183,28 @@ class MagicMoveUnmatchedTimingTest {
         // The copy gets fresh node ids; its motion comes along.
         assertEquals(own, duplicated.slides.single { it.id == copyId }.nodes[1].magicMove)
     }
+
+    @Test
+    fun `a node nested in an unmatched container keeps the phase, as playback carries it with the container`() {
+        // An unmatched column arrives on s65 holding a child with a 1000 ms delay of its own. Playback
+        // draws the child with the column, so the planner must not give its bar a timing of its own.
+        val child = box("child", 0.0, motion = MagicMoveNodeMotion(enter = UnmatchedMotion(delayMs = 1000, durationMs = 900)))
+        val column = NodeSpec(id = "column", frame = FrameSpec(1200.0, 600.0, 300.0, 300.0), stack = ContainerPayload(children = listOf(child)))
+        val withColumn = deck().let { d -> d.copy(slides = listOf(d.slides[0], d.slides[1].copy(nodes = d.slides[1].nodes + column))) }
+        val planned = plan(withColumn)
+        val bare = plan(withColumn.copy(slides = listOf(withColumn.slides[0], withColumn.slides[1].copy(nodes = d1Nodes(withColumn)))))
+        assertEquals(bare.track("child", TrackKind.TransitionEnter), planned.track("child", TrackKind.TransitionEnter))
+        assertEquals(bare.segmentMs, planned.segmentMs, "A nested override never lengthens the transition")
+        assertFalse(MagicMoveUnmatchedTiming.playsOwnMotion(withColumn.slides[1], "child"))
+        assertTrue(MagicMoveUnmatchedTiming.playsOwnMotion(withColumn.slides[1], "column"))
+
+        val issues = DeckDocumentCodec.validate(withColumn).filter { it.code.startsWith("NODE_MAGIC_MOVE") }
+        assertEquals(listOf("NODE_MAGIC_MOVE_NESTED"), issues.map { it.code })
+        assertEquals("s65/child/magicMove/enter", issues.single().address)
+    }
+
+    /** s65's nodes with the nested child's own motion removed. */
+    private fun d1Nodes(d: DeckDocument): List<NodeSpec> = d.slides[1].nodes.map { n ->
+        if (n.id != "column") n else n.copy(stack = n.stack!!.copy(children = n.stack!!.children.map { it.copy(magicMove = null) }))
+    }
 }

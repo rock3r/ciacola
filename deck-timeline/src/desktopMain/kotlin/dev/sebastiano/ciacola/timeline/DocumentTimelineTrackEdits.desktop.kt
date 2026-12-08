@@ -192,7 +192,7 @@ internal object DocumentTimelineTrackEdits {
                 } else if (phase == SlotPhase.Move) {
                     // Each travelling element owns its move duration (`transition.elements`).
                     MagicMoveElementEdits.setDuration(c, ref, clamped, useActiveGesture)
-                } else if (ref.magicMoveUnmatchedElement() != null) {
+                } else if (ref.magicMoveUnmatchedElement(c.store.document) != null) {
                     // An unmatched element owns its exit or enter duration too (`magicMove` on its node).
                     MagicMoveUnmatchedEdits.setDuration(c, ref, clamped, useActiveGesture)
                 } else if (phase != null) {
@@ -242,7 +242,7 @@ internal object DocumentTimelineTrackEdits {
             val phase = DocumentTimelineMutationSupport.phaseForTransitionKind(ref.trackPlan.kind)
             if (phase == SlotPhase.Move) {
                 MagicMoveElementEdits.setCurve(c, ref, curve, useActiveGesture)
-            } else if (ref.magicMoveUnmatchedElement() != null) {
+            } else if (ref.magicMoveUnmatchedElement(c.store.document) != null) {
                 MagicMoveUnmatchedEdits.setCurve(c, ref, curve, useActiveGesture)
             } else if (phase != null) {
                 c.updateTransitionPhaseTiming(

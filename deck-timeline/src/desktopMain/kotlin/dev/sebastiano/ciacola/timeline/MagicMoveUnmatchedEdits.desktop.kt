@@ -10,10 +10,16 @@ import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.UnmatchedMotion
 
-/** The unmatched Magic Move element a selected exit or enter bar edits, or `null` for any other track. */
-internal fun DocumentTimelineTrackRef.magicMoveUnmatchedElement(): DocumentTimelineTrackRef.TransitionTrackBar? =
+/**
+ * The unmatched Magic Move element a selected exit or enter bar edits, or `null` for any other track.
+ * A bar for an object nested in an unmatched container is not one: playback carries it with its
+ * container, so it cannot have motion of its own ([MagicMoveUnmatchedTiming.playsOwnMotion]).
+ */
+internal fun DocumentTimelineTrackRef.magicMoveUnmatchedElement(doc: DeckDocument): DocumentTimelineTrackRef.TransitionTrackBar? =
     (this as? DocumentTimelineTrackRef.TransitionTrackBar)?.takeIf {
-        (it.trackPlan.kind == TrackKind.TransitionExit || it.trackPlan.kind == TrackKind.TransitionEnter) && !it.nodeId.startsWith("@")
+        (it.trackPlan.kind == TrackKind.TransitionExit || it.trackPlan.kind == TrackKind.TransitionEnter) &&
+            !it.nodeId.startsWith("@") &&
+            doc.slides.firstOrNull { s -> s.id == it.unmatchedSlideId }?.let { s -> MagicMoveUnmatchedTiming.playsOwnMotion(s, it.nodeId) } == true
     }
 
 /** Whether [this] bar is an unmatched object leaving (on the source slide) rather than arriving. */
