@@ -126,6 +126,9 @@ class PresentNowTooltipSpectreTest {
             Rectangle(popup).apply { grow(40, 40) }.contains(cursor),
             "the note opens next to the pointer on Present now (note $popup, pointer $cursor)",
         )
+        assertTrue(popup.maxY <= button.y, "the note ends above Present now, so it never covers it (note $popup, button $button)")
+        val screen = onUi { window.graphicsConfiguration.bounds }
+        assertTrue(screen.contains(popup), "the note stays on the screen (note $popup, screen $screen)")
         saveComposite(popup, area = if (minimumWindow) null else notice, fileName = "present-now-tooltip-$name.png")
 
         assertTrue(warmUpController.userPaused, "hovering does not resume the warm-up")
