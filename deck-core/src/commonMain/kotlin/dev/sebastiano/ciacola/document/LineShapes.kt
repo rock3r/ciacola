@@ -22,28 +22,17 @@ val ShapePayload.effectiveStroke: StrokeSpec?
 
 /**
  * This shape with its geometry set to [target]. Every other property is kept, so switching back
- * gives the shape as it was:
+ * always gives the shape as it was, including any stroke the author set.
  *
- * - Switching to a line gives a shape without a visible stroke the default line stroke
- *   ([LineShapeDefaults.STROKE]). A zero-width stroke keeps its colour and gets the default width.
- * - Switching from a line to a closed geometry removes that default stroke again when the shape has
- *   a fill, so a filled rectangle that goes to a line and back has no outline. An unfilled line
- *   without a stroke gets the default stroke instead, so the closed shape stays visible.
+ * - A shape without a stroke stays without one when it becomes a line. The line still draws, with
+ *   the default line stroke ([effectiveStroke]), and the inspector shows that stroke. Nothing is
+ *   written to the shape, so a filled rectangle that goes to a line and back has no outline.
+ * - An unfilled line without a stroke gets the default stroke when it becomes a closed shape, so the
+ *   shape stays visible. This is the stroke the line was already drawn with.
  * - The fill, corner radius and heads stay in the shape even where the new geometry does not use them.
  */
 fun ShapePayload.withGeometry(target: ShapeGeometry): ShapePayload {
     if (target == geometry) return this
-    val newStroke = when {
-        target == ShapeGeometry.Line -> when {
-            stroke == null -> LineShapeDefaults.STROKE
-            stroke.width <= 0.0 -> stroke.copy(width = LineShapeDefaults.STROKE.width)
-            else -> stroke
-        }
-        geometry != ShapeGeometry.Line || target is ShapeGeometry.Path -> stroke
-        fill != null && stroke == LineShapeDefaults.STROKE -> null
-        // A line without a stroke draws with the default one; keep it visible on an unfilled shape.
-        fill == null && stroke == null -> LineShapeDefaults.STROKE
-        else -> stroke
-    }
-    return copy(geometry = target, stroke = newStroke)
+    val keepsDrawnStroke = geometry == ShapeGeometry.Line && target != ShapeGeometry.Line && fill == null && stroke == null
+    return copy(geometry = target, stroke = if (keepsDrawnStroke) LineShapeDefaults.STROKE else stroke)
 }

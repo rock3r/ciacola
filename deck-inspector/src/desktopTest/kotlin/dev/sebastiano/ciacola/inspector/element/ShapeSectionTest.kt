@@ -29,6 +29,7 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -64,6 +65,11 @@ class ShapeSectionTest {
                             id = "line",
                             frame = FrameSpec(x = 100.0, y = 400.0, w = 280.0, h = 180.0),
                             shape = ShapePayload(geometry = ShapeGeometry.Line, fill = Fill.Solid("accent")),
+                        ),
+                        NodeSpec(
+                            id = "thick",
+                            frame = FrameSpec(x = 500.0, y = 400.0, w = 280.0, h = 4.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line, stroke = StrokeSpec(color = "#FF0000", width = 8.0)),
                         ),
                     ),
                 ),
@@ -152,7 +158,7 @@ class ShapeSectionTest {
     }
 
     @Test
-    fun choosingLineGivesTheShapeAVisibleStrokeAndChoosingRectangleGivesItBack() = runComposeUiTest {
+    fun choosingLineDrawsTheDefaultStrokeAndChoosingRectangleGivesTheShapeBack() = runComposeUiTest {
         val (store, c) = setup("card")
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
@@ -165,7 +171,8 @@ class ShapeSectionTest {
         onNodeWithTag("ciacola-doc-shape-geometry-line", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals(ShapeGeometry.Line, store.shape("card").geometry)
-        assertEquals(LineShapeDefaults.STROKE, store.shape("card").stroke)
+        assertEquals(LineShapeDefaults.STROKE, store.shape("card").effectiveStroke, "the line draws with the default stroke")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-stroke-width", useUnmergedTree = true).assertTextEquals("4")
         assertEquals(before.fill, store.shape("card").fill, "the hidden fill is kept")
         onNodeWithTag("ciacola-doc-shape-fill-row", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-doc-shape-stroke-cap", useUnmergedTree = true).assertExists()
@@ -173,8 +180,20 @@ class ShapeSectionTest {
         waitForIdle()
         assertEquals(before, store.shape("card"), "rectangle → line → rectangle gives the shape back")
         store.undo()
-        assertEquals(LineShapeDefaults.STROKE, store.shape("card").stroke, "one undo step per geometry change")
+        assertEquals(ShapeGeometry.Line, store.shape("card").geometry, "one undo step per geometry change")
         store.undo()
         assertEquals(before, store.shape("card"))
+    }
+
+    @Test
+    fun aCapChangeKeepsEachSelectedShapesOwnStroke() {
+        val (store, c) = setup("line")
+        c.selectNodes(setOf("line", "thick", "card"), primaryId = "line")
+        c.setShapeStrokeCap("square")
+        assertEquals(StrokeSpec(color = "accent", width = 4.0, cap = "square"), store.shape("line").stroke, "the drawn stroke, with the cap")
+        assertEquals(StrokeSpec(color = "#FF0000", width = 8.0, cap = "square"), store.shape("thick").stroke, "only the cap changes")
+        assertEquals(null, store.shape("card").stroke, "a rectangle without a stroke gets none")
+        store.undo()
+        assertEquals(StrokeSpec(color = "#FF0000", width = 8.0), store.shape("thick").stroke, "one undo step")
     }
 }

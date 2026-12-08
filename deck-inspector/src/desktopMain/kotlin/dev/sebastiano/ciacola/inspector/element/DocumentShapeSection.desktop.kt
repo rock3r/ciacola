@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.document.withGeometry
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
@@ -54,8 +55,8 @@ private fun HeadStyle.label(): String = when (this) {
 
 /**
  * Sets the selection's geometry to a rectangle, an ellipse or a line (a custom path is set in the
- * deck file). [withGeometry] decides the stroke: a line without a visible stroke gets the default
- * line stroke, and going back to a filled closed shape removes it again. One undo step.
+ * deck file). [withGeometry] keeps every property, so a line without a stroke draws with the
+ * default line stroke and switching back gives the shape as it was. One undo step.
  */
 internal fun DocumentElementInspectorController.setShapeGeometry(geometry: ShapeGeometry): Boolean {
     if (geometry is ShapeGeometry.Path) return false
@@ -96,19 +97,26 @@ private fun strokePatch(stroke: StrokeSpec): JsonObject = buildJsonObject {
 /** The stroke caps, by their deck-file name. The renderer draws a missing cap as `round`. */
 private val StrokeCaps = listOf("butt", "round", "square")
 
-/** Sets the cap of the selection's [stroke] (its drawn stroke, so a line without one gets it). */
-internal fun DocumentElementInspectorController.setShapeStrokeCap(stroke: StrokeSpec, cap: String): Boolean =
-    applyPatchAtCurrentBeat(
-        "Edit stroke cap",
-        buildJsonObject {
-            put(
-                "shape",
-                buildJsonObject {
-                    put("stroke", buildJsonObject { put("color", stroke.color); put("width", stroke.width); put("cap", cap) })
-                },
-            )
-        },
-    )
+/**
+ * Sets the stroke cap of every selected shape. A shape with a stroke changes only its cap. A line
+ * without a stroke gets its drawn stroke (the default line stroke) with the new cap. One undo step.
+ */
+internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): Boolean {
+    val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
+    val patches = editTargets().filter { present.isEmpty() || it.id in present }.mapNotNull { target ->
+        val shape = target.resolved.shape ?: return@mapNotNull null
+        val drawn = shape.effectiveStroke ?: return@mapNotNull null
+        val stroke = buildJsonObject {
+            if (shape.stroke == null) {
+                put("color", drawn.color)
+                put("width", drawn.width)
+            }
+            put("cap", cap)
+        }
+        target.id to buildJsonObject { put("shape", buildJsonObject { put("stroke", stroke) }) }
+    }.toMap()
+    return applyPatchesToNodes("Edit stroke cap", patches)
+}
 
 /** The **Cap** row of a line's or a path's stroke: butt, round or square ends. */
 @Composable
@@ -119,7 +127,7 @@ internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, s
             selected = stroke.cap?.lowercase()?.takeIf { it in StrokeCaps } ?: "round",
             label = { it.replaceFirstChar(Char::uppercaseChar) },
             testTag = { "ciacola-doc-shape-stroke-cap-$it" },
-            onSelect = { controller.setShapeStrokeCap(stroke, it) },
+            onSelect = { controller.setShapeStrokeCap(it) },
             modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-stroke-cap"),
             name = "Cap",
         )
