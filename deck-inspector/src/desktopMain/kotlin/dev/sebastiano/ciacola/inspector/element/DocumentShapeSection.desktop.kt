@@ -104,9 +104,9 @@ private val StrokeCaps = listOf("butt", "round", "square")
  *
  * A stroke patch must never create a stroke without a colour:
  * - A line without a stroke on this build gets its drawn stroke (the default line stroke).
- * - With **All builds**, the cap also reaches the base. A base without a stroke first gets the
- *   stroke it already draws: the default line stroke for a line, or an invisible zero-width stroke.
- *   Its look does not change, and every build keeps its own stroke colour and width.
+ * - With **All builds**, the cap goes on the base stroke and every build inherits it. A shape whose
+ *   base has no stroke gets the cap on this build only: writing a stroke into the base could
+ *   change how the base or a later build draws (for example a build that turns it into a line).
  */
 internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): Boolean {
     val slideId = activeSlide()?.id ?: return false
@@ -124,15 +124,7 @@ internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): 
                 val baseShape = node.shape ?: return@updateNodeInSlide node
                 val capPatch = strokeFieldsPatch(cap = cap)
                 when {
-                    allBuilds -> {
-                        val seeded = if (baseShape.stroke != null) {
-                            node
-                        } else {
-                            val seed = baseShape.effectiveStroke ?: StrokeSpec(color = drawn.color, width = 0.0)
-                            JsonMergePatch.applyEditAtBeat(node, 0, strokeFieldsPatch(seed.color, seed.width), anchorBeats)
-                        }
-                        JsonMergePatch.applyToAllBeats(seeded, capPatch, anchorBeats)
-                    }
+                    allBuilds && baseShape.stroke != null -> JsonMergePatch.applyToAllBeats(node, capPatch, anchorBeats)
                     target.resolved.shape?.stroke == null ->
                         JsonMergePatch.applyEditAtBeat(node, beat, strokeFieldsPatch(drawn.color, drawn.width, cap), anchorBeats)
                     else -> JsonMergePatch.applyEditAtBeat(node, beat, capPatch, anchorBeats)

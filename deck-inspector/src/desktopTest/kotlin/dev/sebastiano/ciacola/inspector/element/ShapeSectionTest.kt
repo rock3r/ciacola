@@ -214,9 +214,14 @@ class ShapeSectionTest {
         JsonMergePatch.resolveNodeAtBeat(document.slides.single().nodes.first { it.id == id }, beat).shape?.stroke
 
     @Test
-    fun aCapChangeOnAllBuildsKeepsEachBuildsStrokeAndTheBaseLook() {
-        // The strokes only come from the builds: red 3 px on build 1, blue 8 px on build 2.
+    fun aCapChangeOnAllBuildsNeverChangesHowAnyBuildDraws() {
+        // The strokes only come from the builds: red 3 px on build 1, blue 8 px on build 2. The
+        // "becomes" rectangle has no stroke and turns into a line (drawn with the default) on build 1.
         val builds = listOf(strokeChange(1, "#FF0000", 3.0), strokeChange(2, "#0000FF", 8.0))
+        val toLine = Build.Change(
+            beat = 1,
+            set = buildJsonObject { put("shape", buildJsonObject { put("geometry", "line") }) },
+        )
         val doc = DeckDocument(
             id = "cap-builds",
             slides = listOf(
@@ -231,9 +236,15 @@ class ShapeSectionTest {
                             builds = builds,
                         ),
                         NodeSpec(
-                            id = "line",
+                            id = "becomes",
                             frame = FrameSpec(x = 100.0, y = 300.0, w = 200.0, h = 100.0),
-                            shape = ShapePayload(geometry = ShapeGeometry.Line),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent")),
+                            builds = listOf(toLine),
+                        ),
+                        NodeSpec(
+                            id = "stroked",
+                            frame = FrameSpec(x = 400.0, y = 300.0, w = 200.0, h = 4.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line, stroke = StrokeSpec(color = "#FFFFFF", width = 2.0)),
                             builds = builds,
                         ),
                     ),
@@ -243,17 +254,21 @@ class ShapeSectionTest {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val c = DocumentElementInspectorController(store)
         c.selectLocation("s1", 1)
-        c.selectNodes(setOf("path", "line"), primaryId = "path")
+        c.selectNodes(setOf("path", "becomes", "stroked"), primaryId = "path")
         c.editAllBuilds = true
         assertTrue(c.setShapeStrokeCap("butt"), "the edit is accepted")
-        for (id in listOf("path", "line")) {
-            assertEquals(StrokeSpec(color = "#FF0000", width = 3.0, cap = "butt"), store.strokeAt(id, 1), "$id: build 1 keeps its stroke")
-            assertEquals(StrokeSpec(color = "#0000FF", width = 8.0, cap = "butt"), store.strokeAt(id, 2), "$id: build 2 keeps its stroke")
-        }
-        // Each base gets the stroke it already drew: none visible for the path, the default for the line.
-        assertEquals(StrokeSpec(color = "#FF0000", width = 0.0, cap = "butt"), store.strokeAt("path", 0))
-        assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("line", 0))
+        // A base with a stroke takes the cap for every build; each build keeps its colour and width.
+        assertEquals(StrokeSpec(color = "#FFFFFF", width = 2.0, cap = "butt"), store.strokeAt("stroked", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0, cap = "butt"), store.strokeAt("stroked", 1))
+        assertEquals(StrokeSpec(color = "#0000FF", width = 8.0, cap = "butt"), store.strokeAt("stroked", 2))
+        // A base without a stroke stays without one, so nothing changes how the base draws.
+        assertEquals(null, store.strokeAt("path", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0, cap = "butt"), store.strokeAt("path", 1))
+        assertEquals("#0000FF", store.strokeAt("path", 2)?.color, "build 2 keeps its own stroke")
+        assertEquals(8.0, store.strokeAt("path", 2)?.width)
+        assertEquals(null, store.strokeAt("becomes", 0), "the rectangle base gets no stroke")
+        assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("becomes", 1), "the line keeps its default stroke")
         store.undo()
-        assertEquals(null, store.strokeAt("path", 0), "one undo step")
+        assertEquals(StrokeSpec(color = "#FFFFFF", width = 2.0), store.strokeAt("stroked", 0), "one undo step")
     }
 }
