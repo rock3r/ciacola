@@ -45,6 +45,9 @@ object PieceDelivery {
             in TEXT_UNITS -> when {
                 node.text == null -> "'by: $unit' splits text, and '${node.id}' is not a text node"
                 tier == EffectTier.Content || tier == EffectTier.Path -> "'${effect?.id}' paints the whole node and cannot play per $unit"
+                // The repeater presets move the node's `repeat` copies, which only the whole node draws.
+                effect?.id in MotionPresetDeclarations.REPEATER_PRESETS ->
+                    "'${effect?.id}' moves the node's repeated copies and cannot play per $unit"
                 else -> null
             }
             else -> null
@@ -54,6 +57,36 @@ object PieceDelivery {
     /** True when [by] splits [node] into pieces for [effect]. */
     fun deliversPieces(effect: BuildEffectDeclaration?, by: DeliveryBy, node: NodeSpec, isEmphasis: Boolean = false): Boolean =
         by != DeliveryBy.Whole && unsupportedReason(effect, by, node, isEmphasis) == null
+
+    /**
+     * Effects that only change glyphs: letter spacing, a variable axis, substitute glyphs or
+     * fonts, or the glyph outline and fill. A whole text node has no glyph pieces, so these
+     * effects would draw nothing there (or only fade).
+     */
+    val GLYPH_EFFECTS: Set<String> = setOf(
+        MotionPresetDeclarations.TRACKING_BREATHE,
+        MotionPresetDeclarations.AXIS_WAVE,
+        MotionPresetDeclarations.AXIS_RISE,
+        MotionPresetDeclarations.SCRAMBLE,
+        MotionPresetDeclarations.FONT_CYCLE,
+        TextGlyphPresetDeclarations.OUTLINE_DRAW,
+        TextGlyphPresetDeclarations.AURORA_FILL,
+    )
+
+    /**
+     * The unit a text build is drawn in when [by] cannot show [effectId], or `null` when [by]
+     * already works. A glyph effect on the whole text is drawn by character, with every
+     * character on the build's own timing (no stagger). `trackingBreathe` by paragraph is drawn
+     * by character too: tracking spreads the pieces of a line, and a paragraph is one piece per
+     * line. Each character keeps its paragraph's timing.
+     */
+    fun glyphDrawUnit(effectId: String?, by: DeliveryBy): DeliveryBy? = when {
+        effectId == null || effectId !in GLYPH_EFFECTS -> null
+        // `by: child` on a text node has no children to split, so it plays on the whole text.
+        by == DeliveryBy.Whole || by == DeliveryBy.Child -> DeliveryBy.Character
+        by == DeliveryBy.Paragraph && effectId == MotionPresetDeclarations.TRACKING_BREATHE -> DeliveryBy.Character
+        else -> null
+    }
 
     /** The unit's name as written in the deck file. */
     private fun DeliveryBy.serialName(): String = name.replaceFirstChar { it.lowercase() }

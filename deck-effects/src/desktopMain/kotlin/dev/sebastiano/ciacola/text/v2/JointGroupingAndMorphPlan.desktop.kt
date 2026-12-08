@@ -15,6 +15,7 @@ import dev.bnorm.storyboard.text.magic.MorphBy
 import dev.bnorm.storyboard.text.magic.TokenMatch
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.TextToken
 import dev.sebastiano.ciacola.document.TextTokenizer
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import kotlin.math.abs
@@ -701,7 +702,13 @@ internal object JointGroupingPlanner {
             PartitionGranularity.Word -> DeliveryBy.Word
             PartitionGranularity.Line, PartitionGranularity.Paragraph -> DeliveryBy.Paragraph
         }
-        val tokens = TextTokenizer.tokenizeForDelivery(partition.wholeText.text, deliveryBy)
+        val wholeText = partition.wholeText.text
+        // The schedule's unit can be coarser than the pieces: a glyph effect by paragraph is drawn
+        // by character (`PieceDelivery.glyphDrawUnit`), and each character then takes the slot of
+        // the paragraph that holds it. Coarser units are tokenized only when needed.
+        val unitOrder = listOf(deliveryBy, DeliveryBy.Word, DeliveryBy.Paragraph).distinct()
+        val tokensByUnit = HashMap<DeliveryBy, List<TextToken>>()
+        fun tokensFor(unit: DeliveryBy) = tokensByUnit.getOrPut(unit) { TextTokenizer.tokenizeForDelivery(wholeText, unit) }
         val timings = ArrayList<BuildPieceTiming>(pieces.size)
         val fallbackEnd = schedule.totalDurationMs.coerceAtLeast(1)
 
@@ -710,15 +717,18 @@ internal object JointGroupingPlanner {
             var maxEnd = Int.MIN_VALUE
             var firstCurve: CurveV2? = null
 
-            for (tok in tokens) {
-                if (rangesIntersect(piece.start, piece.end, tok.start, tok.endExclusive)) {
-                    val slot = schedule.slotFor(tok.address) ?: schedule.slotFor(tok.exitAddress)
-                    if (slot != null) {
-                        if (slot.startMs < minStart) minStart = slot.startMs
-                        if (slot.endMs > maxEnd) maxEnd = slot.endMs
-                        if (firstCurve == null) firstCurve = slot.curve
+            for (unit in unitOrder) {
+                for (tok in tokensFor(unit)) {
+                    if (rangesIntersect(piece.start, piece.end, tok.start, tok.endExclusive)) {
+                        val slot = schedule.slotFor(tok.address) ?: schedule.slotFor(tok.exitAddress)
+                        if (slot != null) {
+                            if (slot.startMs < minStart) minStart = slot.startMs
+                            if (slot.endMs > maxEnd) maxEnd = slot.endMs
+                            if (firstCurve == null) firstCurve = slot.curve
+                        }
                     }
                 }
+                if (firstCurve != null) break
             }
 
             if (firstCurve != null) {

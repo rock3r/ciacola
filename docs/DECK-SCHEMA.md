@@ -638,6 +638,11 @@ amplitude and keep the rest. Presets work on any node, and shine with `by: "char
 Per-character delivery needs the node's font declared in the deck's `fonts`: without a font
 resolver the text cannot be certified safe to split, so `by: "character"` quietly falls back to
 word pieces. `trackingBreathe` spreads pieces within a line, so a one-word line then does not move.
+The glyph presets (`trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `outlineDraw`
+and `auroraFill`) change glyphs, which a whole text node does not have. On a whole text node they
+are drawn by character, with every character on the build's own timing (no stagger).
+`trackingBreathe` by paragraph is also drawn by character, and each character keeps its
+paragraph's timing.
 
 Channels and units (lengths are in em of the piece's font size; for whole-node delivery 1 em is one
 line of the node's height):
@@ -748,10 +753,8 @@ Lint: `UNKNOWN_MOTION_CHANNEL` (warning), `INVALID_MOTION_WINDOW`, `EMPTY_MOTION
 
 ### 5.2 Glyph presets: `outlineDraw`, `auroraFill`, `hairlineBuild`
 
-`outlineDraw` and `auroraFill` change how each text piece is painted, not where it is. They need
-piece delivery (`by: "paragraph"`, `"word"` or `"character"`). On a whole text node there are no
-glyph pieces to paint, so `outlineDraw` only fades the node in and `auroraFill` does nothing; lint
-warns `TEXT_GLYPH_EFFECT_WHOLE_NODE`. Both combine with the other channels: with an `axis.<tag>` or
+`outlineDraw` and `auroraFill` change how each text piece is painted, not where it is. On a whole
+text node they are drawn by character, all at the same time. Both combine with the other channels: with an `axis.<tag>` or
 `scramble` channel, the outline traces and the aurora lights the varied or substitute glyphs.
 
 - `outlineDraw` traces the outline of every glyph with one stroke. Each contour starts tracing at

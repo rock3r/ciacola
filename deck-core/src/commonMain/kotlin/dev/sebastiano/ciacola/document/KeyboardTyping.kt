@@ -1,0 +1,36 @@
+package dev.sebastiano.ciacola.document
+
+import kotlin.math.roundToInt
+
+/**
+ * `keyboard` on whole text. The effect always types character by character, so [SegmentPlanner]
+ * plans a whole text node by character: one keystroke per character at the typing speed
+ * (`charsPerSec`). Without this, the whole node got the effect's 50 ms keystroke as its whole
+ * duration and the text appeared at once.
+ */
+object KeyboardTyping {
+
+    /** Length of one keystroke slot: the `keyboard` declaration's default duration. */
+    const val KEYSTROKE_MS: Int = 50
+
+    /** True when [effectId] is `keyboard` on a whole [node] that has text. */
+    fun typesWholeText(effectId: String, by: DeliveryBy, node: NodeSpec): Boolean =
+        effectId == "keyboard" && by == DeliveryBy.Whole && node.text != null
+
+    /**
+     * Fits the keystrokes of [schedule] into [durationMs] when the build sets one: the last
+     * keystroke then lands at the end of the build, and the gaps keep their (jittered) rhythm.
+     * Without a duration the typing speed sets the length.
+     */
+    fun fitToDuration(schedule: PieceSchedule, durationMs: Int?): PieceSchedule {
+        if (durationMs == null || schedule.slots.isEmpty()) return schedule
+        val lastStart = schedule.slots.maxOf { it.startMs }
+        val keystroke = schedule.slots.first().durationMs.coerceAtMost(durationMs)
+        val target = (durationMs - keystroke).coerceAtLeast(0)
+        if (lastStart <= 0) return schedule
+        val scale = target.toDouble() / lastStart
+        return schedule.copy(
+            slots = schedule.slots.map { it.copy(startMs = (it.startMs * scale).roundToInt(), durationMs = keystroke) },
+        )
+    }
+}
