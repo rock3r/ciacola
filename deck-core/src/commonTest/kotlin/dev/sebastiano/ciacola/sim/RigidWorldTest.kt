@@ -106,6 +106,35 @@ class RigidWorldTest {
     }
 
     @Test
+    fun breakingANailLetsTheSlateSwingThenFall() {
+        // A slate nailed at both top corners, like a sign on a wall.
+        val world = RigidWorld(
+            RigidWorldConfig(
+                bodies = listOf(BodyDef(BodyShape.Polygon.box(400f, 60f), x = 400f, y = 200f)),
+                joints = listOf(JointDef.Pin(0, -200f, -30f), JointDef.Pin(0, 200f, -30f)),
+            ),
+        )
+        val s = run(world, 1f)
+        assertEquals(200f, s.y[0], 1f)
+        assertEquals(0f, s.angle[0], 1e-2f)
+        // The right nail gives way: the slate swings down around the left corner, which stays put.
+        world.breakJoint(s, 1)
+        run(world, 0.5f, s)
+        assertTrue(s.angle[0] > 0.5f, "should swing clockwise, angle ${s.angle[0]}")
+        val c = kotlin.math.cos(s.angle[0])
+        val sn = kotlin.math.sin(s.angle[0])
+        assertEquals(200f, s.x[0] + c * -200f - sn * -30f, 2f)
+        assertEquals(170f, s.y[0] + sn * -200f + c * -30f, 2f)
+        // Then the left nail goes too, and the slate falls freely.
+        world.breakJoint(s, 0)
+        val y = s.y[0]
+        run(world, 0.5f, s)
+        assertTrue(s.y[0] > y + 100f, "should fall, y ${s.y[0]} from $y")
+        // Breaking is part of the state: snapshots carry it and replays are identical.
+        assertTrue(world.snapshot(s).jointBroken.all { it })
+    }
+
+    @Test
     fun aDistanceJointKeepsItsLength() {
         val world = RigidWorld(
             RigidWorldConfig(

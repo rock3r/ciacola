@@ -103,6 +103,8 @@ object BuildEffects {
                 EffectParamSpec("fade", EffectParamType.Boolean),
                 EffectParamSpec("originX", EffectParamType.Float, minValue = 0f, maxValue = 1f),
                 EffectParamSpec("originY", EffectParamType.Float, minValue = 0f, maxValue = 1f),
+                EffectParamSpec("axis", EffectParamType.String),
+                EffectParamSpec("fadeWindow", EffectParamType.Float, minValue = 0.01f, maxValue = 1f),
             ),
         ),
         EffectDeclaration(

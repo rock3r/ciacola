@@ -221,6 +221,10 @@ object ParticlesSimMapping {
         val mapping = physics ?: return emptyList()
         val delay = (build.delayMs ?: 0).coerceAtLeast(0)
         val target = build.target
+        // A constraint's id breaks that constraint instead: a nail giving way.
+        mapping.jointIds[target]?.let { joint ->
+            return listOf(BeatSimEvent(build.beat, delay) { tick -> SimEvent.BreakJoints(tick, listOf(joint)) })
+        }
         val selected = if (target == null) mapping.ranges.values.flatten().sorted() else mapping.ranges[target]?.toList() ?: return emptyList()
         val bodies = selected.filter { mapping.world.bodies[it].let { body -> body.held && body.dynamic } }
         if (bodies.isEmpty()) return emptyList()

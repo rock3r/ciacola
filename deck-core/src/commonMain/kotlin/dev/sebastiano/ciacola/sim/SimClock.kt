@@ -138,7 +138,13 @@ class SimClock(
         mode: SimClockMode,
         playheadTiming: PlayheadSlideTiming? = null,
     ): Double {
-        if (mode == SimClockMode.Live && playheadTiming != null && lastSegment != segment) {
+        // A step the presenter just played (the next or previous segment) carries on live; only a
+        // jump the clock did not watch happen (a ruler click, a step key past a beat, a node that
+        // first appears) lands on the playhead's time. Landing there on every step would rewind a
+        // simulation that has been running live for longer than the Timeline's own beat timings.
+        if (mode == SimClockMode.Live && playheadTiming != null && lastSegment != segment && !adjacent(lastSegment, segment) &&
+            !startsWithAStep(lastSegment, segment, t)
+        ) {
             update(segment, t, effMs, null, SimClockMode.Playhead, playheadTiming)
         }
         canonicalTimings = mode == SimClockMode.Canonical || (mode == SimClockMode.Playhead && playheadTiming == null)
@@ -262,6 +268,12 @@ class SimClock(
         // A beat whose transition takes no time (only sim builds) goes straight from rest to rest.
         val steppedForward = previous == SimSegment.Rest(beat - 1)
         val steppedBack = previous == SimSegment.Rest(beat + 1)
+        // A step that snaps back to its rest mid-flight without playing backward was cancelled (a
+        // video export, for one, starts a step, discards its first frames and starts it again).
+        // The audience last saw the moment the step began, not the beat's first arrival.
+        val cancelledStep = previous == SimSegment.Beat(beat) && forward
+        // Likewise a cancelled step to the next slide: the simulation just carries on.
+        val cancelledLeave = previous == SimSegment.Leaving(beat) && forward
         when {
             continuing -> Unit
             arrivedForward -> {
@@ -274,6 +286,8 @@ class SimClock(
                 restEntries[beat] = simMs
                 forgetAfter(beat, keepSegmentStartOf = beat)
             }
+            cancelledStep -> simMs = segmentStarts[beat + 1] ?: restEntryMs(beat)
+            cancelledLeave -> Unit
             arrivedBackward || steppedBack -> {
                 forward = true
                 simMs = restEntryMs(beat)
@@ -371,6 +385,27 @@ class SimClock(
         }
     }
 
+    /**
+     * Whether a clock that has not shown anything yet first sees the start of an animated step: its
+     * node appears with that step, which is played, not jumped to.
+     */
+    private fun startsWithAStep(previous: SimSegment?, next: SimSegment, t: Float): Boolean =
+        previous == null && (next == SimSegment.Entrance || next is SimSegment.Beat) && t <= STEP_START_SLACK_MS
+
+    /** Whether [next] directly follows or precedes [previous] on the slide's beat timeline. */
+    private fun adjacent(previous: SimSegment?, next: SimSegment): Boolean {
+        if (previous == null) return false
+        fun forward(a: SimSegment, b: SimSegment): Boolean = when (b) {
+            SimSegment.Entrance -> a == SimSegment.AtStart || a == SimSegment.Arriving
+            is SimSegment.Rest -> a == SimSegment.Beat(b.beat - 1) || a == SimSegment.Rest(b.beat - 1) ||
+                (b.beat == 0 && a == SimSegment.Entrance)
+            is SimSegment.Beat -> a == SimSegment.Rest(b.fromBeat)
+            is SimSegment.Leaving -> a == SimSegment.Rest(b.lastBeat)
+            else -> false
+        }
+        return forward(previous, next) || forward(next, previous)
+    }
+
     private fun forgetAfter(beat: Int, keepSegmentStartOf: Int) {
         segmentStarts.keys.removeAll { it > beat && it != keepSegmentStartOf }
         restEntries.keys.removeAll { it > beat }
@@ -398,6 +433,9 @@ class SimClock(
 
         /** How far into a beat stills sample the simulation. */
         const val DEFAULT_STILL_MS: Double = 1000.0
+
+        /** How far (ms) into a step a node that appears with it may first be drawn and still count as playing it. */
+        private const val STEP_START_SLACK_MS: Float = 100f
 
         /** Longest frame gap counted as elapsed time (a stalled window does not fast-forward). */
         const val MAX_FRAME_GAP_MS: Double = 250.0

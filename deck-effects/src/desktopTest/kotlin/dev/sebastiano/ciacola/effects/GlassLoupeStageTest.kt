@@ -174,6 +174,49 @@ class GlassLoupeStageTest {
     }
 
     @Test
+    fun `flat glass over uniform content leaves no seam along its rim`() {
+        val ink = Color(0xFF3366CC)
+        var pixels: PixelMap? = null
+        runComposeUiTest {
+            setContent {
+                stageHost {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        anchorInStage = { Offset(320.3f, 200.6f) },
+                        lensWidth = { 201.dp },
+                        shape = GlassLoupeShape.RoundedRect,
+                        zoom = { 1.5f },
+                        optics = { FlatGlass },
+                    ) {
+                        Box(Modifier.fillMaxSize().background(ink).decorate("target"))
+                    }
+                }
+            }
+            pixels = onNodeWithTag("stage").captureToImage().toPixelMap()
+        }
+        val image = pixels!!
+        // Magnifying a flat colour shows the same colour, so no pixel may differ, rim included:
+        // the lens view is cut to its outline once instead of blending each layer along it.
+        for (y in 0 until stageH) {
+            for (x in 0 until stageW) {
+                assertTrue(channelDiff(image[x, y], ink) < 1.5f / 255f, "seam at ($x, $y): ${image[x, y]}")
+            }
+        }
+    }
+
+    @Test
+    fun `flat unmagnified glass whose fill matches the background is skipped`() {
+        val bg = Color(0xFFF0F4FF)
+        assertTrue(isGlassLensInvisible(zoom = 1f, thickness = 0f, lensFill = Color.Unspecified, background = bg))
+        assertTrue(isGlassLensInvisible(zoom = 1f, thickness = 0f, lensFill = bg, background = bg))
+        assertTrue(!isGlassLensInvisible(zoom = 1.01f, thickness = 0f, lensFill = bg, background = bg))
+        assertTrue(!isGlassLensInvisible(zoom = 1f, thickness = 0.2f, lensFill = bg, background = bg))
+        assertTrue(!isGlassLensInvisible(zoom = 1f, thickness = 0f, lensFill = Color.Red, background = bg))
+    }
+
+    @Test
     fun `lens fill shows beneath transparent slide content`() {
         var pixels: PixelMap? = null
         runComposeUiTest {

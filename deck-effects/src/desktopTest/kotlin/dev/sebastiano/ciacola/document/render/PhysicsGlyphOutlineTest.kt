@@ -15,13 +15,15 @@ import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import kotlin.math.abs
 import org.jetbrains.skia.Font
-import org.jetbrains.skia.TextLine
 import org.jetbrains.skia.FontMgr
 import org.jetbrains.skia.FontStyle
+import org.jetbrains.skia.Rect
+import org.jetbrains.skia.TextLine
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PhysicsGlyphOutlineTest {
@@ -31,6 +33,8 @@ class PhysicsGlyphOutlineTest {
         MagicTextV2TestSupport.ensureComposeRegistered()
     }
 
+    private fun withComposeText(block: () -> Unit) = block()
+
     private fun layout(text: String, letterSpacing: TextUnit = TextUnit.Unspecified): TextLayoutResult {
         val density = Density(1f, 1f)
         val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
@@ -38,7 +42,7 @@ class PhysicsGlyphOutlineTest {
     }
 
     @Test
-    fun textPiecesAreTheGlyphShapesNotTheSelectionBox() {
+    fun textPiecesAreTheGlyphShapesNotTheSelectionBox() = withComposeText {
         val layout = layout("xO")
         val outline = assertNotNull(glyphOutline(layout, 1..1, fontResolver = null))
         val ink = outline.bounds
@@ -52,7 +56,32 @@ class PhysicsGlyphOutlineTest {
     }
 
     @Test
-    fun wordPiecesSitWhereTheTextIsLaidOut() {
+    fun croppedPiecesKeepOnlyThePartInsideTheCrop() = withComposeText {
+        val outline = assertNotNull(glyphOutline(layout("H"), 0..0, fontResolver = null))
+        val ink = outline.bounds
+        val cutX = ink.left + ink.width * 0.6f
+        val tail = assertNotNull(cropOutline(outline, Rect.makeLTRB(cutX, -1e6f, 1e6f, 1e6f))).bounds
+        // Sliced straight along the crop's left edge, the rest of the letter untouched.
+        assertTrue(abs(tail.left - cutX) < 0.5f, "cut at ${tail.left}, expected $cutX")
+        assertTrue(abs(tail.right - ink.right) < 0.5f && abs(tail.top - ink.top) < 0.5f)
+        // A crop beside the letter leaves nothing.
+        assertNull(cropOutline(outline, Rect.makeLTRB(ink.right + 10f, ink.top, ink.right + 40f, ink.bottom)))
+    }
+
+    @Test
+    fun linePiecesWithSpacesAreStillGlyphShapes() = withComposeText {
+        val layout = layout("ab cd")
+        val line = assertNotNull(glyphOutline(layout, 0..4, fontResolver = null), "a space must not fail the outline")
+        val ink = line.bounds
+        val selection = layout.getPathForRange(0, 5).asSkiaPath().bounds
+        // The glyphs, not the selection box: the gap between the words is empty.
+        assertTrue(ink.height < selection.height * 0.9f, "ink ${ink.height} vs line ${selection.height}")
+        val gapX = (layout.getBoundingBox(2).left + layout.getBoundingBox(2).right) / 2f
+        assertFalse(line.contains(gapX, (ink.top + ink.bottom) / 2f))
+    }
+
+    @Test
+    fun wordPiecesSitWhereTheTextIsLaidOut() = withComposeText {
         val layout = layout("ab cd")
         val second = assertNotNull(glyphOutline(layout, 3..4, fontResolver = null)).bounds
         val first = assertNotNull(glyphOutline(layout, 0..1, fontResolver = null)).bounds
@@ -61,7 +90,7 @@ class PhysicsGlyphOutlineTest {
     }
 
     @Test
-    fun trackedWordPiecesKeepTheLayoutsLetterSpacing() {
+    fun trackedWordPiecesKeepTheLayoutsLetterSpacing() = withComposeText {
         val tight = assertNotNull(glyphOutline(layout("HH"), 0..1, fontResolver = null)).bounds
         val spaced = layout("HH", letterSpacing = 60.sp)
         val word = assertNotNull(glyphOutline(spaced, 0..1, fontResolver = null)).bounds
@@ -72,7 +101,7 @@ class PhysicsGlyphOutlineTest {
     }
 
     @Test
-    fun wrappedWordPiecesFollowTheLineBreak() {
+    fun wrappedWordPiecesFollowTheLineBreak() = withComposeText {
         val density = Density(1f, 1f)
         val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
         val layout = measurer.measure("WWWWWW", TextStyle(fontSize = 120.sp), constraints = Constraints(maxWidth = 260))
@@ -84,7 +113,7 @@ class PhysicsGlyphOutlineTest {
     }
 
     @Test
-    fun mixedStyleWordPiecesKeepEachRunsSize() {
+    fun mixedStyleWordPiecesKeepEachRunsSize() = withComposeText {
         val density = Density(1f, 1f)
         val measurer = TextMeasurer(createFontFamilyResolver(), density, LayoutDirection.Ltr, cacheSize = 0)
         val text = AnnotatedString("HH", spanStyles = listOf(AnnotatedString.Range(SpanStyle(fontSize = 240.sp), 1, 2)))

@@ -25,8 +25,22 @@ internal object DeckPhysicsValidation {
                 }
             }
         }
+        for ((i, b) in physics.bodies.withIndex()) {
+            val parent = b.attachTo ?: continue
+            val bAddr = "$addr/bodies[$i]"
+            val target = physics.bodies.firstOrNull { it.id == parent }
+            when {
+                target == null -> issues += loadError("PHYSICS_UNKNOWN_BODY", bAddr, "'attachTo' references unknown body '$parent'.")
+                parent == b.id || target.attachTo != null -> issues += lintWarning(
+                    "PHYSICS_ATTACH_IGNORED",
+                    bAddr,
+                    "A body can only be attached to a body that is not attached itself, so this 'attachTo' does nothing.",
+                )
+            }
+        }
         for ((i, c) in physics.constraints.withIndex()) {
             val cAddr = "$addr/constraints[$i]"
+            c.id?.let { id -> if (!ids.add(id)) issues += loadError("PHYSICS_DUPLICATE_BODY", cAddr, "Constraint id '$id' is already used by a body or constraint.") }
             if (c.kind != "pin" && c.kind != "distance") {
                 issues += loadError("PHYSICS_UNKNOWN_CONSTRAINT", cAddr, "Unknown constraint '${c.kind}'; expected pin or distance.")
             }
@@ -121,6 +135,14 @@ internal object DeckPhysicsValidation {
         }
         if (b.fill?.isBlank() == true) issues += loadError("PARTICLES_BAD_COLOR", addr, "A body's 'fill' must not be blank.")
         if (b.held && !b.dynamic) issues += lintWarning("PHYSICS_HELD_STATIC", addr, "A static body is never released, so 'held' does nothing.")
+        b.crop?.let { crop ->
+            if (b.shape != PhysicsBodyShapes.TEXT) {
+                issues += lintWarning("PHYSICS_CROP_IGNORED", addr, "'crop' only trims the pieces of a 'text' body.")
+            }
+            if (crop.w?.let { it > 0.0 } == false || crop.h?.let { it > 0.0 } == false) {
+                issues += loadError("PHYSICS_BAD_RANGE", addr, "crop 'w' and 'h' must be > 0.")
+            }
+        }
     }
 
     private fun isConvex(points: List<Vec2>): Boolean {

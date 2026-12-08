@@ -49,6 +49,26 @@ class TimelinePlayheadRestingTest {
     }
 
     @Test
+    fun `ambient loops run live while the playhead rests and follow it while it moves`() {
+        val c = controller()
+        assertTrue(isLiveLoopPreviewActive(isStudioOpen = true, timelineController = c), "resting")
+        c.isPlaying = true
+        assertFalse(isLiveLoopPreviewActive(isStudioOpen = true, timelineController = c), "playing")
+        c.previewLoopsLive = true
+        assertTrue(isLiveLoopPreviewActive(isStudioOpen = true, timelineController = c), "playing past the slide's end")
+        c.previewLoopsLive = false
+        c.isPlaying = false
+        c.isScrubbingRuler = true
+        assertFalse(isLiveLoopPreviewActive(isStudioOpen = true, timelineController = c), "scrubbing")
+        c.isScrubbingRuler = false
+        c.isSweepingTimeline = true
+        assertFalse(isLiveLoopPreviewActive(isStudioOpen = true, timelineController = c), "sweeping")
+        c.isSweepingTimeline = false
+        // Show mode never uses the Studio preview: its loops always run on the free clock.
+        assertFalse(isLiveLoopPreviewActive(isStudioOpen = false, timelineController = c))
+    }
+
+    @Test
     fun `an explicit seek moves the playhead until the stage has applied it`() {
         val c = controller()
         // Home, End and header clicks call seekToMs; the stage sync marks the seek in flight.

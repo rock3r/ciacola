@@ -42,7 +42,8 @@ class SimState(config: SimConfig, capacity: Int = config.maxParticles) {
         if (ob == null) {
             bodies = null
         } else {
-            val b = bodies?.takeIf { it.count == ob.count } ?: RigidState(ob.count).also { bodies = it }
+            val b = bodies?.takeIf { it.count == ob.count && it.jointCount == ob.jointCount }
+                ?: RigidState(ob.count, ob.jointCount).also { bodies = it }
             b.copyFrom(ob)
         }
     }
@@ -227,6 +228,11 @@ class ParticleSimulation(
                 val w = world
                 val b = state.bodies
                 if (w != null && b != null) for (i in event.bodies) w.release(b, i)
+            }
+            is SimEvent.BreakJoints -> {
+                val w = world
+                val b = state.bodies
+                if (w != null && b != null) for (j in event.joints) w.breakJoint(b, j)
             }
             is SimEvent.ForceStrength -> Unit // Evaluated from the schedule every step.
         }

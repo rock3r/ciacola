@@ -95,7 +95,7 @@ data class RigidWorldConfig(
 )
 
 /** Mutable state of a [RigidWorld]: body poses and velocities, plus the warm-start contact cache. */
-class RigidState internal constructor(val count: Int) {
+class RigidState internal constructor(val count: Int, val jointCount: Int = 0) {
     val x = FloatArray(count)
     val y = FloatArray(count)
 
@@ -107,6 +107,9 @@ class RigidState internal constructor(val count: Int) {
     /** Angular velocity in radians per second. */
     val w = FloatArray(count)
     val held = BooleanArray(count)
+
+    /** Joints a [SimEvent.BreakJoints] has broken; they no longer constrain anything. */
+    val jointBroken = BooleanArray(jointCount)
 
     /** How many collisions each body has started. */
     val hits = IntArray(count)
@@ -126,6 +129,7 @@ class RigidState internal constructor(val count: Int) {
         o.x.copyInto(x); o.y.copyInto(y); o.angle.copyInto(angle)
         o.vx.copyInto(vx); o.vy.copyInto(vy); o.w.copyInto(w); o.held.copyInto(held)
         o.hits.copyInto(hits); o.eventStep.copyInto(eventStep); o.eventIndex.copyInto(eventIndex)
+        o.jointBroken.copyInto(jointBroken)
         steps = o.steps
         arbiters.clear()
         for (a in o.arbiters) arbiters += a.copy()
@@ -142,6 +146,7 @@ class RigidState internal constructor(val count: Int) {
             h = h * 31 + if (held[i]) 1 else 0
             h = (h * 31 + hits[i]) * 31 + eventStep[i]
         }
+        for (broken in jointBroken) h = h * 31 + if (broken) 1 else 0
         h = h * 31 + steps
         for (a in arbiters) {
             h = h * 31 + a.key
@@ -232,7 +237,7 @@ class RigidWorld(val config: RigidWorldConfig) {
 
     /** The starting state: every body at its declared pose. */
     fun initialState(): RigidState {
-        val s = RigidState(count)
+        val s = RigidState(count, joints.size)
         for ((i, b) in bodies.withIndex()) {
             s.x[i] = b.x
             s.y[i] = b.y
@@ -248,7 +253,12 @@ class RigidWorld(val config: RigidWorldConfig) {
         return s
     }
 
-    fun snapshot(state: RigidState): RigidState = RigidState(count).also { it.copyFrom(state) }
+    fun snapshot(state: RigidState): RigidState = RigidState(count, joints.size).also { it.copyFrom(state) }
+
+    /** Breaks joint [index] for good: from the next step it no longer constrains its bodies. */
+    fun breakJoint(state: RigidState, index: Int) {
+        if (index in state.jointBroken.indices) state.jointBroken[index] = true
+    }
 
     /** Lets held body [index] go with its declared starting velocity and spin. */
     fun release(state: RigidState, index: Int) {
@@ -284,9 +294,9 @@ class RigidWorld(val config: RigidWorldConfig) {
         }
         for (arb in state.arbiters) preStep(state, arb, invDt)
         for (arb in state.arbiters) warmStart(state, arb)
-        for (j in joints) j.preStep(state, invDt)
+        for ((k, j) in joints.withIndex()) if (!state.jointBroken[k]) j.preStep(state, invDt)
         repeat(config.velocityIterations.coerceAtLeast(1)) {
-            for (j in joints) j.apply(state)
+            for ((k, j) in joints.withIndex()) if (!state.jointBroken[k]) j.apply(state)
             for (arb in state.arbiters) applyImpulse(state, arb)
         }
         state.steps++
