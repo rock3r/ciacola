@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.sim.BodyShape
@@ -29,6 +30,8 @@ import org.jetbrains.skia.Paint
 import org.jetbrains.skia.PaintMode
 import org.jetbrains.skia.Path
 import org.jetbrains.skia.PathBuilder
+import org.jetbrains.skia.PathOp
+import org.jetbrains.skia.Rect
 import org.jetbrains.skia.TextLine
 
 internal actual fun physicsTextPieces(
@@ -69,9 +72,12 @@ internal actual fun physicsTextPieces(
     val outlines = ArrayList<Any>()
     val colors = ArrayList<Int>()
     val fontResolver = ctx.fontResolverHandle as? DeckFontResolver
+    // The crop is authored in the text node's units; the layout starts inside its padding.
+    val crop = spec.crop?.let { cropRect(it, padding?.left ?: 0.0, padding?.top ?: 0.0) }
     for (range in pieceRanges(layout, spec.by ?: "character")) {
-        val laidOut = glyphOutline(layout, range, fontResolver)
+        val uncropped = glyphOutline(layout, range, fontResolver)
             ?: layout.getPathForRange(range.first, range.last + 1).asSkiaPath()
+        val laidOut = if (crop == null) uncropped else cropOutline(uncropped, crop).also { uncropped.close() } ?: continue
         val b = laidOut.bounds
         // Pieces without ink (spaces, empty lines) would be zero-size bodies; skip them.
         if (b.width <= 0f || b.height <= 0f) continue
@@ -88,6 +94,40 @@ internal actual fun physicsTextPieces(
         colors += colorAt(layout, range.first) ?: fallback
     }
     return PhysicsTextPieces(boxes.toFloatArray(), outlines, colors.toIntArray())
+}
+
+/**
+ * A `crop` in layout coordinates: [c] is in the text node's units, and the layout starts
+ * [padLeft], [padTop] inside the node. An omitted side is unbounded, except that a `w` or `h`
+ * without its `x` or `y` starts at the node's edge (0), so the crop keeps a finite size.
+ */
+internal fun cropRect(c: FrameSpec, padLeft: Double, padTop: Double): Rect {
+    val left = (c.x ?: if (c.w != null) 0.0 else Double.NEGATIVE_INFINITY) - padLeft
+    val top = (c.y ?: if (c.h != null) 0.0 else Double.NEGATIVE_INFINITY) - padTop
+    return Rect.makeLTRB(
+        left.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
+        top.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
+        c.w?.let { (left + it).toFloat() } ?: CROP_UNBOUNDED,
+        c.h?.let { (top + it).toFloat() } ?: CROP_UNBOUNDED,
+    )
+}
+
+/** Far enough to stand in for an unbounded crop side without overflowing Skia's path maths. */
+private const val CROP_UNBOUNDED = 1.0e6f
+
+/**
+ * The part of [outline] inside [crop] (both in layout coordinates), or `null` when nothing is left.
+ * The cut edges are straight, as if the letters were sliced along the rectangle.
+ */
+internal fun cropOutline(outline: Path, crop: Rect): Path? {
+    val result = PathBuilder().use { rect -> rect.addRect(crop).detach() }.use { rect ->
+        Path.makeCombining(outline, rect, PathOp.INTERSECT)
+    } ?: return null
+    if (result.bounds.width <= 0f || result.bounds.height <= 0f) {
+        result.close()
+        return null
+    }
+    return result
 }
 
 /**
@@ -158,7 +198,9 @@ private fun addShaped(out: PathBuilder, font: Font, typefaceId: Int, chars: Stri
     val glyphs = shaped.glyphs
     val positions = shaped.positions
     for (g in glyphs.indices) {
-        val path = font.getPath(glyphs[g]) ?: return false
+        // A space has no outline and no ink: skip it. A glyph with ink but no outline (a bitmap
+        // emoji) cannot be drawn as a shape, so the whole piece falls back.
+        val path = font.getPath(glyphs[g]) ?: if (font.getBounds(shortArrayOf(glyphs[g]))[0].isEmpty) continue else return false
         out.addPath(path, originX + positions[g * 2], baseline + positions[g * 2 + 1])
         path.close()
     }
@@ -253,8 +295,21 @@ internal actual fun DrawScope.drawPhysicsBodies(bodies: RigidState, visuals: Phy
             paint.color = color
             paint.mode = PaintMode.FILL
             c.save()
-            c.translate(bodies.x[i] * scale, bodies.y[i] * scale)
-            c.rotate(Math.toDegrees(bodies.angle[i].toDouble()).toFloat())
+            // An attached body rides on its parent at its fixed offset in the parent's frame.
+            val parent = visuals.mapping.attachedTo.getOrElse(i) { -1 }
+            if (parent >= 0) {
+                val o = visuals.mapping.attachOffsets
+                val pa = bodies.angle[parent]
+                val cos = kotlin.math.cos(pa)
+                val sin = kotlin.math.sin(pa)
+                val ox = o[i * 3]
+                val oy = o[i * 3 + 1]
+                c.translate((bodies.x[parent] + cos * ox - sin * oy) * scale, (bodies.y[parent] + sin * ox + cos * oy) * scale)
+                c.rotate(Math.toDegrees((pa + o[i * 3 + 2]).toDouble()).toFloat())
+            } else {
+                c.translate(bodies.x[i] * scale, bodies.y[i] * scale)
+                c.rotate(Math.toDegrees(bodies.angle[i].toDouble()).toFloat())
+            }
             c.scale(scale, scale)
             when {
                 visuals.outlines[i] != null -> c.drawPath(visuals.outlines[i] as Path, paint)

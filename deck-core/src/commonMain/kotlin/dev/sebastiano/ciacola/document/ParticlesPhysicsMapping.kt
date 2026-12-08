@@ -8,6 +8,9 @@ import dev.sebastiano.ciacola.sim.JointDef
 import dev.sebastiano.ciacola.sim.RigidWorldConfig
 import dev.sebastiano.ciacola.sim.SimRandom
 import dev.sebastiano.ciacola.sim.SvgPolyline
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * A [ParticlePhysics] block resolved into a [RigidWorldConfig].
@@ -15,18 +18,27 @@ import dev.sebastiano.ciacola.sim.SvgPolyline
  * @property ranges body indices of each body spec (a `text` spec owns one body per piece).
  * @property specOf the spec index each body came from.
  * @property pieceOf the piece index of each body within its spec (0 for single bodies).
+ * @property jointIds index into [RigidWorldConfig.joints] of each constraint with an `id`.
+ * @property attachedTo for each body, the body it is fixed to (`attachTo`), or -1.
+ * @property attachOffsets each attached body's starting pose in its parent's frame, as
+ *   `x, y, angle (radians)` triples (zeros for bodies that are not attached).
  */
 class PhysicsMapping(
     val world: RigidWorldConfig,
     val ranges: Map<String, IntRange>,
     val specOf: IntArray,
     val pieceOf: IntArray,
+    val jointIds: Map<String, Int> = emptyMap(),
+    val attachedTo: IntArray = IntArray(specOf.size) { -1 },
+    val attachOffsets: FloatArray = FloatArray(specOf.size * 3),
 )
 
 /** Resolves `physics` blocks onto the rigid-body solver. */
 object ParticlesPhysicsMapping {
     /** Scale of `velocityVariance`: a variance of 1 varies each axis by up to ± this many units/s. */
     const val VELOCITY_VARIANCE_SCALE: Float = 200f
+
+    private const val DEG: Float = (PI / 180.0).toFloat()
 
     /**
      * Maps [physics] for a node of [frameW] × [frameH] units. [textPieces] returns a `text` body's
@@ -56,7 +68,14 @@ object ParticlesPhysicsMapping {
             }
             ranges[spec.id] = start until bodies.size
         }
-        val joints = physics.constraints.mapNotNull { joint(it, ranges, bodies) }
+        val joints = ArrayList<JointDef>()
+        val jointIds = LinkedHashMap<String, Int>()
+        for (spec in physics.constraints) {
+            val joint = joint(spec, ranges, bodies) ?: continue
+            spec.id?.let { jointIds[it] = joints.size }
+            joints += joint
+        }
+        val (attachedTo, attachOffsets) = attach(physics, bodies, ranges, specOf)
         val world = RigidWorldConfig(
             bodies = bodies,
             joints = joints,
@@ -71,7 +90,44 @@ object ParticlesPhysicsMapping {
             groundRestitution = physics.groundBounce.toFloat().coerceIn(0f, 1f),
             velocityIterations = physics.iterations.coerceIn(1, 50),
         )
-        return PhysicsMapping(world, ranges, specOf.toIntArray(), pieceOf.toIntArray())
+        return PhysicsMapping(world, ranges, specOf.toIntArray(), pieceOf.toIntArray(), jointIds, attachedTo, attachOffsets)
+    }
+
+    /**
+     * Resolves `attachTo`: each attached body keeps its starting pose in its parent's frame (the
+     * parent's first body) and becomes a massless, non-colliding placeholder in [bodies], which this
+     * rewrites. A body attached to an attached body, or to itself, stays as it is.
+     */
+    private fun attach(
+        physics: ParticlePhysics,
+        bodies: MutableList<BodyDef>,
+        ranges: Map<String, IntRange>,
+        specOf: List<Int>,
+    ): Pair<IntArray, FloatArray> {
+        val attachedTo = IntArray(bodies.size) { -1 }
+        val offsets = FloatArray(bodies.size * 3)
+        val specsById = physics.bodies.associateBy { it.id }
+        for ((si, spec) in physics.bodies.withIndex()) {
+            val parentId = spec.attachTo ?: continue
+            if (parentId == spec.id || specsById[parentId]?.attachTo != null) continue
+            val parent = ranges[parentId]?.takeIf { !it.isEmpty() }?.first ?: continue
+            val p = bodies[parent]
+            val pa = p.angleDeg * DEG
+            val cos = cos(pa)
+            val sin = sin(pa)
+            for (i in ranges[spec.id] ?: continue) {
+                if (specOf[i] != si) continue
+                val c = bodies[i]
+                val dx = c.x - p.x
+                val dy = c.y - p.y
+                attachedTo[i] = parent
+                offsets[i * 3] = cos * dx + sin * dy
+                offsets[i * 3 + 1] = -sin * dx + cos * dy
+                offsets[i * 3 + 2] = c.angleDeg * DEG - pa
+                bodies[i] = c.copy(dynamic = false, held = false, category = 0, mask = 0, onHit = null)
+            }
+        }
+        return attachedTo to offsets
     }
 
     private fun bodiesOf(

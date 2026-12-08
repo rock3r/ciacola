@@ -58,6 +58,12 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalTestApi::class)
 class GlassLoupeStageTest {
+    init {
+        // Some tests build an ImageBitmap before any Compose test runs: register the graphics
+        // stack here so they do not depend on test order.
+        dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport.ensureComposeRegistered()
+    }
+
     private val stageW = 640
 
     /** These tests isolate the render core, so the glass optics are switched off. */
@@ -171,6 +177,83 @@ class GlassLoupeStageTest {
                 assertEquals(smooth[x, y], nearest[x, y], "outside pixel ($x, $y) changed with lens sampling")
             }
         }
+    }
+
+    @Test
+    fun `flat glass over uniform content leaves no seam along its rim`() {
+        val ink = Color(0xFF3366CC)
+        var pixels: PixelMap? = null
+        runComposeUiTest {
+            setContent {
+                stageHost {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        anchorInStage = { Offset(320.3f, 200.6f) },
+                        lensWidth = { 201.dp },
+                        shape = GlassLoupeShape.RoundedRect,
+                        zoom = { 1.5f },
+                        optics = { FlatGlass },
+                    ) {
+                        Box(Modifier.fillMaxSize().background(ink).decorate("target"))
+                    }
+                }
+            }
+            pixels = onNodeWithTag("stage").captureToImage().toPixelMap()
+        }
+        val image = pixels!!
+        // Magnifying a flat colour shows the same colour, so no pixel may differ, rim included:
+        // the lens view is cut to its outline once instead of blending each layer along it.
+        for (y in 0 until stageH) {
+            for (x in 0 until stageW) {
+                assertTrue(channelDiff(image[x, y], ink) < 1.5f / 255f, "seam at ($x, $y): ${image[x, y]}")
+            }
+        }
+    }
+
+    @Test
+    fun `flat magnified glass draws nothing outside its round outline`() {
+        var pixels: PixelMap? = null
+        runComposeUiTest {
+            setContent {
+                stageHost {
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                        anchorInStage = { Offset(320f, 200f) },
+                        lensWidth = { 200.dp },
+                        shape = GlassLoupeShape.Circle,
+                        zoom = { 2f },
+                        optics = { FlatGlass },
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color.Black).decorate("target")) {
+                            // Inside the lens; magnified 2x it would land in the lens box's top-left
+                            // corner, outside the circle.
+                            Box(Modifier.offset(270.dp, 150.dp).size(10.dp).background(Color.Red))
+                        }
+                    }
+                }
+            }
+            pixels = onNodeWithTag("stage").captureToImage().toPixelMap()
+        }
+        val image = pixels!!
+        for (y in 100 until 120) {
+            for (x in 220 until 240) {
+                assertTrue(image[x, y].red < 0.1f, "magnified content leaked outside the lens at ($x, $y): ${image[x, y]}")
+            }
+        }
+    }
+
+    @Test
+    fun `flat unmagnified glass whose fill matches the background is skipped`() {
+        val bg = Color(0xFFF0F4FF)
+        assertTrue(isGlassLensInvisible(zoom = 1f, thickness = 0f, lensFill = Color.Unspecified, background = bg))
+        assertTrue(isGlassLensInvisible(zoom = 1f, thickness = 0f, lensFill = bg, background = bg))
+        assertTrue(!isGlassLensInvisible(zoom = 1.01f, thickness = 0f, lensFill = bg, background = bg))
+        assertTrue(!isGlassLensInvisible(zoom = 1f, thickness = 0.2f, lensFill = bg, background = bg))
+        assertTrue(!isGlassLensInvisible(zoom = 1f, thickness = 0f, lensFill = Color.Red, background = bg))
     }
 
     @Test

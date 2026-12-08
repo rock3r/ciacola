@@ -38,6 +38,9 @@ sealed interface SimEvent {
 
     /** Lets the held rigid [bodies] (indices into the world) go. */
     data class Release(override val tick: Long, val bodies: List<Int>) : SimEvent
+
+    /** Breaks the rigid world's [joints] (indices into its joint list) for good. */
+    data class BreakJoints(override val tick: Long, val joints: List<Int>) : SimEvent
 }
 
 /** An ordered list of [SimEvent]s. Events on the same tick apply in list order. */

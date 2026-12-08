@@ -34,9 +34,9 @@ ParticleEmitterSpec: id, shape, at, to, w, h, path, edge, rate, active, speed, s
 ParticleFieldSpec: id, kind, strength, affects, falloff, at, direction, force, rotationalForce, drag, minSpeed, maxSpeed, scale, evolution, radius, spiral, centripetal, angular, clockwise, path, capture, flow, captureMargin, flowMargin, flowVariance, damping, target, points, spacing
 ParticleFalloff: radius, at, curve
 ParticlePhysics: ground, groundFriction, groundBounce, iterations, particlesCollide, particleBounce, particleFriction, bodies, constraints
-PhysicsBodySpec: id, shape, at, w, h, radius, points, path, text, by, node, angle, dynamic, held, density, friction, bounce, linearDamping, angularDamping, maxSpeed, velocity, spin, velocityVariance, spinVariance, group, collidesWith, fill, onCollision
+PhysicsBodySpec: id, shape, at, w, h, radius, points, path, text, by, crop, node, angle, dynamic, held, density, friction, bounce, linearDamping, angularDamping, maxSpeed, velocity, spin, velocityVariance, spinVariance, group, collidesWith, fill, onCollision, attachTo
 PhysicsCollisionEvent: collisions, color, colors, thenColor, opacity, fadeMs, impulse, bounceFactor, spin
-PhysicsConstraintSpec: kind, body, to, anchor, toAnchor
+PhysicsConstraintSpec: id, kind, body, to, anchor, toAnchor
 ParticleLook: kind, glyphs, font, path, blend, alignToVelocity, opacity, scale, rotation, color
 ZoomPayload: target, beat, background, border
 ChartPayload: type, categories, series, colors, labelSize

@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -97,6 +98,9 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
     node.shape?.let { shape ->
         raw = max(raw, strokeOverflowPx(shape.stroke, minStrokePx = 0.5f, geometry = shape.geometry, heads = shape.heads))
     }
+    for (surface in listOf(node.text?.surface, node.code?.surface, node.stack?.surface, node.row?.surface, node.column?.surface)) {
+        raw = max(raw, surfaceStrokeOverflowPx(surface))
+    }
     node.connector?.let { connector ->
         // Connectors draw a default 4 px accent stroke and, for most styles, a filled end head.
         val stroke = connector.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
@@ -107,6 +111,19 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
         raw = max(raw, nodeOverflowPx(child))
     }
     return raw
+}
+
+/**
+ * How far a surface stroke reaches past the frame. A solid stroke is a `border`, drawn inside the
+ * edge; a dashed one is a round rect centred on the edge, so its outer half sits outside the frame.
+ * Keep in step with `applyDocumentSurfaceChrome`.
+ */
+private fun surfaceStrokeOverflowPx(surface: SurfaceSpec?): Float {
+    val stroke = surface?.stroke ?: return 0f
+    if (!(stroke.width > 0.0) || stroke.dash.isNullOrEmpty()) return 0f
+    val half = stroke.width.toFloat() / 2f
+    // Square caps on a dash reach the corner of the stroke's square; a round rect has no joins.
+    return if (stroke.cap?.lowercase() == "square") half * SQRT2 else half
 }
 
 /**

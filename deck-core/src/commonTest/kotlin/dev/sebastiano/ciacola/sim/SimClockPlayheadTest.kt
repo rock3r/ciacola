@@ -181,6 +181,35 @@ class SimClockPlayheadTest {
     }
 
     @Test
+    fun aStepPlayedLiveCarriesOnInsteadOfRewindingToTheTimelinesTime() {
+        val c = clock()
+        // Resting on beat 0 for 10 s while the Timeline's playhead sits at 900 ms.
+        var now = 0.0
+        var sim = 0.0
+        while (now <= 10_000.0) {
+            sim = c.update(SimSegment.Rest(0), 0f, 0f, now, SimClockMode.Live, timing(900.0))
+            now += 16.0
+        }
+        assertTrue(sim > 9_000.0)
+        // The click to beat 1 plays the step: the simulation keeps its live time (nothing that already
+        // happened, a burst or a landing, replays), even though the Timeline places the step at 1400 ms.
+        val stepped = c.update(SimSegment.Beat(0), 0f, 400f, now, SimClockMode.Live, timing(1400.0))
+        assertEquals(sim, stepped, 20.0)
+        val rested = c.update(SimSegment.Rest(1), 0f, 0f, now + 416.0, SimClockMode.Live, timing(1800.0))
+        assertTrue(rested >= stepped, "rest $rested after step $stepped")
+    }
+
+    @Test
+    fun aSimulationThatAppearsWithAPlayedStepStartsAtThatStepNotAtThePlayhead() {
+        // A node that enters on beat 1 first draws on the first frame of the step into beat 1, while the
+        // Timeline's playhead still reports somewhere else on the slide.
+        val c = clock()
+        val first = c.update(SimSegment.Beat(0), 0f, 400f, 1000.0, SimClockMode.Live, timing(5300.0))
+        assertEquals(c.segmentStartMs(1), first)
+        assertEquals(first + 16.0, c.update(SimSegment.Beat(0), 16f, 400f, 1016.0, SimClockMode.Live, timing(5300.0)), 0.001)
+    }
+
+    @Test
     fun aRestingSeekToAnotherBeatLandsAtThePlayhead() {
         val c = clock()
         c.update(SimSegment.Rest(0), 0f, 0f, null, SimClockMode.Live, timing(900.0))

@@ -96,6 +96,13 @@ class RenderSession private constructor(
     private val mountedLoopOriginStarts = HashMap<String, LoopStartSpec?>()
     private var lastPresentClockDomain: PresentClockDomain? = null
 
+    /**
+     * Each mounted loop's last time since its activation origin, before its start delay is taken off.
+     * It is negative or below the delay while the delay still runs, so a switch to the free clock
+     * carries on both the progress and any delay that is left.
+     */
+    private val lastLoopActivationAge = HashMap<String, Long>()
+
     private enum class PresentClockDomain {
         MasterPlayhead,
         FreeClock,
@@ -357,17 +364,30 @@ class RenderSession private constructor(
     private fun currentPresentRawMillis(): Long {
         val masterMs = masterPlayheadMillis()
         val domain = if (masterMs != null) PresentClockDomain.MasterPlayhead else PresentClockDomain.FreeClock
+        val rawMs = masterMs ?: freeClockMillis()
         if (lastPresentClockDomain != null && lastPresentClockDomain != domain) {
-            // Do not carry mounted-loop timestamps across incompatible clock domains.
+            // Timestamps do not carry across clock domains, so the origins are dropped. On a switch
+            // to the free clock (a scrub released, playback stopped), each mounted loop is re-based
+            // so it carries on from the progress it had instead of jumping back to its start.
+            val carried = if (domain == PresentClockDomain.FreeClock) HashMap(lastLoopActivationAge) else emptyMap()
             mountedLoopOrigins.clear()
             mountedLoopOriginSlides.clear()
             mountedLoopOriginStarts.clear()
+            lastLoopActivationAge.clear()
+            for ((loopId, age) in carried) {
+                if ((mountedLoopCounts[loopId] ?: 0) <= 0) continue
+                val start = document.loopConfigs[loopId]?.start?.takeUnless { it.isDefault }
+                mountedLoopOrigins[loopId] = rawMs - age
+                mountedLoopOriginSlides[loopId] = currentStructuralClock().segment.loopStartSlideId()
+                mountedLoopOriginStarts[loopId] = start
+            }
         }
         lastPresentClockDomain = domain
-        return masterMs ?: freeClockMillis()
+        return rawMs
     }
 
     private fun forgetLoopOrigin(loopId: String) {
+        lastLoopActivationAge.remove(loopId)
         mountedLoopOrigins.remove(loopId)
         mountedLoopOriginSlides.remove(loopId)
         mountedLoopOriginStarts.remove(loopId)
@@ -376,6 +396,11 @@ class RenderSession private constructor(
     private fun elapsedLoopSinceActivation(loopId: String, rawMs: Long): Long {
         val explicitOrigin = loopActivationOriginMillis(loopId, rawMs)
         if (explicitOrigin != null) {
+            if ((mountedLoopCounts[loopId] ?: 0) > 0) {
+                // The explicit origin already includes the start delay, so add it back for the age.
+                val delay = document.loopConfigs[loopId]?.start?.takeUnless { it.isDefault }?.effectiveDelayMs ?: 0L
+                lastLoopActivationAge[loopId] = rawMs - explicitOrigin + delay
+            }
             return (rawMs - explicitOrigin).coerceAtLeast(0L)
         }
         if ((mountedLoopCounts[loopId] ?: 0) > 0) {
@@ -407,6 +432,7 @@ class RenderSession private constructor(
             } else {
                 existing
             }
+            lastLoopActivationAge[loopId] = rawMs - origin
             return (rawMs - origin - (start?.effectiveDelayMs ?: 0L)).coerceAtLeast(0L)
         }
         return rawMs

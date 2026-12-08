@@ -1216,4 +1216,97 @@ class SegmentPlannerAndGeometryTest {
         val pushPlan = SegmentPlanner.planTransition(pushDoc, "a", "b")
         assertEquals(Curve.Preset("keynote.push"), pushPlan.tracks.single().curve)
     }
+
+    @Test
+    fun collectSpecimenTracksSkipsAbsentNodesAndHiddenAncestorsButKeepsLoupeChildren() {
+        val specimens = deckSpecimens {
+            specimen("test.roll") {
+                track(name = "roll", beat = 0, durationMs = 1_200)
+                content { }
+            }
+            specimen("test.shatter") {
+                track(name = "shatter", beat = 1, durationMs = 900)
+                content { }
+            }
+        }
+
+        val doc = DeckDocument(
+            id = "specimen-presence",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        // Enters on beat 1 with default beat-0 track -> must NOT stall beat 0.
+                        NodeSpec(
+                            id = "late-enter",
+                            specimen = SpecimenPayload(ref = "test.roll"),
+                            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 200)),
+                        ),
+                        // Enters on beat 1 with track overridden to beat 1 -> MUST run on beat 1.
+                        NodeSpec(
+                            id = "enter-with-track",
+                            specimen = SpecimenPayload(
+                                ref = "test.roll",
+                                tracks = mapOf("roll" to SpecimenTrackOverride(beat = 1, durationMs = 700)),
+                            ),
+                            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 200)),
+                        ),
+                        // Present on beat 0, exits on beat 1 with default beat-1 track -> must NOT run on beat 1.
+                        NodeSpec(
+                            id = "early-exit",
+                            specimen = SpecimenPayload(ref = "test.shatter"),
+                            builds = listOf(Build.Exit(beat = 1, effect = "dissolve", durationMs = 150)),
+                        ),
+                        // Child of a stack entering on beat 1 -> hidden at beat 0, must NOT stall beat 0.
+                        NodeSpec(
+                            id = "hidden-stack",
+                            stack = ContainerPayload(
+                                children = listOf(
+                                    NodeSpec(
+                                        id = "nested-hidden",
+                                        specimen = SpecimenPayload(ref = "test.roll"),
+                                    ),
+                                ),
+                            ),
+                            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 200)),
+                        ),
+                        // Child of a loupe whose lens emerges on beat 1 -> child IS visible on beat 0!
+                        NodeSpec(
+                            id = "glass-loupe",
+                            loupe = LoupePayload(
+                                children = listOf(
+                                    NodeSpec(
+                                        id = "loupe-child",
+                                        specimen = SpecimenPayload(ref = "test.roll"),
+                                    ),
+                                ),
+                                target = "loupe-child",
+                                zoom = 1.5,
+                                size = 200.0,
+                            ),
+                            builds = listOf(Build.Enter(beat = 1, effect = "emerge", durationMs = 400)),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val beat0 = SegmentPlanner.planSegment(doc, "s0", beat = 0, specimens = specimens)
+        val beat0SpecimenIds = beat0.tracks.filter { it.kind == TrackKind.SpecimenTrack }.map { it.nodeId }
+        assertEquals(
+            listOf("loupe-child"),
+            beat0SpecimenIds,
+            "Beat 0 must skip absent late-enter and hidden-stack child, but keep visible loupe child",
+        )
+
+        val beat1 = SegmentPlanner.planSegment(doc, "s0", beat = 1, specimens = specimens)
+        val beat1SpecimenIds = beat1.tracks.filter { it.kind == TrackKind.SpecimenTrack }.map { it.nodeId }
+        assertEquals(
+            listOf("enter-with-track"),
+            beat1SpecimenIds,
+            "Beat 1 must include enter-with-track and skip exiting early-exit specimen",
+        )
+        assertEquals(700, beat1.segmentMs, "Exiting specimen's 900 ms track must not pad beat 1")
+    }
 }

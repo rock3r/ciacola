@@ -635,12 +635,19 @@ private suspend fun runAllSlidesPlayback(
     )
 }
 
+/**
+ * Whether Studio's ambient loops run on the free clock instead of following the Timeline playhead.
+ * They do with "Preview loops live" on, and also whenever the playhead rests, like simulations, so a
+ * loop keeps playing after the slide's builds and transition instead of freezing on the last frame
+ * the playhead reached. Scrubbing, sweeping, gestures and loop sub-timelines still show the
+ * playhead's deterministic loop frame.
+ */
 internal fun isLiveLoopPreviewActive(
     isStudioOpen: Boolean,
     timelineController: DocumentTimelineController,
 ): Boolean =
     isStudioOpen &&
-        timelineController.previewLoopsLive &&
+        (timelineController.previewLoopsLive || isTimelinePlayheadResting(isStudioOpen, timelineController)) &&
         !timelineController.isScrubbingRuler &&
         !timelineController.isSweepingTimeline &&
         !timelineController.hasActiveGesture &&

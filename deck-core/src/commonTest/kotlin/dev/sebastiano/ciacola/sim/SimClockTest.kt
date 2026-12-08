@@ -52,6 +52,35 @@ class SimClockTest {
     }
 
     @Test
+    fun aCancelledStepResumesFromWhereTheStepBegan() {
+        val d = Driver()
+        d.segment(SimSegment.Entrance, 500f)
+        val stepStart = d.rest(0, 3000.0)
+        // The step into beat 1 starts, runs a few frames, snaps back to beat 0's rest...
+        d.clock.update(SimSegment.Beat(0), 0f, 400f, d.now, SimClockMode.Live)
+        d.clock.update(SimSegment.Beat(0), 97f, 400f, d.now + 97.0, SimClockMode.Live)
+        val snapped = d.clock.update(SimSegment.Rest(0), 0f, 0f, d.now + 97.0, SimClockMode.Live)
+        // ...and lands where the step began, not on beat 0's first arrival long before.
+        assertEquals(stepStart, snapped, 1e-9)
+        assertTrue(snapped > d.clock.restEntryMs(0) + 2000.0)
+        // Starting the step again continues from there.
+        val restarted = d.clock.update(SimSegment.Beat(0), 0f, 400f, d.now + 120.0, SimClockMode.Live)
+        assertEquals(stepStart, restarted, 1e-9)
+    }
+
+    @Test
+    fun aCancelledStepToTheNextSlideKeepsTheLiveTime() {
+        val d = Driver()
+        d.segment(SimSegment.Entrance, 500f)
+        val rested = d.rest(0, 3000.0)
+        val leaving = d.clock.update(SimSegment.Leaving(0), 0f, 600f, d.now + 50.0, SimClockMode.Live)
+        assertEquals(rested + 50.0, leaving, 1e-9)
+        // Snapping back to the rest keeps the time instead of rewinding to beat 0's first arrival.
+        val snapped = d.clock.update(SimSegment.Rest(0), 0f, 0f, d.now + 50.0, SimClockMode.Live)
+        assertEquals(leaving, snapped, 1e-9)
+    }
+
+    @Test
     fun zeroDurationBeatChangesKeepTheLiveTime() {
         val d = Driver()
         d.segment(SimSegment.Entrance, 500f)

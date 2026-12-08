@@ -785,7 +785,8 @@ class DeterministicEaselScrubAndLoopTest {
                 freeClockMs = 9_000L
             }
             waitForIdle()
-            assertEquals(0L, observedShared.last(), "Switching MasterPlayhead -> FreeClock must not reuse old origin")
+            // Reusing the old origin would read 3_800ms. The loop re-bases and keeps the 300ms it showed.
+            assertEquals(300L, observedShared.last(), "Switching MasterPlayhead -> FreeClock must not reuse old origin")
         }
 
     @Test

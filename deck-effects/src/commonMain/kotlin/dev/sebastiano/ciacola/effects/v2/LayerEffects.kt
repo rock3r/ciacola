@@ -287,6 +287,13 @@ object LayerEffects {
             pivotFractionX = args.float("originX", 0.5f),
             pivotFractionY = args.float("originY", 0.5f),
         )
+        // `axis`: "x" or "y" scales along one axis only (a bar growing in length); default both.
+        val axis = args.string("axis", "both")
+        val scaleXOf: (Float) -> Float = { if (axis == "y") 1f else it }
+        val scaleYOf: (Float) -> Float = { if (axis == "x") 1f else it }
+        // `fadeWindow`: share of the build the fade takes (default all of it); small values make
+        // the object appear almost at once and then keep scaling.
+        val fadeWindow = args.float("fadeWindow", 1f).coerceIn(0.01f, 1f)
 
         return when (kind) {
             EffectBuildKind.Enter -> {
@@ -295,21 +302,21 @@ object LayerEffects {
                 if (p <= 0f) {
                     LayerState(
                         alpha = if (fade) 0f else 1f,
-                        scaleX = fromScale,
-                        scaleY = fromScale,
+                        scaleX = scaleXOf(fromScale),
+                        scaleY = scaleYOf(fromScale),
                         transformOrigin = origin,
                     )
                 } else if (p >= 1f) {
                     LayerState.Identity
                 } else {
                     val effectiveCurve = curve ?: CurveV2.EaseOut
-                    val alphaVal = if (fade) effectiveCurve.sample(p).coerceIn(0f, 1f) else 1f
+                    val alphaVal = if (fade) effectiveCurve.sample((p / fadeWindow).coerceIn(0f, 1f)).coerceIn(0f, 1f) else 1f
                     val sp = if (p <= scaleDelay) 0f else ((p - scaleDelay) / (1f - scaleDelay)).coerceIn(0f, 1f)
                     val s = lerp(fromScale, toScale, effectiveCurve.sample(sp))
                     LayerState(
                         alpha = alphaVal,
-                        scaleX = s,
-                        scaleY = s,
+                        scaleX = scaleXOf(s),
+                        scaleY = scaleYOf(s),
                         transformOrigin = origin,
                     )
                 }
@@ -322,8 +329,8 @@ object LayerEffects {
                 } else if (p >= 1f) {
                     LayerState(
                         alpha = 0f,
-                        scaleX = toScale,
-                        scaleY = toScale,
+                        scaleX = scaleXOf(toScale),
+                        scaleY = scaleYOf(toScale),
                         transformOrigin = origin,
                     )
                 } else {
@@ -337,8 +344,8 @@ object LayerEffects {
                     val s = lerp(fromScale, toScale, effectiveCurve.sample(sp))
                     LayerState(
                         alpha = alphaVal,
-                        scaleX = s,
-                        scaleY = s,
+                        scaleX = scaleXOf(s),
+                        scaleY = scaleYOf(s),
                         transformOrigin = origin,
                     )
                 }

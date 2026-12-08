@@ -204,6 +204,12 @@ data class PhysicsBodySpec(
     val text: String? = null,
     /** `text`: `character` (default), `word` or `line`. */
     val by: String? = null,
+    /**
+     * `text`: keeps only the part of each piece inside this rectangle, in the text node's own units
+     * (origin at its frame's top left). Omitted sides are unbounded, but a `w` or `h` without its
+     * `x` or `y` starts at 0. Pieces left empty are dropped.
+     */
+    val crop: FrameSpec? = null,
     /** `node`: the top-level slide node whose frame becomes a static box collider. */
     val node: String? = null,
     val angle: Double = 0.0,
@@ -231,6 +237,11 @@ data class PhysicsBodySpec(
     val fill: String? = null,
     /** What happens when the body starts touching another body or the ground. */
     val onCollision: PhysicsCollisionEvent? = null,
+    /**
+     * Another body this one is rigidly fixed to: it keeps its starting offset from that body, is drawn
+     * with it, and takes no part in the simulation itself (no mass, no collisions).
+     */
+    val attachTo: String? = null,
 )
 
 /**
@@ -264,6 +275,8 @@ data class PhysicsCollisionEvent(
 @Immutable
 @Serializable
 data class PhysicsConstraintSpec(
+    /** Name a `release` sim build targets to break this constraint (like a nail giving way). */
+    val id: String? = null,
     /** `pin` or `distance`. */
     val kind: String,
     val body: String,

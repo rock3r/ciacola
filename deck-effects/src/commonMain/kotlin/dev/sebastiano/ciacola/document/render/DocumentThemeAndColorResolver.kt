@@ -898,7 +898,11 @@ fun Modifier.applyDocumentSurfaceChrome(
                     val composeStroke = stroke.toComposeStroke(density)
                     val strokeW = composeStroke.width
                     val half = strokeW * 0.5f
-                    if (size.width > strokeW && size.height > strokeW) {
+                    // Match the static chrome: a solid stroke sits inside the edge like `border`,
+                    // a dashed one is centred on it. Otherwise a node jumps by half a stroke when
+                    // a beat change switches it from the static chrome to this deferred one.
+                    val dashed = !stroke.dash.isNullOrEmpty()
+                    if (!dashed && size.width > strokeW && size.height > strokeW) {
                         val innerR = (radiusPx - half).coerceAtLeast(0f)
                         drawRoundRect(
                             color = strokeColor,

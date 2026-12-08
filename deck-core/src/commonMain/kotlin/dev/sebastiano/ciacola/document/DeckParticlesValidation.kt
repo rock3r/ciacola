@@ -35,7 +35,8 @@ internal object DeckParticlesValidation {
         particles.beatMs?.let { if (it <= 0) issues += loadError("PARTICLES_BAD_RANGE", addr, "beatMs must be > 0, got $it.") }
         particles.stillMs?.let { if (it < 0) issues += loadError("PARTICLES_BAD_RANGE", addr, "stillMs must be >= 0, got $it.") }
         validateLook(particles.look, "$addr/look", issues)
-        if (particles.emitters.isEmpty()) {
+        // A physics-only system (rigid bodies, no particles) still shows its bodies.
+        if (particles.emitters.isEmpty() && particles.physics?.bodies.isNullOrEmpty()) {
             issues += lintWarning("PARTICLES_NO_EMITTERS", addr, "Particle system has no emitters, so it never shows anything.")
         }
         val seen = hashSetOf<String>()
@@ -234,9 +235,10 @@ internal object DeckParticlesValidation {
         val target = build.target
         if (build.action == SimAction.Release) {
             val bodies = particles.physics?.bodies.orEmpty()
-            if (target != null && bodies.none { it.id == target }) {
-                issues += loadError("SIM_UNKNOWN_TARGET", addr, "Sim build releases unknown body '$target'.")
-            } else if (bodies.none { it.held }) {
+            val breaksConstraint = target != null && particles.physics?.constraints.orEmpty().any { it.id == target }
+            if (target != null && !breaksConstraint && bodies.none { it.id == target }) {
+                issues += loadError("SIM_UNKNOWN_TARGET", addr, "Sim build releases unknown body or constraint '$target'.")
+            } else if (!breaksConstraint && bodies.none { it.held }) {
                 issues += lintWarning("SIM_NOTHING_HELD", addr, "'release' only lets go of held bodies, and this system has none.")
             }
             build.staggerMs?.let { if (it < 0) issues += loadError("SIM_BAD_RANGE", addr, "staggerMs must be >= 0, got $it.") }
@@ -291,7 +293,10 @@ internal object DeckParticlesValidation {
     private fun checkReleaseConflicts(node: NodeSpec, build: Build.Sim, addr: String, issues: MutableList<DocumentIssue>) {
         val index = node.builds.indexOfFirst { it === build }
         val earlier = node.builds.take(index.coerceAtLeast(0)).filterIsInstance<Build.Sim>().filter { it.action == SimAction.Release }
-        val clash = earlier.firstOrNull { it.target == null || build.target == null || it.target == build.target } ?: return
+        // A release without a target lets go of every held body, never a constraint.
+        val constraintIds = node.particles?.physics?.constraints.orEmpty().mapNotNull { it.id }.toSet()
+        fun overlaps(a: String?, b: String?) = a == b || (a == null && b !in constraintIds) || (b == null && a !in constraintIds)
+        val clash = earlier.firstOrNull { overlaps(it.target, build.target) } ?: return
         val what = clash.target?.let { "'$it'" } ?: "every body"
         issues += lintWarning(
             "SIM_RELEASE_CONFLICT",

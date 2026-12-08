@@ -389,4 +389,74 @@ class DeckPlaybackPerformanceIntegrationTest {
         assertEquals("s1", published.single().slideId)
         assertEquals("s1:shader", published.single().nodeId)
     }
+
+    @Test
+    fun playbackCheckHiddenWarmupAbsorbsColdStartWithoutSamplingWarmupFrames() {
+        var mountCount = 0
+        var coldStallsExecuted = 0
+        val specimens = dev.sebastiano.ciacola.document.deckSpecimens {
+            specimen("test.coldStart") {
+                val play = track(name = "play", beat = 1, durationMs = 300)
+                content {
+                    remember { mountCount++ }
+                    val progress = play()
+                    if (progress > 0f && coldStallsExecuted < 3) {
+                        coldStallsExecuted++
+                        Thread.sleep(60)
+                    }
+                }
+            }
+        }
+        val doc = DeckDocument(
+            id = "warmup-cold-start",
+            title = "Warmup Cold Start",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("background" to "#111827", "foreground" to "#F8FAFC"))),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    title = "Static",
+                    background = Fill.Solid("#111827"),
+                    beats = listOf(BeatSpec()),
+                    nodes = emptyList(),
+                ),
+                SlideSpec(
+                    id = "s2",
+                    title = "Cold Start Specimen",
+                    background = Fill.Solid("#111827"),
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "s2:cold",
+                            frame = FrameSpec(x = 128.0, y = 200.0, w = 400.0, h = 200.0),
+                            specimen = SpecimenPayload(ref = "test.coldStart"),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val entry = dev.sebastiano.ciacola.DeckEntry(
+            id = doc.id,
+            title = doc.title,
+            specimens = specimens,
+        )
+        val result = DeckPlaybackPerformanceCli.profileDeckPlayback(
+            entry = entry,
+            source = DeckSource.Resource(entry.resourcePath, entry.assetsResourceDir),
+            document = doc,
+            themeName = "dark",
+            slideIndices0Based = null,
+            decksDir = null,
+            ignoreStore = null,
+            targetFps = 60,
+            frameBudgetMs = 35.0,
+            widthPx = 320,
+            heightPx = 180,
+            backend = PlaybackBackend.Raster,
+        )
+        assertTrue(mountCount >= 2, "Hidden warmup sweep must mount a separate pass before measured sweep (mounts=$mountCount)")
+        assertEquals(3, coldStallsExecuted, "Cold-start work must execute during hidden warmup sweep")
+        val drops = result.issues.filter { it.code == PlaybackInsightRules.FRAME_BUDGET_DROP }
+        assertTrue(drops.isEmpty(), "Cold-start warmup stalls must not leak into measured FRAME_BUDGET_DROP issues: $drops")
+    }
 }

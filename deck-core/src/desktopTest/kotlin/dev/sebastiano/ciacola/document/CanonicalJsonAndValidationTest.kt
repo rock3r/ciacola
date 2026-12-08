@@ -1411,13 +1411,14 @@ class CanonicalJsonAndValidationTest {
         explicitOriginMs = 5_000L
         assertEquals(400L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
 
-        // Switch back to FreeClock (toggling Loops preview ON): must NOT reuse stale 10_000L origin!
+        // Switch back to FreeClock (toggling Loops preview ON): must NOT reuse the stale 10_000L origin
+        // (that would read 2_345). The loop re-bases so it keeps the 400ms it showed on the playhead.
         masterMs = null
         explicitOriginMs = null
         freeMs = 12_345L
-        assertEquals(0L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        assertEquals(400L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
         freeMs = 12_545L
-        assertEquals(200L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        assertEquals(600L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
 
         // Even when MasterPlayhead had no explicitOrigin (populated mountedLoopOrigins with masterMs),
         // switching to FreeClock with a larger timestamp must NOT subtract the old master timestamp.
@@ -1427,7 +1428,8 @@ class CanonicalJsonAndValidationTest {
         assertEquals(400L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
         masterMs = null
         freeMs = 20_000L
-        assertEquals(0L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
+        // Continues from the 400ms shown on the playhead instead of subtracting 1_500 from 20_000.
+        assertEquals(400L, presentSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L))
         presentSession.onLoopUnmounted("demo/pulse")
 
         // 3. Video mode: Slide 2 infinite loop mounted at exported frame 90 (3000ms @ 30fps) starts at 0ms.
@@ -1442,5 +1444,37 @@ class CanonicalJsonAndValidationTest {
         videoSession.onLoopUnmounted("demo/pulse")
         assertEquals(1_000L, videoSession.loopMillis("demo/pulse", declaredPeriodMs = 2_000L, emittedFrameIndex = 120L, exportFps = 30))
         videoSession.onLoopUnmounted("demo/pulse")
+    }
+
+    @Test
+    fun `only a beat-0 change build is linted as snapping, since step 0 plays exits and emphasis`() {
+        val json = """
+            {
+              "format": 1,
+              "id": "beat-zero",
+              "slides": [
+                {
+                  "id": "s0",
+                  "beats": [{}, {}],
+                  "nodes": [
+                    {
+                      "id": "a",
+                      "frame": { "x": 0, "y": 0, "w": 100, "h": 100 },
+                      "text": { "value": "A" },
+                      "builds": [
+                        { "kind": "exit", "beat": 0, "effect": "fade", "durationMs": 250 },
+                        { "kind": "emphasis", "beat": 0, "effect": "pulse", "durationMs": 250 },
+                        { "kind": "change", "beat": 0, "set": { "opacity": 0.5 } }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(json))
+        val snaps = decoded.lintIssues.filter { it.code == "BEAT_ZERO_BUILD_SNAPS" }
+        assertEquals(1, snaps.size, "$snaps")
+        assertTrue(snaps.single().message.contains("change"), snaps.single().message)
     }
 }

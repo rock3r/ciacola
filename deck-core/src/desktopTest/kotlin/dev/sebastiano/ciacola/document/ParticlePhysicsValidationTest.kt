@@ -192,6 +192,82 @@ class ParticlePhysicsValidationTest {
     }
 
     @Test
+    fun `a text body crop validates, and is ignored on other shapes`() {
+        val ok = """{ "bodies": [ { "id": "l", "shape": "text", "text": "title", "crop": { "x": 40, "w": 30 } } ] }"""
+        assertEquals(emptyList(), codes(ok))
+        val bad = codes("""{ "bodies": [ { "id": "l", "shape": "text", "text": "title", "crop": { "w": 0 } } ] }""")
+        assertTrue("PHYSICS_BAD_RANGE" in bad, "$bad")
+        val ignored = codes("""{ "bodies": [ { "id": "b", "w": 20, "h": 20, "crop": { "x": 4 } } ] }""")
+        assertEquals(listOf("PHYSICS_CROP_IGNORED"), ignored)
+    }
+
+    @Test
+    fun `release builds can break a named constraint, and attached bodies ride on their parent`() {
+        val physics = """{
+            "bodies": [
+                { "id": "slate", "w": 400, "h": 60, "at": { "x": 400, "y": 200 } },
+                { "id": "slash", "w": 300, "h": 6, "at": { "x": 420, "y": 210 }, "angle": 10, "attachTo": "slate", "fill": "danger" }
+            ],
+            "constraints": [
+                { "id": "nail-left", "kind": "pin", "body": "slate", "anchor": { "x": -200, "y": -30 } },
+                { "id": "nail-right", "kind": "pin", "body": "slate", "anchor": { "x": 200, "y": -30 } }
+            ]
+        }"""
+        val ok = """[ { "kind": "sim", "beat": 1, "action": "release", "target": "nail-right" } ]"""
+        assertEquals(emptyList(), codes(physics, ok))
+        val unknown = codes(physics, """[ { "kind": "sim", "beat": 1, "action": "release", "target": "nail-top" } ]""")
+        assertTrue("SIM_UNKNOWN_TARGET" in unknown, "$unknown")
+
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck(physics, ok)))
+        val node = decoded.document.slides.single().nodes.single { it.id == "n0" }
+        val mapping = ParticlesPhysicsMapping.map(node.particles!!.physics!!, seed = 1, frameW = 800f, frameH = 600f)
+        assertEquals(mapOf("nail-left" to 0, "nail-right" to 1), mapping.jointIds)
+        // The slash keeps its offset in the slate's frame and takes no part in the simulation.
+        assertEquals(0, mapping.attachedTo[1])
+        assertEquals(20f, mapping.attachOffsets[3], 1e-3f)
+        assertEquals(10f, mapping.attachOffsets[4], 1e-3f)
+        assertEquals(Math.toRadians(10.0).toFloat(), mapping.attachOffsets[5], 1e-4f)
+        val slash = mapping.world.bodies[1]
+        assertTrue(!slash.dynamic && slash.category == 0 && slash.mask == 0)
+        val events = ParticlesSimMapping.beatEvents(node.particles!!, node.builds, mapping)
+        val fired = events.single().event(5L)
+        assertEquals(SimEvent.BreakJoints(5L, listOf(1)), fired)
+    }
+
+    @Test
+    fun `bad attachments are reported`() {
+        val unknown = codes("""{ "bodies": [ { "id": "a", "w": 10, "h": 10, "attachTo": "ghost" } ] }""")
+        assertTrue("PHYSICS_UNKNOWN_BODY" in unknown, "$unknown")
+        val chained = codes(
+            """{ "bodies": [
+                { "id": "a", "w": 10, "h": 10 },
+                { "id": "b", "w": 10, "h": 10, "attachTo": "a" },
+                { "id": "c", "w": 10, "h": 10, "attachTo": "b" }
+            ] }""",
+        )
+        assertEquals(listOf("PHYSICS_ATTACH_IGNORED"), chained)
+        val clash = codes("""{ "bodies": [ { "id": "a", "w": 10, "h": 10 } ], "constraints": [ { "id": "a", "kind": "pin", "body": "a" } ] }""")
+        assertTrue("PHYSICS_DUPLICATE_BODY" in clash, "$clash")
+        // A constraint joins bodies only: naming another constraint's id is an unknown body.
+        val onConstraint = codes(
+            """{ "bodies": [ { "id": "a", "w": 10, "h": 10 } ], "constraints": [
+                { "id": "nail", "kind": "pin", "body": "a" },
+                { "kind": "pin", "body": "nail" },
+                { "kind": "distance", "body": "a", "to": "nail" }
+            ] }""",
+        )
+        assertEquals(2, onConstraint.count { it == "PHYSICS_UNKNOWN_BODY" }, "$onConstraint")
+    }
+
+    @Test
+    fun `a physics-only system without emitters is not warned about`() {
+        val physicsOnly = deck("""{ "bodies": [ { "id": "l", "shape": "text", "text": "title" } ] }""")
+            .replace(""""emitters": [ { "id": "a", "rate": 50 } ], """, "")
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(physicsOnly))
+        assertTrue(decoded.lintIssues.none { it.code == "PARTICLES_NO_EMITTERS" }, "${decoded.lintIssues}")
+    }
+
+    @Test
     fun `release builds need held bodies and a known target`() {
         val ok = """[ { "kind": "sim", "beat": 1, "action": "release", "target": "letters", "staggerMs": 40 } ]"""
         assertEquals(emptyList(), codes(everyShape, ok))
