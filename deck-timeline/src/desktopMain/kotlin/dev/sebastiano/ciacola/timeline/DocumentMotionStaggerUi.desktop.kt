@@ -403,11 +403,13 @@ internal fun StaggerControlsSection(
     onStaggerMsChanged: (ms: Int, inGesture: Boolean) -> Unit,
     onOrderSelected: (StaggerOrder) -> Unit,
     onReverseChanged: (Boolean) -> Unit,
+    editTarget: Any? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-$tagPrefix-stagger-controls")) {
         InspectorNumberField(
             label = "Stagger",
             value = stagger.ms,
+            editTarget = editTarget,
             step = 5,
             range = 0..1_000,
             tag = "$tagPrefix-stagger",
@@ -507,6 +509,8 @@ private fun ParticipatingNodeManualDelaysSection(
 /**
  * Text fragment stagger for a text morph / delivery track. Per-fragment bars live in the timeline
  * sub-rows, so this shows the rule (stagger, order, phases) and a count — never a duplicate list.
+ * A build delivered in pieces (by paragraph, word, character…) edits its own `stagger` here, in the
+ * same controls a text morph uses; a manual bar drag keeps its per-piece offset.
  */
 @Composable
 fun IntraTextFragmentStaggerEditor(
@@ -519,11 +523,17 @@ fun IntraTextFragmentStaggerEditor(
     val manualMap = controller.currentFragmentManualDelays(trackRef)
     val morphSpec = controller.currentTextMorphSpec(trackRef)
     val resolvedMorphPhases = controller.resolvedTextMorphPhases(trackRef)
+    val deliveryBuild = if (morphSpec == null) controller.pieceDeliveryBuild(trackRef) else null
+    val summary = if (deliveryBuild != null) {
+        deliverySummaryLabel(slots.size, BuildEffectEdits.byOf(deliveryBuild), pieceStaggerOf(deliveryBuild))
+    } else {
+        fragmentSummaryLabel(slots.size, morphSpec?.by, morphSpec?.stagger)
+    }
 
     Column(modifier = modifier.fillMaxWidth().testTag("ciacola-intra-text-stagger-editor")) {
         InspectorSection(title = "Text fragments", testTag = "ciacola-animate-section-text-fragments") {
             Text(
-                text = fragmentSummaryLabel(slots.size, morphSpec?.by, morphSpec?.stagger),
+                text = summary,
                 style = studioLabelStyle(),
                 color = JewelTheme.globalColors.text.normal,
                 modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-fragment-summary"),
@@ -534,6 +544,20 @@ fun IntraTextFragmentStaggerEditor(
                     focusRingColor = focusRingColor,
                     tagPrefix = "text-morph",
                     onBeginGesture = { controller.beginGesture("Adjust text fragment stagger") },
+                    onCommitGesture = { controller.commitActiveGesture() },
+                    onStaggerMsChanged = { ms, inGesture -> controller.updateTextMorphStagger(trackRef, ms = ms, useActiveGesture = inGesture) },
+                    onOrderSelected = { order -> controller.updateTextMorphStagger(trackRef, order = order) },
+                    onReverseChanged = { rev -> controller.updateTextMorphStagger(trackRef, reverse = rev) },
+                )
+            } else if (deliveryBuild != null) {
+                // The same edit as a morph's: the controller writes the build's own `stagger`, keeping
+                // its manual per-piece offsets, as one undo step (one per scrub gesture).
+                StaggerControlsSection(
+                    stagger = pieceStaggerOf(deliveryBuild) ?: Stagger(),
+                    focusRingColor = focusRingColor,
+                    tagPrefix = "delivery",
+                    editTarget = trackRef.trackId,
+                    onBeginGesture = { controller.beginGesture("Adjust piece stagger") },
                     onCommitGesture = { controller.commitActiveGesture() },
                     onStaggerMsChanged = { ms, inGesture -> controller.updateTextMorphStagger(trackRef, ms = ms, useActiveGesture = inGesture) },
                     onOrderSelected = { order -> controller.updateTextMorphStagger(trackRef, order = order) },
