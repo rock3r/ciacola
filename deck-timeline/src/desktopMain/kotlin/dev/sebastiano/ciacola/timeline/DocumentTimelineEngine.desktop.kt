@@ -397,9 +397,12 @@ class DocumentTimelinePlannerCache {
                     }
                 }
 
-                // Resting beat marker + click hold on Frame.Value(beatIdx).
+                // Resting beat marker + hold on Frame.Value(beatIdx): a click, or the beat's auto-advance delay.
                 val valueStateIndex = globalStateIndex++
                 val holdStartMs = cursorMs
+                // The deck's very last beat has nowhere to advance to, so it always rests like a click.
+                val isDeckEnd = sceneIdx == slideEntries.lastIndex && beatIdx == slide.beats.lastIndex
+                val holdMs = if (isDeckEnd) CLICK_HOLD_MS else beatHoldMs(beatTemplate.beatSpec)
                 val effectiveBeatSegmentMs = if (beatIdx == 0 && sceneIdx > 0) {
                     overlapInMs + segmentMs
                 } else {
@@ -420,11 +423,11 @@ class DocumentTimelinePlannerCache {
                     sceneIndex = sceneIdx,
                     frameIndex = beatIdx,
                     startMs = holdStartMs,
-                    durationMs = CLICK_HOLD_MS,
+                    durationMs = holdMs,
                     isBoundary = false,
                     isHold = true,
                 )
-                cursorMs += CLICK_HOLD_MS
+                cursorMs += holdMs
 
                 // Emit track rows for every planned track in this beat using cached templates.
                 for (tpl in beatTemplate.tracks) {
@@ -549,7 +552,10 @@ class DocumentTimelinePlannerCache {
                     loopHoldDeficitMs = deficitMs
                 }
             }
-            if (loopHoldDeficitMs > 0) {
+            // A last beat with `autoAdvanceMs` leaves the slide after that delay whatever its loops
+            // are doing, so only a click hold stretches to show a full loop period.
+            val leavesByItself = sceneIdx < transitionEntries.size && slide.beats.lastOrNull()?.autoAdvanceMs != null
+            if (loopHoldDeficitMs > 0 && !leavesByItself) {
                 val lastHoldIdx = stateSpans.indexOfLast { it.sceneIndex == sceneIdx && it.isHold }
                 if (lastHoldIdx >= 0) {
                     val lastHold = stateSpans[lastHoldIdx]
