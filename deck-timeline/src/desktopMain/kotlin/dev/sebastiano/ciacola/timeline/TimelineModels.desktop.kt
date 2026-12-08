@@ -47,7 +47,58 @@ data class TimelineBlockBar(
     val sharedKey: String? = null,
     val defaultOffsetXDp: Float = 0f,
     val defaultOffsetYDp: Float = 0f,
+    /**
+     * What the bar's start waits for, in timeline ms: the end of the animation it follows when it
+     * is chained, else the click (or, on step 0, the slide's arrival). `null` when the bar starts
+     * right there and is not chained. The lane draws a dotted line from here to the bar.
+     */
+    val leadAnchorMs: Int? = null,
+    /** What [leadAnchorMs] is, for the tooltip. */
+    val startTrigger: TimelineStartTrigger = TimelineStartTrigger.Click,
+    /** The bar starts after another animation ends (`after`, or an earlier build of its element). */
+    val isChained: Boolean = false,
 )
+
+/** What a timeline bar's start waits for. */
+enum class TimelineStartTrigger(private val what: String) {
+    /** A click opens the bar's step. */
+    Click("the click"),
+
+    /** Step 0: the slide's arrival. */
+    SlideStart("the slide"),
+
+    /** The end of the animation it is chained to (`after`, or an earlier build of its element). */
+    PreviousEnd("the animation before it ends"),
+    ;
+
+    /** The tooltip line for a bar that starts [delayMs] after this trigger, in the timeline's time format. */
+    fun describe(delayMs: Int): String = when {
+        delayMs > 0 -> {
+            val unit = if (delayMs < 1_000) TimelineRulerUnit.Millis else TimelineRulerUnit.Seconds
+            "Starts ${formatTimelineTime(delayMs, unit, fractionDigits = 1)} after $what"
+        }
+        this == PreviousEnd -> "Starts when $what"
+        else -> "Starts with $what"
+    }
+}
+
+/** The trigger of [track] on step [beatIndex] (see [TimelineStartTrigger]). */
+internal fun timelineStartTrigger(track: dev.sebastiano.ciacola.document.TrackPlan, beatIndex: Int): TimelineStartTrigger = when {
+    track.isSequenced -> TimelineStartTrigger.PreviousEnd
+    beatIndex == 0 -> TimelineStartTrigger.SlideStart
+    else -> TimelineStartTrigger.Click
+}
+
+/**
+ * The [TimelineBlockBar.leadAnchorMs] of [track] within its step: the end of the animation it
+ * follows when it is chained, else 0 (the click, or the slide's arrival on step 0). `null` when
+ * the bar is not chained and starts at 0, so there is nothing to bind and no delay to show. The
+ * gap covers every source of delay: the build's own, its step's phase, stagger, and the chain.
+ */
+internal fun timelineLeadAnchorMs(track: dev.sebastiano.ciacola.document.TrackPlan): Int? {
+    val anchor = if (track.isSequenced) track.dependencyEndMs.coerceIn(0, track.startMs) else 0
+    return anchor.takeIf { track.isSequenced || track.startMs > it }
+}
 
 /**
  * One timeline row. [label] is the full description (build or target slide, and element) for the

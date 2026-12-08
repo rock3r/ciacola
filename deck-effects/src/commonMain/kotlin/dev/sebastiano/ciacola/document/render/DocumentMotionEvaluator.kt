@@ -198,7 +198,7 @@ object DocumentMotionEvaluator {
             ((clock.segment as? DocSegment.AtStart)?.slideId == slide.id || (clock.segment as? DocSegment.Cross)?.toSlideId == slide.id)
 
         val checkBeatForVisibility = when {
-            isPreEntrance -> -1
+            isPreEntrance || activeBuildBeat == 0 -> -1 // The Entrance starts from the pre-entrance state.
             isRestingOnSlide -> toBeat
             else -> fromBeat
         }
@@ -361,6 +361,11 @@ object DocumentMotionEvaluator {
             // A held beat replays its looping builds on the clock of the segment that entered it.
             val buildPlan = if (heldBuilds.isEmpty()) segmentPlan else heldLoop!!.plan
             val buildClock = if (heldBuilds.isEmpty()) clock else clock.copy(t = heldLoop!!.timeMs)
+            // Single-value slots: a chained build that has not started must not replace the playing one.
+            val textPick = BuildSlotPick<DocumentTextRenderState.Build>(buildClock.t)
+            val pathPick = BuildSlotPick<PathTrimState>(buildClock.t)
+            val contentPick = BuildSlotPick<ContentEffectInvocation>(buildClock.t)
+            val childPicks = BuildSlotPicks<String, ChildDeliveryOverride>(buildClock.t)
             for ((bIdx, build) in activeBuildsWithIndex + heldBuilds) {
                 when (build) {
                     is Build.Enter -> {
@@ -381,10 +386,10 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
-                            onPathTrim = { pathTrim = it },
-                            onContentEffect = { contentEffect = it },
-                            onTextBuild = { textBuildState = it },
-                            onChildDelivery = { childId, override -> childDeliveries[childId] = override },
+                            onPathTrim = { pathPick.offer(it, track) },
+                            onContentEffect = { contentPick.offer(it, track) },
+                            onTextBuild = { textPick.offer(it, track) },
+                            onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
                         )
                     }
                     is Build.Exit -> {
@@ -406,10 +411,10 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
-                            onPathTrim = { pathTrim = it },
-                            onContentEffect = { contentEffect = it },
-                            onTextBuild = { textBuildState = it },
-                            onChildDelivery = { childId, override -> childDeliveries[childId] = override },
+                            onPathTrim = { pathPick.offer(it, track) },
+                            onContentEffect = { contentPick.offer(it, track) },
+                            onTextBuild = { textPick.offer(it, track) },
+                            onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
                         )
                     }
                     is Build.Emphasis -> {
@@ -430,15 +435,19 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
-                            onPathTrim = { pathTrim = it },
-                            onContentEffect = { contentEffect = it },
-                            onTextBuild = { textBuildState = it },
-                            onChildDelivery = { childId, override -> childDeliveries[childId] = override },
+                            onPathTrim = { pathPick.offer(it, track) },
+                            onContentEffect = { contentPick.offer(it, track) },
+                            onTextBuild = { textPick.offer(it, track) },
+                            onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
                         )
                     }
                     is Build.Change, is Build.Playback, is Build.Sim -> Unit
                 }
             }
+            textBuildState = textPick.value
+            pathPick.value?.let { pathTrim = it }
+            contentPick.value?.let { contentEffect = it }
+            childPicks.forEach { childId, override -> childDeliveries[childId] = override }
         }
 
         // If node was hidden before and has no active enter, force hidden.
@@ -992,52 +1001,6 @@ object DocumentMotionEvaluator {
                         curve = curveV2,
                     ),
                 )
-            }
-        }
-    }
-
-    private fun buildSpecimenTrackEvaluator(
-        rawNode: NodeSpec,
-        specimenDecl: SpecimenDeclaration?,
-        clock: DeckClock,
-        slide: SlideSpec,
-        segmentPlan: SegmentPlan,
-        activeBuildBeat: Int?,
-        restingBeat: Int?,
-    ): (TrackHandle) -> Float {
-        if (rawNode.kind != NodeKind.Specimen || specimenDecl == null) {
-            return { 0f }
-        }
-        val overrides = rawNode.specimen?.tracks.orEmpty()
-        val isPreEntrance = (clock.segment as? DocSegment.AtStart)?.slideId == slide.id ||
-            (clock.segment as? DocSegment.Cross)?.toSlideId == slide.id
-        return { handle ->
-            val decl = specimenDecl.tracks.firstOrNull { it.name == handle.name }
-            val override = overrides[handle.name]
-            val targetBeat = override?.beat ?: decl?.beat ?: 0
-
-            val planned = segmentPlan.tracks.firstOrNull {
-                it.kind == TrackKind.SpecimenTrack &&
-                    it.nodeId == rawNode.id &&
-                    it.buildId == handle.name
-            }
-
-            val settled = slide.settledFromBeat
-            when {
-                settled != null -> if (targetBeat <= settled) 1f else 0f // A reprise: the hub's last beat, always.
-                planned != null && activeBuildBeat == targetBeat -> planned.progressAt(clock.t)
-                restingBeat != null -> {
-                    if (isPreEntrance && targetBeat == 0) 0f
-                    else if (restingBeat >= targetBeat) 1f else 0f
-                }
-                activeBuildBeat != null -> {
-                    when {
-                        activeBuildBeat > targetBeat -> 1f
-                        activeBuildBeat < targetBeat -> 0f
-                        else -> 0f
-                    }
-                }
-                else -> 0f
             }
         }
     }

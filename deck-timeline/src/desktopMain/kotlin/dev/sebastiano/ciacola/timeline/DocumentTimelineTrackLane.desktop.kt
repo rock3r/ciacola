@@ -427,9 +427,12 @@ internal fun DocumentTrackRowItem(
                         .offset { IntOffset(bLeftPx.roundToInt(), 0) }
                         .width(with(density) { bWidthPx.roundToInt().toDp() })
                         .then(if (hasPhaseLanes) Modifier.height(DOC_PHASE_ROW_BAR_HEIGHT_DP) else Modifier.fillMaxHeight())
-                    // Where the bar starts in its step, from the click: the Delay field shows only the build's own delay.
+                    // How long the bar waits after its trigger, from every source (the Delay field shows only the build's own delay).
                     Tooltip(
-                        tooltip = { Text("${b.label}\nStarts ${b.delayMs} ms after the click · ${b.durationMs} ms") },
+                        tooltip = {
+                            val waitMs = b.startMs - (b.leadAnchorMs ?: b.startMs)
+                            Text("${b.label}\n${b.startTrigger.describe(waitMs)} · ${b.durationMs} ms")
+                        },
                         modifier = barModifier,
                     ) {
                         Box(
@@ -460,6 +463,15 @@ internal fun DocumentTrackRowItem(
                                 )
                             }
                         }
+                    }
+                    b.leadAnchorMs?.let { anchorMs ->
+                        TimelineLeadLine(
+                            anchorPx = controller.viewport.xForTime(anchorMs.toFloat(), surface),
+                            barLeftPx = bLeftPx,
+                            chained = b.isChained,
+                            modifier = if (hasPhaseLanes) Modifier.height(DOC_PHASE_ROW_BAR_HEIGHT_DP) else Modifier.fillMaxHeight(),
+                            testTag = if (firstBarOfTrack) "ciacola-doc-track-lead-${b.trackId}" else null,
+                        )
                     }
                     if (barRef != null && isTextMorphPhaseHost(barRef)) {
                         TextMorphPhaseLanes(

@@ -110,4 +110,69 @@ class BuildStartEditsTest {
         store.undo()
         assertEquals(deck(), store.document)
     }
+
+    /** The ⌘V shape: enter on step 0, exit on click, enter again, exit again. */
+    private fun reuseDeck() = DeckDocument(
+        id = "reuse",
+        slides = listOf(
+            SlideSpec(
+                id = "s",
+                beats = List(4) { BeatSpec() },
+                nodes = listOf(
+                    text(
+                        "k",
+                        enter(0),
+                        Build.Exit(beat = 1, effect = "dissolve", durationMs = 200),
+                        enter(2),
+                        Build.Exit(beat = 3, effect = "dissolve", durationMs = 200),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun `an exit moved onto step 0 and back on click round-trips`() {
+        val original = reuseDeck()
+        for (start in listOf(BuildStart.AfterPrevious, BuildStart.WithPrevious)) {
+            val slide = original.slide()
+            if (start !in BuildStartEdits.available(slide, "k", 1)) continue
+            val (merged, index) = BuildStartEdits.setStartLocating(original, "s", "k", 1, start)
+            assertEquals(1, index)
+            assertEquals(listOf(0, 0, 1, 2), merged.slide().nodes.single().builds.map { it.beat })
+            assertEquals(3, merged.slide().beats.size)
+            assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(merged.slide(), "k", 1), "same-node builds on one step chain")
+            val split = BuildStartEdits.setStart(merged, "s", "k", 1, BuildStart.OnClick)
+            val builds = split.slide().nodes.single().builds
+            assertEquals(listOf(0, 1, 2, 3), builds.map { it.beat })
+            assertEquals(original.slide().nodes.single().builds.map { it::class }, builds.map { it::class })
+            assertNull(builds[1].after, "the split exit opens its own step again")
+            assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(split.slide(), "k", 1))
+            assertEquals(4, split.slide().beats.size)
+        }
+    }
+
+    @Test
+    fun `an exit on step 0 after another node's enter reads after previous and splits back`() {
+        val doc = deck(text("a", enter(0)), text("k", Build.Exit(beat = 1, effect = "dissolve")))
+        val (merged, index) = BuildStartEdits.setStartLocating(doc, "s", "k", 0, BuildStart.AfterPrevious)
+        assertEquals(0, merged.build("k", index).beat)
+        assertEquals("a", merged.build("k", index).after)
+        assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(merged.slide(), "k", index))
+        val with = BuildStartEdits.setStart(merged, "s", "k", index, BuildStart.WithPrevious)
+        assertNull(with.build("k").after)
+        assertEquals(BuildStart.WithPrevious, BuildStartEdits.startOf(with.slide(), "k", 0))
+        val split = BuildStartEdits.setStart(with, "s", "k", 0, BuildStart.OnClick)
+        assertEquals(1, split.build("k").beat)
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(split.slide(), "k", 0))
+    }
+
+    @Test
+    fun `a change cannot join step 0, where it is the resting state`() {
+        val change = Build.Change(beat = 1, set = kotlinx.serialization.json.buildJsonObject { put("opacity", kotlinx.serialization.json.JsonPrimitive(0.5)) })
+        val slide = deck(text("a", enter(0)), text("c", change)).slide()
+        assertEquals(setOf(BuildStart.OnClick), BuildStartEdits.available(slide, "c", 0))
+        val onTwo = deck(text("a", enter(0)), text("b", enter(1)), text("c", change.copy(beat = 2))).slide()
+        assertEquals(setOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious), BuildStartEdits.available(onTwo, "c", 0))
+    }
 }
