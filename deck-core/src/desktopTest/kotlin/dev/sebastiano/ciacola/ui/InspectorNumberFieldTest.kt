@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -321,6 +322,86 @@ class InspectorNumberFieldTest {
         assertEquals("commit", events.last())
         assertEquals(1, events.count { it == "begin" }, "one gesture per drag: $events")
     }
+
+    private fun ComposeUiTest.dragRight(tag: String) {
+        onNodeWithTag(tag, useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            advanceEventTime(50)
+            moveTo(center + Offset(40f, 0f))
+            advanceEventTime(50)
+            moveTo(center + Offset(80f, 0f))
+            advanceEventTime(50)
+            release()
+        }
+        waitForIdle()
+    }
+
+    /** One field, scrubbed from its own label or from a linked host label, whose enabled state flips. */
+    private fun ComposeUiTest.toggledField(startEnabled: Boolean, linked: Boolean): Pair<() -> Int, (Boolean) -> Unit> {
+        var value by mutableIntStateOf(100)
+        var enabled by mutableStateOf(startEnabled)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                if (linked) {
+                    val link = rememberNumberScrubLink()
+                    InspectorRow("Period", labelModifier = Modifier.numberScrubLabel(link).testTag("host-label"), modifier = Modifier.width(300.dp)) {
+                        InspectorNumberField(
+                            value = value,
+                            onValueChange = { next, _ -> value = next },
+                            tag = "period",
+                            enabled = enabled,
+                            scrubLink = link,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    InspectorNumberField(
+                        label = "Delay",
+                        value = value,
+                        onValueChange = { next, _ -> value = next },
+                        tag = "delay",
+                        enabled = enabled,
+                        modifier = Modifier.width(240.dp),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        return { value } to { next -> enabled = next }
+    }
+
+    private fun ComposeUiTest.assertScrubsOnceEnabled(linked: Boolean) {
+        val label = if (linked) "host-label" else "ciacola-scrub-label-delay"
+        val (value, setEnabled) = toggledField(startEnabled = false, linked = linked)
+        dragRight(label)
+        assertEquals(100, value(), "a disabled field does not scrub")
+        runOnIdle { setEnabled(true) }
+        waitForIdle()
+        dragRight(label)
+        assertTrue(value() > 100, "the field scrubs once enabled, was ${value()}")
+    }
+
+    private fun ComposeUiTest.assertStopsScrubbingOnceDisabled(linked: Boolean) {
+        val label = if (linked) "host-label" else "ciacola-scrub-label-delay"
+        val (value, setEnabled) = toggledField(startEnabled = true, linked = linked)
+        runOnIdle { setEnabled(false) }
+        waitForIdle()
+        dragRight(label)
+        assertEquals(100, value(), "a field disabled after it was composed no longer scrubs")
+    }
+
+    @Test
+    fun aLabelScrubsTheFieldOnceItIsEnabled() = runComposeUiTest { assertScrubsOnceEnabled(linked = false) }
+
+    @Test
+    fun aLabelStopsScrubbingTheFieldOnceItIsDisabled() = runComposeUiTest { assertStopsScrubbingOnceDisabled(linked = false) }
+
+    @Test
+    fun aLinkedHostLabelScrubsTheFieldOnceItIsEnabled() = runComposeUiTest { assertScrubsOnceEnabled(linked = true) }
+
+    @Test
+    fun aLinkedHostLabelStopsScrubbingTheFieldOnceItIsDisabled() = runComposeUiTest { assertStopsScrubbingOnceDisabled(linked = true) }
 
     @Test
     fun aFiveDigitValueFitsAndTheFieldNeverGoesBelowItsMinimumWidth() = runComposeUiTest {

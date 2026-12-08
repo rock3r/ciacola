@@ -14,8 +14,8 @@ import kotlinx.serialization.json.JsonElement
 
 /**
  * How a numeric [ParamSpec] reads in an [InspectorNumberField]: the [label] without a trailing unit,
- * the [unit] shown after the value, the arrow and scrub [step], the [decimals] the field keeps, and
- * the [range] it accepts.
+ * the [unit] shown after the value, the arrow and scrub [step], the [decimals] the field keeps, the
+ * [range] it accepts, and the [maxDigits] of a typed whole part, enough for every value in [range].
  */
 data class NumericParamFormat(
     val label: String,
@@ -23,7 +23,19 @@ data class NumericParamFormat(
     val step: Double,
     val decimals: Int,
     val range: ClosedFloatingPointRange<Double>,
+    val maxDigits: Int = wholeDigitsFor(range),
 )
+
+/**
+ * The whole-part digits a field needs to accept every value in [range], without the sign: the
+ * default for a range inside it, and more only for a wider range (`Int.MIN_VALUE..Int.MAX_VALUE`
+ * needs 10).
+ */
+internal fun wholeDigitsFor(range: ClosedFloatingPointRange<Double>): Int {
+    val widest = maxOf(abs(range.start), abs(range.endInclusive))
+    val digits = if (widest < 1.0) 1 else floor(log10(widest)).toInt() + 1
+    return maxOf(DEFAULT_NUMBER_FIELD_DIGITS, digits)
+}
 
 /**
  * The [NumericParamFormat] of a float or int [spec]; `null` for any other parameter.
@@ -127,6 +139,7 @@ internal fun NumericParamRow(
         onCommitGesture = editor::commitGesture,
         textInputModifier = textInputModifier,
         editTarget = editTarget,
+        maxDigits = format.maxDigits,
     )
 }
 

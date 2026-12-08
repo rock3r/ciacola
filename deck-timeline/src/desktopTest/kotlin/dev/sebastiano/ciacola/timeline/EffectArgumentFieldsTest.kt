@@ -103,6 +103,33 @@ class EffectArgumentFieldsTest {
     }
 
     @Test
+    fun `a full-range integer argument takes nine and ten digit values and both extremes`() = runComposeUiTest {
+        val controller = show(Build.Enter(beat = 1, effect = "keyboard", durationMs = 300))
+        val input = onNodeWithTag("ciacola-scrub-input-effect-arg-seed", useUnmergedTree = true).also { it.performScrollTo() }
+        for (typed in listOf("123456789", Int.MAX_VALUE.toString(), Int.MIN_VALUE.toString())) {
+            input.performClick()
+            input.performTextReplacement(typed)
+            input.assertTextEquals(typed)
+            input.performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+            assertEquals(typed.toInt(), controller.args()["seed"]?.jsonPrimitive?.content?.toInt(), "Seed takes $typed")
+        }
+    }
+
+    @Test
+    fun `a field with a narrow range keeps the default digit limit`() = runComposeUiTest {
+        val controller = show()
+        val input = distanceInput()
+        input.performClick()
+        input.performTextReplacement("12345678")
+        // Eight digits are more than Distance (0..1920 px) ever needs, so the edit does not go in.
+        input.assertTextEquals("48")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertTrue("distance" !in controller.args())
+    }
+
+    @Test
     fun `Up steps Distance by a round share of its range`() = runComposeUiTest {
         val controller = show()
         val input = distanceInput()

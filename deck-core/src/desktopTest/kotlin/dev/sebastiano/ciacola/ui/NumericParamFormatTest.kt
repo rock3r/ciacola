@@ -65,4 +65,17 @@ class NumericParamFormatTest {
         assertEquals(1, decimalsOf(0.5))
         assertEquals(2, decimalsOf(0.05))
     }
+
+    @Test
+    fun aFieldTakesAsManyDigitsAsItsRangeNeedsAndNeverFewerThanTheDefault() {
+        val seed = ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = Int.MIN_VALUE..Int.MAX_VALUE)
+        assertEquals(10, numericParamFormat(seed)?.maxDigits)
+        val distance = ParamSpec.FloatParam("distance", label = "Distance", defaultValue = 48f, range = 0f..1920f)
+        assertEquals(DEFAULT_NUMBER_FIELD_DIGITS, numericParamFormat(distance)?.maxDigits)
+        assertEquals(DEFAULT_NUMBER_FIELD_DIGITS, wholeDigitsFor(0.0..1.0))
+        assertEquals(9, wholeDigitsFor(-123_456_789.0..0.0))
+        // The sign is not a digit: Int.MIN_VALUE fits in ten.
+        assertEquals("-2147483648", sanitizeNumberEdit("1", "-2147483648", allowNegative = true, decimals = 0, maxDigits = 10))
+        assertEquals("1", sanitizeNumberEdit("1", "12345678901", allowNegative = true, decimals = 0, maxDigits = 10))
+    }
 }
