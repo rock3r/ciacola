@@ -155,7 +155,12 @@ internal object TransitionCatalog {
 
     /** The preview of [type] between the two sample slides, with the type's defaults. */
     fun previewRequest(type: TransitionType): TransitionPreviewRequest =
-        TransitionPreviewRequest(TransitionSpec(type = type), sweepMs = if (type == TransitionType.None) 400 else 900)
+        TransitionPreviewRequest(
+            TransitionSpec(type = type),
+            sweepMs = if (type == TransitionType.None) 400 else 900,
+            // Mid-way a fade through colour is only the colour: rest a little earlier, where both slides show.
+            stillFraction = 0.35f,
+        )
 }
 
 /** Previews of every transition type, keyed by its name. For tools and tests. */
