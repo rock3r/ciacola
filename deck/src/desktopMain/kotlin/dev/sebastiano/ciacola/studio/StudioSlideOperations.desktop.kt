@@ -37,7 +37,14 @@ private fun DeckDocument.slide(id: String): SlideSpec? = slides.firstOrNull { it
 private fun slideName(slide: SlideSpec?, fallback: String): String =
     slide?.title?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "“$fallback”"
 
-/** Presents [slideId] on its first build step, with nothing selected (as after Insert Slide). */
+/**
+ * Presents [slideId] on its first build step, with nothing selected (as after Insert Slide).
+ *
+ * The slide commands call this right after a structural edit. That edit rebuilds the stage's
+ * animatic on the next frame, so a stage seek made now would go to the animatic that is about to be
+ * replaced, and be lost: the stage, the timeline and the breadcrumb would stay on the old slide. The
+ * seek is left to [PendingSlideJump], which `TimelineAnimaticSyncEffects` applies to the new animatic.
+ */
 internal fun StudioWorkspaceController.showSlide(slideId: String) {
     val playing = store.document.slides.filter { !it.skipped }
     val sceneIdx = playing.indexOfFirst { it.id == slideId }
@@ -46,10 +53,7 @@ internal fun StudioWorkspaceController.showSlide(slideId: String) {
     elementController.selectLocation(slideId, 0)
     elementController.selectNode(null)
     timelineController.updatePresentedLocation(slideId, sceneIdx, 0)
-    val slideBar = timelineController.snapshot.snapshot.slides.firstOrNull { it.sceneIndex == sceneIdx }
-    if (slideBar != null && timelineController.onPlayheadChanged != null) {
-        timelineController.seekToMs(slideBar.startMs, allowCrossSlide = true)
-    }
+    if (timelineController.onPlayheadChanged != null) pendingSlideJump.slideId = slideId
     onRestoreStageFocus?.invoke()
 }
 
