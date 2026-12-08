@@ -1,6 +1,12 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
+import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegionTracker
+import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadSpace
+import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -34,6 +40,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -53,6 +64,7 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.awt.Cursor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -61,6 +73,28 @@ import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+
+/**
+ * A 1dp line inside this node's bounds, in the focus colour, while focus is anywhere inside it: the
+ * same quiet cue as the stage's hairline. Drawn over the content, so nothing moves.
+ */
+private fun Modifier.timelineFocusHairline(enabled: Boolean): Modifier = composed {
+    var focused by remember { mutableStateOf(false) }
+    val color = rememberAccessibleFocusRingColor()
+    onFocusChanged { focused = it.hasFocus }
+        .drawWithContent {
+            drawContent()
+            if (enabled && focused) {
+                val strokePx = 1.dp.toPx()
+                drawRect(
+                    color = color,
+                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                    size = Size(size.width - strokePx, size.height - strokePx),
+                    style = Stroke(width = strokePx),
+                )
+            }
+        }
+}
 
 /** Inset around the docked stage preview in Edit mode. */
 internal val EDIT_STAGE_INSET = 8.dp
@@ -135,7 +169,7 @@ class DocumentTimelineWindow(
     private fun Modifier.trackStoryFocus(): Modifier {
         val slot = remember { Any() }
         DisposableEffect(slot) { onDispose { storySlotsWithFocus.remove(slot) } }
-        return onFocusChanged { storySlotsWithFocus[slot] = it.hasFocus }
+        return onFocusChanged { storySlotsWithFocus[slot] = it.hasFocus }.studioFocusRegion(StudioFocusRegion.Stage)
     }
 
     /** Snapshot-backed so a deck switch (new controller / pane) always recomposes the window. */
@@ -339,11 +373,11 @@ class DocumentTimelineWindow(
                                 DockedStageAndBottomDock(hoistedPane == null, content)
                             }
                             if (hoistedPane != null) {
-                                Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
+                                Row(modifier = Modifier.fillMaxHeight().studioFocusRegion(StudioFocusRegion.Inspector)) { hoistedPane() }
                             }
                         } else if (detachedWindowVisible && hoistedPane != null) {
                             Box(Modifier.weight(1f).fillMaxHeight().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
-                            Row(modifier = Modifier.fillMaxHeight()) { hoistedPane() }
+                            Row(modifier = Modifier.fillMaxHeight().studioFocusRegion(StudioFocusRegion.Inspector)) { hoistedPane() }
                         } else {
                             Box(Modifier.fillMaxSize().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
                         }
@@ -375,7 +409,14 @@ class DocumentTimelineWindow(
         if (!showSplit) {
             Box(Modifier.fillMaxWidth().weight(1f).testTag("ciacola-preview-viewport")) { EditStageInset(content) }
             Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-            Box(Modifier.fillMaxWidth().testTag("ciacola-timeline-studio")) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .studioFocusRegion(StudioFocusRegion.Timeline)
+                    .timelineFocusHairline(enabled = true)
+                    // Every focus target in the collapsed bar is a button or a menu: it keeps Space.
+                    .keepsPlayheadSpace()
+                    .testTag("ciacola-timeline-studio"),
+            ) {
                 DocumentTimelineCollapsedBar(
                     controller = controller,
                     onGoToSlide = onGoToSlide,
@@ -422,6 +463,8 @@ class DocumentTimelineWindow(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight((1f - splitFraction).coerceIn(1f - MAX_SPLIT_FRACTION, 1f - MIN_SPLIT_FRACTION))
+                .studioFocusRegion(if (alternate != null) StudioFocusRegion.SidePanel else StudioFocusRegion.Timeline)
+                .timelineFocusHairline(enabled = alternate == null)
                 .testTag(if (alternate != null) "ciacola-bottom-dock-alternate" else "ciacola-timeline-studio"),
         ) {
             if (alternate != null) {
@@ -515,7 +558,12 @@ class DocumentTimelineWindow(
                     }
                 }
         }
-        CompositionLocalProvider(LocalStudioA11yFocusState provides studioFocusState) {
+        // This window's own focus regions: the Story window's say nothing about where this one's keyboard is.
+        val focusRegions = remember { StudioFocusRegionTracker() }
+        CompositionLocalProvider(
+            LocalStudioA11yFocusState provides studioFocusState,
+            LocalStudioFocusRegionTracker provides focusRegions,
+        ) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -525,6 +573,16 @@ class DocumentTimelineWindow(
                         rootIsFocused = state.isFocused
                     }
                     .focusRequester(rootFocusRequester)
+                    // The playhead keys, the same as in the Story window; the timeline's own bindings below
+                    // are nearer, so they win where they have one.
+                    .playheadKeyBindings(
+                        controller = controller,
+                        focus = PlayheadKeyFocus(
+                            regions = focusRegions.focusedRegions,
+                            textInputFocused = suppressShortcutsProvider() || studioFocusState.textInputHasFocus,
+                        ),
+                        enabled = true,
+                    )
                     // Undo and redo for a window without Studio's command bindings; the window's own
                     // bindings come after these, so they are nearer and win when present.
                     .timelineUndoBindings(

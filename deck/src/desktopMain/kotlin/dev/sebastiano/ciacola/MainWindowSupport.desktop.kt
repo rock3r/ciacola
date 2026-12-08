@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola
 
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
 import dev.sebastiano.ciacola.core.logging.ExportLogObserver
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.foundation.layout.Box
@@ -428,6 +429,8 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     CompositionLocalProvider(
         LocalAmbientLoopsPaused provides ambientLoopsPaused,
         LocalAuthoringTextInputTracker provides textInputTracker,
+        // The Story window's focus regions, for the playhead keys' scope (the detached timeline has its own).
+        LocalStudioFocusRegionTracker provides studioWorkspace.focusRegions,
         // Fields holding typed text register here, so leaving the deck flushes them first.
         LocalPendingTextEdits provides studioWorkspace.pendingTextEdits,
         LocalStageDragPreview provides stageDragPreview,

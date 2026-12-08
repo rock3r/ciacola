@@ -176,6 +176,16 @@ object StudioActions {
     /** Moves the playhead to the next build step (`L`). */
     val TimelineNextStep: JewelAction = command("timeline.nextStep", "Next Build Step (Timeline)", "Timeline")
 
+    /**
+     * Moves the playhead one build step back (`←`) wherever [PlayheadKeyScope] lets the playhead keys
+     * work: the stage, the timeline, the App Bar, or nothing in particular.
+     */
+    val PlayheadPreviousStep: JewelAction =
+        command("playhead.previousStep", "Move the Playhead to the Previous Build Step", "Timeline")
+
+    /** Moves the playhead one build step forward (`→`), like [PlayheadPreviousStep]. */
+    val PlayheadNextStep: JewelAction = command("playhead.nextStep", "Move the Playhead to the Next Build Step", "Timeline")
+
     /** Moves the playhead to the start (`Home`). */
     val TimelineGoToStart: JewelAction = command("timeline.start", "Go to the Start of the Timeline", "Timeline")
 
@@ -506,6 +516,10 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true)),
                 // Timeline keys. The arrows and Backspace are shared with the presenting and stage keys;
                 // the focused timeline's binding is the nearer one, so it wins there. Space is PlayPause.
+                // The playhead's arrows work wherever PlayheadKeyScope allows; a nearer binding for the
+                // same arrow (a stage nudge, the inspector divider, a slider) wins while it has focus.
+                define(StudioActions.PlayheadPreviousStep, stroke(Key.DirectionLeft)),
+                define(StudioActions.PlayheadNextStep, stroke(Key.DirectionRight)),
                 define(StudioActions.TimelinePlayPause, stroke(Key.K)),
                 define(StudioActions.TimelinePreviousStep, stroke(Key.J)),
                 define(StudioActions.TimelineNextStep, stroke(Key.L)),

@@ -25,6 +25,7 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStagePasteboardColor
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
+import dev.bnorm.storyboard.easel.LocalStageViewportHairlineColor
 import dev.bnorm.storyboard.easel.clampStoryboardIndex
 import dev.bnorm.storyboard.easel.onStoryNavigation
 import kotlin.math.abs
@@ -245,7 +246,8 @@ fun EaselOverview(
                             (!LocalPresentingFullscreen.current || isLetterboxedOrPillarboxed)
                         val colors = LocalEaselColors.current
                         val pasteboard = LocalStagePasteboardColor.current
-                        val hairlineColor = colors.onBackground.copy(alpha = if (colors.isLight) 0.16f else 0.18f)
+                        val hairlineColor = LocalStageViewportHairlineColor.current
+                            ?: colors.onBackground.copy(alpha = if (colors.isLight) 0.16f else 0.18f)
 
                         Box(
                             contentAlignment = Alignment.Center,
