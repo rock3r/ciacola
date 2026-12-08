@@ -61,6 +61,7 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
@@ -144,8 +145,8 @@ internal fun PreShowReadinessBanner(
         if (readiness.openAuthoringTools.isNotEmpty()) {
             addAll(readiness.openAuthoringTools)
         } else {
-            if (readiness.studioOpen) add("Timeline (F9)")
-            if (readiness.inspectOpen) add("Review Inspect (F3)")
+            if (readiness.studioOpen) add(StudioKeymap.Default.labelWithShortcut("Timeline", StudioActions.Timeline))
+            if (readiness.inspectOpen) add(StudioKeymap.Default.labelWithShortcut("Review Inspect", StudioActions.ReviewInspect))
         }
     }
     val summary = activeItems.joinToString(" · ")

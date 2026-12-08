@@ -48,6 +48,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -117,7 +119,8 @@ fun StudioInsightsSettingsSheet(
         PanelHeader(
             title = "Insights",
             subtitle = "Decision model & checks",
-            closeTooltip = "Close Insights settings (Esc)",
+            closeTooltip = "Close Insights settings",
+            closeShortcut = StudioKeymap.Default.shortcutText(StudioActions.Cancel),
             closeTestTag = "ciacola-insights-settings-close",
             onClose = onClose,
         )

@@ -80,12 +80,13 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 
 /** Plain-language instruction for leaving a review comment (Review mode needs no modifier). */
 internal fun reviewCommentHint(reviewModeActive: Boolean): String = if (reviewModeActive) {
     "Click any element or press C / ${primaryShortcutText(Key.M)} to comment."
 } else {
-    "Switch to Review mode (F3), then click any element or press C / ${primaryShortcutText(Key.M)} to comment."
+    "${StudioKeymap.Default.labelWithShortcut("Switch to Review mode", StudioActions.ReviewInspect)}, then click any element or press C / ${primaryShortcutText(Key.M)} to comment."
 }
 
 /**

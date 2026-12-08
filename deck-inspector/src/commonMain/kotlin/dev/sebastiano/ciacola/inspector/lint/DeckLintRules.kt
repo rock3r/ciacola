@@ -338,7 +338,7 @@ object DeckLintRules {
                 add(
                     LintQuickFix(
                         label = "Theme Tokens…",
-                        tooltip = "Open Design System Colors editor to fix theme contrast (F7)",
+                        tooltip = "Open Design System Colors editor to fix theme contrast",
                         opensThemeEditor = true,
                     ),
                 )

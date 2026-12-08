@@ -94,6 +94,8 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 
@@ -500,7 +502,7 @@ private fun ComposerPopupHeader(
                 maxLines = 1,
             )
         }
-        Tooltip(tooltip = { Text("Cancel comment (Esc)") }) {
+        Tooltip(tooltip = { ShortcutTooltipContent("Cancel comment", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) }) {
             IconButton(onClick = onClose, modifier = Modifier.size(20.dp)) {
                 Icon(
                     key = AllIconsKeys.General.Close,
@@ -712,7 +714,7 @@ internal fun AnchoredSelectedPinPopup(
                             key = AllIconsKeys.General.Close,
                             contentDescription = "Close",
                             onClick = { onClose(false) },
-                            tooltip = { Text("Close (Esc)") },
+                            tooltip = { ShortcutTooltipContent("Close", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) },
                         )
                     }
 

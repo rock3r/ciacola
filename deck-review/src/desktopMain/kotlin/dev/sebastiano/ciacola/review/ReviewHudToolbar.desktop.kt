@@ -21,6 +21,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
@@ -80,6 +83,8 @@ internal fun BoxScope.ReviewHudToolbar(
     val globalColors = JewelTheme.globalColors
     val statusPalette = rememberReviewStatusPalette()
     val toolbarShape = RoundedCornerShape(6.dp)
+    val keymap = StudioKeymap.Default
+    val reviewPanelShortcut = keymap.shortcutText(StudioActions.ReviewPanel)
 
     Row(
         modifier = Modifier
@@ -98,7 +103,15 @@ internal fun BoxScope.ReviewHudToolbar(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (!appBarOwned) {
-            Tooltip(tooltip = { Text("Toggle Inspect Mode (F3) — or $reviewClickModifierLabel any slide element") }) {
+            Tooltip(
+                tooltip = {
+                    ShortcutTooltipContent(
+                        "Toggle Inspect Mode",
+                        keymap.shortcutText(StudioActions.ReviewInspect),
+                        detail = "Or $reviewClickModifierLabel any slide element",
+                    )
+                },
+            ) {
                 Row(
                     modifier = Modifier
                         .clickable(onClick = onToggleInspectMode)
@@ -112,7 +125,11 @@ internal fun BoxScope.ReviewHudToolbar(
                         contentDescription = "Inspect slide elements",
                         modifier = Modifier.size(14.dp),
                     )
-                    val label = if (inspectPinned) "Inspecting (F3)" else "$reviewClickModifierLabel stage to comment"
+                    val label = if (inspectPinned) {
+                        keymap.labelWithShortcut("Inspecting", StudioActions.ReviewInspect)
+                    } else {
+                        "$reviewClickModifierLabel stage to comment"
+                    }
                     Text(
                         text = label,
                         style = JewelTheme.typography.small,
@@ -132,7 +149,7 @@ internal fun BoxScope.ReviewHudToolbar(
             } else {
                 "$applyingCount with the agent"
             }
-            Tooltip(tooltip = { Text("Open Review panel (F4) — $applyingLabel") }) {
+            Tooltip(tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = applyingLabel) }) {
                 Row(
                     modifier = Modifier
                         .clickable(onClick = onOpenReviewPanel)
@@ -156,7 +173,7 @@ internal fun BoxScope.ReviewHudToolbar(
         }
 
         if (onToggleTimeline != null && !appBarOwned) {
-            Tooltip(tooltip = { Text("Toggle Timeline (F5)") }) {
+            Tooltip(tooltip = { ShortcutTooltipContent("Toggle Timeline", keymap.shortcutText(StudioActions.Timeline)) }) {
                 Row(
                     modifier = Modifier
                         .clickable(onClick = onToggleTimeline)
@@ -185,7 +202,11 @@ internal fun BoxScope.ReviewHudToolbar(
         if (needsAttentionCount > 0) {
             Tooltip(
                 tooltip = {
-                    Text("Open Review panel (F4) — $needsAttentionCount comment(s) need attention")
+                    ShortcutTooltipContent(
+                        "Open Review panel",
+                        reviewPanelShortcut,
+                        detail = "$needsAttentionCount comment(s) need attention",
+                    )
                 },
             ) {
                 Row(
@@ -210,7 +231,7 @@ internal fun BoxScope.ReviewHudToolbar(
         }
 
         if (appliedCount > 0) {
-            Tooltip(tooltip = { Text("Open Review panel (F4) — $appliedCount applied") }) {
+            Tooltip(tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = "$appliedCount applied") }) {
                 Row(
                     modifier = Modifier
                         .clickable(onClick = onOpenReviewPanel)
@@ -277,7 +298,11 @@ internal fun BoxScope.ReviewHudToolbar(
                 } else {
                     Tooltip(
                         tooltip = {
-                            Text("No Conversation ID configured — open Review panel (F4) to push instead of waiting")
+                            ShortcutTooltipContent(
+                                "Open Review panel",
+                                reviewPanelShortcut,
+                                detail = "No Conversation ID configured. Set one there to push instead of waiting.",
+                            )
                         },
                     ) {
                         OutlinedButton(

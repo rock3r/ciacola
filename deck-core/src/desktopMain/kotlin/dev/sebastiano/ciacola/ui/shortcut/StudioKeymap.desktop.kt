@@ -56,6 +56,12 @@ object StudioActions {
     val Inspector: JewelAction = toggle("view.inspector", "Inspector", "View")
     val DeckTheme: JewelAction = toggle("view.theme", "Deck Theme", "View")
     val Issues: JewelAction = toggle("view.issues", "Issues", "View")
+
+    /**
+     * Shows or hides the Review panel window. The Review window's menu item carries the accelerator;
+     * no window key handler binds it.
+     */
+    val ReviewPanel: JewelAction = toggle("view.reviewPanel", "Review Panel", "Review")
     val PresenterView: JewelAction = toggle("view.presenter", "Presenter View", "View")
     val ReviewInspect: JewelAction = toggle("view.reviewInspect", "Review Inspect", "View")
     val ReducedMotion: JewelAction = toggle("view.reducedMotion", "Reduced Motion", "View")
@@ -300,11 +306,11 @@ object StudioActions {
     val ListedByHand: List<JewelAction> = Presenting + SaveEdit + Cancel + StageAuthoring + PanelKeys
 
     /**
-     * Keys bound by Studio panels (the timeline and Review's composer) for their own focus scopes.
-     * Each one only lifts a presenting curtain, like a key with no action.
+     * Keys bound by Studio panels (the timeline, Review's composer and the Review panel's menu item)
+     * for their own focus scopes. Each one only lifts a presenting curtain, like a key with no action.
      */
     val PanelKeys: List<JewelAction>
-        get() = TimelineKeys + ReviewQueueComment
+        get() = TimelineKeys + ReviewQueueComment + ReviewPanel
 }
 
 /**
@@ -357,6 +363,15 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
     fun shortcutText(action: JewelAction): String? =
         keymap.shortcutsFor(action.id).firstOrNull()?.displayText()
 
+    /**
+     * [title] with [action]'s binding in brackets (`Show Deck Linter (F8)`), or [title] alone when
+     * [action] has no binding. Only for text that cannot show the shortcut in muted info text: native
+     * menu items that must not carry an accelerator (it would fire in addition to the window's key
+     * handler) and inline labels. Tooltips use [ShortcutTooltip] with [shortcutText] instead.
+     */
+    fun labelWithShortcut(title: String, action: JewelAction): String =
+        shortcutText(action)?.let { "$title ($it)" } ?: title
+
     companion object {
         const val KEYMAP_NAME: String = "Ciacola"
 
@@ -408,6 +423,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.PresentMode, stroke(Key.P, primary = true, shift = true)),
                 define(StudioActions.PresenterView, stroke(Key.F2)),
                 define(StudioActions.ReviewInspect, stroke(Key.F3)),
+                define(StudioActions.ReviewPanel, stroke(Key.F4)),
                 define(StudioActions.Timeline, stroke(Key.F9)),
                 define(StudioActions.DetachedTimeline, stroke(Key.F6)),
                 define(StudioActions.DeckTheme, stroke(Key.F7)),

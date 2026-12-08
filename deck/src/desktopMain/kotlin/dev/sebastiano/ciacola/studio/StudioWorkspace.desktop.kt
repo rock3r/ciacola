@@ -772,13 +772,13 @@ class StudioWorkspaceController(
     val isKeyboardCapturedBySpecimen: Boolean
         get() = keyboardController?.isCaptured == true
 
-    /** Labels such as `Timeline Tracks (F5)` for each open authoring tool, with keys from [keymap]. */
+    /** Labels such as `Timeline Tracks (F9)` for each open authoring tool, with keys from [keymap]. */
     fun openAuthoringToolLabels(reviewInspectOpen: Boolean): List<String> = buildList {
         if (isTimelineTracksOpen) add(StudioActions.Timeline)
         if (isDesignEditorVisible) add(StudioActions.DeckTheme)
         if (isLinterVisible) add(StudioActions.Issues)
         if (reviewInspectOpen) add(StudioActions.ReviewInspect)
-    }.map { action -> keymap.shortcutText(action)?.let { "${action.title} ($it)" } ?: action.title }
+    }.map { action -> keymap.labelWithShortcut(action.title, action) }
 
     /** Detaches the timeline into its own window, or docks it back in the main window (`F6`). */
     fun toggleDetachedTimeline() {

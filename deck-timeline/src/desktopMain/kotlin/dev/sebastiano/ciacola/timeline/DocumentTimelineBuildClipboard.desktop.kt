@@ -19,6 +19,8 @@ import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 
@@ -239,7 +241,7 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
             enabled = canPaste,
         )
     }
-    val caption = report ?: copied?.let { "Holding ${it.builds.size} animations from ${TimelineDisplayNames.humanizeId(it.sourceNodeId)} (Ctrl/Cmd+Shift+V pastes, replacing enter, exit and emphasis animations)." }
+    val caption = report ?: copied?.let { "Holding ${it.builds.size} animations from ${TimelineDisplayNames.humanizeId(it.sourceNodeId)} (${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)." }
     if (caption != null) {
         Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
     }

@@ -218,7 +218,7 @@ fun formatIssuesBadge(
  * Single 36dp full-width Studio application bar:
  * - **Left:** deck switcher, Overview button and the breadcrumb (a Quick Jump button).
  * - **Center:** `Edit | Review | Present` segmented mode control (truly centered, 12dp clear each side).
- * - **Right:** save state, Undo / Redo, Theme (`F7`), Hector, Issues badge (`F8`), Timeline (`F5`),
+ * - **Right:** save state, Undo / Redo, Theme (`F7`), Hector, Issues badge (`F8`), Timeline (`F9`),
  *   Presenter View (`F2`), the inspector toggle and a pinned `⋯`. [AppBarOverflowRow] measures them:
  *   labels go first, then actions move into `⋯` in [AppBarSlot.collapseRank] order, so nothing clips.
  */
@@ -418,7 +418,8 @@ private fun AppBarSlotContent(
         )
         AppBarSlot.Timeline -> AppBarButton(
             icon = AllIconsKeys.General.Layout,
-            // F5 expands and collapses the tracks; the collapsed bar stays on screen either way.
+            // F9 (StudioActions.Timeline) expands and collapses the tracks; the collapsed bar stays on
+            // screen either way.
             label = if (labelled) "Tracks" else null,
             tooltip = if (model.timelineOpen) "Collapse timeline tracks" else "Expand timeline tracks",
             shortcut = keymap.shortcutText(StudioActions.Timeline),

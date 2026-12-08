@@ -36,7 +36,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import androidx.compose.ui.platform.testTag
@@ -401,7 +403,7 @@ private fun SpeakerNotesEditor(
         ) {
             InfoText("${primaryShortcutText(Key.Enter)} to save · Esc to cancel")
             Spacer(Modifier.weight(1f))
-            Tooltip(tooltip = { Text("Discard changes (Esc)") }) {
+            Tooltip(tooltip = { ShortcutTooltipContent("Discard changes", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) }) {
                 OutlinedButton(
                     onClick = { cancel() },
                     modifier = Modifier.testTag("ciacola-presenter-notes-cancel"),
