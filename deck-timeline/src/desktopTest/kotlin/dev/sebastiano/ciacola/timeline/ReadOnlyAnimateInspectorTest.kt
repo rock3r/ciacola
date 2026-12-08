@@ -108,5 +108,5 @@ private fun isNavigation(node: SemanticsNode): Boolean {
     val sectionToggle = (tag.startsWith("ciacola-animate-section-") || tag.startsWith("ciacola-animate-animations")) &&
         (tag.endsWith("-header") || tag.endsWith("-chevron"))
     return role == androidx.compose.ui.semantics.Role.Tab || sectionToggle ||
-        listOf("section-header", "-build-row-", "copy", "-overflow-", "-subcomp-", "fragment-toggle").any { it in tag }
+        listOf("section-header", "-build-row-", "copy", "-overflow-", "-subcomp-", "fragment-toggle", "-open-transition").any { it in tag }
 }

@@ -867,6 +867,8 @@ internal object DocumentTimelineMutationSupport {
         themeName: String?,
         ref: DocumentTimelineTrackRef.TransitionTrackBar,
     ): Int {
+        // An unmatched element's own `magicMove` delay replaces its phase's.
+        if (ref.magicMoveUnmatchedElement() != null) return MagicMoveUnmatchedEdits.ownBaseDelayMs(doc, themeName, ref)
         val tr = doc.slides.firstOrNull { it.id == ref.fromSlideId }?.transition
             ?: resolveActiveTheme(doc, themeName)?.motion?.transition
             ?: return 0

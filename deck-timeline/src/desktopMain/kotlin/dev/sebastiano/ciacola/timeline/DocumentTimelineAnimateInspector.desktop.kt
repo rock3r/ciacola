@@ -876,7 +876,10 @@ private fun SelectedTrackInspectorSection(
     // A travelling element edits its own move: delay, duration, easing and path.
     val moveElement = ref.magicMoveElement()
     if (moveElement != null) MagicMoveElementSection(controller, moveElement)
-    if (moveElement == null) InspectorSection(
+    // An unmatched element edits its own exit or enter: effect, direction, timing and stagger offset.
+    val unmatched = ref.magicMoveUnmatchedElement()
+    if (unmatched != null) MagicMoveUnmatchedSection(controller, unmatched)
+    if (moveElement == null && unmatched == null) InspectorSection(
         title = "Timing",
         testTag = "ciacola-animate-section-track-timing",
         trailing = { SectionOverflowMenu("track", overflow, targetKey = ref.trackId) },
@@ -955,7 +958,7 @@ private fun SelectedTrackInspectorSection(
         }
     }
 
-    if (moveElement == null) InspectorSection(title = "Curve", testTag = "ciacola-animate-section-track-curve") {
+    if (moveElement == null && unmatched == null) InspectorSection(title = "Curve", testTag = "ciacola-animate-section-track-curve") {
         DocumentTimelineCurveEditor(
             targetKey = ref.trackId,
             curve = plan.curve,

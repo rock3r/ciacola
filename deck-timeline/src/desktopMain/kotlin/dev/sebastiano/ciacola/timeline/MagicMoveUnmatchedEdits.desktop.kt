@@ -1,0 +1,127 @@
+package dev.sebastiano.ciacola.timeline
+
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.CurveEvaluator
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.MagicMoveNodeMotion
+import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.UnmatchedMotion
+
+/** The unmatched Magic Move element a selected exit or enter bar edits, or `null` for any other track. */
+internal fun DocumentTimelineTrackRef.magicMoveUnmatchedElement(): DocumentTimelineTrackRef.TransitionTrackBar? =
+    (this as? DocumentTimelineTrackRef.TransitionTrackBar)?.takeIf {
+        (it.trackPlan.kind == TrackKind.TransitionExit || it.trackPlan.kind == TrackKind.TransitionEnter) && !it.nodeId.startsWith("@")
+    }
+
+/** Whether [this] bar is an unmatched object leaving (on the source slide) rather than arriving. */
+internal val DocumentTimelineTrackRef.TransitionTrackBar.isUnmatchedExit: Boolean
+    get() = trackPlan.kind == TrackKind.TransitionExit
+
+/** The slide the unmatched element of [this] bar lives on: the source slide for an exit, else the destination. */
+internal val DocumentTimelineTrackRef.TransitionTrackBar.unmatchedSlideId: String
+    get() = if (isUnmatchedExit) fromSlideId else toSlideId
+
+/**
+ * Writes one unmatched element's own Magic Move motion into its node's `magicMove.exit` or
+ * `magicMove.enter`, so editing one element never changes the others. An unset field keeps the
+ * transition's value; clearing the last field removes the side, and the `magicMove` object with it.
+ * Each call is one undoable mutation, or one step of the active gesture.
+ */
+internal object MagicMoveUnmatchedEdits {
+
+    fun node(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): NodeSpec? =
+        DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.unmatchedSlideId, ref.nodeId)
+
+    /** The element's own motion on this bar's side, or `null` when it follows the transition. */
+    fun motion(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): UnmatchedMotion? =
+        node(doc, ref)?.magicMove?.let { if (ref.isUnmatchedExit) it.exit else it.enter }
+
+    /**
+     * The transition's phase for this bar's side, as the planner resolves it before any node's own
+     * timing: `transition.delayMs + phase.delayMs`, the phase curve and duration.
+     */
+    fun phase(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar): MagicMoveUnmatchedTiming.Phase? {
+        val tr = MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId) ?: return null
+        val themeMotion = DocumentTimelineMutationSupport.resolveActiveTheme(doc, themeName)?.motion
+        val timing = if (ref.isUnmatchedExit) tr.phases?.exit else tr.phases?.enter
+        val defaultDuration = tr.durationMs ?: themeMotion?.durationMs ?: DEFAULT_TRANSITION_DURATION_MS
+        val curve = timing?.curve ?: tr.curve ?: themeMotion?.curve ?: Curve.EaseInOut
+        val duration = when (curve) {
+            is Curve.Spring -> CurveEvaluator.springSettleDurationMs(curve.damping, curve.stiffness)
+            else -> (timing?.durationMs ?: defaultDuration).coerceAtLeast(0)
+        }
+        val trDelay = tr.delayMs ?: 0
+        return MagicMoveUnmatchedTiming.Phase(trDelay, timing, trDelay + (timing?.delayMs ?: 0), curve, duration, defaultDuration)
+    }
+
+    /** The element's delay before its stagger offset: its own, else the phase's (both after `transition.delayMs`). */
+    fun ownBaseDelayMs(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar): Int {
+        val phase = phase(doc, themeName, ref) ?: return 0
+        return MagicMoveUnmatchedTiming.resolve(motion(doc, ref), phase).baseDelayMs
+    }
+
+    /** The transition's own effect for this bar's side (`null` fades). */
+    fun transitionEffect(tr: TransitionSpec?, ref: DocumentTimelineTrackRef.TransitionTrackBar): String? =
+        if (ref.isUnmatchedExit) tr?.unmatchedExit else tr?.unmatchedEnter
+
+    fun setEffect(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, effect: String?) =
+        update(c, ref, "Change unmatched effect", false) { it.copy(effect = effect) }
+
+    fun setDirection(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, direction: String?) =
+        update(c, ref, "Change unmatched direction", false) { it.copy(direction = direction) }
+
+    fun setDelay(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, delayMs: Int?, useActiveGesture: Boolean) =
+        update(c, ref, "Change unmatched delay", useActiveGesture) { it.copy(delayMs = delayMs?.coerceAtLeast(0)) }
+
+    fun setDuration(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, durationMs: Int?, useActiveGesture: Boolean) =
+        update(c, ref, "Change unmatched duration", useActiveGesture) { it.copy(durationMs = durationMs?.coerceAtLeast(0)) }
+
+    fun setCurve(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, curve: Curve?, useActiveGesture: Boolean) =
+        update(c, ref, "Change unmatched easing", useActiveGesture) {
+            // A spring settles in its own time, so it never keeps a duration of its own.
+            if (curve is Curve.Spring) it.copy(curve = curve, durationMs = null) else it.copy(curve = curve)
+        }
+
+    /** Removes the element's own effect, direction, timing and stagger offset, so it follows the transition again. */
+    fun resetToTransition(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
+        c.applyDocumentMutation("Reset unmatched motion to transition", useActiveGesture = false) { d ->
+            val withoutMotion = DocumentTimelineMutationSupport.updateNodeOnSlide(d, ref.unmatchedSlideId, ref.nodeId) { n ->
+                n.copy(magicMove = n.magicMove.withSide(ref.isUnmatchedExit, null))
+            }
+            DocumentTimelineMutationSupport.updateSlideTransition(withoutMotion, c.activeThemeName, ref.fromSlideId) { tr ->
+                val stagger = tr.stagger
+                if (stagger != null && ref.nodeId in stagger.manual) tr.copy(stagger = stagger.copy(manual = stagger.manual - ref.nodeId)) else tr
+            }
+        }
+
+    /** Whether the element has anything of its own on this side: motion fields or a stagger offset. */
+    fun hasOwnMotion(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean =
+        motion(doc, ref)?.isEmpty == false ||
+            MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.stagger?.manual?.containsKey(ref.nodeId) == true
+
+    private fun update(
+        c: DocumentTimelineController,
+        ref: DocumentTimelineTrackRef.TransitionTrackBar,
+        label: String,
+        useActiveGesture: Boolean,
+        transform: (UnmatchedMotion) -> UnmatchedMotion,
+    ): Boolean = c.applyDocumentMutation(label, useActiveGesture) { d ->
+        DocumentTimelineMutationSupport.updateNodeOnSlide(d, ref.unmatchedSlideId, ref.nodeId) { n ->
+            val current = n.magicMove?.let { if (ref.isUnmatchedExit) it.exit else it.enter } ?: UnmatchedMotion()
+            val next = transform(current).takeUnless { it.isEmpty }
+            n.copy(magicMove = n.magicMove.withSide(ref.isUnmatchedExit, next))
+        }
+    }
+
+    private fun MagicMoveNodeMotion?.withSide(exit: Boolean, motion: UnmatchedMotion?): MagicMoveNodeMotion? {
+        val base = this ?: MagicMoveNodeMotion()
+        val next = if (exit) base.copy(exit = motion) else base.copy(enter = motion)
+        return next.takeUnless { it.enter == null && it.exit == null }
+    }
+
+    /** The planner's fallback when neither the transition nor the theme sets a duration. */
+    private const val DEFAULT_TRANSITION_DURATION_MS = 500
+}
