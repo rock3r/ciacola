@@ -320,6 +320,99 @@ class TimelineStageReloadSyncTest {
         assertStageMatchesPlayhead(controller, animatic, "after the gesture commits")
     }
 
+    @Test
+    fun stageLandsOnTheParkedStepWhenAShorterReloadArrivesDuringASeek() = runComposeUiTest {
+        val document = twoSlideDeck(firstStepDelayMs = 6000)
+        val store = createLoadedTestDeckStore(document)
+        val controller = DocumentTimelineController(store)
+        val storyboard = buildFoundationTestStoryboard(document = document, store = store)
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+
+        setContent {
+            scope = rememberCoroutineScope()
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            TimelineAnimaticSyncEffects(
+                timelineController = controller,
+                animatic = animatic,
+                appScope = scope,
+            )
+            Box(Modifier.size(480.dp, 270.dp)) {
+                Easel(animatic)
+            }
+        }
+        waitForIdle()
+
+        // Seek into the last build step of the deck, which crosses to the second slide.
+        val span = controller.snapshot.snapshot.stateSpans
+            .first { !it.isHold && !it.isBoundary && it.sceneIndex == 1 && it.durationMs > 200 }
+        mainClock.autoAdvance = false
+        runOnIdle { controller.seekToMs(span.startMs + 200, allowCrossSlide = true, isTimelineScrub = true) }
+        mainClock.advanceTimeByFrame()
+        assertTrue(controller.isTimelineSeekInFlight, "The seek must still be running when the reload lands")
+        assertTrue(animatic.scrubSettling, "The seek must still be waiting for its frames")
+
+        // While the seek is suspended, the first slide's step gets 6 s shorter. The deck now ends
+        // before the seek's time, so the refresh clamps the playhead.
+        runOnIdle {
+            store.applyExternalChange(twoSlideDeck(firstStepDelayMs = 0))
+            controller.refreshSnapshot()
+        }
+        mainClock.autoAdvance = true
+        mainClock.advanceTimeBy(1200)
+        waitForIdle()
+
+        val after = controller.snapshot.snapshot
+        assertTrue(span.startMs + 200 > after.totalDurationMs, "The reload must end the deck before the seek's time")
+        val newSpan = after.stateSpans.first { it.stateIndex == span.stateIndex && !it.isHold }
+        assertEquals(newSpan.startMs + 200, controller.playheadMs, "The playhead lands on the parked step and offset")
+        assertEquals(span.stateIndex, animatic.activeFromStateIndex, "The stage lands on the parked step")
+        assertStageMatchesPlayhead(controller, animatic, "after the seek and the reload")
+    }
+
+    @Test
+    fun stageLandsOnTheParkedStepWhenAShorterReloadArrivesBeforeASeekStarts() = runComposeUiTest {
+        val document = twoSlideDeck(firstStepDelayMs = 6000)
+        val store = createLoadedTestDeckStore(document)
+        val controller = DocumentTimelineController(store)
+        val storyboard = buildFoundationTestStoryboard(document = document, store = store)
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+
+        setContent {
+            scope = rememberCoroutineScope()
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            TimelineAnimaticSyncEffects(
+                timelineController = controller,
+                animatic = animatic,
+                appScope = scope,
+            )
+            Box(Modifier.size(480.dp, 270.dp)) {
+                Easel(animatic)
+            }
+        }
+        waitForIdle()
+
+        // Request a seek into the last build step, and let a shorter reload land before the seek
+        // starts. The reload ends the deck before the requested time.
+        val span = controller.snapshot.snapshot.stateSpans
+            .first { !it.isHold && !it.isBoundary && it.sceneIndex == 1 && it.durationMs > 200 }
+        runOnIdle {
+            controller.seekToMs(span.startMs + 200, allowCrossSlide = true, isTimelineScrub = true)
+            store.applyExternalChange(twoSlideDeck(firstStepDelayMs = 0))
+            controller.refreshSnapshot()
+        }
+        mainClock.advanceTimeBy(1200)
+        waitForIdle()
+
+        val after = controller.snapshot.snapshot
+        assertTrue(span.startMs + 200 > after.totalDurationMs, "The reload must end the deck before the seek's time")
+        val newSpan = after.stateSpans.first { it.stateIndex == span.stateIndex && !it.isHold }
+        assertEquals(newSpan.startMs + 200, controller.playheadMs, "The playhead lands on the requested step and offset")
+        assertEquals(span.stateIndex, animatic.activeFromStateIndex, "The stage lands on the requested step")
+        assertStageMatchesPlayhead(controller, animatic, "after the reload and the seek")
+    }
+
     private fun twoSlideDeck(firstStepDelayMs: Int): DeckDocument {
         fun slide(id: String, delayMs: Int) = SlideSpec(
             id = id,
