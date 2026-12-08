@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -33,6 +35,9 @@ import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The Shape section: geometry, corner radius and line heads (#154). */
 @OptIn(ExperimentalTestApi::class)
@@ -195,5 +200,43 @@ class ShapeSectionTest {
         assertEquals(null, store.shape("card").stroke, "a rectangle without a stroke gets none")
         store.undo()
         assertEquals(StrokeSpec(color = "#FF0000", width = 8.0), store.shape("thick").stroke, "one undo step")
+    }
+
+    @Test
+    fun aCapChangeOnAllBuildsGivesABaseWithoutAStrokeAColour() {
+        // The stroke only comes from build 1: an "All builds" cap edit also reaches the base.
+        val doc = DeckDocument(
+            id = "cap-builds",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "box",
+                            frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Path("M 0 0 L 200 100"), fill = Fill.Solid("accent")),
+                            builds = listOf(
+                                Build.Change(
+                                    beat = 1,
+                                    set = buildJsonObject {
+                                        put("shape", buildJsonObject {
+                                            put("stroke", buildJsonObject { put("color", "#00FF00"); put("width", 3.0) })
+                                        })
+                                    },
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 1)
+        c.selectNode("box")
+        c.editAllBuilds = true
+        assertTrue(c.setShapeStrokeCap("butt"), "the edit is accepted")
+        assertEquals(StrokeSpec(color = "#00FF00", width = 3.0, cap = "butt"), store.shape("box").stroke, "the base gets a full stroke")
     }
 }

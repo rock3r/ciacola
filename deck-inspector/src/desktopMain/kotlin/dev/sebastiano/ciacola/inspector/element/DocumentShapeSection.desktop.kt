@@ -98,8 +98,10 @@ private fun strokePatch(stroke: StrokeSpec): JsonObject = buildJsonObject {
 private val StrokeCaps = listOf("butt", "round", "square")
 
 /**
- * Sets the stroke cap of every selected shape. A shape with a stroke changes only its cap. A line
- * without a stroke gets its drawn stroke (the default line stroke) with the new cap. One undo step.
+ * Sets the stroke cap of every selected shape. A shape with a stroke in its base and on this build
+ * changes only its cap. Otherwise the patch also carries the drawn stroke's colour and width, so it
+ * never creates a stroke without a colour. A line without a stroke gets the default line stroke
+ * with the new cap. One undo step.
  */
 internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): Boolean {
     val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
@@ -107,7 +109,9 @@ internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): 
         val shape = target.resolved.shape ?: return@mapNotNull null
         val drawn = shape.effectiveStroke ?: return@mapNotNull null
         val stroke = buildJsonObject {
-            if (shape.stroke == null) {
+            // A stroke patch must carry a colour wherever it creates the stroke: on this build, and
+            // on the base when the stroke only comes from a build (an "All builds" edit reaches it).
+            if (shape.stroke == null || target.base.shape?.stroke == null) {
                 put("color", drawn.color)
                 put("width", drawn.width)
             }
