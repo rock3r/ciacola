@@ -1328,14 +1328,8 @@ fun launchStudio(
                 isStudioOpenProvider = { studioWorkspace.hasExpandedAuthoringTools },
                 isStageAuthoringChromeOpenProvider = { studioWorkspace.isAnyAuthoringToolOpen },
                 isInspectOpenProvider = { reviewStageCoordinator.inspectModeEnabled },
-                openAuthoringToolsProvider = {
-                    buildList {
-                        if (studioWorkspace.isTimelineTracksOpen) add("Timeline Tracks (F5)")
-                        if (studioWorkspace.isDesignEditorVisible) add("Deck Theme (F7)")
-                        if (studioWorkspace.isLinterVisible) add("Issues (F8)")
-                        if (reviewStageCoordinator.inspectModeEnabled) add("Review Inspect (F3)")
-                    }
-                },
+                // The same keymap-backed labels as the app (Main.kt), never hand-written shortcuts.
+                openAuthoringToolsProvider = { studioWorkspace.openAuthoringToolLabels(reviewStageCoordinator.inspectModeEnabled) },
                 onEnterCleanShowMode = {
                     closeAuthoringChrome()
                     studioWorkspace.markPresentMode()

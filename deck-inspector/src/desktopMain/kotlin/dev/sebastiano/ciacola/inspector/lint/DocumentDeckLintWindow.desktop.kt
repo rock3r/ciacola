@@ -71,6 +71,8 @@ import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -118,7 +120,7 @@ class DocumentDeckLintWindow(
         val effectiveScope = auditScope ?: menuScope
         val checkingCopy = isCheckingCopyInsightsProvider()
         CheckboxItem(
-            text = "Show Deck Linter (F8)",
+            text = StudioKeymap.Default.labelWithShortcut("Show Deck Linter", StudioActions.Issues),
             checked = isLinterShownProvider(),
             onCheckedChange = { onToggleLinter() },
         )

@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -41,6 +40,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 
 /**
  * Storyboard [EaselWindow] providing Ciacola's interactive `Ctrl+Click` slide review overlay,
@@ -110,7 +110,7 @@ class SlideReviewWindow(
         // No accelerator: F3 is a keymap binding in the Story and Review windows, and a Swing menu
         // accelerator would fire in addition to it and double-toggle inspectModeEnabled.
         CheckboxItem(
-            text = "Inspect Mode (Click without Ctrl) (F3)",
+            text = StudioKeymap.Default.labelWithShortcut("Inspect Mode (Click without Ctrl)", StudioActions.ReviewInspect),
             checked = stageCoordinator.inspectModeEnabled,
         ) {
             stageCoordinator.inspectModeEnabled = it
@@ -124,7 +124,7 @@ class SlideReviewWindow(
         CheckboxItem(
             text = "Show Review Panel",
             checked = visible,
-            shortcut = KeyShortcut(Key.F4),
+            shortcut = StudioKeymap.Default.keyShortcut(StudioActions.ReviewPanel),
         ) {
             visible = it
         }

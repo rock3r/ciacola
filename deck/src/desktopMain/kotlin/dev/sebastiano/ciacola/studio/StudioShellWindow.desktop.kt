@@ -41,6 +41,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutKeys
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -598,6 +599,9 @@ fun rememberStudioOverviewChromeStyle(): OverviewChromeStyle {
     }
 }
 
-/** Platform-aware Quick Jump hint: `⌘K` on macOS, `Ctrl+K` elsewhere. */
+/**
+ * Platform-aware Quick Jump hint (`⌘K` on macOS, `Ctrl+K` elsewhere), in the shortcut formatter's
+ * notation. Quick Jump is the Easel overview's own key, so it has no Studio keymap action.
+ */
 fun quickJumpShortcutLabel(osName: String = System.getProperty("os.name").orEmpty()): String =
-    if (osName.lowercase().contains("mac")) "⌘K" else "Ctrl+K"
+    ShortcutKeys.Stroke(Key.K, primary = true).text(isMac = osName.lowercase().contains("mac"))

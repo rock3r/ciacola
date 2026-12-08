@@ -96,7 +96,7 @@ class PresenterWindow(
         if (commandBindings != null) {
             // No Swing accelerator when F2 is a keymap binding of the window (avoids double-toggle).
             CheckboxItem(
-                text = "Show Presenter View (F2)",
+                text = StudioKeymap.Default.labelWithShortcut("Show Presenter View", StudioActions.PresenterView),
                 checked = visible,
             ) {
                 visible = it

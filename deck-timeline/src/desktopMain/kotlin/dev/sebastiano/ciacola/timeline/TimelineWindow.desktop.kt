@@ -71,8 +71,8 @@ internal const val MIN_SPLIT_FRACTION: Float = 0.28f
 internal const val MAX_SPLIT_FRACTION: Float = 0.82f
 
 /**
- * Storyboard [EaselWindow] hosting the analytical document-backed Timeline Studio (`F5` docked in
- * the Story window, `F6` detached standalone window).
+ * Storyboard [EaselWindow] hosting the analytical document-backed Timeline Studio, docked in the
+ * Story window ([StudioActions.Timeline]) or in a detached window ([StudioActions.DetachedTimeline]).
  */
 @Stable
 class DocumentTimelineWindow(
@@ -462,14 +462,16 @@ class DocumentTimelineWindow(
     @Composable
     override fun MenuScope.Menu() {
         CheckboxItem(
-            text = "Dock Timeline in Story Window (F5)",
+            // No accelerators on these two: the View menu and the window key handler own the keymap
+            // bindings, and a Swing accelerator would fire in addition to them.
+            text = StudioKeymap.Default.labelWithShortcut("Dock Timeline in Story Window", StudioActions.Timeline),
             checked = dockedInStoryWindow,
         ) {
             dockedInStoryWindow = it
             if (it) detachedWindowVisible = false
         }
         CheckboxItem(
-            text = "Show Detached Timeline Window (F6)",
+            text = StudioKeymap.Default.labelWithShortcut("Show Detached Timeline Window", StudioActions.DetachedTimeline),
             checked = visible,
         ) {
             if (it) {

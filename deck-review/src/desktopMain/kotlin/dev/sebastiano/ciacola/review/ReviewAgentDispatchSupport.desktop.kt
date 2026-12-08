@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.review
 
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import java.awt.Toolkit
@@ -59,7 +61,9 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
         return@withContext markDeliveryFailure(
             items = items,
             fallbackStatus = ReviewCommentStatus.Queued,
-            reason = "No Conversation ID configured. Open Review -> Panel (F4) to paste your Conversation ID, then click Send Queued.",
+            reason = "No Conversation ID configured. " +
+                StudioKeymap.Default.labelWithShortcut("Open the Review panel", StudioActions.ReviewPanel) +
+                " to paste your Conversation ID, then click Send Queued.",
         )
     }
 
