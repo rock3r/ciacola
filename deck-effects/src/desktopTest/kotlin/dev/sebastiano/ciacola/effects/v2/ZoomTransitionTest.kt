@@ -6,9 +6,11 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.document.render.zoomContentRect
+import dev.sebastiano.ciacola.document.render.toSlideTransitionV2
 import dev.sebastiano.ciacola.document.render.zoomContentRectOnStage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -60,14 +62,40 @@ class ZoomTransitionTest {
     }
 
     @Test
-    fun `zoom is pure in progress, dissolves under reduced motion and without a rect`() {
+    fun `zoom is pure in progress and dissolves under reduced motion`() {
         val t = SlideTransitionV2.Zoom(rect = rect)
         val ps = (0..20).map { it / 20f }
         assertEquals(ps.map { composeSlideTransition(t, it, stage) }, ps.reversed().map { composeSlideTransition(t, it, stage) }.reversed())
         val reduced = composeSlideTransition(t, 0.5f, stage, reducedMotion = true)
         assertEquals(1f, reduced.slideA.layer.scaleX)
-        val empty = composeSlideTransition(SlideTransitionV2.Zoom(rect = Rect.Zero), 0.5f, stage)
-        assertEquals(1f, empty.slideA.layer.scaleX)
+    }
+
+    @Test
+    fun `zoom without a rect flies through the middle of the stage`() {
+        val empty = SlideTransitionV2.Zoom(rect = Rect.Zero)
+        val mid = composeSlideTransition(empty, 0.5f, stage)
+        // The outgoing slide grows around the centre, so it is a zoom and not a dissolve.
+        assertTrue(mid.slideA.layer.scaleX > 1.5f, "${mid.slideA.layer}")
+        assertEquals(mid.slideA.layer.scaleX, mid.slideA.layer.scaleY, 0.001f)
+        val centred = SlideTransitionV2.Zoom(
+            rect = Rect(stage.width * 0.4f, stage.height * 0.4f, stage.width * 0.6f, stage.height * 0.6f),
+        )
+        for (p in listOf(0.1f, 0.5f, 0.9f)) {
+            assertEquals(composeSlideTransition(centred, p, stage), composeSlideTransition(empty, p, stage), "at $p")
+        }
+        assertTrue(composeSlideTransition(empty, 1f, stage).slideB.layer.isIdentity)
+    }
+
+    @Test
+    fun `a zoom transition without via zooms, and an unresolved via dissolves`() {
+        val doc = dev.sebastiano.ciacola.document.DeckDocument(id = "zoom", slides = emptyList())
+        val colors = dev.sebastiano.ciacola.document.render.DocumentColorResolver(
+            themeSpec = null,
+            baseTheme = dev.sebastiano.ciacola.document.render.resolveDeckTheme(doc, null),
+        )
+        val plain = dev.sebastiano.ciacola.document.TransitionSpec(type = dev.sebastiano.ciacola.document.TransitionType.Zoom)
+        assertIs<SlideTransitionV2.Zoom>(plain.toSlideTransitionV2(colors))
+        assertIs<SlideTransitionV2.Dissolve>(plain.copy(via = "missing").toSlideTransitionV2(colors))
     }
 
     @Test

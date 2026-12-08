@@ -68,6 +68,8 @@ internal object ZoomNavigationValidation {
             if (t.direction != null && t.direction.trim().lowercase() !in setOf("in", "out")) {
                 issues += lintWarning("TRANSITION_UNKNOWN_DIRECTION", "$addr/direction", "Zoom direction '${t.direction}' is not 'in' or 'out'; it zooms in.")
             }
+            // Without `via` the zoom flies through the middle of the stage: nothing to check.
+            if (t.via == null) continue
             val next = playing.getOrNull(i + 1)
             val hub = if (outward) next else slide
             val via = hub?.nodes?.firstOrNull { it.id == t.via && it.zoom != null }
