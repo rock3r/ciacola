@@ -45,4 +45,37 @@ class MagicMoveUnmatchedLintTest {
             assertTrue(BuildEffectRegistry.Standard.find(id)?.carriesUnmatchedObjects == true, id)
         }
     }
+
+    private fun nodeDeck(t: TransitionSpec, motion: MagicMoveNodeMotion, onSlide: String) = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "unmatched-node",
+        slides = listOf("a", "b").map { id ->
+            val nodes = if (id == onSlide) {
+                listOf(NodeSpec(id = "n", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect), magicMove = motion))
+            } else {
+                emptyList()
+            }
+            SlideSpec(id = id, beats = listOf(BeatSpec()), transition = if (id == "a") t else null, nodes = nodes)
+        },
+    )
+
+    @Test
+    fun `per-node magicMove motion round-trips and lints`() {
+        val mm = TransitionSpec(type = TransitionType.MagicMove)
+        val enter = MagicMoveNodeMotion(
+            enter = UnmatchedMotion(effect = "fadeMove", direction = "up", args = mapOf("distance" to kotlinx.serialization.json.JsonPrimitive(120))),
+        )
+        val doc = nodeDeck(mm, enter, onSlide = "b")
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(CanonicalJson.print(doc))).document
+        assertEquals(enter, decoded.slides[1].nodes.single().magicMove)
+        fun nodeCodes(d: DeckDocument) = DeckDocumentCodec.validate(d).map { it.code }.filter { it.startsWith("NODE_MAGIC_MOVE") }
+        assertEquals(emptyList(), nodeCodes(doc))
+        assertEquals(listOf("NODE_MAGIC_MOVE_UNKNOWN_EFFECT"), nodeCodes(nodeDeck(mm, MagicMoveNodeMotion(enter = UnmatchedMotion("teleport")), "b")))
+        assertEquals(listOf("NODE_MAGIC_MOVE_EFFECT_UNSUPPORTED"), nodeCodes(nodeDeck(mm, MagicMoveNodeMotion(exit = UnmatchedMotion("jiggle")), "a")))
+        // `enter` on the first slide (nothing enters it) and `exit` after a dissolve never play.
+        assertEquals(listOf("NODE_MAGIC_MOVE_IGNORED"), nodeCodes(nodeDeck(mm, enter, onSlide = "a")))
+        val exit = MagicMoveNodeMotion(exit = UnmatchedMotion("moveIn", direction = "left"))
+        assertEquals(emptyList(), nodeCodes(nodeDeck(mm, exit, onSlide = "a")))
+        assertEquals(listOf("NODE_MAGIC_MOVE_IGNORED"), nodeCodes(nodeDeck(mm.copy(type = TransitionType.Dissolve), exit, onSlide = "a")))
+    }
 }

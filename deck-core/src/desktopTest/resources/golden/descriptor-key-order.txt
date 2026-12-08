@@ -41,7 +41,7 @@ ParticleLook: kind, glyphs, font, path, blend, alignToVelocity, opacity, scale, 
 ZoomPayload: target, beat, background, border
 ChartPayload: type, categories, series, colors, labelSize
 ChartSeries: name, values
-NodeSpec: id, match, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, zoom, chart, repeat, builds
+NodeSpec: id, match, magicMove, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, zoom, chart, repeat, builds
 Timing: delayMs, durationMs, curve
 Phases: exit, move, enter
 Stagger: ms, order, reverse, manual, distribution, curve, totalMs, seed

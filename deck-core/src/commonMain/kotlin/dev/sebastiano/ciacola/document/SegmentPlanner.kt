@@ -273,19 +273,10 @@ object SegmentPlanner {
         val exitDur = resolveCurveDurationMs(exitCurve, exitPhaseTiming?.durationMs, defaultDuration)
         // Without fade, unmatched objects cut: out as the transition starts, in once the moves end.
         val cut = !transition.fadeUnmatched
-        for (entry in exitNodes) {
-            val id = entry.node.id
-            val st = staggerDelayFor(id, exitRanks, stagger)
-            val start = if (cut) transition.delayMs ?: 0 else exitBaseDelay + st
-            tracks += TrackPlan(
-                nodeId = id,
-                buildId = null,
-                startMs = start,
-                endMs = if (cut) start else start + exitDur,
-                curve = exitCurve,
-                pieces = null,
-                kind = TrackKind.TransitionExit,
-            )
+        // A top-level node's own `magicMove` timing replaces the phase's; its descendants share its track (MagicMoveUnmatchedTiming).
+        val exitPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, exitPhaseTiming, exitBaseDelay, exitCurve, exitDur, defaultDuration)
+        tracks += MagicMoveUnmatchedTiming.sideTracks(exitNodes, exiting = true, exitPhase, if (cut) transition.delayMs ?: 0 else null) {
+            staggerDelayFor(it, exitRanks, stagger)
         }
 
         // Travelling (Move) tracks
@@ -355,19 +346,9 @@ object SegmentPlanner {
         val enterCurve = enterPhaseTiming?.curve ?: defaultCurve
         val enterDur = resolveCurveDurationMs(enterCurve, enterPhaseTiming?.durationMs, defaultDuration)
         val cutInMs = unmatchedCutInMs(tracks, transition)
-        for (entry in enterNodes) {
-            val id = entry.node.id
-            val st = staggerDelayFor(id, enterRanks, stagger)
-            val start = if (cut) cutInMs else enterBaseDelay + st
-            tracks += TrackPlan(
-                nodeId = id,
-                buildId = null,
-                startMs = start,
-                endMs = if (cut) start else start + enterDur,
-                curve = enterCurve,
-                pieces = null,
-                kind = TrackKind.TransitionEnter,
-            )
+        val enterPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, enterPhaseTiming, enterBaseDelay, enterCurve, enterDur, defaultDuration)
+        tracks += MagicMoveUnmatchedTiming.sideTracks(enterNodes, exiting = false, enterPhase, if (cut) cutInMs else null) {
+            staggerDelayFor(it, enterRanks, stagger)
         }
 
         // If neither slide has nodes (background-only Magic Move), still produce a background dissolve track.

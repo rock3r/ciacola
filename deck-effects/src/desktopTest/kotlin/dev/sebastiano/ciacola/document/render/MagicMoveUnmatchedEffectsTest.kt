@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.CURRENT_DECK_FORMAT_VERSION
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MagicMoveNodeMotion
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -12,6 +13,8 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.UnmatchedMotion
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -23,19 +26,25 @@ class MagicMoveUnmatchedEffectsTest {
     private fun box(id: String, x: Double) =
         NodeSpec(id = id, frame = FrameSpec(x, 100.0, 200.0, 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
 
-    private fun deck(t: TransitionSpec) = DeckDocument(
+    private fun deck(t: TransitionSpec, old: NodeSpec = box("old", 600.0), new: NodeSpec = box("new", 1200.0)) = DeckDocument(
         format = CURRENT_DECK_FORMAT_VERSION,
         id = "object-mm",
         slides = listOf(
-            SlideSpec(id = "a", beats = listOf(BeatSpec()), transition = t, nodes = listOf(box("shared", 100.0), box("old", 600.0))),
-            SlideSpec(id = "b", beats = listOf(BeatSpec()), nodes = listOf(box("shared", 900.0), box("new", 1200.0))),
+            SlideSpec(id = "a", beats = listOf(BeatSpec()), transition = t, nodes = listOf(box("shared", 100.0), old)),
+            SlideSpec(id = "b", beats = listOf(BeatSpec()), nodes = listOf(box("shared", 900.0), new)),
         ),
     )
 
     private val magic = TransitionSpec(type = TransitionType.MagicMove, durationMs = 1000, unmatchedExit = "zoom", unmatchedEnter = "moveIn", direction = "left")
 
-    private fun effects(t: TransitionSpec, tMs: Float, reducedMotion: Boolean = false): MagicMoveUnmatchedEffects {
-        val d = deck(t)
+    private fun effects(
+        t: TransitionSpec,
+        tMs: Float,
+        reducedMotion: Boolean = false,
+        old: NodeSpec = box("old", 600.0),
+        new: NodeSpec = box("new", 1200.0),
+    ): MagicMoveUnmatchedEffects {
+        val d = deck(t, old, new)
         val plan = SegmentPlanner.planTransition(d, "a", "b")
         val nodes = d.slides.flatMap { it.nodes }.associateBy { it.id }
         return MagicMoveUnmatchedEffects.evaluate(
@@ -188,5 +197,39 @@ class MagicMoveUnmatchedEffectsTest {
                 assertTrue(exitOwns != enterOwns, "exit=$exit enter=$enter t=$tMs: exitOwns=$exitOwns enterOwns=$enterOwns")
             }
         }
+    }
+
+    @Test
+    fun `a node's own magicMove motion directs it even when the transition only fades`() {
+        val fade = TransitionSpec(type = TransitionType.MagicMove, durationMs = 1000)
+        val rising = box("new", 1200.0).copy(
+            magicMove = MagicMoveNodeMotion(
+                enter = UnmatchedMotion(effect = "fadeMove", direction = "up", args = mapOf("distance" to JsonPrimitive(200))),
+            ),
+        )
+        val leftward = box("old", 600.0).copy(magicMove = MagicMoveNodeMotion(exit = UnmatchedMotion(effect = "moveIn", direction = "left")))
+        val start = effects(fade, 1f, old = leftward, new = rising)
+        val enter = start.enters.getValue("new")
+        // Rises from below: it starts lower, by the node's own distance, not the default 48.
+        assertTrue(enter.translationY > 100f, "fadeMove up starts below its frame: $enter")
+        assertEquals(0f, enter.translationX + 0f, 1e-3f)
+        val exitMid = effects(fade, 500f, old = leftward, new = rising).exits.getValue("old")
+        assertTrue(exitMid.translationX < 0f, "moveIn left leaves towards the left: $exitMid")
+        assertTrue(effects(fade, 1000f, old = leftward, new = rising).enters.getValue("new").isIdentity)
+    }
+
+    @Test
+    fun `a node's own motion overrides the transition's effect and direction for that node only`() {
+        val own = box("new", 1200.0).copy(magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(effect = "fadeMove", direction = "down")))
+        val mid = effects(magic, 1f, new = own)
+        assertTrue(mid.enters.getValue("new").translationY < 0f, "fadeMove down starts above: ${mid.enters}")
+        // The other side keeps the transition's zoom.
+        assertNotNull(mid.exits["old"])
+        // Unplayable or wrong-side motion falls back to the transition.
+        val bogus = box("new", 1200.0).copy(magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(effect = "jiggle"), exit = UnmatchedMotion(effect = "zoom")))
+        val fb = effects(magic, 500f, new = bogus).enters.getValue("new")
+        assertTrue(fb.translationX != 0f, "falls back to the transition's moveIn: $fb")
+        // Reduced motion still fades.
+        assertTrue(effects(magic, 500f, reducedMotion = true, new = own).enters.isEmpty())
     }
 }
