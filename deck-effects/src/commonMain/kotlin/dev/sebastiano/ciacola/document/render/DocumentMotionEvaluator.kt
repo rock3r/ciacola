@@ -361,8 +361,11 @@ object DocumentMotionEvaluator {
             // A held beat replays its looping builds on the clock of the segment that entered it.
             val buildPlan = if (heldBuilds.isEmpty()) segmentPlan else heldLoop!!.plan
             val buildClock = if (heldBuilds.isEmpty()) clock else clock.copy(t = heldLoop!!.timeMs)
-            // One text state: a chained build that has not started must not replace the playing one.
-            val textPick = TextBuildStatePick(buildClock.t)
+            // Single-value slots: a chained build that has not started must not replace the playing one.
+            val textPick = BuildSlotPick<DocumentTextRenderState.Build>(buildClock.t)
+            val pathPick = BuildSlotPick<PathTrimState>(buildClock.t)
+            val contentPick = BuildSlotPick<ContentEffectInvocation>(buildClock.t)
+            val childPicks = BuildSlotPicks<String, ChildDeliveryOverride>(buildClock.t)
             for ((bIdx, build) in activeBuildsWithIndex + heldBuilds) {
                 when (build) {
                     is Build.Enter -> {
@@ -383,10 +386,10 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
-                            onPathTrim = { pathTrim = it },
-                            onContentEffect = { contentEffect = it },
+                            onPathTrim = { pathPick.offer(it, track) },
+                            onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
-                            onChildDelivery = { childId, override -> childDeliveries[childId] = override },
+                            onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
                         )
                     }
                     is Build.Exit -> {
@@ -408,10 +411,10 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
-                            onPathTrim = { pathTrim = it },
-                            onContentEffect = { contentEffect = it },
+                            onPathTrim = { pathPick.offer(it, track) },
+                            onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
-                            onChildDelivery = { childId, override -> childDeliveries[childId] = override },
+                            onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
                         )
                     }
                     is Build.Emphasis -> {
@@ -432,16 +435,19 @@ object DocumentMotionEvaluator {
                             colorResolver = colorResolver,
                             reducedMotion = reducedMotion,
                             onLayerState = { baseLayer = combineLayerStates(baseLayer, it) },
-                            onPathTrim = { pathTrim = it },
-                            onContentEffect = { contentEffect = it },
+                            onPathTrim = { pathPick.offer(it, track) },
+                            onContentEffect = { contentPick.offer(it, track) },
                             onTextBuild = { textPick.offer(it, track) },
-                            onChildDelivery = { childId, override -> childDeliveries[childId] = override },
+                            onChildDelivery = { childId, override -> childPicks.offer(childId, override, track) },
                         )
                     }
                     is Build.Change, is Build.Playback, is Build.Sim -> Unit
                 }
             }
-            textBuildState = textPick.state
+            textBuildState = textPick.value
+            pathPick.value?.let { pathTrim = it }
+            contentPick.value?.let { contentEffect = it }
+            childPicks.forEach { childId, override -> childDeliveries[childId] = override }
         }
 
         // If node was hidden before and has no active enter, force hidden.
