@@ -102,6 +102,100 @@ class BuildStartEditsTest {
         assertEquals(setOf(BuildStart.OnClick, BuildStart.AfterPrevious), BuildStartEdits.available(slide, "c", 1))
     }
 
+    /** Step 1: a; step 2: b (own 50 ms delay), c; step 3: d. [autoAdvance] sets each step's `autoAdvanceMs`. */
+    private fun autoDeck(vararg autoAdvance: Int?) = DeckDocument(
+        id = "auto-start-test",
+        slides = listOf(
+            SlideSpec(
+                id = "s",
+                beats = List(4) { BeatSpec(notes = "n$it", autoAdvanceMs = autoAdvance.getOrNull(it)) },
+                nodes = listOf(
+                    text("a", enter(1)),
+                    text("b", Build.Enter(beat = 2, effect = "dissolve", durationMs = 200, delayMs = 50)),
+                    text("c", enter(2)),
+                    text("d", enter(3)),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun `a step opener without auto-advance waits for the click`() {
+        val slide = autoDeck().slide()
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(slide, "b", 0))
+        assertEquals("On click", BuildStartEdits.startOf(slide, "b", 0)!!.label)
+        assertEquals(setOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious), BuildStartEdits.available(slide, "b", 0))
+        assertNull(BuildStartEdits.autoAdvanceWaitMs(slide, "b", 0))
+    }
+
+    @Test
+    fun `a step opener after an auto-advancing step plays after previous, with that wait`() {
+        val slide = autoDeck(null, 200).slide()
+        assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(slide, "b", 0))
+        assertEquals("After previous", BuildStartEdits.startOf(slide, "b", 0)!!.label)
+        assertEquals(setOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious), BuildStartEdits.available(slide, "b", 0))
+        assertEquals(250, BuildStartEdits.autoAdvanceWaitMs(slide, "b", 0), "Step 1's 200 ms plus b's own 50 ms delay")
+        assertEquals(BuildStart.WithPrevious, BuildStartEdits.startOf(slide, "c", 0), "c still plays with b")
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(slide, "d", 0))
+    }
+
+    @Test
+    fun `the opener of step 1 after an auto-advancing slide arrival plays after previous`() {
+        // Step 0 has no builds: the previous thing is the slide arriving.
+        val slide = autoDeck(300).slide()
+        assertEquals(BuildStart.AfterPrevious, BuildStartEdits.startOf(slide, "a", 0))
+        assertEquals(setOf(BuildStart.OnClick, BuildStart.AfterPrevious), BuildStartEdits.available(slide, "a", 0))
+        assertEquals(300, BuildStartEdits.autoAdvanceWaitMs(slide, "a", 0))
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(autoDeck().slide(), "a", 0))
+        assertEquals(setOf(BuildStart.OnClick), BuildStartEdits.available(autoDeck().slide(), "a", 0))
+    }
+
+    @Test
+    fun `on click clears the step before's auto-advance and nothing else`() {
+        val before = autoDeck(null, 200, 400)
+        val doc = BuildStartEdits.setStart(before, "s", "b", 0, BuildStart.OnClick)
+        assertEquals(listOf(null, null, 400, null), doc.slide().beats.map { it.autoAdvanceMs })
+        assertEquals(before.slide().nodes, doc.slide().nodes)
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(doc.slide(), "b", 0))
+        assertEquals(before, BuildStartEdits.setStart(before, "s", "b", 0, BuildStart.AfterPrevious), "Already after previous")
+    }
+
+    @Test
+    fun `editing the wait edits autoAdvanceMs`() {
+        val doc = BuildStartEdits.setAutoAdvanceWait(autoDeck(null, 200), "s", "b", 0, 450)
+        assertEquals(400, doc.slide().beats[1].autoAdvanceMs, "b keeps its own 50 ms delay")
+        assertEquals(450, BuildStartEdits.autoAdvanceWaitMs(doc.slide(), "b", 0))
+        val shorter = BuildStartEdits.setAutoAdvanceWait(autoDeck(null, 200), "s", "b", 0, 30)
+        assertEquals(0, shorter.slide().beats[1].autoAdvanceMs)
+        assertEquals(30, shorter.build("b").delayMs)
+        assertEquals(autoDeck(), BuildStartEdits.setAutoAdvanceWait(autoDeck(), "s", "b", 0, 450), "A click opener has no wait to edit")
+    }
+
+    @Test
+    fun `merging an auto-advanced step keeps how the deck leaves it`() {
+        // Step 1 auto-advances into step 2, step 2 auto-advances into step 3.
+        val doc = BuildStartEdits.setStart(autoDeck(null, 200, 400), "s", "b", 0, BuildStart.WithPrevious)
+        assertEquals(listOf(1, 1, 1, 2), doc.beats("a", "b", "c", "d"))
+        assertEquals(listOf(null, 400, null), doc.slide().beats.map { it.autoAdvanceMs })
+    }
+
+    @Test
+    fun `splitting an auto-advancing step moves its auto-advance to the new step`() {
+        val doc = BuildStartEdits.setStart(autoDeck(null, null, 400), "s", "c", 0, BuildStart.OnClick)
+        assertEquals(listOf(2, 3, 4), doc.beats("b", "c", "d"))
+        assertEquals(listOf(null, null, null, 400, null), doc.slide().beats.map { it.autoAdvanceMs })
+        assertEquals(BuildStart.OnClick, BuildStartEdits.startOf(doc.slide(), "c", 0))
+    }
+
+    @Test
+    fun `an auto-advance start change is one undo step`() {
+        val store = DeckDocumentStore(autoDeck(null, 200), initialLoad = DeckLoadState.Loaded)
+        store.edit("Start b on click") { BuildStartEdits.setStart(it, "s", "b", 0, BuildStart.OnClick) }
+        assertNull(store.document.slide().beats[1].autoAdvanceMs)
+        store.undo()
+        assertEquals(autoDeck(null, 200), store.document)
+    }
+
     @Test
     fun `a start change is one undo step`() {
         val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
