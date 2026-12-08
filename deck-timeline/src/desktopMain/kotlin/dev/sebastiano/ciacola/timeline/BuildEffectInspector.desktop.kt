@@ -327,6 +327,9 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
     val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return
     val current = BuildStartEdits.startOf(slide, ref.nodeId, ref.buildIndex) ?: return
     val available = BuildStartEdits.available(slide, ref.nodeId, ref.buildIndex)
+    val build = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)
+        ?.builds?.getOrNull(ref.buildIndex)
+    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedOffsetMs(ref, build))
     val options = if (current == BuildStart.WithSlide) listOf(BuildStart.WithSlide) else STARTS
     InspectorRow("Start", labelStyle = studioLabelStyle()) {
         CompositionLocalProvider(LocalInspectorEnabled provides (LocalInspectorEnabled.current && current != BuildStart.WithSlide)) {
@@ -334,7 +337,14 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
                 options = options,
                 selected = current,
                 label = BuildStart::label,
-                description = BuildStart::label,
+                // An auto-advanced step opener says why it plays by itself, and after how long.
+                description = { start ->
+                    if (start == BuildStart.AfterPrevious && autoWaitMs != null) {
+                        "After previous · $autoWaitMs ms: the step before moves on by itself"
+                    } else {
+                        start.label
+                    }
+                },
                 tag = { "ciacola-track-start-${it.name.lowercase()}" },
                 controlTag = "ciacola-track-start",
                 isAvailable = { it in available },
@@ -354,7 +364,11 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
     }
 }
 
-/** `Delay`: the build's `delayMs`, its wait after its trigger. */
+/**
+ * `Delay`: the build's `delayMs`, its wait after its trigger. A build that opens a step the step
+ * before moves on to by itself starts "After previous" ([BuildStartEdits.autoAdvanceWaitMs]): its
+ * delay is then the whole wait after that step comes to rest, and editing it edits `autoAdvanceMs`.
+ */
 @Composable
 internal fun BuildDelayField(
     controller: DocumentTimelineController,
@@ -366,15 +380,24 @@ internal fun BuildDelayField(
 ) {
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
+    val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return
+    val inheritedMs = inheritedOffsetMs(ref, build)
+    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedMs)
     InspectorNumberField(
         label = "Delay",
         labelWidth = labelWidth,
         leading = leading,
-        value = build.delayMs ?: 0,
+        value = autoWaitMs ?: build.delayMs ?: 0,
         tag = "track-delay",
         editTarget = ref.trackId,
         onValueChange = { v, g ->
-            controller.updateBuildTiming(ref.slideId, ref.nodeId, ref.buildIndex, delayMs = v, useActiveGesture = g)
+            if (autoWaitMs != null) {
+                controller.applyDocumentMutation("Set delay of $nodeName", useActiveGesture = g) { doc ->
+                    BuildStartEdits.setAutoAdvanceWait(doc, ref.slideId, ref.nodeId, ref.buildIndex, v, inheritedMs)
+                }
+            } else {
+                controller.updateBuildTiming(ref.slideId, ref.nodeId, ref.buildIndex, delayMs = v, useActiveGesture = g)
+            }
         },
         onBeginGesture = { controller.beginGesture("Set delay of $nodeName") },
         onCommitGesture = { controller.commitActiveGesture() },
@@ -383,6 +406,13 @@ internal fun BuildDelayField(
         textInputModifier = Modifier.studioTextInputFocus(),
     )
 }
+
+/**
+ * The phase and stagger offsets the planner adds on top of [build]'s own `delayMs` (its planned start
+ * minus that delay), so an auto-advance wait shows when the build really starts.
+ */
+private fun inheritedOffsetMs(ref: DocumentTimelineTrackRef.SlideBuildTrack, build: Build?): Int =
+    (ref.trackPlan.startMs - (build?.delayMs ?: 0)).coerceAtLeast(0)
 
 private val STARTS = listOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious)
 

@@ -8,7 +8,10 @@ enum class BuildStart(val label: String) {
     /** It plays with the build before it in the slide's order, on the same click. */
     WithPrevious("With previous"),
 
-    /** It plays when the build before it ends (`after`). */
+    /**
+     * It plays when the build before it ends (`after`), or it opens a step that the step before
+     * moves on to by itself (that step's `autoAdvanceMs`).
+     */
     AfterPrevious("After previous"),
 
     /** The first build of step 0: it plays as the slide arrives, so it has no click or previous build. */
@@ -27,10 +30,15 @@ enum class BuildStart(val label: String) {
  * - **With previous** / **After previous** on a build that opens its step merges that step into the
  *   one before ([DeckStructureEdits.deleteBeat], which also merges notes and shifts later steps). After
  *   previous then sets `after` to the previous build: `node#id`, or `node` when it is that node's
- *   last build on the step, giving it a free `bN` id when it needs one.
+ *   last build on the step, giving it a free `bN` id when it needs one. The merged step keeps the
+ *   removed step's `autoAdvanceMs`, so the deck still leaves it the way it left the removed step.
  *
  * Exits and emphasis merged into step 0 play in the slide's entrance, timed like on any other step.
  * A change cannot join step 0: there it is part of the slide's resting state and never animates.
+ *
+ * A build that opens step N, where step N - 1 has `autoAdvanceMs`, plays by itself when presenting:
+ * it reads as **After previous**, with that wait ([autoAdvanceWaitMs]). **On click** then clears step
+ * N - 1's `autoAdvanceMs`, and [setAutoAdvanceWait] edits it. No other start writes `autoAdvanceMs`.
  */
 object BuildStartEdits {
 
@@ -54,7 +62,45 @@ object BuildStartEdits {
         val order = order(slide)
         val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
         if (i < 0) return null
-        return startAt(order, i)
+        return if (autoAdvanceAt(slide, order, i) != null) BuildStart.AfterPrevious else startAt(order, i)
+    }
+
+    /**
+     * How long after the step before comes to rest [nodeId]'s build [buildIndex] starts, when it opens a
+     * step that the step before moves on to by itself: that step's `autoAdvanceMs`, plus the build's own
+     * `delayMs`, plus [inheritedMs] (the phase and stagger offsets the planner adds on top of that delay).
+     * `null` when the build waits for a click or plays with or after another build.
+     */
+    fun autoAdvanceWaitMs(slide: SlideSpec, nodeId: String, buildIndex: Int, inheritedMs: Int = 0): Int? {
+        val order = order(slide)
+        val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
+        if (i < 0) return null
+        val auto = autoAdvanceAt(slide, order, i) ?: return null
+        return auto + (order[i].build.delayMs ?: 0) + inheritedMs.coerceAtLeast(0)
+    }
+
+    /**
+     * Sets [autoAdvanceWaitMs] to [waitMs]: the step before's `autoAdvanceMs` takes the wait beyond the
+     * build's own `delayMs` and [inheritedMs]. A wait shorter than those shortens the build's own delay
+     * and auto-advances at once; the inherited offsets are never shortened here, so the wait can not go
+     * below [inheritedMs]. Does nothing when the build does not open an auto-advanced step.
+     */
+    fun setAutoAdvanceWait(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        waitMs: Int,
+        inheritedMs: Int = 0,
+    ): DeckDocument {
+        val slide = document.slides.firstOrNull { it.id == slideId } ?: return document
+        val order = order(slide)
+        val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
+        if (i < 0 || autoAdvanceAt(slide, order, i) == null) return document
+        val wait = (waitMs - inheritedMs.coerceAtLeast(0)).coerceAtLeast(0)
+        val ownDelay = order[i].build.delayMs ?: 0
+        val withAuto = setStepAutoAdvance(document, slideId, order[i].build.beat - 1, (wait - ownDelay).coerceAtLeast(0))
+        return if (wait >= ownDelay) withAuto else updateBuild(withAuto, slideId, nodeId, buildIndex) { it.withDelay(wait) }
     }
 
     /** The starts [nodeId]'s build [buildIndex] can take, current one included. */
@@ -69,12 +115,16 @@ object BuildStartEdits {
         if (current == BuildStart.WithSlide) return setOf(BuildStart.WithSlide)
         // Step 0 plays the slide's entrance, where a change is the slide's resting state and never animates.
         val landsOnStepZero = target.build.beat == 0 || (target.build.beat == 1 && prev?.build?.beat == 0)
-        if (target.build is Build.Change && landsOnStepZero) return setOf(BuildStart.OnClick, current)
+        val autoAdvanced = autoAdvanceAt(slide, order, i) != null
+        // An auto-advanced step opener shows After previous; it stays selectable as the current start.
+        if (target.build is Build.Change && landsOnStepZero) {
+            return setOf(BuildStart.OnClick, if (autoAdvanced) BuildStart.AfterPrevious else current)
+        }
         return buildSet {
             add(BuildStart.OnClick)
             // Builds of one node on one step always play one after another, so "with" needs another node.
             if (prev != null && prev.nodeId != target.nodeId) add(BuildStart.WithPrevious)
-            if (prev != null) add(BuildStart.AfterPrevious)
+            if (prev != null || autoAdvanced) add(BuildStart.AfterPrevious)
         }
     }
 
@@ -92,8 +142,14 @@ object BuildStartEdits {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return document to buildIndex
         val order = order(slide)
         val i = order.indexOfFirst { it.nodeId == nodeId && it.index == buildIndex }
-        if (i < 0 || start !in available(slide, nodeId, buildIndex) || startAt(order, i) == start) return document to buildIndex
+        if (i < 0 || start !in available(slide, nodeId, buildIndex)) return document to buildIndex
         val target = order[i]
+        val auto = autoAdvanceAt(slide, order, i)
+        if (auto != null && start == BuildStart.OnClick) {
+            // The build already opens its step: waiting for a click only turns off the step before's auto-advance.
+            return setStepAutoAdvance(document, slideId, target.build.beat - 1, null) to buildIndex
+        }
+        if ((if (auto != null) BuildStart.AfterPrevious else startAt(order, i)) == start) return document to buildIndex
         val prev = order.getOrNull(i - 1)
         return when (start) {
             BuildStart.OnClick -> splitOff(document, slide, order, i) to buildIndex
@@ -107,7 +163,9 @@ object BuildStartEdits {
                     val nodes = allNodes(slide)
                     targetIndex = indexAfterMerge(nodes.getValue(nodeId).builds, buildIndex, beat)
                     prevIndex = prev?.let { indexAfterMerge(nodes.getValue(it.nodeId).builds, it.index, beat) }
-                    doc = DeckStructureEdits.deleteBeat(doc, slideId, beat)
+                    // The merged step ends where the removed one did, so it moves on the same way.
+                    val removedAuto = slide.beats.getOrNull(beat)?.autoAdvanceMs
+                    doc = setStepAutoAdvance(DeckStructureEdits.deleteBeat(doc, slideId, beat), slideId, beat - 1, removedAuto)
                 }
                 val merged = doc.slides.first { it.id == slideId }
                 val prevBuild = prev?.let { p -> allNodes(merged)[p.nodeId]?.builds?.getOrNull(prevIndex!!) }
@@ -122,6 +180,30 @@ object BuildStartEdits {
             }
             BuildStart.WithSlide -> document to buildIndex
         }
+    }
+
+    /** Step N - 1's `autoAdvanceMs` when `order[i]` opens step N (`>= 1`), else `null`. */
+    private fun autoAdvanceAt(slide: SlideSpec, order: List<Entry>, i: Int): Int? {
+        if (startAt(order, i) != BuildStart.OnClick) return null
+        return slide.beats.getOrNull(order[i].build.beat - 1)?.autoAdvanceMs
+    }
+
+    private fun setStepAutoAdvance(document: DeckDocument, slideId: String, beat: Int, autoAdvanceMs: Int?) =
+        DeckStructureEdits.updateSlide(document, slideId) { s ->
+            if (beat !in s.beats.indices || s.beats[beat].autoAdvanceMs == autoAdvanceMs) {
+                s
+            } else {
+                s.copy(beats = s.beats.toMutableList().apply { this[beat] = this[beat].copy(autoAdvanceMs = autoAdvanceMs) })
+            }
+        }
+
+    private fun Build.withDelay(ms: Int): Build = when (this) {
+        is Build.Enter -> copy(delayMs = ms)
+        is Build.Exit -> copy(delayMs = ms)
+        is Build.Emphasis -> copy(delayMs = ms)
+        is Build.Change -> copy(delayMs = ms)
+        is Build.Sim -> copy(delayMs = ms)
+        is Build.Playback -> this
     }
 
     private fun startAt(order: List<Entry>, i: Int): BuildStart {
@@ -145,7 +227,12 @@ object BuildStartEdits {
             val ref = resolveAfter(nodes, build.after ?: return false, beat) ?: return false
             return (nodeId to index in moved) != (ref in moved)
         }
-        val inserted = DeckStructureEdits.insertBeat(document, slide.id, beat + 1)
+        // The new step ends where the split one did, so it takes over its auto-advance; the split step
+        // now waits for the click.
+        val inserted = DeckStructureEdits.insertBeat(document, slide.id, beat + 1).let { doc ->
+            val auto = slide.beats.getOrNull(beat)?.autoAdvanceMs ?: return@let doc
+            setStepAutoAdvance(setStepAutoAdvance(doc, slide.id, beat + 1, auto), slide.id, beat, null)
+        }
         return DeckStructureEdits.updateSlide(inserted, slide.id) { s ->
             s.copy(nodes = s.nodes.map { n ->
                 rewrite(n) { node ->

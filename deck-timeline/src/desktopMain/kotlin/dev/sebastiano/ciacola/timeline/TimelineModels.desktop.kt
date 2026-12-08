@@ -1,10 +1,27 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.document.BeatSpec
 import java.util.Locale
 
 /** Visual rest between beats: the deck waits for a click here (not part of real playback time). */
 internal const val CLICK_HOLD_MS = 1_500
+
+/**
+ * Shortest hold drawn for an `autoAdvanceMs: 0` beat. At runtime the deck moves on at once, but
+ * [DeckTimelineSnapshot.stateFractionForTimeMs] and [timelinePlayheadLocation] skip zero-length
+ * spans. With a 0 ms hold, the beat's own time would resolve to the next step (or the slide's end
+ * state) instead of the beat at rest. One millisecond keeps that resting point and is not visible.
+ */
+internal const val MIN_AUTO_ADVANCE_HOLD_MS = 1
+
+/**
+ * How long [beat] rests on the Timeline. A beat with `autoAdvanceMs` moves on by itself after that
+ * delay when presenting (`AutoAdvanceController.onForwardAdvanceArrived`), also into the next slide
+ * from a slide's last beat. Any other beat waits for a click, drawn as [CLICK_HOLD_MS].
+ */
+internal fun beatHoldMs(beat: BeatSpec): Int =
+    beat.autoAdvanceMs?.coerceAtLeast(MIN_AUTO_ADVANCE_HOLD_MS) ?: CLICK_HOLD_MS
 
 data class SlideSectionBar(
     val sceneIndex: Int,
