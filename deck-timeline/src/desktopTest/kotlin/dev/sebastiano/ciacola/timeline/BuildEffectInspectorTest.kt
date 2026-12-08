@@ -214,6 +214,9 @@ class BuildEffectInspectorTest {
         waitForIdle()
         onNodeWithTag("ciacola-effect-browser-search", useUnmergedTree = true).performKeyInput { pressKey(Key.DirectionDown) }
         waitForIdle()
+        // The stage plays a choice once the pointer or the keys rest on it.
+        mainClock.advanceTimeBy(STAGE_PREVIEW_SETTLE_MS + 50)
+        waitForIdle()
         val hovered = assertIs<StageEffectPreview>(controller.stagePreview)
         assertEquals("dissolve", assertIs<Build.Enter>(hovered.build).effect)
         assertEquals(false, hovered.once)

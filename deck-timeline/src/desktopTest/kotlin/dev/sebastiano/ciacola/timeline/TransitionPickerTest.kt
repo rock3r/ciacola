@@ -76,6 +76,9 @@ class TransitionPickerTest {
         waitForIdle()
         onNodeWithTag("ciacola-transition-browser-push", useUnmergedTree = true).performMouseInput { moveTo(center) }
         waitForIdle()
+        // The stage plays a choice once the pointer or the keys rest on it.
+        mainClock.advanceTimeBy(STAGE_PREVIEW_SETTLE_MS + 50)
+        waitForIdle()
         val hovered = assertIs<StageTransitionPreview>(controller.stagePreview)
         assertEquals(TransitionType.Push, hovered.transition.type)
         assertEquals("a" to "b", hovered.fromSlideId to hovered.toSlideId)
@@ -92,6 +95,34 @@ class TransitionPickerTest {
 
         runOnIdle { controller.store.undo() }
         assertEquals(TransitionType.Dissolve, controller.transitionOfA()?.type)
+    }
+
+    @Test
+    fun `the stage plays only the row the pointer rests on, and keeps it while the pointer crosses to the next`() = runComposeUiTest {
+        val controller = show()
+        onNodeWithTag("ciacola-transition-type-dropdown", useUnmergedTree = true).performClick()
+        waitForIdle()
+        fun hover(type: TransitionType) {
+            onNodeWithTag("ciacola-transition-browser-${type.name.lowercase()}", useUnmergedTree = true).performMouseInput { moveTo(center) }
+        }
+        fun shownType() = (controller.stagePreview as? StageTransitionPreview)?.transition?.type
+
+        // Passing over Dissolve on the way to Fade Through Colour does not start Dissolve.
+        hover(TransitionType.Dissolve)
+        mainClock.advanceTimeBy(STAGE_PREVIEW_SETTLE_MS / 3)
+        assertEquals(null, shownType())
+        hover(TransitionType.FadeThroughColor)
+        mainClock.advanceTimeBy(STAGE_PREVIEW_SETTLE_MS + 50)
+        waitForIdle()
+        assertEquals(TransitionType.FadeThroughColor, shownType())
+
+        // Moving to Magic Move keeps Fade Through Colour on stage until the pointer settles.
+        hover(TransitionType.MagicMove)
+        mainClock.advanceTimeBy(STAGE_PREVIEW_SETTLE_MS / 3)
+        assertEquals(TransitionType.FadeThroughColor, shownType())
+        mainClock.advanceTimeBy(STAGE_PREVIEW_SETTLE_MS)
+        waitForIdle()
+        assertEquals(TransitionType.MagicMove, shownType())
     }
 
     @Test

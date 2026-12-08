@@ -53,6 +53,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.Link
@@ -83,8 +84,10 @@ internal data class PreviewBrowserGroup<T>(val key: String, val label: String, v
  * picker that opens it. Typing filters ([groupsFor] gets the query), `↑`/`↓` move the highlight,
  * Enter picks the highlighted choice (or the first match), Esc closes. The hovered or highlighted
  * choice plays in its [tile] and, through [stagePreview], on stage
- * ([DocumentTimelineController.stagePreview]); the stage preview ends when nothing is highlighted
- * or the popup closes. Picking closes the popup, then calls [onPick] once.
+ * ([DocumentTimelineController.stagePreview]) once the pointer or the keys rest on it for
+ * [STAGE_PREVIEW_SETTLE_MS]; a new choice restarts it from the beginning. The stage preview ends
+ * when nothing is highlighted or the popup closes. Picking closes the popup, then calls [onPick]
+ * once.
  */
 @Composable
 internal fun <T> PreviewBrowserPopup(
@@ -114,16 +117,31 @@ internal fun <T> PreviewBrowserPopup(
     val highlighted = items.firstOrNull { it.key == keyed }
     val active = items.firstOrNull { it.key == hovered } ?: highlighted
 
+    // The stage preview this browser shows, and whether a choice was picked (its play-on-choose
+    // preview then owns the stage).
+    val shown = remember { arrayOfNulls<StagePreview>(1) }
+    var picked by remember { mutableStateOf(false) }
     if (stagePreview != null) {
         val preview = active?.let { stagePreview(it.value) }
-        DisposableEffect(preview) {
-            controller.stagePreview = preview
+        LaunchedEffect(preview) {
+            if (preview == shown[0]) return@LaunchedEffect
+            // Wait for the pointer (or the arrow keys) to settle, so the rows it only crosses do
+            // not start, and the gap between two rows does not end the preview.
+            delay(STAGE_PREVIEW_SETTLE_MS)
+            if (picked) return@LaunchedEffect
+            if (controller.stagePreview == shown[0] || controller.stagePreview?.once == true) {
+                controller.stagePreview = preview
+                shown[0] = preview
+            }
+        }
+        DisposableEffect(Unit) {
             // A preview chosen meanwhile (play-on-choose) is not this one: leave it playing.
-            onDispose { if (controller.stagePreview == preview) controller.stagePreview = null }
+            onDispose { if (shown[0] != null && controller.stagePreview == shown[0]) controller.stagePreview = null }
         }
     }
 
     fun pick(item: PreviewBrowserItem<T>) {
+        picked = true
         onDismiss()
         onPick(item.value)
     }
@@ -336,4 +354,10 @@ private fun <T> PreviewRow(
 internal val PREVIEW_WIDTH = 160.dp
 internal val PREVIEW_HEIGHT = 90.dp
 private val BROWSER_WIDTH = 400.dp
+
+/**
+ * How long the hovered or highlighted choice must stay the same before the stage plays it: long
+ * enough to pass over a row on the way to another, short enough to feel immediate.
+ */
+internal const val STAGE_PREVIEW_SETTLE_MS = 150L
 private val LIST_MAX_HEIGHT = 500.dp
