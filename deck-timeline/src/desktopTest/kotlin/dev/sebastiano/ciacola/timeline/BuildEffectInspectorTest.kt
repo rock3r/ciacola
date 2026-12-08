@@ -87,7 +87,7 @@ class BuildEffectInspectorTest {
     @Test
     fun `the effect's arguments get generated rows, and the modified dot resets one`() = runComposeUiTest {
         val controller = showBuildOf("s1:prose")
-        onNodeWithTag("ciacola-effect-arg-distance-slider", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-scrub-input-effect-arg-distance", useUnmergedTree = true).assertIsDisplayed()
         runOnIdle {
             controller.applyDocumentMutation("Set distance", useActiveGesture = false) { doc ->
                 DocumentTimelineAxisEdits.setEffectArg(doc, "s001", "s1:prose", 0, "distance", JsonPrimitive(80.0))

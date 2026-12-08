@@ -37,9 +37,9 @@ with one shared Jewel-backed `InspectorNumberField` in `deck-core`:
   - `Enter` commits; `Esc` reverts to the pre-edit value, clears focus, and does **not** deselect the stage element.
   - `↑` / `↓` step the value (`Shift` ×10, `Alt` ×0.1).
   - Register `Modifier.trackAuthoringTextInputFocus()` so global shortcuts yield while editing.
-- **Horizontal drag-to-scrub:** Dragging horizontally works on **both** the row label (always active; commit/blur on
-  drag start) and the unfocused field body (gated on `!isFocused` so click-to-focus and text selection stay intact).
-  Read the latest value via `rememberUpdatedState` instead of re-keying `pointerInput` on every value tick. Support
+- **Horizontal drag-to-scrub:** Only the label scrubs (`E_RESIZE` cursor; commit/blur on drag start). A drag inside
+  the field body always selects text and never changes the value. Rows that draw their own label link it to the field
+  with `rememberNumberScrubLink()` + `Modifier.numberScrubLabel(link)`. Read the latest value via `rememberUpdatedState` instead of re-keying `pointerInput` on every value tick. Support
   `Shift` ×10 and `Alt` ×0.1 everywhere (Design, Animate timing, Loop Period/Pause, Stagger, Bezier, Spring). Wrap each
   drag in a single undoable gesture transaction.
 - **Validation, not silent clamping:** Support both `Int` and signed/decimal `Float`/`Double` inputs (e.g., rotation

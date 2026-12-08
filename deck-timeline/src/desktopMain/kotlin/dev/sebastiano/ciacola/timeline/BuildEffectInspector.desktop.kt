@@ -103,6 +103,8 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         editor = remember(controller, ref) { BuildArgEditor(controller, ref) },
                         tagPrefix = "effect-arg",
                         resetKey = ref.trackId,
+                        numericFields = true,
+                        textInputModifier = Modifier.studioTextInputFocus(),
                     )
                 }
             }
@@ -416,7 +418,7 @@ private fun inheritedOffsetMs(ref: DocumentTimelineTrackRef.SlideBuildTrack, bui
 
 private val STARTS = listOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious)
 
-/** Writes a build's effect arguments for [ParamSpecRows]; a slider drag is one undo step. */
+/** Writes a build's effect arguments for [ParamSpecRows]; a scrub of a numeric field is one undo step. */
 private class BuildArgEditor(
     private val controller: DocumentTimelineController,
     private val ref: DocumentTimelineTrackRef.SlideBuildTrack,

@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -180,7 +182,7 @@ class InspectorNumberFieldTest {
     }
 
     @Test
-    fun draggingTheUnfocusedFieldScrubsAsOneGestureAndAClickStillFocusesIt() = runComposeUiTest {
+    fun draggingTheLabelScrubsAsOneGesture() = runComposeUiTest {
         var value by mutableIntStateOf(100)
         val events = mutableListOf<String>()
         setKeymapContent {
@@ -200,8 +202,7 @@ class InspectorNumberFieldTest {
                 )
             }
         }
-        val body = onNodeWithTag("ciacola-scrub-input-delay", useUnmergedTree = true)
-        body.performMouseInput {
+        onNodeWithTag("ciacola-scrub-label-delay", useUnmergedTree = true).performMouseInput {
             moveTo(center)
             press()
             advanceEventTime(50)
@@ -212,19 +213,12 @@ class InspectorNumberFieldTest {
             release()
         }
         waitForIdle()
-        assertTrue(value > 100, "dragging the field body right raises the value, was $value")
+        assertTrue(value > 100, "dragging the label right raises the value, was $value")
         assertEquals("begin", events.first())
         assertEquals("commit", events.last())
         assertEquals(1, events.count { it == "begin" }, "one gesture per drag: $events")
         assertTrue(events.drop(1).dropLast(1).all { it == "drag" }, "every change inside the drag joins the gesture: $events")
-        body.assertIsNotFocused()
 
-        // A click without a drag focuses the field for typing, as before.
-        body.performClick()
-        waitForIdle()
-        body.assertIsFocused()
-
-        // The label scrubs too.
         val before = value
         onNodeWithTag("ciacola-scrub-label-delay", useUnmergedTree = true).performMouseInput {
             moveTo(center)
@@ -237,6 +231,177 @@ class InspectorNumberFieldTest {
         waitForIdle()
         assertTrue(value < before, "dragging the label left lowers the value")
     }
+
+    @Test
+    fun draggingInsideTheFieldSelectsTextAndNeverScrubs() = runComposeUiTest {
+        var value by mutableIntStateOf(12345)
+        val events = mutableListOf<String>()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    label = "Delay",
+                    value = value,
+                    onValueChange = { next, _ ->
+                        events += "change"
+                        value = next
+                    },
+                    tag = "delay",
+                    suffix = "ms",
+                    onBeginGesture = { events += "begin" },
+                    onCommitGesture = { events += "commit" },
+                    modifier = Modifier.width(240.dp),
+                )
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-delay", useUnmergedTree = true)
+        fun dragAcrossTheDigits() = input.performMouseInput {
+            moveTo(centerRight - Offset(4f, 0f))
+            press()
+            advanceEventTime(50)
+            moveTo(centerRight - Offset(30f, 0f))
+            advanceEventTime(50)
+            moveTo(centerRight - Offset(60f, 0f))
+            advanceEventTime(50)
+            release()
+        }
+        // Unfocused: the drag focuses the field, as a click does, and changes nothing.
+        dragAcrossTheDigits()
+        waitForIdle()
+        assertEquals(12345, value, "a drag inside the field never changes the value")
+        assertTrue(events.isEmpty(), "and opens no gesture: $events")
+        input.assertIsFocused()
+
+        // Focused, with the caret at the end: the drag selects text.
+        input.performKeyInput { pressKey(Key.MoveEnd) }
+        waitForIdle()
+        assertTrue(input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange].collapsed)
+        dragAcrossTheDigits()
+        waitForIdle()
+        assertEquals(12345, value, "a drag inside the focused field never changes the value")
+        assertTrue(events.isEmpty(), "and opens no gesture: $events")
+        val selection = input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+        assertTrue(!selection.collapsed, "the drag selected text, was $selection")
+    }
+
+    @Test
+    fun aLinkedHostLabelScrubsTheFieldInOneGesture() = runComposeUiTest {
+        var value by mutableIntStateOf(400)
+        val events = mutableListOf<String>()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                val link = rememberNumberScrubLink()
+                InspectorRow("Period", labelModifier = Modifier.numberScrubLabel(link).testTag("host-label"), modifier = Modifier.width(300.dp)) {
+                    InspectorNumberField(
+                        label = "",
+                        value = value,
+                        onValueChange = { next, inGesture ->
+                            events += if (inGesture) "drag" else "set"
+                            value = next
+                        },
+                        tag = "period",
+                        step = 50,
+                        onBeginGesture = { events += "begin" },
+                        onCommitGesture = { events += "commit" },
+                        scrubLink = link,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+        onNodeWithTag("host-label", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            advanceEventTime(50)
+            moveTo(center + Offset(40f, 0f))
+            advanceEventTime(50)
+            release()
+        }
+        waitForIdle()
+        assertTrue(value > 400, "dragging the row label raises the value, was $value")
+        assertEquals(listOf("begin"), events.take(1))
+        assertEquals("commit", events.last())
+        assertEquals(1, events.count { it == "begin" }, "one gesture per drag: $events")
+    }
+
+    private fun ComposeUiTest.dragRight(tag: String) {
+        onNodeWithTag(tag, useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            advanceEventTime(50)
+            moveTo(center + Offset(40f, 0f))
+            advanceEventTime(50)
+            moveTo(center + Offset(80f, 0f))
+            advanceEventTime(50)
+            release()
+        }
+        waitForIdle()
+    }
+
+    /** One field, scrubbed from its own label or from a linked host label, whose enabled state flips. */
+    private fun ComposeUiTest.toggledField(startEnabled: Boolean, linked: Boolean): Pair<() -> Int, (Boolean) -> Unit> {
+        var value by mutableIntStateOf(100)
+        var enabled by mutableStateOf(startEnabled)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                if (linked) {
+                    val link = rememberNumberScrubLink()
+                    InspectorRow("Period", labelModifier = Modifier.numberScrubLabel(link).testTag("host-label"), modifier = Modifier.width(300.dp)) {
+                        InspectorNumberField(
+                            value = value,
+                            onValueChange = { next, _ -> value = next },
+                            tag = "period",
+                            enabled = enabled,
+                            scrubLink = link,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else {
+                    InspectorNumberField(
+                        label = "Delay",
+                        value = value,
+                        onValueChange = { next, _ -> value = next },
+                        tag = "delay",
+                        enabled = enabled,
+                        modifier = Modifier.width(240.dp),
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        return { value } to { next -> enabled = next }
+    }
+
+    private fun ComposeUiTest.assertScrubsOnceEnabled(linked: Boolean) {
+        val label = if (linked) "host-label" else "ciacola-scrub-label-delay"
+        val (value, setEnabled) = toggledField(startEnabled = false, linked = linked)
+        dragRight(label)
+        assertEquals(100, value(), "a disabled field does not scrub")
+        runOnIdle { setEnabled(true) }
+        waitForIdle()
+        dragRight(label)
+        assertTrue(value() > 100, "the field scrubs once enabled, was ${value()}")
+    }
+
+    private fun ComposeUiTest.assertStopsScrubbingOnceDisabled(linked: Boolean) {
+        val label = if (linked) "host-label" else "ciacola-scrub-label-delay"
+        val (value, setEnabled) = toggledField(startEnabled = true, linked = linked)
+        runOnIdle { setEnabled(false) }
+        waitForIdle()
+        dragRight(label)
+        assertEquals(100, value(), "a field disabled after it was composed no longer scrubs")
+    }
+
+    @Test
+    fun aLabelScrubsTheFieldOnceItIsEnabled() = runComposeUiTest { assertScrubsOnceEnabled(linked = false) }
+
+    @Test
+    fun aLabelStopsScrubbingTheFieldOnceItIsDisabled() = runComposeUiTest { assertStopsScrubbingOnceDisabled(linked = false) }
+
+    @Test
+    fun aLinkedHostLabelScrubsTheFieldOnceItIsEnabled() = runComposeUiTest { assertScrubsOnceEnabled(linked = true) }
+
+    @Test
+    fun aLinkedHostLabelStopsScrubbingTheFieldOnceItIsDisabled() = runComposeUiTest { assertStopsScrubbingOnceDisabled(linked = true) }
 
     @Test
     fun aFiveDigitValueFitsAndTheFieldNeverGoesBelowItsMinimumWidth() = runComposeUiTest {

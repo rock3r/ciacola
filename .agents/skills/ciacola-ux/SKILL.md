@@ -52,7 +52,7 @@ timeline, app bar, popups, and keyboard flows.
    fixed-label-column row grid (so every text/numeric field aligns vertically regardless of label length), sticky
    header, `ListComboBox` pickers, and one scrubbable numeric `TextField`
    (`JewelTheme.defaultTextStyle.copy(fontFeatureSettings = "tnum")`, select-all on focus, Esc reverts and blurs,
-   horizontal drag-to-scrub on label and unfocused body with Shift ×10 / Alt ×0.1, `↑`/`↓` stepping, inline
+   horizontal drag-to-scrub on the label only (a drag inside the field selects text) with Shift ×10 / Alt ×0.1, `↑`/`↓` stepping, inline
    `Outline.Error` + `JewelTheme.globalColors.text.error` instead of silent clamping, one undo per drag). Keep text
    editing live (no `Apply` button) and omit raw internal IDs or Kotlin snippet copy buttons from authoring panes.
 4. **Actionable empty states and truthful selection.** Never leave a dead-end sentence ("no builds yet") without the

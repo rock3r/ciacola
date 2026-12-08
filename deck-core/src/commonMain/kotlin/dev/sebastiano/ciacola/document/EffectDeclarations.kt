@@ -28,6 +28,8 @@ sealed interface ParamSpec<T> {
         val range: ClosedFloatingPointRange<Float>,
         val step: Float? = null,
         val isUniform: Boolean = false,
+        /** The unit an editor shows after the value (`px`, `°`), or `null` for a plain number. */
+        val unit: String? = null,
     ) : ParamSpec<Float> {
         override val group: String? get() = if (isUniform) "Uniforms" else null
     }
@@ -39,6 +41,8 @@ sealed interface ParamSpec<T> {
         override val defaultValue: Int,
         val range: IntRange,
         val step: Int = 1,
+        /** The unit an editor shows after the value, or `null` for a plain number. */
+        val unit: String? = null,
     ) : ParamSpec<Int> {
         override val group: String? get() = null
     }
@@ -416,7 +420,7 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     supportedDirections = DIRECTIONS_8WAY,
                     args = listOf(
-                        ParamSpec.FloatParam("distance", label = "Distance", defaultValue = 48f, range = 0f..1920f),
+                        ParamSpec.FloatParam("distance", label = "Distance", defaultValue = 48f, range = 0f..1920f, unit = "px"),
                     ),
                     defaultDurationMs = 600,
                 ),
@@ -474,7 +478,7 @@ class BuildEffectRegistry(
                     tier = EffectTier.Layer,
                     supportsPieceDelivery = true,
                     args = listOf(
-                        ParamSpec.FloatParam("radius", label = "Blur radius", defaultValue = 24f, range = 0f..200f),
+                        ParamSpec.FloatParam("radius", label = "Blur radius", defaultValue = 24f, range = 0f..200f, unit = "px"),
                     ),
                     defaultDurationMs = 500,
                 ),
@@ -492,7 +496,7 @@ class BuildEffectRegistry(
                     args = listOf(
                         ParamSpec.IntParam("seed", label = "Seed", defaultValue = 1, range = Int.MIN_VALUE..Int.MAX_VALUE),
                         ParamSpec.BooleanParam("caret", label = "Caret", defaultValue = true),
-                        ParamSpec.FloatParam("charsPerSec", label = "Typing speed", defaultValue = 22f, range = 1f..120f),
+                        ParamSpec.FloatParam("charsPerSec", label = "Typing speed", defaultValue = 22f, range = 1f..120f, unit = "/s"),
                     ),
                     defaultDurationMs = 50,
                     pieceStartMs = ::keyboardPieceStartMs,
@@ -544,7 +548,7 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     isEmphasis = true,
                     args = listOf(
-                        ParamSpec.FloatParam("amplitude", label = "Amplitude", defaultValue = 6f, range = 0f..90f),
+                        ParamSpec.FloatParam("amplitude", label = "Amplitude", defaultValue = 6f, range = 0f..90f, unit = "°"),
                         ParamSpec.IntParam("cycles", label = "Cycles", defaultValue = 3, range = 1..20),
                     ),
                     defaultDurationMs = 500,

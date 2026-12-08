@@ -55,8 +55,9 @@ import org.junit.Rule
 
 /**
  * The Design pane's number fields in a real window, in both themes: each field is as tall as a
- * row, a click focuses it for typing, `Up` steps it, `Esc` leaves it, a drag on an unfocused field
- * scrubs the value, and the field has the same fill as a stock Jewel text field.
+ * row, a click focuses it for typing, `Up` steps it, `Esc` leaves it, a drag inside a field selects
+ * text and leaves the value alone, a drag on a field's label scrubs the value, and the field has the
+ * same fill as a stock Jewel text field.
  *
  * Set `CIACOLA_SPECTRE_CAPTURE_DIR` to save the pane at rest, with a focused field, and in the
  * middle of a scrub. Captures read the window's own surface, never the screen.
@@ -154,9 +155,30 @@ class InspectorNumberFieldSpectreTest {
             automator.pressKey(KeyEvent.VK_ESCAPE)
             automator.waitUntil(description = "Esc leaves the field", timeout = 5.seconds) { !controller.textInputHasFocus }
 
-            // A drag on the unfocused W field scrubs it; capture the frame mid-drag.
+            // A drag inside the W field selects text: the value stays.
             val wBefore = frame().w
-            val start = checkNotNull(wBox.centerOnScreen)
+            val inside = checkNotNull(wBox.centerOnScreen)
+            keys.mouseMove(inside.x + 20, inside.y)
+            delay(40)
+            keys.mousePress()
+            delay(40)
+            try {
+                for (i in 1..8) {
+                    keys.mouseMove(inside.x + 20 - i * 5, inside.y)
+                    delay(18)
+                }
+            } finally {
+                keys.mouseRelease()
+            }
+            delay(200)
+            automator.waitForIdle()
+            assertEquals(wBefore, frame().w, "a drag inside the W field never scrubs it")
+            automator.pressKey(KeyEvent.VK_ESCAPE)
+            automator.waitUntil(description = "Esc leaves the W field", timeout = 5.seconds) { !controller.textInputHasFocus }
+
+            // A drag on the W label scrubs it; capture the frame mid-drag.
+            val wLabel = automator.waitForNode(tag = "ciacola-scrub-label-ciacola-doc-frame-w", timeout = 5.seconds)
+            val start = checkNotNull(wLabel.centerOnScreen)
             keys.mouseMove(start.x, start.y)
             delay(40)
             keys.mousePress()
@@ -169,7 +191,7 @@ class InspectorNumberFieldSpectreTest {
                 delay(200)
                 automator.waitForIdle()
                 save(capture(window, region), "$name-3-scrubbing.png")
-                assertNotEquals(wBefore, frame().w, "dragging the W field scrubs it")
+                assertNotEquals(wBefore, frame().w, "dragging the W label scrubs it")
             } finally {
                 keys.mouseRelease()
             }

@@ -49,10 +49,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
+import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorNumberField
@@ -564,4 +567,40 @@ private fun PhaseTimingGrid(
             }
         }
     }
+}
+
+/**
+ * The Enter, Exit or Emphasis build behind [ref] when its plan delivers it in pieces (paragraphs,
+ * words, characters, children or chart pieces); `null` for a whole-object build or any other track.
+ */
+internal fun DocumentTimelineController.pieceDeliveryBuild(ref: DocumentTimelineTrackRef): Build? {
+    if (ref !is DocumentTimelineTrackRef.SlideBuildTrack || ref.trackPlan.pieces == null) return null
+    val build = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, ref.slideId, ref.nodeId)
+        ?.builds?.getOrNull(ref.buildIndex) ?: return null
+    if (build !is Build.Enter && build !is Build.Exit && build !is Build.Emphasis) return null
+    return build.takeIf { BuildEffectEdits.byOf(it) != DeliveryBy.Whole }
+}
+
+/** The piece stagger of an Enter, Exit or Emphasis [build]; `null` when it has none (pieces start together). */
+internal fun pieceStaggerOf(build: Build): Stagger? = when (build) {
+    is Build.Enter -> build.stagger
+    is Build.Exit -> build.stagger
+    is Build.Emphasis -> build.stagger
+    else -> null
+}
+
+/** `5 words · together` or `5 words · 40ms cascade` for a build delivered [by] pieces. */
+internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?): String {
+    val one = count == 1
+    val unit = when (by) {
+        DeliveryBy.Paragraph -> if (one) "paragraph" else "paragraphs"
+        DeliveryBy.Word -> if (one) "word" else "words"
+        DeliveryBy.Character -> if (one) "character" else "characters"
+        DeliveryBy.Child -> if (one) "element" else "elements"
+        DeliveryBy.Series -> "series"
+        DeliveryBy.Set -> if (one) "set" else "sets"
+        DeliveryBy.Whole, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> if (one) "piece" else "pieces"
+    }
+    val ms = stagger?.ms ?: 0
+    return if (ms > 0) "$count $unit · ${ms}ms cascade" else "$count $unit · together"
 }

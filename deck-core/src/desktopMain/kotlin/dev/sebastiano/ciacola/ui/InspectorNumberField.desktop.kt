@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -88,9 +90,16 @@ sealed interface NumberFieldInput {
 /**
  * Accepts [next] only when it is a plausible partial number: digits, a single leading `-` when
  * [allowNegative], and with [decimals] one point followed by at most that many digits. Anything else
- * keeps [previous], so a stray keystroke can never be spliced into the number.
+ * keeps [previous], so a stray keystroke can never be spliced into the number. The whole part takes at
+ * most [maxDigits] digits; the sign does not count.
  */
-fun sanitizeNumberEdit(previous: String, next: String, allowNegative: Boolean, decimals: Int, maxDigits: Int = 7): String {
+fun sanitizeNumberEdit(
+    previous: String,
+    next: String,
+    allowNegative: Boolean,
+    decimals: Int,
+    maxDigits: Int = DEFAULT_NUMBER_FIELD_DIGITS,
+): String {
     val body = if (allowNegative && next.startsWith('-')) next.drop(1) else next
     val whole = body.substringBefore('.')
     val fraction = if ('.' in body) body.substringAfter('.') else null
@@ -112,6 +121,9 @@ fun scrubMultiplier(shift: Boolean, alt: Boolean): Double = when {
     else -> 1.0
 }
 
+/** How many whole-part digits a numeric field accepts unless its caller asks for more. */
+const val DEFAULT_NUMBER_FIELD_DIGITS: Int = 7
+
 /** [InspectorNumberField] for whole numbers, such as milliseconds. */
 @Composable
 fun InspectorNumberField(
@@ -131,6 +143,7 @@ fun InspectorNumberField(
     onCommitGesture: () -> Unit = {},
     leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
     editTarget: Any? = null,
+    scrubLink: NumberScrubLink? = null,
 ) = InspectorNumberField(
     value = value.toDouble(),
     onValueChange = { v, inGesture -> onValueChange(v.roundToInt(), inGesture) },
@@ -149,6 +162,7 @@ fun InspectorNumberField(
     onCommitGesture = onCommitGesture,
     leading = leading,
     editTarget = editTarget,
+    scrubLink = scrubLink,
 )
 
 /**
@@ -161,9 +175,12 @@ fun InspectorNumberField(
  *   reverts and leaves. An out-of-range or non-numeric entry is never clamped into the document:
  *   `Enter` keeps focus and flags the error, and leaving reverts. A typed entry always goes to the
  *   element it was typed for, also when the selection changes or the field goes away first.
- * - Scrubbing: drag the [label] or the unfocused field body sideways (a click without a drag still
- *   focuses the field). `Shift` ×10, `Alt` ×0.1. Each drag is one gesture: [onBeginGesture], changes
- *   with `inGesture = true`, then [onCommitGesture], so it undoes in one step.
+ * - Scrubbing: drag the [label] sideways (it shows a horizontal resize cursor). `Shift` ×10,
+ *   `Alt` ×0.1. Each drag is one gesture: [onBeginGesture], changes with `inGesture = true`, then
+ *   [onCommitGesture], so it undoes in one step. A press and drag inside the field selects text, as
+ *   in any text field; it never scrubs. A field whose label is drawn by its host (an
+ *   [InspectorRow] label, say) scrubs from that label through [scrubLink] and
+ *   [Modifier.numberScrubLabel].
  * - Stepping: `Up` / `Down` by [step], with the same modifiers.
  * - With [mixed] (the value differs across a multi-selection) the field is empty with a `Mixed`
  *   placeholder: leaving it empty changes nothing, and a typed or stepped value applies to all.
@@ -175,7 +192,8 @@ fun InspectorNumberField(
  * from where the gesture started (`delta`), so each element moves by the same amount and keeps its
  * own value; typed entries still set every element through [onValueChange]. [leading] goes before the
  * label (a modified dot), [onReset] runs on a right-click, [placeholder] replaces `Mixed` and
- * [trimTrailingZeros] shows `12.5` and `100` rather than `12.50` and `100.00`.
+ * [trimTrailingZeros] shows `12.5` and `100` rather than `12.50` and `100.00`. [maxDigits] caps the
+ * whole part of a typed number; raise it only for a field whose [range] needs more digits.
  *
  * [editTarget] names what the field edits (a track, a loop, an element). When it changes while the
  * field holds a typed edit, the edit goes to the old target and the field then shows the new one, also
@@ -206,6 +224,8 @@ fun InspectorNumberField(
     onReset: (() -> Unit)? = null,
     onFocusChanged: (Boolean) -> Unit = {},
     editTarget: Any? = null,
+    scrubLink: NumberScrubLink? = null,
+    maxDigits: Int = DEFAULT_NUMBER_FIELD_DIGITS,
 ) {
     val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
@@ -224,6 +244,7 @@ fun InspectorNumberField(
     val unit = 10.0.pow(-decimals)
     val latestUnit by rememberUpdatedState(unit)
     val latestDecimals by rememberUpdatedState(decimals)
+    val latestMaxDigits by rememberUpdatedState(maxDigits)
 
     fun round(v: Double): Double = (v / latestUnit).roundToLong() * latestUnit
     fun snap(v: Double): Double = round(v).coerceIn(latestRange.start, latestRange.endInclusive)
@@ -332,8 +353,8 @@ fun InspectorNumberField(
         NumberScrubber(
             enabled = isEnabled,
             onStart = {
-                // On desktop the press already focused the field; a drag scrubs instead, so give the
-                // focus back (nothing was typed, so leaving commits nothing) and let the field follow.
+                // A scrub takes over from typing: leaving the field commits what was typed (or
+                // nothing), and the field then follows the scrubbed value.
                 if (focusedNow()) focusManager.clearFocus()
                 scrubBase = latestValue
                 scrubAccum = 0.0
@@ -346,6 +367,12 @@ fun InspectorNumberField(
             },
             onEnd = { latestCommit() },
         )
+    }
+    if (scrubLink != null) {
+        DisposableEffect(scrubLink, scrubber) {
+            scrubLink.scrubber = scrubber
+            onDispose { if (scrubLink.scrubber === scrubber) scrubLink.scrubber = null }
+        }
     }
 
     // The minimum comes first so a narrower width from the caller is raised to it, not the other way round.
@@ -371,26 +398,19 @@ fun InspectorNumberField(
                 modifier = Modifier
                     .width(labelWidth)
                     .then(if (isEnabled) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
-                    .scrub(scrubber, key = tag) { true }
+                    .scrub(key = tag) { scrubber }
                     .testTag("ciacola-scrub-label-$tag"),
             ) }
             if (tooltip != null) InspectorTooltip(tooltip, labelText) else labelText()
         }
-        // The box carries the scrub and the click handling; the field itself is Jewel's stock text field,
-        // with its own background, border, focus ring and error outline.
+        // The box carries the click handling; the field itself is Jewel's stock text field, with its own
+        // background, border, focus ring, error outline and text cursor. Only the label scrubs, so a
+        // press and drag in the field selects text.
         Box(
             modifier = Modifier
                 .weight(1f)
                 .widthIn(min = MIN_FIELD_WIDTH)
                 .height(InspectorTokens.RowHeight)
-                // The chain keeps one shape whatever the focus, so the scrub's pointer input is never
-                // re-created mid-gesture; only the cursor changes. An unfocused field shows the scrub
-                // cursor over its text too, since a drag there scrubs.
-                .pointerHoverIcon(
-                    if (isEnabled && !focused) ScrubCursor else PointerIcon.Text,
-                    overrideDescendants = isEnabled && !focused,
-                )
-                .scrub(scrubber, key = tag) { !focused }
                 .pointerInput(tag) {
                     awaitEachGesture {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -422,6 +442,7 @@ fun InspectorNumberField(
                 NumberInputTransformation(
                     allowNegative = { latestRange.start < 0.0 },
                     decimals = { latestDecimals },
+                    maxDigits = { latestMaxDigits },
                     onEdit = {
                         selectAllOnNextCaret = false
                         invalid = false
@@ -512,6 +533,31 @@ val MIN_FIELD_WIDTH: Dp = 56.dp
 
 private val ScrubCursor = PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))
 
+/**
+ * Connects an [InspectorNumberField] to a label its host draws, such as an [InspectorRow] label: pass
+ * the link to the field's `scrubLink` and put [numberScrubLabel] on the label, and dragging the label
+ * scrubs the field as its own label would.
+ */
+@Stable
+class NumberScrubLink internal constructor() {
+    internal var scrubber: NumberScrubber? by mutableStateOf(null)
+}
+
+/** A [NumberScrubLink] that lives as long as the composition that remembers it. */
+@Composable
+fun rememberNumberScrubLink(): NumberScrubLink = remember { NumberScrubLink() }
+
+/**
+ * Makes this label scrub the field [link] is passed to: a horizontal drag changes the value (one
+ * gesture, one undo step), with a horizontal resize cursor on hover while the field is enabled.
+ */
+fun Modifier.numberScrubLabel(link: NumberScrubLink): Modifier = composed {
+    val active = link.scrubber?.enabled == true
+    this
+        .then(if (active) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
+        .scrub(key = link) { link.scrubber }
+}
+
 /** The target of a typed edit, taken when the edit starts: the value change, and the value it started from. */
 private class PendingEdit {
     var onChange: ((Double, Boolean) -> Unit)? = null
@@ -555,6 +601,7 @@ private class PendingEdit {
 private class NumberInputTransformation(
     private val allowNegative: () -> Boolean,
     private val decimals: () -> Int,
+    private val maxDigits: () -> Int,
     private val onEdit: () -> Unit,
 ) : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
@@ -567,7 +614,7 @@ private class NumberInputTransformation(
         }
         val next = asCharSequence().toString()
         val previous = originalText.toString()
-        if (sanitizeNumberEdit(previous, next, allowNegative(), decimals()) != next) {
+        if (sanitizeNumberEdit(previous, next, allowNegative(), decimals(), maxDigits()) != next) {
             revertAllChanges()
             return
         }
@@ -575,8 +622,8 @@ private class NumberInputTransformation(
     }
 }
 
-/** The callbacks of one field's scrub gestures, shared by its label and its body. */
-private class NumberScrubber(
+/** The callbacks of one field's scrub gestures, for its own label or a linked one. */
+internal class NumberScrubber(
     val enabled: Boolean,
     val onStart: () -> Unit,
     val onDrag: (dxDp: Double, multiplier: Double) -> Unit,
@@ -585,14 +632,17 @@ private class NumberScrubber(
 
 /**
  * Horizontal drag-to-scrub that only takes over once the pointer passes the touch slop, so a plain
- * click still reaches the field underneath. [active] is checked at each press (an unfocused body
- * scrubs; a focused one selects text instead).
+ * click on the label does nothing. The latest [scrubber] supplier is read at each press, so the
+ * handler follows a field that is enabled or disabled after it was first composed, and a disabled
+ * field (or a link with no field yet) does not scrub.
  */
-private fun Modifier.scrub(scrubber: NumberScrubber, key: Any, active: () -> Boolean): Modifier =
-    if (!scrubber.enabled) this else pointerInput(key, scrubber) {
+private fun Modifier.scrub(key: Any, scrubber: () -> NumberScrubber?): Modifier = composed {
+    val latestScrubber by rememberUpdatedState(scrubber)
+    pointerInput(key) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            if (!currentEvent.buttons.isPrimaryPressed || !active()) return@awaitEachGesture
+            val scrubber = latestScrubber()?.takeIf { it.enabled } ?: return@awaitEachGesture
+            if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             var started = false
             var pending = 0f
@@ -621,6 +671,7 @@ private fun Modifier.scrub(scrubber: NumberScrubber, key: Any, active: () -> Boo
             }
         }
     }
+}
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
 

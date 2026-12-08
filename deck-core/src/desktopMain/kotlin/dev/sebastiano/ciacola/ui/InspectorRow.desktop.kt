@@ -42,7 +42,8 @@ object InspectorRowDefaults {
  * An inspector row: [label] in the fixed label column, then [content] filling the rest, so rows
  * with labels of any length line their controls up. [leading] fills the dot column before the label
  * (the Design pane's modified dot); it is empty by default, so every label in either pane starts at
- * [InspectorRowDefaults.LabelInset].
+ * [InspectorRowDefaults.LabelInset]. [labelModifier] goes on the label, for example
+ * [numberScrubLabel] so that dragging it scrubs a numeric field in [content].
  */
 @Composable
 fun InspectorRow(
@@ -51,6 +52,7 @@ fun InspectorRow(
     labelStyle: TextStyle = JewelTheme.defaultTextStyle,
     labelWidth: Dp = InspectorRowDefaults.LabelWidth,
     leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
+    labelModifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -65,7 +67,7 @@ fun InspectorRow(
             color = JewelTheme.globalColors.text.normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(labelWidth),
+            modifier = Modifier.width(labelWidth).then(labelModifier),
         )
         content()
     }

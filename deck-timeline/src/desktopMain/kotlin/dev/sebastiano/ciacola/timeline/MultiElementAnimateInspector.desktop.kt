@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
+import dev.sebastiano.ciacola.ui.numberScrubLabel
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -115,9 +117,11 @@ internal fun SharedStepFields(
         val delays = tracks.map { t ->
             DocumentTimelineMutationSupport.findNodeOnSlide(document, t.slideId, t.nodeId)?.builds?.getOrNull(t.buildIndex)?.delayMs ?: 0
         }.distinct()
-        InspectorRow("Delay", labelStyle = studioLabelStyle()) {
+        val delayScrub = rememberNumberScrubLink()
+        InspectorRow("Delay", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(delayScrub)) {
             InspectorNumberField(
                 label = "",
+                scrubLink = delayScrub,
                 value = delays.first(),
                 tag = "multi-delay",
                 mixed = delays.size > 1,
@@ -134,9 +138,11 @@ internal fun SharedStepFields(
             )
         }
     }
-    InspectorRow("Duration", labelStyle = studioLabelStyle()) {
+    val durationScrub = rememberNumberScrubLink()
+    InspectorRow("Duration", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(durationScrub)) {
         InspectorNumberField(
             label = "",
+            scrubLink = durationScrub,
             value = durations.first(),
             tag = "multi-duration",
             mixed = durations.size > 1,

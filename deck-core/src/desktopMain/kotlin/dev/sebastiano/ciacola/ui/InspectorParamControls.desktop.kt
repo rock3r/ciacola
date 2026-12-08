@@ -321,6 +321,10 @@ interface ParamRowEditor {
  * scale first), a checkbox, a choice dropdown and a text field. Colour parameters use [colorRow]
  * and are skipped without one. [resetKey] identifies what the values belong to, so a text field
  * picks up a new value when the selection changes. Test tags are `ciacola-<tagPrefix>-<name>`.
+ *
+ * With [numericFields], numbers are typed fields instead of sliders ([NumericParamRow]): drag the
+ * label to scrub, with the unit after the value (field tags are `ciacola-scrub-*-<tagPrefix>-<name>`).
+ * [textInputModifier] goes on those fields' text input, for hosts that track text focus.
  */
 @Composable
 fun ParamSpecRows(
@@ -330,9 +334,15 @@ fun ParamSpecRows(
     tagPrefix: String,
     resetKey: Any?,
     colorRow: (@Composable (spec: ParamSpec.ColorParam, raw: JsonElement?, modified: Boolean) -> Unit)? = null,
+    numericFields: Boolean = false,
+    textInputModifier: Modifier = Modifier,
 ) {
     val ordered = specs.sortedBy { if (it is ParamSpec.FloatParam && it.isUniform) 0 else 1 }
     for (spec in ordered) {
+        if (numericFields && (spec is ParamSpec.FloatParam || spec is ParamSpec.IntParam)) {
+            NumericParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}", resetKey, textInputModifier)
+            continue
+        }
         when (spec) {
             is ParamSpec.FloatParam -> {
                 val resolved = ParamResolver.resolve(spec, values[spec.name]).value
