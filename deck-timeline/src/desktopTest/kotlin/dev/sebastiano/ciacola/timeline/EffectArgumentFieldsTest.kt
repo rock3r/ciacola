@@ -135,6 +135,25 @@ class EffectArgumentFieldsTest {
     }
 
     @Test
+    fun `dragging inside the Distance field selects text and leaves the value alone`() = runComposeUiTest {
+        val controller = show()
+        val undoDepth = controller.store.undoHistoryLabels().size
+        distanceInput().performMouseInput {
+            moveTo(centerRight - Offset(4f, 0f))
+            press()
+            advanceEventTime(50)
+            repeat(4) {
+                moveBy(Offset(-15f, 0f))
+                advanceEventTime(30)
+            }
+            release()
+        }
+        waitForIdle()
+        assertTrue("distance" !in controller.args(), "a drag inside the field never scrubs it")
+        assertEquals(undoDepth, controller.store.undoHistoryLabels().size, "and adds no undo step")
+    }
+
+    @Test
     fun `every numeric argument of an effect is a field, not a slider`() = runComposeUiTest {
         val build = Build.Enter(beat = 1, effect = "zoom", durationMs = 300)
         val decl = BuildEffectEdits.editableArgs(assertNotNullDecl("zoom"))

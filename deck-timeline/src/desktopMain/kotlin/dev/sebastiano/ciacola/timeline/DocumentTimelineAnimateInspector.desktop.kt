@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
+import dev.sebastiano.ciacola.ui.numberScrubLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -742,7 +744,8 @@ private fun LoopPeriodInspectorSection(
     )
     InspectorSection(title = "Timing", testTag = "ciacola-animate-section-loop-timing") {
         // One label column, so both sliders and the Repeat control start at the same x.
-        InspectorRow("Period", labelStyle = studioLabelStyle()) {
+        val periodScrub = rememberNumberScrubLink()
+        InspectorRow("Period", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(periodScrub)) {
             Slider(
                 enabled = LocalInspectorEnabled.current,
                 value = ref.effectivePeriodMs.toFloat().coerceIn(200f, 20_000f),
@@ -757,6 +760,7 @@ private fun LoopPeriodInspectorSection(
             )
             InspectorNumberField(
                 label = "",
+                scrubLink = periodScrub,
                 value = ref.effectivePeriodMs.toInt(),
                 step = 50,
                 range = 200..20_000,
@@ -772,7 +776,8 @@ private fun LoopPeriodInspectorSection(
         }
         val maxPauseMs = (ref.effectivePeriodMs - 50L).coerceAtLeast(0L)
         val pauseSliderMax = maxPauseMs.coerceAtLeast(50L).toFloat()
-        InspectorRow("Pause", labelStyle = studioLabelStyle()) {
+        val pauseScrub = rememberNumberScrubLink()
+        InspectorRow("Pause", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(pauseScrub)) {
             Slider(
                 value = ref.effectivePauseMs.toFloat().coerceIn(0f, pauseSliderMax),
                 valueRange = 0f..pauseSliderMax,
@@ -787,6 +792,7 @@ private fun LoopPeriodInspectorSection(
             )
             InspectorNumberField(
                 label = "",
+                scrubLink = pauseScrub,
                 value = ref.effectivePauseMs.toInt(),
                 step = 50,
                 range = 0..maxPauseMs.toInt(),

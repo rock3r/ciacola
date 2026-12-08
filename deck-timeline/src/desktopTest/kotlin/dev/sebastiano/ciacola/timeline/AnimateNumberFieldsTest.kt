@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** Animate's numeric fields are the shared InspectorNumberField: scrub on the body, arrows on Bezier (#150). */
+/** Animate's numeric fields are the shared InspectorNumberField: scrub on the label, arrows on Bezier (#150). */
 @OptIn(ExperimentalTestApi::class)
 class AnimateNumberFieldsTest {
 
@@ -45,10 +45,10 @@ class AnimateNumberFieldsTest {
     }
 
     @Test
-    fun `dragging the Delay field body scrubs it in one undo step`() = runComposeUiTest {
+    fun `dragging the Delay label scrubs it in one undo step`() = runComposeUiTest {
         val controller = showProse()
         val before = controller.prose().delayMs ?: 0
-        onNodeWithTag("ciacola-scrub-input-track-delay", useUnmergedTree = true).performMouseInput {
+        onNodeWithTag("ciacola-scrub-label-track-delay", useUnmergedTree = true).performMouseInput {
             moveTo(center)
             press()
             advanceEventTime(50)

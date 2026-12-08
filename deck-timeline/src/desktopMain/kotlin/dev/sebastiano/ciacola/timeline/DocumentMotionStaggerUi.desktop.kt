@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
+import dev.sebastiano.ciacola.ui.numberScrubLabel
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -268,9 +270,11 @@ fun DocumentMotionStaggerInspector(
                     }
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
                         val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
-                        InspectorRow("Duration", labelStyle = studioLabelStyle()) {
+                        val durationScrub = rememberNumberScrubLink()
+                        InspectorRow("Duration", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(durationScrub)) {
                             InspectorNumberField(
                                 label = "",
+                                scrubLink = durationScrub,
                                 value = effectiveDurationMs,
                                 step = 50,
                                 range = 50..5_000,
@@ -687,9 +691,11 @@ private fun WipeShapeControls(
         )
     }
     if (shape == WipeShape.Bars) {
-        InspectorRow("Bars", labelStyle = studioLabelStyle()) {
+        val barsScrub = rememberNumberScrubLink()
+        InspectorRow("Bars", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(barsScrub)) {
             InspectorNumberField(
                 label = "",
+                scrubLink = barsScrub,
                 value = (transition.count ?: 8).coerceIn(2, 40),
                 onValueChange = { v, g -> controller.updateTransitionWipeShape(fromSlideId, WipeShape.Bars, v, useActiveGesture = g) },
                 tag = "transition-wipe-bars",

@@ -232,7 +232,7 @@ class DesignInspectorUiTest {
     }
 
     @Test
-    fun draggingAMixedFieldBodyMovesEveryElementByTheSameAmountInOneUndo() = runComposeUiTest {
+    fun draggingAMixedFieldLabelMovesEveryElementByTheSameAmountInOneUndo() = runComposeUiTest {
         val (store, c) = setup()
         c.selectNodes(setOf("a", "b"), primaryId = "a")
         setKeymapContent {
@@ -241,7 +241,7 @@ class DesignInspectorUiTest {
             }
         }
         waitForIdle()
-        onNodeWithTag("ciacola-scrub-input-ciacola-doc-frame-x", useUnmergedTree = true).performMouseInput {
+        onNodeWithTag("ciacola-scrub-label-ciacola-doc-frame-x", useUnmergedTree = true).performMouseInput {
             moveTo(center)
             press()
             advanceEventTime(50)
@@ -255,7 +255,7 @@ class DesignInspectorUiTest {
         val nodes = store.document.slides.first().nodes
         val a = nodes.first { it.id == "a" }.frame!!.x!!
         val b = nodes.first { it.id == "b" }.frame!!.x!!
-        assertTrue(a > 100.0, "Dragging the field body scrubs X upward (got $a)")
+        assertTrue(a > 100.0, "Dragging the X label scrubs X upward (got $a)")
         assertEquals(300.0, b - a, 1e-9, "Each element keeps its own X and moves by the same amount")
         runOnIdle { store.undo() }
         val after = store.document.slides.first().nodes
