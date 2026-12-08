@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.document.withGeometry
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -98,28 +99,64 @@ private fun strokePatch(stroke: StrokeSpec): JsonObject = buildJsonObject {
 private val StrokeCaps = listOf("butt", "round", "square")
 
 /**
- * Sets the stroke cap of every selected shape. A shape with a stroke in its base and on this build
- * changes only its cap. Otherwise the patch also carries the drawn stroke's colour and width, so it
- * never creates a stroke without a colour. A line without a stroke gets the default line stroke
- * with the new cap. One undo step.
+ * Sets the stroke cap of every selected shape, changing only the cap of each shape's stroke. One
+ * undo step.
+ *
+ * A stroke patch must never create a stroke without a colour:
+ * - A line without a stroke on this build gets its drawn stroke (the default line stroke).
+ * - With **All builds**, the cap also reaches the base. A base without a stroke first gets the
+ *   stroke it already draws: the default line stroke for a line, or an invisible zero-width stroke.
+ *   Its look does not change, and every build keeps its own stroke colour and width.
  */
 internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): Boolean {
+    val slideId = activeSlide()?.id ?: return false
+    val beat = activeBeat
+    val allBuilds = editAllBuilds && beat > 0
     val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
-    val patches = editTargets().filter { present.isEmpty() || it.id in present }.mapNotNull { target ->
-        val shape = target.resolved.shape ?: return@mapNotNull null
-        val drawn = shape.effectiveStroke ?: return@mapNotNull null
-        val stroke = buildJsonObject {
-            // A stroke patch must carry a colour wherever it creates the stroke: on this build, and
-            // on the base when the stroke only comes from a build (an "All builds" edit reaches it).
-            if (shape.stroke == null || target.base.shape?.stroke == null) {
-                put("color", drawn.color)
-                put("width", drawn.width)
+    val targets = editTargets().filter { (present.isEmpty() || it.id in present) && it.resolved.shape?.effectiveStroke != null }
+    if (targets.isEmpty()) return false
+    return applyMutation("Edit stroke cap", useActiveGesture = false) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == slideId }
+        targets.fold(doc) { acc, target ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, target.id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, slideId, target.id) { node ->
+                val drawn = checkNotNull(target.resolved.shape?.effectiveStroke)
+                val baseShape = node.shape ?: return@updateNodeInSlide node
+                val capPatch = strokeFieldsPatch(cap = cap)
+                when {
+                    allBuilds -> {
+                        val seeded = if (baseShape.stroke != null) {
+                            node
+                        } else {
+                            val seed = baseShape.effectiveStroke ?: StrokeSpec(color = drawn.color, width = 0.0)
+                            JsonMergePatch.applyEditAtBeat(node, 0, strokeFieldsPatch(seed.color, seed.width), anchorBeats)
+                        }
+                        JsonMergePatch.applyToAllBeats(seeded, capPatch, anchorBeats)
+                    }
+                    target.resolved.shape?.stroke == null ->
+                        JsonMergePatch.applyEditAtBeat(node, beat, strokeFieldsPatch(drawn.color, drawn.width, cap), anchorBeats)
+                    else -> JsonMergePatch.applyEditAtBeat(node, beat, capPatch, anchorBeats)
+                }
             }
-            put("cap", cap)
         }
-        target.id to buildJsonObject { put("shape", buildJsonObject { put("stroke", stroke) }) }
-    }.toMap()
-    return applyPatchesToNodes("Edit stroke cap", patches)
+    }
+}
+
+/** A `shape.stroke` merge patch with only the given fields. */
+private fun strokeFieldsPatch(color: String? = null, width: Double? = null, cap: String? = null): JsonObject = buildJsonObject {
+    put(
+        "shape",
+        buildJsonObject {
+            put(
+                "stroke",
+                buildJsonObject {
+                    color?.let { put("color", it) }
+                    width?.let { put("width", it) }
+                    cap?.let { put("cap", it) }
+                },
+            )
+        },
+    )
 }
 
 /** The **Cap** row of a line's or a path's stroke: butt, round or square ends. */

@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.document.LineShapeDefaults
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -202,30 +203,38 @@ class ShapeSectionTest {
         assertEquals(StrokeSpec(color = "#FF0000", width = 8.0), store.shape("thick").stroke, "one undo step")
     }
 
+    private fun strokeChange(beat: Int, color: String, width: Double) = Build.Change(
+        beat = beat,
+        set = buildJsonObject {
+            put("shape", buildJsonObject { put("stroke", buildJsonObject { put("color", color); put("width", width) }) })
+        },
+    )
+
+    private fun DeckDocumentStore.strokeAt(id: String, beat: Int) =
+        JsonMergePatch.resolveNodeAtBeat(document.slides.single().nodes.first { it.id == id }, beat).shape?.stroke
+
     @Test
-    fun aCapChangeOnAllBuildsGivesABaseWithoutAStrokeAColour() {
-        // The stroke only comes from build 1: an "All builds" cap edit also reaches the base.
+    fun aCapChangeOnAllBuildsKeepsEachBuildsStrokeAndTheBaseLook() {
+        // The strokes only come from the builds: red 3 px on build 1, blue 8 px on build 2.
+        val builds = listOf(strokeChange(1, "#FF0000", 3.0), strokeChange(2, "#0000FF", 8.0))
         val doc = DeckDocument(
             id = "cap-builds",
             slides = listOf(
                 SlideSpec(
                     id = "s1",
-                    beats = listOf(BeatSpec(), BeatSpec()),
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
                     nodes = listOf(
                         NodeSpec(
-                            id = "box",
+                            id = "path",
                             frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0),
                             shape = ShapePayload(geometry = ShapeGeometry.Path("M 0 0 L 200 100"), fill = Fill.Solid("accent")),
-                            builds = listOf(
-                                Build.Change(
-                                    beat = 1,
-                                    set = buildJsonObject {
-                                        put("shape", buildJsonObject {
-                                            put("stroke", buildJsonObject { put("color", "#00FF00"); put("width", 3.0) })
-                                        })
-                                    },
-                                ),
-                            ),
+                            builds = builds,
+                        ),
+                        NodeSpec(
+                            id = "line",
+                            frame = FrameSpec(x = 100.0, y = 300.0, w = 200.0, h = 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line),
+                            builds = builds,
                         ),
                     ),
                 ),
@@ -234,9 +243,17 @@ class ShapeSectionTest {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val c = DocumentElementInspectorController(store)
         c.selectLocation("s1", 1)
-        c.selectNode("box")
+        c.selectNodes(setOf("path", "line"), primaryId = "path")
         c.editAllBuilds = true
         assertTrue(c.setShapeStrokeCap("butt"), "the edit is accepted")
-        assertEquals(StrokeSpec(color = "#00FF00", width = 3.0, cap = "butt"), store.shape("box").stroke, "the base gets a full stroke")
+        for (id in listOf("path", "line")) {
+            assertEquals(StrokeSpec(color = "#FF0000", width = 3.0, cap = "butt"), store.strokeAt(id, 1), "$id: build 1 keeps its stroke")
+            assertEquals(StrokeSpec(color = "#0000FF", width = 8.0, cap = "butt"), store.strokeAt(id, 2), "$id: build 2 keeps its stroke")
+        }
+        // Each base gets the stroke it already drew: none visible for the path, the default for the line.
+        assertEquals(StrokeSpec(color = "#FF0000", width = 0.0, cap = "butt"), store.strokeAt("path", 0))
+        assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("line", 0))
+        store.undo()
+        assertEquals(null, store.strokeAt("path", 0), "one undo step")
     }
 }
