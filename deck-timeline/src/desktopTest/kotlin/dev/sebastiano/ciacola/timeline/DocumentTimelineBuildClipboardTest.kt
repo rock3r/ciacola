@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -24,6 +25,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -228,7 +230,7 @@ class DocumentTimelineBuildClipboardTest {
     }
 
     @Test
-    fun `exits and emphasis that would land on a single-beat slide's first beat are left out`() {
+    fun `exits and emphasis that land on a single-beat slide's first beat are pasted and play in the entrance`() {
         val copied = CopiedBuilds(
             "s0",
             "title",
@@ -242,18 +244,22 @@ class DocumentTimelineBuildClipboardTest {
             base.copy(slides = base.slides + SlideSpec(id = "single", nodes = listOf(NodeSpec(id = "solo", text = TextPayload(RichTextValue.Plain("Solo"))))))
         }
         val (pasted, result) = DocumentTimelineBuildClipboard.paste(d, "single", "solo", copied)
-        assertEquals(1, result.pasted)
+        assertEquals(3, result.pasted)
+        assertTrue(result.skipped.isEmpty(), "${result.skipped}")
         val solo = pasted.node("single", "solo")
-        assertEquals(listOf("enter"), solo.builds.map { it::class.simpleName!!.lowercase() })
-        assertEquals(0, solo.builds.single().beat)
-        assertTrue(JsonMergePatch.isNodePresentAtBeat(solo, 0), "the node stays shown")
-        assertEquals(2, result.skipped.size, "${result.skipped}")
-        assertTrue(result.skipped.any { "'pulse' emphasis" in it } && result.skipped.any { "'dissolve' exit" in it }, "${result.skipped}")
-        assertTrue(result.skipped.all { "build step after the first" in it }, "${result.skipped}")
-        // An exit already on the first beat of the source is left out too.
+        assertEquals(listOf("enter", "emphasis", "exit"), solo.builds.map { it::class.simpleName!!.lowercase() })
+        assertTrue(solo.builds.all { it.beat == 0 })
+        assertFalse(JsonMergePatch.isNodePresentAtBeat(solo, 0), "the exit plays in the entrance and leaves the node gone")
+        // The pasted builds are planned on the entrance, one after another in lifecycle order.
+        val tracks = SegmentPlanner.planSegment(pasted, "single", beat = 0).tracks
+            .filter { it.nodeId == "solo" }.sortedBy { it.startMs }
+        assertEquals(3, tracks.size, "$tracks")
+        assertTrue(tracks.zipWithNext().all { (a, b) -> b.startMs >= a.endMs }, "$tracks")
+        // An exit already on the first beat of the source pastes onto the first beat too.
         val atZero = CopiedBuilds("s0", "title", listOf(Build.Exit(beat = 0, effect = "dissolve")))
-        val (_, zero) = DocumentTimelineBuildClipboard.paste(doc(), "s0", "caption", atZero)
-        assertEquals(0, zero.pasted)
-        assertTrue(zero.skipped.single().contains("first build step never plays"), "${zero.skipped}")
+        val (zeroDoc, zero) = DocumentTimelineBuildClipboard.paste(doc(), "s0", "caption", atZero)
+        assertEquals(1, zero.pasted)
+        assertTrue(zero.skipped.isEmpty(), "${zero.skipped}")
+        assertEquals(0, zeroDoc.node("s0", "caption").builds.filterIsInstance<Build.Exit>().single().beat)
     }
 }
