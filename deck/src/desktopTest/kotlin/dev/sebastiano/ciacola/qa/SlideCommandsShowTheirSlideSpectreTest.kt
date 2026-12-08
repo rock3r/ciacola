@@ -73,8 +73,14 @@ class SlideCommandsShowTheirSlideSpectreTest {
         return decks
     }
 
-    /** The same Java and class path as this JVM, with the workspace set through system properties. */
+    /**
+     * The same Java as this JVM and the test runtime class path, with the workspace set through system
+     * properties. The `spectreTest` task passes the class path in [CHILD_CLASSPATH_PROPERTY], because
+     * `java.class.path` can be only Gradle's worker class path.
+     */
     private fun scenarioCommand(root: File, decks: File): List<String> {
+        val classpath = System.getProperty(CHILD_CLASSPATH_PROPERTY)?.takeIf { it.isNotBlank() }
+            ?: fail("$CHILD_CLASSPATH_PROPERTY is not set: run this test with ./gradlew :deck:spectreTest")
         val java = ProcessHandle.current().info().command().orElseGet {
             File(System.getProperty("java.home"), "bin/java").path
         }
@@ -88,7 +94,7 @@ class SlideCommandsShowTheirSlideSpectreTest {
             "-Dciacola.decks.dir=${decks.path}",
             "-Dciacola.deck=$DECK",
             "-cp",
-            System.getProperty("java.class.path"),
+            classpath,
             SlideCommandsScenario::class.java.name,
             decks.path,
         )
@@ -98,5 +104,6 @@ class SlideCommandsShowTheirSlideSpectreTest {
         const val DECK = "jewel-talk-2024"
         const val SCENARIO_WAIT_SECONDS = 240L
         const val LOG_TAIL = 6_000
+        const val CHILD_CLASSPATH_PROPERTY = "ciacola.spectre.childClasspath"
     }
 }

@@ -121,6 +121,13 @@ tasks.register<Test>("spectreTest") {
         providers.systemProperty(key).orNull?.let { systemProperty(key, it) }
     }
     requestedDeckProp.orNull?.let { systemProperty("ciacola.deck", it) }
+    // Tests that start the app in a separate JVM (SlideCommandsShowTheirSlideSpectreTest) need the
+    // test runtime class path. java.class.path in the test JVM can be only Gradle's worker classpath.
+    // The provider reads the class path when the task runs, so it also works with the configuration cache.
+    val childClasspath: FileCollection = classpath
+    jvmArgumentProviders.add(
+        CommandLineArgumentProvider { listOf("-Dciacola.spectre.childClasspath=${childClasspath.asPath}") },
+    )
     outputs.upToDateWhen { false }
 }
 
