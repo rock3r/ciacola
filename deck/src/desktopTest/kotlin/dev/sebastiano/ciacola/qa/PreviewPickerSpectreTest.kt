@@ -142,6 +142,12 @@ class PreviewPickerSpectreTest {
         settle()
         delay(500)
         shot("preview-picker-transition-browser-$theme")
+        // The Zoom tile flies through the sample's thumbnail of the second slide.
+        typeSearch("ciacola-transition-browser-search", "zoom")
+        automator.waitForNode(tag = "ciacola-transition-browser-zoom", timeout = 5.seconds)
+        settle()
+        delay(500)
+        shot("preview-picker-transition-browser-zoom-$theme")
         inputFor(window).run {
             keyPress(java.awt.event.KeyEvent.VK_ESCAPE)
             keyRelease(java.awt.event.KeyEvent.VK_ESCAPE)
