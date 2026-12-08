@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio.warmup
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +40,7 @@ import java.awt.AWTEvent
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
 import java.awt.event.MouseEvent
+import kotlin.time.Duration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -45,8 +48,12 @@ import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.HorizontalProgressBar
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.styling.TooltipMetrics
+import org.jetbrains.jewel.ui.component.styling.TooltipStyle
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.popupContainerStyle
+import org.jetbrains.jewel.ui.theme.tooltipStyle
 import org.slf4j.LoggerFactory
 
 /** Frames drawn at each sampled point, so the point is recorded and flushed to the GPU at least once. */
@@ -303,6 +310,7 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
  * apart from the stage and panels under it. [dragHandle] goes on its title, the part the user drags
  * it by (see [PresentationWarmUpNoticeLayer]).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PresentationWarmUpNotice(
     warmUp: PresentationWarmUp,
@@ -376,12 +384,55 @@ fun PresentationWarmUpNotice(
                 onClick = { controller.togglePause() },
                 modifier = Modifier.testTag("ciacola-warmup-pause"),
             ) { Text(if (controller.userPaused) "Resume" else "Pause") }
-            DefaultButton(
-                onClick = onPresentNow,
-                modifier = Modifier.testTag("ciacola-warmup-present-now"),
-            ) { Text("Present now") }
+            Tooltip(
+                tooltip = {
+                    Text(
+                        PRESENT_NOW_TOOLTIP,
+                        modifier = Modifier.widthIn(max = PRESENT_NOW_TOOLTIP_MAX_WIDTH)
+                            .testTag("ciacola-warmup-present-now-tooltip"),
+                    )
+                },
+                style = JewelTheme.tooltipStyle.let { base -> remember(base) { immediateTooltipStyle(base) } },
+            ) {
+                DefaultButton(
+                    onClick = onPresentNow,
+                    modifier = Modifier.testTag("ciacola-warmup-present-now"),
+                ) { Text("Present now") }
+            }
         }
     }
+}
+
+/** Wraps the note on Present now to a few short lines instead of one long one. */
+private val PRESENT_NOW_TOOLTIP_MAX_WIDTH = 260.dp
+
+/**
+ * The hover note on Present now. Presenting before the warm-up ends is fine: the slides it has not
+ * drawn yet may only be a little less smooth the first time they play.
+ */
+internal const val PRESENT_NOW_TOOLTIP = "Slides that are not optimised yet may be a little less smooth the first time they play."
+
+/**
+ * [base] with no show delay, so the note on Present now appears as soon as the pointer is on the
+ * button, before the user clicks it. Everything else stays as the theme sets it.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal fun immediateTooltipStyle(base: TooltipStyle): TooltipStyle {
+    val metrics = base.metrics
+    return TooltipStyle(
+        colors = base.colors,
+        metrics = TooltipMetrics(
+            contentPadding = metrics.contentPadding,
+            showDelay = Duration.ZERO,
+            cornerSize = metrics.cornerSize,
+            borderWidth = metrics.borderWidth,
+            shadowSize = metrics.shadowSize,
+            placement = metrics.placement,
+            regularDisappearDelay = metrics.regularDisappearDelay,
+            fullDisappearDelay = metrics.fullDisappearDelay,
+        ),
+        autoHideBehavior = base.autoHideBehavior,
+    )
 }
 
 /** The status line of the notice. A pause by the user wins over a pause because Studio is hidden. */
