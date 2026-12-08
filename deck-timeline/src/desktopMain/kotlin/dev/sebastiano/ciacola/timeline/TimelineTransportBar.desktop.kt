@@ -3,6 +3,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -751,6 +752,8 @@ private fun ZoomSlider(
         onValueChangeFinished = { zoomDragging = false },
         modifier = Modifier
             .width(84.dp)
+            // The focused slider moves with the arrows, so the window's playhead arrows leave them to it.
+            .keepsPlayheadArrows()
             .onFocusChanged { focusState ->
                 if (focusState.hasFocus) {
                     zoomHadFocus = true

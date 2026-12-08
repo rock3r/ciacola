@@ -11,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageArrangeMath
+import dev.sebastiano.ciacola.timeline.playheadKeyBindings
+import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
 import dev.sebastiano.ciacola.ui.shortcut.StageNudge
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.bnorm.storyboard.Storyboard
@@ -40,13 +42,15 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * **Stage authoring** (with [allowStageAuthoringShortcuts]), mostly while the stage holds focus in
  * Edit mode: `Enter` edits the selected text, the arrows nudge the selection on either inspector tab
  * (by 10 with `Shift` or `Alt`, by 25 with both), `⌘A` selects everything on the slide, cut, copy, paste, duplicate,
- * delete, bring forward and send backward, `⇧⌘A` adds an animation, and `Space` plays or pauses
- * the timeline. In Review mode, `C` and `⌘M` pin a comment at the selection. All of them yield to a
+ * delete, bring forward and send backward, and `⇧⌘A` adds an animation. In Review mode, `C` and `⌘M` pin a comment at the selection. All of them yield to a
  * focused text field and an entered keyboard specimen.
  *
  * **Slide navigation** in Edit mode: `⌘↓` / `⌘↑` (`Ctrl+Down` / `Ctrl+Up`) go to the start of the
  * next or previous slide through [onStepSlide] ([stepSlides]). They are off while presenting, in
  * the Overview, while a text field or the inline text editor has focus, and in a captured specimen.
+ *
+ * **Playhead keys** in Edit mode ([playheadKeyBindings]): the arrows, `Space`, `J` / `K` / `L` and
+ * `Home` / `End` move the playhead from anywhere in the window that [PlayheadKeyScope] allows.
  *
  * Apply this at the Story window's fallback focus target, before its `focusable()`.
  */
@@ -78,6 +82,11 @@ fun Modifier.studioStageBindings(
     val writable = !workspace.store.isReadOnly
     val arrangeKeys = elementKeys && stageFocused &&
         ((!overviewOpen && !sheetOpen && !workspace.chromeHasFocus) || designTab)
+
+    // Arrow nudges move document content, so they only apply while the stage itself holds the
+    // keyboard: arrows pressed after clicking the timeline belong to the timeline. They do not depend
+    // on the inspector tab, and they win over the playhead's arrows while something is selected.
+    val nudgeKeys = elementKeys && stageFocused && element.canNudgeSelection()
 
     // Every step of the Escape chain acts once per press: the latch belongs to the key, so a held Esc
     // never walks on to the next step (a repeat after clearing the selection must not leave Present).
@@ -141,14 +150,20 @@ fun Modifier.studioStageBindings(
             workspace.insightsSettingsOpen = false
         }
         .cancel(enabled = escapeFree && gestureActive) { workspace.cancelAnyActiveGesture() }
-        // Edit mode: Space on the stage plays or pauses the timeline (while its tracks are open)
-        // instead of advancing the slide.
-        .shortcut(
-            StudioActions.PlayPause,
-            enabled = stageFocusKeys && workspace.mode == StudioMode.Edit && !workspace.isFullscreenPresenting,
-        ) {
-            if (workspace.isTimelineTracksOpen) workspace.timelineController.togglePlayback()
-        }
+        // Edit mode: the playhead keys (arrows, Space, J / K / L, Home / End) work from the stage, the
+        // timeline, the App Bar or nothing in particular, never from a text field, the inspector or a
+        // side panel (PlayheadKeyScope). Space plays or pauses only while the timeline tracks are open,
+        // and takes the key either way instead of advancing the slide.
+        .playheadKeyBindings(
+            controller = workspace.timelineController,
+            focus = PlayheadKeyFocus(
+                regions = workspace.focusRegions.focusedRegions,
+                textInputFocused = textEditing || workspace.isTextInputActiveProvider(),
+                stageSelectionNudges = nudgeKeys,
+            ),
+            enabled = authoring && !overviewOpen && workspace.mode == StudioMode.Edit && !workspace.isFullscreenPresenting,
+            canTogglePlayback = { workspace.isTimelineTracksOpen },
+        )
         // Once per press: the editor takes the keyboard, and a held Enter must not commit or reopen it.
         .shortcut(
             StudioActions.EditText,
@@ -183,11 +198,6 @@ fun Modifier.studioStageBindings(
                 !overviewOpen && !sheetOpen && !workspace.chromeHasFocus && !workspace.isTextInputActiveProvider() &&
                 workspace.onPinReviewComment != null,
         ) { workspace.onPinReviewComment?.invoke() }
-    // Arrow nudges move document content, so they only apply while the stage itself holds the
-    // keyboard: arrows pressed after clicking the timeline belong to the timeline. They do not depend
-    // on the inspector tab: with the Animate tab showing, an arrow that found no nudge would fall
-    // through to the stage's story navigation and step the playhead instead.
-    val nudgeKeys = elementKeys && stageFocused && element.canNudgeSelection()
     for (nudge in StudioActions.Nudges) {
         bindings = bindings.shortcut(nudge.action, enabled = nudgeKeys) {
             val step = nudge.stepInStageUnits()

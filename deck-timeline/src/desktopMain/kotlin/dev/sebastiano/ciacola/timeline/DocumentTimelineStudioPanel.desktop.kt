@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
+import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.InspectorHeaderHost
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -874,7 +876,8 @@ fun DocumentTimelineMotionInspector(
     // The selection header stays put above the scrolling sections, as in the Design tab (#149).
     InspectorHeaderHost(
         tag = "ciacola-doc-animate-sticky-header",
-        modifier = modifier.background(panelBg).testTag("ciacola-doc-animate-panel-root"),
+        // An inspector, wherever it sits: the playhead keys stay off while it has focus.
+        modifier = modifier.studioFocusRegion(StudioFocusRegion.Inspector).background(panelBg).testTag("ciacola-doc-animate-panel-root"),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(

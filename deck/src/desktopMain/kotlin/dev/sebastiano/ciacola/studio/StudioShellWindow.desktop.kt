@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
+import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.copyAgentSetupPrompt
 import dev.sebastiano.ciacola.review.rememberReviewAgentSnapshot
@@ -56,6 +59,7 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStagePasteboardColor
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
+import dev.bnorm.storyboard.easel.LocalStageViewportHairlineColor
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
@@ -261,7 +265,7 @@ internal fun StudioShell(
             }
             Column(modifier = Modifier.fillMaxSize()) {
                 if (chromeVisible) {
-                    Box(Modifier.onFocusChanged { appBarFocused = it.hasFocus }) { appBar() }
+                    Box(Modifier.onFocusChanged { appBarFocused = it.hasFocus }.studioFocusRegion(StudioFocusRegion.AppBar)) { appBar() }
                 }
                 val importError = workspace.imageImportError
                 if (chromeVisible && importError != null) {
@@ -280,8 +284,14 @@ internal fun StudioShell(
                         StudioMode.Edit -> chromeBackground
                         else -> null
                     }
+                    // While the stage holds the keyboard, its 1dp hairline takes the focus colour: a quiet cue
+                    // that the arrows and Space act on the playhead or the selection, with no layout change.
+                    val stageFocusColor = rememberAccessibleFocusRingColor()
+                    // The focus region tracker is snapshot state, so the cue follows focus as it moves.
+                    val stageFocused = editing && StudioFocusRegion.Stage in workspace.focusRegions.focusedRegions
                     CompositionLocalProvider(
                         LocalStageViewportHairline provides editing,
+                        LocalStageViewportHairlineColor provides stageFocusColor.takeIf { stageFocused },
                         LocalStagePasteboardColor provides pasteboard,
                     ) {
                         content()
@@ -297,18 +307,24 @@ internal fun StudioShell(
                         )
                     }
                     if (chromeVisible && workspace.themeSheetOpen) {
-                        Box(modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { themeSheetFocused = it.hasFocus }) {
+                        Box(
+                            modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { themeSheetFocused = it.hasFocus }
+                                .studioFocusRegion(StudioFocusRegion.SidePanel),
+                        ) {
                             themeSheet()
                         }
                     }
                     if (chromeVisible && workspace.insightsSettingsOpen && insightsSheet != null) {
-                        Box(modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { insightsSheetFocused = it.hasFocus }) {
+                        Box(
+                            modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { insightsSheetFocused = it.hasFocus }
+                                .studioFocusRegion(StudioFocusRegion.SidePanel),
+                        ) {
                             insightsSheet()
                         }
                     }
                 }
                 if (chromeVisible && workspace.issuesDockOpen && issuesDock != null) {
-                    Box(Modifier.onFocusChanged { issuesDockFocused = it.hasFocus }) { issuesDock() }
+                    Box(Modifier.onFocusChanged { issuesDockFocused = it.hasFocus }.studioFocusRegion(StudioFocusRegion.SidePanel)) { issuesDock() }
                 }
             }
 

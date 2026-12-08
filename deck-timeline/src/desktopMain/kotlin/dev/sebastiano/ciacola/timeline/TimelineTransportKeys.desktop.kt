@@ -1,12 +1,18 @@
-@file:OptIn(ExperimentalJewelApi::class)
+@file:OptIn(ExperimentalJewelApi::class, ExperimentalComposeUiApi::class)
 
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.composed
+import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
+import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyScope
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.showsPopupWindow
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -18,7 +24,8 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  *
  * [keysEnabled] is `false` while a text field has focus, so the field keeps its keys. [spaceEnabled]
  * is whether the surface itself (not one of its buttons, checkboxes or menus) holds focus: a focused
- * control keeps `Space`. Bindings take part only while their subtree has focus: apply this before the
+ * control keeps `Space`, and with [blockOuterSpace] the window's own `Space` ([playheadKeyBindings])
+ * does not take it either. Bindings take part only while their subtree has focus: apply this before the
  * surface's `focusable()`.
  */
 internal fun Modifier.timelineTransportBindings(
@@ -29,29 +36,22 @@ internal fun Modifier.timelineTransportBindings(
     zoomOut: () -> Unit,
     fit: () -> Unit,
     allowDelete: Boolean = true,
+    blockOuterSpace: Boolean = true,
 ): Modifier = composed {
     val loop = controller.activeSubCompLoopRef()
     val master = keysEnabled && loop == null
-    fun goTo(atStart: Boolean) {
-        val openLoop = controller.activeSubCompLoopRef()
-        if (openLoop != null) {
-            controller.scrubLoopSubComp(if (atStart) 0L else openLoop.effectivePeriodMs)
-        } else {
-            controller.seekToMs(if (atStart) 0 else controller.snapshot.snapshot.totalDurationMs)
-        }
-    }
     this
         .shortcut(StudioActions.TimelinePlayPause, enabled = keysEnabled) { controller.togglePlayback() }
-        // A focused control keeps Space: the disabled binding also hides the stage's Space behind it.
+        // A focused control keeps Space: the disabled binding also hides the window's Space behind it.
         .shortcut(
             StudioActions.PlayPause,
             enabled = keysEnabled && spaceEnabled,
-            blocksOuterBindings = true,
+            blocksOuterBindings = blockOuterSpace,
         ) { controller.togglePlayback() }
         .shortcut(StudioActions.TimelinePreviousStep, enabled = master) { controller.stepBeat(-1) }
         .shortcut(StudioActions.TimelineNextStep, enabled = master) { controller.stepBeat(+1) }
-        .shortcut(StudioActions.TimelineGoToStart, enabled = keysEnabled) { goTo(atStart = true) }
-        .shortcut(StudioActions.TimelineGoToEnd, enabled = keysEnabled) { goTo(atStart = false) }
+        .shortcut(StudioActions.TimelineGoToStart, enabled = keysEnabled) { controller.goToTimelineEdge(atStart = true) }
+        .shortcut(StudioActions.TimelineGoToEnd, enabled = keysEnabled) { controller.goToTimelineEdge(atStart = false) }
         .shortcut(StudioActions.TimelineZoomIn, enabled = master, onInvoke = zoomIn)
         .shortcut(StudioActions.TimelineZoomOut, enabled = master, onInvoke = zoomOut)
         .shortcut(StudioActions.TimelineFit, enabled = master, onInvoke = fit)
@@ -119,7 +119,62 @@ internal fun Modifier.timelineRootTransportBindings(
             controller.fitCurrentScope(surface)
         },
         allowDelete = false,
+        // The root wraps the stage and the panels: when one of them has focus, this binding is off
+        // and the window's playhead binding decides.
+        blockOuterSpace = false,
     )
+}
+
+/** Moves the playhead to the start or the end of the timeline, or of the open loop sub-composition. */
+internal fun DocumentTimelineController.goToTimelineEdge(atStart: Boolean) {
+    val openLoop = activeSubCompLoopRef()
+    if (openLoop != null) {
+        scrubLoopSubComp(if (atStart) 0L else openLoop.effectivePeriodMs)
+    } else {
+        seekToMs(if (atStart) 0 else snapshot.snapshot.totalDurationMs)
+    }
+}
+
+/**
+ * A window's playhead keys ([PlayheadKeyScope.Actions]), applied once at the window's focus root:
+ * `←` / `→` and `J` / `L` step the playhead one build step, `Space` and `K` play or pause, and
+ * `Home` / `End` go to the start and the end. Each one is on where [PlayheadKeyScope.allows] it for
+ * [focus], and while [enabled] (the window is in Edit mode, with no Overview open).
+ *
+ * Surfaces with their own binding for one of these keys (the timeline panel, a track row) are
+ * nearer, so theirs wins while they have focus. The steps stay with the master timeline: inside an
+ * open loop sub-composition they are off. [canTogglePlayback] says whether play and pause do anything
+ * now; when it is `false` they still take the key, so `Space` never falls through to slide stepping.
+ */
+fun Modifier.playheadKeyBindings(
+    controller: DocumentTimelineController,
+    focus: PlayheadKeyFocus,
+    enabled: Boolean,
+    canTogglePlayback: () -> Boolean = { true },
+): Modifier = composed {
+    val window = LocalAwtWindow.current
+    val master = controller.activeSubCompLoopRef() == null
+    fun on(action: JewelAction) = enabled && PlayheadKeyScope.allows(action, focus)
+    fun Modifier.bind(action: JewelAction, available: Boolean = true, run: () -> Unit) =
+        shortcut(action, enabled = on(action) && available) {
+            // A native popup does not always take the keyboard as it opens, so its keys can still
+            // arrive here. Then the binding takes the key and does nothing: neither the playhead nor
+            // the stage's own slide stepping moves under an open menu.
+            val now = focus.copy(popupOpen = window?.showsPopupWindow() == true)
+            if (PlayheadKeyScope.allows(action, now)) run()
+        }
+    fun togglePlayback() {
+        if (canTogglePlayback()) controller.togglePlayback()
+    }
+    this
+        .bind(StudioActions.PlayheadPreviousStep, available = master) { controller.stepBeat(-1) }
+        .bind(StudioActions.PlayheadNextStep, available = master) { controller.stepBeat(+1) }
+        .bind(StudioActions.TimelinePreviousStep, available = master) { controller.stepBeat(-1) }
+        .bind(StudioActions.TimelineNextStep, available = master) { controller.stepBeat(+1) }
+        .bind(StudioActions.TimelineGoToStart) { controller.goToTimelineEdge(atStart = true) }
+        .bind(StudioActions.TimelineGoToEnd) { controller.goToTimelineEdge(atStart = false) }
+        .bind(StudioActions.PlayPause, run = ::togglePlayback)
+        .bind(StudioActions.TimelinePlayPause, run = ::togglePlayback)
 }
 
 /**

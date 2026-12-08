@@ -46,6 +46,13 @@ val LocalPresentingFullscreen: ProvidableCompositionLocal<Boolean> = composition
 val LocalStageViewportHairline: ProvidableCompositionLocal<Boolean> = compositionLocalOf { true }
 
 /**
+ * The colour of the story viewport's hairline, or `null` for the default (a faint tint of the
+ * easel's foreground). Hosts set it to show that the stage holds keyboard focus. The hairline is
+ * drawn inside the viewport, so changing its colour never moves anything.
+ */
+val LocalStageViewportHairlineColor: ProvidableCompositionLocal<Color?> = compositionLocalOf { null }
+
+/**
  * The colour of the pasteboard around the story viewport, or `null` for the deck background. Hosts
  * set it while authoring so the slide edge stands out from the letterbox bands.
  */

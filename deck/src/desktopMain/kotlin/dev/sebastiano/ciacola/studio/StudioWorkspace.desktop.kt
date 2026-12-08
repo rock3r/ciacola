@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegionTracker
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import androidx.compose.runtime.Stable
@@ -197,6 +198,9 @@ class StudioWorkspaceController(
 
     /** `true` while focus sits on Studio chrome (App Bar, Theme sheet, Issues dock) outside the timeline. */
     var chromeHasFocus: Boolean by mutableStateOf(false)
+
+    /** Which parts of the Story window hold keyboard focus, for the playhead keys' scope ([PlayheadKeyScope]). */
+    val focusRegions: StudioFocusRegionTracker = StudioFocusRegionTracker()
 
     var inspectorWidthDp: Float by mutableFloatStateOf(
         initialInspectorWidthDp.coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP),
