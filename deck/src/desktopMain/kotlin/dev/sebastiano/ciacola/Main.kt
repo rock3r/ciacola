@@ -513,6 +513,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         animatic = animatic,
         appScope = appScope,
         paused = studioWorkspace.isTimelineBackgroundSyncPaused,
+        pendingSlideJump = studioWorkspace.pendingSlideJump,
     )
 
     // Presentation warm-up: draws every beat and transition in the background while the deck is open

@@ -285,6 +285,9 @@ class StudioWorkspaceController(
     /** Restores keyboard focus to the stage after a mode switch. */
     var onRestoreStageFocus: (() -> Unit)? = null
 
+    /** The slide a slide command asked to show, applied once the stage has rebuilt for the edit. */
+    internal val pendingSlideJump: PendingSlideJump = PendingSlideJump()
+
     /** Optional hook (used by tests or custom hosts) to choose/resolve an image asset path on Insert -> Image. */
     var imageAssetPicker: (() -> String?)? = null
 

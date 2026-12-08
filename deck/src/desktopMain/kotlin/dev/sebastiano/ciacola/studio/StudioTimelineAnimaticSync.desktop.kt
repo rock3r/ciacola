@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import dev.bnorm.storyboard.AdvanceDirection
+import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.timeline.DeckTimelineSnapshot
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
@@ -71,6 +72,7 @@ internal fun TimelineAnimaticSyncEffects(
     animatic: Animatic,
     appScope: CoroutineScope,
     paused: Boolean = false,
+    pendingSlideJump: PendingSlideJump? = null,
 ) {
     val pendingScrubRequest = remember(animatic) { MutableStateFlow<TimelineScrubRequest?>(null) }
     var scrubSeq by remember(animatic) { mutableStateOf(0L) }
@@ -326,6 +328,14 @@ internal fun TimelineAnimaticSyncEffects(
             }
         }
     }
+    // A slide command's jump (see showSlide), applied to the animatic built for its edit. When that
+    // rebuild lands, this effect restarts with the new animatic and finds the same jump.
+    LaunchedEffect(animatic, timelineController, paused, pendingSlideJump) {
+        if (paused || pendingSlideJump == null) return@LaunchedEffect
+        snapshotFlow { pendingSlideJump.slideId }.collect { slideId ->
+            if (slideId != null) applySlideJump(slideId, pendingSlideJump, timelineController, animatic)
+        }
+    }
     LaunchedEffect(animatic, timelineController, paused) {
         if (paused) return@LaunchedEffect
         timelineController.refreshSnapshot()
@@ -335,6 +345,7 @@ internal fun TimelineAnimaticSyncEffects(
                 timelineController.isTimelineSeekInFlight ||
                 isApplyingScrub ||
                 hasPendingScrubRequest ||
+                pendingSlideJump?.slideId != null ||
                 animatic.scrubSettling
             TimelineStageSyncKey(
                 stateIdx = animatic.activeFromStateIndex,
@@ -668,3 +679,41 @@ internal fun timelineLoopActivationOriginMillis(
     val row = timelineController.snapshot.snapshot.tracks.firstOrNull { it.trackId == "doc:loop:$loopId" } ?: return null
     return loopBarOriginMs(row, rawMs)
 }
+
+/** A slide to show once the stage's animatic has caught up with the structural edit that made it. */
+internal class PendingSlideJump {
+    var slideId: String? by mutableStateOf(null)
+}
+
+/** Frames to wait for an edit's storyboard rebuild before moving the stage anyway. */
+private const val SLIDE_JUMP_MAX_WAIT_FRAMES = 10
+
+private suspend fun applySlideJump(
+    slideId: String,
+    jump: PendingSlideJump,
+    timelineController: DocumentTimelineController,
+    animatic: Animatic,
+) {
+    // The edit rebuilds the animatic in its next frame, which cancels this call and runs it again on
+    // the new animatic. A changed slide count shows that the rebuild has landed; a move keeps the
+    // count, so always wait two frames.
+    var frames = 0
+    while (frames < 2 ||
+        (frames < SLIDE_JUMP_MAX_WAIT_FRAMES && animatic.storyboard.scenes.size != playingSlideCount(timelineController))
+    ) {
+        withFrameNanos { }
+        frames++
+    }
+    val sceneIdx = timelineController.store.document.slides.filter { !it.skipped }.indexOfFirst { it.id == slideId }
+    if (sceneIdx >= 0) {
+        timelineController.updatePresentedLocation(slideId, sceneIdx, 0)
+        // The stage's own slide jump (the one ⌘→ uses), not a seek to the slide's start time: that
+        // time is also the end of the previous slide, and resolves to its last build. The
+        // stage-to-timeline sync then moves the playhead to the slide.
+        animatic.jumpTo(Storyboard.Index(sceneIdx, 0))
+    }
+    jump.slideId = null
+}
+
+private fun playingSlideCount(timelineController: DocumentTimelineController): Int =
+    timelineController.store.document.slides.count { !it.skipped }

@@ -1203,6 +1203,7 @@ fun launchStudio(
                 animatic = animatic,
                 appScope = appScope,
                 paused = studioWorkspace.isTimelineBackgroundSyncPaused,
+                pendingSlideJump = studioWorkspace.pendingSlideJump,
             )
 
             var studioWindowHolder by remember { mutableStateOf<DocumentTimelineWindow?>(null) }
