@@ -11,12 +11,18 @@ import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
+import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.withGeometry
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -46,15 +52,78 @@ private fun HeadStyle.label(): String = when (this) {
     HeadStyle.Filled -> "Filled"
 }
 
-/** Sets the selection's geometry to a rectangle, an ellipse or a line (a custom path is set in the deck file). */
+/**
+ * Sets the selection's geometry to a rectangle, an ellipse or a line (a custom path is set in the
+ * deck file). [withGeometry] decides the stroke: a line without a visible stroke gets the default
+ * line stroke, and going back to a filled closed shape removes it again. One undo step.
+ */
 internal fun DocumentElementInspectorController.setShapeGeometry(geometry: ShapeGeometry): Boolean {
-    val value = when (geometry) {
-        ShapeGeometry.Rect -> "rect"
-        ShapeGeometry.Ellipse -> "ellipse"
-        ShapeGeometry.Line -> "line"
-        is ShapeGeometry.Path -> return false
+    if (geometry is ShapeGeometry.Path) return false
+    // The nodes present on this build, as every other inspector edit targets.
+    val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
+    val patches = editTargets().filter { present.isEmpty() || it.id in present }.mapNotNull { target ->
+        val shape = target.resolved.shape ?: return@mapNotNull null
+        target.id to shapeGeometryPatch(shape, geometry)
+    }.toMap()
+    return applyPatchesToNodes("Edit geometry", patches)
+}
+
+/** The merge patch that turns [current] into `current.withGeometry(target)`. */
+internal fun shapeGeometryPatch(current: ShapePayload, target: ShapeGeometry): JsonObject {
+    val next = current.withGeometry(target)
+    return buildJsonObject {
+        put(
+            "shape",
+            buildJsonObject {
+                put("geometry", target.key())
+                if (next.stroke != current.stroke) {
+                    put("stroke", next.stroke?.let(::strokePatch) ?: JsonNull)
+                }
+            },
+        )
     }
-    return applyPatchAtCurrentBeat("Edit geometry", JsonMergePatch.nestedPatch(listOf("shape", "geometry"), JsonPrimitive(value)))
+}
+
+/** Every field of [stroke], so the merge patch leaves none of the old stroke's fields behind. */
+private fun strokePatch(stroke: StrokeSpec): JsonObject = buildJsonObject {
+    put("color", stroke.color)
+    put("width", stroke.width)
+    put("dash", stroke.dash?.let { dash -> JsonArray(dash.map(::JsonPrimitive)) } ?: JsonNull)
+    put("cap", stroke.cap?.let(::JsonPrimitive) ?: JsonNull)
+    put("join", stroke.join?.let(::JsonPrimitive) ?: JsonNull)
+}
+
+/** The stroke caps, by their deck-file name. The renderer draws a missing cap as `round`. */
+private val StrokeCaps = listOf("butt", "round", "square")
+
+/** Sets the cap of the selection's [stroke] (its drawn stroke, so a line without one gets it). */
+internal fun DocumentElementInspectorController.setShapeStrokeCap(stroke: StrokeSpec, cap: String): Boolean =
+    applyPatchAtCurrentBeat(
+        "Edit stroke cap",
+        buildJsonObject {
+            put(
+                "shape",
+                buildJsonObject {
+                    put("stroke", buildJsonObject { put("color", stroke.color); put("width", stroke.width); put("cap", cap) })
+                },
+            )
+        },
+    )
+
+/** The **Cap** row of a line's or a path's stroke: butt, round or square ends. */
+@Composable
+internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, stroke: StrokeSpec) {
+    InspectorLabeledRow("Cap") {
+        InspectorSegmented(
+            options = StrokeCaps,
+            selected = stroke.cap?.lowercase()?.takeIf { it in StrokeCaps } ?: "round",
+            label = { it.replaceFirstChar(Char::uppercaseChar) },
+            testTag = { "ciacola-doc-shape-stroke-cap-$it" },
+            onSelect = { controller.setShapeStrokeCap(stroke, it) },
+            modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-stroke-cap"),
+            name = "Cap",
+        )
+    }
 }
 
 /** Sets the head at the [start] or the end of a line or path. */

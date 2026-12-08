@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +23,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.LineHeads
+import dev.sebastiano.ciacola.document.LineShapeDefaults
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
@@ -56,6 +58,12 @@ class ShapeSectionTest {
                                 stroke = StrokeSpec(color = "accent", width = 4.0),
                                 heads = LineHeads(end = HeadStyle.Filled),
                             ),
+                        ),
+                        // A line with a fill and no stroke: a line draws only with its stroke.
+                        NodeSpec(
+                            id = "line",
+                            frame = FrameSpec(x = 100.0, y = 400.0, w = 280.0, h = 180.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line, fill = Fill.Solid("accent")),
                         ),
                     ),
                 ),
@@ -122,5 +130,51 @@ class ShapeSectionTest {
         onNodeWithText("Open").performClick()
         waitForIdle()
         assertEquals(LineHeads(start = HeadStyle.Open, end = HeadStyle.Filled), store.shape("arrow").heads)
+    }
+
+    @Test
+    fun aLineShowsNoFillButItsStrokeWidthAndCap() = runComposeUiTest {
+        val (store, c) = setup("line")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-shape-fill-row", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-shape-stroke-row", useUnmergedTree = true).assertExists()
+        // The line draws with the default stroke, so its width shows and edits.
+        val width = onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-stroke-width", useUnmergedTree = true)
+        width.assertTextEquals("4")
+        onNodeWithTag("ciacola-doc-shape-stroke-cap-butt", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(StrokeSpec(color = "accent", width = 4.0, cap = "butt"), store.shape("line").stroke)
+    }
+
+    @Test
+    fun choosingLineGivesTheShapeAVisibleStrokeAndChoosingRectangleGivesItBack() = runComposeUiTest {
+        val (store, c) = setup("card")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        val before = store.shape("card")
+        onNodeWithTag("ciacola-doc-shape-fill-row", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-shape-geometry-line", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(ShapeGeometry.Line, store.shape("card").geometry)
+        assertEquals(LineShapeDefaults.STROKE, store.shape("card").stroke)
+        assertEquals(before.fill, store.shape("card").fill, "the hidden fill is kept")
+        onNodeWithTag("ciacola-doc-shape-fill-row", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-shape-stroke-cap", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-shape-geometry-rect", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(before, store.shape("card"), "rectangle → line → rectangle gives the shape back")
+        store.undo()
+        assertEquals(LineShapeDefaults.STROKE, store.shape("card").stroke, "one undo step per geometry change")
+        store.undo()
+        assertEquals(before, store.shape("card"))
     }
 }

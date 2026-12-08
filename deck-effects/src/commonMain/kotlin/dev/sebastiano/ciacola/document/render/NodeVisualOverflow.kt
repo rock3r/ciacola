@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.effectiveStroke
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -96,7 +97,7 @@ private const val MITER_LIMIT = 4f
 internal fun nodeOverflowPx(node: NodeSpec): Float {
     var raw = 0f
     node.shape?.let { shape ->
-        raw = max(raw, strokeOverflowPx(shape.stroke, minStrokePx = 0.5f, geometry = shape.geometry, heads = shape.heads))
+        raw = max(raw, strokeOverflowPx(shape.effectiveStroke, minStrokePx = 0.5f, geometry = shape.geometry, heads = shape.heads))
     }
     for (surface in listOf(node.text?.surface, node.code?.surface, node.stack?.surface, node.row?.surface, node.column?.surface)) {
         raw = max(raw, surfaceStrokeOverflowPx(surface))
