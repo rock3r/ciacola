@@ -422,14 +422,23 @@ internal fun TimelineAnimaticSyncEffects(
             val matched = stageMatch[0]
             if (matched == null || matched.snapshot === snap) return@collect
             val currentMs = timelineController.playheadMs
-            stageMatch[0] = StageMatch(snap, currentMs)
-            if (matched.snapshot.stateSpans == snap.stateSpans) return@collect
+            if (matched.snapshot.stateSpans == snap.stateSpans) {
+                stageMatch[0] = StageMatch(snap, currentMs)
+                return@collect
+            }
             // Remap from the time the stage matched, not from a playhead that the refresh clamped to
             // a shorter deck. A playhead that moved for another reason is taken as it is.
             val clampedMatchedMs = matched.playheadMs.coerceIn(0, snap.totalDurationMs.coerceAtLeast(0))
             val parkedMs = if (currentMs == matched.playheadMs || currentMs == clampedMatchedMs) matched.playheadMs else currentMs
-            val remappedMs = remapPlayheadAfterRetime(matched.snapshot, snap, parkedMs) ?: return@collect
+            val remappedMs = remapPlayheadAfterRetime(matched.snapshot, snap, parkedMs)
+            if (remappedMs == null) {
+                stageMatch[0] = StageMatch(snap, currentMs)
+                return@collect
+            }
             if (remappedMs != timelineController.playheadMs) timelineController.syncPlayheadFromStage(remappedMs)
+            // Pair the new snapshot with the remapped time even when the stage needs no seek below, so
+            // that a later refresh remaps from where the playhead now is.
+            stageMatch[0] = StageMatch(snap, remappedMs)
             val (stateIdx, frac) = snap.stateFractionForTimeMs(remappedMs)
             if (animatic.activeFromStateIndex == stateIdx && abs(animatic.activeFraction - frac) <= 1e-3f) return@collect
             scrubSeq += 1L

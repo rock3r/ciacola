@@ -166,22 +166,7 @@ class TimelineStageReloadSyncTest {
 
     @Test
     fun parkedPlayheadPastTheNewEndKeepsItsStepWhenAnEarlierSlideGetsShorter() = runComposeUiTest {
-        fun deck(firstStepDelayMs: Int): DeckDocument {
-            fun slide(id: String, delayMs: Int) = SlideSpec(
-                id = id,
-                beats = listOf(BeatSpec(), BeatSpec()),
-                nodes = listOf(
-                    NodeSpec(
-                        id = "line",
-                        frame = FrameSpec(x = 100.0, y = 300.0, w = 1400.0, h = 100.0),
-                        text = TextPayload(RichTextValue.Plain("A line for $id")),
-                        builds = listOf(Build.Enter(beat = 1, effect = "fade", delayMs = delayMs, durationMs = 400)),
-                    ),
-                ),
-            )
-            return loadFoundationTestDocument().copy(slides = listOf(slide("s1", firstStepDelayMs), slide("s2", 0)))
-        }
-        val document = deck(firstStepDelayMs = 3000)
+        val document = twoSlideDeck(firstStepDelayMs = 3000)
         val store = createLoadedTestDeckStore(document)
         val controller = DocumentTimelineController(store)
         val storyboard = buildFoundationTestStoryboard(document = document, store = store)
@@ -214,7 +199,7 @@ class TimelineStageReloadSyncTest {
 
         // The first slide's step gets 3 s shorter, so the deck now ends before the parked time.
         runOnIdle {
-            store.applyExternalChange(deck(firstStepDelayMs = 0))
+            store.applyExternalChange(twoSlideDeck(firstStepDelayMs = 0))
             controller.refreshSnapshot()
         }
         mainClock.advanceTimeBy(600)
@@ -226,6 +211,80 @@ class TimelineStageReloadSyncTest {
         assertEquals(newSpan.startMs + 200, controller.playheadMs, "The playhead keeps its step and offset")
         assertEquals(stageStateBefore, animatic.activeFromStateIndex, "The stage stays in the same step")
         assertStageMatchesPlayhead(controller, animatic, "after the external change")
+    }
+
+    @Test
+    fun parkedPlayheadKeepsItsStepWhenAnEarlierSlideGetsLongerAndThenShorterAgain() = runComposeUiTest {
+        val document = twoSlideDeck(firstStepDelayMs = 0)
+        val store = createLoadedTestDeckStore(document)
+        val controller = DocumentTimelineController(store)
+        val storyboard = buildFoundationTestStoryboard(document = document, store = store)
+        lateinit var animatic: Animatic
+        lateinit var scope: CoroutineScope
+
+        setContent {
+            scope = rememberCoroutineScope()
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            TimelineAnimaticSyncEffects(
+                timelineController = controller,
+                animatic = animatic,
+                appScope = scope,
+            )
+            Box(Modifier.size(480.dp, 270.dp)) {
+                Easel(animatic)
+            }
+        }
+        waitForIdle()
+
+        // Park inside the last build step of the deck.
+        val span = controller.snapshot.snapshot.stateSpans
+            .first { !it.isHold && !it.isBoundary && it.sceneIndex == 1 && it.durationMs > 200 }
+        runOnIdle { controller.seekToMs(span.startMs + 200, allowCrossSlide = true, isTimelineScrub = true) }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        assertStageMatchesPlayhead(controller, animatic, "before the external changes")
+        val stageStateBefore = animatic.activeFromStateIndex
+
+        // The first slide's step gets 6 s longer. The stage stays where it is, so no seek is needed.
+        runOnIdle {
+            store.applyExternalChange(twoSlideDeck(firstStepDelayMs = 6000))
+            controller.refreshSnapshot()
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        val longSpan = controller.snapshot.snapshot.stateSpans.first { it.stateIndex == span.stateIndex && !it.isHold }
+        assertEquals(longSpan.startMs + 200, controller.playheadMs, "The playhead moves with its step")
+        assertStageMatchesPlayhead(controller, animatic, "after the first slide gets longer")
+
+        // The playhead does not move. The step gets short again, so the refresh clamps the playhead.
+        runOnIdle {
+            store.applyExternalChange(twoSlideDeck(firstStepDelayMs = 0))
+            controller.refreshSnapshot()
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        val after = controller.snapshot.snapshot
+        assertTrue(longSpan.startMs + 200 > after.totalDurationMs, "The edit must end the deck before the playhead")
+        val shortSpan = after.stateSpans.first { it.stateIndex == span.stateIndex && !it.isHold }
+        assertEquals(shortSpan.startMs + 200, controller.playheadMs, "The playhead keeps its step and offset")
+        assertEquals(stageStateBefore, animatic.activeFromStateIndex, "The stage stays in the same step")
+        assertStageMatchesPlayhead(controller, animatic, "after the first slide gets shorter again")
+    }
+
+    private fun twoSlideDeck(firstStepDelayMs: Int): DeckDocument {
+        fun slide(id: String, delayMs: Int) = SlideSpec(
+            id = id,
+            beats = listOf(BeatSpec(), BeatSpec()),
+            nodes = listOf(
+                NodeSpec(
+                    id = "line",
+                    frame = FrameSpec(x = 100.0, y = 300.0, w = 1400.0, h = 100.0),
+                    text = TextPayload(RichTextValue.Plain("A line for $id")),
+                    builds = listOf(Build.Enter(beat = 1, effect = "fade", delayMs = delayMs, durationMs = 400)),
+                ),
+            ),
+        )
+        return loadFoundationTestDocument().copy(slides = listOf(slide("s1", firstStepDelayMs), slide("s2", 0)))
     }
 
     private fun assertStageMatchesPlayhead(controller: DocumentTimelineController, animatic: Animatic, phase: String) {
