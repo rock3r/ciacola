@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
@@ -214,6 +215,51 @@ class DeckLintTest {
             assertTrue(
                 report.issues.any { it.code == "TEXT_OVERLAP" },
                 "Transparent base color with visible nonblank run must still report TEXT_OVERLAP, got: ${report.issues}",
+            )
+        }
+    }
+
+    @Test
+    fun aMirroredNodeThatOverlapsTextIsStillReported() = runBlocking {
+        val doc = DeckDocument(
+            id = "mirrored-overlap",
+            title = "Mirrored Overlap",
+            defaultTheme = "light",
+            themes = mapOf(
+                "light" to DeckThemeSpec(
+                    colors = mapOf(
+                        "background" to "#EBEBEB",
+                        "foreground" to "#242124",
+                    ),
+                ),
+            ),
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    background = Fill.Solid("#EBEBEB"),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "s0:mirrored",
+                            frame = FrameSpec(x = 120.0, y = 120.0, w = 640.0, h = 70.0),
+                            // Mirrored about its centre: it covers the same area as without the scale.
+                            scale = ScaleValue.NonUniform(-1.0, 1.0),
+                            text = TextPayload(value = RichTextValue.Plain("Mirrored text"), color = "#242124", size = 36.0),
+                        ),
+                        NodeSpec(
+                            id = "s0:plain",
+                            frame = FrameSpec(x = 120.0, y = 128.0, w = 640.0, h = 70.0),
+                            text = TextPayload(value = RichTextValue.Plain("Overlapping text"), color = "#242124", size = 36.0),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        DocumentDeckLintEngine().use { engine ->
+            val report = engine.lintFullDeck(doc)
+            assertTrue(
+                report.issues.any { it.code == "TEXT_OVERLAP" },
+                "A mirrored node that overlaps text must still report TEXT_OVERLAP, got: ${report.issues}",
             )
         }
     }
