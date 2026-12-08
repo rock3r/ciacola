@@ -25,6 +25,7 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
@@ -434,6 +435,9 @@ fun GlassLoupeStage(
                 ceil(geometry.lensRect.right + margin - left).toInt().coerceAtLeast(1),
                 ceil(geometry.lensRect.bottom + margin - top).toInt().coerceAtLeast(1),
             )
+            // Offscreen even without a glass shader (flat glass), so the cut below clears this
+            // layer only, never the slide beneath it.
+            lensLayer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
             lensLayer.record(size = layerSize) {
                 translate(-origin.x, -origin.y) {
                     // The whole lens view is composed first and cut to the lens shape once, at the
@@ -456,7 +460,12 @@ fun GlassLoupeStage(
                             drawRegisteredBitmapsNearest(bitmapRegistry, stageCoords, frame.zoomMix)
                         }
                     }
-                    drawPath(lensPath, color = Color.Black, blendMode = BlendMode.DstIn)
+                    // Everything outside the lens shape is cleared, over the whole layer. A DstIn
+                    // draw of the shape would only touch the pixels it covers, so flat glass (no
+                    // shader to trim it) would leak magnified content outside.
+                    clipPath(lensPath, clipOp = ClipOp.Difference) {
+                        drawRect(color = Color.Black, topLeft = layerTopLeft, size = layerArea, blendMode = BlendMode.Clear)
+                    }
                 }
             }
             lensLayer.renderEffect = lensEffects.effectFor(

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.sim.BodyShape
@@ -72,16 +73,7 @@ internal actual fun physicsTextPieces(
     val colors = ArrayList<Int>()
     val fontResolver = ctx.fontResolverHandle as? DeckFontResolver
     // The crop is authored in the text node's units; the layout starts inside its padding.
-    val crop = spec.crop?.let { c ->
-        val left = (c.x ?: Double.NEGATIVE_INFINITY) - (padding?.left ?: 0.0)
-        val top = (c.y ?: Double.NEGATIVE_INFINITY) - (padding?.top ?: 0.0)
-        Rect.makeLTRB(
-            left.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
-            top.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
-            c.w?.let { (left + it).toFloat() } ?: CROP_UNBOUNDED,
-            c.h?.let { (top + it).toFloat() } ?: CROP_UNBOUNDED,
-        )
-    }
+    val crop = spec.crop?.let { cropRect(it, padding?.left ?: 0.0, padding?.top ?: 0.0) }
     for (range in pieceRanges(layout, spec.by ?: "character")) {
         val uncropped = glyphOutline(layout, range, fontResolver)
             ?: layout.getPathForRange(range.first, range.last + 1).asSkiaPath()
@@ -102,6 +94,22 @@ internal actual fun physicsTextPieces(
         colors += colorAt(layout, range.first) ?: fallback
     }
     return PhysicsTextPieces(boxes.toFloatArray(), outlines, colors.toIntArray())
+}
+
+/**
+ * A `crop` in layout coordinates: [c] is in the text node's units, and the layout starts
+ * [padLeft], [padTop] inside the node. An omitted side is unbounded, except that a `w` or `h`
+ * without its `x` or `y` starts at the node's edge (0), so the crop keeps a finite size.
+ */
+internal fun cropRect(c: FrameSpec, padLeft: Double, padTop: Double): Rect {
+    val left = (c.x ?: if (c.w != null) 0.0 else Double.NEGATIVE_INFINITY) - padLeft
+    val top = (c.y ?: if (c.h != null) 0.0 else Double.NEGATIVE_INFINITY) - padTop
+    return Rect.makeLTRB(
+        left.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
+        top.toFloat().coerceAtLeast(-CROP_UNBOUNDED),
+        c.w?.let { (left + it).toFloat() } ?: CROP_UNBOUNDED,
+        c.h?.let { (top + it).toFloat() } ?: CROP_UNBOUNDED,
+    )
 }
 
 /** Far enough to stand in for an unbounded crop side without overflowing Skia's path maths. */

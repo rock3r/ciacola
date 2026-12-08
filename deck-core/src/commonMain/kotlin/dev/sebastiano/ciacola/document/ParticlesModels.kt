@@ -206,7 +206,8 @@ data class PhysicsBodySpec(
     val by: String? = null,
     /**
      * `text`: keeps only the part of each piece inside this rectangle, in the text node's own units
-     * (origin at its frame's top left). Omitted sides are unbounded; pieces left empty are dropped.
+     * (origin at its frame's top left). Omitted sides are unbounded, but a `w` or `h` without its
+     * `x` or `y` starts at 0. Pieces left empty are dropped.
      */
     val crop: FrameSpec? = null,
     /** `node`: the top-level slide node whose frame becomes a static box collider. */

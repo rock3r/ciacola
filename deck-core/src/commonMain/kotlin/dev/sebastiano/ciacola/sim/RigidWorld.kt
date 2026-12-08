@@ -468,7 +468,9 @@ class RigidWorld(val config: RigidWorldConfig) {
         var gx1 = Float.NEGATIVE_INFINITY
         var gy1 = Float.NEGATIVE_INFINITY
         for (i in 0 until count) {
-            if (state.held[i]) continue
+            // Held bodies wait without colliding; a body in no group (category 0, like an attached
+            // placeholder) collides with nothing, particles included.
+            if (state.held[i] || bodies[i].category == 0) continue
             val r = bodies[i].shape.boundingRadius
             if (r > BIG_BODY) {
                 bigBodies[big++] = i
@@ -509,7 +511,7 @@ class RigidWorld(val config: RigidWorldConfig) {
                 }
                 val fill = if (pass == 1) gridStart.copyOf(cols * rows) else null
                 for (i in 0 until count) {
-                    if (state.held[i]) continue
+                    if (state.held[i] || bodies[i].category == 0) continue
                     val r = bodies[i].shape.boundingRadius
                     if (r > BIG_BODY) continue
                     val reach = r + maxPr

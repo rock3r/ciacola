@@ -220,6 +220,21 @@ class RigidWorldTest {
     }
 
     @Test
+    fun particlesPassThroughABodyInNoCollisionGroup() {
+        // An attached body's placeholder: static, category 0 and mask 0, drawn with its parent.
+        val placeholder = BodyDef(BodyShape.Circle(30f), dynamic = false, x = 100f, y = 100f, category = 0, mask = 0)
+        val world = RigidWorld(RigidWorldConfig(bodies = listOf(placeholder)))
+        val p = particleAt(100f, 75f, 8f)
+        world.collideParticles(world.initialState(), p, bounce = 0f, friction = 0f)
+        assertEquals(75f, p.y[0])
+        // A huge one, checked against every particle, is skipped too.
+        val wall = RigidWorld(RigidWorldConfig(bodies = listOf(placeholder.copy(shape = BodyShape.Polygon.box(4000f, 60f)))))
+        val q = particleAt(100f, 75f, 8f)
+        wall.collideParticles(wall.initialState(), q, bounce = 0f, friction = 0f)
+        assertEquals(75f, q.y[0])
+    }
+
+    @Test
     fun farApartBodiesKeepTheParticleGridSmall() {
         val world = RigidWorld(
             RigidWorldConfig(

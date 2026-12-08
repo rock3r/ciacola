@@ -69,6 +69,19 @@ class PhysicsGlyphOutlineTest {
     }
 
     @Test
+    fun aCropSizeWithoutAnOriginStartsAtTheNodesEdge() {
+        // Only `w` and `h`: the crop starts at the node's top left, less the layout's padding.
+        val sized = cropRect(dev.sebastiano.ciacola.document.FrameSpec(w = 100.0, h = 40.0), padLeft = 10.0, padTop = 5.0)
+        assertTrue(sized.left == -10f && sized.top == -5f && sized.right == 90f && sized.bottom == 35f, "$sized")
+        // So a letter inside that box keeps its ink instead of being dropped.
+        val outline = assertNotNull(glyphOutline(layout("H"), 0..0, fontResolver = null))
+        assertNotNull(cropOutline(outline, cropRect(dev.sebastiano.ciacola.document.FrameSpec(w = 500.0, h = 500.0), 0.0, 0.0)))
+        // Sides with neither an origin nor a size stay unbounded, and stay finite.
+        val open = cropRect(dev.sebastiano.ciacola.document.FrameSpec(x = 20.0), padLeft = 0.0, padTop = 0.0)
+        assertTrue(open.left == 20f && open.top < -1e5f && open.right > 1e5f && open.bottom > 1e5f, "$open")
+    }
+
+    @Test
     fun linePiecesWithSpacesAreStillGlyphShapes() = withComposeText {
         val layout = layout("ab cd")
         val line = assertNotNull(glyphOutline(layout, 0..4, fontResolver = null), "a space must not fail the outline")
