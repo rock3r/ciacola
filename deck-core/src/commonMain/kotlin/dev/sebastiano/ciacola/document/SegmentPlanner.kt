@@ -273,12 +273,10 @@ object SegmentPlanner {
         val exitDur = resolveCurveDurationMs(exitCurve, exitPhaseTiming?.durationMs, defaultDuration)
         // Without fade, unmatched objects cut: out as the transition starts, in once the moves end.
         val cut = !transition.fadeUnmatched
-        // A top-level node's own `magicMove.exit` / `enter` timing replaces the phase's (MagicMoveUnmatchedTiming).
+        // A top-level node's own `magicMove` timing replaces the phase's; its descendants share its track (MagicMoveUnmatchedTiming).
         val exitPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, exitPhaseTiming, exitBaseDelay, exitCurve, exitDur, defaultDuration)
-        for (entry in exitNodes) {
-            val st = staggerDelayFor(entry.node.id, exitRanks, stagger)
-            val cutAt = if (cut) transition.delayMs ?: 0 else null
-            tracks += MagicMoveUnmatchedTiming.track(entry.node, exiting = true, st, exitPhase, cutAt, ownMotion = entry.ancestors.isEmpty())
+        tracks += MagicMoveUnmatchedTiming.sideTracks(exitNodes, exiting = true, exitPhase, if (cut) transition.delayMs ?: 0 else null) {
+            staggerDelayFor(it, exitRanks, stagger)
         }
 
         // Travelling (Move) tracks
@@ -349,10 +347,8 @@ object SegmentPlanner {
         val enterDur = resolveCurveDurationMs(enterCurve, enterPhaseTiming?.durationMs, defaultDuration)
         val cutInMs = unmatchedCutInMs(tracks, transition)
         val enterPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, enterPhaseTiming, enterBaseDelay, enterCurve, enterDur, defaultDuration)
-        for (entry in enterNodes) {
-            val st = staggerDelayFor(entry.node.id, enterRanks, stagger)
-            val cutAt = if (cut) cutInMs else null
-            tracks += MagicMoveUnmatchedTiming.track(entry.node, exiting = false, st, enterPhase, cutAt, ownMotion = entry.ancestors.isEmpty())
+        tracks += MagicMoveUnmatchedTiming.sideTracks(enterNodes, exiting = false, enterPhase, if (cut) cutInMs else null) {
+            staggerDelayFor(it, enterRanks, stagger)
         }
 
         // If neither slide has nodes (background-only Magic Move), still produce a background dissolve track.

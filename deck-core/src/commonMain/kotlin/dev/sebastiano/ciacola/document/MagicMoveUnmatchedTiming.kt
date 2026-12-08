@@ -10,9 +10,9 @@ package dev.sebastiano.ciacola.document
  * on top of the delay, as it does for the shared phase.
  *
  * Only a slide's top-level nodes play their own motion: playback carries an unmatched container's
- * descendants in and out with the container, so a nested node's own `magicMove` would never show.
- * The planner, the Studio and the lint all use [playsOwnMotion] so no bar promises timing that
- * playback ignores.
+ * descendants in and out with the container, so a nested node's own `magicMove` would never show,
+ * and its track copies the container's ([sideTracks]). The planner, the Studio and the lint all use
+ * [playsOwnMotion] so no bar promises timing that playback ignores.
  */
 object MagicMoveUnmatchedTiming {
 
@@ -50,9 +50,31 @@ object MagicMoveUnmatchedTiming {
     }
 
     /**
-     * The track of the unmatched [node] on [phase]. With [cutAtMs] set (a transition without
-     * `fadeUnmatched`) the object cuts at that time and its own timing is ignored. A node that is
-     * not [ownMotion] (nested in an unmatched container, see [playsOwnMotion]) keeps the phase.
+     * The exit or enter tracks of one side's unmatched [entries], in order. A top-level object gets
+     * [track] with its stagger offset ([staggerMsFor]). A descendant of an unmatched top-level
+     * container is carried by it in playback, so its track is a copy of the container's (its delay,
+     * duration and curve): its bar shows the motion it really has, and it never lengthens the segment.
+     */
+    internal fun sideTracks(
+        entries: List<SegmentStaggerOrdering.FlatNodeEntry>,
+        exiting: Boolean,
+        phase: Phase,
+        cutAtMs: Int?,
+        staggerMsFor: (nodeId: String) -> Int,
+    ): List<TrackPlan> {
+        val byRoot = HashMap<String, TrackPlan>()
+        return entries.map { entry ->
+            val carrier = entry.ancestors.firstOrNull()?.let { byRoot[it.id] }
+            carrier?.copy(nodeId = entry.node.id)
+                ?: track(entry.node, exiting, staggerMsFor(entry.node.id), phase, cutAtMs).also {
+                    if (entry.ancestors.isEmpty()) byRoot[entry.node.id] = it
+                }
+        }
+    }
+
+    /**
+     * The track of the unmatched top-level [node] on [phase]. With [cutAtMs] set (a transition
+     * without `fadeUnmatched`) the object cuts at that time and its own timing is ignored.
      */
     fun track(
         node: NodeSpec,
@@ -60,10 +82,8 @@ object MagicMoveUnmatchedTiming {
         staggerMs: Int,
         phase: Phase,
         cutAtMs: Int?,
-        ownMotion: Boolean,
     ): TrackPlan {
-        val motion = if (ownMotion) node.magicMove?.let { if (exiting) it.exit else it.enter } else null
-        val own = resolve(motion, phase)
+        val own = resolve(node.magicMove?.let { if (exiting) it.exit else it.enter }, phase)
         val start = cutAtMs ?: (own.baseDelayMs + staggerMs)
         return TrackPlan(
             nodeId = node.id,

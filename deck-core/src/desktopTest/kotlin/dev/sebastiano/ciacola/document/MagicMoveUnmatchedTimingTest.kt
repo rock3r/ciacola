@@ -185,7 +185,7 @@ class MagicMoveUnmatchedTimingTest {
     }
 
     @Test
-    fun `a node nested in an unmatched container keeps the phase, as playback carries it with the container`() {
+    fun `a node nested in an unmatched container ignores its own motion and follows the container`() {
         // An unmatched column arrives on s65 holding a child with a 1000 ms delay of its own. Playback
         // draws the child with the column, so the planner must not give its bar a timing of its own.
         val child = box("child", 0.0, motion = MagicMoveNodeMotion(enter = UnmatchedMotion(delayMs = 1000, durationMs = 900)))
@@ -195,6 +195,11 @@ class MagicMoveUnmatchedTimingTest {
         val bare = plan(withColumn.copy(slides = listOf(withColumn.slides[0], withColumn.slides[1].copy(nodes = d1Nodes(withColumn)))))
         assertEquals(bare.track("child", TrackKind.TransitionEnter), planned.track("child", TrackKind.TransitionEnter))
         assertEquals(bare.segmentMs, planned.segmentMs, "A nested override never lengthens the transition")
+        assertEquals(
+            planned.track("column", TrackKind.TransitionEnter).copy(nodeId = "child"),
+            planned.track("child", TrackKind.TransitionEnter),
+            "The child's bar is the column's, as playback carries it",
+        )
         assertFalse(MagicMoveUnmatchedTiming.playsOwnMotion(withColumn.slides[1], "child"))
         assertTrue(MagicMoveUnmatchedTiming.playsOwnMotion(withColumn.slides[1], "column"))
 
@@ -206,5 +211,36 @@ class MagicMoveUnmatchedTimingTest {
     /** s65's nodes with the nested child's own motion removed. */
     private fun d1Nodes(d: DeckDocument): List<NodeSpec> = d.slides[1].nodes.map { n ->
         if (n.id != "column") n else n.copy(stack = n.stack!!.copy(children = n.stack!!.children.map { it.copy(magicMove = null) }))
+    }
+
+    @Test
+    fun `a carried descendant takes its container's own timing and never outlasts it`() {
+        // From an empty slide to a stack arriving in 100 ms with one plain child: the child arrives
+        // with the stack, so its bar matches the stack's and the transition ends at 100 ms.
+        val stack = NodeSpec(
+            id = "stack",
+            frame = FrameSpec(100.0, 100.0, 400.0, 300.0),
+            stack = ContainerPayload(children = listOf(box("child", 0.0))),
+            magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(durationMs = 100)),
+        )
+        val d = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "carried",
+            slides = listOf(
+                SlideSpec(id = "s64", beats = listOf(BeatSpec()), transition = TransitionSpec(type = TransitionType.MagicMove)),
+                SlideSpec(id = "s65", beats = listOf(BeatSpec()), nodes = listOf(stack)),
+            ),
+        )
+        val planned = plan(d)
+        val container = planned.track("stack", TrackKind.TransitionEnter)
+        assertEquals(100, container.durationMs)
+        assertEquals(container.copy(nodeId = "child"), planned.track("child", TrackKind.TransitionEnter))
+        assertEquals(100, planned.segmentMs)
+
+        // Exits too: a leaving stack with a 900 ms delay carries its child out with it.
+        val leaving = stack.copy(magicMove = MagicMoveNodeMotion(exit = UnmatchedMotion(delayMs = 900)))
+        val out = plan(d.copy(slides = listOf(d.slides[0].copy(nodes = listOf(leaving)), d.slides[1].copy(nodes = emptyList()))))
+        assertEquals(900, out.track("stack", TrackKind.TransitionExit).startMs)
+        assertEquals(out.track("stack", TrackKind.TransitionExit).copy(nodeId = "child"), out.track("child", TrackKind.TransitionExit))
     }
 }
