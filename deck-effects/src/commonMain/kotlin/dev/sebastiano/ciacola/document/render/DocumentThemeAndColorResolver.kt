@@ -385,8 +385,8 @@ fun TransitionSpec.toSlideTransitionV2(
     colorResolver: DocumentColorResolver,
     themeMotion: ThemeMotionDefaults? = null,
     /**
-     * For `zoom`: the via node's thumbnail rect on the hub, in stage coordinates. `null` with a
-     * `via` dissolves; `null` without one zooms through the middle of the stage.
+     * For `zoom`: the via node's thumbnail rect on the hub, in stage coordinates. `null` or empty
+     * with a `via` dissolves; `null` without one zooms through the middle of the stage.
      */
     zoomRect: androidx.compose.ui.geometry.Rect? = null,
 ): SlideTransitionV2 {
@@ -421,10 +421,10 @@ fun TransitionSpec.toSlideTransitionV2(
             center = center?.let { Offset(it.x.toFloat(), it.y.toFloat()) } ?: Offset(0.5f, 0.5f),
             count = (count ?: 8).coerceIn(2, 40),
         )
-        // A `via` that names no usable thumbnail dissolves (lint ZOOM_VIA_UNKNOWN). Without any
-        // `via`, the zoom flies through a centred rect instead (an empty
-        // SlideTransitionV2.Zoom.rect), so a plain zoom still reads as a zoom.
-        TransitionType.Zoom -> if (zoomRect == null && via != null) {
+        // A `via` that names no usable thumbnail, or one with an empty frame, dissolves (lint
+        // ZOOM_VIA_UNKNOWN). Without any `via`, the zoom flies through a centred rect instead (an
+        // empty SlideTransitionV2.Zoom.rect), so a plain zoom still reads as a zoom.
+        TransitionType.Zoom -> if (via != null && (zoomRect == null || zoomRect.width <= 0f || zoomRect.height <= 0f)) {
             SlideTransitionV2.Dissolve(curve = effectiveCurve ?: CurveV2.EaseInOut)
         } else {
             SlideTransitionV2.Zoom(

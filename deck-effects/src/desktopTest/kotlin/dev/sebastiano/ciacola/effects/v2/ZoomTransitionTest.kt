@@ -96,6 +96,10 @@ class ZoomTransitionTest {
         val plain = dev.sebastiano.ciacola.document.TransitionSpec(type = dev.sebastiano.ciacola.document.TransitionType.Zoom)
         assertIs<SlideTransitionV2.Zoom>(plain.toSlideTransitionV2(colors))
         assertIs<SlideTransitionV2.Dissolve>(plain.copy(via = "missing").toSlideTransitionV2(colors))
+        // A named thumbnail with an empty frame cannot be flown through either: it dissolves too.
+        val flat = Rect(100f, 100f, 100f, 300f)
+        assertIs<SlideTransitionV2.Dissolve>(plain.copy(via = "flat").toSlideTransitionV2(colors, zoomRect = flat))
+        assertIs<SlideTransitionV2.Zoom>(plain.copy(via = "ok").toSlideTransitionV2(colors, zoomRect = Rect(0f, 0f, 480f, 270f)))
     }
 
     @Test
