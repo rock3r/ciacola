@@ -69,6 +69,7 @@ class DocumentTimelinePlannerCache {
             val isUnsequenced: Boolean,
             val staggerCount: Int?,
             val leadAnchorMs: Int?,
+            val startTrigger: TimelineStartTrigger,
         ) : CachedBeatTrackTemplate
     }
 
@@ -493,6 +494,7 @@ class DocumentTimelinePlannerCache {
                                 delayMs = trackPlan.startMs,
                                 staggerCount = tpl.staggerCount,
                                 leadAnchorMs = tpl.leadAnchorMs?.let { beatStartMs + it },
+                                startTrigger = tpl.startTrigger,
                                 isChained = trackPlan.isSequenced,
                             )
                             trackRows += TimelineTrackRow(
@@ -761,7 +763,8 @@ class DocumentTimelinePlannerCache {
                     isTextDelivery = isTextDelivery,
                     isUnsequenced = isUnsequenced,
                     staggerCount = trackPlan.pieces?.slots?.count { it.address != dev.sebastiano.ciacola.document.Slot.SIZE_ADDRESS },
-                    leadAnchorMs = timelineLeadAnchorMs(trackPlan, build),
+                    leadAnchorMs = timelineLeadAnchorMs(trackPlan),
+                    startTrigger = timelineStartTrigger(trackPlan, beatIdx),
                 )
             }
         }
