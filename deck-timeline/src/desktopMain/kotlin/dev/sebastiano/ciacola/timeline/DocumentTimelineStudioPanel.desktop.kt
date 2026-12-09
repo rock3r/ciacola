@@ -192,17 +192,14 @@ fun DocumentTimelineStudioPanel(
         val onlyScopeChanged = previous != null && previous.first == syncKey.first && previous.second != syncKey.second
         val restored = controller.consumeScopeZoomRestored()
         if (onlyScopeChanged && restored) return@LaunchedEffect
+        val slideChanged = previous != null && previous.first != syncKey.first && previous.second == syncKey.second
 
         val skipAutoFrameFromScrub = controller.isScrubbingRuler || controller.suppressAutoFrameFromScrub ||
             controller.isPlaybackFollowOptedOut
         when (controller.trackFilterMode) {
             TimelineTrackFilterMode.CurrentSlide -> {
                 if (filteredTracks.isNotEmpty()) listState.scrollToItem(0)
-                if (!skipAutoFrameFromScrub) {
-                    controller.activeSlideTimeRange()?.let { (startMs, endMs) ->
-                        controller.viewport.zoomToRange(startMs, endMs, paddingFraction = 0.08f, surface = surface)
-                    }
-                }
+                if (!skipAutoFrameFromScrub) frameActiveSlide(controller, surface, keepZoom = slideChanged)
             }
             TimelineTrackFilterMode.AllSlides -> {
                 if (!skipAutoFrameFromScrub) {
@@ -681,9 +678,8 @@ fun DocumentTimelineCollapsedBar(
         }
 
         if (controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
-            controller.activeSlideTimeRange()?.let { (s, e) ->
-                controller.viewport.zoomToRange(s, e, paddingFraction = 0.08f, surface = surface)
-            }
+            val slideChanged = previous != null && previous.first != syncKey.first && previous.second == syncKey.second
+            frameActiveSlide(controller, surface, keepZoom = slideChanged)
         } else {
             controller.viewport.ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface)
         }
@@ -721,6 +717,21 @@ fun DocumentTimelineCollapsedBar(
             showPlayheadCap = true,
             onActiveDragCursorChange = { activeDragCursor = it },
         )
+    }
+}
+
+/**
+ * Frames the active slide in the `Slide` scope. When the active slide changes ([keepZoom]), only the
+ * horizontal scroll moves, so the ruler scale stays the same while stepping across slides. The first
+ * sync and a scope switch fit the slide, and so does the Fit command.
+ */
+internal fun frameActiveSlide(controller: DocumentTimelineController, surface: TimelineSurface, keepZoom: Boolean) {
+    val (startMs, endMs) = controller.activeSlideTimeRange() ?: return
+    if (keepZoom) {
+        val focusMs = controller.playheadMs.toFloat()
+        controller.viewport.revealRangeKeepingZoom(startMs.toFloat(), endMs.toFloat(), focusMs, surface)
+    } else {
+        controller.viewport.zoomToRange(startMs, endMs, paddingFraction = 0.08f, surface = surface)
     }
 }
 
