@@ -27,6 +27,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -352,6 +354,53 @@ class TimelineGroupBarEditTest {
         assertTrue(c.group(TimelineBarEdge.End, grabbed = "d").apply(c, 100))
         assertEquals(600, (c.build("kb") as Build.Emphasis).durationMs)
         assertEquals(spans.mapValues { it.value + 100 }, listOf("kb", "d").associateWith { c.bar(it).durationMs })
+    }
+
+    @Test
+    fun `keyboard typing on empty text keeps the repeat conversion in a group resize`() {
+        val typing = NodeSpec(
+            id = "kb",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain("")),
+            builds = listOf(Build.Emphasis(beat = 1, effect = "keyboard", durationMs = 250, repeat = BuildRepeat.Count(2))),
+        )
+        val doc = deck().let { base ->
+            base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(typing) + base.slides.single().nodes)))
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        c.select("kb", "d")
+        val spans = listOf("kb", "d").associateWith { c.bar(it).durationMs }
+
+        assertTrue(c.group(TimelineBarEdge.End, grabbed = "d").apply(c, 100))
+        assertEquals(300, (c.build("kb") as Build.Emphasis).durationMs)
+        assertEquals(spans.mapValues { it.value + 100 }, listOf("kb", "d").associateWith { c.bar(it).durationMs })
+    }
+
+    @Test
+    fun `an unmatched row on a transition that cuts unmatched objects takes no part in a group resize`() {
+        val base = deck()
+        val s1 = base.slides.single()
+        val doc = base.copy(
+            slides = listOf(
+                s1.copy(transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, fadeUnmatched = false)),
+                SlideSpec(id = "s2", beats = List(2) { BeatSpec() }, nodes = listOf(node("z", Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)))),
+            ),
+        )
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        val unmatched = c.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .first { it.isUnmatchedExit }.trackId
+        val ordered = listOf(c.row("d"), unmatched)
+        c.selectRow(ordered.first())
+        c.toggleTrackInSelection(unmatched, ordered)
+
+        val resize = c.group(TimelineBarEdge.End, grabbed = "d")
+        assertEquals(listOf(c.row("d")), resize.members.map { it.trackId })
+        // The cut row's zero span no longer stops the group from shrinking.
+        assertTrue(resize.apply(c, -100), "apply")
+        val d = c.store.document.slides.first().nodes.single { it.id == "d" }.builds.single() as Build.Enter
+        assertEquals(200, d.durationMs)
+        assertTrue(c.hasMultiRowSelection, "selection kept")
+        assertNull(c.groupBarEditFor(unmatched, TimelineBarEdge.End))
     }
 
     @Test

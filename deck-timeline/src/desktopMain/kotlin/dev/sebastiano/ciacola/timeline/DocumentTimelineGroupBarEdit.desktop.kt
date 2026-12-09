@@ -157,8 +157,8 @@ internal class TimelineGroupBarEdit private constructor(
         return when (val ref = m.ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> {
                 // Whole-text typing fits its keystrokes into the duration, so its span is the duration,
-                // whatever the repeat count.
-                val duration = if (typesWholeText(doc, ref)) span else support.buildDurationForTotalSpan(baseSnapshot, ref, span)
+                // whatever the repeat count. Empty text has no keystrokes and keeps the usual conversion.
+                val duration = if (typesWholeText(doc, baseSnapshot, ref)) span else support.buildDurationForTotalSpan(baseSnapshot, ref, span)
                 support.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, null, duration, null)
             }
             is DocumentTimelineTrackRef.SpecimenTrackBar ->
@@ -197,7 +197,7 @@ internal class TimelineGroupBarEdit private constructor(
             val bars = snapshot.snapshot.tracks.asSequence().flatMap { it.blocks }.associateBy { it.trackId }
             val captured = trackIds.distinct().mapNotNull { id ->
                 val ref = snapshot.trackRefsByTrackId[id]
-                    ?.takeIf { it !is DocumentTimelineTrackRef.LoopTrackBar && (edge == TimelineBarEdge.Move || resizesOneToOne(doc, snapshot, it)) }
+                    ?.takeIf { it !is DocumentTimelineTrackRef.LoopTrackBar && (edge == TimelineBarEdge.Move || resizesOneToOne(doc, c.activeThemeName, snapshot, it)) }
                 val bar = bars[id]
                 if (ref == null || bar == null) return@mapNotNull null
                 Member(
@@ -328,7 +328,7 @@ internal class TimelineGroupBarEdit private constructor(
          */
         private fun minimumSpanMs(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Int {
             val build = ref as? DocumentTimelineTrackRef.SlideBuildTrack ?: return 0
-            if (build.isTextMorph || typesWholeText(doc, build)) return 0
+            if (build.isTextMorph || typesWholeText(doc, snapshot, build)) return 0
             val planned = plannedTrack(snapshot, build) ?: build.trackPlan
             if (planned.warpSchedule != null) return 0
             return planned.pieces?.slots?.maxOfOrNull { it.startMs }?.coerceAtLeast(0) ?: 0
@@ -339,20 +339,32 @@ internal class TimelineGroupBarEdit private constructor(
          * Not for a text morph (its spans depend on its spring phases), a spring-timed bar (its span
          * is the spring's settle time, whatever the duration says), or a chart delivered piece by
          * piece with no stagger spread (each piece starts at its rank times the duration, so the
-         * span grows by the delta once per piece).
+         * span grows by the delta once per piece). Not for an unmatched Magic Move row on a transition
+         * that cuts unmatched objects: the cut ignores its timing.
          */
-        internal fun resizesOneToOne(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Boolean =
+        internal fun resizesOneToOne(
+            doc: DeckDocument,
+            themeName: String?,
+            snapshot: DocumentTimelineSnapshot,
+            ref: DocumentTimelineTrackRef,
+        ): Boolean =
             when (ref) {
                 is DocumentTimelineTrackRef.SlideBuildTrack -> !ref.isTextMorph &&
                     !(plannedTrack(snapshot, ref) ?: ref.trackPlan).isSpringTimed &&
                     !chartPiecesSpacedByDuration(doc, ref)
-                is DocumentTimelineTrackRef.TransitionTrackBar -> !ref.isTextMorph && !ref.trackPlan.isSpringTimed
+                is DocumentTimelineTrackRef.TransitionTrackBar -> !ref.isTextMorph && !ref.trackPlan.isSpringTimed &&
+                    !(ref.magicMoveUnmatchedElement(doc) != null &&
+                        MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.fadeUnmatched == false)
                 is DocumentTimelineTrackRef.SpecimenTrackBar -> !ref.trackPlan.isSpringTimed
                 is DocumentTimelineTrackRef.LoopTrackBar -> false
             }
 
-        /** Whether [ref] is `keyboard` typing a whole text node, whose keystrokes the planner fits into the duration. */
-        private fun typesWholeText(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
+        /**
+         * Whether [ref] is `keyboard` typing a whole text node with keystrokes, which the planner fits
+         * into the duration. Empty text plans no keystrokes, so it is not counted.
+         */
+        private fun typesWholeText(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
+            if ((plannedTrack(snapshot, ref) ?: ref.trackPlan).pieces?.slots.isNullOrEmpty()) return false
             val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return false
             val (effect, by) = when (val build = node.builds.getOrNull(ref.buildIndex)) {
                 is Build.Enter -> build.effect to build.by
