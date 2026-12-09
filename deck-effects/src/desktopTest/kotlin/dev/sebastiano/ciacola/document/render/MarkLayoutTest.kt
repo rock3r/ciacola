@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.MarkGeometry
 import dev.sebastiano.ciacola.document.MarkPayload
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
@@ -103,5 +104,20 @@ class MarkLayoutTest {
             ),
         )
         assertEquals(setOf("a", "b"), markAnchorIds(slide))
+    }
+
+    @Test
+    fun `an underline raised above the baseline keeps its stroke inside the mark bounds`() {
+        val thickness = 0.1f
+        for (offset in listOf(-1f, -0.5f, 0f, 0.12f, 1f, 2f)) {
+            val overhang = markOverhang(MarkStyles.UNDERLINE, extent = 1f, thickness = thickness, offset = offset)
+            // In line heights from the line's top. The baseline lies between the top (0) and the
+            // bottom (1), so check the stroke's top with the baseline at the top and its bottom with
+            // the baseline at the bottom.
+            val strokeTop = 0f + offset - thickness / 2f
+            val strokeBottom = 1f + offset + thickness / 2f
+            assertTrue(strokeTop >= -overhang, "offset $offset: stroke top $strokeTop above the bounds (overhang $overhang)")
+            assertTrue(strokeBottom <= 1f + overhang, "offset $offset: stroke bottom $strokeBottom below the bounds (overhang $overhang)")
+        }
     }
 }

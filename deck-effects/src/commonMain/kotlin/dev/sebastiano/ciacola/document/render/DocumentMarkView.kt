@@ -152,12 +152,21 @@ internal class MarkLook(payload: MarkPayload, colorResolver: DocumentColorResolv
     val seed: Int = payload.seed ?: 1
 
     /** How far the mark draws past its lines, as a fraction of the line height. */
-    val overhang: Float = when (style) {
-        MarkStyles.UNDERLINE -> max(0f, offset + thickness)
-        MarkStyles.BOX -> thickness
-        MarkStyles.HIGHLIGHTER -> max(0f, (extent - 1f) / 2f) + 0.06f
-        else -> thickness
-    }
+    val overhang: Float = markOverhang(style, extent, thickness, offset)
+}
+
+/**
+ * How far a mark of [style] draws past its lines on any side, as a fraction of the line height.
+ * An underline's stroke is centred [offset] line heights below the baseline. It reaches
+ * `offset + thickness / 2` below the baseline, which can be below the line's bottom. With a
+ * negative offset it reaches `thickness / 2 - offset` above the baseline, and the baseline can be
+ * as high as the line's top.
+ */
+internal fun markOverhang(style: String?, extent: Float, thickness: Float, offset: Float): Float = when (style) {
+    MarkStyles.UNDERLINE -> max(0f, max(offset + thickness, thickness / 2f - offset))
+    MarkStyles.BOX -> thickness
+    MarkStyles.HIGHLIGHTER -> max(0f, (extent - 1f) / 2f) + 0.06f
+    else -> thickness
 }
 
 /**
