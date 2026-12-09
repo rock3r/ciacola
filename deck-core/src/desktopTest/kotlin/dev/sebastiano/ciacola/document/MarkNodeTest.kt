@@ -252,6 +252,52 @@ class MarkNodeTest {
         assertEquals(2, mark.end)
     }
 
+    /** [deck] plus a second text `u`, with the mark moved to `u` on step 1 and its range kept. */
+    private fun deckWithAnchorChange(): DeckDocument {
+        val d = deck(MarkPayload(anchor = "t", start = 5, end = 14)) // "attention"
+        val other = NodeSpec(id = "u", frame = FrameSpec(100.0, 400.0, 1200.0, 200.0), text = TextPayload(RichTextValue.Plain("Some other words")))
+        val moveToU = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("mark") { put("anchor", "u") } })
+        return d.copy(
+            slides = d.slides.map { slide ->
+                slide.copy(nodes = slide.nodes.map { n -> if (n.id == "m") n.copy(builds = n.builds + moveToU) else n } + other)
+            },
+        )
+    }
+
+    private fun markedOnAnchorAt(d: DeckDocument, beat: Int): String {
+        val mark = node(d, "m", beat).mark!!
+        val text = node(d, mark.anchor, beat).text!!.value.plainText
+        return text.substring(mark.start, mark.end ?: text.length)
+    }
+
+    @Test
+    fun `a text edit remaps the mark only on the steps where it is anchored to that text`() {
+        val d = deckWithAnchorChange()
+        assertEquals("other wor", markedOnAnchorAt(d, 1))
+
+        val (editedT, _) = DeckStructureEdits.applyTextRangeEdit(d, "s", "t", beat = 0, edit = TextRangeEdit(0, 0, "Now "))
+        assertEquals("attention", markedOnAnchorAt(editedT, 0))
+        assertEquals("other wor", markedOnAnchorAt(editedT, 1))
+
+        val (editedU, _) = DeckStructureEdits.applyTextRangeEdit(d, "s", "u", beat = 0, edit = TextRangeEdit(0, 0, "X "))
+        assertEquals("attention", markedOnAnchorAt(editedU, 0))
+        assertEquals("other wor", markedOnAnchorAt(editedU, 1))
+    }
+
+    @Test
+    fun `renaming a text or copying its slide follows a mark anchor set by a change build`() {
+        val d = deckWithAnchorChange()
+        val renamed = NodeKeyEdits.renameNode(d, "s", "u", "other")
+        assertEquals("other", node(renamed, "m", 1).mark!!.anchor)
+        assertEquals("t", node(renamed, "m", 0).mark!!.anchor)
+
+        val (copied, copyId) = DeckSlideEdits.duplicateSlide(d, "s")
+        val copy = copied.slides.first { it.id == copyId }
+        val copyMark = copy.nodes.first { it.mark != null }
+        val copyU = copy.nodes.first { it.text?.value?.plainText == "Some other words" }
+        assertEquals(copyU.id, JsonMergePatch.resolveNodeAtBeat(copyMark, 1).mark!!.anchor)
+    }
+
     @Test
     fun `adding a mark puts a highlighter under its text and an underline over it`() {
         val base = DeckDocument(

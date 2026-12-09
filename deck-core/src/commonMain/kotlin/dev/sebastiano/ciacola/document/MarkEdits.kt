@@ -95,7 +95,8 @@ object MarkEdits {
      * step, so the range is worked out again on every step where either one changes. On a step
      * whose text did not change, the mark keeps its range. On a step whose text changed, the range
      * moves through that step's edit: [knownEdit] when it turns the old text into the new one,
-     * otherwise the edit inferred from the two texts.
+     * otherwise the edit inferred from the two texts. On a step where the mark is anchored to
+     * another text, it keeps its range.
      */
     fun remapMarksForTextEdit(before: SlideSpec, after: SlideSpec, textNodeId: String, knownEdit: TextRangeEdit?): SlideSpec {
         val textBefore = findNode(before.nodes, textNodeId) ?: return after
@@ -108,15 +109,18 @@ object MarkEdits {
             val children = node.children
             val newChildren = if (children.isEmpty()) children else children.map(::rewrite)
             val withChildren = if (newChildren == children) node else node.withChildren(newChildren)
-            val mark = node.mark
-            if (mark == null || mark.anchor != textNodeId) return withChildren
+            if (node.mark == null) return withChildren
+            val beats = (textBeats + changeBeats(node)).toSortedSet()
+            // A change build can move the mark to another text, so the anchor is checked per step.
+            val marks = beats.associateWith { JsonMergePatch.resolveNodeAtBeat(node, it).mark }
+            if (marks.values.none { it?.anchor == textNodeId }) return withChildren
             val preserved = JsonMergePatch.referencedNodeAnchorBeats(after, node.id)
             var current = withChildren
-            for (beat in (textBeats + changeBeats(node)).toSortedSet()) {
-                val was = JsonMergePatch.resolveNodeAtBeat(node, beat).mark ?: continue
+            for (beat in beats) {
+                val was = marks[beat] ?: continue
                 val old = textAt(textBefore, beat)
                 val new = textAt(textAfter, beat)
-                val want = if (old == null || new == null || old == new) {
+                val want = if (was.anchor != textNodeId || old == null || new == null || old == new) {
                     was
                 } else {
                     val edit = knownEdit?.takeIf { it.applyTo(old) == new } ?: diff(old, new)

@@ -329,7 +329,7 @@ object DeckSlideEdits {
      * it names renamed: node ids by [node] and slide ids by [slide]. Ids a function maps to `null`
      * stay as they are. Patches carry these as plain JSON, so this covers what the typed payloads
      * hold:
-     * - node ids: the node's `id`, connector `from` / `to`, loupe `target`, particle field `target`,
+     * - node ids: the node's `id`, connector `from` / `to`, loupe `target`, mark `anchor`, particle field `target`,
      *   physics body `text` / `node`, and the node part of build `after` (`node` or `node#build`);
      * - slide ids: zoom `target`;
      * - recursively, build `set` patches and the children of `stack`, `row`, `column` and `loupe`.
@@ -361,6 +361,7 @@ object DeckSlideEdits {
             return obj.ids("id", rename = node)
                 .at("connector") { it.inObject { c -> c.ids("from", "to", rename = node) } }
                 .at("loupe") { children(it.inObject { l -> l.ids("target", rename = node) }) }
+                .at("mark") { it.inObject { m -> m.ids("anchor", rename = node) } }
                 .at("stack", children).at("row", children).at("column", children)
                 .at("particles") { p ->
                     p.inObject { particles ->
