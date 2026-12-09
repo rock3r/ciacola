@@ -289,7 +289,7 @@ object MotionPresetDeclarations {
             isEmphasis = true,
             args = listOf(
                 // Unset means the theme accent; this default only shows where no theme is at hand.
-                ParamSpec.ColorParam("color", label = "Tint colour", defaultValue = Color(0xFFFF9F0A)),
+                ParamSpec.ColorParam("color", label = "Tint color", defaultValue = Color(0xFFFF9F0A)),
                 ParamSpec.FloatParam("strength", label = "Strength", defaultValue = 1f, range = 0f..1f, step = 0.05f),
                 ParamSpec.FloatParam("cycles", label = "Pulses", defaultValue = 1f, range = 0f..50f, step = 0.25f),
             ),
@@ -309,8 +309,8 @@ object MotionPresetDeclarations {
                 ParamSpec.IntParam("count", label = "Copies (no repeat)", defaultValue = 30, range = 1..RepeatDefaults.COPY_BUDGET),
                 ParamSpec.FloatParam("distance", label = "Step (no repeat)", defaultValue = 3f, range = 0f..100f, step = 0.5f),
                 ParamSpec.FloatParam("angle", label = "Direction (no repeat, deg)", defaultValue = 45f, range = -180f..180f, step = 1f),
-                ParamSpec.ColorParam("nearColor", label = "Near colour (no repeat)", defaultValue = Color(0xFFFF9F0A)),
-                ParamSpec.ColorParam("farColor", label = "Far colour (no repeat)", defaultValue = Color(0xFF1A1426)),
+                ParamSpec.ColorParam("nearColor", label = "Near color (no repeat)", defaultValue = Color(0xFFFF9F0A)),
+                ParamSpec.ColorParam("farColor", label = "Far color (no repeat)", defaultValue = Color(0xFF1A1426)),
             ),
             defaultDurationMs = 4000,
             defaultCurve = Curve.Linear,

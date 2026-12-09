@@ -96,7 +96,7 @@ internal fun BuildTintInspectorSection(
             )
         }
         Text(
-            text = "A hex colour (#RRGGBB) or a theme token such as accent. Unset plays the slide's accent.",
+            text = "A hex color (#RRGGBB) or a theme token such as accent. Unset plays the slide's accent.",
             style = studioCaptionStyle(),
             color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
         )
