@@ -181,4 +181,35 @@ class DeliveryPieceParityTest {
         assertEquals(slot("go#0").endMs, pieces[0].endMs)
         assertEquals(slot("on#0").startMs, pieces[1].startMs)
     }
+
+    @Test
+    fun aPaintedSpaceInAMixedGapIsNeverDropped() {
+        // "a", a space with a background, a plain space, "b". The painted space must stay drawn in
+        // a piece, and no piece may cut through a delivery word. A piece "a " fails the offscreen
+        // check, so the renderer falls back to one piece for the line.
+        val text = buildAnnotatedString {
+            append("a")
+            withStyle(SpanStyle(background = Color.Yellow)) { append(" ") }
+            append(" b")
+        }
+        val planned = plan(text.text, DeliveryBy.Word)
+        assertEquals(listOf("a#0", "b#0"), planned.rows.map { it.address })
+        val build = TextContentV2.Build(
+            content = StyledTextV2(text, style, maxWidthPx = 1400),
+            granularity = PartitionGranularity.Word,
+            effect = EffectCallV2(BuildEffects.DISSOLVE, EffectBuildKind.Enter, EffectArgs.Empty, CurveV2.Linear),
+            schedule = planned.schedule,
+            elapsedMs = 0f,
+        )
+        val plan = renderer.planBuild(build, measurer, density, config = config)
+        assertTrue(plan.partition.admitted, "drawn in pieces: ${plan.partition.refusalReason}")
+        val pieces = plan.pieceTimings.sortedBy { it.piece.start }
+        assertTrue(pieces.any { it.piece.start <= 1 && it.piece.end >= 2 }, "the painted space is drawn in a piece")
+        for (word in TextTokenizer.deliveryWordRanges(text.text)) {
+            assertTrue(
+                pieces.any { it.piece.start <= word.start && it.piece.end >= word.end },
+                "no piece cuts through the word at ${word.start}",
+            )
+        }
+    }
 }

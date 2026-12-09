@@ -29,7 +29,6 @@ import dev.bnorm.storyboard.text.magic.MagicTextDiff
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.EffectiveFontFeatureConfig
 import dev.sebastiano.ciacola.core.fonts.effectiveFeatureConfigForTextNode
-import dev.sebastiano.ciacola.document.TextTokenizer
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -474,7 +473,6 @@ internal object TwoConditionPartitioner {
         val result = mutableListOf<CandidateSpan>()
         val allWordInfos = mutableListOf<WordCandidateInfo>()
         var nextWordGroupId = 0
-        val sharedWords = if (requestedGranularity == PartitionGranularity.Line) emptyList() else TextTokenizer.deliveryWordRanges(raw)
 
         for (line in 0 until wholeLayout.lineCount) {
             val lineStart = wholeLayout.getLineStart(line).coerceIn(0, raw.length)
@@ -500,30 +498,32 @@ internal object TwoConditionPartitioner {
                 continue
             }
 
-            // Words come from the delivery segmenter the planner uses, clipped to this line, so each
-            // piece is one timeline row. The one exception is whitespace that draws something
-            // (Underline, LineThrough or a background): split there, the decoration would show a
-            // seam, so the words on both sides stay one piece and play on the union of their rows.
-            fun decorated(from: Int, to: Int) = (from until to).all { hasSpaceVisibleDecoration(text, style, it) }
-            val lineWords = sharedWords.filter { it.start < lineEnd && it.end > lineStart }
-            var idx = 0
-            while (idx < lineWords.size) {
-                var runStart = maxOf(lineWords[idx].start, lineStart)
-                if (idx == 0 && decorated(lineStart, runStart)) runStart = lineStart
-                var runEnd = minOf(lineWords[idx].end, lineEnd)
-                while (idx + 1 < lineWords.size && decorated(runEnd, lineWords[idx + 1].start)) {
-                    idx++
-                    runEnd = minOf(lineWords[idx].end, lineEnd)
+            // Split the line into runs at plain, undecorated whitespace. The planner's delivery words
+            // (TextTokenizer.deliveryWordRanges) split at every whitespace character, so each run is
+            // one or more whole delivery words. Whitespace that draws something (Underline,
+            // LineThrough or a background) stays inside its run: splitting there would show a seam,
+            // so words joined by it are one piece that plays on the union of their rows.
+            var cursor = lineStart
+            while (cursor < lineEnd) {
+                while (cursor < lineEnd && raw[cursor].isWhitespace() && !hasSpaceVisibleDecoration(text, style, cursor)) {
+                    cursor++
                 }
-                if (idx == lineWords.lastIndex && decorated(runEnd, lineEnd)) runEnd = lineEnd
-                idx++
-                if (runEnd > runStart) {
+                if (cursor >= lineEnd) break
+                val runStart = cursor
+                while (cursor < lineEnd) {
+                    val ch = raw[cursor]
+                    if (ch.isWhitespace() && !hasSpaceVisibleDecoration(text, style, cursor)) {
+                        break
+                    }
+                    cursor++
+                }
+                if (cursor > runStart) {
                     allWordInfos += WordCandidateInfo(
                         start = runStart,
-                        end = runEnd,
+                        end = cursor,
                         line = line,
                         wordGroupId = nextWordGroupId++,
-                        isFullLine = runStart == lineStart && runEnd == lineEnd,
+                        isFullLine = runStart == lineStart && cursor == lineEnd,
                     )
                 }
             }
