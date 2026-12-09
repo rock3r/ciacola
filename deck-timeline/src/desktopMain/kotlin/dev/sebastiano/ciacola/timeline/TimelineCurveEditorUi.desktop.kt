@@ -101,6 +101,8 @@ private fun displayNameForDocumentCurve(curve: Curve): String = TimelineDisplayN
 /**
  * Interactive Cubic-Bezier & Spring Curve Editor wired directly to [DeckDocumentStore] via
  * explicit gesture transactions (`beginGesture` / `commitActiveGesture` / `cancelActiveGesture`).
+ * [onPresetPicked] runs after a quick curve or a Preset entry was applied through [onCurveChanged]
+ * (never for a drag or a typed value), so the caller can play the animation with its new curve.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -112,7 +114,12 @@ fun DocumentTimelineCurveEditor(
     onCancelGesture: () -> Unit,
     onCurveChanged: (curve: Curve, inGesture: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onPresetPicked: () -> Unit = {},
 ) {
+    fun pickPreset(preset: Curve) {
+        onCurveChanged(preset, false)
+        onPresetPicked()
+    }
     val globalColors = JewelTheme.globalColors
     val focusRingColor = rememberAccessibleFocusRingColor()
 
@@ -151,7 +158,7 @@ fun DocumentTimelineCurveEditor(
                     enabled = LocalInspectorEnabled.current,
                     startIndex = { quickPresets.indices.firstOrNull(::isQuickSelected) ?: 0 },
                     itemLabel = ::quickLabel,
-                ) { index, _ -> onCurveChanged(quickPresets[index].curve, false) }
+                ) { index, _ -> pickPreset(quickPresets[index].curve) }
                 .testTag("ciacola-inspector-curve-quick"),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -164,7 +171,7 @@ fun DocumentTimelineCurveEditor(
                     chipModifier = Modifier.rovingFocusItem(quickRoving, index, focusRingColor),
                 ) {
                     quickRoving.current = index
-                    onCurveChanged(preset.curve, false)
+                    pickPreset(preset.curve)
                 }
             }
         }
@@ -185,7 +192,7 @@ fun DocumentTimelineCurveEditor(
                     .weight(1f)
                     .studioActivatableFocus(focusRingColor)
                     .testTag("ciacola-inspector-curve-preset-dropdown"),
-                content = { curvePresetItems(curve) { picked -> onCurveChanged(picked, false) } },
+                content = { curvePresetItems(curve) { picked -> pickPreset(picked) } },
             )
         }
 

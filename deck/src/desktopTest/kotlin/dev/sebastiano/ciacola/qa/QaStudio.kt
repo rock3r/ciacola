@@ -1094,6 +1094,7 @@ fun launchStudio(
                                 presentedSlideId = timelineController.currentPresentedSlideId,
                                 onFinished = { done -> if (timelineController.stagePreview == done) timelineController.stagePreview = null },
                             )
+                            dev.sebastiano.ciacola.timeline.StopPlayOncePreviewOnInterrupt(timelineController)
                             StageShortcutToastOverlay(
                                 toast = studioWorkspace.lastShortcutToast,
                                 enabled = studioWorkspace.mode != StudioMode.Present,

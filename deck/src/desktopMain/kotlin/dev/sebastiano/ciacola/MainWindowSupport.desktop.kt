@@ -82,6 +82,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineStageOverlay
 import dev.sebastiano.ciacola.studio.StagePreviewOverlay
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
+import dev.sebastiano.ciacola.timeline.StopPlayOncePreviewOnInterrupt
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -167,6 +168,8 @@ internal fun rememberDirectEditStageDecorator(
                     presentedSlideId = timelineController.currentPresentedSlideId,
                     onFinished = { done -> if (timelineController.stagePreview == done) timelineController.stagePreview = null },
                 )
+                // A click, a scrub or a step elsewhere stops a play-once preview early.
+                StopPlayOncePreviewOnInterrupt(timelineController)
                 StageShortcutToastOverlay(
                     toast = studioWorkspace.lastShortcutToast,
                     enabled = studioWorkspace.mode != StudioMode.Present,

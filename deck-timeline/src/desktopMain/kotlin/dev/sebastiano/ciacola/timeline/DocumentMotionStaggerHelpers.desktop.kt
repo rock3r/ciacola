@@ -186,6 +186,8 @@ internal fun InteractivePhaseBarsEditor(
     /** The phase picked in the timeline (or here): its lane shows as selected. */
     selectedPhase: SlotPhase? = null,
     onPhaseSelected: (SlotPhase) -> Unit = {},
+    /** Runs after a phase's curve preset was applied through [onPhaseUpdated]. */
+    onCurvePresetPicked: () -> Unit = {},
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
@@ -475,6 +477,7 @@ internal fun InteractivePhaseBarsEditor(
             onBeginGesture = onBeginGesture,
             onCommitGesture = onCommitGesture,
             onPhaseUpdated = onPhaseUpdated,
+            onCurvePresetPicked = onCurvePresetPicked,
         )
     }
 }
@@ -507,6 +510,7 @@ private fun PhaseTimingGrid(
     onBeginGesture: (SlotPhase) -> Unit,
     onCommitGesture: () -> Unit,
     onPhaseUpdated: (phase: SlotPhase, delayMs: Int?, durationMs: Int?, curve: Curve?, inGesture: Boolean) -> Unit,
+    onCurvePresetPicked: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -561,7 +565,10 @@ private fun PhaseTimingGrid(
                     },
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),
                     content = {
-                        curvePresetItems(timing.curve) { curve -> onPhaseUpdated(phase, delayMs, durationMs, curve, false) }
+                        curvePresetItems(timing.curve) { curve ->
+                            onPhaseUpdated(phase, delayMs, durationMs, curve, false)
+                            onCurvePresetPicked()
+                        }
                     },
                 )
             }

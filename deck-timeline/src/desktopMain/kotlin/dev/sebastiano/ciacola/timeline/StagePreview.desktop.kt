@@ -28,7 +28,8 @@ sealed interface StagePreview {
 
 /**
  * [build] in place of build [buildIndex] of node [nodeId] on slide [slideId], or added to the node
- * when [buildIndex] is `null` (the Add Animation browser).
+ * when [buildIndex] is `null` (the Add Animation browser). Only [build] moves: the rest of the slide
+ * stays as it rests on Build Step [restStep] (the build's own step when `null`).
  */
 @Immutable
 data class StageEffectPreview(
@@ -38,6 +39,7 @@ data class StageEffectPreview(
     val build: Build,
     override val sweepMs: Int,
     override val once: Boolean = false,
+    val restStep: Int? = null,
 ) : StagePreview {
     override fun showsOn(slideId: String?): Boolean = slideId == this.slideId
 }
@@ -70,31 +72,94 @@ object StagePreviewDocuments {
     }
 
     /**
-     * The deck with only the slide of [preview] playing and the previewed build in place, or `null`
-     * when the slide or node is gone. A build on step 0 plays with the slide, which a one-slide play
-     * cannot replay, so an empty step is put in front and the build plays on step 1.
+     * The deck with only the slide of [preview] playing and only the previewed build moving, or
+     * `null` when the slide or node is gone. The build gets a Build Step of its own right after the
+     * step the stage rests on, and the preview plays from that rest into the new step: every other
+     * element stays exactly as it rests, and nothing else on the slide builds again.
+     *
+     * The previewed node keeps its own build order around the build: the builds that play before it
+     * have played at the rest step, and the builds that play after it wait until after the new step.
+     * So the build plays from the state it starts from in the deck, even when the stage rests after a
+     * later build on the same node.
+     *
+     * A `perBeat` chart that is still delivering its pieces at the rest step delivers its next piece
+     * on the new step, because a document cannot pause that delivery.
      */
     fun effectScene(document: DeckDocument, preview: StageEffectPreview): StagePreviewScene? {
-        DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
-        var doc = DocumentTimelineMutationSupport.updateNodeOnSlide(document, preview.slideId, preview.nodeId) { node ->
-            val index = preview.buildIndex
-            val builds = if (index != null && index in node.builds.indices) {
-                node.builds.toMutableList().also { it[index] = preview.build }
-            } else {
-                node.builds + preview.build
-            }
+        val original = DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
+        val rest = (preview.restStep ?: preview.build.beat).coerceAtLeast(0)
+        val step = rest + 1
+        val builds = isolatedBuilds(original.builds, preview.buildIndex, preview.build, rest)
+        // A new build may sit on a step the slide does not have yet (Add Animation adds it), and the
+        // builds that wait for the preview may need the step after it.
+        val needed = (builds.maxOfOrNull { it.beat } ?: step).coerceAtLeast(step)
+        var doc = document.copy(
+            slides = document.slides.map { slide ->
+                val missing = (needed - slide.beats.size).coerceAtLeast(0)
+                if (slide.id != preview.slideId || missing == 0) slide else slide.copy(beats = slide.beats + List(missing) { BeatSpec() })
+            },
+        )
+        doc = DeckStructureEdits.insertBeat(doc, preview.slideId, step)
+        // The new step times the build like its own step does: a duration, curve or stagger the build
+        // inherits from its step's phases still applies in the preview.
+        val own = document.slides.first { it.id == preview.slideId }.beats.getOrNull(preview.build.beat)
+        if (own != null) {
+            doc = doc.copy(
+                slides = doc.slides.map { slide ->
+                    if (slide.id != preview.slideId) {
+                        slide
+                    } else {
+                        slide.copy(beats = slide.beats.toMutableList().also { it[step] = BeatSpec(phases = own.phases, stagger = own.stagger) })
+                    }
+                },
+            )
+        }
+        doc = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, preview.slideId, preview.nodeId) { node ->
             node.copy(builds = builds)
         }
-        var beat = preview.build.beat
-        if (beat == 0) {
-            doc = DeckStructureEdits.insertBeat(doc, preview.slideId, 0)
-            beat = 1
+        val only = doc.slides.first { it.id == preview.slideId }
+        return StagePreviewScene(playing(doc, listOf(only)), PreviewPoint(0, rest), PreviewPoint(0, step))
+    }
+
+    /**
+     * The builds of the previewed node, with [build] alone on step `rest + 1` in place of build
+     * [buildIndex] (or added after the others when `null`). The steps are numbered as they are after
+     * the new step is inserted. The builds that play before [build] in the deck move to [rest] at the
+     * latest, and the builds that play after it move to `rest + 2` at the earliest. Each group keeps
+     * its play order (step, then list order), so the node resolves to the same state.
+     */
+    private fun isolatedBuilds(builds: List<Build>, buildIndex: Int?, build: Build, rest: Int): List<Build> {
+        val step = rest + 1
+        val target = buildIndex?.takeIf { it in builds.indices }
+        val others = builds.withIndex().filter { it.index != target }
+        // Play order: by step, then by list order. A new build plays after the builds on its step.
+        fun playsBefore(other: IndexedValue<Build>): Boolean = when {
+            other.value.beat != build.beat -> other.value.beat < build.beat
+            target == null -> true
+            else -> other.index < target
         }
-        val edited = doc.slides.first { it.id == preview.slideId }
-        // A new build may sit on a step the slide does not have yet (Add Animation adds it).
-        val missing = (beat + 1 - edited.beats.size).coerceAtLeast(0)
-        val only = edited.copy(beats = edited.beats + List(missing) { BeatSpec() })
-        return StagePreviewScene(playing(doc, listOf(only)), PreviewPoint(0, beat - 1), PreviewPoint(0, beat))
+        val (before, after) = others.partition(::playsBefore)
+        fun inPlayOrder(group: List<IndexedValue<Build>>) =
+            group.sortedWith(compareBy({ it.value.beat }, { it.index })).map { it.value }
+        val settled = inPlayOrder(before).map { it.onStep(minOf(it.beat, rest)) }
+        val waiting = inPlayOrder(after).map { it.onStep(maxOf(if (it.beat >= step) it.beat + 1 else it.beat, step + 1)) }
+        return settled + build.onStep(step, chained = false) + waiting
+    }
+
+    /**
+     * This build on Build Step [step]. It stays chained after another build only when [chained] is
+     * `true` and its step does not change, so it never waits for a build on a different step.
+     */
+    private fun Build.onStep(step: Int, chained: Boolean = true): Build {
+        val keep = chained && step == beat
+        return when (this) {
+            is Build.Enter -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Exit -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Emphasis -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Change -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Playback -> copy(beat = step)
+            is Build.Sim -> copy(beat = step)
+        }
     }
 
     /**
@@ -130,16 +195,28 @@ object StagePreviewDocuments {
  * play-on-choose after a picker applied its edit. Does nothing when the build is gone.
  */
 internal fun DocumentTimelineController.playChosenBuild(slideId: String, nodeId: String, buildIndex: Int) {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return
-    val build = node.builds.getOrNull(buildIndex) ?: return
-    stagePreview = StageEffectPreview(slideId, nodeId, buildIndex, build, stageSweepMs(build), once = true)
+    chosenBuildPreview(slideId, nodeId, buildIndex)?.let { stagePreview = it }
 }
 
 /** As [playChosenBuild], for the transition now stored on [fromSlideId]. */
 internal fun DocumentTimelineController.playChosenTransition(fromSlideId: String, toSlideId: String) {
-    if (store.document.slides.none { it.id == fromSlideId }) return
+    chosenTransitionPreview(fromSlideId, toSlideId)?.let { stagePreview = it }
+}
+
+/** The play-once preview of build [buildIndex] of node [nodeId], as the document now has it; `null` when it is gone. */
+internal fun DocumentTimelineController.chosenBuildPreview(slideId: String, nodeId: String, buildIndex: Int): StageEffectPreview? {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return null
+    val build = node.builds.getOrNull(buildIndex) ?: return null
+    // The slide rests where the stage shows it; on another slide, as on the build's own step.
+    val restStep = currentPresentedBeatIndex.takeIf { currentPresentedSlideId == slideId }
+    return StageEffectPreview(slideId, nodeId, buildIndex, build, stageSweepMs(build), once = true, restStep = restStep)
+}
+
+/** The play-once preview of the transition now stored on [fromSlideId]; `null` when the slide is gone. */
+internal fun DocumentTimelineController.chosenTransitionPreview(fromSlideId: String, toSlideId: String): StageTransitionPreview? {
+    if (store.document.slides.none { it.id == fromSlideId }) return null
     val transition = effectiveTransitionSpec(fromSlideId)
-    stagePreview = StageTransitionPreview(fromSlideId, toSlideId, transition, stageSweepMs(transition), once = true)
+    return StageTransitionPreview(fromSlideId, toSlideId, transition, stageSweepMs(transition), once = true)
 }
 
 /**
