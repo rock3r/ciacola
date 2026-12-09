@@ -1275,8 +1275,8 @@ fun launchStudio(
             val activeSlideIdForSync = activeNonSkipped.getOrNull(activeSceneIndex)?.id
             val isPresenterVisibleProvider = remember { { presenterWinHolder?.visible == true } }
             studioWorkspace.isPresenterVisibleProvider = isPresenterVisibleProvider
-            val isAudiencePresentingProvider = remember(studioWorkspace) { { studioWorkspace.isAudiencePresenting } }
-            reviewStageCoordinator.isAudiencePresentingProvider = isAudiencePresentingProvider
+            // As in Main: only a stage in front of an audience hides agent feedback.
+            reviewStageCoordinator.isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider
             StudioWorkspaceSyncEffects(
                 workspace = studioWorkspace,
                 activeSlideId = activeSlideIdForSync,
@@ -1590,7 +1590,7 @@ fun launchStudio(
                 syncController = syncController.takeIf { mountSyncGate },
                 store = store,
                 onAllowClose = {},
-                isAudiencePresentingProvider = { studioWorkspace.isAudiencePresenting },
+                isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider,
             )
             val fullDecorator = remember(deckMenuWindow, syncGateWindow, presenterWindow, shellWindow, studioWindow, slideReviewWindow) {
                 deckMenuWindow.decorator +

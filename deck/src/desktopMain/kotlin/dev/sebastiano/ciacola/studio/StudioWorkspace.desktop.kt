@@ -338,6 +338,19 @@ class StudioWorkspaceController(
         get() = mode == StudioMode.Present || isFullscreenPresenting || isPresenterVisibleProvider()
 
     /**
+     * `true` when the Story stage is in front of an audience: Clean Show Mode ([StudioMode.Present])
+     * or fullscreen presenting. Agent feedback (Ask Agent, the review composer and pin popups, agent
+     * replies read from disk, and deck sync notices) stays hidden then. Unlike [isAudiencePresenting],
+     * an open Presenter View alone does not count: the author can keep it open while editing or
+     * reviewing, and the Story window then still shows Studio, not the audience view.
+     */
+    val isStageShownToAudience: Boolean
+        get() = mode == StudioMode.Present || isFullscreenPresenting
+
+    /** [isStageShownToAudience] as one stable lambda, for hosts that take a `() -> Boolean` provider. */
+    val stageShownToAudienceProvider: () -> Boolean = { isStageShownToAudience }
+
+    /**
      * `true` when edit-time timeline playhead/location/snapshot syncing should pause because
      * presenting is active and the timeline is not visibly shown for editing.
      */
@@ -719,7 +732,7 @@ class StudioWorkspaceController(
      * when the composer cannot open.
      */
     fun askAgentAbout(nodeIds: List<String> = elementController.editTargetIds()): Boolean {
-        if (isAudiencePresenting) return false
+        if (isStageShownToAudience) return false
         val open = onAskAgentAbout ?: return false
         // The composer takes the keyboard; a half-finished drag or inline text edit must not stay
         // live underneath it.
@@ -734,7 +747,7 @@ class StudioWorkspaceController(
      * composer cannot open.
      */
     fun askAgentAboutAnimation(request: ReviewAnimationRequest): Boolean {
-        if (isAudiencePresenting) return false
+        if (isStageShownToAudience) return false
         val open = onAskAgentAboutAnimation ?: return false
         cancelAnyActiveGesture()
         elementController.saveInlineTextEdit()
