@@ -79,8 +79,8 @@ object TextGlyphPresetDeclarations {
     /**
      * Lint for the glyph presets beyond the generic argument checks:
      * - `AURORA_FILL_COLORS_INVALID` (error): `colors` must list 2 or 3 hex colours or theme tokens.
-     * - `TEXT_GLYPH_EFFECT_WHOLE_NODE` (warning): `outlineDraw` and `auroraFill` paint glyphs, so on a
-     *   text node with `by: whole` or `child` they cannot draw (`outlineDraw` then only fades in).
+     *
+     * On the whole text node, both presets are drawn by character ([PieceDelivery.glyphDrawUnit]).
      */
     fun lint(
         effectId: String,
@@ -108,16 +108,7 @@ object TextGlyphPresetDeclarations {
                 }
             }
         }
-        val paintsGlyphs = effectId == OUTLINE_DRAW || effectId == AURORA_FILL
-        if (paintsGlyphs && node.text != null && (by == DeliveryBy.Whole || by == DeliveryBy.Child)) {
-            issues += DocumentIssue(
-                severity = IssueSeverity.LintWarning,
-                code = "TEXT_GLYPH_EFFECT_WHOLE_NODE",
-                address = "$address/by",
-                message = "'$effectId' paints the glyphs of each text piece; use 'by: paragraph', 'word' or 'character'" +
-                    (if (effectId == OUTLINE_DRAW) " (on the whole node it only fades in)." else " (on the whole node it draws nothing)."),
-            )
-        }
+        // On the whole text node, glyph painting is drawn by character (PieceDelivery.glyphDrawUnit).
     }
 
     private fun isColorArg(raw: String): Boolean =

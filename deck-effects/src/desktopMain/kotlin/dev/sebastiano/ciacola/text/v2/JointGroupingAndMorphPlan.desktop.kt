@@ -15,6 +15,7 @@ import dev.bnorm.storyboard.text.magic.MorphBy
 import dev.bnorm.storyboard.text.magic.TokenMatch
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.TextToken
 import dev.sebastiano.ciacola.document.TextTokenizer
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import kotlin.math.abs
@@ -684,6 +685,18 @@ internal object JointGroupingPlanner {
      * `[minStart..maxEnd]` and the first member slot's curve (matching morph slot timing).
      * Never invents stagger or keyboard timing on the renderer side.
      */
+    /**
+     * The tokens of [wholeText] in the unit [schedule] was planned in: [pieceUnit], or a coarser
+     * word or paragraph unit when the pieces are drawn finer than they are timed. Addresses carry
+     * only text and occurrence, not the unit, so a character can share an address with a
+     * one-letter paragraph: the unit whose tokens match the most slots wins (the finest on a tie).
+     */
+    internal fun scheduleTokens(wholeText: String, pieceUnit: DeliveryBy, schedule: PieceScheduleV2): List<TextToken> =
+        listOf(pieceUnit, DeliveryBy.Word, DeliveryBy.Paragraph).distinct()
+            .map { unit -> TextTokenizer.tokenizeForDelivery(wholeText, unit) }
+            .maxByOrNull { tokens -> tokens.count { schedule.slotFor(it.address) != null || schedule.slotFor(it.exitAddress) != null } }
+            .orEmpty()
+
     fun buildBuildPlan(
         partition: AdmittedPartition,
         schedule: PieceScheduleV2,
@@ -701,7 +714,11 @@ internal object JointGroupingPlanner {
             PartitionGranularity.Word -> DeliveryBy.Word
             PartitionGranularity.Line, PartitionGranularity.Paragraph -> DeliveryBy.Paragraph
         }
-        val tokens = TextTokenizer.tokenizeForDelivery(partition.wholeText.text, deliveryBy)
+        val wholeText = partition.wholeText.text
+        // The schedule's unit can be coarser than the pieces: a glyph effect by paragraph is drawn
+        // by character (`PieceDelivery.glyphDrawUnit`), and each character then takes the slot of
+        // the paragraph that holds it ([scheduleTokens]).
+        val tokens = scheduleTokens(wholeText, deliveryBy, schedule)
         val timings = ArrayList<BuildPieceTiming>(pieces.size)
         val fallbackEnd = schedule.totalDurationMs.coerceAtLeast(1)
 

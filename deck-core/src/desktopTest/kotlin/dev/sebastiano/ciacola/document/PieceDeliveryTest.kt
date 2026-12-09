@@ -129,6 +129,32 @@ class PieceDeliveryTest {
     }
 
     @Test
+    fun `keyboard on whole text is typed character by character`() {
+        // Without a duration the typing speed sets the length: one keystroke per character.
+        val typed = track(text("abcd", Build.Enter(beat = 1, effect = "keyboard")))
+        val slots = typed.pieces!!.slots
+        assertEquals(4, slots.size)
+        assertEquals(0, slots.first().startMs)
+        assertTrue(slots.zipWithNext().all { (a, b) -> b.startMs > a.startMs }, "$slots")
+        // A duration fits the keystrokes into it: the last one ends with the build.
+        val fitted = track(text("abcd", Build.Enter(beat = 1, effect = "keyboard", durationMs = 1000)))
+        assertEquals(1000, fitted.pieces!!.spanMs)
+        assertEquals(1000, fitted.endMs - fitted.startMs)
+        // A single character has one keystroke at 0: it still lasts the whole duration.
+        val single = track(text("a", Build.Enter(beat = 1, effect = "keyboard", durationMs = 1000)))
+        assertEquals(1000, single.pieces!!.spanMs)
+        assertEquals(1000, single.endMs - single.startMs)
+    }
+
+    @Test
+    fun `repeater presets play on the whole node`() {
+        for (by in listOf(DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character)) {
+            val depth = track(text("ab cd", Build.Emphasis(beat = 1, effect = "depthStack", by = by)))
+            assertNull(depth.pieces, "$by")
+        }
+    }
+
+    @Test
     fun `units a node or effect cannot split fall back to whole-node timing`() {
         val shape = NodeSpec(id = "s", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
         val wordOnShape = track(shape.copy(builds = listOf(build("enter", DeliveryBy.Word, Stagger(ms = 50)))))

@@ -464,11 +464,14 @@ object SegmentPlanner {
                     is Build.Exit -> build.effect
                     is Build.Emphasis -> build.effect
                 }
-                val by = when (build) {
+                var by = when (build) {
                     is Build.Enter -> build.by
                     is Build.Exit -> build.by
                     is Build.Emphasis -> build.by
                 }
+                // `keyboard` types whole text by character too (KeyboardTyping.typesWholeText).
+                val typesWhole = KeyboardTyping.typesWholeText(effectId, by, node)
+                if (typesWhole) by = DeliveryBy.Character
                 val stagger = when (build) {
                     is Build.Enter -> build.stagger
                     is Build.Exit -> build.stagger
@@ -532,14 +535,14 @@ object SegmentPlanner {
                         beat = build.beat,
                         by = by,
                         stagger = stagger,
-                        durationMs = spanMs,
+                        durationMs = if (typesWhole) KeyboardTyping.KEYSTROKE_MS else spanMs,
                         curve = curve,
                         phase = task.phase,
                         effectDecl = effectDecl,
                         args = args,
                         isExit = build is Build.Exit,
                         themeTypography = themeTypography,
-                    )
+                    ).let { if (typesWhole) KeyboardTyping.fitToDuration(it, build.durationMs ?: phaseTiming?.durationMs) else it }
                     TrackPlan(
                         nodeId = node.id,
                         buildId = build.id,

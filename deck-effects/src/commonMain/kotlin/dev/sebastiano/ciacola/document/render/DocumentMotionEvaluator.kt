@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.PieceDelivery
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
@@ -132,9 +133,9 @@ object DocumentMotionEvaluator {
         if (incomingTransition?.text?.get(rawNode.id)?.by == MorphBy.Character) return true
         for (build in rawNode.builds) {
             when (build) {
-                is Build.Enter -> if (build.by == DeliveryBy.Character || build.effect == BuildEffects.KEYBOARD) return true
-                is Build.Exit -> if (build.by == DeliveryBy.Character || build.effect == BuildEffects.KEYBOARD) return true
-                is Build.Emphasis -> if (build.by == DeliveryBy.Character) return true
+                is Build.Enter -> if (build.by == DeliveryBy.Character || build.effect == BuildEffects.KEYBOARD || PieceDelivery.glyphDrawUnit(build.effect, build.by) != null) return true
+                is Build.Exit -> if (build.by == DeliveryBy.Character || build.effect == BuildEffects.KEYBOARD || PieceDelivery.glyphDrawUnit(build.effect, build.by) != null) return true
+                is Build.Emphasis -> if (build.by == DeliveryBy.Character || PieceDelivery.glyphDrawUnit(build.effect, build.by) != null) return true
                 is Build.Change -> if (build.morph?.by == MorphBy.Character) return true
                 is Build.Playback, is Build.Sim -> Unit
             }
@@ -880,18 +881,25 @@ object DocumentMotionEvaluator {
 
         // Text-level delivery (word / character / paragraph or keyboard effect on text)
         // The planner leaves `pieces` empty when the unit cannot split this node or effect.
+        // A glyph effect (tracking, axes, scramble, outline, aurora) on whole text is drawn by
+        // character: the whole node has no glyphs to move or paint.
+        val glyphBy = if (resolvedNode.text != null) PieceDelivery.glyphDrawUnit(effectId, by) else null
         val isTextPieceDelivery = resolvedNode.text != null &&
-            (effectId == BuildEffects.KEYBOARD || (track.pieces != null && by != DeliveryBy.Child && by != DeliveryBy.Whole))
+            (
+                effectId == BuildEffects.KEYBOARD ||
+                    glyphBy != null ||
+                    (track.pieces != null && by != DeliveryBy.Child && by != DeliveryBy.Whole)
+                )
 
         if (isTextPieceDelivery) {
             val durMs = track.textSpanMs(reducedMotion).coerceAtLeast(1)
             // Before the build starts (its delay) the elapsed time stays below 0, so an instant first
             // piece (appear, or the first character after skipped whitespace) is not shown early (#307).
             val elapsedMs = (clock.t - startMs.toFloat()).coerceIn(TEXT_BUILD_NOT_STARTED_MS, durMs.toFloat())
-            val effectiveBy = if (effectId == BuildEffects.KEYBOARD && by == DeliveryBy.Whole) {
-                DeliveryBy.Character
-            } else {
-                by
+            val effectiveBy = when {
+                glyphBy != null -> glyphBy
+                effectId == BuildEffects.KEYBOARD && by == DeliveryBy.Whole -> DeliveryBy.Character
+                else -> by
             }
             onTextBuild(
                 DocumentTextRenderState.Build(

@@ -139,11 +139,6 @@ internal object EffectCatalog {
         "moveIn" to EffectPreviewHint(direction = "left"),
         "wipe" to EffectPreviewHint(direction = "right"),
         "lineDraw" to EffectPreviewHint(subject = EffectPreviewSubject.Shape),
-        // These spread their motion over the pieces of the text: played on the whole node they
-        // do nothing, so their previews deliver the sample per character.
-        "trackingBreathe" to EffectPreviewHint(by = DeliveryBy.Character),
-        "axisWave" to EffectPreviewHint(by = DeliveryBy.Character),
-        "auroraFill" to EffectPreviewHint(by = DeliveryBy.Word),
     )
 
     fun categoryOf(decl: BuildEffectDeclaration): EffectCategory = when {

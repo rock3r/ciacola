@@ -92,15 +92,19 @@ class TextGlyphPresetLintTest {
     }
 
     @Test
-    fun `glyph painting on the whole node warns`() {
+    fun `glyph painting on the whole node is drawn by character without a warning`() {
         val outline = issuesFor("""{ "kind": "enter", "beat": 1, "effect": "outlineDraw" }""")
-        val warning = outline.single { it.code == "TEXT_GLYPH_EFFECT_WHOLE_NODE" }
-        assertEquals(IssueSeverity.LintWarning, warning.severity)
+        assertTrue(outline.none { it.code.startsWith("TEXT_GLYPH") }, "$outline")
         val aurora = issuesFor("""{ "kind": "emphasis", "beat": 1, "effect": "auroraFill", "by": "whole" }""")
-        assertTrue("TEXT_GLYPH_EFFECT_WHOLE_NODE" in aurora.codes(), "$aurora")
-        // hairlineBuild is a layer move, so the whole node is fine.
-        val hairline = issuesFor("""{ "kind": "enter", "beat": 1, "effect": "hairlineBuild" }""")
-        assertTrue("TEXT_GLYPH_EFFECT_WHOLE_NODE" !in hairline.codes(), "$hairline")
+        assertTrue(aurora.none { it.code.startsWith("TEXT_GLYPH") }, "$aurora")
+        assertEquals(DeliveryBy.Character, PieceDelivery.glyphDrawUnit("outlineDraw", DeliveryBy.Whole))
+        assertEquals(DeliveryBy.Character, PieceDelivery.glyphDrawUnit("auroraFill", DeliveryBy.Whole))
+        assertEquals(DeliveryBy.Character, PieceDelivery.glyphDrawUnit("trackingBreathe", DeliveryBy.Paragraph))
+        assertEquals(null, PieceDelivery.glyphDrawUnit("auroraFill", DeliveryBy.Paragraph))
+        assertEquals(null, PieceDelivery.glyphDrawUnit("axisWave", DeliveryBy.Word))
+        // hairlineBuild is a layer move, so the whole node is drawn whole.
+        assertEquals(null, PieceDelivery.glyphDrawUnit("hairlineBuild", DeliveryBy.Whole))
+        assertEquals(null, PieceDelivery.glyphDrawUnit("rise", DeliveryBy.Whole))
     }
 
     @Test
