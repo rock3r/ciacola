@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.document.MarkStyles
+import dev.sebastiano.ciacola.inspector.element.DocumentMarkOps
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.window.MenuBarScope
 import androidx.compose.ui.window.MenuScope
@@ -163,6 +165,16 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
         withShortcut = withShortcut,
         onClick = { workspace.openAddAnimationForNode() },
     )
+    for ((action, style) in listOf(StudioActions.AddHighlight to MarkStyles.HIGHLIGHTER, StudioActions.AddUnderline to MarkStyles.UNDERLINE)) {
+        CommandItem(
+            workspace,
+            action,
+            enabled = workspace.mode == StudioMode.Edit && !textEditing &&
+                DocumentMarkOps.canAddMark(workspace.elementController),
+            withShortcut = withShortcut,
+            onClick = { DocumentMarkOps.addMark(workspace.elementController, style) },
+        )
+    }
     CommandItem(
         workspace,
         StudioActions.AskAgent,

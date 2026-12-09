@@ -41,6 +41,7 @@ import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
+import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -391,7 +392,19 @@ internal fun DocumentNodeItem(
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
         ?: settledNode.specimen?.ref
         ?: settledNode.id
-    var nodeModifier = modifier
+    // A mark covers its anchored text, not a frame of its own.
+    val markModifier = if (settledNode.kind == NodeKind.Mark) {
+        val settledMark = settledNode.mark!!
+        val markPayload: () -> MarkPayload = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.mark ?: settledMark }) else ({ settledMark })
+        val lookHolder = remember(rawNode.id) { arrayOfNulls<Pair<MarkPayload, MarkLook>>(1) }
+        modifier.markBox(markPayload) {
+            val p = markPayload()
+            lookHolder[0]?.takeIf { it.first == p }?.second ?: MarkLook(p, ctx.colorResolver).also { lookHolder[0] = p to it }
+        }
+    } else {
+        modifier
+    }
+    var nodeModifier = markModifier
         .testTag(if (isGhost) "doc-ghost-node-${rawNode.id}" else "doc-node-${rawNode.id}")
         .let { m ->
             if (isGhost) {
@@ -674,6 +687,7 @@ internal fun DocumentNodeItem(
                 } else {
                     null
                 }
+                ProvideTextGlyphSink(rawNode.id, ctx.slide) {
                 CompositionLocalProvider(LocalLookaheadTextMetricsHolder provides textMetricsHolder) {
                     DocumentTextPayloadView(
                         renderState = renderStateLambda,
@@ -704,6 +718,7 @@ internal fun DocumentNodeItem(
                             null
                         },
                     )
+                }
                 }
             }
             NodeKind.Code -> {
@@ -803,6 +818,17 @@ internal fun DocumentNodeItem(
             )
             NodeKind.Zoom -> DocumentZoomPayloadView(payload = settledNode.zoom!!, ctx = nodeCtx, modifier = nodeModifier)
             NodeKind.Chart -> DocumentChartPayloadView(rawNode = rawNode, payload = settledNode.chart!!, ctx = nodeCtx, modifier = nodeModifier)
+            NodeKind.Mark -> {
+                val settledMark = settledNode.mark!!
+                DocumentMarkPayloadView(
+                    payload = settledMark,
+                    colorResolver = ctx.colorResolver,
+                    modifier = nodeModifier,
+                    pathTrimProvider = if (desc.canHavePathTrim) ({ evalProvider().pathTrim }) else null,
+                    payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.mark ?: settledMark }) else null,
+                    frameTick = { ctx.clockProvider() },
+                )
+            }
             null -> Unit
         }
     }

@@ -133,10 +133,10 @@ internal fun rememberStructuralNodeDescriptors(
                 (hasRestingLoop && rawChild.builds.any { it is Build.Emphasis && it.beat == settledBeat && it.repeat == BuildRepeat.Loop && isContentTierBuild(it) }) ||
                 parentCanDeliverChildren
 
-            val canDrawPath = rawChild.kind == NodeKind.Shape || rawChild.kind == NodeKind.Connector ||
+            val canDrawPath = rawChild.kind == NodeKind.Shape || rawChild.kind == NodeKind.Connector || rawChild.kind == NodeKind.Mark ||
                 settledNode.kind == NodeKind.Shape || settledNode.kind == NodeKind.Connector
             val canHavePathTrim = canDrawPath && (
-                (isPreEntrance && rawChild.builds.any { it is Build.Enter && it.beat == 0 && it.effect == BuildEffects.LINE_DRAW }) ||
+                (isPreEntrance && rawChild.builds.any { it is Build.Enter && it.beat == 0 && (it.effect == BuildEffects.LINE_DRAW || it.effect == BuildEffects.DRAW) }) ||
                     (!beatCtx.isRestingOnSlide && activeBeat != null && rawChild.builds.any { it.beat == activeBeat && isPathTierBuild(it) })
                 )
 

@@ -347,8 +347,8 @@ object DocumentMotionEvaluator {
             if (beat0Enter != null) {
                 nodeVisibleByTimeline = false
                 baseLayer = combineLayerStates(baseLayer, LayerState.Hidden)
-                val canDrawPath = resolvedNode.kind == NodeKind.Shape || resolvedNode.kind == NodeKind.Connector
-                if (beat0Enter.effect == BuildEffects.LINE_DRAW && !reducedMotion && canDrawPath) {
+                val canDrawPath = resolvedNode.kind == NodeKind.Shape || resolvedNode.kind == NodeKind.Connector || resolvedNode.kind == NodeKind.Mark
+                if ((beat0Enter.effect == BuildEffects.LINE_DRAW || beat0Enter.effect == BuildEffects.DRAW) && !reducedMotion && canDrawPath) {
                     pathTrim = BuildEffects.evaluatePath(
                         effectId = beat0Enter.effect,
                         kind = EffectBuildKind.Enter,
@@ -962,7 +962,7 @@ object DocumentMotionEvaluator {
         // Whole-node build dispatch by tier
         when (tier) {
             EffectTier.Path -> {
-                val canDrawPath = resolvedNode.kind == NodeKind.Shape || resolvedNode.kind == NodeKind.Connector
+                val canDrawPath = resolvedNode.kind == NodeKind.Shape || resolvedNode.kind == NodeKind.Connector || resolvedNode.kind == NodeKind.Mark
                 if (reducedMotion || !canDrawPath) {
                     onLayerState(
                         BuildEffects.evaluateLayer(

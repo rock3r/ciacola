@@ -515,6 +515,24 @@ class BuildEffectRegistry(
                     ),
                     defaultDurationMs = 800,
                 ),
+                // A mark's pen: `draw` reveals it along the reading direction, line by line, at one
+                // pen speed; `erase` un-draws it the same way. Only marks have a pen.
+                BuildEffectDeclaration(
+                    id = MarkStyles.DRAW_EFFECT,
+                    tier = EffectTier.Path,
+                    supportedNodeKinds = setOf(NodeKind.Mark),
+                    supportedDirections = MarkStyles.DIRECTIONS,
+                    defaultDurationMs = 600,
+                    defaultCurve = Curve.Linear,
+                ),
+                BuildEffectDeclaration(
+                    id = MarkStyles.ERASE_EFFECT,
+                    tier = EffectTier.Path,
+                    supportedNodeKinds = setOf(NodeKind.Mark),
+                    supportedDirections = MarkStyles.DIRECTIONS,
+                    defaultDurationMs = 500,
+                    defaultCurve = Curve.Linear,
+                ),
                 BuildEffectDeclaration(
                     id = "trace",
                     tier = EffectTier.Content,

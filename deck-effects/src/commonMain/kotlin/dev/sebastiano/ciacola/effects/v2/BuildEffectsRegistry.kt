@@ -27,6 +27,10 @@ object BuildEffects {
     const val SHIMMER = "shimmer"
     const val KEYBOARD = "keyboard"
 
+    /** A mark's pen drawing it in, and erasing it ([MarkPenEffects]). */
+    const val DRAW = "draw"
+    const val ERASE = "erase"
+
     private val allNodes: Set<EffectNodeKind> = EffectNodeKind.entries.toSet()
 
     /** Presets that only drive text glyphs (tracking, font axes, glyph and font swaps). */
@@ -170,6 +174,22 @@ object BuildEffects {
                 EffectParamSpec("direction", EffectParamType.LineDrawDirection),
                 EffectParamSpec("includeEndpoints", EffectParamType.Boolean),
             ),
+        ),
+        EffectDeclaration(
+            id = DRAW,
+            tier = EffectTier.Path,
+            supportedKinds = setOf(EffectBuildKind.Enter),
+            supportedNodeKinds = setOf(EffectNodeKind.Path),
+            unsupportedNodeFallbackId = DISSOLVE,
+            params = listOf(EffectParamSpec("direction", EffectParamType.String)),
+        ),
+        EffectDeclaration(
+            id = ERASE,
+            tier = EffectTier.Path,
+            supportedKinds = setOf(EffectBuildKind.Exit),
+            supportedNodeKinds = setOf(EffectNodeKind.Path),
+            unsupportedNodeFallbackId = DISSOLVE,
+            params = listOf(EffectParamSpec("direction", EffectParamType.String)),
         ),
         EffectDeclaration(
             id = TRACE,
@@ -659,6 +679,7 @@ object BuildEffects {
         curve: CurveV2? = null,
     ): PathTrimState = when (effectId) {
         LINE_DRAW -> LayerEffects.evaluateLineDrawTrim(kind, progress, args, curve)
+        DRAW, ERASE -> MarkPenEffects.evaluate(effectId, kind, progress, args, curve)
         else -> PathTrimState.Full
     }
 

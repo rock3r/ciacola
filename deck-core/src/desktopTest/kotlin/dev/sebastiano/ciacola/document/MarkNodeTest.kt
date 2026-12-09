@@ -1,0 +1,212 @@
+package dev.sebastiano.ciacola.document
+
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/** The `mark` node: JSON, lint, geometry, the pen, the marker band and range remapping. */
+class MarkNodeTest {
+
+    private fun deck(mark: MarkPayload, text: String = "Draw attention here", markParent: String? = null): DeckDocument {
+        val textNode = NodeSpec(id = "t", frame = FrameSpec(100.0, 100.0, 1200.0, 200.0), text = TextPayload(RichTextValue.Plain(text)))
+        val markNode = NodeSpec(id = "m", mark = mark, builds = listOf(Build.Enter(beat = 1, effect = "draw"), Build.Exit(beat = 2, effect = "erase")))
+        val nodes = when (markParent) {
+            "row" -> listOf(textNode, NodeSpec(id = "r", frame = FrameSpec(0.0, 0.0, 100.0, 100.0), row = ContainerPayload(children = listOf(markNode))))
+            else -> listOf(markNode, textNode)
+        }
+        return DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "marks",
+            slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()), nodes = nodes)),
+        )
+    }
+
+    private fun codes(d: DeckDocument) = DeckDocumentCodec.validate(d).map { it.code }
+
+    @Test
+    fun `marks round-trip canonically and a well-formed mark lints clean`() {
+        val d = deck(MarkPayload(anchor = "t", start = 5, end = 14, style = "underline", color = "#FF0000", thickness = 0.1, seed = 3))
+        val printed = CanonicalJson.print(d)
+        assertTrue("\"mark\": {" in printed && "\"anchor\": \"t\"" in printed, printed)
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(printed)).document
+        assertEquals(printed, CanonicalJson.print(decoded))
+        assertEquals(d.slides.single().nodes.first().mark, decoded.slides.single().nodes.first().mark)
+        assertEquals(NodeKind.Mark, d.slides.single().nodes.first().kind)
+        val c = codes(d)
+        assertTrue(c.none { it.startsWith("MARK_") || it.contains("UNKNOWN") || it.startsWith("EFFECT_") }, "$c")
+    }
+
+    @Test
+    fun `a mark with only an anchor reads its defaults`() {
+        val text = """
+            { "format": $CURRENT_DECK_FORMAT_VERSION, "id": "d", "slides": [ { "id": "s", "nodes": [
+              { "id": "m", "mark": { "anchor": "t" } },
+              { "id": "t", "frame": { "x": 0, "y": 0, "w": 400, "h": 100 }, "text": { "value": "Hello" } }
+            ] } ] }
+        """.trimIndent()
+        val mark = assertNotNull(assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(text)).document.slides.single().nodes.first().mark)
+        assertEquals(MarkStyles.HIGHLIGHTER, MarkStyles.styleOf(mark))
+        assertEquals(MarkStyles.SHAPE_MARKER, MarkStyles.shapeOf(mark))
+        assertEquals(0.4, MarkStyles.opacityOf(mark, MarkStyles.HIGHLIGHTER))
+        assertEquals(0 until 5, mark.clampedRange(5))
+    }
+
+    @Test
+    fun `lint warns about bad anchors, ranges, styles and placement without failing to load`() {
+        assertTrue("MARK_UNKNOWN_ANCHOR" in codes(deck(MarkPayload(anchor = "nope"))))
+        val notText = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "d",
+            slides = listOf(
+                SlideSpec(
+                    id = "s",
+                    nodes = listOf(
+                        NodeSpec(id = "m", mark = MarkPayload(anchor = "box")),
+                        NodeSpec(id = "box", frame = FrameSpec(0.0, 0.0, 10.0, 10.0), shape = ShapePayload(geometry = ShapeGeometry.Rect)),
+                    ),
+                ),
+            ),
+        )
+        assertTrue("MARK_ANCHOR_NOT_TEXT" in codes(notText))
+        assertTrue("MARK_RANGE_INVALID" in codes(deck(MarkPayload(anchor = "t", start = 6, end = 3))))
+        assertTrue("MARK_RANGE_INVALID" in codes(deck(MarkPayload(anchor = "t", start = 50))))
+        assertTrue("MARK_RANGE_INVALID" in codes(deck(MarkPayload(anchor = "t", start = 0, end = 99))))
+        assertTrue("MARK_UNKNOWN_STYLE" in codes(deck(MarkPayload(anchor = "t", style = "squiggle"))))
+        assertTrue("MARK_UNKNOWN_SHAPE" in codes(deck(MarkPayload(anchor = "t", shape = "blob"))))
+        assertTrue("MARK_IN_FLOW_CONTAINER" in codes(deck(MarkPayload(anchor = "t"), markParent = "row")))
+        // All of them are lint warnings: the deck still loads.
+        val issues = DeckDocumentCodec.validate(deck(MarkPayload(anchor = "nope", style = "squiggle")))
+        assertTrue(issues.filter { it.code.startsWith("MARK_") }.all { it.severity == IssueSeverity.LintWarning })
+    }
+
+    @Test
+    fun `draw and erase are mark-only effects`() {
+        val shape = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "d",
+            slides = listOf(
+                SlideSpec(
+                    id = "s",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(NodeSpec(id = "x", frame = FrameSpec(0.0, 0.0, 10.0, 10.0), shape = ShapePayload(geometry = ShapeGeometry.Rect), builds = listOf(Build.Enter(beat = 1, effect = "draw")))),
+                ),
+            ),
+        )
+        assertTrue("EFFECT_UNSUPPORTED_NODE_KIND" in codes(shape), "${codes(shape)}")
+    }
+
+    /** A monospaced fake: each character is 10 wide, lines are 20 tall with a baseline at 16. */
+    private class FakeMetrics(private val text: String, private val lineStarts: List<Int>) : MarkTextMetrics {
+        override val textLength: Int get() = text.length
+        override val lineCount: Int get() = lineStarts.size
+        override fun lineStart(line: Int) = lineStarts[line]
+        override fun lineEnd(line: Int) = if (line + 1 < lineStarts.size) lineStarts[line + 1] else text.length
+        override fun lineTop(line: Int) = line * 20f
+        override fun lineBottom(line: Int) = line * 20f + 20f
+        override fun lineBaseline(line: Int) = line * 20f + 16f
+        private fun lineOf(offset: Int) = lineStarts.indexOfLast { it <= offset }
+        override fun charLeft(offset: Int) = (offset - lineStarts[lineOf(offset)]) * 10f
+        override fun charRight(offset: Int) = charLeft(offset) + 10f
+        override fun charAt(offset: Int) = text[offset]
+    }
+
+    @Test
+    fun `geometry gives one piece per wrapped line and leaves out spaces at the wrap`() {
+        // "alpha beta " | "gamma delta"
+        val metrics = FakeMetrics("alpha beta gamma delta", listOf(0, 11))
+        val lines = MarkGeometry.lines(metrics, 6 until 16) // "beta gamma"
+        assertEquals(2, lines.size)
+        assertEquals(MarkLine(60f, 100f, 0f, 20f, 16f), lines[0]) // "beta", without the space after it
+        assertEquals(MarkLine(0f, 50f, 20f, 40f, 36f), lines[1]) // "gamma"
+        // A range of only spaces covers nothing; a range past the end is clamped.
+        assertTrue(MarkGeometry.lines(metrics, 10 until 11).isEmpty())
+        assertEquals(1, MarkGeometry.lines(metrics, 17 until 99).size)
+        assertTrue(MarkGeometry.lines(metrics, 50 until 60).isEmpty())
+    }
+
+    @Test
+    fun `the pen moves at one speed across lines`() {
+        val lines = listOf(MarkLine(0f, 300f, 0f, 20f, 16f), MarkLine(0f, 100f, 20f, 40f, 36f))
+        // 400 in all: the first line takes the first 3/4 of the time.
+        assertEquals(listOf(MarkSpan(0, 0f, 150f)), MarkGeometry.penSpans(lines, 0f, 0.375f))
+        assertEquals(listOf(MarkSpan(0, 0f, 300f)), MarkGeometry.penSpans(lines, 0f, 0.75f))
+        assertEquals(listOf(MarkSpan(0, 0f, 300f), MarkSpan(1, 0f, 50f)), MarkGeometry.penSpans(lines, 0f, 0.875f))
+        // Erasing forward clears the start first.
+        assertEquals(listOf(MarkSpan(0, 200f, 300f), MarkSpan(1, 0f, 100f)), MarkGeometry.penSpans(lines, 0.5f, 1f))
+        assertTrue(MarkGeometry.penSpans(lines, 0.5f, 0.5f).isEmpty())
+        // Equal steps of time ink equal lengths, wherever the pen is.
+        for (step in 0 until 10) {
+            val inked = MarkGeometry.penSpans(lines, step / 10f, (step + 1) / 10f).sumOf { (it.right - it.left).toDouble() }
+            assertTrue(abs(inked - 40.0) < 0.01, "step $step inked $inked")
+        }
+    }
+
+    @Test
+    fun `the marker band is the same for the same seed and grows without moving`() {
+        val line = MarkLine(0f, 400f, 0f, 60f, 48f)
+        val a = MarkerBand.outline(line, 0f, 400f, 0.78f, seed = 7, lineIndex = 0)
+        val b = MarkerBand.outline(line, 0f, 400f, 0.78f, seed = 7, lineIndex = 0)
+        assertContentEquals(a, b)
+        val other = MarkerBand.outline(line, 0f, 400f, 0.78f, seed = 8, lineIndex = 0)
+        assertTrue(!a.contentEquals(other), "a different seed draws a different band")
+        // The edge at a given x does not depend on how much of the band is drawn.
+        val y1 = MarkerBand.edgeY(line, 120f, 0f, 0.78f, 7, 0)
+        val y2 = MarkerBand.edgeY(line, 120f, 0f, 0.78f, 7, 0)
+        assertEquals(y1, y2)
+        // The band stays within the line, roughly centred.
+        for (i in 1 until a.size step 2) assertTrue(a[i] in -6f..66f, "y ${a[i]}")
+        assertTrue(MarkerBand.outline(line, 10f, 10.2f, 0.78f, 7, 0).isEmpty())
+    }
+
+    @Test
+    fun `editing the text keeps marks on the same characters`() {
+        val mark = MarkPayload(anchor = "t", start = 5, end = 14)
+        // Insert before the range: it shifts.
+        assertEquals(mark.copy(start = 8, end = 17), MarkEdits.remap(mark, TextRangeEdit(0, 0, "abc")))
+        // Insert right at either end: it stays outside the range.
+        assertEquals(mark.copy(start = 7, end = 16), MarkEdits.remap(mark, TextRangeEdit(5, 0, "xy")))
+        assertEquals(mark, MarkEdits.remap(mark, TextRangeEdit(14, 0, "xy")))
+        // Insert inside: the range grows.
+        assertEquals(mark.copy(end = 16), MarkEdits.remap(mark, TextRangeEdit(8, 0, "xy")))
+        // Delete across the start: the range starts where the deleted text was.
+        assertEquals(mark.copy(start = 3, end = 9), MarkEdits.remap(mark, TextRangeEdit(3, 5, "")))
+        // An open end stays open.
+        assertEquals(MarkPayload(anchor = "t", start = 2), MarkEdits.remap(MarkPayload(anchor = "t", start = 0), TextRangeEdit(0, 0, "ab")))
+        assertEquals(TextRangeEdit(5, 0, "big "), MarkEdits.diff("Draw attention", "Draw big attention"))
+    }
+
+    @Test
+    fun `text edits through the structure edits remap the marks anchored to that text`() {
+        val d = deck(MarkPayload(anchor = "t", start = 5, end = 14)) // "attention"
+        val (edited, _) = DeckStructureEdits.applyTextRangeEdit(d, "s", "t", beat = 0, edit = TextRangeEdit(0, 0, "Now "))
+        val mark = edited.slides.single().nodes.first { it.id == "m" }.mark!!
+        val text = edited.slides.single().nodes.first { it.id == "t" }.text!!.value.plainText
+        assertEquals("attention", text.substring(mark.start, mark.end!!))
+        val (replaced, _) = DeckStructureEdits.applyWholeTextReplacement(d, "s", "t", beat = 0, newText = "Draw more attention here")
+        val m2 = replaced.slides.single().nodes.first { it.id == "m" }.mark!!
+        assertEquals("attention", "Draw more attention here".substring(m2.start, m2.end!!))
+    }
+
+    @Test
+    fun `adding a mark puts a highlighter under its text and an underline over it`() {
+        val base = DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "d",
+            slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(NodeSpec(id = "t", text = TextPayload(RichTextValue.Plain("Hello world")))))),
+        )
+        val (withHighlight, hId) = assertNotNull(MarkEdits.addMark(base, "s", "t", MarkStyles.HIGHLIGHTER, start = 6, beat = 1))
+        assertEquals(listOf(hId, "t"), withHighlight.slides.single().nodes.map { it.id })
+        val (withBoth, uId) = assertNotNull(MarkEdits.addMark(withHighlight, "s", "t", MarkStyles.UNDERLINE, 0, 5, beat = 1))
+        assertEquals(listOf(hId, "t", uId), withBoth.slides.single().nodes.map { it.id })
+        val highlight = withBoth.slides.single().nodes.first().mark!!
+        assertEquals(6, highlight.start)
+        assertEquals(null, highlight.end)
+        assertEquals("draw", (withBoth.slides.single().nodes.first().builds.single() as Build.Enter).effect)
+        assertTrue(codes(withBoth).none { it.startsWith("MARK_") }, "${codes(withBoth)}")
+        assertEquals(null, MarkEdits.addMark(base, "s", "missing", MarkStyles.HIGHLIGHTER))
+    }
+}

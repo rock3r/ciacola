@@ -525,7 +525,10 @@ enum class NodeKind(val payloadKey: String) {
     Zoom("zoom"),
 
     /** A data chart (see [ChartPayload]). */
-    Chart("chart");
+    Chart("chart"),
+
+    /** A highlighter, underline, strike or box anchored to a range of a text node (see [MarkPayload]). */
+    Mark("mark");
 
     companion object {
         val ALL_PAYLOAD_KEYS: Set<String> = entries.mapTo(linkedSetOf()) { it.payloadKey }
@@ -570,6 +573,7 @@ data class NodeSpec(
     val particles: ParticlesPayload? = null,
     val zoom: ZoomPayload? = null,
     val chart: ChartPayload? = null,
+    val mark: MarkPayload? = null,
     /** Draws the node's content more times behind it, each copy ramped a little further (see [RepeatSpec]). */
     val repeat: RepeatSpec? = null,
     val builds: List<Build> = emptyList(),
@@ -590,6 +594,7 @@ data class NodeSpec(
             if (particles != null) add(NodeKind.Particles)
             if (zoom != null) add(NodeKind.Zoom)
             if (chart != null) add(NodeKind.Chart)
+            if (mark != null) add(NodeKind.Mark)
         }
 
     /** The single payload kind of this node, or `null` if invalid (0 or >1 payloads). */

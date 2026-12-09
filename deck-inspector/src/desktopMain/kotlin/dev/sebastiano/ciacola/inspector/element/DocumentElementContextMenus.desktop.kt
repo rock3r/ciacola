@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -26,6 +27,8 @@ import dev.sebastiano.ciacola.review.askAgentContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.joinContextMenuSections
 import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import java.util.WeakHashMap
 import kotlin.math.round
@@ -550,6 +553,17 @@ internal object DocumentElementAuthoringOps {
                             shortcutHint = shortcutText(StageEditingShortcuts.EditText),
                         ) { controller.startInlineTextEdit(singleTextId) },
                     )
+                    for ((title, action, style) in listOf(
+                        Triple("Add Highlight", StudioActions.AddHighlight, MarkStyles.HIGHLIGHTER),
+                        Triple("Add Underline", StudioActions.AddUnderline, MarkStyles.UNDERLINE),
+                    )) {
+                        add(
+                            CiacolaContextMenuEntry.Action(
+                                label = title,
+                                shortcutHint = StudioKeymap.Default.shortcutText(action),
+                            ) { DocumentMarkOps.addMark(controller, style, singleTextId) },
+                        )
+                    }
                 }
                 val onAddAnimation = callbacks?.onAddAnimation
                 if (primaryId != null && onAddAnimation != null) {

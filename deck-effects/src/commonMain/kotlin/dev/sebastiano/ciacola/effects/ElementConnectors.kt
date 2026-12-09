@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -220,6 +221,60 @@ class StageAnchorRegistry {
         val targetCoords = records[elementId]?.coords?.takeIf { it.isAttached } ?: return null
         val rect = runCatching { cCoords.localBoundingBoxOf(targetCoords, clipBounds = false) }.getOrNull() ?: return null
         return rect.takeIf { it.width > 0.5f && it.height > 0.5f }
+    }
+
+    // Text glyph layouts, for marks anchored to a range of a text node. Only text nodes that a mark
+    // on the slide anchors record here (see `ProvideTextGlyphSink`).
+    private class GlyphRecord(
+        var owner: Any,
+        var layout: TextLayoutResult?,
+        var coords: LayoutCoordinates?,
+        var lastBoundsInRoot: Rect = Rect.Zero,
+    )
+
+    private val glyphs = HashMap<String, GlyphRecord>()
+    private val glyphVersions = mutableStateMapOf<String, Int>()
+
+    /** Records the laid-out text of [elementId], as its renderer measured it. */
+    fun recordGlyphLayout(elementId: String, layout: TextLayoutResult?, owner: Any) {
+        val existing = glyphs[elementId]
+        if (existing != null && existing.owner === owner && existing.layout === layout) return
+        if (existing == null) glyphs[elementId] = GlyphRecord(owner, layout, null) else {
+            existing.owner = owner
+            existing.layout = layout
+        }
+        glyphVersions[elementId] = (glyphVersions[elementId] ?: 0) + 1
+    }
+
+    /** Records where the text of [elementId] is placed: the origin of its layout. */
+    fun recordGlyphCoords(elementId: String, coords: LayoutCoordinates?, owner: Any) {
+        if (coords == null || !coords.isAttached) return
+        val bounds = runCatching { coords.boundsInRoot() }.getOrDefault(Rect.Zero)
+        val existing = glyphs[elementId]
+        if (existing == null) glyphs[elementId] = GlyphRecord(owner, null, coords, bounds) else {
+            if (existing.owner === owner && existing.coords === coords && existing.lastBoundsInRoot == bounds) return
+            existing.owner = owner
+            existing.coords = coords
+            existing.lastBoundsInRoot = bounds
+        }
+        glyphVersions[elementId] = (glyphVersions[elementId] ?: 0) + 1
+    }
+
+    fun removeGlyphs(elementId: String, owner: Any) {
+        val existing = glyphs[elementId] ?: return
+        if (existing.owner === owner) {
+            glyphs.remove(elementId)
+            glyphVersions.remove(elementId)
+        }
+    }
+
+    /** The text layout of [elementId] and where it is placed, or `null` when it is not on stage. */
+    fun glyphsOf(elementId: String): Pair<TextLayoutResult, LayoutCoordinates>? {
+        glyphVersions[elementId]
+        val record = glyphs[elementId] ?: return null
+        val layout = record.layout ?: return null
+        val coords = record.coords?.takeIf { it.isAttached } ?: return null
+        return layout to coords
     }
 }
 

@@ -534,7 +534,7 @@ object DeckStructureEdits {
         val notices = mutableListOf<ManualDelayRemapNotice>()
         var editedOldText: String? = null
         var editedNewText: String? = null
-        val updated = updateSlide(document, slideId) { slide ->
+        val updatedText = updateSlide(document, slideId) { slide ->
             val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
             slide.copy(
                 nodes = slide.nodes.map { root ->
@@ -568,6 +568,9 @@ object DeckStructureEdits {
         }
         val old = editedOldText
         val next = editedNewText
+        // Marks anchor to the base text, so an edit of the base keeps them on the same characters.
+        val markEdit = if (old != null && next != null && (allBeats || beat == 0)) MarkEdits.diff(old, next) else null
+        val updated = if (markEdit != null) updateSlide(updatedText, slideId) { MarkEdits.remapMarks(it, nodeId, markEdit) } else updatedText
         val finalDoc = if (old != null && next != null) {
             FragmentProvenance.remapCrossSlideTransitionManualDelays(
                 documentBefore = document,

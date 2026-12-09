@@ -90,6 +90,10 @@ internal fun timelineElementName(
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(document, slideId, nodeId)
         ?: (ref as? DocumentTimelineTrackRef.TransitionTrackBar)
             ?.let { DocumentTimelineMutationSupport.findNodeOnSlide(document, it.toSlideId, nodeId) }
+    node?.mark?.let { mark ->
+        val anchorText = DocumentTimelineMutationSupport.findNodeOnSlide(document, slideId, mark.anchor)?.text?.value?.plainText
+        return TimelineDisplayNames.markName(mark, anchorText)
+    }
     return TimelineDisplayNames.nodeName(node, nodeId, specimens)
 }
 

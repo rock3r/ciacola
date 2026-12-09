@@ -284,6 +284,12 @@ object StudioActions {
     /** Opens the effect browser for the selected element on the current Build Step (`⇧⌘A` / `Ctrl+Shift+A`). */
     val AddAnimation: JewelAction = command("stage.addAnimation", "Add Animation…", "Stage")
 
+    /** Adds a highlighter mark over the selected text, or over the text being edited (`⌥⇧⌘H` / `Ctrl+Alt+Shift+H`). */
+    val AddHighlight: JewelAction = command("stage.addHighlight", "Add Highlight", "Stage")
+
+    /** Adds an underline mark under the selected text, or under the text being edited (`⌥⇧⌘U` / `Ctrl+Alt+Shift+U`). */
+    val AddUnderline: JewelAction = command("stage.addUnderline", "Add Underline", "Stage")
+
     /** Plays or pauses the timeline from the stage in Edit mode (`Space`). */
     val PlayPause: JewelAction = command("stage.playPause", "Play or Pause the Timeline", "Stage")
 
@@ -308,7 +314,7 @@ object StudioActions {
     /** The stage authoring keys, in the order the shortcut sheet lists them. */
     val StageAuthoring: List<JewelAction> = listOf(
         EditText, SelectAllElements, CutElements, CopyElements, PasteElements, DuplicateElements, DeleteElements,
-        BringElementsForward, SendElementsBackward, AddAnimation, PlayPause, PinReviewComment,
+        BringElementsForward, SendElementsBackward, AddAnimation, AddHighlight, AddUnderline, PlayPause, PinReviewComment,
     ) + Nudges.map { it.action }
 
     /**
@@ -517,6 +523,8 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.BringElementsForward, stroke(Key.RightBracket, primary = true)),
                 define(StudioActions.SendElementsBackward, stroke(Key.LeftBracket, primary = true)),
                 define(StudioActions.AddAnimation, stroke(Key.A, primary = true, shift = true)),
+                define(StudioActions.AddHighlight, stroke(Key.H, primary = true, shift = true, alt = true)),
+                define(StudioActions.AddUnderline, stroke(Key.U, primary = true, shift = true, alt = true)),
                 define(StudioActions.PlayPause, stroke(Key.Spacebar)),
                 define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true)),
                 // Timeline keys. The arrows and Backspace are shared with the presenting and stage keys;

@@ -305,6 +305,7 @@ internal fun DocumentTravellingOverlayNode(
             val travellingVerticalAlign = remember(pair.fromNode.text, pair.toNode.text, evalProvider) {
                 travellingTextVerticalAlignment(pair.fromNode.text, pair.toNode.text) { evalProvider().moveProgress }
             }
+            ProvideTextGlyphSink(pair.nodeId, ctx.slide) {
             DocumentTextPayloadView(
                 renderState = lazyTextRenderState,
                 surface = textSurface,
@@ -326,6 +327,7 @@ internal fun DocumentTravellingOverlayNode(
                     null
                 },
             )
+            }
         }
         NodeKind.Shape -> {
             val baseShape = baseNode.shape!!
@@ -501,6 +503,7 @@ internal fun DocumentTravellingOverlayNode(
         }
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = baseNode.zoom!!, ctx = ctx, modifier = overlayTransformMod)
         NodeKind.Chart -> DocumentChartPayloadView(rawNode = pair.rawToNode, payload = baseNode.chart!!, ctx = ctx, modifier = overlayTransformMod)
+        NodeKind.Mark -> StaticMarkView(baseNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, overlayTransformMod)
         null -> Unit
     }
 }

@@ -190,6 +190,7 @@ internal fun RenderStaticOverlaySubtree(
                 payload = payload,
                 characterDeliveryNode = charDelivery,
             )
+            ProvideTextGlyphSink(node.id, ctx.slide) {
             DocumentTextPayloadView(
                 renderState = { restState },
                 surface = payload.surface,
@@ -206,6 +207,7 @@ internal fun RenderStaticOverlaySubtree(
                 verticalAlign = payload.textAreaVerticalAlignment(),
                 autofitHeight = node.autofitFrameHeight,
             )
+            }
         }
         NodeKind.Shape -> DocumentShapePayloadView(
             payload = node.shape!!,
@@ -458,6 +460,7 @@ internal fun RenderStaticOverlaySubtree(
         )
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = ctx, modifier = effectiveMod)
         NodeKind.Chart -> DocumentChartPayloadView(rawNode = node, payload = node.chart!!, ctx = ctx, modifier = effectiveMod)
+        NodeKind.Mark -> StaticMarkView(node.mark!!, ctx.colorResolver, { ctx.clockProvider() }, effectiveMod)
         null -> Unit
     }
 }

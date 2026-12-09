@@ -463,6 +463,7 @@ internal fun RenderTravellingChildEntry(
                     val travellingVerticalAlign = remember(entry.fromNode.text, entry.toNode.text, ev) {
                         travellingTextVerticalAlignment(entry.fromNode.text, entry.toNode.text) { ev().moveProgress }
                     }
+                    ProvideTextGlyphSink(settledNode.id, ctx.slide) {
                     DocumentTextPayloadView(
                         renderState = lazyTextRenderState,
                         surface = textSurface,
@@ -480,6 +481,7 @@ internal fun RenderTravellingChildEntry(
                         verticalAlign = travellingVerticalAlign,
                         autofitHeight = settledNode.autofitFrameHeight,
                     )
+                    }
                 }
                 NodeKind.Shape -> {
                     val settledShape = settledNode.shape!!
@@ -589,6 +591,7 @@ internal fun RenderTravellingChildEntry(
                 )
                 NodeKind.Zoom -> DocumentZoomPayloadView(payload = settledNode.zoom!!, ctx = ctx, modifier = childMod)
                 NodeKind.Chart -> DocumentChartPayloadView(rawNode = entry.toNode, payload = settledNode.chart!!, ctx = ctx, modifier = childMod)
+                NodeKind.Mark -> StaticMarkView(settledNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, childMod)
                 null -> Unit
             }
         }

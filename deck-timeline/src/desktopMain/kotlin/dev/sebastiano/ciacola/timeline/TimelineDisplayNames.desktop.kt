@@ -10,7 +10,10 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.CurvePresetCatalog
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.MarkPayload
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.clampedRange
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TrackKind
@@ -88,10 +91,27 @@ internal object TimelineDisplayNames {
             NodeKind.Image -> "Image · ${humanizeId(nodeId)}"
             NodeKind.Connector -> "Connector · ${humanizeId(nodeId)}"
             NodeKind.Particles -> "Particles · ${humanizeId(nodeId)}"
+            NodeKind.Mark -> markName(node.mark!!, anchorText = null)
             NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe ->
                 "${DeckDisplayNames.nodeTypeLabel(node)} · ${humanizeId(nodeId)}"
             else -> humanizeId(nodeId)
         }
+    }
+
+    /**
+     * A mark's row name, under the text it marks: `Highlight · “marked words”`. Without the
+     * anchored text ([anchorText] `null`) it names the anchor instead.
+     */
+    fun markName(mark: MarkPayload, anchorText: String?): String {
+        val style = when (MarkStyles.styleOf(mark)) {
+            MarkStyles.UNDERLINE -> "Underline"
+            MarkStyles.STRIKE -> "Strike"
+            MarkStyles.BOX -> "Box"
+            else -> "Highlight"
+        }
+        val marked = anchorText?.let { text -> mark.clampedRange(text.length)?.let { text.substring(it.first, it.last + 1) } }
+            ?.let(::stripMarkdownPunctuation)?.takeIf { it.isNotBlank() }
+        return if (marked != null) "$style · “${excerpt(marked, maxChars = 32)}”" else "$style · ${humanizeId(mark.anchor)}"
     }
 
     /** `s1:hero-title` -> `Hero title`; `reticulate-splin-bg-3` -> `Reticulate splin bg 3`. */

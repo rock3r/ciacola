@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.document.LoupeModes
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
 import dev.sebastiano.ciacola.document.AxisEffects
+import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -104,6 +105,7 @@ internal object EffectPreviewDocuments {
     const val NODE_ID: String = "effect-preview-subject"
     const val THEME: String = "effect-preview"
     private const val LOUPE_TARGET_ID: String = "effect-preview-target"
+    private const val MARK_TARGET_ID: String = "effect-preview-marked"
 
     /**
      * The render settings of a preview: the sample theme (whose fonts are the platform default, so
@@ -118,9 +120,29 @@ internal object EffectPreviewDocuments {
         // An axis effect moves a font axis, so its sample needs a variable font on every platform:
         // the platform default font is variable on some systems and static on others.
         val axis = request.build.effectId() in AXIS_EFFECTS
-        val node = when (val subject = request.subject) {
-            is EffectPreviewSubject.Text -> textNode(NODE_ID, subject.sample, stage, font = if (axis) AXIS_FONT.family else null)
-                .copy(builds = listOf(request.build))
+        val nodes = when (val subject = request.subject) {
+            // A highlighter draws under its word, so it comes first.
+            EffectPreviewSubject.Mark -> listOf(
+                NodeSpec(id = NODE_ID, mark = MarkPayload(anchor = MARK_TARGET_ID), builds = listOf(request.build)),
+                textNode(MARK_TARGET_ID, SAMPLE_WORD, stage),
+            )
+            is EffectPreviewSubject.Text -> listOf(
+                textNode(NODE_ID, subject.sample, stage, font = if (axis) AXIS_FONT.family else null).copy(builds = listOf(request.build)),
+            )
+            else -> listOf(subjectNode(request, stage))
+        }
+        return DeckDocument(
+            id = "effect-preview",
+            stage = stage,
+            fonts = if (axis) listOf(AXIS_FONT) else emptyList(),
+            themes = mapOf(THEME to DeckThemeSpec(preset = if (dark) "stageDark" else "keynoteLight")),
+            defaultTheme = THEME,
+            slides = listOf(SlideSpec(id = SLIDE_ID, beats = listOf(BeatSpec(), BeatSpec()), nodes = nodes)),
+        )
+    }
+
+    private fun subjectNode(request: EffectPreviewRequest, stage: StageSize): NodeSpec {
+        val node = when (request.subject) {
             EffectPreviewSubject.Loupe -> NodeSpec(
                 id = NODE_ID,
                 frame = FrameSpec(x = 0.0, y = 0.0, w = stage.width.toDouble(), h = stage.height.toDouble()),
@@ -134,21 +156,14 @@ internal object EffectPreviewDocuments {
                 ),
                 builds = listOf(request.build),
             )
-            EffectPreviewSubject.Shape, EffectPreviewSubject.None -> NodeSpec(
+            else -> NodeSpec(
                 id = NODE_ID,
                 frame = FrameSpec(x = 510.0, y = 240.0, w = 900.0, h = 600.0),
                 shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent"), cornerRadius = 96.0),
                 builds = listOf(request.build),
             )
         }
-        return DeckDocument(
-            id = "effect-preview",
-            stage = stage,
-            fonts = if (axis) listOf(AXIS_FONT) else emptyList(),
-            themes = mapOf(THEME to DeckThemeSpec(preset = if (dark) "stageDark" else "keynoteLight")),
-            defaultTheme = THEME,
-            slides = listOf(SlideSpec(id = SLIDE_ID, beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node))),
-        )
+        return node
     }
 
     /**
