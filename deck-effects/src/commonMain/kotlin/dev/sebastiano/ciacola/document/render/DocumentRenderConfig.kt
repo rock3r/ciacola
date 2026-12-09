@@ -201,6 +201,16 @@ internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
     /** The state index the animatic rested on when [previousRest] was recorded. */
     private var restStateIndex = -1
 
+    /**
+     * The last beat a forward press aimed at since [previousRest]. A press that lands while the
+     * previous step still plays moves the target on by one beat without a rest in between (#534).
+     */
+    private var lastForwardTarget: Storyboard.Index? = null
+
+    /** The state the last forward segment seen was heading to, and the beat it was aimed at. */
+    private var headingStateIndex = -1
+    private var headingTarget: Storyboard.Index? = null
+
     fun observe(obs: AutoAdvanceObservation, document: DeckDocument, controller: AutoAdvanceController) {
         if (obs.scrubbing || obs.scrubEpoch != lastScrubEpoch) {
             lastScrubEpoch = obs.scrubEpoch
@@ -216,17 +226,24 @@ internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
                 sawNonForwardOrJump = true
                 prevLiveFraction = -1f
             } else if (
-                (obs.fromIdx == obs.toIdx && obs.fromIdx != restStateIndex) ||
+                (obs.fromIdx == obs.toIdx && obs.fromIdx != restStateIndex && !isPressDuringForwardStep(obs)) ||
                 (obs.settling && obs.activeFraction > 0.001f)
             ) {
                 // `jumpTo(...)` and in-place seeks land with the segment already on another state
                 // (`fromIdx == toIdx`, away from where the animatic rested), or freeze at a non-zero
                 // fraction. A forward step that waits for a live frame before it starts is first seen
-                // with its new target and the segment still on the resting state: not a jump (#416).
+                // with its new target and the segment still on the resting state (#416), or on the
+                // state the step it was pressed during was heading to (#534): not a jump.
                 sawForwardPlayback = false
                 sawNonForwardOrJump = true
                 prevLiveFraction = -1f
             } else if (obs.toIdx > obs.fromIdx && !sawNonForwardOrJump) {
+                val from = lastForwardTarget
+                if (obs.tgt != from) {
+                    lastForwardTarget = obs.tgt.takeIf { from != null && isImmediateForwardStep(document, from, obs.tgt) }
+                }
+                headingStateIndex = obs.toIdx
+                headingTarget = obs.tgt
                 if (!obs.settling && prevLiveFraction >= 0f && obs.activeFraction < prevLiveFraction - 0.001f) {
                     // Mid-flight backward drag or reversal within the active segment.
                     sawForwardPlayback = false
@@ -245,14 +262,17 @@ internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
             if (prev == obs.cur && !sawForwardPlayback && !sawNonForwardOrJump && !obs.settling && !obs.scrubbing) {
                 return
             }
-            previousRest = obs.cur
-            restStateIndex = obs.fromIdx
             val arrivedForward = prev != null &&
                 obs.cur > prev &&
                 sawForwardPlayback &&
                 !sawNonForwardOrJump &&
                 !obs.scrubbing &&
-                isImmediateForwardStep(document, prev, obs.cur)
+                lastForwardTarget == obs.cur
+            previousRest = obs.cur
+            restStateIndex = obs.fromIdx
+            lastForwardTarget = obs.cur
+            headingStateIndex = -1
+            headingTarget = null
             sawForwardPlayback = false
             sawNonForwardOrJump = false
             prevLiveFraction = -1f
@@ -270,6 +290,13 @@ internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
             }
         }
     }
+
+    /**
+     * A press while a forward step plays waits for a live frame on the state that step was heading to,
+     * with the target moved one beat further. A seek that lands there keeps the target where it was.
+     */
+    private fun isPressDuringForwardStep(obs: AutoAdvanceObservation): Boolean =
+        obs.fromIdx == headingStateIndex && headingTarget?.let { obs.tgt > it } == true
 }
 
 internal data class AutoAdvanceObservation(
