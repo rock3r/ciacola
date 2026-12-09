@@ -372,4 +372,23 @@ class ShapeSectionTest {
         store.undo()
         assertEquals(StrokeSpec(color = "#FF0000", width = 3.0), store.strokeAt("line", 1), "one undo step")
     }
+
+    @Test
+    fun aStrokeEditOnAllBuildsAddsNoStrokeToALaterBuildThatDrawsNone() {
+        // A filled rectangle without a stroke is a line on build 1 and a rectangle again on build 2.
+        fun geometryChange(beat: Int, key: String) = Build.Change(
+            beat = beat,
+            set = buildJsonObject { put("shape", buildJsonObject { put("geometry", key) }) },
+        )
+        val (store, c) = lineWithBuilds(
+            ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent")),
+            listOf(geometryChange(1, "line"), geometryChange(2, "rect")),
+        )
+        c.selectLocation("s1", 1)
+        c.selectNode("line")
+        assertTrue(c.setShapeStrokeCap("butt"), "the edit is accepted")
+        assertEquals(null, store.strokeAt("line", 0))
+        assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("line", 1), "the line keeps its default stroke")
+        assertEquals(null, store.strokeAt("line", 2), "the rectangle on build 2 gets no outline")
+    }
 }

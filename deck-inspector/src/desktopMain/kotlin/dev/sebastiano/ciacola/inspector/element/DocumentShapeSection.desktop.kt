@@ -173,7 +173,8 @@ internal fun DocumentElementInspectorController.editShapeStrokes(
 
 /**
  * Applies [edit] to the stroke [node] draws on [onlyBeat], or on every build when it is `null`.
- * A build that draws no stroke keeps none.
+ * A build that draws no stroke keeps none, even when it would inherit a stroke that this edit
+ * writes on an earlier build.
  */
 internal fun withStrokeEdit(
     node: NodeSpec,
@@ -182,14 +183,19 @@ internal fun withStrokeEdit(
     anchorBeats: Set<Int>,
 ): NodeSpec {
     val beats = onlyBeat?.let(::listOf) ?: buildBeats(node)
-    val wanted = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.effectiveStroke?.let(edit) }
+    val shapes = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).shape }
     var result = node
     // Beats in order: a field written on one build reaches the later builds, which are checked next.
     for (beat in beats) {
-        val want = wanted[beat] ?: continue
+        val shape = shapes[beat] ?: continue
+        val want = shape.effectiveStroke?.let(edit)
         val current = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
         if (current == want) continue
-        val change = if (current == null) strokePatch(want) else changedStrokeFields(current, want)
+        val change = when {
+            want == null -> JsonNull
+            current == null -> strokePatch(want)
+            else -> changedStrokeFields(current, want)
+        }
         result = JsonMergePatch.applyEditAtBeat(result, beat, buildJsonObject { put("shape", buildJsonObject { put("stroke", change) }) }, anchorBeats)
     }
     return result
