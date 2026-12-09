@@ -172,6 +172,10 @@ class DeckDocumentStore(
     var savedRevision: Long by mutableLongStateOf(0L)
         private set
 
+    /** The [revision] that the latest external change produced, or -1 when no external change landed since the last load. */
+    var externalChangeRevision: Long by mutableLongStateOf(-1L)
+        private set
+
     private var committedPair: Pair<DeckDocument, Long> = initialDocument to 0L
     private val undoStack = ArrayDeque<HistoryEntry>()
     private val redoStack = ArrayDeque<HistoryEntry>()
@@ -417,6 +421,7 @@ class DeckDocumentStore(
             revision = 0L
             savedRevision = 0L
             committedPair = doc to 0L
+            externalChangeRevision = -1L
             sync = if (readOnlyReason != null) SyncState.ReadOnly(readOnlyReason) else SyncState.Saved
             refreshHistoryFlags()
         }
@@ -503,6 +508,7 @@ class DeckDocumentStore(
             lastRejectedEditLabel = null
             revision++
             committedPair = committedDocumentState to revision
+            externalChangeRevision = revision
         }
         lintIssues = resolvedIssues
         if (markAsSaved) {

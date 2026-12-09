@@ -210,11 +210,11 @@ class DocumentTimelineController(
     /**
      * Synchronizes [snapshot] with [store.document] using incremental per-slide/per-transition
      * caching (re-planning ONLY changed slide `N` and transitions `N-1 -> N`, `N -> N+1`). Plans on
-     * the calling thread; [keepSnapshotInSync] plans document changes off the UI thread instead.
+     * the calling thread; [keepSnapshotInSync] plans reloads of the deck file off the UI thread instead.
      */
     fun refreshSnapshot(force: Boolean = false): DocumentTimelineSnapshot = snapshotSync.refreshNow(force)
 
-    /** Re-plans [snapshot] on [planningDispatcher] after every document change until cancelled. */
+    /** Re-plans [snapshot] after every document change until cancelled: reloads on [planningDispatcher], local edits at once. */
     suspend fun keepSnapshotInSync(planningDispatcher: CoroutineDispatcher = Dispatchers.Default) {
         snapshotSync.keepInSync(planningDispatcher)
     }

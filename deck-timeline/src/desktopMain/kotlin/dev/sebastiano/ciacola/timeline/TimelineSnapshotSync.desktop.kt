@@ -5,7 +5,12 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -14,10 +19,11 @@ import kotlinx.coroutines.withContext
  *
  * There are two ways to re-plan:
  * - [refreshNow] plans on the calling thread. Edits use it, so the timeline shows an edit at once.
- * - [keepInSync] follows the store and plans every document change on a background dispatcher.
- *   A burst of changes (a script that rewrites the deck file many times) gives at most one plan in
- *   flight and one for the latest document: the changes in between are skipped. The UI thread
- *   only swaps in the finished snapshot.
+ * - [keepInSync] follows the store. It plans an external change (a reload of the deck file) on a
+ *   background dispatcher. A burst of reloads (a script that rewrites the deck file many times)
+ *   gives at most one plan in flight and one for the latest document: the reloads in between are
+ *   skipped. The UI thread only swaps in the finished snapshot. It plans a local edit (undo, an
+ *   inspector field) on the UI thread at once, as before, and never queues it behind a reload.
  *
  * The two ways use separate planner caches, [DocumentTimelineController.plannerCache] and
  * [backgroundPlanner], so an edit never waits for a slow background plan to finish. Each cache
@@ -41,8 +47,8 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
             specimens === other.specimens
     }
 
-    /** A store change, compared by revision and document reference only. */
-    private class StoreChange(val revision: Long, val document: DeckDocument) {
+    /** A store change, compared by revision and document reference only. [external] marks a reload. */
+    private class StoreChange(val revision: Long, val document: DeckDocument, val external: Boolean) {
         override fun equals(other: Any?): Boolean =
             other is StoreChange && revision == other.revision && document === other.document
 
@@ -50,6 +56,10 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
     }
 
     private val backgroundPlanner = DocumentTimelinePlannerCache()
+
+    // Studio and the timeline panel can both follow the store. Only one follower runs at a time; the
+    // others wait here and take over, from the store's current state, if it is cancelled.
+    private val followerLock = Mutex()
     private var applied: Inputs? = null
 
     // Counts applied snapshots, so a background plan can tell that a newer one landed meanwhile.
@@ -115,10 +125,27 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         return apply(inputs, built, System.nanoTime() - t0)
     }
 
-    /** Re-plans in the background after every store change until the calling coroutine is cancelled. */
-    suspend fun keepInSync(dispatcher: CoroutineDispatcher) {
-        snapshotFlow { StoreChange(controller.store.revision, controller.store.document) }
-            .conflate()
-            .collect { refreshInBackground(dispatcher) }
+    /**
+     * Re-plans after every store change until the calling coroutine is cancelled: reloads on
+     * [dispatcher], local edits on the calling thread.
+     */
+    suspend fun keepInSync(dispatcher: CoroutineDispatcher) = followerLock.withLock {
+        val changes = snapshotFlow {
+            val store = controller.store
+            // A gesture's preview keeps the revision of the change before it, which can be a reload.
+            val external = store.externalChangeRevision == store.revision && !store.hasOpenTransaction
+            StoreChange(store.revision, store.document, external)
+        }
+        coroutineScope {
+            launch { changes.filter { !it.external }.collect { refreshNow(force = false) } }
+            changes.filter { it.external }.conflate().collect { refreshInBackground(dispatcher) }
+        }
     }
 }
+
+/** Runs inside every timeline plan, on the thread that plans it. For tests only. */
+var DocumentTimelineController.onTimelinePlanForTesting: (() -> Unit)?
+    get() = snapshotSync.onPlanForTesting
+    set(value) {
+        snapshotSync.onPlanForTesting = value
+    }

@@ -314,8 +314,9 @@ fun StudioWorkspaceSyncEffects(
         }
     }
 
-    LaunchedEffect(timelineController, workspace.store.revision) {
-        timelineController.refreshSnapshot()
+    // Plans a reload of the deck file off the UI thread, and a local edit on it at once.
+    LaunchedEffect(timelineController) {
+        timelineController.keepSnapshotInSync()
     }
 
     // switchMode asks for stage focus in the same frame that the mode swaps the chrome, so the request
