@@ -35,7 +35,7 @@ object TextGlyphPresetDeclarations {
             supportsPieceDelivery = true,
             args = listOf(
                 // Unset means the theme accent; this default only shows where no theme is at hand.
-                ParamSpec.ColorParam("strokeColor", label = "Stroke colour", defaultValue = OUTLINE_FALLBACK_COLOR),
+                ParamSpec.ColorParam("strokeColor", label = "Stroke color", defaultValue = OUTLINE_FALLBACK_COLOR),
                 ParamSpec.FloatParam("strokeWidth", label = "Stroke width (em)", defaultValue = 0.025f, range = 0.002f..0.3f, step = 0.005f),
                 ParamSpec.FloatParam("trace", label = "Trace share", defaultValue = 0.7f, range = 0.05f..1f, step = 0.05f),
                 ParamSpec.FloatParam("fillAt", label = "Fill starts at", defaultValue = 0.55f, range = 0f..1f, step = 0.05f),
@@ -50,7 +50,7 @@ object TextGlyphPresetDeclarations {
             supportsPieceDelivery = true,
             isEmphasis = true,
             args = listOf(
-                ParamSpec.StringParam("colors", label = "Colours (2 or 3, comma-separated)", defaultValue = AURORA_DEFAULT_COLORS),
+                ParamSpec.StringParam("colors", label = "Colors (2 or 3, comma-separated)", defaultValue = AURORA_DEFAULT_COLORS),
                 ParamSpec.FloatParam("speed", label = "Drift (cycles per build)", defaultValue = 1f, range = 0f..20f, step = 0.25f),
                 ParamSpec.FloatParam("scale", label = "Light size (share of the text)", defaultValue = 0.45f, range = 0.05f..3f, step = 0.05f),
                 ParamSpec.FloatParam("fade", label = "Fade in/out share", defaultValue = 0.15f, range = 0f..0.5f, step = 0.01f),
