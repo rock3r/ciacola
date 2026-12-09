@@ -149,12 +149,19 @@ class TextEmphasisSpectreTest {
                 delay(300)
                 assertEquals(staticBefore, buildsOf("static", "static:title"), "a disabled entry adds nothing")
                 escape()
+                automator.waitUntil(description = "the first browser closes", timeout = 5.seconds) {
+                    automator.findByTestTag("ciacola-animate-add-menu").isEmpty()
+                }
 
                 // On the variable sample font it is enabled and adds the build.
                 val variableBefore = buildsOf("emphasis", "emphasis:bounce")
                 openAddAnimation("emphasis", "emphasis:bounce", sceneIndex = 0)
-                assertTrue(automator.findByText(AxisEffects.UNAVAILABLE_REASON, exact = true).isEmpty(), "no reason on a variable font")
                 shot("text-emphasis-weight-pulse-enabled")
+                val menus = automator.findByTestTag("ciacola-animate-add-menu").size
+                val reasons = automator.findByText(AxisEffects.UNAVAILABLE_REASON, exact = true).size
+                println("TEXT_EMPHASIS_EVIDENCE variable font: menus=$menus reasons=$reasons")
+                assertEquals(1, menus, "only the new browser is open")
+                assertEquals(0, reasons, "no reason on a variable font")
                 automator.click(automator.waitForNode(tag = "ciacola-add-anim-emphasis-weightPulse", timeout = 5.seconds))
                 settle()
                 delay(300)
