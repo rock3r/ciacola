@@ -80,7 +80,7 @@ class PresentationWarmUpControllerTest {
     }
 
     @Test
-    fun `pause, activity and presenting each hold the work`() {
+    fun `pause, the hold policy and presenting each hold the work`() {
         val controller = PresentationWarmUpController()
         controller.schedule(plan())
         assertTrue(controller.canRun)
@@ -91,9 +91,9 @@ class PresentationWarmUpControllerTest {
         controller.togglePause()
         assertTrue(controller.canRun)
 
-        controller.heldByActivity = true
+        controller.heldByPolicy = true
         assertFalse(controller.canRun)
-        controller.heldByActivity = false
+        controller.heldByPolicy = false
 
         controller.presenting = true
         assertFalse(controller.canRun, "the warm-up never runs while presenting")
@@ -136,14 +136,14 @@ class PresentationWarmUpControllerTest {
         controller.completeUnit(units[0], 10_000_000L)
         controller.completeUnit(units[1], 10_000_000L)
 
-        // Input arrives while the third unit is half drawn.
+        // A hold starts while the third unit is half drawn.
         val third = units[2]
-        controller.heldByActivity = true
+        controller.heldByPolicy = true
         controller.pauseUnit(third, pointsDone = 2, activeNanos = 5_000_000L)
         assertFalse(controller.canRun)
         assertEquals(2, controller.progress?.completedUnits, "a hold keeps the finished units")
 
-        controller.heldByActivity = false
+        controller.heldByPolicy = false
         assertTrue(controller.canRun)
         assertEquals(third, controller.nextUnit, "the stopped unit is next")
         assertEquals(2, controller.resumePoint(third), "it goes on from its third point")
@@ -232,11 +232,11 @@ class PresentationWarmUpControllerTest {
         val controller = PresentationWarmUpController()
         val units = plan()
         controller.schedule(units)
-        controller.heldByActivity = true
+        controller.heldByPolicy = true
         val waiting = async { controller.awaitCanRun() }
         repeat(5) { yield() }
         assertFalse(waiting.isCompleted)
-        controller.heldByActivity = false
+        controller.heldByPolicy = false
         // Studio's recomposer sends these; a plain test has to send them itself.
         Snapshot.sendApplyNotifications()
         assertTrue(withTimeout(2_000) { waiting.await() })

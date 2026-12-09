@@ -1557,7 +1557,9 @@ fun launchStudio(
                     presenting = studioWorkspace.mode == StudioMode.Present,
                     contentVersion = store.revision,
                     sceneKey = presentationWarmUpSceneKey(store.document, warmUpConfig.themeName),
-                    isBusy = { timelineController.hasActiveGesture || timelineController.isScrubbingRuler },
+                    mode = { studioWorkspace.mode },
+                    hasSelection = { elementController.selectedNodeIds.isNotEmpty() },
+                    gestureActive = { studioWorkspace.hasAnyActiveGesture },
                     warmStoryboard = { rememberDocumentStoryboard(session = warmUpSession, config = warmUpConfig) },
                 )
                 warmUpControllerRef.set(qaWarmUp.controller)

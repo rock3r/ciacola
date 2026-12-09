@@ -36,11 +36,8 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.studio.AppBarButton
+import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
-import java.awt.AWTEvent
-import java.awt.Toolkit
-import java.awt.event.AWTEventListener
-import java.awt.event.MouseEvent
 import kotlin.time.Duration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -68,11 +65,6 @@ private const val FIRST_PASS_DELAY_MS = 1_000L
 
 /** Studio must stay unedited this long before a pass re-warms the changed segments. */
 private const val IDLE_AFTER_EDIT_MS = 2_000L
-
-/** Studio counts as idle this long after the last mouse or key input. */
-private const val INPUT_SETTLE_MS = 400L
-
-private const val ACTIVITY_POLL_MS = 100L
 
 /** How long "Presentation ready" stays in the Studio notice, unless it is dismissed first. */
 internal const val READY_NOTICE_MS = 2_000L
@@ -109,8 +101,11 @@ class PresentationWarmUp internal constructor(
  * ([warmStoryboard]), so nothing it does reaches the live stage. That warms the work shared by the
  * whole process (class loading and compiled code, text and image caches) and the GPU context of the
  * Studio window, which is also the window that presents. It runs at low priority: one point at a
- * time with a pause between units, only while Studio is idle, and only while Studio is visible. It holds while [isBusy] and for a short time after any mouse or key
- * input, and it stops a unit part-way when a hold starts.
+ * time with a pause between units, and only while Studio is visible. Mouse and key input do not hold
+ * it. The [PresentationWarmUpController.holdPolicy] may add a hold from the Studio [mode], from
+ * whether an element is selected ([hasSelection]), or from whether an undoable gesture is open
+ * ([gestureActive]). The default policy adds none. The warm-up stops a unit part-way when a hold
+ * starts.
  *
  * The first pass starts shortly after the deck loads. An edit ([contentVersion] changes) holds the
  * work at once. Once Studio has been idle for a moment, a new plan queues only the units whose slides
@@ -127,29 +122,24 @@ fun rememberPresentationWarmUp(
     presenting: Boolean,
     contentVersion: Any?,
     sceneKey: (sceneIndex: Int) -> Any?,
-    isBusy: () -> Boolean,
+    mode: () -> StudioMode,
+    hasSelection: () -> Boolean,
+    gestureActive: () -> Boolean,
     warmStoryboard: @Composable () -> Storyboard,
 ): PresentationWarmUp {
     val controller = remember { PresentationWarmUpController() }
     val latestAnimatic by rememberUpdatedState(animatic)
     val latestSceneKey by rememberUpdatedState(sceneKey)
-    val latestBusy by rememberUpdatedState(isBusy)
+    val latestMode by rememberUpdatedState(mode)
+    val latestHasSelection by rememberUpdatedState(hasSelection)
+    val latestGestureActive by rememberUpdatedState(gestureActive)
     val latestStoryboard by rememberUpdatedState(warmStoryboard)
 
     SideEffect { controller.presenting = presenting }
 
-    val input = remember(controller) {
-        InputActivityTracker(onInput = { if (!controller.heldByActivity) controller.heldByActivity = true })
-    }
-    DisposableEffect(input) {
-        input.install()
-        onDispose { input.uninstall() }
-    }
-    LaunchedEffect(controller, input) {
-        while (true) {
-            controller.heldByActivity = latestBusy() || input.activity.isActive(System.nanoTime())
-            delay(ACTIVITY_POLL_MS)
-        }
+    LaunchedEffect(controller) {
+        snapshotFlow { controller.holdPolicy.holds(latestMode(), { latestHasSelection() }, { latestGestureActive() }) }
+            .collect { controller.heldByPolicy = it }
     }
 
     LaunchedEffect(controller, enabled, animatic, contentVersion) {
@@ -161,7 +151,7 @@ fun rememberPresentationWarmUp(
         // The queued units may describe slides that changed: draw nothing until the new plan is in.
         controller.onContentChanged()
         delay(if (firstPass) FIRST_PASS_DELAY_MS else IDLE_AFTER_EDIT_MS)
-        snapshotFlow { controller.heldByActivity || controller.presenting }.first { !it }
+        snapshotFlow { controller.heldByPolicy || controller.presenting }.first { !it }
         val live = latestAnimatic
         val states = live.stateDescriptors
         val current = live.currentIndex
@@ -444,41 +434,8 @@ internal fun warmUpStatusText(controller: PresentationWarmUpController): String 
     return when {
         controller.userPaused -> "Paused at $percent%"
         controller.surfaceHidden -> "$percent% · Paused while Studio is not visible"
-        controller.heldByActivity || controller.awaitingPlan -> "$percent% · Waiting while you edit"
+        controller.heldByPolicy -> "$percent% · Waiting while you edit"
+        controller.awaitingPlan -> "$percent% · Updating after your changes"
         else -> "$percent% · ${WarmUpProgress.formatEta(controller.progress?.etaMillis)}"
-    }
-}
-
-/**
- * Watches mouse and key input in every window of the app, so the warm-up holds while the user works
- * in Studio: dragging a node, scrubbing the timeline, resizing a panel, moving the pointer, typing.
- * [onInput] runs on the event thread for every input event, so the hold starts at once instead of at
- * the next poll.
- */
-private class InputActivityTracker(private val onInput: () -> Unit) : AWTEventListener {
-    val activity = InputActivity(settleNanos = INPUT_SETTLE_MS * 1_000_000L)
-
-    fun install() {
-        runCatching {
-            Toolkit.getDefaultToolkit().addAWTEventListener(
-                this,
-                AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK or
-                    AWTEvent.MOUSE_WHEEL_EVENT_MASK or AWTEvent.KEY_EVENT_MASK,
-            )
-        }
-    }
-
-    fun uninstall() {
-        runCatching { Toolkit.getDefaultToolkit().removeAWTEventListener(this) }
-    }
-
-    override fun eventDispatched(event: AWTEvent) {
-        val now = System.nanoTime()
-        when (event.id) {
-            MouseEvent.MOUSE_PRESSED -> activity.onButtonPressed(now)
-            MouseEvent.MOUSE_RELEASED -> activity.onButtonReleased(now)
-            else -> activity.onInput(now)
-        }
-        onInput()
     }
 }

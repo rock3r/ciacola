@@ -119,23 +119,6 @@ class PresentationWarmUpKeysTest {
         assertEquals(listOf(0.5f, 0.75f), seeks, "the unit goes on from where the hold stopped it")
     }
 
-    @Test
-    fun `input activity holds while a button is down and for the settle time after any input`() {
-        val settle = 400_000_000L
-        val activity = InputActivity(settleNanos = settle)
-        assertFalse(activity.isActive(1_000_000_000L), "no input yet")
-
-        activity.onInput(1_000_000_000L)
-        assertTrue(activity.isActive(1_000_000_000L + settle - 1))
-        assertFalse(activity.isActive(1_000_000_000L + settle))
-
-        activity.onButtonPressed(2_000_000_000L)
-        assertTrue(activity.isActive(2_000_000_000L + 10 * settle), "a held button keeps the hold")
-        activity.onButtonReleased(9_000_000_000L)
-        assertTrue(activity.isActive(9_000_000_000L + settle - 1))
-        assertFalse(activity.isActive(9_000_000_000L + settle))
-    }
-
     /**
      * Two plain slides of the test deck: [a] has a text node and shows no other slide, [b] is any
      * other slide that does not show [a]. Neither has a specimen, so their fonts are worked out from

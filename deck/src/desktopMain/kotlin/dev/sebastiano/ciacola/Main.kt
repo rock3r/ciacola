@@ -527,7 +527,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         sceneKey = remember(store.document, themeController.activeThemeName) {
             presentationWarmUpSceneKey(store.document, themeController.activeThemeName)
         },
-        isBusy = { timelineController.hasActiveGesture || timelineController.isScrubbingRuler },
+        mode = { studioWorkspace.mode },
+        hasSelection = { elementController.selectedNodeIds.isNotEmpty() },
+        gestureActive = { studioWorkspace.hasAnyActiveGesture },
         warmStoryboard = renderPipelines.warmUpStoryboard,
     )
 

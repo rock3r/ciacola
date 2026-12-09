@@ -38,8 +38,8 @@ data class WarmUpSchedule(
  *
  * The warm-up runs while the deck is open in Studio. It never runs while presenting: Present starts
  * at once, and the warm-up is held ([presenting]) until Studio is back. Work is also held while the
- * user pauses it ([userPaused]), while they use Studio ([heldByActivity]), from an edit until the
- * new plan is scheduled ([awaitingPlan]), so Studio stays smooth, and while Studio is not visible
+ * user pauses it ([userPaused]), while the [holdPolicy] holds it ([heldByPolicy]), from an
+ * edit until the new plan is scheduled ([awaitingPlan]), and while Studio is not visible
  * ([surfaceHidden]), because then it gets no frames to draw in.
  *
  * A hold never throws work away. Units are remembered by [WarmUpUnit.key], and a unit stopped
@@ -56,8 +56,14 @@ class PresentationWarmUpController {
     var userPaused: Boolean by mutableStateOf(false)
         private set
 
-    /** Set while the user drags, scrubs, types or moves the pointer in Studio. */
-    var heldByActivity: Boolean by mutableStateOf(false)
+    /** Decides when the user's work holds the warm-up. Studio uses [STUDIO_WARM_UP_HOLD_POLICY]. */
+    var holdPolicy: WarmUpHoldPolicy by mutableStateOf(STUDIO_WARM_UP_HOLD_POLICY)
+
+    /**
+     * Set while the [holdPolicy] holds the work, for example while an element is selected in
+     * Edit mode ([WarmUpHoldPolicy.EditSelection]). Never set with [WarmUpHoldPolicy.None].
+     */
+    var heldByPolicy: Boolean by mutableStateOf(false)
 
     /** Set while presenting. Present never waits for the warm-up. */
     var presenting: Boolean by mutableStateOf(false)
@@ -105,7 +111,7 @@ class PresentationWarmUpController {
 
     /** `true` when units are left and nothing holds the work. */
     val canRun: Boolean
-        get() = phase == WarmUpPhase.Warming && !userPaused && !heldByActivity && !presenting && !awaitingPlan &&
+        get() = phase == WarmUpPhase.Warming && !userPaused && !heldByPolicy && !presenting && !awaitingPlan &&
             !surfaceHidden
 
     /** The next unit to draw, or `null` when none is left. */
@@ -232,31 +238,4 @@ internal suspend fun drawWarmUpPoints(
         repeat(framesPerPoint) { awaitFrame() }
     }
     return fractions.size
-}
-
-/**
- * Tells whether the user is using Studio: a mouse button is down, or there was any mouse or key
- * input in the last [settleNanos]. The warm-up holds while this is active.
- */
-internal class InputActivity(private val settleNanos: Long) {
-    @Volatile private var buttonDown = false
-
-    @Volatile private var lastInputNanos = Long.MIN_VALUE
-
-    fun onButtonPressed(nowNanos: Long) {
-        buttonDown = true
-        lastInputNanos = nowNanos
-    }
-
-    fun onButtonReleased(nowNanos: Long) {
-        buttonDown = false
-        lastInputNanos = nowNanos
-    }
-
-    fun onInput(nowNanos: Long) {
-        lastInputNanos = nowNanos
-    }
-
-    fun isActive(nowNanos: Long): Boolean =
-        buttonDown || (lastInputNanos != Long.MIN_VALUE && nowNanos - lastInputNanos < settleNanos)
 }
