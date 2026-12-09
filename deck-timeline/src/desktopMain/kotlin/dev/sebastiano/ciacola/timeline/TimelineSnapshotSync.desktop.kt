@@ -104,15 +104,37 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
     }
 
     /**
+     * Keeps the applied snapshot when it was planned from the same document and settings as
+     * [inputs], but records the newer revision. An undo of a reload restores the earlier document
+     * instance, and without this the snapshot would stay behind the store forever.
+     */
+    private fun reuse(inputs: Inputs): DocumentTimelineSnapshot {
+        applied = inputs
+        return controller.snapshot
+    }
+
+    /**
      * True when the store took an external change (a reload of the deck file) after the revision the
      * applied snapshot was planned from, so that reload is still being planned in the background.
      */
     fun isBehindStore(): Boolean = (applied?.revision ?: -1L) < controller.store.externalChangeRevision
 
+    /**
+     * Brings the snapshot up to date before an edit. Returns true when the edit must be refused: the
+     * snapshot was behind a reload and the document changed, so the edit's refs can be stale. When
+     * the document is unchanged (a reload undone before it was planned), the refs are still right.
+     */
+    fun catchUpBeforeEdit(): Boolean {
+        if (!isBehindStore()) return false
+        val planned = applied?.document
+        refreshNow(force = false)
+        return applied?.document !== planned
+    }
+
     /** Plans on the calling thread when the inputs changed since the last applied snapshot, or when [force] is set. */
     fun refreshNow(force: Boolean): DocumentTimelineSnapshot {
         val inputs = currentInputs()
-        if (!force && inputs.sameAs(applied)) return controller.snapshot
+        if (!force && inputs.sameAs(applied)) return reuse(inputs)
         val t0 = System.nanoTime()
         val built = plan(inputs, controller.plannerCache)
         return apply(inputs, built, System.nanoTime() - t0)
@@ -125,7 +147,7 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
      */
     suspend fun refreshInBackground(dispatcher: CoroutineDispatcher): DocumentTimelineSnapshot {
         val inputs = currentInputs()
-        if (inputs.sameAs(applied)) return controller.snapshot
+        if (inputs.sameAs(applied)) return reuse(inputs)
         val generation = appliedGeneration
         val t0 = System.nanoTime()
         val built = withContext(dispatcher) { plan(inputs, backgroundPlanner) }
@@ -154,15 +176,12 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
 }
 
 /**
- * Refuses a timeline edit while [DocumentTimelineController.snapshot] is behind the store. The edit's
- * track refs (slide, node and build index) come from that snapshot, so against the newer document they
- * can point at a different build. Re-plans on the calling thread first, so the next edit uses fresh refs.
+ * Refuses a timeline edit while [DocumentTimelineController.snapshot] is behind a reload that changed
+ * the document. The edit's track refs (slide, node and build index) come from that snapshot, so against
+ * the newer document they can point at a different build. Re-plans on the calling thread first, so the
+ * next edit uses fresh refs. Never refuses twice in a row: after the re-plan the snapshot is current.
  */
-internal fun DocumentTimelineController.refuseEditOnStaleSnapshot(): Boolean {
-    if (!snapshotSync.isBehindStore()) return false
-    refreshSnapshot()
-    return true
-}
+internal fun DocumentTimelineController.refuseEditOnStaleSnapshot(): Boolean = snapshotSync.catchUpBeforeEdit()
 
 /** Runs inside every timeline plan, on the thread that plans it. For tests only. */
 var DocumentTimelineController.onTimelinePlanForTesting: (() -> Unit)?

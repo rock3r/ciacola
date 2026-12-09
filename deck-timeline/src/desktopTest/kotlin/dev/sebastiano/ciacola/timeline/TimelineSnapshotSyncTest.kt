@@ -224,6 +224,59 @@ class TimelineSnapshotSyncTest {
         assertTrue(builds[1] != target, "Resizing with the fresh ref did not change the target")
     }
 
+    @Test
+    fun anEditAfterAReloadIsUndoneBeforeItsPlanLandsApplies() = runBlocking {
+        val original = document(0)
+        val store = DeckDocumentStore(initialDocument = original, initialLoad = DeckLoadState.Loaded)
+        val controller = withContext(ui) { DocumentTimelineController(store = store) }
+        val ref = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "s0-n0" }
+        controller.snapshotSync.onPlanForTesting = {
+            if (!Thread.currentThread().name.startsWith(uiThreadName)) Thread.sleep(PLAN_MILLIS)
+        }
+
+        var applied = false
+        withContext(ui) {
+            val sync = launch { controller.keepSnapshotInSync(Dispatchers.Default) }
+            delay(50)
+            store.applyExternalChange(document(1))
+            delay(PLAN_MILLIS / 4)
+            // The reload is still being planned. Undo restores the original document instance, at a
+            // newer revision than the one the snapshot was planned from.
+            store.undo()
+            assertTrue(store.document === original, "Undo did not restore the original document")
+            delay(50)
+            // The follower reused the snapshot for the undo, so it is in step with the store again.
+            assertTrue(!controller.snapshotSync.isBehindStore(), "Reusing the snapshot left it behind the store")
+            applied = controller.resizeTrackBarDuration(ref, newDurationMs = 900)
+            delay(PLAN_MILLIS)
+            sync.cancelAndJoin()
+        }
+
+        assertTrue(applied, "The edit was refused")
+        assertTrue(store.document !== original, "The edit did not change the document")
+        assertTrue(!controller.snapshotSync.isBehindStore(), "The snapshot is behind the store after the edit")
+    }
+
+    @Test
+    fun anEditAfterAReloadIsUndoneAppliesEvenWhenNothingRefreshedMeanwhile() = runBlocking {
+        val original = document(0)
+        val store = DeckDocumentStore(initialDocument = original, initialLoad = DeckLoadState.Loaded)
+        val controller = withContext(ui) { DocumentTimelineController(store = store) }
+        val ref = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "s0-n0" }
+
+        store.applyExternalChange(document(1))
+        store.undo()
+
+        // The snapshot was planned from this same document, so its refs are right and the edit applies.
+        assertTrue(withContext(ui) { controller.resizeTrackBarDuration(ref, newDurationMs = 900) }, "The edit was refused")
+        assertTrue(store.document !== original, "The edit did not change the document")
+        assertTrue(!controller.snapshotSync.isBehindStore(), "The snapshot is still behind the store")
+    }
+
     private companion object {
         const val PLAN_MILLIS = 400L
     }
