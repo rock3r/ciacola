@@ -23,7 +23,11 @@ import org.junit.Rule
  * - typing an angle into the Design pane's rotation field turns a text element and a card, and
  *   their selection frames grow to the turned bounds;
  * - `⌘`-dragging a selection handle of a text element turns it about its centre as one
- *   "Edit rotation" undo step, the stage pixels change, and the rotation field shows the new angle.
+ *   "Edit rotation" undo step, the stage pixels change, and the rotation field shows the new angle;
+ * - as in Keynote, holding `⌘` over a handle of the card shows the rotate cursor without a pointer
+ *   move, the angle shows beside the pointer while the card turns, the selection frame turns with
+ *   the card, and a resize from a turned handle grows the card along its own axes while the
+ *   opposite corner stays put.
  */
 class StageRotateSpectreTest {
 
@@ -194,6 +198,132 @@ class StageRotateSpectreTest {
             println("STAGE_ROTATE drag change=$dragChange")
             assertTrue(dragChange > 0.002, "the stage pixels change (changed=$dragChange)")
             println("STAGE_ROTATE_EVIDENCE ${saveScreenshot("stage-rotate-6-text-after-drag").absolutePath}")
+
+            // 4. Keynote behaviour on the card: the rotate cursor, the angle beside the pointer, the
+            //    turned frame, and a resize along the card's own axes.
+            val cardId = "foundation-shared-card"
+            fun cardFrame() = checkNotNull(node(cardId).frame)
+            // Off the centred label, inside the card even while it is turned 30°.
+            awtClick(at(200.0, 600.0))
+            settle()
+            assertEquals(setOf(cardId), elementController.selectedNodeIds)
+            typeRotation("0")
+            automator.waitUntil(description = "the card is level again", timeout = 5.seconds) { node(cardId).rotation == 0.0 }
+            onUi { studioWorkspace.onRestoreStageFocus?.invoke() }
+            automator.waitUntil(description = "the stage has the keyboard", timeout = 5.seconds) { review.stageHasFocus }
+            pointerOff()
+            println("STAGE_ROTATE_EVIDENCE ${saveScreenshot("stage-rotate2-1-before").absolutePath}")
+
+            // The cursor Compose shows: the custom rotate cursor is named "ciacola-rotate".
+            suspend fun cursorName(): String? = runOnEdt {
+                fun find(c: java.awt.Component): java.awt.Cursor? {
+                    if (c is java.awt.Container) c.components.forEach { child -> find(child)?.let { return it } }
+                    return if (c.isCursorSet && c.cursor.type != java.awt.Cursor.DEFAULT_CURSOR) c.cursor else null
+                }
+                find(window)?.name
+            }
+            suspend fun handleCenter(name: String): Point =
+                automator.waitForNode(tag = "ciacola-stage-resize-handle-$cardId-$name", timeout = 5.seconds).centerOnScreen
+
+            val se = handleCenter("SE")
+            keys.mouseMove(se.x, se.y)
+            delay(150)
+            settle()
+            val resizeCursor = cursorName()
+            keys.keyPress(KeyEvent.VK_META)
+            delay(150)
+            settle()
+            // No pointer move: the key alone switches the cursor, as in Keynote.
+            val rotateCursor = cursorName()
+            println("STAGE_ROTATE cursor over SE: $resizeCursor -> with ⌘: $rotateCursor")
+            assertEquals("ciacola-rotate", rotateCursor, "⌘ over a handle shows the rotate cursor")
+            assertTrue(resizeCursor != "ciacola-rotate", "without ⌘ the handle shows a resize cursor ($resizeCursor)")
+
+            val cardBox = checkNotNull(selectionBox(cardId))
+            val cx = cardBox.x + cardBox.width / 2.0
+            val cy = cardBox.y + cardBox.height / 2.0
+            fun around(deg: Double): Point {
+                val a = Math.toRadians(deg)
+                val vx = se.x - cx
+                val vy = se.y - cy
+                return Point((cx + vx * cos(a) - vy * sin(a)).roundToInt(), (cy + vx * sin(a) + vy * cos(a)).roundToInt())
+            }
+            var lastPointer = se
+            keys.mousePress()
+            delay(40)
+            try {
+                for (i in 1..12) {
+                    lastPointer = around(30.0 * i / 12)
+                    keys.mouseMove(lastPointer.x, lastPointer.y)
+                    delay(20)
+                }
+                delay(120)
+                settle()
+                val readout = checkNotNull(automator.findOneByTestTag("ciacola-stage-dimension-pill")?.boundsOnScreen) { "the angle readout shows" }
+                val gap = maxOf(readout.x - lastPointer.x, lastPointer.x - (readout.x + readout.width), 0) +
+                    maxOf(readout.y - lastPointer.y, lastPointer.y - (readout.y + readout.height), 0)
+                println("STAGE_ROTATE mid-rotate pointer=$lastPointer readout=$readout gap=$gap cursor=${cursorName()}")
+                assertTrue(gap in 1..60, "the angle shows beside the pointer ($readout, pointer $lastPointer)")
+                assertEquals("ciacola-rotate", cursorName(), "the rotate cursor stays during the drag")
+                println("STAGE_ROTATE_POINTER ${lastPointer.x - stage.x},${lastPointer.y - stage.y}")
+                println("STAGE_ROTATE_EVIDENCE ${saveScreenshot("stage-rotate2-2-mid-rotate").absolutePath}")
+            } finally {
+                keys.mouseRelease()
+                keys.keyRelease(KeyEvent.VK_META)
+            }
+            settle()
+            pointerOff()
+            val cardAngle = node(cardId).rotation
+            println("STAGE_ROTATE card drag angle=$cardAngle")
+            assertTrue(cardAngle in 25.0..35.0, "a 30° sweep turns the card about 30° (was $cardAngle)")
+
+            // The frame turns with the card: its top handles lie along the card's turned top edge.
+            val nw = handleCenter("NW")
+            val ne = handleCenter("NE")
+            val edgeAngle = Math.toDegrees(kotlin.math.atan2((ne.y - nw.y).toDouble(), (ne.x - nw.x).toDouble()))
+            println("STAGE_ROTATE turned frame NW=$nw NE=$ne edge=$edgeAngle")
+            assertEquals(cardAngle, edgeAngle, 2.0, "the selection frame is drawn turned")
+            println("STAGE_ROTATE_EVIDENCE ${saveScreenshot("stage-rotate2-3-turned-frame").absolutePath}")
+
+            // Resize from the turned SE handle: 60 units along the card's x axis and 40 along its y axis.
+            fun nwCorner(): Pair<Double, Double> {
+                val f = cardFrame()
+                val a = Math.toRadians(node(cardId).rotation)
+                val hx = -f.w!! / 2
+                val hy = -f.h!! / 2
+                return (f.x!! + f.w!! / 2 + hx * cos(a) - hy * sin(a)) to (f.y!! + f.h!! / 2 + hx * sin(a) + hy * cos(a))
+            }
+            val frameBeforeResize = cardFrame()
+            val nwBefore = nwCorner()
+            val a = Math.toRadians(cardAngle)
+            val dx = (60.0 * cos(a) - 40.0 * sin(a)) / unitsPerPoint
+            val dy = (60.0 * sin(a) + 40.0 * cos(a)) / unitsPerPoint
+            val seTurned = handleCenter("SE")
+            keys.mouseMove(seTurned.x, seTurned.y)
+            delay(80)
+            keys.mousePress()
+            delay(40)
+            try {
+                for (i in 1..10) {
+                    keys.mouseMove((seTurned.x + dx * i / 10).roundToInt(), (seTurned.y + dy * i / 10).roundToInt())
+                    delay(20)
+                }
+                delay(120)
+                settle()
+            } finally {
+                keys.mouseRelease()
+            }
+            settle()
+            pointerOff()
+            val frameAfterResize = cardFrame()
+            val nwAfter = nwCorner()
+            println("STAGE_ROTATE turned resize $frameBeforeResize -> $frameAfterResize nw $nwBefore -> $nwAfter")
+            assertEquals(frameBeforeResize.w!! + 60.0, frameAfterResize.w!!, 4.0, "the width grows along the card's own axis")
+            assertEquals(frameBeforeResize.h!! + 40.0, frameAfterResize.h!!, 4.0, "the height grows along the card's own axis")
+            assertEquals(nwBefore.first, nwAfter.first, 2.0, "the opposite (NW) corner stays: x")
+            assertEquals(nwBefore.second, nwAfter.second, 2.0, "the opposite (NW) corner stays: y")
+            assertEquals(cardAngle, node(cardId).rotation, "the resize keeps the turn")
+            println("STAGE_ROTATE_EVIDENCE ${saveScreenshot("stage-rotate2-4-turned-resize").absolutePath}")
         }
     }
 }

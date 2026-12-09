@@ -50,15 +50,19 @@ class StageRotateMathTest {
     }
 
     @Test
-    fun `shift snaps a single node to 15 degree steps`() {
-        assertEquals(mapOf("a" to 30.0), rotatedAngles(mapOf("a" to 10.0), 22.4, snapToSteps = true))
-        assertEquals(mapOf("a" to -45.0), rotatedAngles(mapOf("a" to 0.0), -50.0, snapToSteps = true))
+    fun `shift snaps a single node to 45 degree steps like Keynote`() {
+        assertEquals(45.0, ROTATE_SNAP_STEP_DEGREES)
+        assertEquals(mapOf("a" to 45.0), rotatedAngles(mapOf("a" to 10.0), 22.4, snapToSteps = true), "32.4° lands on 45°")
+        assertEquals(mapOf("a" to 0.0), rotatedAngles(mapOf("a" to 10.0), 10.0, snapToSteps = true), "20° lands on 0°")
+        assertEquals(mapOf("a" to -90.0), rotatedAngles(mapOf("a" to 0.0), -80.0, snapToSteps = true))
+        assertEquals(mapOf("a" to 135.0), rotatedAngles(mapOf("a" to 100.0), 30.0, snapToSteps = true))
     }
 
     @Test
     fun `shift snaps the turn of several nodes so they keep their relative angles`() {
-        val angles = rotatedAngles(mapOf("a" to 10.0, "b" to -5.0), 22.4, snapToSteps = true)
-        assertEquals(mapOf("a" to 25.0, "b" to 10.0), angles)
+        val angles = rotatedAngles(mapOf("a" to 10.0, "b" to -5.0), 32.4, snapToSteps = true)
+        assertEquals(mapOf("a" to 55.0, "b" to 40.0), angles, "a 32.4° turn snaps to 45°")
+        assertEquals(mapOf("a" to 10.0, "b" to -5.0), rotatedAngles(mapOf("a" to 10.0, "b" to -5.0), 20.0, snapToSteps = true))
     }
 
     @Test

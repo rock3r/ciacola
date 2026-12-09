@@ -17,8 +17,8 @@ import kotlin.math.round
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Holding Shift while rotating snaps to steps of this many degrees, like Keynote. */
-internal const val ROTATE_SNAP_STEP_DEGREES = 15.0
+/** Holding Shift while rotating snaps to steps of this many degrees, as in Keynote ("Rotate the object 45°"). */
+internal const val ROTATE_SNAP_STEP_DEGREES = 45.0
 
 /** The undo label of a stage rotate drag. It is the same as the Design pane's rotation field. */
 internal const val ROTATE_UNDO_LABEL = "Edit rotation"
@@ -106,6 +106,9 @@ internal class StageRotateState {
     /** The text of the angle readout while a rotate drag runs. */
     var readout: String? by mutableStateOf(null)
 
+    /** The pointer (overlay px) while a rotate drag runs: the angle readout shows beside it, as in Keynote. */
+    var pointer: Offset? by mutableStateOf(null)
+
     /**
      * The overlay node and handle that started the running drag. The overlay keeps this handle
      * mounted until the drag ends: a turn can make its edge too short to show it, and removing it
@@ -116,6 +119,7 @@ internal class StageRotateState {
     fun clear() {
         nodeIds = emptySet()
         readout = null
+        pointer = null
         activeHandle = null
     }
 }
@@ -146,6 +150,7 @@ internal class StageRotateDrag(
     fun update(pointer: Offset, snapToSteps: Boolean) {
         val turned = tracker.moveTo(pointer)
         val angles = rotatedAngles(startDegrees, turned, snapToSteps)
+        state?.pointer = pointer
         state?.readout = if (angles.size == 1) {
             formatRotationReadout(angles.values.single())
         } else {

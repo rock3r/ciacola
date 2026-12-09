@@ -282,6 +282,33 @@ object DocumentElementArrangeOps {
         layoutOverride: Rect? = null,
         content: Size? = null,
     ): Rect? {
+        val (m, local) = nodeDrawnStageMap(controller, nodeId, stageBoundsProvider, layoutOverride) ?: return null
+        val drawn = NodeContentExtent.clip(Rect(Offset.Zero, local), content)
+        return NodeDrawTransform.mappedBounds(m, drawn.width, drawn.height)
+    }
+
+    /**
+     * Where [nodeId] draws on the stage when it draws turned (by its own `rotation` or an
+     * ancestor's): its whole local box through the same transforms as [nodeDrawnStageBounds].
+     * `null` when it draws level, so its selection keeps the axis-aligned frame.
+     */
+    internal fun nodeDrawnStageQuad(
+        controller: DocumentElementInspectorController,
+        nodeId: String,
+        stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
+        layoutOverride: Rect? = null,
+    ): StageQuad? {
+        val (m, local) = nodeDrawnStageMap(controller, nodeId, stageBoundsProvider, layoutOverride) ?: return null
+        return turnedStageQuadOf(m, local.width, local.height)
+    }
+
+    /** The map from [nodeId]'s local box to the stage, and the size of that box. */
+    private fun nodeDrawnStageMap(
+        controller: DocumentElementInspectorController,
+        nodeId: String,
+        stageBoundsProvider: ((String) -> Rect?)?,
+        layoutOverride: Rect?,
+    ): Pair<Affine2D, Size>? {
         val slide = controller.activeSlide() ?: return null
         val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
@@ -295,8 +322,7 @@ object DocumentElementArrangeOps {
                     ?: NodeDrawTransform.matrix(node, layout)
             else -> NodeDrawTransform.matrix(node, layout)
         }
-        val drawn = NodeContentExtent.clip(Rect(Offset.Zero, local), content)
-        return NodeDrawTransform.mappedBounds(m, drawn.width, drawn.height)
+        return m to local
     }
 
     /**
