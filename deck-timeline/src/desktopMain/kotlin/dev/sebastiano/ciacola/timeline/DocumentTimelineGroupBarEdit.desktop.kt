@@ -33,8 +33,9 @@ internal enum class TimelineBarEdge {
  * - A **start** delta (Move, Start) goes only to bars whose start is a free offset: builds that play
  *   with or after the previous build, Magic Move element tracks, and specimen tracks. A build that
  *   opens its own step (on click, or with the slide on step 0) and the slide transition itself start
- *   on their trigger, so they stay put. A build chained after a moving build moves with it and keeps
- *   its own delay.
+ *   on their trigger, so they stay put. A selected build chained after another build gets its delay
+ *   from where that lead ends after the move ([TimelineStepReplan]), so it still moves by the delta
+ *   when its lead moves by all of it, part of it, or none of it.
  * - A **duration** delta (End) goes to every bar, click-started ones included.
  * - Loop bars take neither: the timeline never drags them.
  *
@@ -49,7 +50,13 @@ internal class TimelineGroupBarEdit private constructor(
     private val baseDoc: DeckDocument,
     private val baseSnapshot: DocumentTimelineSnapshot,
     private val themeName: String?,
+    /** For a Move, the replan of each step (slide id, step index) with a moving build. */
+    private val stepReplans: Map<Pair<String, Int>, TimelineStepReplan>,
 ) {
+
+    /** Where the dependencies of the chained build [ref] end once the group moves by [delta]. */
+    private fun chainedDependencyEndMs(ref: DocumentTimelineTrackRef.SlideBuildTrack, delta: Int): Int =
+        chainedDependencyEndMs(baseSnapshot, stepReplans, ref, delta)
 
     /** One selected bar as it was when the gesture began. */
     data class Member(
@@ -61,8 +68,6 @@ internal class TimelineGroupBarEdit private constructor(
         val baseSpanMs: Int,
         /** Whether a start delta moves this bar (see [TimelineGroupBarEdit]). */
         val takesStart: Boolean,
-        /** A chained build whose lead moves too: a Move leaves its own delay as it is. */
-        val followsMovingBuild: Boolean = false,
     ) {
         val trackId: String get() = ref.trackId
     }
@@ -76,7 +81,7 @@ internal class TimelineGroupBarEdit private constructor(
         if (delta == 0) return doc
         return members.fold(doc) { acc, m ->
             when (edge) {
-                TimelineBarEdge.Move -> if (m.takesStart && !m.followsMovingBuild) moveStart(acc, m, delta) else acc
+                TimelineBarEdge.Move -> if (m.takesStart) moveStart(acc, m, delta) else acc
                 TimelineBarEdge.End -> resize(acc, m, m.baseSpanMs + delta)
                 TimelineBarEdge.Start -> if (m.takesStart) resize(moveStart(acc, m, delta), m, m.baseSpanMs - delta) else acc
             }
@@ -120,7 +125,7 @@ internal class TimelineGroupBarEdit private constructor(
                     beat.copy(stagger = prev.copy(manual = LinkedHashMap(prev.manual).apply { put(ref.nodeId, manual) }))
                 }
             } else {
-                val delay = (target - support.dependencyEndMsForSequencedBuild(baseSnapshot, ref)).coerceAtLeast(0)
+                val delay = (target - chainedDependencyEndMs(ref, delta)).coerceAtLeast(0)
                 support.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, delay, null, null)
             }
             is DocumentTimelineTrackRef.TransitionTrackBar -> {
@@ -212,9 +217,13 @@ internal class TimelineGroupBarEdit private constructor(
             }.sortedBy { it.baseStartMs }
             if (captured.isEmpty()) return null
 
-            val moving = movingBuildKeys(doc, snapshot, captured, edge)
-            val members = captured.map { m ->
-                if (m.takesStart && followsMovingBuild(doc, snapshot, m.ref, moving)) m.copy(followsMovingBuild = true) else m
+            val members = captured
+            val replans = if (edge == TimelineBarEdge.Move) stepReplans(doc, snapshot, members) else emptyMap()
+            // A chained build's lead may move too, by all or part of the delta, so its limit depends
+            // on the delta. Each lead moves by at most the delta, so the room only grows with it.
+            val chained = members.filter { m ->
+                edge == TimelineBarEdge.Move && m.takesStart &&
+                    (m.ref as? DocumentTimelineTrackRef.SlideBuildTrack)?.isUnsequenced == false
             }
             var minDelta = Int.MIN_VALUE
             var maxDelta = Int.MAX_VALUE
@@ -223,11 +232,18 @@ internal class TimelineGroupBarEdit private constructor(
                 when (edge) {
                     TimelineBarEdge.End -> minDelta = maxOf(minDelta, minSpan - m.baseSpanMs)
                     TimelineBarEdge.Move, TimelineBarEdge.Start -> if (m.takesStart) {
-                        // A chained bar whose lead moves too keeps its own delay, so it sets no limit.
-                        if (!m.followsMovingBuild) minDelta = maxOf(minDelta, -freeStartOffsetMs(c, m.ref, m.baseRelativeStartMs))
+                        if (m !in chained) minDelta = maxOf(minDelta, -freeStartOffsetMs(c, m.ref, m.baseRelativeStartMs))
                         if (edge == TimelineBarEdge.Start) maxDelta = minOf(maxDelta, m.baseSpanMs - minSpan)
                     }
                 }
+            }
+            if (chained.isNotEmpty()) {
+                minDelta = maxOf(minDelta, lowestDelta { delta ->
+                    chained.all { m ->
+                        val ref = m.ref as DocumentTimelineTrackRef.SlideBuildTrack
+                        m.baseRelativeStartMs + delta >= chainedDependencyEndMs(snapshot, replans, ref, delta)
+                    }
+                })
             }
             return TimelineGroupBarEdit(
                 edge = edge,
@@ -237,8 +253,47 @@ internal class TimelineGroupBarEdit private constructor(
                 baseDoc = doc,
                 baseSnapshot = snapshot,
                 themeName = c.activeThemeName,
+                stepReplans = replans,
             )
         }
+
+        private const val LOWEST_DELTA_MS = -1_000_000
+
+        /** The lowest delta that [fits], for a check that holds at 0 and stays true as the delta grows. */
+        private fun lowestDelta(fits: (Int) -> Boolean): Int {
+            if (fits(LOWEST_DELTA_MS)) return LOWEST_DELTA_MS
+            var tooLow = LOWEST_DELTA_MS
+            var ok = 0
+            while (ok - tooLow > 1) {
+                val mid = tooLow + (ok - tooLow) / 2
+                if (fits(mid)) ok = mid else tooLow = mid
+            }
+            return ok
+        }
+
+        private fun chainedDependencyEndMs(
+            snapshot: DocumentTimelineSnapshot,
+            replans: Map<Pair<String, Int>, TimelineStepReplan>,
+            ref: DocumentTimelineTrackRef.SlideBuildTrack,
+            delta: Int,
+        ): Int {
+            val shift = replans[ref.slideId to ref.beatIndex]?.dependencyEndShiftMs(ref.nodeId, ref.buildIndex, delta) ?: 0
+            return DocumentTimelineMutationSupport.dependencyEndMsForSequencedBuild(snapshot, ref) + shift
+        }
+
+        /** The replan of every step where a Move shifts a build: the members that take a start delta. */
+        private fun stepReplans(
+            doc: DeckDocument,
+            snapshot: DocumentTimelineSnapshot,
+            members: List<Member>,
+        ): Map<Pair<String, Int>, TimelineStepReplan> =
+            members.filter { it.takesStart }.map { it.ref }.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                .groupBy { it.slideId to it.beatIndex }
+                .mapNotNull { (step, seeds) ->
+                    val tracks = snapshot.slideBeatPlans[step.first]?.getOrNull(step.second)?.tracks ?: return@mapNotNull null
+                    step to TimelineStepReplan.of(doc, step.first, tracks, seeds.map { it.nodeId to it.buildIndex }.toSet())
+                }
+                .toMap()
 
         /**
          * Whether a start delta can move [ref]. A build that opens its own step starts on the click
@@ -286,87 +341,6 @@ internal class TimelineGroupBarEdit private constructor(
         private fun plannedTrack(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): TrackPlan? =
             snapshot.slideBeatPlans[ref.slideId]?.getOrNull(ref.beatIndex)?.tracks
                 ?.firstOrNull { it.nodeId == ref.nodeId && it.buildIndex == ref.buildIndex }
-
-        private data class BuildKey(val slideId: String, val beatIndex: Int, val nodeId: String, val buildIndex: Int?)
-
-        /**
-         * The builds whose start a Move shifts: the members that take a start delta, plus every
-         * build chained after one of them (it follows its lead whether it is selected or not).
-         */
-        private fun movingBuildKeys(
-            doc: DeckDocument,
-            snapshot: DocumentTimelineSnapshot,
-            members: List<Member>,
-            edge: TimelineBarEdge,
-        ): Set<BuildKey> {
-            if (edge != TimelineBarEdge.Move) return emptySet()
-            val seeds = members.filter { it.takesStart }.map { it.ref }.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
-            val moving = HashSet<BuildKey>()
-            for ((slideId, beatIndex) in seeds.map { it.slideId to it.beatIndex }.distinct()) {
-                val tracks = snapshot.slideBeatPlans[slideId]?.getOrNull(beatIndex)?.tracks ?: continue
-                seeds.filter { it.slideId == slideId && it.beatIndex == beatIndex }
-                    .forEach { moving += BuildKey(slideId, beatIndex, it.nodeId, it.buildIndex) }
-                // Chains can be listed in any order, so spread the move until nothing more joins.
-                do {
-                    val joined = tracks.filter { t ->
-                        t.isSequenced && BuildKey(slideId, beatIndex, t.nodeId, t.buildIndex) !in moving &&
-                            followsAMovingDependency(doc, slideId, beatIndex, t, tracks, moving)
-                    }
-                    joined.forEach { moving += BuildKey(slideId, beatIndex, it.nodeId, it.buildIndex) }
-                } while (joined.isNotEmpty())
-            }
-            return moving
-        }
-
-        private fun followsMovingBuild(
-            doc: DeckDocument,
-            snapshot: DocumentTimelineSnapshot,
-            ref: DocumentTimelineTrackRef,
-            moving: Set<BuildKey>,
-        ): Boolean {
-            val build = ref as? DocumentTimelineTrackRef.SlideBuildTrack ?: return false
-            if (build.isUnsequenced || moving.isEmpty()) return false
-            val tracks = snapshot.slideBeatPlans[build.slideId]?.getOrNull(build.beatIndex)?.tracks ?: return false
-            val track = tracks.firstOrNull { it.nodeId == build.nodeId && it.buildIndex == build.buildIndex } ?: return false
-            return followsAMovingDependency(doc, build.slideId, build.beatIndex, track, tracks, moving)
-        }
-
-        /** Whether the dependency that sets [track]'s start is one of the [moving] builds. */
-        private fun followsAMovingDependency(
-            doc: DeckDocument,
-            slideId: String,
-            beatIndex: Int,
-            track: TrackPlan,
-            tracks: List<TrackPlan>,
-            moving: Set<BuildKey>,
-        ): Boolean = dependenciesOf(doc, slideId, track, tracks).any {
-            BuildKey(slideId, beatIndex, it.nodeId, it.buildIndex) in moving && it.endMs == track.dependencyEndMs
-        }
-
-        /**
-         * The builds [track] is scheduled after, resolved as the planner does: the previous build of
-         * the same node in this step, and the build its `after` names (a node's last build in this
-         * step, or `node#buildId`). An `after` that points at itself or a later build of its node is ignored.
-         */
-        private fun dependenciesOf(doc: DeckDocument, slideId: String, track: TrackPlan, tracks: List<TrackPlan>): List<TrackPlan> {
-            val index = track.buildIndex ?: return emptyList()
-            val previous = tracks.filter { it.nodeId == track.nodeId && (it.buildIndex ?: -1) in 0 until index }
-                .maxByOrNull { it.buildIndex ?: -1 }
-            val after = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, track.nodeId)
-                ?.builds?.getOrNull(index)?.after?.let { raw ->
-                    val targetNodeId = raw.substringBefore('#')
-                    val targetBuildId = raw.substringAfter('#', missingDelimiterValue = "").ifEmpty { null }
-                    val candidates = tracks.filter { it.nodeId == targetNodeId }
-                    val target = if (targetBuildId == null) {
-                        candidates.maxByOrNull { it.buildIndex ?: -1 }
-                    } else {
-                        val builds = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, targetNodeId)?.builds.orEmpty()
-                        candidates.firstOrNull { c -> c.buildIndex?.let { builds.getOrNull(it)?.id } == targetBuildId }
-                    }
-                    target?.takeUnless { it.nodeId == track.nodeId && (it.buildIndex ?: -1) >= index }
-                }
-            return listOfNotNull(previous, after)
-        }
     }
 }
 

@@ -153,6 +153,55 @@ class TimelineGroupBarEditTest {
     }
 
     @Test
+    fun `a chained bar keeps the group delta when its lead moves only part of it`() {
+        // p plays 0-500, then its second build u waits for p and for a (200-600), so u plays 600-900.
+        // r starts 300 ms after p's last build (u): 1200-1400.
+        val p = NodeSpec(
+            id = "p",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 100.0),
+            text = TextPayload(RichTextValue.Plain("p")),
+            builds = listOf(
+                Build.Enter(beat = 1, effect = "dissolve", durationMs = 500),
+                Build.Emphasis(beat = 1, effect = "pulse", durationMs = 300, after = "a"),
+            ),
+        )
+        val doc = deck().let { base ->
+            base.copy(
+                slides = listOf(
+                    base.slides.single().copy(
+                        nodes = listOf(
+                            p,
+                            node("a", Build.Enter(beat = 1, effect = "dissolve", durationMs = 400, delayMs = 200)),
+                            node("r", Build.Enter(beat = 1, effect = "dissolve", durationMs = 200, delayMs = 300, after = "p")),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        fun row(nodeId: String, buildIndex: Int = 0) = c.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == nodeId && it.buildIndex == buildIndex }.trackId
+        fun start(nodeId: String, buildIndex: Int = 0) =
+            c.snapshot.snapshot.tracks.flatMap { it.blocks }.single { it.trackId == row(nodeId, buildIndex) }.startMs
+        val before = mapOf("a" to start("a"), "u" to start("p", 1), "r" to start("r"))
+        assertEquals(600, before.getValue("u") - start("p"), "u waits for a, which ends after p")
+
+        val ordered = listOf(row("a"), row("r"))
+        c.selectRow(ordered.first())
+        c.toggleTrackInSelection(ordered.last(), ordered)
+        val group = assertNotNull(c.groupBarEditFor(row("a"), TimelineBarEdge.Move))
+
+        // a moves 200 ms earlier; u now waits for p, so it moves only 100 ms; r still moves 200 ms.
+        assertTrue(group.apply(c, -200))
+
+        assertEquals(before.getValue("a") - 200, start("a"))
+        assertEquals(before.getValue("u") - 100, start("p", 1))
+        assertEquals(before.getValue("r") - 200, start("r"), "r takes the whole delta though its lead moved only part of it")
+        assertEquals(200, (c.build("r") as Build.Enter).delayMs)
+    }
+
+    @Test
     fun `a group start-edge resize keeps every end fixed`() {
         val c = controller()
         c.select("a", "b", "d")
