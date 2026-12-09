@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.runtime.Immutable
+import dev.sebastiano.ciacola.document.TrackKind
 
 /**
  * One entry of the time-aligned header band: a slide segment, a beat tick inside it, or the
@@ -106,6 +107,12 @@ internal fun buildHeaderBandEntries(
  * Track rows visible for [mode]: `CurrentSlide` keeps rows of [activeSceneIndex] plus ambient
  * loops whose clock key is declared or referenced by that slide (never loops of other slides).
  * [query] matches plain labels and raw track ids.
+ *
+ * `CurrentSlide` also lists the element tracks of the transition into the slide (a Magic Move
+ * from the previous slide), after the slide's own rows, the same way it lists the transition out
+ * of it. Those rows are listed under [activeSceneIndex] ([TimelineTrackRow.sceneIndex]), so
+ * [groupTrackRowsByElement] merges a moved or entering element into its row on this slide.
+ * Slide-wide transition tracks stay with the slide they leave.
  */
 internal fun filterTracksForScope(
     docSnapshot: DocumentTimelineSnapshot,
@@ -115,11 +122,22 @@ internal fun filterTracksForScope(
 ): List<TimelineTrackRow> {
     val tracks = docSnapshot.snapshot.tracks
     val scoped = when (mode) {
-        TimelineTrackFilterMode.CurrentSlide -> tracks.filter { row ->
-            when {
-                row.sceneIndex != null -> row.sceneIndex == activeSceneIndex
-                else -> trackBelongsToScene(docSnapshot.trackRefsByTrackId[row.trackId], activeSceneIndex)
+        TimelineTrackFilterMode.CurrentSlide -> {
+            val own = tracks.filter { row ->
+                when {
+                    row.sceneIndex != null -> row.sceneIndex == activeSceneIndex
+                    else -> trackBelongsToScene(docSnapshot.trackRefsByTrackId[row.trackId], activeSceneIndex)
+                }
             }
+            val incoming = tracks.mapNotNull { row ->
+                val ref = docSnapshot.trackRefsByTrackId[row.trackId] as? DocumentTimelineTrackRef.TransitionTrackBar
+                if (ref != null && ref.toSceneIndex == activeSceneIndex && !ref.isSlideWide()) {
+                    row.copy(sceneIndex = activeSceneIndex)
+                } else {
+                    null
+                }
+            }
+            own + incoming
         }
         TimelineTrackFilterMode.AllSlides -> tracks
     }
@@ -155,6 +173,10 @@ private fun trackBelongsToScene(ref: DocumentTimelineTrackRef?, sceneIndex: Int)
     is DocumentTimelineTrackRef.TransitionTrackBar -> ref.fromSceneIndex == sceneIndex
     null -> false
 }
+
+/** Whether this transition track moves the whole slide (`@transition…`) rather than one element. */
+internal fun DocumentTimelineTrackRef.TransitionTrackBar.isSlideWide(): Boolean =
+    nodeId.startsWith("@") || trackPlan.kind == TrackKind.TransitionSlide
 
 /** Node id referenced by a timeline track (or `null` for synthetic whole-slide tracks). */
 internal fun DocumentTimelineTrackRef.referencedNodeId(): String? = when (this) {
