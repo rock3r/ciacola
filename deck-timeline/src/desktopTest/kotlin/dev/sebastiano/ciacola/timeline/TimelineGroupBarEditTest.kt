@@ -310,6 +310,30 @@ class TimelineGroupBarEditTest {
     }
 
     @Test
+    fun `whole-text keyboard typing shrinks with the group by the same delta`() {
+        val typing = NodeSpec(
+            id = "kb",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain("typing every letter")),
+            builds = listOf(Build.Enter(beat = 1, effect = "keyboard", durationMs = 500)),
+        )
+        val doc = deck().let { base ->
+            base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(typing) + base.slides.single().nodes)))
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        c.select("kb", "d")
+        val spans = listOf("kb", "d").associateWith { c.bar(it).durationMs }
+
+        val resize = c.group(TimelineBarEdge.End, grabbed = "d")
+        assertEquals(2, resize.members.size)
+        // The keystrokes shrink with the duration, so the group can take more than 50 ms off.
+        assertTrue(resize.apply(c, -250))
+        assertEquals(250, (c.build("kb") as Build.Enter).durationMs)
+        assertEquals(50, (c.build("d") as Build.Enter).durationMs)
+        assertEquals(spans.mapValues { it.value - 250 }, listOf("kb", "d").associateWith { c.bar(it).durationMs })
+    }
+
+    @Test
     fun `a group start-edge resize keeps every end fixed`() {
         val c = controller()
         c.select("a", "b", "d")

@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.ChartDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.KeyboardTyping
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
@@ -155,7 +156,12 @@ internal class TimelineGroupBarEdit private constructor(
         val span = requestedSpanMs.coerceAtLeast(0)
         return when (val ref = m.ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> {
-                val duration = support.buildDurationForTotalSpan(baseSnapshot, ref, span)
+                // Whole-text typing fits its keystrokes into the duration, so its span is the duration.
+                val duration = if (typesWholeText(doc, ref)) {
+                    span / ((plannedTrack(baseSnapshot, ref) ?: ref.trackPlan).repeat?.passes?.coerceAtLeast(1) ?: 1)
+                } else {
+                    support.buildDurationForTotalSpan(baseSnapshot, ref, span)
+                }
                 support.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, null, duration, null)
             }
             is DocumentTimelineTrackRef.SpecimenTrackBar ->
@@ -218,7 +224,7 @@ internal class TimelineGroupBarEdit private constructor(
             var minDelta = Int.MIN_VALUE
             var maxDelta = Int.MAX_VALUE
             for (m in members) {
-                val minSpan = minimumSpanMs(snapshot, m.ref)
+                val minSpan = minimumSpanMs(doc, snapshot, m.ref)
                 when (edge) {
                     TimelineBarEdge.End -> minDelta = maxOf(minDelta, minSpan - m.baseSpanMs)
                     TimelineBarEdge.Move, TimelineBarEdge.Start -> if (m.takesStart) {
@@ -319,10 +325,13 @@ internal class TimelineGroupBarEdit private constructor(
             return (relativeStartMs - floor).coerceAtLeast(0)
         }
 
-        /** The span a bar keeps at duration 0: the stagger spread of its pieces, which no resize removes. */
-        private fun minimumSpanMs(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Int {
+        /**
+         * The span a bar keeps at duration 0: the stagger spread of its pieces, which no resize removes.
+         * Whole-text typing has none, because its keystrokes shrink with the duration.
+         */
+        private fun minimumSpanMs(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Int {
             val build = ref as? DocumentTimelineTrackRef.SlideBuildTrack ?: return 0
-            if (build.isTextMorph) return 0
+            if (build.isTextMorph || typesWholeText(doc, build)) return 0
             val planned = plannedTrack(snapshot, build) ?: build.trackPlan
             if (planned.warpSchedule != null) return 0
             return planned.pieces?.slots?.maxOfOrNull { it.startMs }?.coerceAtLeast(0) ?: 0
@@ -344,6 +353,18 @@ internal class TimelineGroupBarEdit private constructor(
                 is DocumentTimelineTrackRef.SpecimenTrackBar -> !ref.trackPlan.isSpringTimed
                 is DocumentTimelineTrackRef.LoopTrackBar -> false
             }
+
+        /** Whether [ref] is `keyboard` typing a whole text node, whose keystrokes the planner fits into the duration. */
+        private fun typesWholeText(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
+            val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return false
+            val (effect, by) = when (val build = node.builds.getOrNull(ref.buildIndex)) {
+                is Build.Enter -> build.effect to build.by
+                is Build.Exit -> build.effect to build.by
+                is Build.Emphasis -> build.effect to build.by
+                else -> return false
+            }
+            return KeyboardTyping.typesWholeText(effect, by, node)
+        }
 
         /**
          * Whether [ref] delivers a chart piece by piece with no stagger spread, so the planner starts
