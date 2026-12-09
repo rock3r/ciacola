@@ -51,6 +51,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
+import java.awt.GraphicsEnvironment
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
@@ -72,8 +73,8 @@ internal val QuickSlideJumpDialogSize = DpSize(420.dp, 400.dp)
 
 /**
  * `true` draws the Quick Slide Jump dialog inside the composition that opens it instead of in a
- * native dialog window. Only for headless UI tests, which have no window to own a dialog. The app
- * never sets it.
+ * native dialog window. Only for UI tests that have no window to own a dialog. The app never sets
+ * it. In a headless JVM the dialog always draws inline, because AWT cannot create a window there.
  */
 val LocalQuickSlideJumpDrawsInline = staticCompositionLocalOf { false }
 
@@ -91,7 +92,7 @@ internal fun QuickSlideJumpDialog(
     navigationScope: CoroutineScope,
     onDismiss: () -> Unit,
 ) {
-    if (LocalQuickSlideJumpDrawsInline.current) {
+    if (LocalQuickSlideJumpDrawsInline.current || GraphicsEnvironment.isHeadless()) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             QuickSlideJumpContent(
                 controller = controller,
