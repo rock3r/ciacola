@@ -768,6 +768,8 @@ class DocumentTimelineController(
 
     fun beginGesture(label: String): Boolean {
         if (activeGestureTx?.isActive == true) return true
+        // A gesture reads its refs from the snapshot on every move, so bring the snapshot up to date first.
+        if (snapshotSync.isBehindStore()) refreshSnapshot()
         onBeforeBeginGesture?.invoke()
         val tx = store.begin(label) ?: return false
         activeGestureTx = tx
@@ -825,6 +827,7 @@ class DocumentTimelineController(
         useActiveGesture: Boolean,
         transform: (DeckDocument) -> DeckDocument,
     ): Boolean {
+        if (refuseEditOnStaleSnapshot()) return false
         val tx = activeGestureTx
         if (useActiveGesture && tx != null && tx.isActive) {
             tx.update(transform)

@@ -179,6 +179,51 @@ class TimelineSnapshotSyncTest {
         assertTrue(controller.snapshot === initial, "An obsolete background plan was applied")
     }
 
+    @Test
+    fun aTimelineEditWithARefFromASnapshotBehindAReloadChangesNothing() = runBlocking {
+        val target = Build.Enter(beat = 2, effect = "dissolve", durationMs = 300)
+        fun withBuilds(builds: List<Build>) = document(0).let { doc ->
+            doc.copy(
+                slides = doc.slides.mapIndexed { i, slide ->
+                    if (i != 0) {
+                        slide
+                    } else {
+                        slide.copy(
+                            beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                            nodes = slide.nodes.map { if (it.id == "s0-n0") it.copy(builds = builds) else it },
+                        )
+                    }
+                },
+            )
+        }
+        val store = DeckDocumentStore(initialDocument = withBuilds(listOf(target)), initialLoad = DeckLoadState.Loaded)
+        val controller = withContext(ui) { DocumentTimelineController(store = store) }
+        val staleRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "s0-n0" && it.buildIndex == 0 }
+
+        // A reload inserts another build before the target, so the target moves to index 1. Nothing
+        // plans the reload yet: the snapshot, and the ref taken from it, still describe the old document.
+        val inserted = Build.Enter(beat = 1, effect = "fade", durationMs = 500)
+        val reloaded = withBuilds(listOf(inserted, target))
+        store.applyExternalChange(reloaded)
+
+        val applied = withContext(ui) { controller.resizeTrackBarDuration(staleRef, newDurationMs = 900) }
+
+        assertEquals(false, applied, "An edit with a ref from a snapshot behind the store must be refused")
+        assertEquals(listOf(inserted, target), store.document.slides[0].nodes.single { it.id == "s0-n0" }.builds)
+        assertTrue(store.document === reloaded, "The refused edit changed the document")
+        // The refusal re-planned the snapshot, so the next edit sees the reloaded document's refs.
+        assertTrue(!controller.snapshotSync.isBehindStore(), "The snapshot is still behind the store")
+        val freshRef = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "s0-n0" && it.buildIndex == 1 }
+        assertTrue(withContext(ui) { controller.resizeTrackBarDuration(freshRef, newDurationMs = 900) })
+        val builds = store.document.slides[0].nodes.single { it.id == "s0-n0" }.builds
+        assertEquals(inserted, builds[0], "Resizing the target changed the other build")
+        assertTrue(builds[1] != target, "Resizing with the fresh ref did not change the target")
+    }
+
     private companion object {
         const val PLAN_MILLIS = 400L
     }

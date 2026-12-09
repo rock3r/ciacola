@@ -35,6 +35,9 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
 
     private class Inputs(
         val document: DeckDocument,
+        // The store revision the document was read at. Read before the document, so a reload between
+        // the two reads makes it older than the document, never newer.
+        val revision: Long,
         val themeName: String?,
         val reducedMotion: Boolean,
         val specimens: DeckSpecimenRegistry,
@@ -75,6 +78,7 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
     internal var onPlanForTesting: (() -> Unit)? = null
 
     private fun currentInputs(): Inputs = Inputs(
+        revision = controller.store.revision,
         document = controller.store.document,
         themeName = controller.activeThemeName,
         reducedMotion = controller.isReducedMotion,
@@ -98,6 +102,12 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         appliedGeneration++
         return controller.applyPlannedSnapshot(inputs.document, built, planNanos)
     }
+
+    /**
+     * True when the store took an external change (a reload of the deck file) after the revision the
+     * applied snapshot was planned from, so that reload is still being planned in the background.
+     */
+    fun isBehindStore(): Boolean = (applied?.revision ?: -1L) < controller.store.externalChangeRevision
 
     /** Plans on the calling thread when the inputs changed since the last applied snapshot, or when [force] is set. */
     fun refreshNow(force: Boolean): DocumentTimelineSnapshot {
@@ -141,6 +151,17 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
             changes.filter { it.external }.conflate().collect { refreshInBackground(dispatcher) }
         }
     }
+}
+
+/**
+ * Refuses a timeline edit while [DocumentTimelineController.snapshot] is behind the store. The edit's
+ * track refs (slide, node and build index) come from that snapshot, so against the newer document they
+ * can point at a different build. Re-plans on the calling thread first, so the next edit uses fresh refs.
+ */
+internal fun DocumentTimelineController.refuseEditOnStaleSnapshot(): Boolean {
+    if (!snapshotSync.isBehindStore()) return false
+    refreshSnapshot()
+    return true
 }
 
 /** Runs inside every timeline plan, on the thread that plans it. For tests only. */
