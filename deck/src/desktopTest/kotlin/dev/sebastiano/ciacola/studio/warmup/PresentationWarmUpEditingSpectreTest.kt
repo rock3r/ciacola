@@ -22,8 +22,9 @@ import org.junit.Rule
  *
  * The test sends bursts of pointer and key input, with an edit to one slide every few bursts, and
  * short idle gaps between them, as an author does while working on a slide. It samples the progress
- * all the time. Input must only pause the warm-up: the work done before a burst stays done, the
- * percentage never falls back to 0, and an edit to one slide costs only that slide's share.
+ * all the time. Input does not hold the warm-up, and an edit only re-plans it: the work done before
+ * a burst stays done, the percentage never falls back to 0, and an edit to one slide costs only that
+ * slide's share.
  */
 class PresentationWarmUpEditingSpectreTest {
 
@@ -54,7 +55,7 @@ class PresentationWarmUpEditingSpectreTest {
     }
 
     @Test
-    fun inputAndEditsPauseTheWarmUpWithoutLosingItsProgress(): Unit = runSpectreTest(timeout = 240.seconds) {
+    fun inputAndEditsNeverLoseTheWarmUpProgress(): Unit = runSpectreTest(timeout = 240.seconds) {
         val studio = qa.launchStudio(
             deckId = DeckCatalog.NOT_JUST_PLAIN_TEXT_ID,
             timelineDocked = true,
