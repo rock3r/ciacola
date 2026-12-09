@@ -782,12 +782,24 @@ internal fun TimelineHeaderBand(
                     if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
                 }
             }
-            Tooltip(
-                tooltip = { Text(tooltipText) },
-                modifier = Modifier
+            // Offset lives on the outermost box so the tooltip and context-menu hit areas follow the pill.
+            val pillCoords = remember(t.key) { arrayOfNulls<LayoutCoordinates>(1) }
+            Box(
+                Modifier
                     .offset { IntOffset(left.roundToInt(), 0) }
                     .width(with(density) { w.toDp() })
-                    .height(segmentsHeight),
+                    .height(segmentsHeight)
+                    .onPlaced { pillCoords[0] = it },
+            ) {
+            // Right-clicking a transition pill asks the agent about that whole slide transition.
+            CiacolaContextMenuArea(
+                entries = {
+                    transitionPillMenuEntries(controller, t.info, askAgent, pillCoords[0]?.timelineMenuAnchor(windowToken))
+                },
+            ) {
+            Tooltip(
+                tooltip = { Text(tooltipText) },
+                modifier = Modifier.fillMaxSize(),
             ) {
                 Box(
                     modifier = Modifier
@@ -811,6 +823,8 @@ internal fun TimelineHeaderBand(
                         .semantics { contentDescription = tooltipText }
                         .testTag("ciacola-header-transition-${t.info.fromSlideId}-${t.info.toSlideId}"),
                 )
+            }
+            }
             }
         }
         }

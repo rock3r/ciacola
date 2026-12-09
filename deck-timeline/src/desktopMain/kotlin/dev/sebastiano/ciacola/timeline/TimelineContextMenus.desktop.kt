@@ -129,6 +129,20 @@ internal fun beatTickMenuEntries(
 }
 
 /**
+ * The right-click menu of a slide transition pill in the header band: "Ask Agent…" about that
+ * whole transition, opening the composer at [anchor]. The pill has no other actions; a seam with
+ * no transition, a read-only deck, or no [askAgent] requester give an empty menu.
+ */
+internal fun transitionPillMenuEntries(
+    controller: DocumentTimelineController,
+    info: DocumentTransitionHeaderInfo,
+    askAgent: ReviewAgentRequester?,
+    anchor: TimelineMenuAnchor?,
+): List<CiacolaContextMenuEntry> = listOfNotNull(
+    askAgentAboutAnimationEntry(askAgent, askAgent?.let { controller.askAgentRequestForTransition(info, anchor) }),
+)
+
+/**
  * The slide operations a host offers on the timeline's slide band (insert, duplicate, skip, move,
  * delete…), per controller. The Studio registers them; without a registration the band has no menu.
  */
