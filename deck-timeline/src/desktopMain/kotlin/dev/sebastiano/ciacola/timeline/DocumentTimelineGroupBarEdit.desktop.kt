@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.ChartDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.KeyboardTyping
+import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
@@ -198,7 +199,7 @@ internal class TimelineGroupBarEdit private constructor(
             val bars = snapshot.snapshot.tracks.asSequence().flatMap { it.blocks }.associateBy { it.trackId }
             val captured = trackIds.distinct().mapNotNull { id ->
                 val ref = snapshot.trackRefsByTrackId[id]
-                    ?.takeIf { it !is DocumentTimelineTrackRef.LoopTrackBar && (edge == TimelineBarEdge.Move || resizesOneToOne(doc, c.activeThemeName, snapshot, it)) }
+                    ?.takeIf { takesPartInGroup(doc, c.activeThemeName, it) && (edge == TimelineBarEdge.Move || resizesOneToOne(doc, snapshot, it)) }
                 val bar = bars[id]
                 if (ref == null || bar == null) return@mapNotNull null
                 Member(
@@ -337,16 +338,37 @@ internal class TimelineGroupBarEdit private constructor(
         }
 
         /**
+         * Whether [ref] can take part in a group edit at all. Not a loop bar. Not an unmatched Magic
+         * Move row whose timing playback ignores: a top-level row on a transition that cuts unmatched
+         * objects (the cut ignores its delay and duration), or a nested row that its unmatched
+         * container carries (its track is a copy of the container's).
+         */
+        internal fun takesPartInGroup(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef): Boolean = when (ref) {
+            is DocumentTimelineTrackRef.LoopTrackBar -> false
+            is DocumentTimelineTrackRef.TransitionTrackBar -> !isCarriedUnmatchedRow(doc, ref) &&
+                !(ref.magicMoveUnmatchedElement(doc) != null &&
+                    MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.fadeUnmatched == false)
+            else -> true
+        }
+
+        /** Whether [ref] is the exit or enter row of a node nested in an unmatched container, which carries it. */
+        private fun isCarriedUnmatchedRow(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar): Boolean {
+            val kind = ref.trackPlan.kind
+            if ((kind != TrackKind.TransitionExit && kind != TrackKind.TransitionEnter) || ref.nodeId.startsWith("@")) return false
+            val slide = doc.slides.firstOrNull { it.id == ref.unmatchedSlideId } ?: return false
+            return !MagicMoveUnmatchedTiming.playsOwnMotion(slide, ref.nodeId)
+        }
+
+        /**
          * Whether a group resize can give [ref] exactly the group's span delta by writing its duration.
          * Not for a text morph (its spans depend on its spring phases), a spring-timed bar (its span
          * is the spring's settle time, whatever the duration says), or a chart delivered piece by
          * piece with no stagger spread (each piece starts at its rank times the duration, so the
-         * span grows by the delta once per piece). Not for an unmatched Magic Move row on a transition
-         * that cuts unmatched objects: the cut ignores its timing.
+         * span grows by the delta once per piece). [takesPartInGroup] has already left out the
+         * unmatched rows whose timing playback ignores.
          */
         internal fun resizesOneToOne(
             doc: DeckDocument,
-            themeName: String?,
             snapshot: DocumentTimelineSnapshot,
             ref: DocumentTimelineTrackRef,
         ): Boolean =
@@ -354,9 +376,7 @@ internal class TimelineGroupBarEdit private constructor(
                 is DocumentTimelineTrackRef.SlideBuildTrack -> !ref.isTextMorph &&
                     !(plannedTrack(snapshot, ref) ?: ref.trackPlan).isSpringTimed &&
                     !chartPiecesSpacedByDuration(doc, ref)
-                is DocumentTimelineTrackRef.TransitionTrackBar -> !ref.isTextMorph && !ref.trackPlan.isSpringTimed &&
-                    !(ref.magicMoveUnmatchedElement(doc) != null &&
-                        MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.fadeUnmatched == false)
+                is DocumentTimelineTrackRef.TransitionTrackBar -> !ref.isTextMorph && !ref.trackPlan.isSpringTimed
                 is DocumentTimelineTrackRef.SpecimenTrackBar -> !ref.trackPlan.isSpringTimed
                 is DocumentTimelineTrackRef.LoopTrackBar -> false
             }

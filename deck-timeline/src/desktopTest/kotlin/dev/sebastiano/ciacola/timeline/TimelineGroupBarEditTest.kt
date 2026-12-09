@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartSeries
 import dev.sebastiano.ciacola.document.CodePayload
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -379,7 +380,7 @@ class TimelineGroupBarEditTest {
     }
 
     @Test
-    fun `an unmatched row on a transition that cuts unmatched objects takes no part in a group resize`() {
+    fun `an unmatched row on a transition that cuts unmatched objects takes no part in a group edit`() {
         val base = deck()
         val s1 = base.slides.single()
         val doc = base.copy(
@@ -403,6 +404,47 @@ class TimelineGroupBarEditTest {
         assertEquals(200, d.durationMs)
         assertTrue(c.hasMultiRowSelection, "selection kept")
         assertNull(c.groupBarEditFor(unmatched, TimelineBarEdge.End))
+
+        // The cut ignores the row's delay too, so it has no free offset that could stop a move left.
+        val move = c.group(TimelineBarEdge.Move, grabbed = "d")
+        assertEquals(listOf(c.row("d")), move.members.map { it.trackId })
+        assertTrue(move.apply(c, -100), "move")
+        val moved = c.store.document.slides.first().nodes.single { it.id == "d" }.builds.single() as Build.Enter
+        assertEquals(20, moved.delayMs)
+        assertNull(c.groupBarEditFor(unmatched, TimelineBarEdge.Move))
+    }
+
+    @Test
+    fun `a nested row that its unmatched container carries takes no part in a group edit`() {
+        val column = NodeSpec(
+            id = "column",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 200.0, h = 200.0),
+            stack = ContainerPayload(children = listOf(node("child", Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)).copy(builds = emptyList()))),
+        )
+        val base = deck()
+        val doc = base.copy(
+            slides = listOf(
+                base.slides.single().copy(transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600)),
+                SlideSpec(id = "s2", beats = List(1) { BeatSpec() }, nodes = listOf(column)),
+            ),
+        )
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        val child = c.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.nodeId == "child" && !it.isUnmatchedExit }
+        assertNull(child.magicMoveUnmatchedElement(doc), "the container carries the child")
+        val ordered = listOf(c.row("d"), child.trackId)
+        c.selectRow(ordered.first())
+        c.toggleTrackInSelection(child.trackId, ordered)
+
+        // Resizing the child's row would write the transition-wide enter phase and retime the container.
+        val resize = c.group(TimelineBarEdge.End, grabbed = "d")
+        assertEquals(listOf(c.row("d")), resize.members.map { it.trackId })
+        assertTrue(resize.apply(c, 100), "apply")
+        val after = c.store.document
+        assertEquals(400, (after.slides.first().nodes.single { it.id == "d" }.builds.single() as Build.Enter).durationMs)
+        assertNull(after.slides.first().transition?.phases?.enter, "the shared enter phase is untouched")
+        assertEquals(listOf(c.row("d")), c.group(TimelineBarEdge.Move, grabbed = "d").members.map { it.trackId })
+        assertNull(c.groupBarEditFor(child.trackId, TimelineBarEdge.End))
     }
 
     @Test
