@@ -27,6 +27,10 @@ object JsonMergePatch {
     private const val MAX_SLIDE_IDENTITY_ENTRIES: Int = 512
     private const val MAX_SLIDE_STRUCTURAL_ENTRIES: Int = 128
     private const val MAX_AUX_ENTRIES: Int = 1_024
+    private const val MAX_STRUCTURAL_HASH_ENTRIES: Int = 4_096
+
+    /** The [IdentityIntKey] index under which [structuralHashCache] stores a value's hash. */
+    private const val STRUCTURAL_HASH_INDEX: Int = -1
 
     private class IdentityIntKey(val ref: Any, val index: Int) {
         private val hash: Int = 31 * identityHashCode(ref) + index
@@ -35,32 +39,6 @@ object JsonMergePatch {
             other is IdentityIntKey && ref === other.ref && index == other.index
 
         override fun hashCode(): Int = hash
-    }
-
-    private data class StructuralIntKey<T>(val value: T, val index: Int)
-
-    private class BoundedLruCache<K : Any, V : Any>(private val maxEntries: Int) {
-        private val lock = Any()
-        private val entries = LinkedHashMap<K, V>(64)
-
-        fun get(key: K): V? = withDocumentLock(lock) {
-            val value = entries.remove(key) ?: return@withDocumentLock null
-            entries[key] = value
-            value
-        }
-
-        fun put(key: K, value: V) = withDocumentLock(lock) {
-            entries.remove(key)
-            entries[key] = value
-            while (entries.size > maxEntries) {
-                val eldest = entries.keys.iterator().next()
-                entries.remove(eldest)
-            }
-        }
-
-        fun clear() = withDocumentLock(lock) {
-            entries.clear()
-        }
     }
 
     private val statsLock = Any()
@@ -75,6 +53,16 @@ object JsonMergePatch {
     private val nodeJsonAtBeatCache = BoundedLruCache<IdentityIntKey, JsonObject>(MAX_AUX_ENTRIES)
     private val nodeBeforeBuildCache = BoundedLruCache<IdentityIntKey, NodeSpec>(MAX_AUX_ENTRIES)
     private val nodeAfterBuildCache = BoundedLruCache<IdentityIntKey, NodeSpec>(MAX_AUX_ENTRIES)
+
+    // The structural hash of each node or slide instance, so resolving one instance at several beats
+    // walks its whole graph once instead of once per beat.
+    private val structuralHashCache = BoundedLruCache<IdentityIntKey, Int>(MAX_STRUCTURAL_HASH_ENTRIES)
+
+    private fun <T : Any> structuralKey(value: T, index: Int): StructuralIntKey<T> {
+        val idKey = IdentityIntKey(value, STRUCTURAL_HASH_INDEX)
+        val valueHash = structuralHashCache.get(idKey) ?: value.hashCode().also { structuralHashCache.put(idKey, it) }
+        return StructuralIntKey(value, index, valueHash)
+    }
 
     internal data class ResolutionCacheStats(
         val hits: Long,
@@ -98,6 +86,7 @@ object JsonMergePatch {
         nodeJsonAtBeatCache.clear()
         nodeBeforeBuildCache.clear()
         nodeAfterBuildCache.clear()
+        structuralHashCache.clear()
         withDocumentLock(statsLock) {
             cacheHitCount = 0L
             cacheMissCount = 0L
@@ -316,7 +305,7 @@ object JsonMergePatch {
             recordHit()
             return it
         }
-        val structKey = StructuralIntKey(slide, beat)
+        val structKey = structuralKey(slide, beat)
         slideAtBeatStructuralCache.get(structKey)?.let {
             slideAtBeatIdentityCache.put(idKey, it)
             recordHit()
@@ -376,7 +365,7 @@ object JsonMergePatch {
             return withChildren
         }
 
-        val structKey = StructuralIntKey(node, beat)
+        val structKey = structuralKey(node, beat)
         nodeAtBeatStructuralCache.get(structKey)?.let {
             nodeAtBeatIdentityCache.put(idKey, it)
             recordHit()
