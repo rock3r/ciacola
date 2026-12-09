@@ -757,6 +757,8 @@ private fun StageSelectionChrome(
     val movingIds = controller.dragPreviewNodeIds
     val dx = controller.dragPreviewDeltaX.toFloat()
     val dy = controller.dragPreviewDeltaY.toFloat()
+    // A ⌘-drag on a handle rotates; the handles report the angle here for the readout.
+    val rotateState = remember { StageRotateState() }
 
     val slide = controller.activeSlide()
     val inspectionRegistry = LocalStageInspectionRegistry.current
@@ -843,6 +845,7 @@ private fun StageSelectionChrome(
             controller = controller,
             // The union frame is drawn bounds; the proportional resize maps each authored frame.
             groupStartRects = selectedStageRects.keys.associateWith { layoutRects[it] ?: selectedStageRects.getValue(it) },
+            rotateState = rotateState,
         )
     }
 
@@ -864,21 +867,27 @@ private fun StageSelectionChrome(
                     val reference = layoutRects[single] ?: singleRect
                     { drawn: Rect -> NodeDrawTransform.layoutForDrawn({ transformedRect(node, it) ?: it }, reference, drawn) }
                 },
+            rotateState = rotateState,
         )
         resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
     }
 
     val isMoving = movingIds.isNotEmpty() && (dx != 0f || dy != 0f)
     val resizingIds = controller.resizePreviewNodeId?.let(::setOf) ?: controller.groupResizeIds
-    if (isMoving || resizingIds.isNotEmpty()) {
-        val activeIds = if (isMoving) movingIds else resizingIds
+    val rotateReadout = rotateState.readout?.takeIf { rotateState.nodeIds.isNotEmpty() }
+    if (isMoving || resizingIds.isNotEmpty() || rotateReadout != null) {
+        val activeIds = when {
+            rotateReadout != null -> rotateState.nodeIds
+            isMoving -> movingIds
+            else -> resizingIds
+        }
         val activeStage = StageArrangeMath.unionBounds(activeIds.mapNotNull { displayRects[it] }) ?: return
         // The readout shows the authored frame, not the scaled bounds it draws at.
         val activeLayout = StageArrangeMath.unionBounds(activeIds.mapNotNull { layoutRects[it] }) ?: activeStage
-        val text = if (isMoving) {
-            "X ${formatHalfUnit(activeLayout.left.toDouble())}  Y ${formatHalfUnit(activeLayout.top.toDouble())}"
-        } else {
-            "${formatHalfUnit(activeLayout.width.toDouble())} × ${formatHalfUnit(activeLayout.height.toDouble())}"
+        val text = when {
+            rotateReadout != null -> rotateReadout
+            isMoving -> "X ${formatHalfUnit(activeLayout.left.toDouble())}  Y ${formatHalfUnit(activeLayout.top.toDouble())}"
+            else -> "${formatHalfUnit(activeLayout.width.toDouble())} × ${formatHalfUnit(activeLayout.height.toDouble())}"
         }
         StageDimensionPill(
             text = text,

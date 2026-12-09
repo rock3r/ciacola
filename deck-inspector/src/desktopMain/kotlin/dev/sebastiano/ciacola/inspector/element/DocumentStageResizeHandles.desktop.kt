@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isAltPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -253,6 +254,11 @@ internal fun computeDimensionPillPlacement(
  * The frame is where the node draws. For a node with its own `scale` (or `origin`, `rotation`,
  * `offset`), [drawnToLayout] maps drawn bounds back to the authored frame, so the dragged handle
  * stays under the pointer while the node's frame changes by the pointer delta divided by its scale.
+ *
+ * A drag that starts with the primary modifier down (`⌘` on macOS, `Ctrl` elsewhere) rotates
+ * instead, as in Keynote: every selected node turns about its own centre by the angle the pointer
+ * sweeps around the frame's centre, and Shift snaps to 15° steps. [rotateState] carries the angle
+ * readout to the stage.
  */
 @Composable
 internal fun StageSelectionHandlesOverlay(
@@ -265,6 +271,7 @@ internal fun StageSelectionHandlesOverlay(
     controller: DocumentElementInspectorController,
     groupStartRects: Map<String, Rect>? = null,
     drawnToLayout: ((Rect) -> Rect)? = null,
+    rotateState: StageRotateState? = null,
 ) {
     val density = LocalDensity.current
     val handlePx = with(density) { STAGE_HANDLE_SIZE.toPx() }
@@ -282,6 +289,7 @@ internal fun StageSelectionHandlesOverlay(
     val latestScale by rememberUpdatedState(stageScale.coerceAtLeast(0.05f))
     val latestGroup by rememberUpdatedState(groupStartRects)
     val latestDrawnToLayout by rememberUpdatedState(drawnToLayout)
+    val latestRotateState by rememberUpdatedState(rotateState)
     val smartGuides = LocalStageSmartGuides.current
     val textPayload = if (groupStartRects == null) controller.selectedResolvedNode()?.text else null
     // A text box hugs its text: only its width resizes, from the side handles.
@@ -298,6 +306,8 @@ internal fun StageSelectionHandlesOverlay(
     val handles = stageHandlesFor(box, handlePx, isTextBox)
     for (handle in handles) key(handle) {
         val center = stageHandleCenter(handle, box, outsetPx, handlePx)
+        // The hit box moves while a rotation turns the drawn bounds; the drag reads where it is now.
+        val latestHitOrigin by rememberUpdatedState(Offset(center.x - halfHitPx, center.y - halfHitPx))
         Box(
             modifier = Modifier
                 .offset { IntOffset((center.x - halfHitPx).roundToInt(), (center.y - halfHitPx).roundToInt()) }
@@ -305,6 +315,7 @@ internal fun StageSelectionHandlesOverlay(
                 .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(handle.awtCursor)))
                 .pointerInput(nodeId, handle) {
                     var gestureOpen = false
+                    var rotateDrag: StageRotateDrag? = null
                     try {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
@@ -312,7 +323,16 @@ internal fun StageSelectionHandlesOverlay(
                                 return@awaitEachGesture
                             }
                             down.consume()
+                            rotateDrag = null
                             val startFrame = latestFrame
+                            // A rotation follows the pointer around the frame's centre, in overlay px.
+                            var pointer = down.position + latestHitOrigin
+                            val startPointer = pointer
+                            val pivot = Offset(
+                                ((startFrame.x ?: 0.0) + (startFrame.w ?: 0.0) / 2.0).toFloat() * latestScale,
+                                ((startFrame.y ?: 0.0) + (startFrame.h ?: 0.0) / 2.0).toFloat() * latestScale,
+                            )
+                            var lastShift = false
                             // Multi-selection: resize the union proportionally (one undo step).
                             val group = latestGroup?.takeIf { it.size > 1 }
                             // Drawn bounds to authored frame; a text box's frame has no height to map.
@@ -355,7 +375,12 @@ internal fun StageSelectionHandlesOverlay(
                                     smartGuides?.clear()
                                     if (dragged && gestureOpen) {
                                         gestureOpen = false
-                                        if (group != null) controller.endGroupResizeGesture(commit = true) else controller.commitResizeGesture()
+                                        val rotating = rotateDrag
+                                        when {
+                                            rotating != null -> rotating.end(commit = true)
+                                            group != null -> controller.endGroupResizeGesture(commit = true)
+                                            else -> controller.commitResizeGesture()
+                                        }
                                     }
                                     break
                                 }
@@ -364,14 +389,30 @@ internal fun StageSelectionHandlesOverlay(
                                     change.consume()
                                     accumStageX += delta.x / latestScale
                                     accumStageY += delta.y / latestScale
+                                    pointer += delta
                                     if (!dragged) {
                                         dragged = true
-                                        gestureOpen = if (group != null) {
+                                        gestureOpen = if (isStageRotateModifierDown(event.keyboardModifiers)) {
+                                            val ids = group?.keys ?: setOf(nodeId)
+                                            val drag = StageRotateDrag(controller, latestRotateState, pivot, startPointer, controller.resolvedRotations(ids))
+                                            rotateDrag = drag
+                                            drag.begin()
+                                        } else if (group != null) {
                                             controller.beginGroupResizeGesture(group.size)
                                         } else {
                                             controller.beginResizeGesture(nodeId, startLayout)
                                         }
                                     }
+                                }
+                                // Rotating: Shift snaps to 15° steps; it is read on every event, so it toggles mid-drag.
+                                val rotating = rotateDrag
+                                if (rotating != null) {
+                                    val shift = event.keyboardModifiers.isShiftPressed
+                                    if (gestureOpen && (delta != Offset.Zero || shift != lastShift)) {
+                                        lastShift = shift
+                                        rotating.update(pointer, snapToSteps = shift)
+                                    }
+                                    continue
                                 }
                                 // `⌥` resizes around the centre; it is read on every event, so it toggles mid-drag.
                                 val symmetric = event.keyboardModifiers.isAltPressed
@@ -416,7 +457,10 @@ internal fun StageSelectionHandlesOverlay(
                         smartGuides?.clear()
                         if (gestureOpen) {
                             gestureOpen = false
-                            if (latestGroup?.takeIf { it.size > 1 } != null) {
+                            val rotating = rotateDrag
+                            if (rotating != null) {
+                                rotating.end(commit = false)
+                            } else if (latestGroup?.takeIf { it.size > 1 } != null) {
                                 controller.endGroupResizeGesture(commit = false)
                             } else {
                                 controller.cancelResizeGesture()
