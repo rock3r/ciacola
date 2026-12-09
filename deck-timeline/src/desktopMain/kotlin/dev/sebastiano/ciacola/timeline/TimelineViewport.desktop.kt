@@ -359,6 +359,35 @@ class TimelineViewportState {
         }
     }
 
+    /**
+     * Scrolls `[startMs, endMs]` into view and never changes zoom. When the range fits in the
+     * viewport, it scrolls as little as possible to show all of it. When it does not fit, it shows
+     * [focusMs] (clamped into the range) and keeps the viewport inside the range where it can.
+     */
+    fun revealRangeKeepingZoom(
+        startMs: Float,
+        endMs: Float,
+        focusMs: Float,
+        surface: TimelineSurface? = activeSurface,
+    ) {
+        val s = surface ?: activeSurface
+        val widthPx = viewportWidthPx(s)
+        if (widthPx <= 0f) return
+        val margin = (32f * density).coerceAtMost(widthPx * 0.25f)
+        val safeEnd = endMs.coerceAtLeast(startMs)
+        if ((safeEnd - startMs) * pxPerMs(s) <= widthPx - margin * 2) {
+            ensureRangeVisible(startMs, safeEnd, marginPx = margin, surface = s)
+            return
+        }
+        ensureTimeVisible(focusMs.coerceIn(startMs, safeEnd), surface = s)
+        val x0 = xForTime(startMs, s)
+        val x1 = xForTime(safeEnd, s)
+        when {
+            x0 > margin -> scrollHorizontallyBy(x0 - margin, s)
+            x1 < widthPx - margin -> scrollHorizontallyBy(x1 - (widthPx - margin), s)
+        }
+    }
+
     /** Snapshot of zoom + horizontal scroll so a scope can restore exactly where the user left it. */
     fun captureZoom(surface: TimelineSurface? = activeSurface): TimelineZoomMemento =
         TimelineZoomMemento(dpPerMs = dpPerMs, scrollDp = scrollDp(surface), fitLocked = isFitLocked)
