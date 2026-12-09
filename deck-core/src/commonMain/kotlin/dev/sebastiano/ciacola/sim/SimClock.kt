@@ -387,14 +387,28 @@ class SimClock(
         // the simulation rewinds to the state at the start of the transition. A rewind left over
         // from an earlier backward step, or a beat of an earlier visit, must not make a forward
         // arrival run faster than real time.
-        val stillRewinding = previous == SimSegment.Arriving && !forward && t <= lastT
+        // The transition can reverse mid-flight either way; the simulation then carries on from where
+        // it is, never snapping. A transition that starts over from 0 is a fresh arrival.
+        val playing = previous == SimSegment.Arriving && t > 0f
+        val stillRewinding = playing && !forward && t <= lastT
+        val reversedForward = playing && !forward && t > lastT
+        val stillArriving = playing && forward && t >= lastT
+        val reversedBackward = playing && forward && t < lastT
         val startsRewinding = isOwnBeat(previous) && (effMs <= 0f || t >= effMs / 2f)
         when {
             stillRewinding -> {
-                val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
-                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * f
-                // Back at the start of the transition: the rewind is over.
-                if (f <= 0f) forward = true
+                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * rewindFraction(t)
+            }
+            reversedForward -> {
+                forward = true
+                anchorMs = simMs - lastT
+                simMs = anchorMs + t
+            }
+            stillArriving -> simMs = anchorMs + t
+            reversedBackward -> {
+                forward = false
+                startRewind(lastT, -arrivalLeadMs)
+                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * rewindFraction(t)
             }
             startsRewinding -> {
                 forward = false
@@ -402,17 +416,21 @@ class SimClock(
                 // this transition (a backward export starts on its last beat) has no lead, and
                 // changing it here would move a slide-start node's local time forward by effMs.
                 startRewind(if (effMs > 0f) effMs else t, -arrivalLeadMs)
-                val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
-                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * f
+                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * rewindFraction(t)
             }
             else -> {
                 forward = true
                 arrivalLeadMs = effMs.toDouble().coerceAtLeast(0.0)
+                anchorMs = -arrivalLeadMs
                 simMs = arrivalTime(t, effMs)
                 scheduledThroughBeat = -1
             }
         }
     }
+
+    /** How far a rewind from [rewindFromT] has still to go at transition time [t]: 1 at its start, 0 at its end. */
+    private fun rewindFraction(t: Float): Double =
+        if (rewindFromT > 0f) (t.toDouble() / rewindFromT).coerceIn(0.0, 1.0) else 0.0
 
     /** Slide time at transition time [t] of an arrival that lasts [effMs]: it ends at slide time 0. */
     private fun arrivalTime(t: Float, effMs: Float): Double {

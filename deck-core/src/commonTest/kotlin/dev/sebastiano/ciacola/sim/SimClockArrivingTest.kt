@@ -191,6 +191,51 @@ class SimClockArrivingTest {
     }
 
     @Test
+    fun anArrivalReversedMidFlightCarriesOnFromWhereItIs() {
+        val c = clock()
+        val shown = SimAppearance.SLIDE_START
+        val first = frames().takeWhile { it.segment != SimSegment.Beat(0) }
+        c.play(first, Run.LiveWithoutTimeline, shown)
+        var now = first.last().wallMs + FRAME
+        // Step back: the arrival plays backward, rewinding the simulation...
+        var last = shown.localMs(c, c.update(SimSegment.Arriving, 680f, 680f, now, SimClockMode.Live))
+        var t = 680.0
+        while (t > 340.0) {
+            t -= FRAME
+            now += FRAME
+            val ms = shown.localMs(c, c.update(SimSegment.Arriving, t.toFloat(), 680f, now, SimClockMode.Live))
+            assertTrue(ms <= last + 1e-6, "the rewind moved forward from $last to $ms at t=$t")
+            last = ms
+        }
+        // ... then reverses forward halfway, and back again: each frame carries on from the last.
+        repeat(10) {
+            t += FRAME
+            now += FRAME
+            val ms = shown.localMs(c, c.update(SimSegment.Arriving, t.toFloat(), 680f, now, SimClockMode.Live))
+            assertEquals(last + FRAME, ms, 1.0, "reversed forward at t=$t")
+            last = ms
+        }
+        repeat(5) {
+            t -= FRAME
+            now += FRAME
+            val ms = shown.localMs(c, c.update(SimSegment.Arriving, t.toFloat(), 680f, now, SimClockMode.Live))
+            assertTrue(ms <= last + 1e-6 && last - ms < 4 * FRAME, "reversed backward again at t=$t: $last to $ms")
+            last = ms
+        }
+        // Forward once more, through the hand-over to beat 0: no snap.
+        while (t < 680.0) {
+            t = (t + FRAME).coerceAtMost(680.0)
+            now += FRAME
+            val ms = shown.localMs(c, c.update(SimSegment.Arriving, t.toFloat(), 680f, now, SimClockMode.Live))
+            assertTrue(ms - last in -1e-6..FRAME + 1.0, "forward at t=$t: $last to $ms")
+            last = ms
+        }
+        now += FRAME
+        val rested = shown.localMs(c, c.update(SimSegment.Rest(0), 0f, 0f, now, SimClockMode.Live))
+        assertTrue(rested - last in -1e-6..FRAME + 1.0, "hand-over to beat 0: $last to $rested")
+    }
+
+    @Test
     fun aSlideNeverEnteredThroughItsArrivalRewindsWithoutAJumpWhenPlayedBackward() {
         // A backward export starts on the slide's last beat: the clock has never seen the arrival.
         val c = clock()
