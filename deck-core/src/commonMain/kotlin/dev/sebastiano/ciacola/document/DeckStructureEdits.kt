@@ -497,6 +497,7 @@ object DeckStructureEdits {
         edit: TextRangeEdit,
     ): Pair<DeckDocument, List<ManualDelayRemapNotice>> = applyTextNodeMutation(
         document, slideId, nodeId, beat, allBeats = false,
+        knownEdit = edit,
         transformValue = { RichTextValueEdits.applyRangeEdit(it, edit) },
         remap = { oldText, _, manual, by, isExit -> FragmentProvenance.remapForRangeEdit(oldText, edit, manual, by, isExit) },
     )
@@ -528,6 +529,7 @@ object DeckStructureEdits {
         nodeId: String,
         beat: Int,
         allBeats: Boolean,
+        knownEdit: TextRangeEdit? = null,
         transformValue: (RichTextValue) -> RichTextValue,
         remap: (oldText: String, newText: String, manual: Map<String, Int>, by: FragmentUnit, isExit: Boolean) -> ManualDelayRemapResult,
     ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
@@ -569,7 +571,13 @@ object DeckStructureEdits {
         val old = editedOldText
         val next = editedNewText
         // Marks anchor to the base text, so an edit of the base keeps them on the same characters.
-        val markEdit = if (old != null && next != null && (allBeats || beat == 0)) MarkEdits.diff(old, next) else null
+        // A range edit says exactly where the text changed. Inferring it from the two texts can pick
+        // the wrong occurrence of repeated text, so the diff is only for whole-text replacements.
+        val markEdit = if (old != null && next != null && (allBeats || beat == 0)) {
+            knownEdit?.takeIf { it.applyTo(old) == next } ?: MarkEdits.diff(old, next)
+        } else {
+            null
+        }
         val updated = if (markEdit != null) updateSlide(updatedText, slideId) { MarkEdits.remapMarks(it, nodeId, markEdit) } else updatedText
         val finalDoc = if (old != null && next != null) {
             FragmentProvenance.remapCrossSlideTransitionManualDelays(

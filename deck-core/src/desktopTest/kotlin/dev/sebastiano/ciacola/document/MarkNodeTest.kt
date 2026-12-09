@@ -192,6 +192,17 @@ class MarkNodeTest {
     }
 
     @Test
+    fun `a range edit in repeated text remaps marks by the real edit, not an inferred one`() {
+        // The mark is on the second "go". Deleting the first "go " must move it to [0, 2).
+        // A diff of "go go" and "go" alone would place the deletion at [2, 5) and collapse the mark.
+        val d = deck(MarkPayload(anchor = "t", start = 3, end = 5), text = "go go")
+        val (edited, _) = DeckStructureEdits.applyTextRangeEdit(d, "s", "t", beat = 0, edit = TextRangeEdit(0, 3, ""))
+        val mark = edited.slides.single().nodes.first { it.id == "m" }.mark!!
+        assertEquals(0, mark.start)
+        assertEquals(2, mark.end)
+    }
+
+    @Test
     fun `adding a mark puts a highlighter under its text and an underline over it`() {
         val base = DeckDocument(
             format = CURRENT_DECK_FORMAT_VERSION,
