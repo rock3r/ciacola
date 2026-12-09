@@ -398,7 +398,7 @@ internal fun DocumentNodeItem(
         val settledMark = settledNode.mark!!
         val markPayload: () -> MarkPayload = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.mark ?: settledMark }) else ({ settledMark })
         val lookHolder = remember(rawNode.id) { arrayOfNulls<Pair<MarkPayload, MarkLook>>(1) }
-        modifier.markBox(markPayload) {
+        modifier.markBox(markPayload, frameTick = { ctx.clockProvider() }) {
             val p = markPayload()
             lookHolder[0]?.takeIf { it.first == p }?.second ?: MarkLook(p, ctx.colorResolver).also { lookHolder[0] = p to it }
         }

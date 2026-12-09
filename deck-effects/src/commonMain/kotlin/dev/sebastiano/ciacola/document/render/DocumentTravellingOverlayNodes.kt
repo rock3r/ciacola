@@ -70,11 +70,13 @@ internal fun DocumentStaticRootOverlayNode(
     // Particles and repeat copies draw outside the node frame, so such a node fades without a bounded layer.
     val holdsNestedParticles = remember(node) { node.particles == null && (containsParticles(node) || containsRepeater(node)) }
     val overflow = remember(node, rawNode) { NodeVisualOverflow.of(node, rawNode) }
+    val isMark = node.kind == NodeKind.Mark
     val rootMod = Modifier
         .testTag(if (isFromSide) "doc-overlay-exit-${node.id}" else "doc-overlay-enter-${node.id}")
         .trackLookaheadGeometry(lookaheadStore)
         .graphicsLayer {
-            val t = lookaheadStore?.get(slideId, node.id)?.decomposed
+            // A mark sits on its text's glyphs by itself (see markBox), so it takes the stage as is.
+            val t = if (isMark) MARK_OVERLAY_TRANSFORM else lookaheadStore?.get(slideId, node.id)?.decomposed
                 ?: CrossSlideGeometry.nodeLocalTransform(
                     node = node,
                     x = node.frame?.x ?: 0.0,
@@ -118,6 +120,7 @@ internal fun DocumentStaticRootOverlayNode(
             store = lookaheadStore,
             progressKeyProvider = { 1f },
         ) { _ ->
+            if (isMark) return@approachSlideConstraints Constraints.fixed(stageW, stageH)
             val geo = lookaheadStore?.get(slideId, node.id)
             val rawW = geo?.widthPx ?: node.frame?.w?.roundToInt()
             val rawH = geo?.heightPx ?: node.layoutFrameHeight?.roundToInt()
@@ -305,7 +308,9 @@ internal fun DocumentTravellingOverlayNode(
             val travellingVerticalAlign = remember(pair.fromNode.text, pair.toNode.text, evalProvider) {
                 travellingTextVerticalAlignment(pair.fromNode.text, pair.toNode.text) { evalProvider().moveProgress }
             }
-            ProvideTextGlyphSink(pair.nodeId, ctx.slide) {
+            // A mark on the outgoing slide also follows this text while it fades out.
+            val markedOnFromSlide = remember(fromSlide, pair.fromNodeId) { pair.fromNodeId in markAnchorIds(fromSlide) }
+            ProvideTextGlyphSink(pair.nodeId, ctx.slide, markedElsewhere = markedOnFromSlide) {
             DocumentTextPayloadView(
                 renderState = lazyTextRenderState,
                 surface = textSurface,
@@ -534,3 +539,6 @@ internal fun buildTravellingSpecimenTrackProgress(
  * Memoizes [MagicMoveUnmatchedEffects.evaluate] per segment timestamp and lookahead geometry
  * revision so cross-slide unmatched effect layer states stay crisp once lookahead sizes arrive.
  */
+
+/** An unmatched mark in the overlay: placed at the stage origin, like on its slide. */
+private val MARK_OVERLAY_TRANSFORM = DecomposedTransform(tx = 0.0, ty = 0.0, rotationDeg = 0.0, scaleX = 1.0, scaleY = 1.0)

@@ -85,14 +85,19 @@ internal fun markAnchorIds(slide: SlideSpec?): Set<String> {
 }
 
 /**
- * Runs [content] with a [TextGlyphSink] for [nodeId] when a mark on [slide] anchors it, and as is
- * otherwise.
+ * Runs [content] with a [TextGlyphSink] for [nodeId] when a mark on [slide] anchors it, or when
+ * [markedElsewhere] says a mark on another slide needs it, and as is otherwise.
  */
 @Composable
-internal fun ProvideTextGlyphSink(nodeId: String, slide: SlideSpec?, content: @Composable () -> Unit) {
+internal fun ProvideTextGlyphSink(
+    nodeId: String,
+    slide: SlideSpec?,
+    markedElsewhere: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     val anchored = remember(slide) { markAnchorIds(slide) }
     val registry = LocalStageAnchorRegistry.current
-    if (registry == null || nodeId !in anchored) {
+    if (registry == null || (!markedElsewhere && nodeId !in anchored)) {
         content()
         return
     }
@@ -177,7 +182,7 @@ private fun glyphsFor(anchor: String, overlay: StageAnchorRegistry?, slide: Stag
  * like a connector, and places its content over the anchored text.
  */
 @Composable
-internal fun Modifier.markBox(payloadProvider: () -> MarkPayload, look: () -> MarkLook): Modifier {
+internal fun Modifier.markBox(payloadProvider: () -> MarkPayload, frameTick: () -> Unit = {}, look: () -> MarkLook): Modifier {
     val overlay = LocalOverlayStageAnchorRegistry.current
     val slide = LocalStageAnchorRegistry.current
     val host = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -188,6 +193,9 @@ internal fun Modifier.markBox(payloadProvider: () -> MarkPayload, look: () -> Ma
         .layout { measurable, constraints ->
             val w = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
             val h = if (constraints.hasBoundedHeight) constraints.maxHeight else constraints.minHeight
+            // Reading the clock lays the box out again on every frame its slide animates, so the box
+            // follows text that moves (Magic Move) and a fading layer does not clip the ink.
+            frameTick()
             val payload = payloadProvider()
             val glyphs = glyphsFor(payload.anchor, overlay, slide)
             val hostCoords = host[0]?.takeIf { it.isAttached }
@@ -386,7 +394,7 @@ internal fun StaticMarkView(payload: MarkPayload, colorResolver: DocumentColorRe
     DocumentMarkPayloadView(
         payload = payload,
         colorResolver = colorResolver,
-        modifier = Modifier.markBox({ payload }, { look }).then(modifier),
+        modifier = Modifier.markBox({ payload }, look = { look }).then(modifier),
         pathTrimProvider = null,
         payloadProvider = null,
         frameTick = { clockProvider() },
