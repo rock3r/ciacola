@@ -54,16 +54,25 @@ internal object MagicMoveElementEdits {
             }
         }
 
+    /** [setDuration] as a document transform, for edits that change several bars at once. */
+    fun setDurationDoc(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar, durationMs: Int) =
+        updateDoc(doc, themeName, ref) { it.copy(durationMs = durationMs.coerceAtLeast(0)) }
+
     private fun update(
         c: DocumentTimelineController,
         ref: DocumentTimelineTrackRef.TransitionTrackBar,
         label: String,
         useActiveGesture: Boolean,
         transform: (MagicMoveElementSpec) -> MagicMoveElementSpec,
-    ): Boolean = c.applyDocumentMutation(label, useActiveGesture) { d ->
-        DocumentTimelineMutationSupport.updateSlideTransition(d, c.activeThemeName, ref.fromSlideId) { tr ->
-            val next = transform(tr.elements[ref.nodeId] ?: MagicMoveElementSpec())
-            tr.copy(elements = if (next.isEmpty) tr.elements - ref.nodeId else tr.elements + (ref.nodeId to next))
-        }
+    ): Boolean = c.applyDocumentMutation(label, useActiveGesture) { d -> updateDoc(d, c.activeThemeName, ref, transform) }
+
+    private fun updateDoc(
+        doc: DeckDocument,
+        themeName: String?,
+        ref: DocumentTimelineTrackRef.TransitionTrackBar,
+        transform: (MagicMoveElementSpec) -> MagicMoveElementSpec,
+    ): DeckDocument = DocumentTimelineMutationSupport.updateSlideTransition(doc, themeName, ref.fromSlideId) { tr ->
+        val next = transform(tr.elements[ref.nodeId] ?: MagicMoveElementSpec())
+        tr.copy(elements = if (next.isEmpty) tr.elements - ref.nodeId else tr.elements + (ref.nodeId to next))
     }
 }

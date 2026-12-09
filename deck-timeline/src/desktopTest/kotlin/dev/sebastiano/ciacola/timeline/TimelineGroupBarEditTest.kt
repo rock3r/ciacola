@@ -1,0 +1,305 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
+
+/**
+ * With several timeline rows selected, a drag or resize of one bar applies the same delta to every
+ * selected bar: the start moves only where it is a free offset (not on a click), the duration
+ * changes on every bar, the delta is clamped for the whole group, and the gesture is one undo step.
+ */
+@OptIn(ExperimentalTestApi::class)
+class TimelineGroupBarEditTest {
+
+    /**
+     * Step 1 plays a (on click, 200 ms delay), b (with previous, 500 ms), c (after b, 300 ms),
+     * d (with previous, 120 ms) and e (with previous, no delay).
+     */
+    private fun deck() = DeckDocument(
+        id = "group-edit",
+        title = "Group edit",
+        defaultTheme = "dark",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+        slides = listOf(
+            SlideSpec(
+                id = "s1",
+                beats = List(2) { BeatSpec() },
+                nodes = listOf(
+                    node("a", Build.Enter(beat = 1, effect = "dissolve", durationMs = 400, delayMs = 200)),
+                    node("b", Build.Enter(beat = 1, effect = "dissolve", durationMs = 400, delayMs = 500, id = "in")),
+                    node("c", Build.Enter(beat = 1, effect = "dissolve", durationMs = 600, delayMs = 300, after = "b#in")),
+                    node("d", Build.Enter(beat = 1, effect = "dissolve", durationMs = 300, delayMs = 120)),
+                    node("e", Build.Enter(beat = 1, effect = "dissolve", durationMs = 250)),
+                ),
+            ),
+        ),
+    )
+
+    private fun node(id: String, build: Build) = NodeSpec(
+        id = id,
+        frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 100.0),
+        text = TextPayload(RichTextValue.Plain(id)),
+        builds = listOf(build),
+    )
+
+    private fun controller() = DocumentTimelineController(store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded))
+
+    private fun DocumentTimelineController.row(nodeId: String): String =
+        snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == nodeId }.trackId
+
+    private fun DocumentTimelineController.bar(nodeId: String): TimelineBlockBar =
+        snapshot.snapshot.tracks.flatMap { it.blocks }.single { it.trackId == row(nodeId) }
+
+    private fun DocumentTimelineController.build(nodeId: String): Build =
+        store.document.slides.single().nodes.single { it.id == nodeId }.builds.single()
+
+    private fun DocumentTimelineController.select(vararg nodeIds: String) {
+        val ordered = nodeIds.map { row(it) }
+        selectRow(ordered.first())
+        ordered.drop(1).forEach { toggleTrackInSelection(it, ordered) }
+        assertEquals(ordered.toSet(), selectedTrackIds.toSet())
+    }
+
+    private fun DocumentTimelineController.group(edge: TimelineBarEdge, grabbed: String): TimelineGroupBarEdit =
+        assertNotNull(groupBarEditFor(row(grabbed), edge))
+
+    private fun DocumentTimelineController.starts(vararg nodeIds: String) = nodeIds.associateWith { bar(it).startMs }
+
+    private fun DocumentTimelineController.ends(vararg nodeIds: String) =
+        nodeIds.associateWith { bar(it).let { b -> b.startMs + b.durationMs } }
+
+    @Test
+    fun `a group move shifts with- and after-previous bars and leaves a click-started bar where it is`() {
+        val c = controller()
+        c.select("a", "b", "c")
+        val before = c.starts("a", "b", "c", "d")
+
+        assertTrue(c.group(TimelineBarEdge.Move, grabbed = "b").apply(c, 250))
+
+        assertEquals(before.getValue("a"), c.bar("a").startMs, "on click: the start is the click's")
+        assertEquals(before.getValue("b") + 250, c.bar("b").startMs)
+        assertEquals(before.getValue("c") + 250, c.bar("c").startMs, "after b: moves with b, not twice")
+        assertEquals(before.getValue("d"), c.bar("d").startMs, "not selected")
+        assertEquals(200, c.build("a").delayMs)
+        assertEquals(300, c.build("c").delayMs, "c follows b, so its own delay is unchanged")
+    }
+
+    @Test
+    fun `a chained bar whose lead is not selected takes the delta on its own delay`() {
+        val c = controller()
+        c.select("a", "c")
+        val before = c.starts("b", "c")
+
+        c.group(TimelineBarEdge.Move, grabbed = "c").apply(c, 150)
+
+        assertEquals(before.getValue("b"), c.bar("b").startMs)
+        assertEquals(before.getValue("c") + 150, c.bar("c").startMs)
+        assertEquals(450, c.build("c").delayMs)
+    }
+
+    @Test
+    fun `a group start-edge resize keeps every end fixed`() {
+        val c = controller()
+        c.select("a", "b", "d")
+        val starts = c.starts("a", "b", "d")
+        val ends = c.ends("a", "b", "d")
+
+        c.group(TimelineBarEdge.Start, grabbed = "b").apply(c, 100)
+
+        assertEquals(starts.getValue("b") + 100, c.bar("b").startMs)
+        assertEquals(starts.getValue("d") + 100, c.bar("d").startMs)
+        assertEquals(ends, c.ends("a", "b", "d"), "the ends stay")
+        assertEquals(starts.getValue("a"), c.bar("a").startMs, "a click-started bar takes no start delta")
+        assertEquals(400, (c.build("a") as Build.Enter).durationMs)
+        assertEquals(300, (c.build("b") as Build.Enter).durationMs)
+        assertEquals(200, (c.build("d") as Build.Enter).durationMs)
+    }
+
+    @Test
+    fun `a group end-edge resize changes every duration, click-started bars included`() {
+        val c = controller()
+        c.select("a", "b", "c")
+
+        c.group(TimelineBarEdge.End, grabbed = "a").apply(c, 100)
+
+        assertEquals(500, (c.build("a") as Build.Enter).durationMs)
+        assertEquals(500, (c.build("b") as Build.Enter).durationMs)
+        assertEquals(700, (c.build("c") as Build.Enter).durationMs)
+    }
+
+    @Test
+    fun `the group delta is clamped by the tightest bar`() {
+        val c = controller()
+        // Moving earlier: d has 120 ms of delay left, b 500; c follows b and sets no limit.
+        c.select("b", "c", "d")
+        val move = c.group(TimelineBarEdge.Move, grabbed = "b")
+        assertEquals(-120, move.clamp(-1_000))
+        val starts = c.starts("b", "c", "d")
+        move.apply(c, -1_000)
+        assertEquals(starts.mapValues { it.value - 120 }, c.starts("b", "c", "d"), "every bar takes the same clamped delta")
+        assertEquals(0, c.build("d").delayMs)
+
+        // Shortening: the 300 ms bar sets the limit for the 400 ms and 600 ms bars.
+        val c2 = controller()
+        c2.select("b", "c", "d")
+        val shrink = c2.group(TimelineBarEdge.End, grabbed = "c")
+        assertEquals(-300, shrink.clamp(-1_000))
+        shrink.apply(c2, -1_000)
+        assertEquals(100, (c2.build("b") as Build.Enter).durationMs)
+        assertEquals(300, (c2.build("c") as Build.Enter).durationMs)
+        assertEquals(0, (c2.build("d") as Build.Enter).durationMs)
+
+        // Start edge: the start cannot pass the shortest end, nor go before the smallest delay.
+        val c3 = controller()
+        c3.select("b", "d")
+        val start = c3.group(TimelineBarEdge.Start, grabbed = "d")
+        assertEquals(300, start.clamp(1_000))
+        assertEquals(-120, start.clamp(-1_000))
+    }
+
+    @Test
+    fun `every bar gets the delta of the grabbed bar`() {
+        val c = controller()
+        c.select("b", "c", "d", "e")
+        val before = c.starts("b", "c", "d", "e")
+        // The grabbed bar's delta is what the pointer gives; the others take exactly the same one.
+        for (grabbed in listOf("b", "e")) {
+            val cc = controller().apply { select("b", "c", "d", "e") }
+            cc.group(TimelineBarEdge.Move, grabbed = grabbed).apply(cc, 333)
+            assertEquals(before.mapValues { it.value + 333 }, cc.starts("b", "c", "d", "e"), "grabbed $grabbed")
+        }
+    }
+
+    @Test
+    fun `a whole gesture is one undo step`() {
+        val c = controller()
+        val initial = c.store.document
+        c.select("a", "b", "c")
+        val group = c.group(TimelineBarEdge.Move, grabbed = "b")
+        assertTrue(c.beginGesture(group.label()))
+        for (delta in listOf(40, 120, 260, 180)) group.apply(c, delta)
+        c.commitActiveGesture()
+        assertNotEquals(initial, c.store.document)
+
+        assertTrue(c.store.canUndo)
+        c.store.undo()
+        assertEquals(initial, c.store.document, "one undo restores the document")
+        assertFalse(c.store.canUndo, "the gesture was one step")
+    }
+
+    @Test
+    fun `a group gesture that starts while a reload is still being planned uses the reloaded timings`() {
+        val c = controller()
+        c.select("a", "b", "d")
+        // A reload lengthens b and d. Nothing plans it yet, so the snapshot still shows the old bars.
+        val reloaded = c.store.document.let { doc ->
+            doc.copy(
+                slides = doc.slides.map { slide ->
+                    slide.copy(
+                        nodes = slide.nodes.map { node ->
+                            val longer = mapOf("b" to 700, "d" to 500)[node.id] ?: return@map node
+                            node.copy(builds = node.builds.map { (it as Build.Enter).copy(durationMs = longer) })
+                        },
+                    )
+                },
+            )
+        }
+        c.store.applyExternalChange(reloaded)
+        assertEquals(400, c.bar("b").durationMs, "the snapshot is behind the reload")
+
+        val group = c.group(TimelineBarEdge.End, grabbed = "b")
+        assertTrue(c.beginGesture(group.label()))
+        assertTrue(group.apply(c, 100), "the edit is not refused")
+        c.commitActiveGesture()
+
+        assertEquals(500, (c.build("a") as Build.Enter).durationMs)
+        assertEquals(800, (c.build("b") as Build.Enter).durationMs, "resized from the reloaded 700 ms")
+        assertEquals(600, (c.build("d") as Build.Enter).durationMs, "resized from the reloaded 500 ms")
+    }
+
+    @Test
+    fun `single selection keeps the lone-bar drag`() {
+        val c = controller()
+        c.selectRow(c.row("b"))
+        assertNull(c.groupBarEditFor(c.row("b"), TimelineBarEdge.Move), "one row: no group")
+
+        c.select("a", "b")
+        assertNull(c.groupBarEditFor(c.row("d"), TimelineBarEdge.Move), "a bar outside the selection drags alone")
+    }
+
+    @Test
+    fun `loop rows in the selection are skipped`() {
+        val c = TimelineFixtures.controller().apply {
+            updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+            setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+        }
+        val rows = filterTracksForScope(c.snapshot, TimelineTrackFilterMode.CurrentSlide, 0, "").map { it.trackId }
+        val build = rows.first { c.snapshot.trackRefsByTrackId[it] is DocumentTimelineTrackRef.SlideBuildTrack }
+        val loop = rows.first { c.snapshot.trackRefsByTrackId[it] is DocumentTimelineTrackRef.LoopTrackBar }
+        c.selectRow(build)
+        c.toggleTrackInSelection(loop, rows)
+
+        val group = assertNotNull(c.groupBarEditFor(build, TimelineBarEdge.End))
+        assertEquals(listOf(build), group.members.map { it.trackId })
+    }
+
+    @Test
+    fun `dragging a selected bar moves every selected bar and keeps the selection`() = runComposeUiTest {
+        val c = controller()
+        c.updatePresentedLocation("s1", sceneIndex = 0, beatIndex = 1)
+        c.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+        val initial = c.store.document
+        c.select("a", "b", "d")
+        val before = c.starts("a", "b", "d")
+        setContent {
+            IntUiTheme {
+                Box(Modifier.size(1280.dp, 620.dp)) { DocumentTimelineStudioPanel(controller = c) }
+            }
+        }
+        waitForIdle()
+
+        onNodeWithTag("ciacola-doc-track-bar-${c.row("b")}", useUnmergedTree = true).performTouchInput {
+            down(center)
+            repeat(6) { moveBy(Offset(20f, 0f), delayMillis = 16L) }
+            up()
+        }
+        waitForIdle()
+
+        assertFalse(c.store.hasOpenTransaction)
+        val delta = c.bar("b").startMs - before.getValue("b")
+        assertTrue(delta > 0, "the grabbed bar moved")
+        assertEquals(before.getValue("d") + delta, c.bar("d").startMs, "the other selected bar moved by the same delta")
+        assertEquals(before.getValue("a"), c.bar("a").startMs, "the click-started bar stayed")
+        assertEquals(setOf(c.row("a"), c.row("b"), c.row("d")), c.selectedTrackIds.toSet(), "the selection stays")
+        c.store.undo()
+        assertEquals(initial, c.store.document, "one undo step")
+    }
+
+    private fun assertNotEquals(a: Any?, b: Any?) = assertTrue(a != b, "expected a change")
+}

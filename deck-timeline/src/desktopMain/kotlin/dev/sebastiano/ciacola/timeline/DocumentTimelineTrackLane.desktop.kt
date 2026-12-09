@@ -341,16 +341,29 @@ internal fun DocumentTrackRowItem(
 
                             activeDragMode = dragMode
                             latestOnDragCursorChange(dragCursor)
-                            controller.selectTrack(b.trackId, b.id)
+                            // A bar of a multi-row selection drags every selected bar by the same delta.
+                            val group = controller.groupBarEditFor(
+                                b.trackId,
+                                if (dragMode == 1) TimelineBarEdge.Move else TimelineBarEdge.End,
+                            )
+                            if (group == null) controller.selectTrack(b.trackId, b.id)
                             controller.onPointerSelection?.invoke()
                             gestureOpen = true
                             controller.beginGesture(
-                                if (dragMode == 1) "Move ${r.label}" else "Resize ${r.label}",
+                                group?.label() ?: if (dragMode == 1) "Move ${r.label}" else "Resize ${r.label}",
                             )
 
                             fun applyAt(pointerX: Float) {
                                 val currentRef = controller.snapshot.trackRefsByTrackId[b.trackId] ?: return
-                                if (dragMode == 1) {
+                                if (group != null) {
+                                    val deltaMs = if (dragMode == 1) {
+                                        controller.viewport.timeForX(pointerX - grabOffsetFromLeftPx, surface).roundToInt() - baseStartMs
+                                    } else {
+                                        controller.viewport.timeForX(pointerX + grabOffsetFromRightPx, surface).roundToInt() -
+                                            (baseStartMs + b.durationMs)
+                                    }
+                                    group.apply(controller, deltaMs)
+                                } else if (dragMode == 1) {
                                     val targetLeftPx = pointerX - grabOffsetFromLeftPx
                                     val targetAbsMs = controller.viewport.timeForX(targetLeftPx, surface).roundToInt()
                                     val newRelStartMs = (targetAbsMs - baseBeatOriginMs).coerceAtLeast(0)
