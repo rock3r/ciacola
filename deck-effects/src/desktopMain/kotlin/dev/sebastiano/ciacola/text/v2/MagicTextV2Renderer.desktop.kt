@@ -467,7 +467,9 @@ class MagicTextV2Renderer(
                 lookaheadHolder.constraintMaxWidthPx = effectiveMaxW
                 lookaheadHolder.layoutWidthPx = desired.width
             }
-            if (!isLookingAhead) glyphSink?.onLayout(hotCache.targetWholeLayout)
+            // While the text itself morphs, its glyphs sit between two layouts: report none, so an
+            // anchored mark waits for the text to rest instead of drawing at the destination glyphs.
+            if (!isLookingAhead) glyphSink?.onLayout(if (active is TextContentV2.Morph) null else hotCache.targetWholeLayout)
             val w = desired.width.coerceIn(constraints.minWidth, constraints.maxWidth)
             val h = desired.height.coerceIn(constraints.minHeight, constraints.maxHeight)
             layout(w, h) {}

@@ -414,10 +414,16 @@ internal object DeckStructureAuthoringEdits {
             if (resolvedFrom !in validExternalIds || resolvedTo !in validExternalIds) return null
             c.copy(from = resolvedFrom, to = resolvedTo)
         }
+        val cleanedMark = node.mark?.let { m ->
+            val resolvedAnchor = idMap[m.anchor] ?: m.anchor
+            if (resolvedAnchor !in validExternalIds) return null
+            m.copy(anchor = resolvedAnchor)
+        }
         return node.copy(
             builds = cleanedBuilds,
             loupe = cleanedLoupe,
             connector = cleanedConn,
+            mark = cleanedMark,
         ).withChildren(cleanedChildren)
     }
 

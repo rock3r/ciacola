@@ -209,4 +209,31 @@ class MarkNodeTest {
         assertTrue(codes(withBoth).none { it.startsWith("MARK_") }, "${codes(withBoth)}")
         assertEquals(null, MarkEdits.addMark(base, "s", "missing", MarkStyles.HIGHLIGHTER))
     }
+
+    @Test
+    fun `duplicating, renaming and copying a slide keep each mark on its own text`() {
+        val d = deck(MarkPayload(anchor = "t", start = 5, end = 14))
+        fun SlideSpec.anchorOf(id: String) = nodes.first { it.id == id }.mark!!.anchor
+
+        // The text and its mark duplicated together: the copy marks the copied text.
+        val (both, bothIds) = DeckStructureAuthoringEdits.duplicateNodes(d, "s", listOf("m", "t"), 20.0, 20.0)
+        val copiedText = bothIds.first { both.slides.single().nodes.first { n -> n.id == it }.text != null }
+        val copiedMark = bothIds.first { both.slides.single().nodes.first { n -> n.id == it }.mark != null }
+        assertEquals(copiedText, both.slides.single().anchorOf(copiedMark))
+        assertEquals("t", both.slides.single().anchorOf("m"))
+
+        // The mark duplicated on its own marks the same text again.
+        val (alone, aloneIds) = DeckStructureAuthoringEdits.duplicateNodes(d, "s", listOf("m"), 0.0, 0.0)
+        assertEquals("t", alone.slides.single().anchorOf(aloneIds.single()))
+
+        val renamed = NodeKeyEdits.renameNode(d, "s", "t", "body")
+        assertEquals("body", renamed.slides.single().anchorOf("m"))
+
+        val (copied, copyId) = DeckSlideEdits.duplicateSlide(d, "s")
+        val copy = copied.slides.first { it.id == copyId }
+        val copyMark = copy.nodes.first { it.mark != null }
+        val copyText = copy.nodes.first { it.text != null }
+        assertEquals(copyText.id, copyMark.mark!!.anchor)
+        assertTrue(codes(copied).none { it.startsWith("MARK_") }, "${codes(copied)}")
+    }
 }

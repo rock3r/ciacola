@@ -295,6 +295,7 @@ object DeckSlideEdits {
                 builds = node.builds.map(::copyBuild),
                 connector = node.connector?.let { c -> c.copy(from = remap(c.from)!!, to = remap(c.to)!!) },
                 loupe = node.loupe?.let { l -> l.copy(target = remap(l.target)!!) },
+                mark = node.mark?.let { m -> m.copy(anchor = remap(m.anchor)!!) },
                 particles = particles,
             )
             return copied.withChildren(node.children.map(::copyNode))

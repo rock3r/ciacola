@@ -237,7 +237,8 @@ internal fun DocumentMarkPayloadView(
     val cache = remember { MarkLinesCache() }
     val matrix = remember { Matrix() }
     val bandPath = remember { Path() }
-    val lookCache = remember { arrayOfNulls<Pair<MarkPayload, MarkLook>>(1) }
+    // Keyed by the colour resolver too: a theme or palette edit swaps the resolver, not the payload.
+    val lookCache = remember(colorResolver) { arrayOfNulls<Pair<MarkPayload, MarkLook>>(1) }
     Canvas(modifier = modifier.fillMaxSize().onPlaced { canvasCoords[0] = it }) {
         // Reading the clock redraws the mark every frame its slide animates, so it follows the text.
         frameTick()
