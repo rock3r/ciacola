@@ -52,7 +52,8 @@ object ThemeColorTokens {
         depth: Int,
     ): Color? {
         if (depth > 3) return null
-        ParamResolver.parseHexColorOrNull(key)?.let { return it }
+        // The renderer's literal syntax (`#F80`, `rgb(...)`, ...), so theme and palette values read the same.
+        ColorLiterals.parse(key)?.let { return it }
         val fromPalette = when (key) {
             "canvas", "background" -> palette?.canvas
             "ink", "foreground" -> palette?.ink

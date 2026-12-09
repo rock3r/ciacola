@@ -100,6 +100,20 @@ class ColorListArgTest {
     }
 
     @Test
+    fun `theme and palette values use the renderer's literal syntax`() {
+        val doc = DeckDocument(
+            id = "d",
+            title = "D",
+            slides = listOf(SlideSpec(id = "s", title = "S", palette = "short"), SlideSpec(id = "plain", title = "Plain")),
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("secondary" to "rgb(0, 128, 255)"))),
+            defaultTheme = "dark",
+            palettes = mapOf("short" to SlidePaletteSpec(accent = "#F80")),
+        )
+        assertEquals(Color(0xFFFF8800), ThemeColorTokens.swatch(doc, "dark", "s", "accent"))
+        assertEquals(Color(red = 0f, green = 128f / 255f, blue = 1f), ThemeColorTokens.swatch(doc, "dark", "plain", "secondary"))
+    }
+
+    @Test
     fun `a legacy fade shows as fade in and out, and editing one keeps the other`() {
         val legacy = mapOf<String, kotlinx.serialization.json.JsonElement>("fade" to JsonPrimitive(0.3), "speed" to JsonPrimitive(2))
         assertEquals(
