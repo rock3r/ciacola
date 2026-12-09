@@ -100,6 +100,97 @@ class TextGlyphPresetsTest {
         assertTrue(eval(id, EffectBuildKind.Emphasis, 0.5f, args, EffectEvalContext()).isIdentity)
     }
 
+    /** The mix before fade in and out were split: one share for both ramps. */
+    private fun legacyMix(p: Float, fade: Float): Float {
+        if (fade <= 0f) return 1f
+        val t = (minOf(p, 1f - p) / fade).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    private fun auroraOf(args: Map<String, Any>): TextGlyphPresets.AuroraStyle =
+        assertIs<TextGlyphPresets.AuroraStyle>(assertNotNull(MotionPresets.resolve(TextGlyphPresetDeclarations.AURORA_FILL, EffectBuildKind.Emphasis, EffectArgs(args))).glyph)
+
+    @Test
+    fun `auroraFill defaults and a legacy fade keep the old mix and drift`() {
+        val samples = (0..40).map { it / 40f }
+        for ((args, fade) in listOf(emptyMap<String, Any>() to 0.15f, mapOf<String, Any>("fade" to 0.3f) to 0.3f, mapOf<String, Any>("fade" to 0f) to 0f)) {
+            val style = auroraOf(args + ("speed" to 1.5f))
+            assertEquals(fade, style.fadeIn, eps)
+            assertEquals(fade, style.fadeOut, eps)
+            assertEquals(false, style.seamless)
+            for (p in samples) {
+                val frame = TextGlyphPresets.auroraFrame(style, p)
+                assertEquals(legacyMix(p, fade), frame.mix, 0f, "mix at $p with fade $fade")
+                assertEquals(p * 1.5f, frame.phase, 0f, "phase at $p")
+            }
+        }
+        // Without seamless, a repeat folds per pass exactly as before.
+        val style = auroraOf(emptyMap())
+        val repeat = CurveV2.Repeat(null, passes = 3, autoReverse = false)
+        assertEquals(TextGlyphPresets.auroraFrame(style, 0.5f), TextGlyphPresets.auroraFrame(style, 0.5f, repeat, rawProgress = 0.5f / 3f))
+    }
+
+    @Test
+    fun `auroraFill fades in and out over their own shares`() {
+        val style = auroraOf(mapOf("fadeIn" to 0.1f, "fadeOut" to 0.4f))
+        assertEquals(1f, TextGlyphPresets.auroraFrame(style, 0.1f).mix, eps, "fully in after fadeIn")
+        assertEquals(1f, TextGlyphPresets.auroraFrame(style, 0.6f).mix, eps, "fully lit until fadeOut starts")
+        assertEquals(0.5f, TextGlyphPresets.auroraFrame(style, 0.05f).mix, eps, "half way through the fade in")
+        assertEquals(0.5f, TextGlyphPresets.auroraFrame(style, 0.8f).mix, eps, "half way through the fade out")
+        assertEquals(0f, TextGlyphPresets.auroraFrame(style, 0f).mix, eps)
+        assertEquals(0f, TextGlyphPresets.auroraFrame(style, 1f).mix, eps)
+        // One of the two set to zero holds that end lit.
+        val noOut = auroraOf(mapOf("fadeIn" to 0.2f, "fadeOut" to 0f))
+        assertEquals(1f, TextGlyphPresets.auroraFrame(noOut, 1f).mix, eps)
+        assertEquals(0f, TextGlyphPresets.auroraFrame(noOut, 0f).mix, eps)
+        // Out-of-range shares are clamped to half a pass.
+        assertEquals(0.5f, auroraOf(mapOf("fadeIn" to 2f)).fadeIn, eps)
+    }
+
+    @Test
+    fun `a seamless repeat fades only at the ends and keeps drifting`() {
+        val style = auroraOf(mapOf("fadeIn" to 0.2f, "fadeOut" to 0.2f, "speed" to 0.25f, "seamless" to true))
+        val repeat = CurveV2.Repeat(null, passes = 4, autoReverse = false)
+        fun at(raw: Float) = TextGlyphPresets.auroraFrame(style, repeat.fold(raw), repeat, raw)
+        assertEquals(0f, at(0f).mix, eps)
+        assertEquals(0.5f, at(0.1f / 4f).mix, eps, "the first pass fades in")
+        // Every pass boundary in the middle stays fully lit, where a plain repeat goes dark.
+        for (boundary in 1..3) {
+            val raw = boundary / 4f
+            assertEquals(1f, at(raw).mix, eps, "lit at pass boundary $boundary")
+            assertEquals(0f, TextGlyphPresets.auroraFrame(style.copy(seamless = false), repeat.fold(raw)).mix, eps)
+        }
+        assertEquals(0.5f, at(1f - 0.1f / 4f).mix, eps, "the last pass fades out")
+        assertEquals(0f, at(1f).mix, eps)
+        // The drift goes on across passes: a quarter cycle per pass at speed 0.25.
+        assertEquals(0.25f, at(1f / 4f).phase, eps)
+        assertEquals(0.625f, at(2.5f / 4f).phase, eps)
+        assertEquals(0f, at(1f).phase, eps, "four quarter cycles come back to the start")
+        // Auto-reverse drifts back on the odd passes.
+        val mirrored = CurveV2.Repeat(null, passes = 4, autoReverse = true)
+        val back = TextGlyphPresets.auroraFrame(style, mirrored.fold(1.25f / 4f), mirrored, 1.25f / 4f)
+        assertEquals(0.75f * 0.25f, back.phase, eps)
+        // A loop horizon of many passes keeps the phase in one cycle.
+        val loop = CurveV2.Repeat(null, passes = 7200, autoReverse = false)
+        val late = TextGlyphPresets.auroraFrame(style, loop.fold(0.73f), loop, 0.73f)
+        assertTrue(late.phase in 0f..1f, "${late.phase}")
+        assertEquals(1f, late.mix, eps)
+    }
+
+    @Test
+    fun `seamless reaches the rendered paint through the repeated curve`() {
+        val id = TextGlyphPresetDeclarations.AURORA_FILL
+        val repeat = CurveV2.Repeat(null, passes = 2, autoReverse = false)
+        val ctx = pieceContext()
+        fun mixAt(args: Map<String, Any>, raw: Float): Float? {
+            val resolved = assertNotNull(MotionPresets.resolve(id, EffectBuildKind.Emphasis, EffectArgs(args)))
+            return (MotionPresets.evaluate(resolved, raw, ctx, curve = repeat).glyphPaint as? GlyphPaint.Aurora)?.mix
+        }
+        assertEquals(1f, assertNotNull(mixAt(mapOf("seamless" to true), 0.5f)), eps)
+        val plain = mixAt(emptyMap(), 0.5f)
+        assertTrue(plain == null || plain < 0.01f, "a plain repeat is dark between passes: $plain")
+    }
+
     @Test
     fun `auroraFill colours come from hex strings or fall back to the defaults`() {
         val id = TextGlyphPresetDeclarations.AURORA_FILL

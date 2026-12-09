@@ -21,11 +21,26 @@ object TextGlyphPresetDeclarations {
     /** Theme tokens `auroraFill` uses when the build names no `colors`. */
     const val AURORA_DEFAULT_COLORS: String = "accent, secondary"
 
+    /** `auroraFill`'s colour list ([ColorListArg]): 2 or 3 theme tokens or hex colours. */
+    const val AURORA_COLORS: String = "colors"
+    const val AURORA_MIN_COLORS: Int = 2
+    const val AURORA_MAX_COLORS: Int = 3
+
+    /** Share of each pass that ramps the aurora in ([AURORA_FADE_IN]) and out ([AURORA_FADE_OUT]). */
+    const val AURORA_FADE_IN: String = "fadeIn"
+    const val AURORA_FADE_OUT: String = "fadeOut"
+
+    /** Older single ramp for both ends; [AURORA_FADE_IN] and [AURORA_FADE_OUT] override it. */
+    const val AURORA_LEGACY_FADE: String = "fade"
+    const val AURORA_DEFAULT_FADE: Float = 0.15f
+
+    /** With repeats or a loop, fade only at the very start and end instead of on every pass. */
+    const val AURORA_SEAMLESS: String = "seamless"
+
     /** `outlineDraw`'s stroke colour where no theme accent is at hand. */
     val OUTLINE_FALLBACK_COLOR: Color = Color(0xFFFF9F0A)
 
     private val VERTICAL_DIRECTIONS: Set<String> = setOf("up", "down")
-    private val COLOR_TOKEN: Regex = Regex("^[A-Za-z][A-Za-z0-9._-]*$")
 
     val all: List<BuildEffectDeclaration> = listOf(
         BuildEffectDeclaration(
@@ -50,10 +65,14 @@ object TextGlyphPresetDeclarations {
             supportsPieceDelivery = true,
             isEmphasis = true,
             args = listOf(
-                ParamSpec.StringParam("colors", label = "Colors (2 or 3, comma-separated)", defaultValue = AURORA_DEFAULT_COLORS),
+                // Edited with the colour list editor in Studio; the string stays the file format.
+                ParamSpec.StringParam(AURORA_COLORS, label = "Colors (2 or 3, comma-separated)", defaultValue = AURORA_DEFAULT_COLORS),
                 ParamSpec.FloatParam("speed", label = "Drift (cycles per build)", defaultValue = 1f, range = 0f..20f, step = 0.25f),
                 ParamSpec.FloatParam("scale", label = "Light size (share of the text)", defaultValue = 0.45f, range = 0.05f..3f, step = 0.05f),
-                ParamSpec.FloatParam("fade", label = "Fade in/out share", defaultValue = 0.15f, range = 0f..0.5f, step = 0.01f),
+                ParamSpec.FloatParam(AURORA_FADE_IN, label = "Fade in (share of a pass)", defaultValue = AURORA_DEFAULT_FADE, range = 0f..0.5f, step = 0.01f),
+                ParamSpec.FloatParam(AURORA_FADE_OUT, label = "Fade out (share of a pass)", defaultValue = AURORA_DEFAULT_FADE, range = 0f..0.5f, step = 0.01f),
+                ParamSpec.BooleanParam(AURORA_SEAMLESS, label = "Stay lit between repeats", defaultValue = false),
+                ParamSpec.FloatParam(AURORA_LEGACY_FADE, label = "Fade in/out share", defaultValue = AURORA_DEFAULT_FADE, range = 0f..0.5f, step = 0.01f),
             ),
             defaultDurationMs = 6000,
             defaultCurve = Curve.Linear,
@@ -95,9 +114,9 @@ object TextGlyphPresetDeclarations {
             val raw = args["colors"]
             val text = (raw as? JsonPrimitive)?.takeIf { it.isString }?.content
             if (raw != null && text != null) {
-                val entries = text.split(',').map { it.trim() }
-                val bad = entries.filter { !isColorArg(it) }
-                if (entries.size !in 2..3 || bad.isNotEmpty()) {
+                val entries = text.split(',').map(ColorListArg::parseEntry)
+                val bad = entries.filterIsInstance<ColorListArg.Entry.Invalid>().map { it.text }
+                if (entries.size !in AURORA_MIN_COLORS..AURORA_MAX_COLORS || bad.isNotEmpty()) {
                     issues += DocumentIssue(
                         severity = IssueSeverity.LintError,
                         code = "AURORA_FILL_COLORS_INVALID",
@@ -111,6 +130,28 @@ object TextGlyphPresetDeclarations {
         // On the whole text node, glyph painting is drawn by character (PieceDelivery.glyphDrawUnit).
     }
 
-    private fun isColorArg(raw: String): Boolean =
-        raw.isNotEmpty() && (ParamResolver.parseHexColorOrNull(raw) != null || COLOR_TOKEN.matches(raw))
+    /**
+     * [args] of an `auroraFill` build as Studio shows them: a legacy `fade` fills in whichever of
+     * `fadeIn` and `fadeOut` the build leaves out, as the renderer reads it.
+     */
+    fun auroraDisplayArgs(args: Map<String, JsonElement>): Map<String, JsonElement> {
+        val legacy = args[AURORA_LEGACY_FADE] ?: return args
+        val out = LinkedHashMap(args)
+        out.remove(AURORA_LEGACY_FADE)
+        if (AURORA_FADE_IN !in out) out[AURORA_FADE_IN] = legacy
+        if (AURORA_FADE_OUT !in out) out[AURORA_FADE_OUT] = legacy
+        return out
+    }
+
+    /**
+     * [args] with [name] set to [value] (or removed for `null`). Editing `fadeIn` or `fadeOut` first
+     * splits a legacy `fade` into both, so the other end keeps the ramp it showed.
+     */
+    fun withAuroraArg(args: Map<String, JsonElement>, name: String, value: JsonElement?): Map<String, JsonElement> {
+        val base = if (name == AURORA_FADE_IN || name == AURORA_FADE_OUT) auroraDisplayArgs(args) else args
+        val out = LinkedHashMap(base)
+        if (value == null) out.remove(name) else out[name] = value
+        return out
+    }
+
 }

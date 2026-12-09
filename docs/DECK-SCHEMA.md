@@ -571,7 +571,7 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
 | `depthStack` (emphasis) | Layer | All | No | — | `4000 ms` | `turns` (whole turns of the stack direction, `1`), `swing` (deg; above `0` sways instead of turning, `0`), `cycles` (sways per build, rounded to the nearest half, at least `0.5`; `1`), and for a node without `repeat`: `count` (`30`), `distance` (stage units per copy, `3`), `angle` (deg, `45`), `nearColor` (default the slide's accent), `farColor` (`#1A1426`). See [Repeater copies](#repeater-copies-repeat) |
 | `letterField` | Layer | All (+ emphasis) | No | — | `2400 ms` | `spread` (enter/exit, `0.7`), `mode` (`ripple`, `wave`), `lift` (em, `0.25`), `swell` (`0.15`), `tilt` (deg, `8`), `dim` (`0.5`), `cycles` (`1`), `phasePerCopy` (`0.12`), `fade` (`0.02` to `0.5`, `0.15`), and for a node without `repeat`: `columns` (`9`), `rows` (`7`), `farOpacity` (`0.2`), `farScale` (`0.7`). See [Repeater copies](#repeater-copies-repeat) |
 | `outlineDraw` | Layer | `text` | Yes | — | `1400 ms` | `strokeColor` (hex or theme token; default the slide's accent), `strokeWidth` (em, `0.025`), `trace` (share of the build that traces the outline, `0.7`), `fillAt` (share of the build where the fill starts, `0.55`) |
-| `auroraFill` (emphasis) | Layer | `text` | Yes | — | `6000 ms` | `colors` (2 or 3 comma-separated hex colours or theme tokens, `accent, secondary`), `speed` (drift cycles per build, `1`), `scale` (light radius as a share of the text box, `0.45`), `fade` (share used to ease the lights in and out, `0.15`) |
+| `auroraFill` (emphasis) | Layer | `text` | Yes | — | `6000 ms` | `colors` (2 or 3 comma-separated hex colours or theme tokens, `accent, secondary`), `speed` (drift cycles per build, `1`), `scale` (light radius as a share of the text box, `0.45`), `fadeIn` and `fadeOut` (share of a pass used to ease the lights in and out, `0` to `0.5`, `0.15`), `seamless` (with `repeat`, fade only at the first start and the last end and keep drifting, `false`), `fade` (older single share for both ramps; see [5.2](#52-glyph-presets-outlinedraw-aurorafill-hairlinebuild)) |
 | `hairlineBuild` | Layer | `text` | Yes | `up`, `down` | `900 ms` | `distance` (em, `1`), `revealPadding` (em, `0.08`), `fadeWindow` (`0`); the line-box mask is always on |
 | `bounce` (emphasis) | Layer | All | Yes | — | `900 ms` | `height` (em, `0.3`), `hops` (`1` to `4`, `1`), `stagger` (`0` to `0.9`, `0.5`) |
 | `wordPop` (emphasis) | Layer | All | Yes | — | `1000 ms` | `amount` (scale swell, peak scale is `1 + amount`, `0.18`), `stagger` (`0.6`) |
@@ -793,6 +793,27 @@ text node they are drawn by character, all at the same time. Both combine with t
   on while the beat is held. `"speed": 0` holds a still field. The lights only show while the build
   plays: still exports and PDFs show the resting text. Lint `AURORA_FILL_COLORS_INVALID` (error)
   flags a `colors` value that is not 2 or 3 hex colours or theme tokens.
+
+  **Colour list format.** `colors` stays one string: the entries in order, separated by commas.
+  Each entry is a theme colour token (`accent`, `secondary`, `positive` and the other theme
+  colours) or a hex colour (`#RRGGBB` or `#AARRGGBB`). For example:
+  `"accent, secondary, #7CE0C3"`. Studio reads and writes the same string, so older decks load
+  and draw unchanged. Studio does not offer the string as a text field. Its **Colors** section shows
+  one row per colour, with a swatch. Each row picks a theme colour from a list, or **Custom color**
+  with a hex field. The section adds colours up to three, removes them down to two, and moves them
+  up and down. When Studio writes a list, it puts one space after each comma and writes hex in
+  upper case. Choosing the default list again removes the argument.
+
+  **Fades and repeats.** `fadeIn` and `fadeOut` are shares of one pass. Each pass of a repeated
+  build fades in and out again, unless `seamless` is `true`. Then only the first pass fades in and
+  only the last pass fades out, and the lights keep drifting from pass to pass. The repeat itself
+  comes from the build's `repeat` and `autoReverse` (see
+  [`Build`](#build-builds-array-on-nodespec)), which Studio shows in the **Repeat** section. The
+  length of a cycle is the build's `durationMs`, and `speed` is the drift in cycles per pass.
+
+  An older deck may set `fade` instead. It sets both `fadeIn` and `fadeOut` when they are not set.
+  Studio shows it as those two fields, and writes them when one of them is edited. Equal `fadeIn`
+  and `fadeOut` draw the same frames as the same `fade`.
 - `hairlineBuild` is `rise` with its line-box mask always on, a tighter mask (`revealPadding`
   `0.08`), a one-em climb and no fade: each line climbs out of its own line box. It moves layers
   only, so it also works with `by: "whole"`. When there is no fade, the climb is at least the
