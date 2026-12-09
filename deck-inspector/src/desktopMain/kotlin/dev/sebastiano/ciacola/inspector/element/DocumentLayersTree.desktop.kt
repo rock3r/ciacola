@@ -236,7 +236,7 @@ internal fun DocumentLayersTree(
                             DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds)
                         },
                     ) {
-                    InspectorTooltip("${slide.id}/${node.id} · $typeLabel") {
+                    InspectorTooltip("$name · $typeLabel") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

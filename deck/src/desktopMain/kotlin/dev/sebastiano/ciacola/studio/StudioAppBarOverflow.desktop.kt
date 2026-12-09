@@ -191,7 +191,7 @@ internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modi
     }
     ActionButton(
         onClick = onOpenQuickJump,
-        tooltip = { ShortcutTooltipContent("Jump to slide…", shortcut = null) },
+        tooltip = { ShortcutTooltipContent("Jump to slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
         modifier = modifier.testTag("ciacola-app-bar-breadcrumb"),
     ) {
         BreadcrumbText(text, short)

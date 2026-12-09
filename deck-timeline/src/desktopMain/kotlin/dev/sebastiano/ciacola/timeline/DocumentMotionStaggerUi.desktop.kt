@@ -475,7 +475,7 @@ private fun ParticipatingNodeManualDelaysSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Tooltip(tooltip = { Text(nodeId) }, modifier = Modifier.weight(1f)) {
+                Tooltip(tooltip = { Text(displayName(nodeId)) }, modifier = Modifier.weight(1f)) {
                     Text(displayName(nodeId), style = studioLabelStyle(), color = colors.text.normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (manualMs != null) {
@@ -790,7 +790,7 @@ private fun ColorSwatch(color: Color) {
 private fun TransitionColorRow(controller: DocumentTimelineController, fromSlideId: String, current: String?, focusRingColor: Color) {
     val label = TRANSITION_COLOR_CHOICES.firstOrNull { it.first == current }?.second ?: current.orEmpty()
     val swatch = transitionColorSwatch(current)
-    InspectorRow("Colour", labelStyle = studioLabelStyle()) {
+    InspectorRow("Color", labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
             labelContent = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
