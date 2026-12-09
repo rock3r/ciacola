@@ -28,12 +28,15 @@ sealed interface SimSegment {
  * Where the Timeline playhead is on one slide, in slide milliseconds: [slideMs] is the playhead's
  * time since the slide's first beat began (its entrance, if any). [segmentStartsMs] holds, per beat,
  * when the step into it begins (its builds fire then), and [restEntriesMs] when its click hold
- * begins. Beat 0 starts at 0.
+ * begins. Beat 0 starts at 0. [arrivalMs] is how long the cross-slide transition into the slide
+ * plays before its first beat (0 without one): a node shown with its slide appears when that
+ * transition starts, so its simulation has run that long when beat 0 begins.
  */
 data class PlayheadSlideTiming(
     val slideMs: Double,
     val segmentStartsMs: List<Double>,
     val restEntriesMs: List<Double>,
+    val arrivalMs: Double = 0.0,
 )
 
 /** How a [SimClock] advances. */
@@ -99,8 +102,20 @@ class SimClock(
     private var rewindFromT: Float = 1f
     private var rewindTargetMs: Double = 0.0
 
-    /** Current simulation time in slide milliseconds. */
+    /**
+     * Current simulation time in slide milliseconds. While the slide arrives through a cross-slide
+     * transition it is negative: the transition plays the [arrivalLeadMs] before beat 0 starts.
+     */
     var simMs: Double = 0.0
+        private set
+
+    /**
+     * How long (ms) the cross-slide transition into this slide plays before beat 0, as the clock
+     * last saw it: a node shown with its slide appears when that transition starts, so its
+     * simulation runs through it at 1x (see [SimAppearance.originMs]). 0 without a transition and
+     * with canonical timings.
+     */
+    var arrivalLeadMs: Double = 0.0
         private set
 
     /**
@@ -157,11 +172,16 @@ class SimClock(
             if (playheadTiming != null) {
                 playheadTiming.segmentStartsMs.forEachIndexed { beat, ms -> segmentStarts[beat] = ms }
                 playheadTiming.restEntriesMs.forEachIndexed { beat, ms -> restEntries[beat] = ms }
+                // The arrival runs on its own transition time, so every playhead position in it maps
+                // to the same simulation time at 1x, and its end meets the start of beat 0.
+                arrivalLeadMs = if (segment == SimSegment.Arriving) effMs.toDouble().coerceAtLeast(0.0) else playheadTiming.arrivalMs
                 simMs = when (segment) {
-                    SimSegment.AtStart, SimSegment.Arriving -> 0.0
+                    SimSegment.AtStart -> 0.0
+                    SimSegment.Arriving -> arrivalTime(t, effMs)
                     else -> playheadTiming.slideMs.coerceAtLeast(0.0)
                 }
             } else {
+                arrivalLeadMs = 0.0
                 simMs = canonicalTime(segment, t)
             }
             scheduledThroughBeat = canonicalScheduledThrough(segment)
@@ -173,6 +193,7 @@ class SimClock(
             return simMs
         }
         if (canonicalTimings) {
+            arrivalLeadMs = 0.0
             simMs = canonicalTime(segment, t)
             scheduledThroughBeat = canonicalScheduledThrough(segment)
             lastSegment = null
@@ -187,6 +208,7 @@ class SimClock(
             is SimSegment.Rest -> rest(segment.beat, previous, elapsed, mode)
             SimSegment.AtStart -> {
                 simMs = 0.0
+                arrivalLeadMs = 0.0
                 scheduledThroughBeat = -1
             }
             SimSegment.Entrance -> animated(
@@ -256,6 +278,7 @@ class SimClock(
         lastNowMs = null
         canonicalTimings = false
         simMs = 0.0
+        arrivalLeadMs = 0.0
         scheduledThroughBeat = -1
     }
 
@@ -274,8 +297,16 @@ class SimClock(
         val cancelledStep = previous == SimSegment.Beat(beat) && forward
         // Likewise a cancelled step to the next slide: the simulation just carries on.
         val cancelledLeave = previous == SimSegment.Leaving(beat) && forward
+        // The transition into the slide has landed on beat 0: the simulation carries on from the
+        // arrival, which ended where beat 0 starts.
+        val arrivedFromTransition = beat == 0 && previous == SimSegment.Arriving && forward
         when {
             continuing -> Unit
+            arrivedFromTransition -> {
+                restEntries[0] = 0.0
+                forgetAfter(0, keepSegmentStartOf = 0)
+                simMs = (simMs + if (mode == SimClockMode.Live) elapsed else 0.0).coerceAtLeast(0.0)
+            }
             arrivedForward -> {
                 restEntries[beat] = simMs
                 forgetAfter(beat, keepSegmentStartOf = beat)
@@ -325,7 +356,8 @@ class SimClock(
             startRewind(if (effMs > 0f) effMs else t, rewindTarget())
         } else if (previous != null && fromEnd(previous)) {
             forward = true
-            anchorMs = simMs
+            // An arrival ends just before beat 0 starts (slide time 0).
+            anchorMs = if (previous == SimSegment.Arriving) 0.0 else simMs
             segmentStarts[enteringBeat] = anchorMs
             forgetAfter(enteringBeat - 1, keepSegmentStartOf = enteringBeat)
         } else {
@@ -349,25 +381,66 @@ class SimClock(
     }
 
     private fun arriving(previous: SimSegment?, t: Float, effMs: Float) {
-        // This slide is the destination of a cross-slide transition. Played backward from one of
-        // its beats, the simulation rewinds to the slide start; otherwise it waits at the start.
-        if (previous == SimSegment.Arriving) {
-            if (!forward) {
-                val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
-                simMs = anchorMs * f
+        // This slide is the destination of a cross-slide transition. Played forward, the transition
+        // runs before beat 0 (slide time -effMs to 0), so a simulation shown with its slide runs
+        // through it at 1x from the moment it appears. Played backward out of one of its own beats,
+        // the simulation rewinds to the state at the start of the transition. A rewind left over
+        // from an earlier backward step, or a beat of an earlier visit, must not make a forward
+        // arrival run faster than real time.
+        // The transition can reverse mid-flight either way; the simulation then carries on from where
+        // it is, never snapping. A transition that starts over from 0 is a fresh arrival.
+        val playing = previous == SimSegment.Arriving && t > 0f
+        val stillRewinding = playing && !forward && t <= lastT
+        val reversedForward = playing && !forward && t > lastT
+        val stillArriving = playing && forward && t >= lastT
+        val reversedBackward = playing && forward && t < lastT
+        val startsRewinding = isOwnBeat(previous) && (effMs <= 0f || t >= effMs / 2f)
+        when {
+            stillRewinding -> {
+                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * rewindFraction(t)
             }
-        } else if (previous != null && previous != SimSegment.AtStart) {
-            forward = false
-            anchorMs = simMs
-            rewindFromT = if (effMs > 0f) effMs else t
-            val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
-            simMs = anchorMs * f
-        } else {
-            forward = true
-            simMs = 0.0
-            scheduledThroughBeat = -1
+            reversedForward -> {
+                forward = true
+                anchorMs = simMs - lastT
+                simMs = anchorMs + t
+            }
+            stillArriving -> simMs = anchorMs + t
+            reversedBackward -> {
+                forward = false
+                startRewind(lastT, -arrivalLeadMs)
+                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * rewindFraction(t)
+            }
+            startsRewinding -> {
+                forward = false
+                // Keep the lead the slide's beats ran with. A slide that was never entered through
+                // this transition (a backward export starts on its last beat) has no lead, and
+                // changing it here would move a slide-start node's local time forward by effMs.
+                startRewind(if (effMs > 0f) effMs else t, -arrivalLeadMs)
+                simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * rewindFraction(t)
+            }
+            else -> {
+                forward = true
+                arrivalLeadMs = effMs.toDouble().coerceAtLeast(0.0)
+                anchorMs = -arrivalLeadMs
+                simMs = arrivalTime(t, effMs)
+                scheduledThroughBeat = -1
+            }
         }
     }
+
+    /** How far a rewind from [rewindFromT] has still to go at transition time [t]: 1 at its start, 0 at its end. */
+    private fun rewindFraction(t: Float): Double =
+        if (rewindFromT > 0f) (t.toDouble() / rewindFromT).coerceIn(0.0, 1.0) else 0.0
+
+    /** Slide time at transition time [t] of an arrival that lasts [effMs]: it ends at slide time 0. */
+    private fun arrivalTime(t: Float, effMs: Float): Double {
+        val lead = effMs.toDouble().coerceAtLeast(0.0)
+        return (t.toDouble() - lead).coerceIn(-lead, 0.0)
+    }
+
+    /** Whether [segment] is one of this slide's own beats, which a backward arrival plays out of. */
+    private fun isOwnBeat(segment: SimSegment?): Boolean =
+        segment is SimSegment.Rest || segment == SimSegment.Entrance || segment is SimSegment.Beat
 
     private fun leaving(segment: SimSegment.Leaving, previous: SimSegment?, elapsed: Double, mode: SimClockMode) {
         val lastBeat = segment.lastBeat
@@ -398,7 +471,7 @@ class SimClock(
         fun forward(a: SimSegment, b: SimSegment): Boolean = when (b) {
             SimSegment.Entrance -> a == SimSegment.AtStart || a == SimSegment.Arriving
             is SimSegment.Rest -> a == SimSegment.Beat(b.beat - 1) || a == SimSegment.Rest(b.beat - 1) ||
-                (b.beat == 0 && a == SimSegment.Entrance)
+                (b.beat == 0 && (a == SimSegment.Entrance || a == SimSegment.Arriving))
             is SimSegment.Beat -> a == SimSegment.Rest(b.fromBeat)
             is SimSegment.Leaving -> a == SimSegment.Rest(b.lastBeat)
             else -> false
