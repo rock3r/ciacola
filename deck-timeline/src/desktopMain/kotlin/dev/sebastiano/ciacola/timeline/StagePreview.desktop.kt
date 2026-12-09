@@ -76,41 +76,76 @@ object StagePreviewDocuments {
      * `null` when the slide or node is gone. The build gets a Build Step of its own right after the
      * step the stage rests on, and the preview plays from that rest into the new step: every other
      * element stays exactly as it rests, and nothing else on the slide builds again.
+     *
+     * The previewed node keeps its own build order around the build: the builds that play before it
+     * have played at the rest step, and the builds that play after it wait until after the new step.
+     * So the build plays from the state it starts from in the deck, even when the stage rests after a
+     * later build on the same node.
+     *
+     * A `perBeat` chart that is still delivering its pieces at the rest step delivers its next piece
+     * on the new step, because a document cannot pause that delivery.
      */
     fun effectScene(document: DeckDocument, preview: StageEffectPreview): StagePreviewScene? {
-        DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
+        val original = DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
         val rest = (preview.restStep ?: preview.build.beat).coerceAtLeast(0)
-        // A new build may sit on a step the slide does not have yet (Add Animation adds it).
+        val step = rest + 1
+        val builds = isolatedBuilds(original.builds, preview.buildIndex, preview.build, rest)
+        // A new build may sit on a step the slide does not have yet (Add Animation adds it), and the
+        // builds that wait for the preview may need the step after it.
+        val needed = (builds.maxOfOrNull { it.beat } ?: step).coerceAtLeast(step)
         var doc = document.copy(
             slides = document.slides.map { slide ->
-                val missing = (rest + 1 - slide.beats.size).coerceAtLeast(0)
+                val missing = (needed - slide.beats.size).coerceAtLeast(0)
                 if (slide.id != preview.slideId || missing == 0) slide else slide.copy(beats = slide.beats + List(missing) { BeatSpec() })
             },
         )
-        val step = rest + 1
         doc = DeckStructureEdits.insertBeat(doc, preview.slideId, step)
-        val played = preview.build.alone(step)
         doc = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, preview.slideId, preview.nodeId) { node ->
-            val index = preview.buildIndex
-            val builds = if (index != null && index in node.builds.indices) {
-                node.builds.toMutableList().also { it[index] = played }
-            } else {
-                node.builds + played
-            }
             node.copy(builds = builds)
         }
         val only = doc.slides.first { it.id == preview.slideId }
         return StagePreviewScene(playing(doc, listOf(only)), PreviewPoint(0, rest), PreviewPoint(0, step))
     }
 
-    /** This build alone on Build Step [step], no longer chained after a build that stays on its own step. */
-    private fun Build.alone(step: Int): Build = when (this) {
-        is Build.Enter -> copy(beat = step, after = null)
-        is Build.Exit -> copy(beat = step, after = null)
-        is Build.Emphasis -> copy(beat = step, after = null)
-        is Build.Change -> copy(beat = step, after = null)
-        is Build.Playback -> copy(beat = step)
-        is Build.Sim -> copy(beat = step)
+    /**
+     * The builds of the previewed node, with [build] alone on step `rest + 1` in place of build
+     * [buildIndex] (or added after the others when `null`). The steps are numbered as they are after
+     * the new step is inserted. The builds that play before [build] in the deck move to [rest] at the
+     * latest, and the builds that play after it move to `rest + 2` at the earliest. Each group keeps
+     * its play order (step, then list order), so the node resolves to the same state.
+     */
+    private fun isolatedBuilds(builds: List<Build>, buildIndex: Int?, build: Build, rest: Int): List<Build> {
+        val step = rest + 1
+        val target = buildIndex?.takeIf { it in builds.indices }
+        val others = builds.withIndex().filter { it.index != target }
+        // Play order: by step, then by list order. A new build plays after the builds on its step.
+        fun playsBefore(other: IndexedValue<Build>): Boolean = when {
+            other.value.beat != build.beat -> other.value.beat < build.beat
+            target == null -> true
+            else -> other.index < target
+        }
+        val (before, after) = others.partition(::playsBefore)
+        fun inPlayOrder(group: List<IndexedValue<Build>>) =
+            group.sortedWith(compareBy({ it.value.beat }, { it.index })).map { it.value }
+        val settled = inPlayOrder(before).map { it.onStep(minOf(it.beat, rest)) }
+        val waiting = inPlayOrder(after).map { it.onStep(maxOf(if (it.beat >= step) it.beat + 1 else it.beat, step + 1)) }
+        return settled + build.onStep(step, chained = false) + waiting
+    }
+
+    /**
+     * This build on Build Step [step]. It stays chained after another build only when [chained] is
+     * `true` and its step does not change, so it never waits for a build on a different step.
+     */
+    private fun Build.onStep(step: Int, chained: Boolean = true): Build {
+        val keep = chained && step == beat
+        return when (this) {
+            is Build.Enter -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Exit -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Emphasis -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Change -> copy(beat = step, after = after.takeIf { keep })
+            is Build.Playback -> copy(beat = step)
+            is Build.Sim -> copy(beat = step)
+        }
     }
 
     /**

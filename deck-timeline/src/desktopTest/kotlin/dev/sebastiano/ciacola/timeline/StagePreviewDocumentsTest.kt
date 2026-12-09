@@ -10,6 +10,8 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.ZoomPayload
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -43,11 +45,49 @@ class StagePreviewDocumentsTest {
         val build = Build.Emphasis(beat = 0, effect = "pulse")
         val scene = assertNotNull(StagePreviewDocuments.scene(doc, StageEffectPreview("a", "n", null, build, 500)))
         val builds = scene.played().single().nodes.single().builds
-        assertEquals(listOf("dissolve", "pulse"), builds.map { (it as? Build.Enter)?.effect ?: (it as Build.Emphasis).effect })
+        // The node's builds are listed in play order: the previewed build, then the later one.
+        assertEquals(listOf("pulse", "dissolve"), builds.map { (it as? Build.Enter)?.effect ?: (it as Build.Emphasis).effect })
         assertEquals(PreviewPoint(0, 0), scene.from)
         assertEquals(PreviewPoint(0, 1), scene.to)
-        assertEquals(1, (builds.last() as Build.Emphasis).beat)
-        assertEquals(2, (builds.first() as Build.Enter).beat, "the existing step-1 build stays after the preview")
+        assertEquals(1, (builds.first() as Build.Emphasis).beat)
+        assertEquals(2, (builds.last() as Build.Enter).beat, "the existing step-1 build stays after the preview")
+    }
+
+    private fun single(vararg builds: Build) = DeckDocument(
+        id = "single",
+        slides = listOf(SlideSpec(id = "a", beats = List(4) { BeatSpec() }, nodes = listOf(NodeSpec(id = "n", builds = builds.toList())))),
+    )
+
+    private fun StagePreviewScene.buildsOf(nodeId: String): List<Build> = played().single().nodes.single { it.id == nodeId }.builds
+
+    @Test
+    fun `a stage resting after a later change on the node previews the change from its own start`() {
+        val first = Build.Change(beat = 1, set = buildJsonObject { put("frame", buildJsonObject { put("x", 100) }) })
+        val second = Build.Change(beat = 2, set = buildJsonObject { put("frame", buildJsonObject { put("x", 200) }) })
+        val scene = assertNotNull(StagePreviewDocuments.scene(single(first, second), StageEffectPreview("a", "n", 0, first, 500, restStep = 2)))
+        assertEquals(PreviewPoint(0, 2), scene.from)
+        assertEquals(PreviewPoint(0, 3), scene.to)
+        // The later change waits until after the preview, so it never sets the start of the previewed change.
+        assertEquals(listOf(first.copy(beat = 3), second.copy(beat = 4)), scene.buildsOf("n"))
+        assertEquals(5, scene.played().single().beats.size)
+    }
+
+    @Test
+    fun `an emphasis previewed after the node's exit plays while the node is still on stage`() {
+        val enter = Build.Enter(beat = 0, effect = "dissolve")
+        val emphasis = Build.Emphasis(beat = 1, effect = "pulse")
+        val exit = Build.Exit(beat = 2, effect = "dissolve")
+        val scene = assertNotNull(StagePreviewDocuments.scene(single(enter, emphasis, exit), StageEffectPreview("a", "n", 1, emphasis, 500, restStep = 2)))
+        assertEquals(listOf(enter, emphasis.copy(beat = 3), exit.copy(beat = 4)), scene.buildsOf("n"))
+    }
+
+    @Test
+    fun `builds that play before the previewed one keep their order when they settle on the rest step`() {
+        val late = Build.Change(beat = 3, set = buildJsonObject { put("opacity", 1.0) })
+        val early = Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5) })
+        val target = Build.Emphasis(beat = 3, effect = "pulse")
+        val scene = assertNotNull(StagePreviewDocuments.scene(single(late, early, target), StageEffectPreview("a", "n", 2, target, 500, restStep = 1)))
+        assertEquals(listOf(early, late.copy(beat = 1), target.copy(beat = 2)), scene.buildsOf("n"))
     }
 
     @Test
