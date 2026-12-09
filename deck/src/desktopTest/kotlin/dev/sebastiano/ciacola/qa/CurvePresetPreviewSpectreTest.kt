@@ -54,6 +54,13 @@ class CurvePresetPreviewSpectreTest {
                         text = TextPayload(value = RichTextValue.Plain("Feel the curve"), size = 160.0, weight = 700),
                         builds = listOf(Build.Enter(beat = 1, effect = "fadeMove", direction = "up", durationMs = 1200)),
                     ),
+                    // Builds on the same step: the preview must leave it as it rests.
+                    NodeSpec(
+                        id = "aside",
+                        frame = FrameSpec(x = 160.0, y = 80.0, w = 1000.0, h = 180.0),
+                        text = TextPayload(value = RichTextValue.Plain("Same step"), size = 110.0, weight = 700),
+                        builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 1200)),
+                    ),
                 ),
             ),
         ),
@@ -122,6 +129,16 @@ class CurvePresetPreviewSpectreTest {
         return image.getSubimage(x, y, w, h)
     }
 
+    /** The part of a stage image that shows the deck rectangle [x], [y], [w], [h] (1920 × 1080 deck units). */
+    private fun BufferedImage.deckRegion(x: Double, y: Double, w: Double, h: Double): BufferedImage {
+        val sx = width / 1920.0
+        val sy = height / 1080.0
+        return getSubimage((x * sx).toInt(), (y * sy).toInt(), (w * sx).toInt(), (h * sy).toInt())
+    }
+
+    /** The "aside" element on the title's step, with no margin taken from the title's path. */
+    private fun BufferedImage.aside(): BufferedImage = deckRegion(160.0, 80.0, 1000.0, 180.0)
+
     /** Mean absolute difference per colour channel, 0 to 255, sampled on a grid. */
     private fun difference(a: BufferedImage, b: BufferedImage): Double {
         val w = minOf(a.width, b.width)
@@ -178,16 +195,21 @@ class CurvePresetPreviewSpectreTest {
 
             // Pick a preset: the build plays once on stage with the new curve, then the stage rests.
             var peak = 0.0
+            var asidePeak = 0.0
             val clip = record(name = "curve-preset-preview-pick", fps = 20) {
                 pickPreset("Move in: bounce")
                 val preview = awaitPreviewStart(Curve.Preset("keynote.moveInBounce"))
                 assertTrue(preview.once, "a picked curve plays once")
                 while (onUi { controller.stagePreview } != null) {
-                    peak = maxOf(peak, difference(rest, captureStage()))
+                    val frame = captureStage()
+                    peak = maxOf(peak, difference(rest, frame))
+                    asidePeak = maxOf(asidePeak, difference(rest.aside(), frame.aside()))
                     delay(40)
                 }
                 awaitPreviewEnd()
             }
+            println("CURVE_PRESET_PREVIEW asidePeak=$asidePeak")
+            assertTrue(asidePeak < 1.0, "the other element on the same step never changes during the preview ($asidePeak)")
             println("CURVE_PRESET_PREVIEW_EVIDENCE ${clip.mp4.absolutePath} ${clip.gif.absolutePath}")
             assertEquals(Curve.Preset("keynote.moveInBounce"), titleCurve(), "the pick applies the preset as before")
             assertEquals(historyBefore + 1, store.undoHistoryLabels().size, "one undo step, for the pick only")

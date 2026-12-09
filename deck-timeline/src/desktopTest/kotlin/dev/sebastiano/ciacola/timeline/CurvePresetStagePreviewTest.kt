@@ -56,6 +56,11 @@ class CurvePresetStagePreviewTest {
         assertEquals(pop, preview.build.curve)
         assertEquals(controller.build("s1:prose"), preview.build)
         assertEquals(ref.buildIndex, preview.buildIndex)
+        assertEquals(1, preview.restStep, "the rest of the slide stays as the stage shows it")
+        val scene = checkNotNull(StagePreviewDocuments.scene(document, preview))
+        val nodes = scene.document.slides.single { !it.skipped }.nodes
+        assertEquals(scene.to.frame, nodes.single { it.id == "s1:prose" }.builds.single().beat, "only the picked build plays")
+        assertEquals(scene.from.frame, nodes.single { it.id == "s1:aside" }.builds.single().beat, "the same-step aside stays built")
         assertSame(document, controller.store.document, "the preview never edits the document")
         assertEquals(history, controller.store.undoHistoryLabels(), "the preview adds no undo step")
         assertEquals(playhead, controller.playheadMs, "the preview never moves the playhead")

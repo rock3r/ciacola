@@ -29,17 +29,17 @@ class StagePreviewDocumentsTest {
     private fun StagePreviewScene.played(): List<SlideSpec> = document.slides.filterNot { it.skipped }
 
     @Test
-    fun `an effect preview swaps the build and plays its step on the slide alone`() {
+    fun `an effect preview swaps the build and plays it on a step of its own, on the slide alone`() {
         val build = Build.Enter(beat = 1, effect = "zoom")
         val scene = assertNotNull(StagePreviewDocuments.scene(doc, StageEffectPreview("a", "n", 0, build, 500)))
         assertEquals(listOf("a"), scene.played().map { it.id })
-        assertEquals(listOf(build), scene.played().single().nodes.single().builds)
-        assertEquals(PreviewPoint(0, 0), scene.from)
-        assertEquals(PreviewPoint(0, 1), scene.to)
+        assertEquals(listOf(build.copy(beat = 2)), scene.played().single().nodes.single().builds)
+        assertEquals(PreviewPoint(0, 1), scene.from)
+        assertEquals(PreviewPoint(0, 2), scene.to)
     }
 
     @Test
-    fun `a build on step 0 gets an empty step in front, and a new build is added`() {
+    fun `a build on step 0 plays from the rest on step 0, and a new build is added`() {
         val build = Build.Emphasis(beat = 0, effect = "pulse")
         val scene = assertNotNull(StagePreviewDocuments.scene(doc, StageEffectPreview("a", "n", null, build, 500)))
         val builds = scene.played().single().nodes.single().builds
@@ -47,14 +47,61 @@ class StagePreviewDocumentsTest {
         assertEquals(PreviewPoint(0, 0), scene.from)
         assertEquals(PreviewPoint(0, 1), scene.to)
         assertEquals(1, (builds.last() as Build.Emphasis).beat)
+        assertEquals(2, (builds.first() as Build.Enter).beat, "the existing step-1 build stays after the preview")
     }
 
     @Test
     fun `a build on a step the slide lacks gets the step`() {
         val build = Build.Exit(beat = 3, effect = "dissolve")
         val scene = assertNotNull(StagePreviewDocuments.scene(doc, StageEffectPreview("a", "n", null, build, 500)))
-        assertEquals(4, scene.played().single().beats.size)
-        assertEquals(PreviewPoint(0, 3), scene.to)
+        assertEquals(5, scene.played().single().beats.size)
+        assertEquals(PreviewPoint(0, 3), scene.from)
+        assertEquals(PreviewPoint(0, 4), scene.to)
+    }
+
+    private val crowded = DeckDocument(
+        id = "crowded",
+        slides = listOf(
+            SlideSpec(
+                id = "a",
+                beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                nodes = listOf(
+                    NodeSpec(id = "early", builds = listOf(Build.Enter(beat = 0, effect = "dissolve"))),
+                    NodeSpec(id = "target", builds = listOf(Build.Enter(beat = 1, effect = "fadeMove"))),
+                    NodeSpec(id = "sibling", builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "x"))),
+                    NodeSpec(id = "late", builds = listOf(Build.Enter(beat = 2, effect = "dissolve"))),
+                ),
+            ),
+        ),
+    )
+
+    private fun StagePreviewScene.beatOf(nodeId: String): Int =
+        played().single().nodes.single { it.id == nodeId }.builds.single().beat
+
+    @Test
+    fun `only the previewed build moves, every other element rests as on the stage's step`() {
+        val build = Build.Enter(beat = 1, effect = "fadeMove", after = "sibling")
+        val scene = assertNotNull(StagePreviewDocuments.scene(crowded, StageEffectPreview("a", "target", 0, build, 500, restStep = 1)))
+        assertEquals(PreviewPoint(0, 1), scene.from)
+        assertEquals(PreviewPoint(0, 2), scene.to)
+        // The only build between the two points is the previewed one.
+        assertEquals(2, scene.beatOf("target"))
+        assertEquals(null, (scene.played().single().nodes.single { it.id == "target" }.builds.single() as Build.Enter).after)
+        // The same-step sibling and the earlier build are done at the start; the later build is still to come.
+        assertEquals(1, scene.beatOf("sibling"))
+        assertEquals(0, scene.beatOf("early"))
+        assertEquals(3, scene.beatOf("late"))
+    }
+
+    @Test
+    fun `a stage resting before the build keeps the same-step sibling unbuilt`() {
+        val build = Build.Enter(beat = 1, effect = "fadeMove")
+        val scene = assertNotNull(StagePreviewDocuments.scene(crowded, StageEffectPreview("a", "target", 0, build, 500, restStep = 0)))
+        assertEquals(PreviewPoint(0, 0), scene.from)
+        assertEquals(PreviewPoint(0, 1), scene.to)
+        assertEquals(1, scene.beatOf("target"))
+        assertEquals(2, scene.beatOf("sibling"), "it builds only after the preview ends, as on the stage")
+        assertEquals(0, scene.beatOf("early"))
     }
 
     @Test
