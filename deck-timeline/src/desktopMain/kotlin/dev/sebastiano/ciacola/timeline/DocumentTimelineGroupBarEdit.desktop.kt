@@ -426,15 +426,30 @@ internal class TimelineGroupBarEdit private constructor(
 /**
  * The group edit for a gesture on [trackId]'s bar, or `null` for a lone drag: the bar is not part
  * of a multi-row selection, or the selection has no bar the timeline can drag.
+ *
+ * [rowOf] maps a track to the row that shows it. A merged row is selected through one of its bars
+ * (its first, unless another was clicked), so grabbing any bar of a selected row joins the group,
+ * and the grabbed bar takes the place of the row's selected bar.
  */
-internal fun DocumentTimelineController.groupBarEditFor(trackId: String, edge: TimelineBarEdge): TimelineGroupBarEdit? {
+internal fun DocumentTimelineController.groupBarEditFor(
+    trackId: String,
+    edge: TimelineBarEdge,
+    rowOf: (String) -> String? = { null },
+): TimelineGroupBarEdit? {
     if (!hasMultiRowSelection || store.isReadOnly) return null
     // The group reads its refs and base timings from the snapshot once, before beginGesture, so
     // bring the snapshot up to date with a pending reload first, as beginGesture does.
     if (snapshotSync.isBehindStore()) refreshSnapshot()
     if (!hasMultiRowSelection) return null
-    val ids = selectedTrackIds
-    if (trackId !in ids) return null
+    val selected = selectedTrackIds
+    val ids = if (trackId in selected) {
+        selected
+    } else {
+        val row = rowOf(trackId) ?: return null
+        val rowIndex = selected.indexOfFirst { (rowOf(it) ?: it) == row }
+        if (rowIndex < 0) return null
+        selected.toMutableList().apply { set(rowIndex, trackId) }
+    }
     // A grabbed bar the group leaves out (one that cannot take a group resize) gets a lone edit instead.
     return TimelineGroupBarEdit.capture(this, ids, edge)?.takeIf { group -> group.members.any { it.trackId == trackId } }
 }

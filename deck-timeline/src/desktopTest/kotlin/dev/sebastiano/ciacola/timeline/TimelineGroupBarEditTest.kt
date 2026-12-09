@@ -448,6 +448,34 @@ class TimelineGroupBarEditTest {
     }
 
     @Test
+    fun `grabbing a later bar of a selected merged row joins the group with that bar`() {
+        // One element with two animations shows as one row, which takes its first track's id.
+        val m = node("m", Build.Enter(beat = 1, effect = "dissolve", durationMs = 200)).let {
+            it.copy(builds = it.builds + Build.Emphasis(beat = 1, effect = "pulse", durationMs = 300, delayMs = 100))
+        }
+        val base = deck()
+        val doc = base.copy(slides = listOf(base.slides.single().copy(nodes = base.slides.single().nodes + m)))
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        val (first, later) = listOf(0, 1).map { index ->
+            c.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                .single { it.nodeId == "m" && it.buildIndex == index }.trackId
+        }
+        val rows = groupTrackRowsByElement(c.snapshot.snapshot.tracks, c.snapshot.trackRefsByTrackId) { null }
+        val rowOf = { id: String -> rows.rowIdShowing(id) }
+        assertEquals(first, rowOf(later), "the merged row shows both bars")
+        val ordered = listOf(first, c.row("d"))
+        c.selectRow(ordered.first())
+        c.toggleTrackInSelection(ordered.last(), ordered, rowOf)
+
+        val group = assertNotNull(c.groupBarEditFor(later, TimelineBarEdge.Move, rowOf))
+        assertEquals(setOf(later, c.row("d")), group.members.map { it.trackId }.toSet())
+        val dStart = c.bar("d").startMs
+        assertTrue(group.apply(c, 100))
+        assertEquals(dStart + 100, c.bar("d").startMs)
+        assertTrue(c.hasMultiRowSelection, "selection kept")
+    }
+
+    @Test
     fun `a group move ignores an after cycle the way the planner does`() {
         // Each node's second build names the other's: the planner drops the cyclic `after` and plans both.
         fun cyclic(id: String, other: String) = node(id, Build.Enter(beat = 1, effect = "dissolve", durationMs = 200, id = "a")).let {

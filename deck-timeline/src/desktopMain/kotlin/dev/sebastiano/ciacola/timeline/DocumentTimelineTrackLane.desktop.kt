@@ -345,7 +345,7 @@ internal fun DocumentTrackRowItem(
                             val group = controller.groupBarEditFor(
                                 b.trackId,
                                 if (dragMode == 1) TimelineBarEdge.Move else TimelineBarEdge.End,
-                            )
+                            ) { id -> latestOrderedRows().rowIdShowing(id) }
                             if (group == null) controller.selectTrack(b.trackId, b.id)
                             controller.onPointerSelection?.invoke()
                             gestureOpen = true
