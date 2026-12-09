@@ -360,7 +360,6 @@ class PresentBackgroundWorkPauseTest {
                     store = reviewStore,
                     stageCoordinator = reviewCoordinator,
                 )
-                val isAudiencePresentingProvider = remember(workspace) { { workspace.isAudiencePresenting } }
                 wireReviewAndWorkspaceCallbacks(
                     reviewStageCoordinator = reviewCoordinator,
                     stageInspectionRegistry = inspectionRegistry,
@@ -368,7 +367,6 @@ class PresentBackgroundWorkPauseTest {
                     reviewWindowHolderProvider = { reviewWindow },
                     appScope = appScope,
                     isAnyTextInputActive = { false },
-                    isAudiencePresentingProvider = isAudiencePresentingProvider,
                     documentRevision = { 0L },
                     closeAuthoringChrome = {
                         timelineWindow.dockedInStoryWindow = false

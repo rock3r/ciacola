@@ -166,7 +166,7 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
     CommandItem(
         workspace,
         StudioActions.AskAgent,
-        enabled = !workspace.isAudiencePresenting,
+        enabled = !workspace.isStageShownToAudience,
         withShortcut = withShortcut,
         onClick = { workspace.askAgentAbout() },
     )

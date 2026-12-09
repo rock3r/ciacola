@@ -323,7 +323,6 @@ internal fun wireReviewAndWorkspaceCallbacks(
     reviewWindowHolderProvider: () -> SlideReviewWindow?,
     appScope: CoroutineScope,
     isAnyTextInputActive: () -> Boolean,
-    isAudiencePresentingProvider: () -> Boolean = { false },
     documentRevision: () -> Long,
     closeAuthoringChrome: () -> Unit,
     restoreStageFocus: () -> Unit,
@@ -331,7 +330,10 @@ internal fun wireReviewAndWorkspaceCallbacks(
     reviewStageCoordinator.isExternalTextInputActiveProvider = isAnyTextInputActive
     reviewStageCoordinator.documentRevisionProvider = documentRevision
     reviewStageCoordinator.claimFocusOnPressProvider = { stagePressTakesKeyboard(studioWorkspace, reviewStageCoordinator) }
-    reviewStageCoordinator.isAudiencePresentingProvider = isAudiencePresentingProvider
+    // Only a stage in front of an audience hides agent feedback. An open Presenter View alone does
+    // not: the author keeps it open while editing or reviewing, and still needs Ask Agent, the
+    // review composer and pin popups, and the agent's replies read from disk.
+    reviewStageCoordinator.isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider
     // In Edit, Ctrl (or ⌘) click adds to the selection, so holding Ctrl must not arm the comment pin.
     reviewStageCoordinator.holdToInspectAllowedProvider = {
         !(studioWorkspace.isStudioOpen && studioWorkspace.mode == StudioMode.Edit)

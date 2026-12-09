@@ -221,7 +221,7 @@ class ReviewPollingWhilePresentingTest {
             io.advance()
             assertEquals(listOf("rc-windowed"), store.comments.toList().map { it.id })
 
-            // 2. Presenter View open (coordinator.isAudiencePresentingProvider = true) also pauses watching.
+            // 2. The host reporting the stage in front of an audience (coordinator.isAudiencePresentingProvider) also pauses watching.
             runOnIdle { presenterOpen = true }
             mainClock.advanceTimeByFrame()
             io.advance()
@@ -232,10 +232,10 @@ class ReviewPollingWhilePresentingTest {
             )
             writeClaimsExternally(store.claimsFile, listOf("rc-presenter"), mtimeBumpMs = 4_000L)
             io.advancePastSeveralPolls()
-            assertEquals(listOf("rc-windowed"), store.comments.toList().map { it.id }, "Watcher must stay paused while Presenter View is open")
+            assertEquals(listOf("rc-windowed"), store.comments.toList().map { it.id }, "Watcher must stay paused while the stage is in front of an audience")
             assertTrue(store.claimedIds.isEmpty())
 
-            // Closing Presenter View triggers an immediate refresh.
+            // Leaving the audience view triggers an immediate refresh.
             runOnIdle { presenterOpen = false }
             mainClock.advanceTimeByFrame()
             io.advance()

@@ -79,7 +79,7 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         .command(StudioActions.DeleteSlide, enabled = keysFree && editing, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
             workspace.deleteSlide()
         }
-        .command(StudioActions.AskAgent, enabled = keysFree && !workspace.isAudiencePresenting) { workspace.askAgentAbout() }
+        .command(StudioActions.AskAgent, enabled = keysFree && !workspace.isStageShownToAudience) { workspace.askAgentAbout() }
         .command(StudioActions.Undo) { workspace.undo() }
         .command(StudioActions.Redo) { workspace.redo() }
     StudioActions.SwitchToDeck.forEachIndexed { index, action ->

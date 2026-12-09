@@ -287,7 +287,11 @@ class ReviewStageCoordinator : ReviewStageBridge {
 
     private var audiencePresentingProviderState: () -> Boolean by mutableStateOf({ false })
 
-    /** Guard preventing keyboard comment pinning and background disk polling while presenting is active. */
+    /**
+     * Guard that blocks opening the comment composer (keyboard pin, Ask Agent) and pauses background
+     * disk polling while the stage is in front of an audience. Studio answers `true` only in Present
+     * mode or fullscreen presenting, not merely because the Presenter View is open.
+     */
     var isAudiencePresentingProvider: () -> Boolean
         get() = audiencePresentingProviderState
         set(value) {

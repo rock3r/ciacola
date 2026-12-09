@@ -931,7 +931,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
         reviewWindowHolderProvider = { reviewWindowHolder },
         appScope = appScope,
         isAnyTextInputActive = isAnyTextInputActive,
-        isAudiencePresentingProvider = isAudiencePresentingProvider,
         documentRevision = { store.revision },
         closeAuthoringChrome = ::closeAuthoringChrome,
         restoreStageFocus = restoreStageFocus,
@@ -1037,7 +1036,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
             pendingCloseAction = null
             action()
         },
-        isAudiencePresentingProvider = isAudiencePresentingProvider,
+        // Sync notices about the agent's edits hide only while the stage is in front of an audience.
+        isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider,
     )
 
     // Hot-reload runs only: a banner above the Studio chrome for reload and specimen failures.
