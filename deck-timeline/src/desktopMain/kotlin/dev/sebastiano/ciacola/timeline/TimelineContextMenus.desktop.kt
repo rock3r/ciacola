@@ -1,5 +1,14 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.ContextMenuState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.review.askAgentAboutAnimationEntry
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
@@ -156,4 +165,37 @@ object TimelineSlideMenus {
     /** The menu for [slideId] on [controller]'s slide band; empty when nothing is registered. */
     fun entriesFor(controller: DocumentTimelineController, slideId: String): List<CiacolaContextMenuEntry> =
         synchronized(providers) { providers[controller] }?.invoke(slideId).orEmpty()
+}
+
+/**
+ * Keeps a header-band target's Jewel tooltip out of the way of its context menu. Pass [menuState]
+ * to the target's `CiacolaContextMenuArea` and [tooltipEnabled] to its `Tooltip`. The tooltip is
+ * hidden while the menu is open, and stays hidden after the menu closes until the pointer leaves
+ * the target ([onPointerExit]), so it never covers the menu or pops up again under a resting pointer.
+ */
+@Stable
+internal class MenuTooltipGate {
+    val menuState = ContextMenuState()
+    private var hiddenUntilPointerExit by mutableStateOf(false)
+
+    val menuOpen: Boolean get() = menuState.status is ContextMenuState.Status.Open
+
+    val tooltipEnabled: Boolean get() = !menuOpen && !hiddenUntilPointerExit
+
+    fun onMenuOpened() {
+        hiddenUntilPointerExit = true
+    }
+
+    fun onPointerExit() {
+        if (!menuOpen) hiddenUntilPointerExit = false
+    }
+}
+
+@Composable
+internal fun rememberMenuTooltipGate(key: Any?): MenuTooltipGate {
+    val gate = remember(key) { MenuTooltipGate() }
+    LaunchedEffect(gate) {
+        snapshotFlow { gate.menuOpen }.collect { open -> if (open) gate.onMenuOpened() }
+    }
+    return gate
 }

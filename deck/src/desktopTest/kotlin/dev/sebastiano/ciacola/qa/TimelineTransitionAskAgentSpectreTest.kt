@@ -9,12 +9,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import org.junit.Rule
 
 /**
  * Right-clicking a slide transition pill in the timeline's header band offers "Ask Agent…", and the
- * composer it opens sits next to the pill and is about that whole slide transition.
+ * composer it opens sits next to the pill and is about that whole slide transition. The pill's
+ * tooltip never covers the menu.
  */
 class TimelineTransitionAskAgentSpectreTest {
 
@@ -32,12 +35,23 @@ class TimelineTransitionAskAgentSpectreTest {
             }
             val pillTag = "ciacola-header-transition-${info.fromSlideId}-${info.toSlideId}"
             val pill = automator.waitForNode(tag = pillTag, timeout = 5.seconds)
+            // Hovering shows the tooltip first, which proves the check below can see one.
+            automator.moveTo(pill)
+            automator.waitUntil(description = "the pill's tooltip shows on hover", timeout = 5.seconds) {
+                pillTooltip() != null
+            }
             awtClick(pill.center(), buttonMask = InputEvent.BUTTON3_DOWN_MASK)
             settle()
             val askItem = automator.findOneByTestTag("ciacola-context-ask-agent-animation")
                 ?: automator.allNodes().lastOrNull { it.text == "Ask Agent…" || "Ask Agent…" in it.texts }
                 ?: error("no Ask Agent item on $pillTag; texts: " + automator.allNodes().mapNotNull { it.text }.take(80))
+            // Longer than Jewel's tooltip delay, with the pointer resting on the pill.
+            repeat(6) {
+                assertNull(pillTooltip(), "the pill's tooltip covers its open context menu")
+                delay(250.milliseconds)
+            }
             settle()
+            assertNull(pillTooltip(), "the pill's tooltip covers its open context menu")
             saveScreenshot("timeline-transition-ask-agent-1-menu.png")
 
             automator.click(askItem)
@@ -70,4 +84,9 @@ class TimelineTransitionAskAgentSpectreTest {
             )
         }
     }
+
+    /** The pill's tooltip text while its tooltip popup shows. The pill's own description does not count. */
+    private fun QaStudio.pillTooltip(): String? = automator.allNodes()
+        .flatMap { listOfNotNull(it.text) + it.texts }
+        .firstOrNull { it.startsWith("Edit transition · ") }
 }
