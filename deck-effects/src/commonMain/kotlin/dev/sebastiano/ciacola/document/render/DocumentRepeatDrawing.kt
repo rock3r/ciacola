@@ -30,7 +30,10 @@ import dev.sebastiano.ciacola.document.RepeatSpec
 import dev.sebastiano.ciacola.document.RepeaterMath
 import kotlinx.serialization.json.JsonNull
 import androidx.compose.ui.unit.IntSize
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
@@ -114,8 +117,12 @@ internal fun Modifier.documentRepeat(
         // Node space is in stage units (one unit per px, see toStageDp), the repeat's own unit.
         // A preset's own field (no node repeat) tiles what the node draws: short text in a wide
         // frame would otherwise be spaced by the empty frame, and its rows would run into each other.
-        val (gridW, gridH) = if (nodeRepeat == null) fallbackGridSize(size) else size.width to size.height
-        val copies = RepeaterMath.layout(spec, gridW, gridH, effective)
+        val fieldInk = if (nodeRepeat == null) measuredInkBounds { drawContent() }?.takeUnless { it.isEmpty } else null
+        val copies = if (fieldInk == null) {
+            RepeaterMath.layout(spec, size.width, size.height, effective)
+        } else {
+            pivotOnInk(RepeaterMath.layout(spec, fieldInk.width, fieldInk.height, effective), fieldInk.center - center)
+        }
         if (spec.colors != null && colorsFor !== spec) {
             fromColor = colorResolver.resolve(spec.colors?.from, Color.Black)
             toColor = colorResolver.resolve(spec.colors?.to, Color.Black)
@@ -127,13 +134,22 @@ internal fun Modifier.documentRepeat(
 }
 
 /**
- * The size a preset's fallback grid is spaced by: the ink this content draws on this frame, or the
- * frame when the ink cannot be measured, so the copies tile the text, not the empty frame.
+ * Moves each copy so it scales and turns around the ink's centre, which sits [inkOffset] from the
+ * frame centre, instead of around the frame centre the copies are drawn about. Without this, the
+ * copies of short left-aligned text in a wide frame would scale towards the frame centre and
+ * overlap the ink-spaced grid.
  */
-private fun ContentDrawScope.fallbackGridSize(frame: Size): Pair<Float, Float> {
-    val ink = measuredInkBounds { drawContent() }
-    if (ink == null || ink.isEmpty) return frame.width to frame.height
-    return ink.width to ink.height
+internal fun pivotOnInk(copies: List<RepeatCopy>, inkOffset: Offset): List<RepeatCopy> {
+    if (inkOffset == Offset.Zero) return copies
+    return copies.map { copy ->
+        val rad = copy.rotationDeg * PI.toFloat() / 180f
+        val cr = cos(rad)
+        val sr = sin(rad)
+        // Where the transform sends the ink centre, relative to the frame centre, before the copy's own offset.
+        val tx = copy.scale * (cr * inkOffset.x - sr * inkOffset.y)
+        val ty = copy.scale * (sr * inkOffset.x + cr * inkOffset.y)
+        copy.copy(dx = copy.dx + inkOffset.x - tx, dy = copy.dy + inkOffset.y - ty)
+    }
 }
 
 /**
