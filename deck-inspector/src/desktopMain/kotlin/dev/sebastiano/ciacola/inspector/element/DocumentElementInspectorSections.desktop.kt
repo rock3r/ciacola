@@ -517,6 +517,11 @@ internal fun DocumentFillStrokeSurfaceSection(
                                 })
                             }
                         },
+                        // Only the width changes, on each build that draws a stroke.
+                        apply = { c, label, values, inGesture ->
+                            val edits = values.mapValues { (_, v) -> { s: StrokeSpec -> s.copy(width = v.coerceAtLeast(0.0)) } }
+                            c.editShapeStrokes(label, edits, useActiveGesture = inGesture)
+                        },
                     )
                 }
                 GridPropertyField(controller, widthProperty, controller.editTargets().filter { it.resolved.shape != null })

@@ -108,6 +108,11 @@ internal class GridProperty(
     val writeFor: ((DocumentElementInspectorController, Double, EditTarget) -> JsonObject)? = null,
     /** Whole-selection patch builder when targets can share ancestor/descendant coordinate frames. */
     val writeBatch: ((DocumentElementInspectorController, Map<String, Double>) -> Map<String, JsonObject>)? = null,
+    /**
+     * Applies the values by node id (label, values, useActiveGesture) in place of the patches, for
+     * a property that can't be written as one merge patch per node. One undo step.
+     */
+    val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean) -> Boolean)? = null,
 )
 
 internal fun GridProperty.patchFor(
@@ -192,19 +197,18 @@ internal class GridPropertyEditor(
         }.toMap()
     }
 
-    private fun patchesFrom(values: Map<String, Double>, delta: Double): Map<String, JsonObject> =
-        patchesFor(values.mapValues { (_, v) -> v + delta })
+    private fun applyValues(values: Map<String, Double>, from: List<EditTarget> = targets, useActiveGesture: Boolean = false) {
+        property.apply?.let { it(controller, property.undoLabel, values, useActiveGesture); return }
+        controller.applyPatchesToNodes(property.undoLabel, patchesFor(values, from), useActiveGesture)
+    }
 
     /** Sets [value] on [to]: by default the current selection, or the one a typed entry was made for. */
     fun commit(value: Double, to: List<EditTarget> = targets) {
-        controller.applyPatchesToNodes(
-            property.undoLabel,
-            patchesFor(to.associate { it.id to value }, from = to),
-        )
+        applyValues(to.associate { it.id to value }, from = to)
     }
 
     fun step(delta: Double) {
-        controller.applyPatchesToNodes(property.undoLabel, patchesFrom(current(), delta))
+        applyValues(current().mapValues { (_, v) -> v + delta })
     }
 
     fun scrubStart() {
@@ -214,11 +218,7 @@ internal class GridPropertyEditor(
 
     fun scrub(total: Double) {
         if (scrubStart.isEmpty()) return
-        controller.applyPatchesToNodes(
-            property.undoLabel,
-            patchesFrom(scrubStart, total),
-            useActiveGesture = true,
-        )
+        applyValues(scrubStart.mapValues { (_, v) -> v + total }, useActiveGesture = true)
     }
 
     fun scrubEnd() {

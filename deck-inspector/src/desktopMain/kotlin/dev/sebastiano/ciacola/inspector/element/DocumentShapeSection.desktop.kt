@@ -89,7 +89,7 @@ internal fun DocumentElementInspectorController.setShapeGeometry(geometry: Shape
  * stroke.
  */
 internal fun withGeometryOnAllBuilds(node: NodeSpec, target: ShapeGeometry, anchorBeats: Set<Int>): NodeSpec {
-    val beats = (listOf(0) + node.builds.filterIsInstance<Build.Change>().map { it.beat }).distinct().sorted()
+    val beats = buildBeats(node)
     val wanted = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.withGeometry(target) }
     val geometryOnly = buildJsonObject { put("shape", buildJsonObject { put("geometry", target.key()) }) }
     var result = JsonMergePatch.applyToAllBeats(node, geometryOnly, anchorBeats)
@@ -134,57 +134,79 @@ private fun strokePatch(stroke: StrokeSpec): JsonObject = buildJsonObject {
 /** The stroke caps, by their deck-file name. The renderer draws a missing cap as `round`. */
 private val StrokeCaps = listOf("butt", "round", "square")
 
-/**
- * Sets the stroke cap of every selected shape, changing only the cap of each shape's stroke. One
- * undo step.
- *
- * A stroke patch must never create a stroke without a colour:
- * - A line without a stroke on this build gets its drawn stroke (the default line stroke).
- * - With **All builds**, the cap goes on the base stroke and every build inherits it. A shape whose
- *   base has no stroke gets the cap on this build only: writing a stroke into the base could
- *   change how the base or a later build draws (for example a build that turns it into a line).
- */
+/** Sets the stroke cap of every selected shape that draws a stroke. One undo step. */
 internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): Boolean {
-    val slideId = activeSlide()?.id ?: return false
-    val beat = activeBeat
-    val allBuilds = editAllBuilds && beat > 0
     val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
-    val targets = editTargets().filter { (present.isEmpty() || it.id in present) && it.resolved.shape?.effectiveStroke != null }
-    if (targets.isEmpty()) return false
-    return applyMutation("Edit stroke cap", useActiveGesture = false) { doc ->
+    val ids = editTargets()
+        .filter { (present.isEmpty() || it.id in present) && it.resolved.shape?.effectiveStroke != null }
+        .map { it.id }
+    return editShapeStrokes("Edit stroke cap", ids.associateWith { { stroke: StrokeSpec -> stroke.copy(cap = cap) } })
+}
+
+/**
+ * Changes the stroke each shape in [edits] draws with, by its id, in one undo step. Each edit maps
+ * the stroke a build draws to the stroke it should draw.
+ *
+ * On this build, or on every build with **All builds**, Studio writes only the fields that change.
+ * A build that draws an implicit stroke (a line without one) gets a full stroke on that build
+ * alone, so a stroke patch never leaves a stroke without a colour and never overwrites the colour
+ * or width that another build sets.
+ */
+internal fun DocumentElementInspectorController.editShapeStrokes(
+    label: String,
+    edits: Map<String, (StrokeSpec) -> StrokeSpec>,
+    useActiveGesture: Boolean = false,
+): Boolean {
+    if (edits.isEmpty()) return false
+    val slideId = activeSlide()?.id ?: return false
+    val onlyBeat = activeBeat.takeUnless { editAllBuilds && it > 0 }
+    return applyMutation(label, useActiveGesture) { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
-        targets.fold(doc) { acc, target ->
-            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, target.id) }.orEmpty()
-            DocumentThemeResolver.updateNodeInSlide(acc, slideId, target.id) { node ->
-                val drawn = checkNotNull(target.resolved.shape?.effectiveStroke)
-                val baseShape = node.shape ?: return@updateNodeInSlide node
-                val capPatch = strokeFieldsPatch(cap = cap)
-                when {
-                    allBuilds && baseShape.stroke != null -> JsonMergePatch.applyToAllBeats(node, capPatch, anchorBeats)
-                    target.resolved.shape?.stroke == null ->
-                        JsonMergePatch.applyEditAtBeat(node, beat, strokeFieldsPatch(drawn.color, drawn.width, cap), anchorBeats)
-                    else -> JsonMergePatch.applyEditAtBeat(node, beat, capPatch, anchorBeats)
-                }
+        edits.entries.fold(doc) { acc, (id, edit) ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
+                if (node.shape == null) node else withStrokeEdit(node, onlyBeat, edit, anchorBeats)
             }
         }
     }
 }
 
-/** A `shape.stroke` merge patch with only the given fields. */
-private fun strokeFieldsPatch(color: String? = null, width: Double? = null, cap: String? = null): JsonObject = buildJsonObject {
-    put(
-        "shape",
-        buildJsonObject {
-            put(
-                "stroke",
-                buildJsonObject {
-                    color?.let { put("color", it) }
-                    width?.let { put("width", it) }
-                    cap?.let { put("cap", it) }
-                },
-            )
-        },
-    )
+/**
+ * Applies [edit] to the stroke [node] draws on [onlyBeat], or on every build when it is `null`.
+ * A build that draws no stroke keeps none.
+ */
+internal fun withStrokeEdit(
+    node: NodeSpec,
+    onlyBeat: Int?,
+    edit: (StrokeSpec) -> StrokeSpec,
+    anchorBeats: Set<Int>,
+): NodeSpec {
+    val beats = onlyBeat?.let(::listOf) ?: buildBeats(node)
+    val wanted = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.effectiveStroke?.let(edit) }
+    var result = node
+    // Beats in order: a field written on one build reaches the later builds, which are checked next.
+    for (beat in beats) {
+        val want = wanted[beat] ?: continue
+        val current = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
+        if (current == want) continue
+        val change = if (current == null) strokePatch(want) else changedStrokeFields(current, want)
+        result = JsonMergePatch.applyEditAtBeat(result, beat, buildJsonObject { put("shape", buildJsonObject { put("stroke", change) }) }, anchorBeats)
+    }
+    return result
+}
+
+/** The base (beat 0) and every beat on which a build changes [node]. */
+private fun buildBeats(node: NodeSpec): List<Int> =
+    (listOf(0) + node.builds.filterIsInstance<Build.Change>().map { it.beat }).distinct().sorted()
+
+/** A stroke merge patch with only the fields that differ between [current] and [want]. */
+private fun changedStrokeFields(current: StrokeSpec, want: StrokeSpec): JsonObject = buildJsonObject {
+    val full = strokePatch(want)
+    if (want.color != current.color) put("color", full.getValue("color"))
+    if (want.width != current.width) put("width", full.getValue("width"))
+    if (want.dash != current.dash) put("dash", full.getValue("dash"))
+    if (want.cap != current.cap) put("cap", full.getValue("cap"))
+    if (want.join != current.join) put("join", full.getValue("join"))
 }
 
 /** The **Cap** row of a line's or a path's stroke: butt, round or square ends. */

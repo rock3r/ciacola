@@ -313,4 +313,63 @@ class ShapeSectionTest {
         store.undo()
         assertEquals(ShapeGeometry.Line, geometryAt(2), "one undo step")
     }
+
+    private val clearStrokeOnBuild2 = Build.Change(
+        beat = 2,
+        set = buildJsonObject { put("shape", buildJsonObject { put("stroke", JsonNull) }) },
+    )
+
+    /** One line with [base] and [builds] on a three-build slide, parked on build 2 with All builds on. */
+    private fun lineWithBuilds(base: ShapePayload, builds: List<Build>): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+        val doc = DeckDocument(
+            id = "line-builds",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                    nodes = listOf(NodeSpec(id = "line", frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0), shape = base, builds = builds)),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 2)
+        c.selectNode("line")
+        c.editAllBuilds = true
+        return store to c
+    }
+
+    @Test
+    fun aCapChangeOnAllBuildsReachesABuildThatClearsTheStroke() {
+        val white = StrokeSpec(color = "#FFFFFF", width = 2.0)
+        val (store, c) = lineWithBuilds(ShapePayload(geometry = ShapeGeometry.Line, stroke = white), listOf(clearStrokeOnBuild2))
+        assertTrue(c.setShapeStrokeCap("square"), "the edit is accepted")
+        assertEquals(white.copy(cap = "square"), store.strokeAt("line", 0))
+        assertEquals(LineShapeDefaults.STROKE.copy(cap = "square"), store.strokeAt("line", 2), "build 2 draws its default stroke with the cap")
+    }
+
+    @Test
+    fun aWidthChangeOnAllBuildsKeepsEachBuildsOwnColour() = runComposeUiTest {
+        val (store, c) = lineWithBuilds(
+            ShapePayload(geometry = ShapeGeometry.Line),
+            listOf(strokeChange(1, "#FF0000", 3.0), clearStrokeOnBuild2),
+        )
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        val width = onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-stroke-width", useUnmergedTree = true)
+        width.performClick()
+        width.performTextReplacement("6")
+        width.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        // Only the width changes: build 1 stays red, and the other builds keep the default colour.
+        assertEquals(LineShapeDefaults.STROKE.copy(width = 6.0), store.strokeAt("line", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 6.0), store.strokeAt("line", 1), "build 1 keeps its red")
+        assertEquals(LineShapeDefaults.STROKE.copy(width = 6.0), store.strokeAt("line", 2))
+        store.undo()
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0), store.strokeAt("line", 1), "one undo step")
+    }
 }
