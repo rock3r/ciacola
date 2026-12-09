@@ -100,8 +100,8 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
 
     /**
      * Plans on [dispatcher] when the inputs changed, then applies the result on the caller's
-     * thread. Drops the result when another snapshot was applied while it was planned: that one
-     * came from an edit, and it is at least as new.
+     * thread. Drops the result when the inputs changed while it was planned, or when another
+     * snapshot was applied meanwhile (an edit's, which is at least as new).
      */
     suspend fun refreshInBackground(dispatcher: CoroutineDispatcher): DocumentTimelineSnapshot {
         val inputs = currentInputs()
@@ -109,7 +109,9 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         val generation = appliedGeneration
         val t0 = System.nanoTime()
         val built = withContext(dispatcher) { plan(inputs, backgroundPlanner) }
-        if (appliedGeneration != generation) return controller.snapshot
+        // A superseded plan must not move the playhead or the presented slide: the store change that
+        // superseded it is already queued in [keepInSync], which plans the latest document next.
+        if (appliedGeneration != generation || !inputs.sameAs(currentInputs())) return controller.snapshot
         return apply(inputs, built, System.nanoTime() - t0)
     }
 

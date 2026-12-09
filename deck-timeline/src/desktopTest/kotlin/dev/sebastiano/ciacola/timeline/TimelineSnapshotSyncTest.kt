@@ -158,6 +158,27 @@ class TimelineSnapshotSyncTest {
         assertEquals(expected.snapshot, controller.snapshot.snapshot, "The older background plan replaced the edit's snapshot")
     }
 
+    @Test
+    fun aBackgroundPlanSupersededByANewerReloadIsNotApplied() = runBlocking {
+        val store = DeckDocumentStore(initialDocument = document(0), initialLoad = DeckLoadState.Loaded)
+        val controller = withContext(ui) { DocumentTimelineController(store = store) }
+        val initial = controller.snapshot
+        controller.snapshotSync.onPlanForTesting = {
+            if (!Thread.currentThread().name.startsWith(uiThreadName)) Thread.sleep(PLAN_MILLIS)
+        }
+
+        withContext(ui) {
+            store.applyExternalChange(document(1))
+            val background = launch { controller.snapshotSync.refreshInBackground(Dispatchers.Default) }
+            delay(PLAN_MILLIS / 4)
+            // A newer reload lands while version 1 is planned: the version 1 plan is now obsolete.
+            store.applyExternalChange(document(2))
+            background.join()
+        }
+
+        assertTrue(controller.snapshot === initial, "An obsolete background plan was applied")
+    }
+
     private companion object {
         const val PLAN_MILLIS = 400L
     }
