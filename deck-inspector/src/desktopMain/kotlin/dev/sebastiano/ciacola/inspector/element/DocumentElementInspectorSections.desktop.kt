@@ -39,8 +39,10 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
+import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
@@ -470,16 +472,21 @@ internal fun DocumentFillStrokeSurfaceSection(
         testTag = "ciacola-doc-inspector-surface-section",
     ) {
         if (shape != null) {
-            InspectorColorRow(
-                label = "Fill",
-                currentValue = (shape.fill as? Fill.Solid)?.color,
-                controller = controller,
-                tagPrefix = "doc-shape-fill",
-                modified = patched("shape", "fill"),
-                onChanged = { v, inGesture -> controller.setShapeFill(v, useActiveGesture = inGesture) },
-                onReset = { controller.resetPropertyAtCurrentBeat("Reset fill", listOf("shape", "fill")) },
-            )
-            val stroke = shape.stroke
+            // A line has no area: it draws only with its stroke, so it shows no fill and its
+            // stroke can't be removed. Without a stroke it draws with the default line stroke.
+            val isLine = shape.geometry == ShapeGeometry.Line
+            if (!isLine) {
+                InspectorColorRow(
+                    label = "Fill",
+                    currentValue = (shape.fill as? Fill.Solid)?.color,
+                    controller = controller,
+                    tagPrefix = "doc-shape-fill",
+                    modified = patched("shape", "fill"),
+                    onChanged = { v, inGesture -> controller.setShapeFill(v, useActiveGesture = inGesture) },
+                    onReset = { controller.resetPropertyAtCurrentBeat("Reset fill", listOf("shape", "fill")) },
+                )
+            }
+            val stroke = shape.effectiveStroke
             InspectorColorRow(
                 label = "Stroke",
                 currentValue = stroke?.color,
@@ -490,6 +497,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                     controller.setShapeStroke(c?.let { StrokeSpec(color = it, width = stroke?.width ?: 2.0) }, useActiveGesture = inGesture)
                 },
                 onReset = { controller.resetPropertyAtCurrentBeat("Reset stroke", listOf("shape", "stroke")) },
+                allowClear = !isLine,
             )
             if (stroke != null) {
                 val widthProperty = remember(stroke.color) {
@@ -501,7 +509,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                         labelWidth = 72.dp,
                         step = 0.5,
                         range = 0.0..1e6,
-                        read = { _, t -> t.resolved.shape?.stroke?.width },
+                        read = { _, t -> t.resolved.shape?.effectiveStroke?.width },
                         write = { v ->
                             buildJsonObject {
                                 put("shape", buildJsonObject {
@@ -509,9 +517,15 @@ internal fun DocumentFillStrokeSurfaceSection(
                                 })
                             }
                         },
+                        // Only the width changes, on each build that draws a stroke.
+                        apply = { c, label, values, inGesture ->
+                            val edits = values.mapValues { (_, v) -> { s: StrokeSpec -> s.copy(width = v.coerceAtLeast(0.0)) } }
+                            c.editShapeStrokes(label, edits, useActiveGesture = inGesture)
+                        },
                     )
                 }
                 GridPropertyField(controller, widthProperty, controller.editTargets().filter { it.resolved.shape != null })
+                if (isLine || shape.geometry is ShapeGeometry.Path) ShapeStrokeCapRow(controller, stroke)
             }
         } else {
             InspectorColorRow(

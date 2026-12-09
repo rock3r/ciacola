@@ -80,6 +80,7 @@ import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.effects.ConnectorAnchor
 import dev.sebastiano.ciacola.effects.ConnectorStyle
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
@@ -304,14 +305,16 @@ actual fun DocumentShapePayloadView(
             geometry = activePayload.geometry,
             customSvgPath = customSvgPath,
             cornerRadiusPx = (activePayload.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f),
-            strokeWidthPx = (activePayload.stroke?.width ?: 2.0).toFloat(),
+            strokeWidthPx = (activePayload.effectiveStroke?.width ?: 2.0).toFloat(),
             size = size,
             referenceSize = activeRefSize,
             outPath = scratchPath,
             scratchMatrix = scratchMatrix,
         )
 
-        val stroke = activePayload.stroke
+        // A line draws only with its stroke: the default line stroke when it has none, and never a fill.
+        val stroke = activePayload.effectiveStroke
+        val isLine = activePayload.geometry == ShapeGeometry.Line
         val hasVisibleStroke = stroke != null && stroke.width > 0.0
         val fillAlpha = when {
             activePathTrim == null -> 1f
@@ -325,7 +328,7 @@ actual fun DocumentShapePayloadView(
         }
 
         // 1. Fill (with late smoothstep fade when bordered, or progressive clip-reveal when stroke-less)
-        if (activePayload.fill != null && fillAlpha > 0f) {
+        if (!isLine && activePayload.fill != null && fillAlpha > 0f) {
             val drawFillContent: DrawScope.() -> Unit = {
                 when (val fill = activePayload.fill) {
                     is Fill.Solid -> {

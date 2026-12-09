@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,21 +16,30 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LineHeads
+import dev.sebastiano.ciacola.document.LineShapeDefaults
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** The Shape section: geometry, corner radius and line heads (#154). */
 @OptIn(ExperimentalTestApi::class)
@@ -56,6 +66,17 @@ class ShapeSectionTest {
                                 stroke = StrokeSpec(color = "accent", width = 4.0),
                                 heads = LineHeads(end = HeadStyle.Filled),
                             ),
+                        ),
+                        // A line with a fill and no stroke: a line draws only with its stroke.
+                        NodeSpec(
+                            id = "line",
+                            frame = FrameSpec(x = 100.0, y = 400.0, w = 280.0, h = 180.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line, fill = Fill.Solid("accent")),
+                        ),
+                        NodeSpec(
+                            id = "thick",
+                            frame = FrameSpec(x = 500.0, y = 400.0, w = 280.0, h = 4.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line, stroke = StrokeSpec(color = "#FF0000", width = 8.0)),
                         ),
                     ),
                 ),
@@ -122,5 +143,252 @@ class ShapeSectionTest {
         onNodeWithText("Open").performClick()
         waitForIdle()
         assertEquals(LineHeads(start = HeadStyle.Open, end = HeadStyle.Filled), store.shape("arrow").heads)
+    }
+
+    @Test
+    fun aLineShowsNoFillButItsStrokeWidthAndCap() = runComposeUiTest {
+        val (store, c) = setup("line")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-shape-fill-row", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-shape-stroke-row", useUnmergedTree = true).assertExists()
+        // The line draws with the default stroke, so its width shows and edits.
+        val width = onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-stroke-width", useUnmergedTree = true)
+        width.assertTextEquals("4")
+        onNodeWithTag("ciacola-doc-shape-stroke-cap-butt", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(StrokeSpec(color = "accent", width = 4.0, cap = "butt"), store.shape("line").stroke)
+    }
+
+    @Test
+    fun choosingLineDrawsTheDefaultStrokeAndChoosingRectangleGivesTheShapeBack() = runComposeUiTest {
+        val (store, c) = setup("card")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        val before = store.shape("card")
+        onNodeWithTag("ciacola-doc-shape-fill-row", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-shape-geometry-line", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(ShapeGeometry.Line, store.shape("card").geometry)
+        assertEquals(LineShapeDefaults.STROKE, store.shape("card").effectiveStroke, "the line draws with the default stroke")
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-stroke-width", useUnmergedTree = true).assertTextEquals("4")
+        assertEquals(before.fill, store.shape("card").fill, "the hidden fill is kept")
+        onNodeWithTag("ciacola-doc-shape-fill-row", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-shape-stroke-cap", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-doc-shape-geometry-rect", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(before, store.shape("card"), "rectangle → line → rectangle gives the shape back")
+        store.undo()
+        assertEquals(ShapeGeometry.Line, store.shape("card").geometry, "one undo step per geometry change")
+        store.undo()
+        assertEquals(before, store.shape("card"))
+    }
+
+    @Test
+    fun aCapChangeKeepsEachSelectedShapesOwnStroke() {
+        val (store, c) = setup("line")
+        c.selectNodes(setOf("line", "thick", "card"), primaryId = "line")
+        c.setShapeStrokeCap("square")
+        assertEquals(StrokeSpec(color = "accent", width = 4.0, cap = "square"), store.shape("line").stroke, "the drawn stroke, with the cap")
+        assertEquals(StrokeSpec(color = "#FF0000", width = 8.0, cap = "square"), store.shape("thick").stroke, "only the cap changes")
+        assertEquals(null, store.shape("card").stroke, "a rectangle without a stroke gets none")
+        store.undo()
+        assertEquals(StrokeSpec(color = "#FF0000", width = 8.0), store.shape("thick").stroke, "one undo step")
+    }
+
+    private fun strokeChange(beat: Int, color: String, width: Double) = Build.Change(
+        beat = beat,
+        set = buildJsonObject {
+            put("shape", buildJsonObject { put("stroke", buildJsonObject { put("color", color); put("width", width) }) })
+        },
+    )
+
+    private fun DeckDocumentStore.strokeAt(id: String, beat: Int) =
+        JsonMergePatch.resolveNodeAtBeat(document.slides.single().nodes.first { it.id == id }, beat).shape?.stroke
+
+    @Test
+    fun aCapChangeOnAllBuildsNeverChangesHowAnyBuildDraws() {
+        // The strokes only come from the builds: red 3 px on build 1, blue 8 px on build 2. The
+        // "becomes" rectangle has no stroke and turns into a line (drawn with the default) on build 1.
+        val builds = listOf(strokeChange(1, "#FF0000", 3.0), strokeChange(2, "#0000FF", 8.0))
+        val toLine = Build.Change(
+            beat = 1,
+            set = buildJsonObject { put("shape", buildJsonObject { put("geometry", "line") }) },
+        )
+        val doc = DeckDocument(
+            id = "cap-builds",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "path",
+                            frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Path("M 0 0 L 200 100"), fill = Fill.Solid("accent")),
+                            builds = builds,
+                        ),
+                        NodeSpec(
+                            id = "becomes",
+                            frame = FrameSpec(x = 100.0, y = 300.0, w = 200.0, h = 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent")),
+                            builds = listOf(toLine),
+                        ),
+                        NodeSpec(
+                            id = "stroked",
+                            frame = FrameSpec(x = 400.0, y = 300.0, w = 200.0, h = 4.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line, stroke = StrokeSpec(color = "#FFFFFF", width = 2.0)),
+                            builds = builds,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 1)
+        c.selectNodes(setOf("path", "becomes", "stroked"), primaryId = "path")
+        c.editAllBuilds = true
+        assertTrue(c.setShapeStrokeCap("butt"), "the edit is accepted")
+        // A base with a stroke takes the cap for every build; each build keeps its colour and width.
+        assertEquals(StrokeSpec(color = "#FFFFFF", width = 2.0, cap = "butt"), store.strokeAt("stroked", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0, cap = "butt"), store.strokeAt("stroked", 1))
+        assertEquals(StrokeSpec(color = "#0000FF", width = 8.0, cap = "butt"), store.strokeAt("stroked", 2))
+        // A base without a stroke stays without one, so nothing changes how the base draws.
+        assertEquals(null, store.strokeAt("path", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0, cap = "butt"), store.strokeAt("path", 1))
+        assertEquals("#0000FF", store.strokeAt("path", 2)?.color, "build 2 keeps its own stroke")
+        assertEquals(8.0, store.strokeAt("path", 2)?.width)
+        assertEquals(null, store.strokeAt("becomes", 0), "the rectangle base gets no stroke")
+        assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("becomes", 1), "the line keeps its default stroke")
+        store.undo()
+        assertEquals(StrokeSpec(color = "#FFFFFF", width = 2.0), store.strokeAt("stroked", 0), "one undo step")
+    }
+
+    @Test
+    fun aGeometryChangeOnAllBuildsKeepsEachBuildsOwnStroke() {
+        // A line without a stroke in its base: build 1 draws it red 3 px, build 2 clears the stroke.
+        val clearStroke = Build.Change(
+            beat = 2,
+            set = buildJsonObject { put("shape", buildJsonObject { put("stroke", JsonNull) }) },
+        )
+        val doc = DeckDocument(
+            id = "geometry-builds",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "line",
+                            frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line),
+                            builds = listOf(strokeChange(1, "#FF0000", 3.0), clearStroke),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 2)
+        c.selectNode("line")
+        c.editAllBuilds = true
+        assertTrue(c.setShapeGeometry(ShapeGeometry.Rect), "the edit is accepted")
+        fun geometryAt(beat: Int) =
+            JsonMergePatch.resolveNodeAtBeat(store.document.slides.single().nodes.single(), beat).shape?.geometry
+        for (beat in 0..2) assertEquals(ShapeGeometry.Rect, geometryAt(beat), "build $beat is a rectangle")
+        // Each build keeps the stroke it drew with: the default where the line had none, red on build 1.
+        assertEquals(LineShapeDefaults.STROKE, store.strokeAt("line", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0), store.strokeAt("line", 1), "build 1 keeps its red stroke")
+        assertEquals(LineShapeDefaults.STROKE, store.strokeAt("line", 2))
+        store.undo()
+        assertEquals(ShapeGeometry.Line, geometryAt(2), "one undo step")
+    }
+
+    private val clearStrokeOnBuild2 = Build.Change(
+        beat = 2,
+        set = buildJsonObject { put("shape", buildJsonObject { put("stroke", JsonNull) }) },
+    )
+
+    /** One line with [base] and [builds] on a three-build slide, parked on build 2 with All builds on. */
+    private fun lineWithBuilds(base: ShapePayload, builds: List<Build>): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+        val doc = DeckDocument(
+            id = "line-builds",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                    nodes = listOf(NodeSpec(id = "line", frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0), shape = base, builds = builds)),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 2)
+        c.selectNode("line")
+        c.editAllBuilds = true
+        return store to c
+    }
+
+    @Test
+    fun aCapChangeOnAllBuildsReachesABuildThatClearsTheStroke() {
+        val white = StrokeSpec(color = "#FFFFFF", width = 2.0)
+        val (store, c) = lineWithBuilds(ShapePayload(geometry = ShapeGeometry.Line, stroke = white), listOf(clearStrokeOnBuild2))
+        assertTrue(c.setShapeStrokeCap("square"), "the edit is accepted")
+        assertEquals(white.copy(cap = "square"), store.strokeAt("line", 0))
+        assertEquals(LineShapeDefaults.STROKE.copy(cap = "square"), store.strokeAt("line", 2), "build 2 draws its default stroke with the cap")
+    }
+
+    @Test
+    fun aWidthChangeOnAllBuildsKeepsEachBuildsOwnColour() = runComposeUiTest {
+        val (store, c) = lineWithBuilds(
+            ShapePayload(geometry = ShapeGeometry.Line),
+            listOf(strokeChange(1, "#FF0000", 3.0), clearStrokeOnBuild2),
+        )
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        val width = onNodeWithTag("ciacola-scrub-input-ciacola-doc-shape-stroke-width", useUnmergedTree = true)
+        width.performClick()
+        width.performTextReplacement("6")
+        width.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        // Only the width changes: build 1 stays red, and the other builds keep the default colour.
+        assertEquals(LineShapeDefaults.STROKE.copy(width = 6.0), store.strokeAt("line", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 6.0), store.strokeAt("line", 1), "build 1 keeps its red")
+        assertEquals(LineShapeDefaults.STROKE.copy(width = 6.0), store.strokeAt("line", 2))
+        store.undo()
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0), store.strokeAt("line", 1), "one undo step")
+    }
+
+    @Test
+    fun aStrokeEditOnAllBuildsAddsNoStrokeToALaterBuildThatDrawsNone() {
+        // A filled rectangle without a stroke is a line on build 1 and a rectangle again on build 2.
+        fun geometryChange(beat: Int, key: String) = Build.Change(
+            beat = beat,
+            set = buildJsonObject { put("shape", buildJsonObject { put("geometry", key) }) },
+        )
+        val (store, c) = lineWithBuilds(
+            ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent")),
+            listOf(geometryChange(1, "line"), geometryChange(2, "rect")),
+        )
+        c.selectLocation("s1", 1)
+        c.selectNode("line")
+        assertTrue(c.setShapeStrokeCap("butt"), "the edit is accepted")
+        assertEquals(null, store.strokeAt("line", 0))
+        assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("line", 1), "the line keeps its default stroke")
+        assertEquals(null, store.strokeAt("line", 2), "the rectangle on build 2 gets no outline")
     }
 }
