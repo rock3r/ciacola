@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildStart
 import dev.sebastiano.ciacola.document.BuildStartEdits
+import dev.sebastiano.ciacola.document.ChartDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlotPhase
@@ -40,8 +42,8 @@ internal enum class TimelineBarEdge {
  * - A **duration** delta (End) goes to every bar, click-started ones included.
  * - Loop bars take neither: the timeline never drags them.
  * - A group resize (End, Start) takes only bars whose span follows their duration one to one
- *   ([resizesOneToOne]). Text morphs, spring-timed bars and bars whose pieces start at multiples
- *   of the duration (unspread chart delivery) cannot take the same delta, so they move with the group but do not resize with
+ *   ([resizesOneToOne]). Text morphs, spring-timed bars and charts delivered piece by piece
+ *   with no stagger spread cannot take the same delta, so they move with the group but do not resize with
  *   it. Resizing such a bar on its own still works.
  *
  * The delta is clamped once for the whole group ([clamp]): no offset goes below 0 and no span below
@@ -192,7 +194,7 @@ internal class TimelineGroupBarEdit private constructor(
             val bars = snapshot.snapshot.tracks.asSequence().flatMap { it.blocks }.associateBy { it.trackId }
             val captured = trackIds.distinct().mapNotNull { id ->
                 val ref = snapshot.trackRefsByTrackId[id]
-                    ?.takeIf { it !is DocumentTimelineTrackRef.LoopTrackBar && (edge == TimelineBarEdge.Move || resizesOneToOne(snapshot, it)) }
+                    ?.takeIf { it !is DocumentTimelineTrackRef.LoopTrackBar && (edge == TimelineBarEdge.Move || resizesOneToOne(doc, snapshot, it)) }
                 val bar = bars[id]
                 if (ref == null || bar == null) return@mapNotNull null
                 Member(
@@ -329,26 +331,39 @@ internal class TimelineGroupBarEdit private constructor(
         /**
          * Whether a group resize can give [ref] exactly the group's span delta by writing its duration.
          * Not for a text morph (its spans depend on its spring phases), a spring-timed bar (its span
-         * is the spring's settle time, whatever the duration says), or a bar whose pieces each start
-         * at their rank times the duration, as a chart delivered piece by piece with no stagger
-         * spread does (its span grows by the delta once per piece).
+         * is the spring's settle time, whatever the duration says), or a chart delivered piece by
+         * piece with no stagger spread (each piece starts at its rank times the duration, so the
+         * span grows by the delta once per piece).
          */
-        internal fun resizesOneToOne(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Boolean = when (ref) {
-            is DocumentTimelineTrackRef.SlideBuildTrack -> !ref.isTextMorph &&
-                (plannedTrack(snapshot, ref) ?: ref.trackPlan).let { !it.isSpringTimed && !it.piecesStartAtDurationMultiples }
-            is DocumentTimelineTrackRef.TransitionTrackBar -> !ref.isTextMorph && !ref.trackPlan.isSpringTimed
-            is DocumentTimelineTrackRef.SpecimenTrackBar -> true
-            is DocumentTimelineTrackRef.LoopTrackBar -> false
+        internal fun resizesOneToOne(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Boolean =
+            when (ref) {
+                is DocumentTimelineTrackRef.SlideBuildTrack -> !ref.isTextMorph &&
+                    !(plannedTrack(snapshot, ref) ?: ref.trackPlan).isSpringTimed &&
+                    !chartPiecesSpacedByDuration(doc, ref)
+                is DocumentTimelineTrackRef.TransitionTrackBar -> !ref.isTextMorph && !ref.trackPlan.isSpringTimed
+                is DocumentTimelineTrackRef.SpecimenTrackBar -> !ref.trackPlan.isSpringTimed
+                is DocumentTimelineTrackRef.LoopTrackBar -> false
+            }
+
+        /**
+         * Whether [ref] delivers a chart piece by piece with no stagger spread, so the planner starts
+         * each piece at its rank times the duration. Read from the authored build, not the captured
+         * schedule, because a fixed stagger can match those offsets by chance.
+         */
+        private fun chartPiecesSpacedByDuration(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
+            val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return false
+            val (by, stagger) = when (val build = node.builds.getOrNull(ref.buildIndex)) {
+                is Build.Enter -> build.by to build.stagger
+                is Build.Exit -> build.by to build.stagger
+                is Build.Emphasis -> build.by to build.stagger
+                else -> return false
+            }
+            if (!ChartDelivery.isChartUnit(by) || ChartDelivery.nodeAtBuild(node, ref.buildIndex)?.chart == null) return false
+            return stagger == null || (stagger.ms <= 0 && stagger.totalMs == null)
         }
 
         private val TrackPlan.isSpringTimed: Boolean
             get() = curve is Curve.Spring || pieces?.slots?.any { it.curve is Curve.Spring } == true
-
-        private val TrackPlan.piecesStartAtDurationMultiples: Boolean
-            get() {
-                val slots = pieces?.slots ?: return false
-                return slots.size > 1 && slots.withIndex().all { (rank, slot) -> slot.durationMs > 0 && slot.startMs == rank * slot.durationMs }
-            }
 
         private fun plannedTrack(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): TrackPlan? =
             snapshot.slideBeatPlans[ref.slideId]?.getOrNull(ref.beatIndex)?.tracks

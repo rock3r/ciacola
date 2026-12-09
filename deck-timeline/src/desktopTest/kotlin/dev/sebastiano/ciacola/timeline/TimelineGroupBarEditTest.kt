@@ -23,7 +23,10 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.deckSpecimens
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -270,6 +273,40 @@ class TimelineGroupBarEditTest {
 
         // A move still takes all three.
         assertEquals(3, c.group(TimelineBarEdge.Move, grabbed = "s").members.size)
+    }
+
+    @Test
+    fun `a chart with a fixed stagger resizes with the group and a spring specimen does not`() {
+        val chart = NodeSpec(
+            id = "f",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 450.0),
+            chart = ChartPayload(categories = listOf("A", "B", "C"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0)))),
+            // The fixed stagger equals the duration, so the pieces start at rank times the duration by chance.
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 400, by = DeliveryBy.Set, stagger = Stagger(ms = 400))),
+        )
+        val specimen = NodeSpec(id = "sp", frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 300.0), specimen = SpecimenPayload(ref = "spring.spec"))
+        val doc = deck().let { base ->
+            base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(chart, specimen) + base.slides.single().nodes)))
+        }
+        val specimens = deckSpecimens {
+            specimen("spring.spec", "Spring specimen") {
+                track(name = "sweep", beat = 1, durationMs = 500, curve = Curve.Spring(damping = 0.8, stiffness = 300.0))
+                content {}
+            }
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded), specimens = specimens)
+        val specimenRow = c.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SpecimenTrackBar>()
+            .single { it.nodeId == "sp" }.trackId
+        val ordered = listOf(c.row("f"), c.row("d"), specimenRow)
+        c.selectRow(ordered.first())
+        ordered.drop(1).forEach { c.toggleTrackInSelection(it, ordered) }
+
+        val resize = c.group(TimelineBarEdge.End, grabbed = "d")
+        assertEquals(listOf(c.row("f"), c.row("d")), resize.members.map { it.trackId })
+        assertTrue(resize.apply(c, 100))
+        assertEquals(400, (c.build("d") as Build.Enter).durationMs)
+        assertEquals(500, (c.build("f") as Build.Enter).durationMs)
+        assertNull(c.groupBarEditFor(specimenRow, TimelineBarEdge.End))
     }
 
     @Test
