@@ -825,7 +825,14 @@ internal fun TimelineHeaderBand(
                             controller.seekToMs(seekMs, allowCrossSlide = true)
                             controller.selectTransitionHeader(t.info.fromSlideId, t.info.toSlideId)
                             controller.onPointerSelection?.invoke()
-                            onFocusRange(t.info.startMs, t.info.segmentMs)
+                            // Keep the zoom: a short transition block must not zoom the Timeline in.
+                            // Scroll only as far as needed to show the whole block.
+                            viewport.revealRangeKeepingZoom(
+                                startMs = t.info.startMs.toFloat(),
+                                endMs = (t.info.startMs + t.info.segmentMs).toFloat(),
+                                focusMs = t.info.startMs.toFloat(),
+                                surface = surface,
+                            )
                         }
                         .semantics { contentDescription = tooltipText }
                         .testTag("ciacola-header-transition-${t.info.fromSlideId}-${t.info.toSlideId}"),
