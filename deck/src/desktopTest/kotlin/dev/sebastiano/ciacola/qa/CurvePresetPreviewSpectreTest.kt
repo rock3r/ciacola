@@ -174,7 +174,7 @@ class CurvePresetPreviewSpectreTest {
     }
 
     private fun QaStudio.titleCurve(): Curve? =
-        store.document.slides.single().nodes.single().builds.single().curve
+        store.document.slides.single().nodes.single { it.id == "title" }.builds.single().curve
 
     @Test
     fun pickingACurvePresetPlaysTheBuildOnStageThenRests(): Unit = runSpectreTest(timeout = 240.seconds) {
