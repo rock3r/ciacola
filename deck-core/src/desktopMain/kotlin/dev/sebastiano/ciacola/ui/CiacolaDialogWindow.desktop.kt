@@ -134,7 +134,9 @@ internal class HeldKeys {
 
 /**
  * Drops every event of [keyCodes] in the app until each key is released (its release is dropped
- * too), or until [timeoutMs] passes, in case the release went to another application.
+ * too). It also stops when no repeat arrives for [timeoutMs], in case the release went to another
+ * application. Each dropped repeat restarts that wait, so a key held for a long time never leaks a
+ * repeat into the window behind the dialog.
  */
 internal class HeldKeyRepeatFilter(
     keyCodes: Set<Int>,
@@ -160,7 +162,12 @@ internal class HeldKeyRepeatFilter(
     override fun dispatchKeyEvent(e: AwtKeyEvent): Boolean {
         if (pending.isEmpty()) return false
         return when (e.id) {
-            AwtKeyEvent.KEY_PRESSED -> e.keyCode in pending
+            AwtKeyEvent.KEY_PRESSED -> {
+                if (e.keyCode !in pending) return false
+                timer?.restart()
+                true
+            }
+
             AwtKeyEvent.KEY_TYPED -> pending.any { typedCharOf(it) == e.keyChar }
             AwtKeyEvent.KEY_RELEASED -> {
                 if (e.keyCode !in pending) return false
