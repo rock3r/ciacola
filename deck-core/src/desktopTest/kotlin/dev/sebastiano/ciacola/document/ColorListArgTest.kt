@@ -116,6 +116,25 @@ class ColorListArgTest {
     }
 
     @Test
+    fun `a literal at the end of a three hop chain counts, like the renderer`() {
+        val chain = mapOf("warning" to "secondary", "secondary" to "positive", "positive" to "accent", "accent" to "#123456")
+        val doc = DeckDocument(
+            id = "d",
+            title = "D",
+            slides = listOf(SlideSpec(id = "s", title = "S")),
+            themes = mapOf(
+                "dark" to DeckThemeSpec(preset = "stageDark", colors = chain),
+                "deep" to DeckThemeSpec(preset = "stageDark", colors = chain + ("accent" to "onAccent")),
+            ),
+            defaultTheme = "dark",
+        )
+        assertEquals(Color(0xFF123456), ThemeColorTokens.swatch(doc, "dark", "s", "warning"))
+        // A fourth token hop is past the renderer's limit. Like the renderer, the chain then takes the
+        // theme's own `accent`, which is the preset `onAccent`.
+        assertEquals(DeckThemes.StageDarkColors.onAccent, ThemeColorTokens.swatch(doc, "deep", "s", "warning"))
+    }
+
+    @Test
     fun `code tokens follow the theme code scheme and its overrides, like the renderer`() {
         val github = DeckCodePalette.fromScheme(SyntaxColorSchemes.findById("github-dark")!!)
         val doc = DeckDocument(

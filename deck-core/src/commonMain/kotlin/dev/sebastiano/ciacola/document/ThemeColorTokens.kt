@@ -54,10 +54,13 @@ object ThemeColorTokens {
         palette: SlidePaletteSpec?,
         base: DeckColors,
         depth: Int,
+        themeLevel: Boolean = false,
     ): Color? {
-        if (depth > 3) return null
         // The renderer's literal syntax (`#F80`, `rgb(...)`, ...), so theme and palette values read the same.
+        // Literals come before the depth guard: the renderer parses the value a token maps to before it
+        // follows another hop, so only token hops count against the limit.
         ColorLiterals.parse(key)?.let { return it }
+        if (depth > 3) return null
         val fromPalette = when (key) {
             "canvas", "background" -> palette?.canvas
             "ink", "foreground" -> palette?.ink
@@ -69,19 +72,37 @@ object ThemeColorTokens {
         }
         // Like the renderer's resolveToken: a palette entry decides the colour, and every alias
         // keeps the slide palette while it is followed.
-        if (fromPalette != null) return resolve(fromPalette.trim(), themeColors, palette, base, depth + 1)
+        if (fromPalette != null) return resolve(fromPalette.trim(), themeColors, palette, base, depth + 1, themeLevel)
         val aliases = when (key) {
             "codeBackground", "code.background" -> listOf("codeBackground", "code.background")
             "codeForeground", "code.foreground" -> listOf("codeForeground", "code.foreground")
             "code.functionCall", "code.function" -> listOf("code.functionCall", "code.function")
-            "background", "canvas" -> listOf("background", "canvas")
-            "foreground", "ink" -> listOf("foreground", "ink")
-            "muted", "mutedInk" -> listOf("muted", "mutedInk")
+            "background" -> listOf("background", "canvas")
+            "canvas" -> listOf("canvas", "background")
+            "foreground" -> listOf("foreground", "ink")
+            "ink" -> listOf("ink", "foreground")
+            "muted" -> listOf("muted", "mutedInk")
+            "mutedInk" -> listOf("mutedInk", "muted")
             else -> listOf(key)
         }
         for (alias in aliases) {
             val raw = themeColors[alias] ?: continue
-            resolve(raw.trim(), themeColors, palette, base, depth + 1)?.let { return it }
+            resolve(raw.trim(), themeColors, palette, base, depth + 1, themeLevel)?.let { return it }
+        }
+        // The renderer's last step reads the resolved theme, where resolveDeckTheme has already
+        // followed the theme's own `colors` for the token from depth 0 and without a slide palette.
+        // That matters only when a chain above ran out of hops.
+        if (!themeLevel) {
+            val themeKey = when (key) {
+                "background", "canvas" -> "canvas"
+                "foreground", "ink" -> "ink"
+                "muted", "mutedInk" -> "mutedInk"
+                "codeBackground", "code.background" -> "codeBackground"
+                "codeForeground", "code.foreground" -> "codeForeground"
+                "code.function" -> "code.functionCall"
+                else -> key
+            }
+            if (themeColors.isNotEmpty()) return resolve(themeKey, themeColors, null, base, depth = 0, themeLevel = true)
         }
         return when (key) {
             "canvas", "background" -> base.background
