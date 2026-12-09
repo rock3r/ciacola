@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.document
 
 import androidx.compose.ui.graphics.Color
+import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
+import dev.sebastiano.ciacola.theme.DeckCodePalette
 import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -111,6 +113,32 @@ class ColorListArgTest {
         )
         assertEquals(Color(0xFFFF8800), ThemeColorTokens.swatch(doc, "dark", "s", "accent"))
         assertEquals(Color(red = 0f, green = 128f / 255f, blue = 1f), ThemeColorTokens.swatch(doc, "dark", "plain", "secondary"))
+    }
+
+    @Test
+    fun `code tokens follow the theme code scheme and its overrides, like the renderer`() {
+        val github = DeckCodePalette.fromScheme(SyntaxColorSchemes.findById("github-dark")!!)
+        val doc = DeckDocument(
+            id = "d",
+            title = "D",
+            slides = listOf(SlideSpec(id = "s", title = "S")),
+            themes = mapOf(
+                "dark" to DeckThemeSpec(
+                    preset = "stageDark",
+                    codeScheme = "github-dark",
+                    colors = mapOf("secondary" to "code.keyword", "code.string" to "#112233", "code.function" to "accent"),
+                ),
+                "plain" to DeckThemeSpec(preset = "stageDark"),
+            ),
+            defaultTheme = "dark",
+        )
+        assertEquals(github.keyword, ThemeColorTokens.swatch(doc, "dark", "s", "code.keyword"))
+        assertEquals(github.keyword, ThemeColorTokens.swatch(doc, "dark", "s", "secondary"), "a theme alias to a code token")
+        assertEquals(Color(0xFF112233), ThemeColorTokens.swatch(doc, "dark", "s", "code.string"))
+        assertEquals(DeckThemes.StageDarkColors.accent, ThemeColorTokens.swatch(doc, "dark", "s", "code.functionCall"))
+        val defaultDark = DeckCodePalette.fromScheme(SyntaxColorSchemes.defaultFor(isLight = false))
+        assertEquals(defaultDark.comment, ThemeColorTokens.swatch(doc, "plain", "s", "code.comment"))
+        assertEquals(Color.Transparent, ThemeColorTokens.swatch(doc, "plain", "s", "transparent"))
     }
 
     @Test
