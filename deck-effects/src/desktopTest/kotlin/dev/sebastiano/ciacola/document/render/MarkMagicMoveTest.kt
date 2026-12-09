@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document.render
 
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
@@ -23,19 +24,20 @@ import kotlin.test.assertTrue
  */
 class MarkMagicMoveTest {
 
-    private fun text(x: Double) = NodeSpec(
-        id = "t",
+    private fun text(x: Double, id: String = "t", match: String? = null) = NodeSpec(
+        id = id,
+        match = match,
         frame = FrameSpec(x, 150.0, 800.0, 100.0),
         text = TextPayload(RichTextValue.Plain("Draw attention here")),
     )
 
-    private val mark = NodeSpec(
+    private fun mark(anchor: String = "t") = NodeSpec(
         id = "m",
-        mark = MarkPayload(anchor = "t", start = 5, end = 14, color = "#FF0000", opacity = 1.0, shape = MarkStyles.SHAPE_RECT),
+        mark = MarkPayload(anchor = anchor, start = 5, end = 14, color = "#FF0000", opacity = 1.0, shape = MarkStyles.SHAPE_RECT),
     )
 
-    /** Text `t` Magic Moves from slide `a` to slide `b`; [markOnA] says which slide marks it. */
-    private fun doc(markOnA: Boolean) = DeckDocument(
+    /** A Magic Move from [nodesA] to [nodesB]. */
+    private fun doc(nodesA: List<NodeSpec>, nodesB: List<NodeSpec>) = DeckDocument(
         id = "mark-magic-move",
         stage = compactStage(1200, 400),
         slides = listOf(
@@ -44,14 +46,9 @@ class MarkMagicMoveTest {
                 background = Fill.Solid("#000000"),
                 beats = listOf(BeatSpec()),
                 transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 1000, curve = Curve.Linear),
-                nodes = if (markOnA) listOf(mark, text(100.0)) else listOf(text(100.0)),
+                nodes = nodesA,
             ),
-            SlideSpec(
-                id = "b",
-                background = Fill.Solid("#000000"),
-                beats = listOf(BeatSpec()),
-                nodes = if (markOnA) listOf(text(300.0)) else listOf(mark, text(300.0)),
-            ),
+            SlideSpec(id = "b", background = Fill.Solid("#000000"), beats = listOf(BeatSpec()), nodes = nodesB),
         ),
     )
 
@@ -66,9 +63,9 @@ class MarkMagicMoveTest {
         return count
     }
 
-    @Test
-    fun `an outgoing mark stays on its travelling text while it fades out`() {
-        DocumentStageHarness(doc(markOnA = true)).use { h ->
+    /** Checks that the mark draws at rest on slide `a` and still draws a third of the way out. */
+    private fun assertOutgoingMarkFollows(d: DeckDocument) {
+        DocumentStageHarness(d).use { h ->
             val rest = redPixels(h.jumpAndSettle(Storyboard.Index(0, 0)), h.width, h.height)
             assertTrue(rest > 200, "the mark draws at rest ($rest red pixels)")
             val count = redPixels(h.seekSegment(h.crossFromStateIndex(0), 0.3f), h.width, h.height)
@@ -77,8 +74,28 @@ class MarkMagicMoveTest {
     }
 
     @Test
+    fun `an outgoing mark stays on its travelling text while it fades out`() {
+        assertOutgoingMarkFollows(doc(listOf(mark(), text(100.0)), listOf(text(300.0))))
+    }
+
+    @Test
+    fun `an outgoing mark follows a text that a match key pairs with another id`() {
+        assertOutgoingMarkFollows(doc(listOf(mark(), text(100.0, match = "k")), listOf(text(300.0, id = "u", match = "k"))))
+    }
+
+    @Test
+    fun `an outgoing mark follows a text that travels inside a matched stack`() {
+        fun stack(x: Double) = NodeSpec(
+            id = "s",
+            frame = FrameSpec(x, 150.0, 800.0, 100.0),
+            stack = ContainerPayload(children = listOf(text(0.0).copy(frame = FrameSpec(0.0, 0.0, 800.0, 100.0)))),
+        )
+        assertOutgoingMarkFollows(doc(listOf(mark(), stack(100.0)), listOf(stack(300.0))))
+    }
+
+    @Test
     fun `an incoming mark draws on its travelling text while it fades in`() {
-        DocumentStageHarness(doc(markOnA = false)).use { h ->
+        DocumentStageHarness(doc(listOf(text(100.0)), listOf(mark(), text(300.0)))).use { h ->
             val count = redPixels(h.seekSegment(h.crossFromStateIndex(0), 0.9f), h.width, h.height)
             assertTrue(count > 200, "the incoming mark draws late in the move ($count red pixels)")
         }

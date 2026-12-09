@@ -309,8 +309,7 @@ internal fun DocumentTravellingOverlayNode(
                 travellingTextVerticalAlignment(pair.fromNode.text, pair.toNode.text) { evalProvider().moveProgress }
             }
             // A mark on the outgoing slide also follows this text while it fades out.
-            val markedOnFromSlide = remember(fromSlide, pair.fromNodeId) { pair.fromNodeId in markAnchorIds(fromSlide) }
-            ProvideTextGlyphSink(pair.nodeId, ctx.slide, markedElsewhere = markedOnFromSlide) {
+            ProvideTextGlyphSink(pair.nodeId, ctx.slide, outgoing = fromSlide, outgoingId = pair.fromNodeId) {
             DocumentTextPayloadView(
                 renderState = lazyTextRenderState,
                 surface = textSurface,

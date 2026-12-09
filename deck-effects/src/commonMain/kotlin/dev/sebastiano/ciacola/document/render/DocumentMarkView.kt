@@ -51,15 +51,19 @@ import kotlinx.serialization.json.JsonPrimitive
  * that a mark on the slide anchors get a sink, so slides without marks render as before.
  */
 class TextGlyphSink internal constructor(
-    private val nodeId: String,
+    private val nodeIds: List<String>,
     private val registry: StageAnchorRegistry,
     private val owner: Any,
 ) {
     /** Called by the renderer after it measures: the layout it draws, in its own coordinates. */
-    fun onLayout(layout: TextLayoutResult?) = registry.recordGlyphLayout(nodeId, layout, owner)
+    fun onLayout(layout: TextLayoutResult?) {
+        for (id in nodeIds) registry.recordGlyphLayout(id, layout, owner)
+    }
 
     /** Called when the renderer's layout is placed: the origin [onLayout]'s coordinates start at. */
-    fun onPlaced(coords: LayoutCoordinates) = registry.recordGlyphCoords(nodeId, coords, owner)
+    fun onPlaced(coords: LayoutCoordinates) {
+        for (id in nodeIds) registry.recordGlyphCoords(id, coords, owner)
+    }
 }
 
 /** The [TextGlyphSink] of the text node being rendered, or `null` when no mark anchors it. */
@@ -85,26 +89,34 @@ internal fun markAnchorIds(slide: SlideSpec?): Set<String> {
 }
 
 /**
- * Runs [content] with a [TextGlyphSink] for [nodeId] when a mark on [slide] anchors it, or when
- * [markedElsewhere] says a mark on another slide needs it, and as is otherwise.
+ * Runs [content] with a [TextGlyphSink] for [nodeId] when a mark on [slide] anchors it, and as is
+ * otherwise. During a Magic Move, the travelling text also reports its glyphs for a mark on the
+ * [outgoing] slide that anchors it as [outgoingId], which differs from [nodeId] when a `match` key
+ * pairs the two texts.
  */
 @Composable
 internal fun ProvideTextGlyphSink(
     nodeId: String,
     slide: SlideSpec?,
-    markedElsewhere: Boolean = false,
+    outgoing: SlideSpec? = null,
+    outgoingId: String = nodeId,
     content: @Composable () -> Unit,
 ) {
-    val anchored = remember(slide) { markAnchorIds(slide) }
+    val ids = remember(slide, outgoing, nodeId, outgoingId) {
+        buildList {
+            if (nodeId in markAnchorIds(slide)) add(nodeId)
+            if (outgoing != null && outgoingId !in this && outgoingId in markAnchorIds(outgoing)) add(outgoingId)
+        }
+    }
     val registry = LocalStageAnchorRegistry.current
-    if (registry == null || (!markedElsewhere && nodeId !in anchored)) {
+    if (registry == null || ids.isEmpty()) {
         content()
         return
     }
     val owner = remember(nodeId) { Any() }
-    val sink = remember(nodeId, registry, owner) { TextGlyphSink(nodeId, registry, owner) }
-    DisposableEffect(registry, nodeId, owner) {
-        onDispose { registry.removeGlyphs(nodeId, owner) }
+    val sink = remember(ids, registry, owner) { TextGlyphSink(ids, registry, owner) }
+    DisposableEffect(registry, ids, owner) {
+        onDispose { for (id in ids) registry.removeGlyphs(id, owner) }
     }
     CompositionLocalProvider(LocalTextGlyphSink provides sink, content = content)
 }
