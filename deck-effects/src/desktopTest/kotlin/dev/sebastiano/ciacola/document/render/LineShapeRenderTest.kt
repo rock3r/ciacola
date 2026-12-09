@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.LineHeads
+import dev.sebastiano.ciacola.document.LineShapeDefaults
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RepeatLayouts
 import dev.sebastiano.ciacola.document.RepeatSpec
@@ -16,6 +17,7 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.Vec2
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -139,5 +141,16 @@ class LineShapeRenderTest {
         for (dx in listOf(-250, 0, 250)) for (dy in listOf(-150, 0, 150)) {
             assertTrue(frame.inkNear(450 + dx, 230 + dy), "the copy at ($dx, $dy) draws its line")
         }
+    }
+
+    @Test
+    fun `a line without a stroke animates its width from the default line stroke`() {
+        val frame = FrameSpec(x = 100.0, y = 100.0, w = 400.0, h = 0.0)
+        val from = line("l", frame, stroke = null)
+        val to = line("l", frame, stroke = LineShapeDefaults.STROKE.copy(width = 12.0))
+        val d = doc(from)
+        val colors = DocumentColorResolver(themeSpec = null, baseTheme = resolveDeckTheme(d))
+        val quarter = interpolateDocumentNodeProperties(from, to, 0.25f, colors).shape?.stroke
+        assertEquals(6.0, quarter?.width, "a quarter of the way from 4 px to 12 px")
     }
 }

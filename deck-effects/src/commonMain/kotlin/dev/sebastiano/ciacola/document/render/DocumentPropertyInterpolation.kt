@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.Vec2
+import dev.sebastiano.ciacola.document.effectiveStroke
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -82,7 +83,8 @@ internal fun interpolateDocumentNodeProperties(
         (if (clampedT >= 0.5f) toShape else fromShape).copy(
             geometry = interpGeom,
             fill = interpolateFill(fromShape.fill, toShape.fill, clampedT, colorResolver),
-            stroke = interpolateStroke(fromShape.stroke, toShape.stroke, clampedT, colorResolver),
+            // A line without a stroke draws the default one, so it animates from and to that stroke.
+            stroke = interpolateStroke(fromShape.effectiveStroke, toShape.effectiveStroke, clampedT, colorResolver),
             cornerRadius = interpCorner,
         )
     } else {
