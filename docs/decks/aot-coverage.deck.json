@@ -79,7 +79,9 @@
       "beats": [{}, {}, {}],
       "transition": {"type": "reveal", "direction": "right"},
       "nodes": [
+        {"id": "shapes:title-highlight", "mark": {"anchor": "shapes:title", "start": 0, "end": 6}, "builds": [{"kind": "enter", "beat": 1, "effect": "draw"}, {"kind": "exit", "beat": 2, "effect": "erase"}]},
         {"id": "shapes:title", "frame": {"x": 120, "y": 60, "w": 1680, "h": 100}, "text": {"value": "Shapes, connectors, content effects", "style": "title"}},
+        {"id": "shapes:title-underline", "mark": {"anchor": "shapes:title", "start": 8, "end": 18, "style": "underline"}, "builds": [{"kind": "enter", "beat": 1, "effect": "draw", "direction": "backward"}, {"kind": "exit", "beat": 2, "effect": "dissolve"}]},
         {"id": "shapes:rect", "frame": {"x": 120, "y": 220, "w": 360, "h": 220}, "shape": {"geometry": "rect", "fill": "surface", "cornerRadius": 24, "stroke": {"color": "border", "width": 3, "dash": [10, 6]}}, "builds": [{"kind": "enter", "beat": 1, "effect": "trace", "direction": "right"}]},
         {"id": "shapes:ellipse", "frame": {"x": 780, "y": 220, "w": 360, "h": 220}, "shape": {"geometry": "ellipse", "fill": {"gradient": {"type": "radial", "center": {"x": 0.5, "y": 0.5}, "radius": 0.8, "stops": [{"at": 0, "color": "accent"}, {"at": 1, "color": "surface"}]}}}, "builds": [{"kind": "enter", "beat": 1, "effect": "sparkle", "direction": "up"}]},
         {"id": "shapes:path", "frame": {"x": 1440, "y": 220, "w": 360, "h": 220}, "shape": {"geometry": {"path": "M 0 220 C 90 0 270 0 360 220 Z"}, "fill": {"gradient": {"type": "linear", "angle": 90, "stops": [{"at": 0, "color": "secondary"}, {"at": 1, "color": "positive"}]}}}, "builds": [{"kind": "enter", "beat": 1, "effect": "shimmer"}]},
