@@ -37,6 +37,9 @@ object StudioActions {
     val ExportPdf: JewelAction = command("file.exportPdf", "Export PDF…", "File")
     val ExportVideo: JewelAction = command("file.exportVideo", "Export Video (MP4)…", "File")
 
+    /** Saves the slide on stage, at its current build step, as a PNG or JPEG image. */
+    val ExportSlideImage: JewelAction = command("file.exportSlideImage", "Export Current Slide as Image…", "File")
+
     val Undo: JewelAction = command("edit.undo", "Undo", "Edit")
     val Redo: JewelAction = command("edit.redo", "Redo", "Edit")
     val AddBuildStep: JewelAction = command("edit.addBuildStep", "Add Build Step", "Edit")
@@ -415,6 +418,8 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.OpenDeck, stroke(Key.O, primary = true)),
                 define(StudioActions.ExportPdf),
                 define(StudioActions.ExportVideo),
+                // No default chord: ⇧⌘E / Ctrl+Shift+E, the usual "Export" chord, is Edit Mode.
+                define(StudioActions.ExportSlideImage),
                 define(StudioActions.Undo, stroke(Key.Z, primary = true)),
                 define(
                     StudioActions.Redo,

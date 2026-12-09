@@ -131,7 +131,7 @@ The menu bar shows each command with its shortcut. The menus are, in order:
 
 | Menu | What it holds |
 |---|---|
-| **File** | Open a deck, and **Export ▸ PDF…** / **Video (MP4)…** |
+| **File** | Open a deck, and **Export ▸ PDF…** / **Video (MP4)…** / **Current Slide as Image…** |
 | **Edit** | Undo, Redo, Add Build Step, Add Animation…, Ask Agent… |
 | **View** | Edit, Review and Present modes; the Timeline, Inspector, Deck Theme, Issues and Overview panels; Fullscreen and Scale; Reduced Motion and Pause Ambient Loops |
 | **Deck** | Switch decks, Insights Settings…, and the **Theme**, **Linter** and **Review Comments** submenus |
@@ -256,6 +256,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 ### From the Menu Bar
 - **File ▸ Export ▸ PDF…:** exports one high-resolution page per Build Step with an invisible selectable Unicode text layer.
 - **File ▸ Export ▸ Video (MP4)…:** exports deterministic 60 fps H.264 video via `ffmpeg` (press `Esc` to cancel an active export).
+- **File ▸ Export ▸ Current Slide as Image…:** saves the slide on stage, at its current Build Step, as one image at the deck's stage size. The file extension picks the format: `.png` (the default) or `.jpg` / `.jpeg`. A JPEG has no transparency, so Studio fills transparent areas with the slide's background color (read from its top-left corner), or with black when that corner is transparent too. The image has no Studio chrome, selection handles or guides. To render chosen slides and Build Steps as PNG files from a script, use `render-slides --slides=N --beats=M` below.
 
 ### From the Command Line
 
