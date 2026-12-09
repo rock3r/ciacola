@@ -570,15 +570,14 @@ object DeckStructureEdits {
         }
         val old = editedOldText
         val next = editedNewText
-        // Marks anchor to the base text, so an edit of the base keeps them on the same characters.
-        // A range edit says exactly where the text changed. Inferring it from the two texts can pick
-        // the wrong occurrence of repeated text, so the diff is only for whole-text replacements.
-        val markEdit = if (old != null && next != null && (allBeats || beat == 0)) {
-            knownEdit?.takeIf { it.applyTo(old) == next } ?: MarkEdits.diff(old, next)
+        // Marks keep to the same characters on every step. A range edit says exactly where the
+        // text changed; inferring it from the two texts can pick the wrong occurrence of repeated text.
+        val slideBefore = document.slides.firstOrNull { it.id == slideId }
+        val updated = if (old != null && next != null && slideBefore != null) {
+            updateSlide(updatedText, slideId) { MarkEdits.remapMarksForTextEdit(slideBefore, it, nodeId, knownEdit) }
         } else {
-            null
+            updatedText
         }
-        val updated = if (markEdit != null) updateSlide(updatedText, slideId) { MarkEdits.remapMarks(it, nodeId, markEdit) } else updatedText
         val finalDoc = if (old != null && next != null) {
             FragmentProvenance.remapCrossSlideTransitionManualDelays(
                 documentBefore = document,

@@ -218,8 +218,9 @@ internal fun Modifier.markBox(payloadProvider: () -> MarkPayload, look: () -> Ma
 /**
  * Draws a `mark` node: a highlighter band, underline, strike-through or box over a range of the
  * anchored text's glyphs. [pathTrimProvider] is the pen ([dev.sebastiano.ciacola.effects.v2.MarkPenEffects]):
- * the part of the mark that is inked while it draws in or erases. A mark whose anchor is not on
- * stage, or whose range covers nothing, draws nothing.
+ * the part of the mark that is inked while it draws in or erases. [frameProvider] gives the node's
+ * coordinates outside its build effects, so layer effects still move and scale the ink. A mark
+ * whose anchor is not on stage, or whose range covers nothing, draws nothing.
  */
 @Composable
 internal fun DocumentMarkPayloadView(
@@ -229,6 +230,7 @@ internal fun DocumentMarkPayloadView(
     pathTrimProvider: (() -> PathTrimState?)?,
     payloadProvider: (() -> MarkPayload)?,
     frameTick: () -> Unit,
+    frameProvider: (() -> LayoutCoordinates?)? = null,
 ) {
     val overlay = LocalOverlayStageAnchorRegistry.current
     val slide = LocalStageAnchorRegistry.current
@@ -249,7 +251,9 @@ internal fun DocumentMarkPayloadView(
         val trim = pathTrimProvider?.invoke() ?: PathTrimState.Full
         if (trim.alpha <= 0f || trim.endFraction <= trim.startFraction) return@Canvas
         val (layout, glyphCoords) = glyphsFor(active.anchor, overlay, slide) ?: return@Canvas
-        val coords = canvasCoords[0]?.takeIf { it.isAttached } ?: return@Canvas
+        // Glyphs map into the frame outside the mark's build effects, so a layer effect that moves
+        // or scales the mark moves or scales its ink. Without a frame, they map into the canvas.
+        val coords = frameProvider?.invoke()?.takeIf { it.isAttached } ?: canvasCoords[0]?.takeIf { it.isAttached } ?: return@Canvas
         if (!glyphCoords.isAttached) return@Canvas
         val lines = cache.linesFor(layout, active, look.padding)
         if (lines.isEmpty()) return@Canvas

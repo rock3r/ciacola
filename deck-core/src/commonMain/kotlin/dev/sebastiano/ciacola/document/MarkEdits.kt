@@ -1,5 +1,9 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
 /**
  * Edits for `mark` nodes: adding a mark over a range of a text node, and keeping marks on the same
  * characters when their text is edited.
@@ -24,8 +28,10 @@ object MarkEdits {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return null
         val topIndex = slide.nodes.indexOfFirst { it.id == textNodeId || contains(it, textNodeId) }
         if (topIndex < 0) return null
-        val text = findNode(slide.nodes, textNodeId)?.text ?: return null
-        val length = text.value.plainText.length
+        val textNode = findNode(slide.nodes, textNodeId)?.takeIf { it.text != null } ?: return null
+        // The selection comes from the text shown on [beat], which a later step can change.
+        val shown = if (beat > 0) JsonMergePatch.resolveNodeAtBeat(textNode, beat).text ?: textNode.text!! else textNode.text!!
+        val length = shown.value.plainText.length
         val s = start.coerceIn(0, length)
         val e = end?.coerceIn(s, length)?.takeIf { it < length }
         val used = HashSet<String>().also { ids -> collectIds(slide.nodes, ids) }
@@ -83,22 +89,55 @@ object MarkEdits {
         return if (newStart == mark.start && newEnd == mark.end) mark else mark.copy(start = newStart, end = newEnd)
     }
 
-    /** [slide] with every mark anchored to [textNodeId] remapped through [edit]. */
-    fun remapMarks(slide: SlideSpec, textNodeId: String, edit: TextRangeEdit): SlideSpec {
+    /**
+     * [after] with every mark anchored to [textNodeId] kept on the same characters after an edit of
+     * that text. [before] is the slide before the edit. The text and each mark can change on any
+     * step, so the range is worked out again on every step where either one changes. On a step
+     * whose text did not change, the mark keeps its range. On a step whose text changed, the range
+     * moves through that step's edit: [knownEdit] when it turns the old text into the new one,
+     * otherwise the edit inferred from the two texts.
+     */
+    fun remapMarksForTextEdit(before: SlideSpec, after: SlideSpec, textNodeId: String, knownEdit: TextRangeEdit?): SlideSpec {
+        val textBefore = findNode(before.nodes, textNodeId) ?: return after
+        val textAfter = findNode(after.nodes, textNodeId) ?: return after
+        if (textBefore == textAfter) return after
+        val textBeats = changeBeats(textBefore) + changeBeats(textAfter) + 0
+        fun textAt(node: NodeSpec, beat: Int) = JsonMergePatch.resolveNodeAtBeat(node, beat).text?.value?.plainText
         var changed = false
         fun rewrite(node: NodeSpec): NodeSpec {
-            val mark = node.mark
-            val remapped = if (mark != null && mark.anchor == textNodeId) remap(mark, edit) else mark
             val children = node.children
             val newChildren = if (children.isEmpty()) children else children.map(::rewrite)
-            if (remapped === mark && newChildren == children) return node
-            changed = true
-            val withMark = if (remapped !== mark) node.copy(mark = remapped) else node
-            return if (newChildren == children) withMark else withMark.withChildren(newChildren)
+            val withChildren = if (newChildren == children) node else node.withChildren(newChildren)
+            val mark = node.mark
+            if (mark == null || mark.anchor != textNodeId) return withChildren
+            val preserved = JsonMergePatch.referencedNodeAnchorBeats(after, node.id)
+            var current = withChildren
+            for (beat in (textBeats + changeBeats(node)).toSortedSet()) {
+                val was = JsonMergePatch.resolveNodeAtBeat(node, beat).mark ?: continue
+                val old = textAt(textBefore, beat)
+                val new = textAt(textAfter, beat)
+                val want = if (old == null || new == null || old == new) {
+                    was
+                } else {
+                    val edit = knownEdit?.takeIf { it.applyTo(old) == new } ?: diff(old, new)
+                    if (edit == null) was else remap(was, edit)
+                }
+                val now = JsonMergePatch.resolveNodeAtBeat(current, beat).mark ?: continue
+                if (now.start == want.start && now.end == want.end) continue
+                current = JsonMergePatch.applyEditAtBeat(current, beat, rangePatch(want), preserved)
+            }
+            if (current != node) changed = true
+            return current
         }
-        val nodes = slide.nodes.map(::rewrite)
-        return if (changed) slide.copy(nodes = nodes) else slide
+        val nodes = after.nodes.map(::rewrite)
+        return if (changed) after.copy(nodes = nodes) else after
     }
+
+    private fun changeBeats(node: NodeSpec): Set<Int> = node.builds.filterIsInstance<Build.Change>().mapTo(HashSet()) { it.beat }
+
+    private fun rangePatch(mark: MarkPayload): JsonObject = JsonObject(
+        mapOf("mark" to JsonObject(mapOf("start" to JsonPrimitive(mark.start), "end" to (mark.end?.let { JsonPrimitive(it) } ?: JsonNull)))),
+    )
 
     private fun contains(node: NodeSpec, id: String): Boolean = node.children.any { it.id == id || contains(it, id) }
 

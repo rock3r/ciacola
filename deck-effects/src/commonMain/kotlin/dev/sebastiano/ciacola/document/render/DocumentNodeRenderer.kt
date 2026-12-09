@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -584,6 +585,11 @@ internal fun DocumentNodeItem(
         }.unboundedFade(holdsParticles) { evalProvider().resolvedNode.opacity.toFloat() }
     }
 
+    // A mark maps its text's glyphs into these coordinates. They sit inside the node's own transform,
+    // which the mark undoes to stay on its text, and outside its build effects, which move the ink.
+    val markFrame = if (settledNode.kind == NodeKind.Mark) remember(rawNode.id) { arrayOfNulls<LayoutCoordinates>(1) } else null
+    if (markFrame != null) nodeModifier = nodeModifier.onPlaced { markFrame[0] = it }
+
     // Apply Layer-tier build effect state (`eval.layerState`); for `loupe` containers, builds drive
     // the magnifier lens (`loupeProgress`) rather than hiding the wrapped stage children.
     if (settledNode.kind != NodeKind.Loupe) {
@@ -827,6 +833,7 @@ internal fun DocumentNodeItem(
                     pathTrimProvider = if (desc.canHavePathTrim) ({ evalProvider().pathTrim }) else null,
                     payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.mark ?: settledMark }) else null,
                     frameTick = { ctx.clockProvider() },
+                    frameProvider = markFrame?.let { holder -> { holder[0] } },
                 )
             }
             null -> Unit

@@ -7,6 +7,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** The `mark` node: JSON, lint, geometry, the pen, the marker band and range remapping. */
 class MarkNodeTest {
@@ -189,6 +192,53 @@ class MarkNodeTest {
         val (replaced, _) = DeckStructureEdits.applyWholeTextReplacement(d, "s", "t", beat = 0, newText = "Draw more attention here")
         val m2 = replaced.slides.single().nodes.first { it.id == "m" }.mark!!
         assertEquals("attention", "Draw more attention here".substring(m2.start, m2.end!!))
+    }
+
+    /** [d] with its text node's text changed to [text] on [beat]. */
+    private fun withTextOnBeat(d: DeckDocument, beat: Int, text: String): DeckDocument = d.copy(
+        slides = d.slides.map { slide ->
+            slide.copy(
+                nodes = slide.nodes.map { n ->
+                    if (n.id != "t") n else n.copy(builds = n.builds + Build.Change(beat = beat, set = buildJsonObject { putJsonObject("text") { put("value", text) } }))
+                },
+            )
+        },
+    )
+
+    private fun node(d: DeckDocument, id: String, beat: Int) = JsonMergePatch.resolveNodeAtBeat(d.slides.single().nodes.first { it.id == id }, beat)
+
+    private fun markedAt(d: DeckDocument, beat: Int): String {
+        val text = node(d, "t", beat).text!!.value.plainText
+        val mark = node(d, "m", beat).mark!!
+        return text.substring(mark.start, mark.end ?: text.length)
+    }
+
+    @Test
+    fun `an edit on a later step remaps the mark on that step and keeps it on earlier steps`() {
+        val d = withTextOnBeat(deck(MarkPayload(anchor = "t", start = 6, end = 11), text = "Hello there"), beat = 1, text = "Hello world")
+        val (edited, _) = DeckStructureEdits.applyTextRangeEdit(d, "s", "t", beat = 1, edit = TextRangeEdit(6, 0, "big "))
+        assertEquals("Hello big world", node(edited, "t", 1).text!!.value.plainText)
+        assertEquals("world", markedAt(edited, 1))
+        assertEquals("there", markedAt(edited, 0))
+    }
+
+    @Test
+    fun `a base edit keeps the mark range on a later step that replaces the text`() {
+        val d = withTextOnBeat(deck(MarkPayload(anchor = "t", start = 5, end = 14)), beat = 2, text = "Something else entirely")
+        val before = markedAt(d, 2)
+        val (edited, _) = DeckStructureEdits.applyTextRangeEdit(d, "s", "t", beat = 0, edit = TextRangeEdit(0, 0, "Now "))
+        assertEquals("attention", markedAt(edited, 0))
+        assertEquals("attention", markedAt(edited, 1))
+        assertEquals(before, markedAt(edited, 2))
+    }
+
+    @Test
+    fun `adding a mark measures the selection against the text shown on that step`() {
+        val d = withTextOnBeat(deck(MarkPayload(anchor = "t"), text = "Hi"), beat = 1, text = "Hello world")
+        val (added, id) = assertNotNull(MarkEdits.addMark(d, "s", "t", MarkStyles.HIGHLIGHTER, start = 6, end = 11, beat = 1))
+        val mark = added.slides.single().nodes.first { it.id == id }.mark!!
+        assertEquals(6, mark.start)
+        assertEquals("world", "Hello world".substring(mark.start, mark.end ?: 11))
     }
 
     @Test
