@@ -45,20 +45,47 @@ internal class TimelineStepReplan private constructor(
 
     companion object {
         /** The replan of [tracks] (one step of slide [slideId]) where the builds in [seeds] move. */
-        fun of(doc: DeckDocument, slideId: String, tracks: List<TrackPlan>, seeds: Set<Pair<String, Int?>>): TimelineStepReplan =
-            TimelineStepReplan(
+        fun of(doc: DeckDocument, slideId: String, tracks: List<TrackPlan>, seeds: Set<Pair<String, Int?>>): TimelineStepReplan {
+            val edges = tracks.map { track -> dependenciesOf(doc, slideId, track, tracks).map { d -> d?.let { tracks.indexOfFirst { it === d } } ?: -1 } }
+            val inCycle = leftByCycle(edges)
+            return TimelineStepReplan(
                 tracks = tracks,
-                dependencies = tracks.map { track -> dependenciesOf(doc, slideId, track, tracks).map { d -> tracks.indexOfFirst { it === d } } },
+                // As the planner does, a build caught in an `after` cycle keeps only its previous build.
+                dependencies = edges.mapIndexed { i, (previous, after) ->
+                    listOfNotNull(previous.takeIf { it >= 0 }, after.takeIf { it >= 0 && !inCycle[i] }).distinct()
+                },
                 seeds = BooleanArray(tracks.size) { (tracks[it].nodeId to tracks[it].buildIndex) in seeds },
             )
+        }
+
+        /**
+         * The builds that a topological pass over [edges] (each build's previous and `after` index, or -1)
+         * cannot order: those in or after an `after` cycle. The planner drops their `after`, and so does the replan.
+         */
+        private fun leftByCycle(edges: List<List<Int>>): BooleanArray {
+            val inDegree = IntArray(edges.size)
+            val dependents = Array(edges.size) { mutableListOf<Int>() }
+            edges.forEachIndexed { i, deps ->
+                deps.filter { it >= 0 }.distinct().forEach { d -> inDegree[i]++; dependents[d] += i }
+            }
+            val left = BooleanArray(edges.size) { true }
+            val ready = ArrayDeque((edges.indices).filter { inDegree[it] == 0 })
+            while (ready.isNotEmpty()) {
+                val next = ready.removeFirst()
+                left[next] = false
+                dependents[next].forEach { if (--inDegree[it] == 0) ready += it }
+            }
+            return left
+        }
 
         /**
          * The builds [track] is scheduled after, resolved as the planner does: the previous build of
          * the same node in this step, and the build its `after` names (a node's last build in this
-         * step, or `node#buildId`). An `after` that points at itself or a later build of its node is ignored.
+         * step, or `node#buildId`), in that order. An `after` that points at itself or a later build
+         * of its node is ignored.
          */
-        private fun dependenciesOf(doc: DeckDocument, slideId: String, track: TrackPlan, tracks: List<TrackPlan>): List<TrackPlan> {
-            val index = track.buildIndex ?: return emptyList()
+        private fun dependenciesOf(doc: DeckDocument, slideId: String, track: TrackPlan, tracks: List<TrackPlan>): List<TrackPlan?> {
+            val index = track.buildIndex ?: return listOf(null, null)
             val previous = tracks.filter { it.nodeId == track.nodeId && (it.buildIndex ?: -1) in 0 until index }
                 .maxByOrNull { it.buildIndex ?: -1 }
             val after = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, track.nodeId)
@@ -74,7 +101,7 @@ internal class TimelineStepReplan private constructor(
                     }
                     target?.takeUnless { it.nodeId == track.nodeId && (it.buildIndex ?: -1) >= index }
                 }
-            return listOfNotNull(previous, after).distinct()
+            return listOf(previous, after)
         }
     }
 }

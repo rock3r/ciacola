@@ -448,6 +448,28 @@ class TimelineGroupBarEditTest {
     }
 
     @Test
+    fun `a group move ignores an after cycle the way the planner does`() {
+        // Each node's second build names the other's: the planner drops the cyclic `after` and plans both.
+        fun cyclic(id: String, other: String) = node(id, Build.Enter(beat = 1, effect = "dissolve", durationMs = 200, id = "a")).let {
+            it.copy(builds = it.builds + Build.Emphasis(beat = 1, effect = "pulse", durationMs = 300, delayMs = 100, id = "b", after = "$other#b"))
+        }
+        val base = deck()
+        val doc = base.copy(slides = listOf(base.slides.single().copy(nodes = base.slides.single().nodes + cyclic("p", "q") + cyclic("q", "p"))))
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        val second = listOf("p", "q").map { id ->
+            c.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>().single { it.nodeId == id && it.buildIndex == 1 }.trackId
+        }
+        val ordered = second + c.row("d")
+        c.selectRow(ordered.first())
+        ordered.drop(1).forEach { c.toggleTrackInSelection(it, ordered) }
+        fun start(id: String) = c.snapshot.snapshot.tracks.flatMap { it.blocks }.single { it.trackId == id }.startMs
+        val before = ordered.associateWith { start(it) }
+
+        assertTrue(c.group(TimelineBarEdge.Move, grabbed = "d").apply(c, 100))
+        assertEquals(before.mapValues { it.value + 100 }, ordered.associateWith { start(it) })
+    }
+
+    @Test
     fun `a code warp's minimum span limits how far the group can shrink`() {
         val code = NodeSpec(
             id = "w",
