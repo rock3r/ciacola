@@ -212,9 +212,9 @@ internal class TimelineGroupBarEdit private constructor(
             }.sortedBy { it.baseStartMs }
             if (captured.isEmpty()) return null
 
-            val moving = movingBuildKeys(snapshot, captured, edge)
+            val moving = movingBuildKeys(doc, snapshot, captured, edge)
             val members = captured.map { m ->
-                if (m.takesStart && followsMovingBuild(snapshot, m.ref, moving)) m.copy(followsMovingBuild = true) else m
+                if (m.takesStart && followsMovingBuild(doc, snapshot, m.ref, moving)) m.copy(followsMovingBuild = true) else m
             }
             var minDelta = Int.MIN_VALUE
             var maxDelta = Int.MAX_VALUE
@@ -293,33 +293,79 @@ internal class TimelineGroupBarEdit private constructor(
          * The builds whose start a Move shifts: the members that take a start delta, plus every
          * build chained after one of them (it follows its lead whether it is selected or not).
          */
-        private fun movingBuildKeys(snapshot: DocumentTimelineSnapshot, members: List<Member>, edge: TimelineBarEdge): Set<BuildKey> {
+        private fun movingBuildKeys(
+            doc: DeckDocument,
+            snapshot: DocumentTimelineSnapshot,
+            members: List<Member>,
+            edge: TimelineBarEdge,
+        ): Set<BuildKey> {
             if (edge != TimelineBarEdge.Move) return emptySet()
             val seeds = members.filter { it.takesStart }.map { it.ref }.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
             val moving = HashSet<BuildKey>()
             for ((slideId, beatIndex) in seeds.map { it.slideId to it.beatIndex }.distinct()) {
                 val tracks = snapshot.slideBeatPlans[slideId]?.getOrNull(beatIndex)?.tracks ?: continue
-                fun keyOf(t: TrackPlan) = BuildKey(slideId, beatIndex, t.nodeId, t.buildIndex)
                 seeds.filter { it.slideId == slideId && it.beatIndex == beatIndex }
                     .forEach { moving += BuildKey(slideId, beatIndex, it.nodeId, it.buildIndex) }
-                for (t in tracks.sortedBy { it.startMs }) {
-                    if (!t.isSequenced || keyOf(t) in moving) continue
-                    if (tracks.any { it !== t && keyOf(it) in moving && it.endMs == t.dependencyEndMs }) moving += keyOf(t)
-                }
+                // Chains can be listed in any order, so spread the move until nothing more joins.
+                do {
+                    val joined = tracks.filter { t ->
+                        t.isSequenced && BuildKey(slideId, beatIndex, t.nodeId, t.buildIndex) !in moving &&
+                            followsAMovingDependency(doc, slideId, beatIndex, t, tracks, moving)
+                    }
+                    joined.forEach { moving += BuildKey(slideId, beatIndex, it.nodeId, it.buildIndex) }
+                } while (joined.isNotEmpty())
             }
             return moving
         }
 
-        private fun followsMovingBuild(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef, moving: Set<BuildKey>): Boolean {
+        private fun followsMovingBuild(
+            doc: DeckDocument,
+            snapshot: DocumentTimelineSnapshot,
+            ref: DocumentTimelineTrackRef,
+            moving: Set<BuildKey>,
+        ): Boolean {
             val build = ref as? DocumentTimelineTrackRef.SlideBuildTrack ?: return false
             if (build.isUnsequenced || moving.isEmpty()) return false
             val tracks = snapshot.slideBeatPlans[build.slideId]?.getOrNull(build.beatIndex)?.tracks ?: return false
-            val dependencyEnd = DocumentTimelineMutationSupport.dependencyEndMsForSequencedBuild(snapshot, build)
-            return tracks.any {
-                !(it.nodeId == build.nodeId && it.buildIndex == build.buildIndex) &&
-                    BuildKey(build.slideId, build.beatIndex, it.nodeId, it.buildIndex) in moving &&
-                    it.endMs == dependencyEnd
-            }
+            val track = tracks.firstOrNull { it.nodeId == build.nodeId && it.buildIndex == build.buildIndex } ?: return false
+            return followsAMovingDependency(doc, build.slideId, build.beatIndex, track, tracks, moving)
+        }
+
+        /** Whether the dependency that sets [track]'s start is one of the [moving] builds. */
+        private fun followsAMovingDependency(
+            doc: DeckDocument,
+            slideId: String,
+            beatIndex: Int,
+            track: TrackPlan,
+            tracks: List<TrackPlan>,
+            moving: Set<BuildKey>,
+        ): Boolean = dependenciesOf(doc, slideId, track, tracks).any {
+            BuildKey(slideId, beatIndex, it.nodeId, it.buildIndex) in moving && it.endMs == track.dependencyEndMs
+        }
+
+        /**
+         * The builds [track] is scheduled after, resolved as the planner does: the previous build of
+         * the same node in this step, and the build its `after` names (a node's last build in this
+         * step, or `node#buildId`). An `after` that points at itself or a later build of its node is ignored.
+         */
+        private fun dependenciesOf(doc: DeckDocument, slideId: String, track: TrackPlan, tracks: List<TrackPlan>): List<TrackPlan> {
+            val index = track.buildIndex ?: return emptyList()
+            val previous = tracks.filter { it.nodeId == track.nodeId && (it.buildIndex ?: -1) in 0 until index }
+                .maxByOrNull { it.buildIndex ?: -1 }
+            val after = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, track.nodeId)
+                ?.builds?.getOrNull(index)?.after?.let { raw ->
+                    val targetNodeId = raw.substringBefore('#')
+                    val targetBuildId = raw.substringAfter('#', missingDelimiterValue = "").ifEmpty { null }
+                    val candidates = tracks.filter { it.nodeId == targetNodeId }
+                    val target = if (targetBuildId == null) {
+                        candidates.maxByOrNull { it.buildIndex ?: -1 }
+                    } else {
+                        val builds = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, targetNodeId)?.builds.orEmpty()
+                        candidates.firstOrNull { c -> c.buildIndex?.let { builds.getOrNull(it)?.id } == targetBuildId }
+                    }
+                    target?.takeUnless { it.nodeId == track.nodeId && (it.buildIndex ?: -1) >= index }
+                }
+            return listOfNotNull(previous, after)
         }
     }
 }

@@ -124,6 +124,35 @@ class TimelineGroupBarEditTest {
     }
 
     @Test
+    fun `a chained bar follows only its own lead, not another bar that ends at the same time`() {
+        // p (on click) and q (with previous) both end at 400 ms; r starts 100 ms after p.
+        val doc = deck().let { base ->
+            base.copy(
+                slides = listOf(
+                    base.slides.single().copy(
+                        nodes = listOf(
+                            node("p", Build.Enter(beat = 1, effect = "dissolve", durationMs = 400)),
+                            node("q", Build.Enter(beat = 1, effect = "dissolve", durationMs = 400)),
+                            node("r", Build.Enter(beat = 1, effect = "dissolve", durationMs = 300, delayMs = 100, after = "p")),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        assertEquals(c.bar("p").let { it.startMs + it.durationMs }, c.bar("q").let { it.startMs + it.durationMs })
+        c.select("q", "r")
+        val before = c.starts("p", "q", "r")
+
+        assertTrue(c.group(TimelineBarEdge.Move, grabbed = "q").apply(c, 200))
+
+        assertEquals(before.getValue("q") + 200, c.bar("q").startMs)
+        assertEquals(before.getValue("r") + 200, c.bar("r").startMs, "r's lead p did not move, so r takes the delta itself")
+        assertEquals(before.getValue("p"), c.bar("p").startMs)
+        assertEquals(300, (c.build("r") as Build.Enter).delayMs)
+    }
+
+    @Test
     fun `a group start-edge resize keeps every end fixed`() {
         val c = controller()
         c.select("a", "b", "d")
