@@ -267,7 +267,7 @@ private fun EffectPickerField(
                     controller.playChosenBuild(ref.slideId, ref.nodeId, ref.buildIndex)
                 },
                 onDismiss = { open = false },
-                unavailableReason = { unavailable[it.id] },
+                unavailableReason = { _, decl -> unavailable[decl.id] },
                 previewBy = BuildEffectEdits.byOf(build),
                 stagePreview = { entry ->
                     val next = BuildEffectEdits.withEffect(build, entry.kind, entry.declaration, node)

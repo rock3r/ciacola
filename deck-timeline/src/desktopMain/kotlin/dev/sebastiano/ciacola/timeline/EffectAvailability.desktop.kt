@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 
 /**
@@ -26,6 +27,12 @@ internal object EffectAvailability {
         val faces = node?.let { AxisEffects.textFaces(it, theme) }.orEmpty()
         return AxisEffects.unavailableReason(decl.id, faces, catalog)
     }
+
+    /**
+     * [node] as a new build added at [beat] sees it: with every `change` up to and including that beat
+     * applied, since a new build goes after the builds already on its beat.
+     */
+    fun nodeAtBeat(node: NodeSpec, beat: Int): NodeSpec = JsonMergePatch.resolveNodeAtBeat(node, beat)
 
     /** [unavailableReason] for every axis effect of [effects], so a picker looks each one up once. */
     fun reasons(

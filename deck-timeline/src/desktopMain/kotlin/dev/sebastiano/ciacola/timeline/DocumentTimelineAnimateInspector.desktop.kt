@@ -595,18 +595,19 @@ private fun AddAnimationPopupMenu(
         if (added && count > 0) controller.playChosenBuild(slideId, nodeId, count - 1)
     }
 
-    // Axis effects need every face of the element's text to have the axis (see EffectAvailability).
+    // Axis effects need every face of the element's text to have the axis (see EffectAvailability),
+    // as the text stands at the beat the new animation runs on, after any earlier Change.
     val doc = controller.store.document
     val themeName = controller.activeThemeName
-    val unavailable = remember(doc, themeName, slideId, nodeId, controller.fontAxisCatalog) {
-        EffectAvailability.reasons(
-            doc = doc,
-            themeName = themeName,
-            node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId),
-            effects = controller.effects.all,
-            catalog = controller.fontAxisCatalog,
-        )
-    }
+    fun unavailableAt(beat: Int): Map<String, String> = EffectAvailability.reasons(
+        doc = doc,
+        themeName = themeName,
+        node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId)?.let { EffectAvailability.nodeAtBeat(it, beat) },
+        effects = controller.effects.all,
+        catalog = controller.fontAxisCatalog,
+    )
+    val unavailableOnEnter = remember(doc, themeName, slideId, nodeId, enterBeat, controller.fontAxisCatalog) { unavailableAt(enterBeat) }
+    val unavailableLater = remember(doc, themeName, slideId, nodeId, nonEnterBeat, controller.fontAxisCatalog) { unavailableAt(nonEnterBeat) }
 
     EffectBrowserPopup(
         controller = controller,
@@ -618,7 +619,9 @@ private fun AddAnimationPopupMenu(
         horizontalAlignment = horizontalAlignment,
         onPick = ::addEffectBuild,
         onDismiss = onDismiss,
-        unavailableReason = { unavailable[it.id] },
+        unavailableReason = { kind, decl ->
+            (if (kind == BuildEffectEdits.Kind.Enter) unavailableOnEnter else unavailableLater)[decl.id]
+        },
         // The hovered effect plays on the element on stage, as a new animation would.
         stagePreview = { entry ->
             val build = effectBuild(entry.kind, entry.declaration)

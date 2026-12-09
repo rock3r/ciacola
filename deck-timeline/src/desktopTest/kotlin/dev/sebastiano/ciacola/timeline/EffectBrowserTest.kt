@@ -26,6 +26,9 @@ import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -279,5 +282,29 @@ class EffectBrowserTest {
         onNodeWithTag("ciacola-add-anim-emphasis-weightPulse", useUnmergedTree = true).assertIsEnabled().performClick()
         waitForIdle()
         assertEquals("weightPulse", assertIs<Build.Emphasis>(controller.buildsOf("s1:prose").last()).effect)
+    }
+
+    @Test
+    fun `axis effects follow the font an earlier change sets before the new animation's beat`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        val wght = VariationAxisRange(tag = "wght", minValue = 100f, defaultValue = 400f, maxValue = 900f)
+        // Only the font the change switches to is variable; the text's own font is static.
+        controller.fontAxisCatalog = FontAxisCatalog { family, _ -> if (family == "Variable Sans") listOf(wght) else emptyList() }
+        val toVariable = Build.Change(beat = 1, set = buildJsonObject { put("text", buildJsonObject { put("font", JsonPrimitive("Variable Sans")) }) })
+        assertTrue(controller.addBuild("s001", "s1:prose", toVariable))
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("weight")
+        waitForIdle()
+        // The new emphasis goes on beat 1 after the change, so it plays in the variable font.
+        onNodeWithTag("ciacola-add-anim-emphasis-weightPulse", useUnmergedTree = true).assertIsEnabled()
     }
 }
