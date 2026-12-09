@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartSeries
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -30,6 +31,7 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
+import dev.sebastiano.ciacola.document.warpSchedule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -401,6 +403,33 @@ class TimelineGroupBarEditTest {
         assertEquals(200, d.durationMs)
         assertTrue(c.hasMultiRowSelection, "selection kept")
         assertNull(c.groupBarEditFor(unmatched, TimelineBarEdge.End))
+    }
+
+    @Test
+    fun `a code warp's minimum span limits how far the group can shrink`() {
+        val code = NodeSpec(
+            id = "w",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 600.0, h = 160.0),
+            code = CodePayload(value = "val x = 1", language = "kotlin"),
+            builds = listOf(
+                Build.Change(beat = 1, durationMs = 100, set = buildJsonObject { put("code", buildJsonObject { put("value", "val x = 42") }) }),
+            ),
+        )
+        val doc = deck().let { base ->
+            base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(code) + base.slides.single().nodes)))
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        assertNotNull(c.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>().single { it.nodeId == "w" }.trackPlan.warpSchedule)
+        c.select("w", "d")
+        val spans = listOf("w", "d").associateWith { c.bar(it).durationMs }
+        val floor = warpSchedule(0, reducedMotion = false).totalSpanMs
+        assertTrue(spans.getValue("w") > floor)
+
+        // Ask for far more than the warp can give: every bar shrinks by the same clamped amount.
+        assertTrue(c.group(TimelineBarEdge.End, grabbed = "d").apply(c, -10_000))
+        val shrunk = listOf("w", "d").associateWith { spans.getValue(it) - c.bar(it).durationMs }
+        assertEquals(spans.getValue("w") - floor, shrunk.getValue("w"))
+        assertEquals(shrunk.getValue("w"), shrunk.getValue("d"))
     }
 
     @Test

@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
+import dev.sebastiano.ciacola.document.warpSchedule
 
 /** The part of a timeline bar a pointer gesture edits. */
 internal enum class TimelineBarEdge {
@@ -323,14 +324,15 @@ internal class TimelineGroupBarEdit private constructor(
         }
 
         /**
-         * The span a bar keeps at duration 0: the stagger spread of its pieces, which no resize removes.
-         * Whole-text typing has none, because its keystrokes shrink with the duration.
+         * The span a bar keeps at duration 0: the stagger spread of its pieces, which no resize removes,
+         * or a code warp's floor. Whole-text typing has none, because its keystrokes shrink with the duration.
          */
         private fun minimumSpanMs(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef): Int {
             val build = ref as? DocumentTimelineTrackRef.SlideBuildTrack ?: return 0
             if (build.isTextMorph || typesWholeText(doc, snapshot, build)) return 0
             val planned = plannedTrack(snapshot, build) ?: build.trackPlan
-            if (planned.warpSchedule != null) return 0
+            // A code warp's phases keep minimum lengths, so even a zero token duration spans this long.
+            if (planned.warpSchedule != null) return warpSchedule(0, reducedMotion = false).totalSpanMs
             return planned.pieces?.slots?.maxOfOrNull { it.startMs }?.coerceAtLeast(0) ?: 0
         }
 
