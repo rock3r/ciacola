@@ -87,4 +87,57 @@ class AutoAdvanceArrivalTrackerTest {
 
         assertFalse(controller.hasPendingAdvance, "A jump during a forward step must not schedule an auto-advance")
     }
+
+    private val twoSlides = DeckDocument(
+        id = "tracker-two-slides",
+        slides = listOf(
+            SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec(), BeatSpec())),
+            SlideSpec(id = "s2", beats = listOf(BeatSpec(autoAdvanceMs = 300), BeatSpec())),
+        ),
+    )
+
+    private fun seeOnTwoSlides(cur: Pair<Int, Int>, tgt: Pair<Int, Int>, from: Int, to: Int, settling: Boolean = false) =
+        tracker.observe(
+            AutoAdvanceObservation(
+                cur = Storyboard.Index(cur.first, cur.second),
+                tgt = Storyboard.Index(tgt.first, tgt.second),
+                fromIdx = from,
+                toIdx = to,
+                settling = settling,
+                scrubEpoch = 0,
+                activeFraction = 0f,
+                scrubbing = false,
+            ),
+            twoSlides,
+            controller,
+        )
+
+    @Test
+    fun aForwardPressWhileThePreviousBeatStillAnimatesArmsTheTimer() {
+        // As logged in the app (#534): the second press lands while slide 1's last build still plays,
+        // so the animatic never rests on that beat. The step into slide 2 is first seen waiting for a
+        // live frame, on the state the first step was heading to.
+        seeOnTwoSlides(cur = 0 to 1, tgt = 0 to 1, from = 7, to = 7)
+        seeOnTwoSlides(cur = 0 to 1, tgt = 0 to 2, from = 7, to = 7)
+        seeOnTwoSlides(cur = 0 to 1, tgt = 0 to 2, from = 7, to = 8, settling = true)
+        seeOnTwoSlides(cur = 0 to 1, tgt = 0 to 2, from = 7, to = 8)
+        seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 8, to = 8)
+        seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 8, to = 9, settling = true)
+        seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 9, to = 10, settling = true)
+        seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 10, to = 11, settling = true)
+        seeOnTwoSlides(cur = 1 to 0, tgt = 1 to 0, from = 11, to = 11)
+
+        assertTrue(controller.hasPendingAdvance, "Slide 2 beat 0, reached by forward presses only, must schedule its 300 ms")
+    }
+
+    @Test
+    fun aTargetThatSkipsABeatNeverArmsTheTimer() {
+        seeOnTwoSlides(cur = 0 to 0, tgt = 0 to 0, from = 0, to = 0)
+        seeOnTwoSlides(cur = 0 to 0, tgt = 0 to 1, from = 0, to = 1)
+        // The target moves past slide 1's last beat in one go: not a step the presenter took.
+        seeOnTwoSlides(cur = 0 to 1, tgt = 1 to 0, from = 1, to = 2)
+        seeOnTwoSlides(cur = 1 to 0, tgt = 1 to 0, from = 2, to = 2)
+
+        assertFalse(controller.hasPendingAdvance, "Skipping a beat must not schedule an auto-advance")
+    }
 }
