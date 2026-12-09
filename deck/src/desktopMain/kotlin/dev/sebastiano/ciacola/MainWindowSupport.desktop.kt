@@ -166,6 +166,7 @@ internal fun rememberDirectEditStageDecorator(
                     preview = timelineController.stagePreview,
                     document = store.document,
                     presentedSlideId = timelineController.currentPresentedSlideId,
+                    presentedStep = timelineController.currentPresentedBeatIndex,
                     onFinished = { done -> if (timelineController.stagePreview == done) timelineController.stagePreview = null },
                 )
                 // A click, a scrub or a step elsewhere stops a play-once preview early.

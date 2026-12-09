@@ -4,8 +4,11 @@ import androidx.compose.runtime.Immutable
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckStructureEdits
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenTrackOverride
 import dev.sebastiano.ciacola.document.TransitionSpec
 
 /**
@@ -66,8 +69,18 @@ data class StagePreviewScene(val document: DeckDocument, val from: PreviewPoint,
 
 /** Builds the documents [StagePreview]s play. */
 object StagePreviewDocuments {
-    fun scene(document: DeckDocument, preview: StagePreview): StagePreviewScene? = when (preview) {
-        is StageEffectPreview -> effectScene(document, preview)
+    /**
+     * The scene of [preview]. An effect preview without a rest step of its own rests on
+     * [presentedStep], the step the stage shows, when given. [specimens] declares the specimen
+     * tracks of the slide.
+     */
+    fun scene(
+        document: DeckDocument,
+        preview: StagePreview,
+        presentedStep: Int? = null,
+        specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    ): StagePreviewScene? = when (preview) {
+        is StageEffectPreview -> effectScene(document, preview, presentedStep, specimens)
         is StageTransitionPreview -> transitionScene(document, preview)
     }
 
@@ -82,19 +95,33 @@ object StagePreviewDocuments {
      * So the build plays from the state it starts from in the deck, even when the stage rests after a
      * later build on the same node.
      *
-     * A `perBeat` chart that is still delivering its pieces at the rest step delivers its next piece
-     * on the new step, because a document cannot pause that delivery.
+     * The rest step is [StageEffectPreview.restStep], else [presentedStep], else the build's own step.
+     *
+     * The rest of the slide holds still in two more cases:
+     * - A `perBeat` chart that the slide's last step flushed stays whole when the stage rests there.
+     *   A chart that is still delivering its pieces at an earlier rest step delivers its next piece
+     *   on the new step, because a document cannot pause that delivery.
+     * - A specimen track that defaults to a later step, as declared in [specimens], waits with the
+     *   builds there.
      */
-    fun effectScene(document: DeckDocument, preview: StageEffectPreview): StagePreviewScene? {
-        val original = DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
-        val rest = (preview.restStep ?: preview.build.beat).coerceAtLeast(0)
+    fun effectScene(
+        document: DeckDocument,
+        preview: StageEffectPreview,
+        presentedStep: Int? = null,
+        specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty,
+    ): StagePreviewScene? {
+        DocumentTimelineMutationSupport.findNodeOnSlide(document, preview.slideId, preview.nodeId) ?: return null
+        val rest = (preview.restStep ?: presentedStep ?: preview.build.beat).coerceAtLeast(0)
         val step = rest + 1
+        val flushed = rest == document.slides.first { it.id == preview.slideId }.beats.lastIndex
+        val settled = mapSlideNodes(document, preview.slideId) { node -> pinSpecimenTracks(holdFlushedChart(node, flushed), specimens) }
+        val original = checkNotNull(DocumentTimelineMutationSupport.findNodeOnSlide(settled, preview.slideId, preview.nodeId))
         val builds = isolatedBuilds(original.builds, preview.buildIndex, preview.build, rest)
         // A new build may sit on a step the slide does not have yet (Add Animation adds it), and the
         // builds that wait for the preview may need the step after it.
         val needed = (builds.maxOfOrNull { it.beat } ?: step).coerceAtLeast(step)
-        var doc = document.copy(
-            slides = document.slides.map { slide ->
+        var doc = settled.copy(
+            slides = settled.slides.map { slide ->
                 val missing = (needed - slide.beats.size).coerceAtLeast(0)
                 if (slide.id != preview.slideId || missing == 0) slide else slide.copy(beats = slide.beats + List(missing) { BeatSpec() })
             },
@@ -119,6 +146,40 @@ object StagePreviewDocuments {
         }
         val only = doc.slides.first { it.id == preview.slideId }
         return StagePreviewScene(playing(doc, listOf(only)), PreviewPoint(0, rest), PreviewPoint(0, step))
+    }
+
+    /**
+     * [node] with its `perBeat` entrances arriving whole when [flushed]. On the slide's last step
+     * each one has delivered all its pieces, the rest of them in one flush. A step added after it
+     * would undo that flush and step the chart on again.
+     */
+    private fun holdFlushedChart(node: NodeSpec, flushed: Boolean): NodeSpec {
+        if (!flushed || node.builds.none { it is Build.Enter && it.perBeat }) return node
+        return node.copy(builds = node.builds.map { if (it is Build.Enter && it.perBeat) it.copy(perBeat = false) else it })
+    }
+
+    /**
+     * [node] with the step of each of its specimen's tracks written out, so inserting a step moves
+     * the tracks that default to a later step along with the builds there.
+     */
+    private fun pinSpecimenTracks(node: NodeSpec, specimens: DeckSpecimenRegistry): NodeSpec {
+        val specimen = node.specimen ?: return node
+        val declared = specimens.find(specimen.ref)?.tracks ?: return node
+        val tracks = specimen.tracks.toMutableMap()
+        for (track in declared) {
+            val own = tracks[track.name] ?: SpecimenTrackOverride()
+            if (own.beat == null) tracks[track.name] = own.copy(beat = track.beat)
+        }
+        return if (tracks == specimen.tracks) node else node.copy(specimen = specimen.copy(tracks = tracks))
+    }
+
+    /** [document] with [transform] applied to every node of slide [slideId], nested ones included. */
+    private fun mapSlideNodes(document: DeckDocument, slideId: String, transform: (NodeSpec) -> NodeSpec): DeckDocument {
+        fun map(node: NodeSpec): NodeSpec {
+            val mapped = transform(node)
+            return if (mapped.children.isEmpty()) mapped else mapped.withChildren(mapped.children.map(::map))
+        }
+        return document.copy(slides = document.slides.map { if (it.id == slideId) it.copy(nodes = it.nodes.map(::map)) else it })
     }
 
     /**
@@ -233,3 +294,12 @@ internal fun stageSweepMs(transition: TransitionSpec): Int =
 private const val DEFAULT_STAGE_SWEEP_MS = 500
 private const val MIN_STAGE_SWEEP_MS = 400
 private const val MAX_STAGE_SWEEP_MS = 3000
+
+/** This container node with [children] in place of its own. */
+private fun NodeSpec.withChildren(children: List<NodeSpec>): NodeSpec {
+    stack?.let { return copy(stack = it.copy(children = children)) }
+    row?.let { return copy(row = it.copy(children = children)) }
+    column?.let { return copy(column = it.copy(children = children)) }
+    loupe?.let { return copy(loupe = it.copy(children = children)) }
+    return this
+}
