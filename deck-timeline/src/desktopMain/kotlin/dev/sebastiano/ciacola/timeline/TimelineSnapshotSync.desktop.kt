@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.runtime.snapshotFlow
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
@@ -18,8 +19,11 @@ import kotlinx.coroutines.withContext
  *   flight and one for the latest document: the changes in between are skipped. The UI thread
  *   only swaps in the finished snapshot.
  *
- * [DocumentTimelinePlannerCache] is not thread-safe, so every plan holds [planLock]. The other
- * fields are only read and written on the UI thread.
+ * The two ways use separate planner caches, [DocumentTimelineController.plannerCache] and
+ * [backgroundPlanner], so an edit never waits for a slow background plan to finish. Each cache
+ * stays incremental on its own: slides compare by value, so a cache re-plans only the slides that
+ * changed since the document it planned last. A planner cache is not thread-safe, so each plan
+ * holds that cache's lock. The other fields are only read and written on the UI thread.
  */
 internal class TimelineSnapshotSync(private val controller: DocumentTimelineController) {
 
@@ -45,16 +49,16 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         override fun hashCode(): Int = 31 * revision.hashCode() + System.identityHashCode(document)
     }
 
-    private val planLock = Any()
+    private val backgroundPlanner = DocumentTimelinePlannerCache()
     private var applied: Inputs? = null
 
     // Counts applied snapshots, so a background plan can tell that a newer one landed meanwhile.
     private var appliedGeneration: Long = 0L
 
+    private val planCount = AtomicInteger()
+
     /** How many plans ran, for tests. */
-    @Volatile
-    internal var planCountForTesting: Int = 0
-        private set
+    internal val planCountForTesting: Int get() = planCount.get()
 
     /** Runs inside every plan, on the planning thread, for tests. */
     @Volatile
@@ -67,10 +71,10 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         specimens = controller.specimens,
     )
 
-    private fun plan(inputs: Inputs): DocumentTimelineSnapshot = synchronized(planLock) {
-        planCountForTesting++
+    private fun plan(inputs: Inputs, planner: DocumentTimelinePlannerCache): DocumentTimelineSnapshot = synchronized(planner) {
+        planCount.incrementAndGet()
         onPlanForTesting?.invoke()
-        controller.plannerCache.buildSnapshot(
+        planner.buildSnapshot(
             document = inputs.document,
             themeName = inputs.themeName,
             reducedMotion = inputs.reducedMotion,
@@ -90,7 +94,7 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         val inputs = currentInputs()
         if (!force && inputs.sameAs(applied)) return controller.snapshot
         val t0 = System.nanoTime()
-        val built = plan(inputs)
+        val built = plan(inputs, controller.plannerCache)
         return apply(inputs, built, System.nanoTime() - t0)
     }
 
@@ -104,7 +108,7 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
         if (inputs.sameAs(applied)) return controller.snapshot
         val generation = appliedGeneration
         val t0 = System.nanoTime()
-        val built = withContext(dispatcher) { plan(inputs) }
+        val built = withContext(dispatcher) { plan(inputs, backgroundPlanner) }
         if (appliedGeneration != generation) return controller.snapshot
         return apply(inputs, built, System.nanoTime() - t0)
     }

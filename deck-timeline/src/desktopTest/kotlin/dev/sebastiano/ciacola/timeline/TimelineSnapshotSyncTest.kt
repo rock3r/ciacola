@@ -13,7 +13,6 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -121,7 +120,8 @@ class TimelineSnapshotSyncTest {
 
         val plans = controller.snapshotSync.planCountForTesting - plansBefore
         assertTrue(plans in 1..3, "$revisions changes must give 1 to 3 plans, got $plans")
-        assertTrue(planThreads.none { it == uiThreadName }, "Plans ran on the UI thread: $planThreads")
+        // Coroutine debug mode appends " @coroutine#N" to thread names.
+        assertTrue(planThreads.isNotEmpty() && planThreads.none { it.startsWith(uiThreadName) }, "Plans ran on the UI thread: $planThreads")
         assertTrue(maxUiGapMs < PLAN_MILLIS / 2, "The UI thread stalled for $maxUiGapMs ms while plans took $PLAN_MILLIS ms")
 
         // The applied snapshot is the one a synchronous plan of the latest document gives.
@@ -132,23 +132,28 @@ class TimelineSnapshotSyncTest {
     }
 
     @Test
-    fun anEditAppliedWhileABackgroundPlanRunsIsNotReplacedByTheOlderPlan() = runBlocking {
+    fun anEditDuringABackgroundPlanDoesNotWaitForItAndIsNotReplacedByIt() = runBlocking {
         val store = DeckDocumentStore(initialDocument = document(0), initialLoad = DeckLoadState.Loaded)
         val controller = withContext(ui) { DocumentTimelineController(store = store) }
-        val slow = AtomicBoolean(true)
-        controller.snapshotSync.onPlanForTesting = { if (slow.get()) Thread.sleep(PLAN_MILLIS) }
+        // Only background plans are slow: the edit's own plan on the UI thread is quick.
+        controller.snapshotSync.onPlanForTesting = {
+            if (!Thread.currentThread().name.startsWith(uiThreadName)) Thread.sleep(PLAN_MILLIS)
+        }
 
+        var editRefreshMs = 0L
         withContext(ui) {
             store.applyExternalChange(document(1))
             val background = launch { controller.snapshotSync.refreshInBackground(Dispatchers.Default) }
             delay(PLAN_MILLIS / 4)
             // An edit lands while the background plan of version 1 still runs, and refreshes at once.
-            slow.set(false)
             store.applyExternalChange(document(2))
+            val t0 = System.nanoTime()
             controller.refreshSnapshot()
+            editRefreshMs = (System.nanoTime() - t0) / 1_000_000
             background.join()
         }
 
+        assertTrue(editRefreshMs < PLAN_MILLIS / 2, "The edit's refresh waited $editRefreshMs ms for the background plan")
         val expected = synchronousPlan(controller)
         assertEquals(expected.snapshot, controller.snapshot.snapshot, "The older background plan replaced the edit's snapshot")
     }
