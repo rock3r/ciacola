@@ -1092,6 +1092,7 @@ fun launchStudio(
                                 preview = timelineController.stagePreview,
                                 document = store.document,
                                 presentedSlideId = timelineController.currentPresentedSlideId,
+                                presentedStep = timelineController.currentPresentedBeatIndex,
                                 onFinished = { done -> if (timelineController.stagePreview == done) timelineController.stagePreview = null },
                             )
                             dev.sebastiano.ciacola.timeline.StopPlayOncePreviewOnInterrupt(timelineController)

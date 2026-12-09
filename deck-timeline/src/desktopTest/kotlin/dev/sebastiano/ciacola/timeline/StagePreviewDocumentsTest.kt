@@ -2,13 +2,22 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ChartPayload
+import dev.sebastiano.ciacola.document.ChartSeries
+import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenDeclaration
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.document.TrackHandle
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomNavigation
@@ -19,6 +28,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** The stage preview plays a copy of the deck; these check the copies. */
 class StagePreviewDocumentsTest {
@@ -158,6 +168,72 @@ class StagePreviewDocumentsTest {
         assertEquals(1, scene.beatOf("target"))
         assertEquals(2, scene.beatOf("sibling"), "it builds only after the preview ends, as on the stage")
         assertEquals(0, scene.beatOf("early"))
+    }
+
+    @Test
+    fun `a hovered effect without a rest step of its own rests on the step the stage shows`() {
+        val build = Build.Enter(beat = 1, effect = "fadeMove")
+        val hovered = StageEffectPreview("a", "target", 0, build, 500)
+        val onStage = assertNotNull(StagePreviewDocuments.scene(crowded, hovered, presentedStep = 2))
+        assertEquals(PreviewPoint(0, 2), onStage.from)
+        assertEquals(PreviewPoint(0, 3), onStage.to)
+        assertEquals(2, onStage.beatOf("late"), "the later build has played, as the stage shows it")
+        // A rest step of its own wins over the stage's step; with neither, the build's own step.
+        val own = assertNotNull(StagePreviewDocuments.scene(crowded, hovered.copy(restStep = 0), presentedStep = 2))
+        assertEquals(PreviewPoint(0, 0), own.from)
+        assertEquals(PreviewPoint(0, 1), assertNotNull(StagePreviewDocuments.scene(crowded, hovered)).from)
+    }
+
+    @Test
+    fun `a chart flushed on the last step stays whole while another element plays there`() {
+        // Four bars over two steps: bar 1 on step 0, then bars 2 to 4 in one flush on the last step.
+        val chart = ChartPayload(type = ChartType.Bar, categories = listOf("A", "B", "C", "D"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0, 4.0))))
+        val enter = Build.Enter(beat = 0, effect = "dissolve", by = DeliveryBy.Set, perBeat = true)
+        val deck = DeckDocument(
+            id = "charts",
+            slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(
+                NodeSpec(id = "c", frame = FrameSpec(0.0, 0.0, 800.0, 450.0), chart = chart, builds = listOf(enter)),
+                NodeSpec(id = "target", frame = FrameSpec(1200.0, 300.0, 200.0, 200.0)),
+            ))),
+        )
+        val emphasis = Build.Emphasis(beat = 0, effect = "pulse")
+        val scene = assertNotNull(StagePreviewDocuments.scene(deck, StageEffectPreview("s", "target", null, emphasis, 500, restStep = 1)))
+        val plan = SegmentPlanner.planSegment(scene.document, "s", scene.to.frame)
+        assertTrue(plan.tracks.none { it.nodeId == "c" }, "the chart plays nothing on the previewed step")
+        assertTrue(plan.tracks.any { it.nodeId == "target" }, "the target plays")
+        // Whole from its entrance on, the chart shows every bar at rest too, as the flush left it.
+        assertEquals(listOf(enter.copy(perBeat = false)), scene.buildsOf("c"))
+        // Resting before the last step, the chart keeps stepping through its bars as in the deck.
+        val earlier = assertNotNull(StagePreviewDocuments.scene(deck, StageEffectPreview("s", "target", null, emphasis, 500, restStep = 0)))
+        assertEquals(listOf(enter), earlier.buildsOf("c"))
+    }
+
+    @Test
+    fun `a specimen track that defaults to a later step stays still while another element plays`() {
+        val specimens = DeckSpecimenRegistry(listOf(SpecimenDeclaration(
+            id = "grower",
+            label = "Grower",
+            params = emptyList(),
+            tracks = listOf(TrackHandle(name = "grow", beat = 1, durationMs = 300), TrackHandle(name = "fade", beat = 0, durationMs = 300)),
+            loops = emptyList(),
+            content = {},
+        )))
+        val deck = DeckDocument(
+            id = "specimens",
+            slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()), nodes = listOf(
+                NodeSpec(id = "sp", frame = FrameSpec(0.0, 0.0, 400.0, 400.0), specimen = SpecimenPayload(ref = "grower")),
+                NodeSpec(id = "target", frame = FrameSpec(1200.0, 300.0, 200.0, 200.0)),
+            ))),
+        )
+        val emphasis = Build.Emphasis(beat = 0, effect = "pulse")
+        val preview = StageEffectPreview("s", "target", null, emphasis, 500, restStep = 0)
+        val scene = assertNotNull(StagePreviewDocuments.scene(deck, preview, specimens = specimens))
+        val plan = SegmentPlanner.planSegment(scene.document, "s", scene.to.frame, specimens = specimens)
+        assertTrue(plan.tracks.none { it.nodeId == "sp" }, "the specimen plays nothing on the previewed step")
+        assertTrue(plan.tracks.any { it.nodeId == "target" }, "the target plays")
+        // The track that already played keeps its step; the one still to come moves on with the slide.
+        val tracks = assertNotNull(scene.played().single().nodes.single { it.id == "sp" }.specimen).tracks
+        assertEquals(mapOf("grow" to 2, "fade" to 0), tracks.mapValues { it.value.beat })
     }
 
     @Test

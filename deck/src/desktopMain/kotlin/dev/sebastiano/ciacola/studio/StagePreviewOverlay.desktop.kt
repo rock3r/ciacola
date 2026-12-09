@@ -39,24 +39,27 @@ import dev.sebastiano.ciacola.timeline.StageTransitionPreview
  * stage. It draws a small copy of [document] in its own [RenderSession], so the live stage, the
  * document, the undo history and the playhead are never touched: when [preview] goes back to
  * `null` this draws nothing and the stage underneath shows exactly as before. It shows only while
- * the stage is on one of the preview's slides ([presentedSlideId]). A play-once preview calls
- * [onFinished] with itself when it is done.
+ * the stage is on one of the preview's slides ([presentedSlideId]). An effect preview without a
+ * rest step of its own rests on [presentedStep], the step the stage shows. A play-once preview
+ * calls [onFinished] with itself when it is done.
  */
 @Composable
 internal fun StagePreviewOverlay(
     preview: StagePreview?,
     document: DeckDocument,
     presentedSlideId: String?,
+    presentedStep: Int,
     onFinished: (StagePreview) -> Unit,
 ) {
     if (preview == null || !preview.showsOn(presentedSlideId)) return
-    // The scene is built once per preview: a play-once preview follows the edit it plays.
-    val scene = remember(preview) { StagePreviewDocuments.scene(document, preview) }
+    val base = LocalDocumentRenderConfig.current
+    // The scene is built once per preview: a play-once preview follows the edit it plays. An effect
+    // preview rests on the step the stage shows when it starts.
+    val scene = remember(preview) { StagePreviewDocuments.scene(document, preview, presentedStep, base.specimens) }
     if (scene == null) {
         LaunchedEffect(preview) { if (preview.once) onFinished(preview) }
         return
     }
-    val base = LocalDocumentRenderConfig.current
     val config = remember(base) {
         base.copy(
             isEditMode = false,
