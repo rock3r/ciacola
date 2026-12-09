@@ -498,8 +498,11 @@ internal object TwoConditionPartitioner {
                 continue
             }
 
-            // Split line into word runs separated by plain undecorated whitespace.
-            // Spaces carrying Underline, LineThrough, or non-transparent background stay attached.
+            // Split the line into runs at plain, undecorated whitespace. The planner's delivery words
+            // (TextTokenizer.deliveryWordRanges) split at every whitespace character, so each run is
+            // one or more whole delivery words. Whitespace that draws something (Underline,
+            // LineThrough or a background) stays inside its run: splitting there would show a seam,
+            // so words joined by it are one piece that plays on the union of their rows.
             var cursor = lineStart
             while (cursor < lineEnd) {
                 while (cursor < lineEnd && raw[cursor].isWhitespace() && !hasSpaceVisibleDecoration(text, style, cursor)) {

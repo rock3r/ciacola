@@ -73,11 +73,41 @@ object TextTokenizer {
         return rangesToTokens(text, ranges)
     }
 
+    /**
+     * The pieces a text build delivers [by]: the single segmenter shared by the planner (slots,
+     * stagger ranks and manual-delay addresses), the timeline rows, the Inspector's piece count,
+     * lint, fragment provenance and the renderer's partition.
+     *
+     * - `paragraph`: each hard line that holds a visible character.
+     * - `word`: each run of non-whitespace characters, as Keynote splits words. Punctuation stays
+     *   with the word it touches, so `…we`, `word,` and `(a)` are one word each.
+     * - `character`: each extended grapheme cluster (UAX #29) that is not whitespace.
+     */
     fun tokenizeForDelivery(text: String, by: DeliveryBy): List<TextToken> = when (by) {
-        DeliveryBy.Paragraph -> tokenize(text, MorphBy.Line)
-        DeliveryBy.Word -> tokenize(text, MorphBy.Word)
+        DeliveryBy.Paragraph -> tokenize(text, MorphBy.Line).filterNot { tok -> tok.text.all { it.isWhitespace() } }
+        DeliveryBy.Word -> rangesToTokens(text, deliveryWordRanges(text))
         DeliveryBy.Character -> tokenize(text, MorphBy.Character)
         DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> emptyList()
+    }
+
+    /** Tokens for [unit]: a morph unit ([MorphBy]) or a delivery unit ([DeliveryBy]). */
+    fun tokenizeFragments(text: String, unit: FragmentUnit): List<TextToken> = when (unit) {
+        is MorphBy -> tokenize(text, unit)
+        is DeliveryBy -> tokenizeForDelivery(text, unit)
+    }
+
+    /** The UTF-16 ranges of the whitespace-separated words in [text]; line breaks separate too. */
+    fun deliveryWordRanges(text: String): List<TextRange> {
+        val out = ArrayList<TextRange>()
+        var i = 0
+        while (i < text.length) {
+            while (i < text.length && text[i].isWhitespace()) i++
+            if (i >= text.length) break
+            val start = i
+            while (i < text.length && !text[i].isWhitespace()) i++
+            out += TextRange(start, i)
+        }
+        return out
     }
 
     fun tokenizeWords(text: String): List<TextToken> = tokenize(text, MorphBy.Word)

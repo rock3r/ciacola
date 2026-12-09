@@ -529,7 +529,7 @@ object DeckStructureEdits {
         beat: Int,
         allBeats: Boolean,
         transformValue: (RichTextValue) -> RichTextValue,
-        remap: (oldText: String, newText: String, manual: Map<String, Int>, by: MorphBy, isExit: Boolean) -> ManualDelayRemapResult,
+        remap: (oldText: String, newText: String, manual: Map<String, Int>, by: FragmentUnit, isExit: Boolean) -> ManualDelayRemapResult,
     ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
         val notices = mutableListOf<ManualDelayRemapNotice>()
         var editedOldText: String? = null

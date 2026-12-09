@@ -60,14 +60,17 @@ object FragmentProvenance {
     /**
      * Parses a manual-delay key such as `"function#0"` or `"-shader#1"`.
      * Returns `null` if the string does not match the `<token>#<nonNegativeInt>` format.
+     *
+     * Only Magic Move keys carry the `-` exit prefix. A delivery word such as `-a` keeps its
+     * hyphen, so pass [allowExitPrefix] `false` for delivery keys.
      */
-    fun parseAddress(address: String): ParsedFragmentAddress? {
+    fun parseAddress(address: String, allowExitPrefix: Boolean = true): ParsedFragmentAddress? {
         val hashIdx = address.lastIndexOf('#')
         if (hashIdx <= 0 || hashIdx == address.lastIndex) return null
         val occ = address.substring(hashIdx + 1).toIntOrNull() ?: return null
         if (occ < 0) return null
         val rawPrefix = address.substring(0, hashIdx)
-        val isExit = rawPrefix.startsWith('-') && rawPrefix.length > 1
+        val isExit = allowExitPrefix && rawPrefix.startsWith('-') && rawPrefix.length > 1
         val tokenText = if (isExit) rawPrefix.substring(1) else rawPrefix
         if (tokenText.isEmpty()) return null
         return ParsedFragmentAddress(isExit = isExit, tokenText = tokenText, occurrence = occ)
@@ -92,13 +95,13 @@ object FragmentProvenance {
         oldText: String,
         edit: TextRangeEdit,
         manual: Map<String, Int>,
-        by: MorphBy,
+        by: FragmentUnit,
         editingExitSource: Boolean = false,
     ): ManualDelayRemapResult {
         if (manual.isEmpty()) return ManualDelayRemapResult(emptyMap(), emptyList())
         val newText = edit.applyTo(oldText)
-        val oldTokens = TextTokenizer.tokenize(oldText, by)
-        val newTokens = TextTokenizer.tokenize(newText, by)
+        val oldTokens = TextTokenizer.tokenizeFragments(oldText, by)
+        val newTokens = TextTokenizer.tokenizeFragments(newText, by)
 
         val oldByKey = oldTokens.associateBy { it.address }
         val newByRange = newTokens.associateBy { it.start to it.endExclusive }
@@ -107,7 +110,7 @@ object FragmentProvenance {
         val notices = mutableListOf<ManualDelayRemapNotice>()
 
         for ((rawKey, delayMs) in manual) {
-            val parsed = parseAddress(rawKey)
+            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy)
             if (parsed == null || parsed.isExit != editingExitSource) {
                 updated[rawKey] = delayMs
                 continue
@@ -157,18 +160,18 @@ object FragmentProvenance {
         oldText: String,
         newText: String,
         manual: Map<String, Int>,
-        by: MorphBy,
+        by: FragmentUnit,
         editingExitSource: Boolean = false,
     ): ManualDelayRemapResult {
         if (manual.isEmpty()) return ManualDelayRemapResult(emptyMap(), emptyList())
-        val oldCounts = TextTokenizer.tokenize(oldText, by).groupingBy { it.text }.eachCount()
-        val newCounts = TextTokenizer.tokenize(newText, by).groupingBy { it.text }.eachCount()
+        val oldCounts = TextTokenizer.tokenizeFragments(oldText, by).groupingBy { it.text }.eachCount()
+        val newCounts = TextTokenizer.tokenizeFragments(newText, by).groupingBy { it.text }.eachCount()
 
         val updated = LinkedHashMap<String, Int>()
         val notices = mutableListOf<ManualDelayRemapNotice>()
 
         for ((rawKey, delayMs) in manual) {
-            val parsed = parseAddress(rawKey)
+            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy)
             if (parsed == null || parsed.isExit != editingExitSource) {
                 updated[rawKey] = delayMs
                 continue
@@ -199,17 +202,17 @@ object FragmentProvenance {
         oldText: String,
         newText: String,
         manual: Map<String, Int>,
-        by: MorphBy,
+        by: FragmentUnit,
         addressPrefix: String,
         editingExitSource: Boolean = false,
     ): List<DocumentIssue> {
         if (manual.isEmpty() || oldText == newText) return emptyList()
-        val oldCounts = TextTokenizer.tokenize(oldText, by).groupingBy { it.text }.eachCount()
-        val newCounts = TextTokenizer.tokenize(newText, by).groupingBy { it.text }.eachCount()
+        val oldCounts = TextTokenizer.tokenizeFragments(oldText, by).groupingBy { it.text }.eachCount()
+        val newCounts = TextTokenizer.tokenizeFragments(newText, by).groupingBy { it.text }.eachCount()
 
         val issues = mutableListOf<DocumentIssue>()
         for (rawKey in manual.keys) {
-            val parsed = parseAddress(rawKey) ?: continue
+            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy) ?: continue
             if (parsed.isExit != editingExitSource) continue
             val oldCount = oldCounts[parsed.tokenText] ?: 0
             val newCount = newCounts[parsed.tokenText] ?: 0
@@ -253,7 +256,7 @@ object FragmentProvenance {
                     when (build) {
                         is Build.Enter -> {
                             val manual = build.stagger?.manual.orEmpty()
-                            val by = deliveryToMorphBy(build.by) ?: continue
+                            val by = deliveryTextUnit(build.by) ?: continue
                             if (manual.isEmpty()) continue
                             val oldText = JsonMergePatch.resolveNodeAtBeat(oldNode, build.beat).text?.value?.plainText.orEmpty()
                             val newText = JsonMergePatch.resolveNodeAtBeat(newNode, build.beat).text?.value?.plainText.orEmpty()
@@ -261,7 +264,7 @@ object FragmentProvenance {
                         }
                         is Build.Exit -> {
                             val manual = build.stagger?.manual.orEmpty()
-                            val by = deliveryToMorphBy(build.by) ?: continue
+                            val by = deliveryTextUnit(build.by) ?: continue
                             if (manual.isEmpty()) continue
                             val prevBeat = (build.beat - 1).coerceAtLeast(0)
                             val oldText = JsonMergePatch.resolveNodeAtBeat(oldNode, prevBeat).text?.value?.plainText.orEmpty()
@@ -270,7 +273,7 @@ object FragmentProvenance {
                         }
                         is Build.Emphasis -> {
                             val manual = build.stagger?.manual.orEmpty()
-                            val by = deliveryToMorphBy(build.by) ?: continue
+                            val by = deliveryTextUnit(build.by) ?: continue
                             if (manual.isEmpty()) continue
                             val oldText = JsonMergePatch.resolveNodeAtBeat(oldNode, build.beat).text?.value?.plainText.orEmpty()
                             val newText = JsonMergePatch.resolveNodeAtBeat(newNode, build.beat).text?.value?.plainText.orEmpty()
@@ -351,10 +354,9 @@ object FragmentProvenance {
         return map
     }
 
-    private fun deliveryToMorphBy(by: DeliveryBy): MorphBy? = when (by) {
-        DeliveryBy.Paragraph -> MorphBy.Paragraph
-        DeliveryBy.Word -> MorphBy.Word
-        DeliveryBy.Character -> MorphBy.Character
+    /** The delivery unit of a text build, or `null` when [by] does not split text. */
+    private fun deliveryTextUnit(by: DeliveryBy): FragmentUnit? = when (by) {
+        DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character -> by
         DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> null
     }
 
@@ -402,7 +404,7 @@ object FragmentProvenance {
         editedBeat: Int,
         oldText: String,
         newText: String,
-        remap: (manual: Map<String, Int>, by: MorphBy, isExit: Boolean) -> ManualDelayRemapResult,
+        remap: (manual: Map<String, Int>, by: FragmentUnit, isExit: Boolean) -> ManualDelayRemapResult,
         noticesOut: MutableList<ManualDelayRemapNotice>,
     ): NodeSpec {
         fun textAtBeat(n: NodeSpec, b: Int): String =
@@ -416,7 +418,7 @@ object FragmentProvenance {
 
         fun remapSide(
             manual: Map<String, Int>,
-            by: MorphBy,
+            by: FragmentUnit,
             beforeText: String,
             afterText: String,
             isExit: Boolean,
@@ -478,7 +480,7 @@ object FragmentProvenance {
                 }
                 is Build.Enter -> {
                     val stagger = build.stagger
-                    val by = deliveryToMorphBy(build.by)
+                    val by = deliveryTextUnit(build.by)
                     if (stagger != null && by != null && stagger.manual.isNotEmpty()) {
                         val before = textAtBeat(nodeBefore, build.beat)
                         val after = textAtBeat(nodeAfter, build.beat)
@@ -490,7 +492,7 @@ object FragmentProvenance {
                 }
                 is Build.Exit -> {
                     val stagger = build.stagger
-                    val by = deliveryToMorphBy(build.by)
+                    val by = deliveryTextUnit(build.by)
                     if (stagger != null && by != null && stagger.manual.isNotEmpty()) {
                         val exitBeat = if (build.beat > 0) build.beat - 1 else build.beat
                         val before = textAtBeat(nodeBefore, exitBeat)
@@ -503,7 +505,7 @@ object FragmentProvenance {
                 }
                 is Build.Emphasis -> {
                     val stagger = build.stagger
-                    val by = deliveryToMorphBy(build.by)
+                    val by = deliveryTextUnit(build.by)
                     if (stagger != null && by != null && stagger.manual.isNotEmpty()) {
                         val before = textAtBeat(nodeBefore, build.beat)
                         val after = textAtBeat(nodeAfter, build.beat)
@@ -570,7 +572,7 @@ object FragmentProvenance {
         nodeId: String,
         oldText: String,
         newText: String,
-        remap: (manual: Map<String, Int>, by: MorphBy, isExit: Boolean) -> ManualDelayRemapResult,
+        remap: (manual: Map<String, Int>, by: FragmentUnit, isExit: Boolean) -> ManualDelayRemapResult,
         noticesOut: MutableList<ManualDelayRemapNotice>,
     ): DeckDocument {
         val slideIdx = documentAfter.slides.indexOfFirst { it.id == slideId }
@@ -583,7 +585,7 @@ object FragmentProvenance {
 
         fun remapManual(
             manual: Map<String, Int>,
-            by: MorphBy,
+            by: FragmentUnit,
             before: String,
             after: String,
             isExit: Boolean,

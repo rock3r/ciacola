@@ -311,8 +311,11 @@ sealed interface RichTextValue {
     }
 }
 
+/** How text splits into addressable fragments: a morph unit ([MorphBy]) or a delivery unit ([DeliveryBy]). */
+sealed interface FragmentUnit
+
 @Serializable
-enum class MorphBy {
+enum class MorphBy : FragmentUnit {
     @SerialName("word") Word,
     @SerialName("character") Character,
     @SerialName("line") Line,
@@ -682,7 +685,7 @@ enum class StaggerDistribution {
 }
 
 @Serializable
-enum class DeliveryBy {
+enum class DeliveryBy : FragmentUnit {
     @SerialName("whole") Whole,
     @SerialName("child") Child,
     @SerialName("paragraph") Paragraph,
