@@ -2,8 +2,16 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyPress
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -25,7 +33,7 @@ import kotlin.test.assertTrue
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 
 /** Picking a curve preset plays the animation once on stage with the new curve, and stops when the person moves on. */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class CurvePresetStagePreviewTest {
 
     private val pop: Curve = checkNotNull(CurvePresetCatalog.find("keynote.pop")).curve
@@ -178,5 +186,42 @@ class CurvePresetStagePreviewTest {
         waitForIdle()
         assertNull(controller.stagePreview, "Esc stops the preview")
         assertEquals(ref.trackId, (controller.selection as? DocumentTimelineSelection.Track)?.trackId, "and keeps the selection")
+    }
+
+    @Test
+    fun `a held Esc stops the preview once and does not walk on down the Escape chain`() = runComposeUiTest {
+        val controller = controllerOnFirstSlide()
+        controller.selectTrack(controller.buildTrack("s1:prose").trackId)
+        // Stands in for the stage's Escape chain, which clears the selected element once per press.
+        var chainHits = 0
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(
+                    Modifier
+                        .size(480.dp, 1400.dp)
+                        .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { chainHits++ },
+                ) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-inspector-curve-pop", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertTrue(controller.stagePreview?.once == true)
+        onNodeWithTag("ciacola-inspector-curve-quick", useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        fun escape(type: KeyEventType) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
+
+        escape(KeyEventType.KeyDown)
+        assertNull(controller.stagePreview, "the first press stops the preview")
+        escape(KeyEventType.KeyDown)
+        escape(KeyEventType.KeyDown)
+        assertEquals(0, chainHits, "the auto-repeats of that press stay with it")
+
+        escape(KeyEventType.KeyUp)
+        escape(KeyEventType.KeyDown)
+        assertEquals(1, chainHits, "a new press goes on down the chain")
     }
 }

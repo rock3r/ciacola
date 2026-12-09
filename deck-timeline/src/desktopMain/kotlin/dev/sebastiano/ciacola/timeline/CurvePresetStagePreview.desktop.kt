@@ -14,6 +14,7 @@ import java.awt.Toolkit
 import java.awt.event.AWTEventListener
 import java.awt.event.MouseEvent
 import kotlinx.coroutines.flow.first
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -102,7 +103,10 @@ internal fun rememberPlayOncePreviewPlaying(controller: DocumentTimelineControll
 /**
  * `Esc` ([StudioActions.Cancel]) stops a play-once preview. Pass [enabled] only while one plays (see
  * [rememberPlayOncePreviewPlaying]) and no text field has focus, so otherwise the next binding of the
- * Escape chain gets the key.
+ * Escape chain gets the key. Once per press, as in the stage's Escape chain: stopping the preview turns
+ * this binding off, and a held Esc must not walk on and clear the selection.
  */
 internal fun Modifier.playOncePreviewCancelBinding(controller: DocumentTimelineController, enabled: Boolean): Modifier =
-    shortcut(StudioActions.Cancel, enabled = enabled) { controller.stopPlayOncePreview() }
+    shortcut(StudioActions.Cancel, enabled = enabled, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+        controller.stopPlayOncePreview()
+    }
