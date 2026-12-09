@@ -98,6 +98,7 @@ class ContentEffectBuilderReuseTest {
                 builder.uniform("uProgress", progress)
                 val dir = EffectArgs.Empty.direction8("direction", EffectDirection8.TopLeftToBottomRight).unitVector()
                 builder.uniform("uDir", dir.x, dir.y)
+                builder.uniform("uInk", 0f, 0f, 1f, 1f)
                 builder.uniform("uHighlightColor", 1f, 1f, 1f, 1f)
                 builder.uniform("uIntensity", 1.15f)
                 builder.uniform("uIsEmphasis", 1f)

@@ -237,13 +237,15 @@ actual fun Modifier.applyDocumentContentEffect(
 actual fun Modifier.applyDocumentContentEffect(
     effectProvider: () -> ContentEffectInvocation?,
     reducedMotion: Boolean,
+    ink: ContentEffectInk?,
 ): Modifier = this.applyContentEffectDynamic(
     effectIdProvider = { effectProvider()?.effectId },
     kindProvider = { effectProvider()?.kind ?: EffectBuildKind.Enter },
     progressProvider = { effectProvider()?.progress ?: 1f },
     argsProvider = { effectProvider()?.args ?: EffectArgs.Empty },
     reducedMotion = reducedMotion,
-)
+    inkProvider = { ink?.fractions },
+).let { if (ink != null) it.contentEffectInkProbe(ink, active = { effectProvider() != null }) else it }
 
 @Composable
 actual fun DocumentShapePayloadView(

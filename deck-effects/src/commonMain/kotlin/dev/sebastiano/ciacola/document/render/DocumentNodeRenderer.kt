@@ -601,6 +601,7 @@ internal fun DocumentNodeItem(
     // Apply Content-tier SkSL shader effect if active.
     // `emerge` and `melt` on a glass loupe are drawn by the lens itself (DocumentLoupeContainer).
     if (desc.canHaveContentEffect) {
+        val contentInk = remember { ContentEffectInk() }
         nodeModifier = nodeModifier.applyDocumentContentEffect(
             effectProvider = {
                 val ce = evalProvider().contentEffect
@@ -611,6 +612,7 @@ internal fun DocumentNodeItem(
                 }
             },
             reducedMotion = ctx.reducedMotion,
+            ink = contentInk,
         )
     }
 

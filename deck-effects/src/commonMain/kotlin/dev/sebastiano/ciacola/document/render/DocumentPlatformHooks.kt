@@ -150,10 +150,14 @@ expect fun Modifier.applyDocumentContentEffect(
     reducedMotion: Boolean,
 ): Modifier
 
-/** Deferred [applyDocumentContentEffect] reading [effectProvider] inside `graphicsLayer`. */
+/**
+ * Deferred [applyDocumentContentEffect] reading [effectProvider] inside `graphicsLayer`. When [ink]
+ * is given, the effect sweeps across the content's measured ink rather than the whole frame.
+ */
 expect fun Modifier.applyDocumentContentEffect(
     effectProvider: () -> ContentEffectInvocation?,
     reducedMotion: Boolean,
+    ink: ContentEffectInk? = null,
 ): Modifier
 
 /** Renders a document `text` node via `DeckTextRenderer` (`MagicTextV2Renderer`) with deferred content and optional `surface` framing. */

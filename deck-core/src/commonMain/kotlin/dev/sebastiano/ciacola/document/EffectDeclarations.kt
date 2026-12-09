@@ -457,7 +457,7 @@ class BuildEffectRegistry(
                     tier = EffectTier.Layer,
                     supportsPieceDelivery = true,
                     args = listOf(
-                        ParamSpec.FloatParam("fromScale", label = "Start scale", defaultValue = 0.8f, range = 0.01f..20f),
+                        ParamSpec.FloatParam("fromScale", label = "Start scale", defaultValue = 0.01f, range = 0.01f..20f),
                         ParamSpec.FloatParam("toScale", label = "End scale", defaultValue = 1f, range = 0.01f..20f),
                         ParamSpec.FloatParam("scaleDelay", label = "Scale delay", defaultValue = 0f, range = 0f..0.85f, step = 0.01f),
                         ParamSpec.ChoiceParam("axis", label = "Axis", defaultValue = "both", choices = listOf("both", "x", "y")),
@@ -471,6 +471,10 @@ class BuildEffectRegistry(
                     id = "pop",
                     tier = EffectTier.Layer,
                     supportsPieceDelivery = true,
+                    args = listOf(
+                        ParamSpec.FloatParam("initialScale", label = "Start scale", defaultValue = 0.25f, range = 0.01f..0.99f, step = 0.01f),
+                        ParamSpec.FloatParam("overshootScale", label = "Overshoot", defaultValue = 1.12f, range = 1f..2.5f, step = 0.01f),
+                    ),
                     defaultDurationMs = 450,
                 ),
                 BuildEffectDeclaration(
@@ -478,7 +482,7 @@ class BuildEffectRegistry(
                     tier = EffectTier.Layer,
                     supportsPieceDelivery = true,
                     args = listOf(
-                        ParamSpec.FloatParam("radius", label = "Blur radius", defaultValue = 24f, range = 0f..200f, unit = "px"),
+                        ParamSpec.FloatParam("radius", label = "Blur radius", defaultValue = 32f, range = 0f..200f, unit = "px"),
                     ),
                     defaultDurationMs = 500,
                 ),
@@ -548,8 +552,8 @@ class BuildEffectRegistry(
                     supportsPieceDelivery = true,
                     isEmphasis = true,
                     args = listOf(
-                        ParamSpec.FloatParam("amplitude", label = "Amplitude", defaultValue = 6f, range = 0f..90f, unit = "°"),
-                        ParamSpec.IntParam("cycles", label = "Cycles", defaultValue = 3, range = 1..20),
+                        ParamSpec.FloatParam("amplitude", label = "Amplitude", defaultValue = 4.5f, range = 0f..90f, unit = "°"),
+                        ParamSpec.IntParam("cycles", label = "Cycles", defaultValue = 4, range = 1..20),
                     ),
                     defaultDurationMs = 500,
                 ),

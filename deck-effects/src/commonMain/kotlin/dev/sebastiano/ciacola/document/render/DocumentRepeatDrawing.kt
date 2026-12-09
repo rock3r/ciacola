@@ -112,7 +112,10 @@ internal fun Modifier.documentRepeat(
         // A preset's fade of its borrowed copies does not apply to the node's own repeat.
         val effective = if (nodeRepeat != null && m != null && m.copiesAlpha != 1f) m.copy(copiesAlpha = 1f) else m
         // Node space is in stage units (one unit per px, see toStageDp), the repeat's own unit.
-        val copies = RepeaterMath.layout(spec, size.width, size.height, effective)
+        // A preset's own field (no node repeat) tiles what the node draws: short text in a wide
+        // frame would otherwise be spaced by the empty frame, and its rows would run into each other.
+        val (gridW, gridH) = if (nodeRepeat == null) fallbackGridSize(size) else size.width to size.height
+        val copies = RepeaterMath.layout(spec, gridW, gridH, effective)
         if (spec.colors != null && colorsFor !== spec) {
             fromColor = colorResolver.resolve(spec.colors?.from, Color.Black)
             toColor = colorResolver.resolve(spec.colors?.to, Color.Black)
@@ -121,6 +124,16 @@ internal fun Modifier.documentRepeat(
         val originalAlpha = if (spec.original) (effective?.originalAlpha ?: 1f) else 0f
         drawRepeated(state, copies, fromColor, toColor, originalAlpha)
     }
+}
+
+/**
+ * The size a preset's fallback grid is spaced by: the ink this content draws on this frame, or the
+ * frame when the ink cannot be measured, so the copies tile the text, not the empty frame.
+ */
+private fun ContentDrawScope.fallbackGridSize(frame: Size): Pair<Float, Float> {
+    val ink = measuredInkBounds { drawContent() }
+    if (ink == null || ink.isEmpty) return frame.width to frame.height
+    return ink.width to ink.height
 }
 
 /**

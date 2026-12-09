@@ -419,11 +419,19 @@ internal object MagicTextV2Drawing {
             val timing = timings[i]
             val piece = timing.piece
             val rawP = timing.rawProgressAt(elapsedMs)
+            // Where the piece sits and its font size, for effects that vary per piece (`jiggle`).
+            // No text bounds: the glyph presets that read them keep their per-piece behaviour.
             val ctx = EffectEvalContext(
                 nodeBounds = piece.boundingBox,
                 stageSize = stageSize,
                 density = density,
                 reducedMotion = false,
+                piece = PieceContext(
+                    index = i,
+                    count = timings.size,
+                    line = piece.line,
+                    emPx = piece.dominantFontSizeSp.sp.toPx(),
+                ),
             )
             val layerState = BuildEffects.evaluateLayer(
                 effectId = eff.effectId,
