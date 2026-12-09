@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -121,7 +122,8 @@ internal fun selectionHaloFor(slideBackground: Color): Color =
  *   smart guides for alignment, equal spacing and text baselines, `⌘`/`Ctrl` disables snap, `Shift` locks the
  *   dominant axis) and commits ONE undo step.
  * - Selection chrome: 1.5dp accent outline with a halo, clipped to the slide, a unified bounding box for multi-selections,
- *   8dp resize handles 4dp outside the frame, and a dimension pill only while dragging or resizing.
+ *   8dp resize handles 4dp outside the frame, and a dimension pill only while dragging or resizing. A single
+ *   node that draws turned gets a turned outline and turned handles, as in Keynote.
  * - The inline text editor keeps local `⌘Z` and records real UTF-16 range provenance.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -294,6 +296,19 @@ fun DocumentStageDirectEditOverlay(
         return Rect(bounds.left, bounds.top, bounds.left + bw, bounds.top + bh)
     }
 
+    // The turned frame of a node that draws turned (null when it draws level), for [layoutOverride] or its own layout.
+    // A node that draws less than its frame (a code card that hugs its code) keeps its axis-aligned chrome.
+    fun nodeTurnedQuad(n: NodeSpec, layoutOverride: Rect? = null): StageQuad? = if (contentOf(n) != null) {
+        null
+    } else {
+        DocumentElementArrangeOps.nodeDrawnStageQuad(
+            controller = controller,
+            nodeId = n.id,
+            stageBoundsProvider = { id -> inspectionRegistry?.nodes?.get(id)?.stageBounds },
+            layoutOverride = layoutOverride ?: chromeLayoutOf(n),
+        )
+    }
+
     smartGuides.spaceProvider = { moving ->
         buildStageSmartGuideSpace(
             controller = controller,
@@ -350,6 +365,8 @@ fun DocumentStageDirectEditOverlay(
                 if (n.interactive != null) return@mapNotNull null
                 val r = nodeStageRect(n) ?: return@mapNotNull null
                 if (!r.contains(stagePt)) return@mapNotNull null
+                // A turned node takes the pointer inside its turned frame (8 px of slack), not in the corners of its bounds.
+                if (nodeTurnedQuad(n)?.contains(stagePt, marginStage = 8f / latestSafeScale) == false) return@mapNotNull null
                 Triple(n, r.width * r.height, idx)
             }
             .minWithOrNull(compareBy<Triple<NodeSpec, Float, Int>> { it.second }.thenByDescending { it.third })
@@ -628,6 +645,7 @@ fun DocumentStageDirectEditOverlay(
                 layoutRect = { nodeStageBounds(it) },
                 drawnRect = { n, layout -> nodeDrawnBounds(n, layout) },
                 transformedRect = { n, layout -> nodeDrawnBounds(n, layout, clipToContent = false) },
+                turnedQuad = { n, layout -> nodeTurnedQuad(n, layout) },
             )
         }
 
@@ -749,6 +767,8 @@ private fun StageSelectionChrome(
     drawnRect: (NodeSpec, Rect) -> Rect?,
     /** [drawnRect] without the content clip: the linear layout-to-drawn map the handle drag inverts. */
     transformedRect: (NodeSpec, Rect) -> Rect? = drawnRect,
+    /** The turned frame a node draws at for a layout rect, or `null` when it draws level. */
+    turnedQuad: (NodeSpec, Rect) -> StageQuad? = { _, _ -> null },
 ) {
     val density = LocalDensity.current
     val accent = inspectorAccent()
@@ -797,6 +817,17 @@ private fun StageSelectionChrome(
         )
     }
 
+    // A single selected node that draws turned shows a turned frame with turned handles, as in Keynote.
+    val single = selectedIds.singleOrNull()
+    val singleRect = single?.let { displayRects[it] }
+    val singleNode = single?.let { id -> resolvedNodes.firstOrNull { it.id == id } }
+    val singleTurned = if (singleNode != null && singleRect != null) {
+        layoutRects[singleNode.id]?.let { layout ->
+            turnedQuad(singleNode, layout)?.let { quad -> StageTurnedFrame(quad, layout) { r -> turnedQuad(singleNode, r) } }
+        }
+    } else {
+        null
+    }
     val selectedStageRects = selectedIds.mapNotNull { id -> displayRects[id]?.let { id to it } }.toMap()
     val selectedRects = selectedStageRects.values.map { it.scaled(safeScale) }
     val unionStage = if (selectedStageRects.size > 1) StageArrangeMath.unionBounds(selectedStageRects.values) else null
@@ -817,11 +848,17 @@ private fun StageSelectionChrome(
             val stroke = 1.5.dp.toPx()
             val notVisibleNow = notVisibleNowState.value
             // Multi-selection: ONE union frame (no per-node outlines competing with it).
-            val outline = union ?: selectedRects.first()
-            if (notVisibleNow) {
-                drawNotVisibleNowOutline(outline, accent, halo, stroke)
-            } else {
-                drawHaloOutline(outline, accent, halo, stroke)
+            val turnedPx = singleTurned?.quad?.takeIf { union == null }?.scaled(safeScale)
+            val outline = union ?: turnedPx?.let { q ->
+                Rect(Offset(q.center.x - q.width / 2f, q.center.y - q.height / 2f), Size(q.width, q.height))
+            } ?: selectedRects.first()
+            // A turned frame is its level rect drawn turned about its centre.
+            rotate(degrees = turnedPx?.angleDegrees?.toFloat() ?: 0f, pivot = outline.center) {
+                if (notVisibleNow) {
+                    drawNotVisibleNowOutline(outline, accent, halo, stroke)
+                } else {
+                    drawHaloOutline(outline, accent, halo, stroke)
+                }
             }
         }
         if (union != null) {
@@ -849,8 +886,6 @@ private fun StageSelectionChrome(
         )
     }
 
-    val single = selectedIds.singleOrNull()
-    val singleRect = single?.let { displayRects[it] }
     if (single != null && singleRect != null && controller.inlineEditingNodeId != single) {
         StageSelectionHandlesOverlay(
             nodeId = single,
@@ -868,6 +903,7 @@ private fun StageSelectionChrome(
                     { drawn: Rect -> NodeDrawTransform.layoutForDrawn({ transformedRect(node, it) ?: it }, reference, drawn) }
                 },
             rotateState = rotateState,
+            turnedFrame = singleTurned,
         )
         resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
     }
@@ -898,6 +934,8 @@ private fun StageSelectionChrome(
             obstaclesPx = displayRects.filterKeys { it !in activeIds }.values.map { it.scaled(safeScale) } +
                 activeStage.scaled(safeScale) +
                 activeIds.mapNotNull { controller.stageBoundsProvider?.invoke(it)?.scaled(safeScale) },
+            // The angle shows beside the pointer while it turns, as in Keynote.
+            pointerPx = rotateState.pointer?.takeIf { rotateReadout != null },
         )
     }
 }

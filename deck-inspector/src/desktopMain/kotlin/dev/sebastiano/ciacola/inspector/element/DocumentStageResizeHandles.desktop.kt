@@ -11,12 +11,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.jewel.ui.theme.tooltipStyle
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -30,7 +36,9 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -257,8 +265,11 @@ internal fun computeDimensionPillPlacement(
  *
  * A drag that starts with the primary modifier down (`⌘` on macOS, `Ctrl` elsewhere) rotates
  * instead, as in Keynote: every selected node turns about its own centre by the angle the pointer
- * sweeps around the frame's centre, and Shift snaps to 15° steps. [rotateState] carries the angle
- * readout to the stage.
+ * sweeps around the frame's centre, and Shift snaps to 45° steps. While the modifier is held over a
+ * handle, the handle shows the rotate cursor. [rotateState] carries the angle readout to the stage.
+ *
+ * With [turnedFrame] (a single node that draws turned), the handles sit on the turned frame, as in
+ * Keynote, and a drag resizes the node along its own axes with the opposite handle held in place.
  */
 @Composable
 internal fun StageSelectionHandlesOverlay(
@@ -272,6 +283,7 @@ internal fun StageSelectionHandlesOverlay(
     groupStartRects: Map<String, Rect>? = null,
     drawnToLayout: ((Rect) -> Rect)? = null,
     rotateState: StageRotateState? = null,
+    turnedFrame: StageTurnedFrame? = null,
 ) {
     val density = LocalDensity.current
     val handlePx = with(density) { STAGE_HANDLE_SIZE.toPx() }
@@ -290,6 +302,16 @@ internal fun StageSelectionHandlesOverlay(
     val latestGroup by rememberUpdatedState(groupStartRects)
     val latestDrawnToLayout by rememberUpdatedState(drawnToLayout)
     val latestRotateState by rememberUpdatedState(rotateState)
+    val latestTurned by rememberUpdatedState(turnedFrame.takeIf { groupStartRects == null })
+    val turnedPx = latestTurned?.quad?.scaled(stageScale)
+    // Whether the rotate modifier is down. Key presses update the window's modifiers, so the cursor
+    // changes without a pointer move; pointer events over a handle also carry them. The latest wins.
+    var rotateModifierDown by remember { mutableStateOf(false) }
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo) {
+        snapshotFlow { isStageRotateModifierDown(windowInfo.keyboardModifiers) }.collect { rotateModifierDown = it }
+    }
+    val rotateDragRunning = rotateState?.activeHandle?.first == nodeId
     val smartGuides = LocalStageSmartGuides.current
     val textPayload = if (groupStartRects == null) controller.selectedResolvedNode()?.text else null
     // A text box hugs its text: only its width resizes, from the side handles.
@@ -303,20 +325,35 @@ internal fun StageSelectionHandlesOverlay(
     )
 
     // Keyed: side handles come and go as a drag reshapes the frame, and the dragged handle keeps its gesture.
-    val handles = stageHandlesFor(box, handlePx, isTextBox).let { shown ->
+    // A turned frame's edges are its own sides, not the axis-aligned box around it.
+    val edgeBox = turnedPx?.let { Rect(0f, 0f, it.width, it.height) } ?: box
+    val handles = stageHandlesFor(edgeBox, handlePx, isTextBox).let { shown ->
         // A rotate drag keeps its handle even when the turned bounds would hide it.
         val rotating = rotateState?.activeHandle?.takeIf { (owner, h) -> owner == nodeId && h !in shown }?.second
         if (rotating != null) shown + rotating else shown
     }
     for (handle in handles) key(handle) {
-        val center = stageHandleCenter(handle, box, outsetPx, handlePx)
+        val center = turnedPx?.let { stageHandleCenter(handle, it, outsetPx, handlePx) } ?: stageHandleCenter(handle, box, outsetPx, handlePx)
+        val showRotate = rotateModifierDown || rotateDragRunning
+        val resizeCursor = turnedPx?.let { resizeCursorFor(stageHandleDirection(handle, it)) } ?: handle.awtCursor
+        val resizeIcon = remember(resizeCursor) { PointerIcon(Cursor.getPredefinedCursor(resizeCursor)) }
+        val icon = if (showRotate) StageRotateCursor.pointerIcon else resizeIcon
         // The hit box moves while a rotation turns the drawn bounds; the drag reads where it is now.
         val latestHitOrigin by rememberUpdatedState(Offset(center.x - halfHitPx, center.y - halfHitPx))
         Box(
             modifier = Modifier
                 .offset { IntOffset((center.x - halfHitPx).roundToInt(), (center.y - halfHitPx).roundToInt()) }
                 .size(hitSizeDp)
-                .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(handle.awtCursor)))
+                .semantics { stageHandleCursor = if (showRotate) STAGE_HANDLE_CURSOR_ROTATE else STAGE_HANDLE_CURSOR_RESIZE }
+                .pointerHoverIcon(icon)
+                .pointerInput(Unit) {
+                    // Hover and drag events carry the modifiers too; they never consume anything.
+                    awaitPointerEventScope {
+                        while (true) {
+                            rotateModifierDown = isStageRotateModifierDown(awaitPointerEvent(PointerEventPass.Initial).keyboardModifiers)
+                        }
+                    }
+                }
                 .pointerInput(nodeId, handle) {
                     var gestureOpen = false
                     var rotateDrag: StageRotateDrag? = null
@@ -339,6 +376,8 @@ internal fun StageSelectionHandlesOverlay(
                             var lastShift = false
                             // Multi-selection: resize the union proportionally (one undo step).
                             val group = latestGroup?.takeIf { it.size > 1 }
+                            // A turned node resizes along its own axes, from its authored frame.
+                            val turned = latestTurned.takeIf { group == null }
                             // Drawn bounds to authored frame; a text box's frame has no height to map.
                             val toLayout = latestDrawnToLayout.takeIf { group == null }
                             fun layoutFrameOf(drawn: FrameSpec): FrameSpec {
@@ -405,12 +444,14 @@ internal fun StageSelectionHandlesOverlay(
                                             }
                                         } else if (group != null) {
                                             controller.beginGroupResizeGesture(group.size)
+                                        } else if (turned != null) {
+                                            controller.beginResizeGesture(nodeId, turned.layout.toFrameSpec())
                                         } else {
                                             controller.beginResizeGesture(nodeId, startLayout)
                                         }
                                     }
                                 }
-                                // Rotating: Shift snaps to 15° steps; it is read on every event, so it toggles mid-drag.
+                                // Rotating: Shift snaps to 45° steps; it is read on every event, so it toggles mid-drag.
                                 val rotating = rotateDrag
                                 if (rotating != null) {
                                     val shift = event.keyboardModifiers.isShiftPressed
@@ -422,6 +463,22 @@ internal fun StageSelectionHandlesOverlay(
                                 }
                                 // `⌥` resizes around the centre; it is read on every event, so it toggles mid-drag.
                                 val symmetric = event.keyboardModifiers.isAltPressed
+                                if (turned != null) {
+                                    // Along the node's own axes; smart guides follow axis-aligned edges, so they stay off.
+                                    if (dragged && gestureOpen && (delta != Offset.Zero || symmetric != lastSymmetric)) {
+                                        lastSymmetric = symmetric
+                                        computeTurnedResizedFrame(
+                                            handle = handle,
+                                            startLayout = turned.layout,
+                                            forward = turned.forward,
+                                            deltaStage = Offset(accumStageX.toFloat(), accumStageY.toFloat()),
+                                            minHeightForWidth = latestTextFloor,
+                                            symmetric = symmetric,
+                                            widthOnly = latestIsTextBox,
+                                        )?.let { controller.updateResizeGesture(nodeId, it) }
+                                    }
+                                    continue
+                                }
                                 if (dragged && gestureOpen && (delta != Offset.Zero || symmetric != lastSymmetric)) {
                                     lastSymmetric = symmetric
                                     val edges = resizeEdgesFor(handle, symmetric)
@@ -479,6 +536,8 @@ internal fun StageSelectionHandlesOverlay(
         ) {
             Box(
                 modifier = Modifier
+                    // On a turned frame the squares turn with it, as in Keynote.
+                    .then(if (turnedPx != null) Modifier.rotate(turnedPx.angleDegrees.toFloat()) else Modifier)
                     .size(STAGE_HANDLE_SIZE + 2.dp)
                     .background(Color(0x99000000), RoundedCornerShape(2.dp))
                     .padding(1.dp),
@@ -498,6 +557,8 @@ internal fun StageSelectionHandlesOverlay(
  * The live position or `W × H` readout shown ONLY while dragging or resizing, placed collision-free
  * (below, then above, then inside the top-left corner of [selectionPx]). It is drawn as a stock
  * Jewel tooltip surface: the theme's tooltip colours, corner, border, padding and shadow.
+ *
+ * With [pointerPx] (a rotate drag), it sits beside the pointer instead, as Keynote's angle tooltip does.
  */
 @Composable
 internal fun StageDimensionPill(
@@ -505,6 +566,7 @@ internal fun StageDimensionPill(
     selectionPx: Rect,
     overlaySizePx: IntSize,
     obstaclesPx: List<Rect>,
+    pointerPx: Offset? = null,
 ) {
     val density = LocalDensity.current
     val tooltip = JewelTheme.tooltipStyle
@@ -515,13 +577,19 @@ internal fun StageDimensionPill(
         val vertical = padding.calculateTopPadding() + padding.calculateBottomPadding()
         Size((text.length * 6.5f).dp.toPx() + horizontal.toPx(), 16.dp.toPx() + vertical.toPx())
     }
-    val placement = computeDimensionPillPlacement(
-        selection = selectionPx,
-        pillSize = pillSize,
-        stageSize = Size(overlaySizePx.width.toFloat(), overlaySizePx.height.toFloat()),
-        obstacles = obstaclesPx,
-        gapPx = with(density) { (STAGE_HANDLE_OUTSET + STAGE_HANDLE_SIZE + 4.dp).toPx() },
-    )
+    val stageSize = Size(overlaySizePx.width.toFloat(), overlaySizePx.height.toFloat())
+    val placement = if (pointerPx != null) {
+        // Clear of the cursor's own drawing, which is about 24 dp across around the hot spot.
+        computePointerTooltipPlacement(pointerPx, pillSize, stageSize, gapPx = with(density) { 16.dp.toPx() })
+    } else {
+        computeDimensionPillPlacement(
+            selection = selectionPx,
+            pillSize = pillSize,
+            stageSize = stageSize,
+            obstacles = obstaclesPx,
+            gapPx = with(density) { (STAGE_HANDLE_OUTSET + STAGE_HANDLE_SIZE + 4.dp).toPx() },
+        )
+    }
     Box(
         modifier = Modifier
             .offset { IntOffset(placement.x.roundToInt(), placement.y.roundToInt()) }
