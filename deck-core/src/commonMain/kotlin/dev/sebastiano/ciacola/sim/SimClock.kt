@@ -398,7 +398,9 @@ class SimClock(
             }
             startsRewinding -> {
                 forward = false
-                arrivalLeadMs = effMs.toDouble().coerceAtLeast(0.0)
+                // Keep the lead the slide's beats ran with. A slide that was never entered through
+                // this transition (a backward export starts on its last beat) has no lead, and
+                // changing it here would move a slide-start node's local time forward by effMs.
                 startRewind(if (effMs > 0f) effMs else t, -arrivalLeadMs)
                 val f = if (rewindFromT > 0f) (t / rewindFromT).coerceIn(0f, 1f) else 0f
                 simMs = rewindTargetMs + (anchorMs - rewindTargetMs) * f

@@ -190,6 +190,31 @@ class SimClockArrivingTest {
         assertEquals(0.0, shown.localMs(c, c.update(SimSegment.Arriving, 0f, 680f, now + 680.0, SimClockMode.Live)), 1e-6)
     }
 
+    @Test
+    fun aSlideNeverEnteredThroughItsArrivalRewindsWithoutAJumpWhenPlayedBackward() {
+        // A backward export starts on the slide's last beat: the clock has never seen the arrival.
+        val c = clock()
+        val shown = SimAppearance.SLIDE_START
+        var now = 0.0
+        var held = 0.0
+        while (now < 1500.0) {
+            held = shown.localMs(c, c.update(SimSegment.Rest(1), 0f, 0f, now, SimClockMode.Live))
+            now += FRAME
+        }
+        // The first backward frame of the arrival must not move the node's time forward.
+        val first = shown.localMs(c, c.update(SimSegment.Arriving, 680f, 680f, now, SimClockMode.Live))
+        assertTrue(first <= held + FRAME + 1.0, "the first backward frame jumped from $held to $first")
+        var last = first
+        var t = 680.0 - FRAME
+        while (t >= 0.0) {
+            now += FRAME
+            val ms = shown.localMs(c, c.update(SimSegment.Arriving, t.toFloat(), 680f, now, SimClockMode.Live))
+            assertTrue(ms <= last + 1e-6, "the rewind moved forward from $last to $ms at t=$t")
+            last = ms
+            t -= FRAME
+        }
+    }
+
     private companion object {
         const val ARRIVAL_MS = 680.0
         const val HOLD_MS = 2000.0
