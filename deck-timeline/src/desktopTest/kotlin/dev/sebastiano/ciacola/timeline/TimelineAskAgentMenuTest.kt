@@ -137,6 +137,54 @@ class TimelineAskAgentMenuTest {
     }
 
     @Test
+    fun `a header-band transition pill asks about the whole slide transition`() {
+        val controller = TimelineFixtures.controller()
+        val info = controller.snapshot.transitionHeaders.single { it.fromSlideId == "s002" }
+        val requester = RecordingRequester()
+
+        val entries = transitionPillMenuEntries(controller, info, requester, anchor)
+        assertEquals(listOf("Ask Agent…"), entries.labels())
+        assertEquals("ciacola-context-ask-agent-animation", entries.action("Ask Agent…").testTag)
+
+        entries.action("Ask Agent…").onClick()
+        val request = requester.asked.single()
+        val animation = request.animation
+        assertEquals(ReviewAnimationKind.Transition, animation.kind)
+        assertEquals("s002", animation.slideId)
+        assertEquals("s003", animation.toSlideId)
+        assertNull(animation.nodeId, "the pill is the whole transition, not one element of it")
+        assertEquals("Slide 2 → Slide 3", animation.elementLabel)
+        assertEquals("dissolve · delay default (0 ms) · duration 400 ms · easing default", animation.summary)
+        assertEquals("""slides[id="s002"].transition""", animation.deckPath)
+        assertEquals(1, request.sceneIndex)
+        assertEquals(1, request.frameIndex, "the transition leaves from the slide's last Build Step")
+        assertEquals(anchor.boundsInRoot, request.anchorBoundsInRoot)
+        assertEquals("window", request.anchorWindowToken)
+    }
+
+    @Test
+    fun `a seam without a transition, a read-only deck or no requester give the pill no menu`() {
+        val controller = TimelineFixtures.controller()
+        val requester = RecordingRequester()
+        val none = controller.snapshot.transitionHeaders.single { it.fromSlideId == "s001" }
+        assertEquals(emptyList(), transitionPillMenuEntries(controller, none, requester, anchor))
+
+        val dissolve = controller.snapshot.transitionHeaders.single { it.fromSlideId == "s002" }
+        assertEquals(emptyList(), transitionPillMenuEntries(controller, dissolve, askAgent = null, anchor = anchor))
+
+        val readOnly = DocumentTimelineController(
+            store = DeckDocumentStore(
+                TimelineFixtures.deck(),
+                initialLoad = DeckLoadState.Loaded,
+                initialSync = SyncState.ReadOnly("Read-only fixture"),
+            ),
+            specimens = TimelineFixtures.specimens(),
+        )
+        assertEquals(emptyList(), transitionPillMenuEntries(readOnly, dissolve, requester, anchor))
+        assertTrue(requester.asked.isEmpty())
+    }
+
+    @Test
     fun `the build summary names kind, effect, delay, duration and easing`() {
         val authored = Build.Exit(beat = 2, effect = "dissolve", delayMs = 120, durationMs = 640, curve = Curve.EaseOut, after = "b1")
         assertEquals(

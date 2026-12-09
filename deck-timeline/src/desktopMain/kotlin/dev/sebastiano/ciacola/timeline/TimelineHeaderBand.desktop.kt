@@ -659,17 +659,19 @@ internal fun TimelineHeaderBand(
                     overlapsActiveTransition(transitionsByFromScene[info.sceneIndex])
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
             val tickCoords = remember(info.slideId, info.beatIndex) { arrayOfNulls<LayoutCoordinates>(1) }
+            val tickTooltip = rememberMenuTooltipGate(info.slideId to info.beatIndex)
             Box(
                 Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)
                     .onPlaced { tickCoords[0] = it },
             ) {
             CiacolaContextMenuArea(
+                state = tickTooltip.menuState,
                 entries = {
                     val anchor = tickCoords[0]?.timelineMenuAnchor(windowToken)
                     beatTickMenuEntries(controller, info.slideId, info.beatIndex, askAgent, info.sceneIndex, anchor)
                 },
             ) {
-                Tooltip(tooltip = { Text("${beat.label} · $slideTitle") }) {
+                Tooltip(tooltip = { Text("${beat.label} · $slideTitle") }, enabled = tickTooltip.tooltipEnabled) {
                     // No Material ripple: the tick shows a hover tint and its selected marker instead.
                     val tickInteraction = remember(info.slideId, info.beatIndex) { MutableInteractionSource() }
                     val tickHovered by tickInteraction.collectIsHoveredAsState()
@@ -677,6 +679,7 @@ internal fun TimelineHeaderBand(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(if (tickHovered) timelineHoverTint() else Color.Transparent)
+                            .onPointerEvent(PointerEventType.Exit) { tickTooltip.onPointerExit() }
                             .clickable(interactionSource = tickInteraction, indication = null) {
                                 viewport.markSurfaceActive(surface)
                                 controller.seekToMs(info.startMs, allowCrossSlide = true)
@@ -782,12 +785,27 @@ internal fun TimelineHeaderBand(
                     if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
                 }
             }
-            Tooltip(
-                tooltip = { Text(tooltipText) },
-                modifier = Modifier
+            // Offset lives on the outermost box so the tooltip and context-menu hit areas follow the pill.
+            val pillCoords = remember(t.key) { arrayOfNulls<LayoutCoordinates>(1) }
+            val pillTooltip = rememberMenuTooltipGate(t.key)
+            Box(
+                Modifier
                     .offset { IntOffset(left.roundToInt(), 0) }
                     .width(with(density) { w.toDp() })
-                    .height(segmentsHeight),
+                    .height(segmentsHeight)
+                    .onPlaced { pillCoords[0] = it },
+            ) {
+            // Right-clicking a transition pill asks the agent about that whole slide transition.
+            CiacolaContextMenuArea(
+                state = pillTooltip.menuState,
+                entries = {
+                    transitionPillMenuEntries(controller, t.info, askAgent, pillCoords[0]?.timelineMenuAnchor(windowToken))
+                },
+            ) {
+            Tooltip(
+                tooltip = { Text(tooltipText) },
+                modifier = Modifier.fillMaxSize(),
+                enabled = pillTooltip.tooltipEnabled,
             ) {
                 Box(
                     modifier = Modifier
@@ -796,6 +814,7 @@ internal fun TimelineHeaderBand(
                         .onPointerEvent(PointerEventType.Enter) { hoveredTransitionKey = t.key }
                         .onPointerEvent(PointerEventType.Exit) {
                             if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
+                            pillTooltip.onPointerExit()
                         }
                         // No Material ripple: hovering pops the transition squircle instead.
                         .clickable(interactionSource = null, indication = null) {
@@ -811,6 +830,8 @@ internal fun TimelineHeaderBand(
                         .semantics { contentDescription = tooltipText }
                         .testTag("ciacola-header-transition-${t.info.fromSlideId}-${t.info.toSlideId}"),
                 )
+            }
+            }
             }
         }
         }

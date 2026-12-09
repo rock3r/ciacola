@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.review.ReviewAnimationKind
 import dev.sebastiano.ciacola.review.ReviewAnimationRef
 import dev.sebastiano.ciacola.review.ReviewAnimationRequest
@@ -99,25 +100,70 @@ internal fun DocumentTimelineController.askAgentRequestFor(
         }
         is DocumentTimelineTrackRef.TransitionTrackBar -> {
             val from = doc.slides.firstOrNull { it.id == ref.fromSlideId } ?: return null
-            val lastBeat = (from.beats.size - 1).coerceAtLeast(0)
-            ReviewAnimationRequest(
-                animation = ReviewAnimationRef(
-                    kind = ReviewAnimationKind.Transition,
-                    slideId = ref.fromSlideId,
-                    toSlideId = ref.toSlideId,
-                    nodeId = ref.nodeId,
-                    beat = lastBeat,
-                    elementLabel = elementLabel,
-                    summary = from.transition?.let(::transitionSummary).orEmpty(),
-                ),
-                sceneIndex = ref.fromSceneIndex,
-                frameIndex = lastBeat,
-                anchorBoundsInRoot = anchor?.boundsInRoot,
-                anchorWindowToken = anchor?.windowToken,
+            transitionRequest(
+                from = from,
+                toSlideId = ref.toSlideId,
+                fromSceneIndex = ref.fromSceneIndex,
+                nodeId = ref.nodeId,
+                elementLabel = elementLabel,
+                summary = from.transition?.let(::transitionSummary).orEmpty(),
+                anchor = anchor,
             )
         }
         else -> null
     }
+}
+
+/**
+ * The "Ask Agent…" request for the whole slide transition behind a header-band pill ([info]): no
+ * element, so the comment is about the `transition` of the slide it leaves. A seam with no
+ * transition (no pill) and a read-only deck give null.
+ */
+internal fun DocumentTimelineController.askAgentRequestForTransition(
+    info: DocumentTransitionHeaderInfo,
+    anchor: TimelineMenuAnchor?,
+): ReviewAnimationRequest? {
+    if (store.isReadOnly) return null
+    if (info.transitionSpec.type == TransitionType.None || info.segmentMs <= 0) return null
+    val from = store.document.slides.firstOrNull { it.id == info.fromSlideId } ?: return null
+    return transitionRequest(
+        from = from,
+        toSlideId = info.toSlideId,
+        fromSceneIndex = info.fromSceneIndex,
+        nodeId = null,
+        elementLabel = "Slide ${info.fromSceneIndex + 1} → Slide ${info.toSceneIndex + 1}",
+        // The pill shows the transition that plays, which can come from the deck's motion defaults.
+        summary = transitionSummary(info.transitionSpec),
+        anchor = anchor,
+    )
+}
+
+/** A transition request: it plays after the last Build Step of [from], so the comment sits there. */
+private fun transitionRequest(
+    from: SlideSpec,
+    toSlideId: String,
+    fromSceneIndex: Int,
+    nodeId: String?,
+    elementLabel: String,
+    summary: String,
+    anchor: TimelineMenuAnchor?,
+): ReviewAnimationRequest {
+    val lastBeat = (from.beats.size - 1).coerceAtLeast(0)
+    return ReviewAnimationRequest(
+        animation = ReviewAnimationRef(
+            kind = ReviewAnimationKind.Transition,
+            slideId = from.id,
+            toSlideId = toSlideId,
+            nodeId = nodeId,
+            beat = lastBeat,
+            elementLabel = elementLabel,
+            summary = summary,
+        ),
+        sceneIndex = fromSceneIndex,
+        frameIndex = lastBeat,
+        anchorBoundsInRoot = anchor?.boundsInRoot,
+        anchorWindowToken = anchor?.windowToken,
+    )
 }
 
 /** The "Ask Agent…" request for Build Step [beatIndex] of [slideId], or null on a read-only deck. */
