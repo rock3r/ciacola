@@ -8,13 +8,20 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
+import dev.sebastiano.ciacola.qa.findSkiaLayer
+import dev.sebastiano.ciacola.qa.runOnEdt
 import dev.sebastiano.spectre.core.AutomatorNode
 import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Point
+import java.awt.image.BufferedImage
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -24,7 +31,8 @@ import org.junit.Rule
 /**
  * Real-window check that the `Slide` scope draws the element bars of the Magic Move into the slide,
  * not only those of the Magic Move out of it. Slide 2 sits between two Magic Moves: the title moves
- * in and out, the card from slide 1 fades out, and the badge fades in and out.
+ * in and out, the card from slide 1 fades out, and the badge fades in and out. The test reads the
+ * bars from the window's pixels and clicks them with real pointer events.
  */
 class TimelineIncomingTransitionSpectreTest {
 
@@ -60,25 +68,38 @@ class TimelineIncomingTransitionSpectreTest {
         ),
     )
 
-    private fun QaStudio.transitionRefs(from: String) = controller.snapshot.trackRefsByTrackId.values
+    private fun QaStudio.transition(from: String, nodeId: String) = controller.snapshot.trackRefsByTrackId.values
         .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
-        .filter { it.fromSlideId == from }
+        .single { it.fromSlideId == from && it.nodeId == nodeId }
 
-    private fun QaStudio.bar(trackId: String): AutomatorNode =
-        checkNotNull(automator.findOneByTestTag("ciacola-doc-track-bar-$trackId")) { "No bar drawn for $trackId" }
+    private fun QaStudio.block(trackId: String): TimelineBlockBar =
+        controller.snapshot.snapshot.tracks.flatMap { it.blocks }.first { it.trackId == trackId }
 
-    /** Asserts every bar of [refs] lies between the ruler's x for [startMs] and [endMs] (1 px slack). */
-    private fun QaStudio.assertBarsInside(ruler: AutomatorNode, refs: List<DocumentTimelineTrackRef.TransitionTrackBar>, startMs: Int, endMs: Int) {
-        val left = rulerPoint(ruler, startMs).x - 1
-        val right = rulerPoint(ruler, endMs).x + 1
-        for (ref in refs) {
-            val bounds = checkNotNull(bar(ref.trackId).boundsOnScreen)
-            assertTrue(
-                bounds.x >= left && bounds.x + bounds.width <= right,
-                "Bar of ${ref.nodeId} (${ref.fromSlideId}->${ref.toSlideId}) at ${bounds.x}..${bounds.x + bounds.width} is inside $left..$right",
-            )
-        }
+    private fun QaStudio.row(trackId: String): AutomatorNode =
+        checkNotNull(automator.findOneByTestTag("ciacola-doc-track-row-$trackId")) { "No row ciacola-doc-track-row-$trackId" }
+
+    /** Screen point in the middle of [trackId]'s bar, on the row [rowTrackId]. */
+    private fun QaStudio.barCentre(ruler: AutomatorNode, rowTrackId: String, trackId: String): Point {
+        val b = block(trackId)
+        val bounds = checkNotNull(row(rowTrackId).boundsOnScreen)
+        return Point(rulerPoint(ruler, b.startMs + b.durationMs / 2).x, bounds.y + bounds.height / 2)
     }
+
+    /** The colour of the window at the screen point [p]. */
+    private suspend fun QaStudio.colourAt(image: BufferedImage, p: Point): Int {
+        val (origin, layerWidth) = runOnEdt { checkNotNull(findSkiaLayer(window)).let { it.locationOnScreen to it.width } }
+        val scale = image.width.toDouble() / layerWidth
+        val x = ((p.x - origin.x) * scale).roundToInt().coerceIn(0, image.width - 1)
+        val y = ((p.y - origin.y) * scale).roundToInt().coerceIn(0, image.height - 1)
+        return image.getRGB(x, y)
+    }
+
+    private fun close(rgb: Int, target: Int): Boolean =
+        (0..2).all { s -> abs(((rgb shr (s * 8)) and 0xFF) - ((target shr (s * 8)) and 0xFF)) < 48 }
+
+    /** The lane's bar colours: green for a Magic Move, blue for an entrance, exit or emphasis. */
+    private fun barColour(ref: DocumentTimelineTrackRef.TransitionTrackBar): Int =
+        if (ref.trackPlan.kind == TrackKind.TransitionMove) 0xFF66C285.toInt() else 0xFF7B93DB.toInt()
 
     @Test
     fun theSlideScopeDrawsTheMagicMoveIntoTheSlideAndItsBarsCanBeSelected(): Unit = runSpectreTest(timeout = 180.seconds) {
@@ -98,34 +119,55 @@ class TimelineIncomingTransitionSpectreTest {
             settle()
             capture("incoming-transition-01-slide-scope.png")
 
-            val incoming = transitionRefs("s1")
-            val outgoing = transitionRefs("s2")
-            assertEquals(3, incoming.size, "Move title, exit card and enter badge: $incoming")
-            val inBand = checkNotNull(controller.snapshot.transitionHeader("s1", "s2"))
-            val outBand = checkNotNull(controller.snapshot.transitionHeader("s2", "s3"))
-            assertBarsInside(ruler, incoming, inBand.startMs, inBand.startMs + inBand.segmentMs)
-            assertBarsInside(ruler, outgoing, outBand.startMs, outBand.startMs + outBand.segmentMs)
+            val jiggle = controller.snapshot.trackRefsByTrackId.values
+                .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                .single { it.slideId == "s2" && it.nodeId == "title" }
+                .trackId
+            val titleIn = transition("s1", "title")
+            val cardOut = transition("s1", "card")
+            val badgeIn = transition("s1", "badge")
+            val titleOut = transition("s2", "title")
+            val badgeOut = transition("s2", "badge")
 
-            // The title moves in, jiggles and moves out on one row; the card from slide 1 has its own.
+            // One row per element: the title (row of its own Emphasis), the badge (row of its exit
+            // in the transition out), then the card, which only leaves slide 1.
             val rowTags = automator.allNodes().mapNotNull { it.testTag }.filter { it.startsWith("ciacola-doc-track-row-") }
-            assertEquals(3, rowTags.size, "Rows for the title, the badge and the card: $rowTags")
-            val titleRow = checkNotNull(automator.findOneByTestTag(rowTags.first())).boundsOnScreen!!
-            val moveIn = incoming.single { it.nodeId == "title" }
-            val moveInBar = bar(moveIn.trackId)
-            assertTrue(titleRow.contains(moveInBar.centerOnScreen), "The move in is drawn on the title's row")
+            assertEquals(
+                listOf(jiggle, badgeOut.trackId, cardOut.trackId).map { "ciacola-doc-track-row-$it" },
+                rowTags,
+            )
+
+            // Every bar is drawn in its row: the transition in, the Emphasis and the transition out.
+            val image = screenshot()
+            val inBand = checkNotNull(controller.snapshot.transitionHeader("s1", "s2"))
+            val bars = listOf(
+                Triple(jiggle, titleIn, true), Triple(jiggle, titleOut, false),
+                Triple(badgeOut.trackId, badgeIn, true), Triple(badgeOut.trackId, badgeOut, false),
+                Triple(cardOut.trackId, cardOut, true),
+            )
+            for ((rowId, ref, incoming) in bars) {
+                val b = block(ref.trackId)
+                if (incoming) {
+                    assertTrue(b.startMs >= inBand.startMs && b.startMs + b.durationMs <= inBand.startMs + inBand.segmentMs)
+                }
+                val rgb = colourAt(image, barCentre(ruler, rowId, ref.trackId))
+                assertTrue(
+                    close(rgb, barColour(ref)),
+                    "The bar of ${ref.nodeId} (${ref.fromSlideId}->${ref.toSlideId}) is drawn: #${Integer.toHexString(rgb)}",
+                )
+            }
 
             // A click on the move in selects it; slide 2 stays the presented slide and keeps its rows.
-            awtClick(moveInBar.centerOnScreen)
+            awtClick(barCentre(ruler, jiggle, titleIn.trackId))
             settle()
-            assertEquals(moveIn.trackId, (controller.selection as? DocumentTimelineSelection.Track)?.trackId)
+            assertEquals(titleIn.trackId, (controller.selection as? DocumentTimelineSelection.Track)?.trackId)
             assertEquals("s2", controller.currentPresentedSlideId)
             assertEquals("title", controller.highlightedNodeId)
-            bar(moveIn.trackId)
+            row(jiggle)
             capture("incoming-transition-02-move-in-selected.png")
 
-            // The card's fade out is selectable too, and it is not an element on slide 2.
-            val cardOut = incoming.single { it.nodeId == "card" }
-            awtClick(bar(cardOut.trackId).centerOnScreen)
+            // The card's fade out is selectable too, though the card is not on slide 2.
+            awtClick(barCentre(ruler, cardOut.trackId, cardOut.trackId))
             settle()
             assertEquals(cardOut.trackId, (controller.selection as? DocumentTimelineSelection.Track)?.trackId)
             assertEquals("s2", controller.currentPresentedSlideId)
