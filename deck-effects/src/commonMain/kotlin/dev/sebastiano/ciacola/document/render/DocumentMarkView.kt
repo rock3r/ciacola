@@ -26,6 +26,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.MarkGeometry
 import dev.sebastiano.ciacola.document.MarkLine
 import dev.sebastiano.ciacola.document.MarkPayload
@@ -42,6 +43,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Where a text renderer reports its laid-out text, for the marks anchored to it. Only text nodes
@@ -62,13 +65,18 @@ class TextGlyphSink internal constructor(
 /** The [TextGlyphSink] of the text node being rendered, or `null` when no mark anchors it. */
 val LocalTextGlyphSink = compositionLocalOf<TextGlyphSink?> { null }
 
-/** The ids of the text nodes that a mark on [slide] anchors. */
+/** The ids of the text nodes that a mark on [slide] anchors, on any step. */
 internal fun markAnchorIds(slide: SlideSpec?): Set<String> {
     if (slide == null) return emptySet()
     val out = HashSet<String>()
     fun walk(nodes: List<dev.sebastiano.ciacola.document.NodeSpec>) {
         for (n in nodes) {
             n.mark?.let { out += it.anchor }
+            // A `change` build can move a mark to another text.
+            for (b in n.builds) {
+                if (b !is Build.Change) continue
+                ((b.set["mark"] as? JsonObject)?.get("anchor") as? JsonPrimitive)?.takeIf { it.isString }?.let { out += it.content }
+            }
             walk(n.children)
         }
     }

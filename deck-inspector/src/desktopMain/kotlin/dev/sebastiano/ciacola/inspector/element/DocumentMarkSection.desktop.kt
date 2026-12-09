@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorNumberField
@@ -43,6 +44,15 @@ private val StyleChoices = listOf(
 private val ShapeChoices = listOf(MarkStyles.SHAPE_MARKER to "Marker", MarkStyles.SHAPE_RECT to "Rectangle")
 
 /**
+ * The plain text of [anchor] on [slide] as shown on [beat], or `null` when it is not a text node
+ * there. A mark's range counts characters of this text, which a later step can change.
+ */
+internal fun markAnchorTextAt(slide: SlideSpec?, anchor: String, beat: Int): String? =
+    slide?.let { DocumentThemeResolver.findNode(it.nodes, anchor) }
+        ?.let { JsonMergePatch.resolveNodeAtBeat(it, beat) }
+        ?.text?.value?.plainText
+
+/**
  * `Mark` section of the Design inspector for a highlight or underline: the characters it marks,
  * its style, colour and look. The range counts characters of the anchored text; an empty end
  * marks to the end of the text.
@@ -50,7 +60,7 @@ private val ShapeChoices = listOf(MarkStyles.SHAPE_MARKER to "Marker", MarkStyle
 @Composable
 internal fun DocumentMarkSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val mark = node.mark ?: return
-    val anchorText = controller.activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, mark.anchor) }?.text?.value?.plainText
+    val anchorText = markAnchorTextAt(controller.activeSlide(), mark.anchor, controller.activeBeat)
     val length = anchorText?.length ?: 0
     val style = MarkStyles.styleOf(mark) ?: MarkStyles.HIGHLIGHTER
     InspectorSection(title = "Mark", testTag = "ciacola-doc-mark-section") {

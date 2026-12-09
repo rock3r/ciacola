@@ -8,7 +8,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.MarkGeometry
+import dev.sebastiano.ciacola.document.MarkPayload
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
@@ -17,6 +21,8 @@ import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 
 /** Mark rectangles come from the real text layout, and the pen effects ink them in order. */
 class MarkLayoutTest {
@@ -75,5 +81,27 @@ class MarkLayoutTest {
         val back = BuildEffects.evaluatePath(BuildEffects.DRAW, EffectBuildKind.Enter, 0.25f, EffectArgs(mapOf("direction" to "backward")))
         assertEquals(0.75f, back.startFraction, 1e-5f)
         assertEquals(1f, back.endFraction)
+    }
+
+    @Test
+    fun `a text that a change build moves a mark to also reports its glyphs`() {
+        val slide = SlideSpec(
+            id = "s",
+            nodes = listOf(
+                NodeSpec(
+                    id = "m",
+                    mark = MarkPayload(anchor = "a"),
+                    builds = listOf(
+                        Build.Change(
+                            beat = 1,
+                            set = buildJsonObject {
+                                put("mark", buildJsonObject { put("anchor", JsonPrimitive("b")) })
+                            },
+                        ),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(setOf("a", "b"), markAnchorIds(slide))
     }
 }
