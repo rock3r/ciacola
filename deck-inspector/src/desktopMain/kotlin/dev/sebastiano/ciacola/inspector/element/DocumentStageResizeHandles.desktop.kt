@@ -303,7 +303,11 @@ internal fun StageSelectionHandlesOverlay(
     )
 
     // Keyed: side handles come and go as a drag reshapes the frame, and the dragged handle keeps its gesture.
-    val handles = stageHandlesFor(box, handlePx, isTextBox)
+    val handles = stageHandlesFor(box, handlePx, isTextBox).let { shown ->
+        // A rotate drag keeps its handle even when the turned bounds would hide it.
+        val rotating = rotateState?.activeHandle?.takeIf { (owner, h) -> owner == nodeId && h !in shown }?.second
+        if (rotating != null) shown + rotating else shown
+    }
     for (handle in handles) key(handle) {
         val center = stageHandleCenter(handle, box, outsetPx, handlePx)
         // The hit box moves while a rotation turns the drawn bounds; the drag reads where it is now.
@@ -396,7 +400,9 @@ internal fun StageSelectionHandlesOverlay(
                                             val ids = group?.keys ?: setOf(nodeId)
                                             val drag = StageRotateDrag(controller, latestRotateState, pivot, startPointer, controller.resolvedRotations(ids))
                                             rotateDrag = drag
-                                            drag.begin()
+                                            drag.begin().also { open ->
+                                                if (open) latestRotateState?.activeHandle = nodeId to handle
+                                            }
                                         } else if (group != null) {
                                             controller.beginGroupResizeGesture(group.size)
                                         } else {

@@ -28,6 +28,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * `⌘`-dragging (`Ctrl` elsewhere) a selection handle rotates the selection about its centre as ONE
@@ -36,9 +37,9 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class StageRotateGestureTest {
 
-    private fun shape(id: String, x: Double, y: Double, rotation: Double = 0.0) = NodeSpec(
+    private fun shape(id: String, x: Double, y: Double, rotation: Double = 0.0, h: Double = 200.0) = NodeSpec(
         id = id,
-        frame = FrameSpec(x = x, y = y, w = 400.0, h = 200.0),
+        frame = FrameSpec(x = x, y = y, w = 400.0, h = h),
         rotation = rotation,
         shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#4B5563")),
     )
@@ -113,6 +114,43 @@ class StageRotateGestureTest {
         assertEquals(undoBefore + "Edit rotation", store.undoHistoryLabels(), "the whole drag is one undo step")
         runOnIdle { store.undo() }
         assertEquals(0.0, rotationOf(store, "box"), "undo turns it back")
+    }
+
+    @Test
+    fun `the dragged side handle stays while the turn would hide it`() = runComposeUiTest {
+        // A 400x30 shape shows its N handle, but at 90 degrees its drawn width is too short for one.
+        val store = DeckDocumentStore(doc(shape("thin", 400.0, 300.0, h = 30.0)), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store).apply {
+            selectLocation("s1", 0)
+            selectNode("thin")
+        }
+        mount(c)
+        val px = density.density
+        // Frame centre (600, 315) stage units, drawn at half a dp per unit.
+        val pivot = Offset(300f * px, 157.5f * px)
+        val start = centerOf("ciacola-stage-resize-handle-thin-N")
+        val overlay = onNodeWithTag("ciacola-doc-stage-direct-edit")
+
+        overlay.performKeyInput { keyDown(PrimaryModifierKey) }
+        overlay.performMouseInput {
+            moveTo(start)
+            press()
+        }
+        // Let the overlay recompose after every step, as it does between real pointer events.
+        arc(pivot, start, 90.0).forEach { point ->
+            overlay.performMouseInput { moveTo(point) }
+            waitForIdle()
+        }
+        // The handle is close to the centre, so pixel rounding moves the angle by a degree or two.
+        val turned = rotationOf(store, "thin")
+        assertTrue(turned in 85.0..95.0, "the drag is still running near a quarter turn, got $turned")
+        onNodeWithTag("ciacola-stage-resize-handle-thin-N", useUnmergedTree = true).assertExists() // still held
+        overlay.performMouseInput { release() }
+        overlay.performKeyInput { keyUp(PrimaryModifierKey) }
+        waitForIdle()
+
+        assertEquals(turned, rotationOf(store, "thin"), "the turn is kept after release")
+        onNodeWithTag("ciacola-stage-resize-handle-thin-N", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

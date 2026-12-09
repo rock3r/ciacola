@@ -106,9 +106,17 @@ internal class StageRotateState {
     /** The text of the angle readout while a rotate drag runs. */
     var readout: String? by mutableStateOf(null)
 
+    /**
+     * The overlay node and handle that started the running drag. The overlay keeps this handle
+     * mounted until the drag ends: a turn can make its edge too short to show it, and removing it
+     * would cancel the drag.
+     */
+    var activeHandle: Pair<String, StageResizeHandle>? by mutableStateOf(null)
+
     fun clear() {
         nodeIds = emptySet()
         readout = null
+        activeHandle = null
     }
 }
 
