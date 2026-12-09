@@ -100,6 +100,20 @@ object StagePreviewDocuments {
             },
         )
         doc = DeckStructureEdits.insertBeat(doc, preview.slideId, step)
+        // The new step times the build like its own step does: a duration, curve or stagger the build
+        // inherits from its step's phases still applies in the preview.
+        val own = document.slides.first { it.id == preview.slideId }.beats.getOrNull(preview.build.beat)
+        if (own != null) {
+            doc = doc.copy(
+                slides = doc.slides.map { slide ->
+                    if (slide.id != preview.slideId) {
+                        slide
+                    } else {
+                        slide.copy(beats = slide.beats.toMutableList().also { it[step] = BeatSpec(phases = own.phases, stagger = own.stagger) })
+                    }
+                },
+            )
+        }
         doc = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, preview.slideId, preview.nodeId) { node ->
             node.copy(builds = builds)
         }

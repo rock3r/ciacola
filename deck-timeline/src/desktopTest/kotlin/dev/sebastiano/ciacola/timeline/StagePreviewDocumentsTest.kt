@@ -5,7 +5,10 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomNavigation
@@ -79,6 +82,19 @@ class StagePreviewDocumentsTest {
         val exit = Build.Exit(beat = 2, effect = "dissolve")
         val scene = assertNotNull(StagePreviewDocuments.scene(single(enter, emphasis, exit), StageEffectPreview("a", "n", 1, emphasis, 500, restStep = 2)))
         assertEquals(listOf(enter, emphasis.copy(beat = 3), exit.copy(beat = 4)), scene.buildsOf("n"))
+    }
+
+    @Test
+    fun `the preview step keeps the phase timing and stagger of the build's own step`() {
+        val build = Build.Enter(beat = 1, effect = "fadeMove")
+        val phases = Phases(enter = Timing(durationMs = 2000))
+        val stagger = Stagger(ms = 120)
+        val timed = single(build).let { d ->
+            d.copy(slides = d.slides.map { s -> s.copy(beats = s.beats.toMutableList().also { it[1] = BeatSpec(notes = "say it", phases = phases, stagger = stagger, autoAdvanceMs = 300) }) })
+        }
+        val scene = assertNotNull(StagePreviewDocuments.scene(timed, StageEffectPreview("a", "n", 0, build, 500, restStep = 2)))
+        assertEquals(PreviewPoint(0, 3), scene.to)
+        assertEquals(BeatSpec(phases = phases, stagger = stagger), scene.played().single().beats[3])
     }
 
     @Test
