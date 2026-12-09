@@ -1,0 +1,283 @@
+{
+  "format": 1,
+  "id": "text-emphasis",
+  "title": "Text emphasis",
+  "stage": {
+    "width": 1920,
+    "height": 1080
+  },
+  "defaultTheme": "dark",
+  "fonts": [
+    {
+      "family": "Google Sans",
+      "src": "fonts/GoogleSans-VariableFont_GRAD_opsz_wght.ttf",
+      "variable": true
+    },
+    {
+      "family": "Google Sans",
+      "src": "fonts/GoogleSans-Italic-VariableFont_GRAD_opsz_wght.ttf",
+      "variable": true,
+      "italic": true
+    }
+  ],
+  "themes": {
+    "dark": {
+      "preset": "stageDark",
+      "colors": {
+        "background": "#0B0D12",
+        "foreground": "#F4F1EA",
+        "muted": "#A9B0C0",
+        "accent": "#FF9F0A",
+        "surface": "#171B24",
+        "elevatedSurface": "#202634",
+        "border": "#2B3345"
+      }
+    }
+  },
+  "slides": [
+    {
+      "id": "emphasis",
+      "title": "Text emphasis",
+      "beats": [
+        {
+          "notes": "Base: every sample at rest."
+        },
+        {
+          "notes": "bounce: Each letter hops once, first to last."
+        },
+        {
+          "notes": "wordPop: Each word swells and settles in turn."
+        },
+        {
+          "notes": "swing: Each letter rocks on its base and settles upright."
+        },
+        {
+          "notes": "blurFocus: The text softens and dims, then snaps back into focus."
+        },
+        {
+          "notes": "weightPulse: The weight axis swells letter by letter. Variable fonts only."
+        },
+        {
+          "notes": "colorSweep: The accent colour washes across the letters and fades."
+        },
+        {
+          "notes": "rainbow: Hues cycle through the letters, then return to the text colour."
+        },
+        {
+          "notes": "sheen: A light band passes over the glyphs."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "emphasis:title",
+          "frame": {
+            "x": 160,
+            "y": 80,
+            "w": 1600,
+            "h": 90
+          },
+          "text": {
+            "value": "Text emphasis",
+            "font": "Google Sans",
+            "size": 64,
+            "lineHeight": 80,
+            "weight": 500,
+            "color": "muted"
+          }
+        },
+        {
+          "id": "emphasis:bounce",
+          "frame": {
+            "x": 160,
+            "y": 240,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Bounce",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 700
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 1,
+              "effect": "bounce",
+              "durationMs": 900
+            }
+          ]
+        },
+        {
+          "id": "emphasis:wordPop",
+          "frame": {
+            "x": 1000,
+            "y": 240,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Pop each word",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 700
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 2,
+              "effect": "wordPop",
+              "durationMs": 1000
+            }
+          ]
+        },
+        {
+          "id": "emphasis:swing",
+          "frame": {
+            "x": 160,
+            "y": 440,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Swing",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 700
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 3,
+              "effect": "swing",
+              "durationMs": 1100
+            }
+          ]
+        },
+        {
+          "id": "emphasis:blurFocus",
+          "frame": {
+            "x": 1000,
+            "y": 440,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Blur focus",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 700
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 4,
+              "effect": "blurFocus",
+              "durationMs": 800
+            }
+          ]
+        },
+        {
+          "id": "emphasis:weightPulse",
+          "frame": {
+            "x": 160,
+            "y": 640,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Weight pulse",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 400
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 5,
+              "effect": "weightPulse",
+              "durationMs": 1000
+            }
+          ]
+        },
+        {
+          "id": "emphasis:colorSweep",
+          "frame": {
+            "x": 1000,
+            "y": 640,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Color sweep",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 700
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 6,
+              "effect": "colorSweep",
+              "durationMs": 1000
+            }
+          ]
+        },
+        {
+          "id": "emphasis:rainbow",
+          "frame": {
+            "x": 160,
+            "y": 840,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Rainbow",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 700
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 7,
+              "effect": "rainbow",
+              "durationMs": 1600
+            }
+          ]
+        },
+        {
+          "id": "emphasis:sheen",
+          "frame": {
+            "x": 1000,
+            "y": 840,
+            "w": 780,
+            "h": 150
+          },
+          "text": {
+            "value": "Sheen",
+            "font": "Google Sans",
+            "size": 104,
+            "lineHeight": 128,
+            "weight": 700
+          },
+          "builds": [
+            {
+              "kind": "emphasis",
+              "beat": 8,
+              "effect": "sheen",
+              "durationMs": 1200
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

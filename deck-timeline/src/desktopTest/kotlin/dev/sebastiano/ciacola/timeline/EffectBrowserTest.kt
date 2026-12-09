@@ -8,8 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
@@ -18,8 +21,14 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
+import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -199,5 +208,103 @@ class EffectBrowserTest {
         waitForIdle()
         assertEquals(true, renderer.playing["dissolve"])
         assertEquals(listOf("dissolve"), renderer.playing.filterValues { it }.keys.toList())
+    }
+
+    @Test
+    fun `enter never picks a disabled choice`() {
+        fun item(key: String, disabledReason: String? = null) =
+            PreviewBrowserItem(value = key, key = key, name = key, caption = "", tag = key, isCurrent = false, disabledReason = disabledReason)
+        val disabled = item("axisWave", disabledReason = AxisEffects.UNAVAILABLE_REASON)
+        val enabled = item("wave")
+        assertEquals(enabled, previewBrowserEnterChoice(listOf(disabled, enabled), highlighted = null, query = "wa"))
+        assertNull(previewBrowserEnterChoice(listOf(disabled), highlighted = disabled, query = ""))
+        assertNull(previewBrowserEnterChoice(listOf(disabled), highlighted = null, query = "axis"))
+    }
+
+    @Test
+    fun `axis effects are disabled with a reason on a static font, and cannot be picked or previewed`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        // The fixture text uses no variable font, so no face has a `wght` axis.
+        controller.fontAxisCatalog = FontAxisCatalog.Empty
+        val renderer = RecordingRenderer()
+        controller.effectPreviewRenderer = renderer
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        val before = controller.buildsOf("s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("weight")
+        waitForIdle()
+
+        // Listed, not hidden, with the reason as its secondary line.
+        val row = onNodeWithTag("ciacola-add-anim-emphasis-weightPulse", useUnmergedTree = true)
+        row.assertIsDisplayed()
+        row.assertIsNotEnabled()
+        onNodeWithText(AxisEffects.UNAVAILABLE_REASON, useUnmergedTree = true).assertIsDisplayed()
+
+        row.performMouseInput { moveTo(center) }
+        waitForIdle()
+        assertTrue(renderer.playing.values.none { it }, "a disabled entry does not play: ${renderer.playing}")
+        row.performClick()
+        waitForIdle()
+        assertEquals(before, controller.buildsOf("s1:prose"), "a click adds nothing")
+        onNodeWithTag("ciacola-animate-add-menu", useUnmergedTree = true).assertIsDisplayed()
+        // Enter has no choice to take, so it closes the browser as with no match.
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(before, controller.buildsOf("s1:prose"), "Enter adds nothing")
+        assertNull(controller.stagePreview)
+    }
+
+    @Test
+    fun `axis effects are enabled when the text's font has the axis`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        val wght = VariationAxisRange(tag = "wght", minValue = 100f, defaultValue = 400f, maxValue = 900f)
+        controller.fontAxisCatalog = FontAxisCatalog { _, _ -> listOf(wght) }
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("weight")
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-emphasis-weightPulse", useUnmergedTree = true).assertIsEnabled().performClick()
+        waitForIdle()
+        assertEquals("weightPulse", assertIs<Build.Emphasis>(controller.buildsOf("s1:prose").last()).effect)
+    }
+
+    @Test
+    fun `axis effects follow the font an earlier change sets before the new animation's beat`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        val wght = VariationAxisRange(tag = "wght", minValue = 100f, defaultValue = 400f, maxValue = 900f)
+        // Only the font the change switches to is variable; the text's own font is static.
+        controller.fontAxisCatalog = FontAxisCatalog { family, _ -> if (family == "Variable Sans") listOf(wght) else emptyList() }
+        val toVariable = Build.Change(beat = 1, set = buildJsonObject { put("text", buildJsonObject { put("font", JsonPrimitive("Variable Sans")) }) })
+        assertTrue(controller.addBuild("s001", "s1:prose", toVariable))
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        controller.selectTracksForNode("s001", "s1:prose")
+        controller.requestOpenAddAnimationMenu()
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 1000.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-add-anim-group-emphasis", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-add-anim-search", useUnmergedTree = true).performTextInput("weight")
+        waitForIdle()
+        // The new emphasis goes on beat 1 after the change, so it plays in the variable font.
+        onNodeWithTag("ciacola-add-anim-emphasis-weightPulse", useUnmergedTree = true).assertIsEnabled()
     }
 }

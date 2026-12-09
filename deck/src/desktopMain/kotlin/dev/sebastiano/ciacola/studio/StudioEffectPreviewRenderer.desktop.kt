@@ -24,7 +24,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.LoupeModes
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
-import dev.sebastiano.ciacola.document.MotionPresetDeclarations
+import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -204,7 +204,7 @@ internal object EffectPreviewDocuments {
         else -> null
     }
 
-    private val AXIS_EFFECTS = setOf(MotionPresetDeclarations.AXIS_WAVE, MotionPresetDeclarations.AXIS_RISE)
+    private val AXIS_EFFECTS = AxisEffects.IDS
 
     /** A bundled font with a weight axis, for the samples of [AXIS_EFFECTS]. */
     private val AXIS_FONT = DeckFontDeclaration(family = "Roboto", src = "fonts/Roboto-VariableFont_wdth_wght.ttf", variable = true)

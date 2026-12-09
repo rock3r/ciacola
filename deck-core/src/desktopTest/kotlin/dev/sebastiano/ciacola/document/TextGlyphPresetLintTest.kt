@@ -105,6 +105,29 @@ class TextGlyphPresetLintTest {
         // hairlineBuild is a layer move, so the whole node is drawn whole.
         assertEquals(null, PieceDelivery.glyphDrawUnit("hairlineBuild", DeliveryBy.Whole))
         assertEquals(null, PieceDelivery.glyphDrawUnit("rise", DeliveryBy.Whole))
+        // The emphasis pack plays whole text letter by letter, and word pop word by word.
+        assertEquals(DeliveryBy.Character, PieceDelivery.glyphDrawUnit("bounce", DeliveryBy.Whole))
+        assertEquals(DeliveryBy.Character, PieceDelivery.glyphDrawUnit("weightPulse", DeliveryBy.Child))
+        assertEquals(DeliveryBy.Word, PieceDelivery.glyphDrawUnit("wordPop", DeliveryBy.Whole))
+        assertEquals(null, PieceDelivery.glyphDrawUnit("bounce", DeliveryBy.Word))
+        assertEquals(null, PieceDelivery.glyphDrawUnit("blurFocus", DeliveryBy.Whole))
+        assertEquals(null, PieceDelivery.glyphDrawUnit("sheen", DeliveryBy.Whole))
+    }
+
+    @Test
+    fun `sample text emphasis deck decodes without validation errors and uses every pack effect`() {
+        val file = listOf(
+            java.io.File("docs/decks/text-emphasis.deck.json"),
+            java.io.File("../docs/decks/text-emphasis.deck.json"),
+        ).first { it.isFile }
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(file.readText()))
+        val problems = DeckDocumentCodec.validate(decoded.document).filter {
+            it.severity == IssueSeverity.LoadError || it.severity == IssueSeverity.LintError || it.code.startsWith("EFFECT_")
+        }
+        assertTrue(problems.isEmpty(), "$problems")
+        val used = decoded.document.slides.flatMap { slide -> slide.nodes.flatMap { it.builds } }
+            .filterIsInstance<Build.Emphasis>().map { it.effect }.toSet()
+        assertEquals(EmphasisPresetDeclarations.ids.toSet() + EmphasisPresetDeclarations.SHEEN, used)
     }
 
     @Test

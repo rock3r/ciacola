@@ -34,6 +34,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -44,7 +45,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +67,11 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
 import org.jetbrains.jewel.ui.theme.simpleListItemStyle
 
-/** One choice of a [PreviewBrowserPopup]: [value] with its name, caption and test [tag]. */
+/**
+ * One choice of a [PreviewBrowserPopup]: [value] with its name, caption and test [tag]. A choice
+ * with a [disabledReason] is shown greyed out with the reason as its secondary line: it cannot be
+ * picked, highlighted or previewed.
+ */
 @Immutable
 internal data class PreviewBrowserItem<T>(
     val value: T,
@@ -73,7 +80,10 @@ internal data class PreviewBrowserItem<T>(
     val caption: String,
     val tag: String,
     val isCurrent: Boolean,
-)
+    val disabledReason: String? = null,
+) {
+    val isEnabled: Boolean get() = disabledReason == null
+}
 
 /** A titled group of [PreviewBrowserItem]s. */
 @Immutable
@@ -110,13 +120,14 @@ internal fun <T> PreviewBrowserPopup(
     val query = searchState.textFieldState.text.toString()
     val groups = groupsFor(query)
     val items = remember(groups) { groups.flatMap { it.items } }
+    val choices = remember(items) { items.filter { it.isEnabled } }
     val searchFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
     // The choice the keys moved to, and the one under the pointer: the pointer wins while it is there.
     var keyed by remember { mutableStateOf<String?>(null) }
     var hovered by remember { mutableStateOf<String?>(null) }
-    val highlighted = items.firstOrNull { it.key == keyed }
-    val active = items.firstOrNull { it.key == hovered } ?: highlighted
+    val highlighted = choices.firstOrNull { it.key == keyed }
+    val active = choices.firstOrNull { it.key == hovered } ?: highlighted
 
     // The stage preview this browser shows, and whether a choice was picked (its play-on-choose
     // preview then owns the stage).
@@ -142,20 +153,22 @@ internal fun <T> PreviewBrowserPopup(
     }
 
     fun pick(item: PreviewBrowserItem<T>) {
+        if (!item.isEnabled) return
         picked = true
         onDismiss()
         onPick(item.value)
     }
 
     fun move(step: Int) {
-        if (items.isEmpty()) return
-        val from = items.indexOf(highlighted)
+        // The arrow keys move between the choices that can be picked, past any disabled one.
+        if (choices.isEmpty()) return
+        val from = choices.indexOf(highlighted)
         val next = when {
-            from >= 0 -> (from + step).coerceIn(0, items.lastIndex)
-            step > 0 -> items.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
-            else -> items.lastIndex
+            from >= 0 -> (from + step).coerceIn(0, choices.lastIndex)
+            step > 0 -> choices.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
+            else -> choices.lastIndex
         }
-        keyed = items[next].key
+        keyed = choices[next].key
     }
 
     fun onKey(ev: KeyEvent): Boolean {
@@ -165,7 +178,7 @@ internal fun <T> PreviewBrowserPopup(
             ev.key == Key.DirectionUp -> { move(-1); true }
             ev.key == Key.Escape -> { onDismiss(); true }
             ev.key.isEnterKey() -> {
-                val choice = previewBrowserEnterChoice(items, highlighted, query)
+                val choice = previewBrowserEnterChoice(choices, highlighted, query)
                 if (choice != null) pick(choice) else onDismiss()
                 true
             }
@@ -236,7 +249,7 @@ internal fun <T> previewBrowserEnterChoice(
     items: List<PreviewBrowserItem<T>>,
     highlighted: PreviewBrowserItem<T>?,
     query: String,
-): PreviewBrowserItem<T>? = highlighted ?: if (query.isNotBlank()) items.firstOrNull() else null
+): PreviewBrowserItem<T>? = highlighted?.takeIf { it.isEnabled } ?: if (query.isNotBlank()) items.firstOrNull { it.isEnabled } else null
 
 @Composable
 private fun <T> PreviewList(
@@ -313,6 +326,7 @@ private fun <T> PreviewRow(
     LaunchedEffect(hovered) { latestOnHover(hovered) }
     LaunchedEffect(focused) { if (focused) latestOnFocus() }
     DisposableEffect(Unit) { onDispose { latestOnHover(false) } }
+    val enabled = item.isEnabled
     val listStyle = JewelTheme.simpleListItemStyle
     val state = ListItemState(isSelected = item.isCurrent, isActive = item.isCurrent || isActive)
     val background = when {
@@ -326,11 +340,12 @@ private fun <T> PreviewRow(
             .fillMaxWidth()
             .clip(shape)
             .background(background, shape)
-            .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .hoverable(interaction, enabled = enabled)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .semantics {
                 selected = item.isCurrent
-                contentDescription = item.name
+                contentDescription = item.disabledReason?.let { "${item.name}, $it" } ?: item.name
+                if (!enabled) disabled()
             }
             .padding(4.dp)
             .testTag(item.tag),
@@ -342,16 +357,25 @@ private fun <T> PreviewRow(
             modifier = Modifier
                 .size(PREVIEW_WIDTH, PREVIEW_HEIGHT)
                 .clip(tileShape)
-                .border(1.dp, JewelTheme.globalColors.borders.normal, tileShape),
+                .border(1.dp, JewelTheme.globalColors.borders.normal, tileShape)
+                .alpha(if (enabled) 1f else DISABLED_TILE_ALPHA),
             contentAlignment = Alignment.Center,
         ) {
-            tile(item, isActive || hovered || focused)
+            // A disabled choice rests on its still frame: it never plays.
+            tile(item, enabled && (isActive || hovered || focused))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(item.name, style = studioLabelStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (item.caption.isNotEmpty()) {
+            Text(
+                item.name,
+                style = studioLabelStyle(),
+                color = if (enabled) Color.Unspecified else JewelTheme.globalColors.text.disabled,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val secondary = item.disabledReason ?: item.caption
+            if (secondary.isNotEmpty()) {
                 Text(
-                    item.caption,
+                    secondary,
                     style = studioCaptionStyle(),
                     color = JewelTheme.globalColors.text.info,
                     maxLines = 2,
@@ -366,6 +390,9 @@ private fun <T> PreviewRow(
 internal val PREVIEW_WIDTH = 160.dp
 internal val PREVIEW_HEIGHT = 90.dp
 private val BROWSER_WIDTH = 400.dp
+
+/** How faint a disabled choice's preview tile is. */
+private const val DISABLED_TILE_ALPHA = 0.4f
 
 /**
  * How long the hovered or highlighted choice must stay the same before the stage plays it: long

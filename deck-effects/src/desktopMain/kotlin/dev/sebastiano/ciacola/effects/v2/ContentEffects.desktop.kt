@@ -21,6 +21,7 @@ import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import dev.sebastiano.ciacola.document.EmphasisPresetDeclarations
 import dev.sebastiano.ciacola.document.render.NodeVisualOverflow
 import dev.sebastiano.ciacola.document.render.unboundedFade
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
@@ -515,7 +516,8 @@ object ContentEffectShaders {
     fun skslFor(effectId: String): String? = when (effectId) {
         BuildEffects.TRACE -> TRACE_SKSL
         BuildEffects.SPARKLE -> SPARKLE_SKSL
-        BuildEffects.SHIMMER -> SHIMMER_SKSL
+        // `sheen` is the shimmer's light band played as an emphasis.
+        BuildEffects.SHIMMER, EmphasisPresetDeclarations.SHEEN -> SHIMMER_SKSL
         else -> null
     }
 }
@@ -912,7 +914,7 @@ private fun bindStaticContentEffectUniforms(
     args: EffectArgs,
 ) {
     val defaultDir = when (effectId) {
-        BuildEffects.SHIMMER -> EffectDirection8.TopLeftToBottomRight
+        BuildEffects.SHIMMER, EmphasisPresetDeclarations.SHEEN -> EffectDirection8.TopLeftToBottomRight
         else -> EffectDirection8.LeftToRight
     }
     val dirVec: Offset = args.direction8("direction", defaultDir).unitVector()
@@ -932,7 +934,7 @@ private fun bindStaticContentEffectUniforms(
             builder.uniform("uSeed", seed)
             builder.uniform("uIsExit", if (kind == EffectBuildKind.Exit) 1f else 0f)
         }
-        BuildEffects.SHIMMER -> {
+        BuildEffects.SHIMMER, EmphasisPresetDeclarations.SHEEN -> {
             val highlight = args.color("highlightColor", Color(0xFFFFFFFF))
             val intensity = args.float("intensity", 1.15f).coerceIn(0f, 3f)
             builder.uniform("uHighlightColor", highlight.red, highlight.green, highlight.blue, highlight.alpha)

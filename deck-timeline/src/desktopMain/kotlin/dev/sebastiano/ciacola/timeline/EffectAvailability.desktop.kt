@@ -1,0 +1,49 @@
+package dev.sebastiano.ciacola.timeline
+
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import dev.sebastiano.ciacola.document.AxisEffects
+import dev.sebastiano.ciacola.document.BuildEffectDeclaration
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
+
+/**
+ * Which effects the effect browser offers disabled for an element: an effect that drives a variable
+ * font axis is disabled unless every face the element's text draws in declares that axis. The faces
+ * come from [catalog], which reads the same shared font resolver the renderer uses.
+ */
+internal object EffectAvailability {
+
+    /** Why [decl] cannot play on [node] under [themeName], or `null` when it can. */
+    fun unavailableReason(
+        doc: DeckDocument,
+        themeName: String?,
+        node: NodeSpec?,
+        decl: BuildEffectDeclaration,
+        catalog: FontAxisCatalog,
+    ): String? {
+        if (decl.id !in AxisEffects.IDS) return null
+        val theme = doc.themes[themeName ?: doc.defaultTheme] ?: doc.themes.values.firstOrNull()
+        val faces = node?.let { AxisEffects.textFaces(it, theme) }.orEmpty()
+        return AxisEffects.unavailableReason(decl.id, faces, catalog)
+    }
+
+    /**
+     * [node] as a new build added at [beat] sees it: with every `change` up to and including that beat
+     * applied, since a new build goes after the builds already on its beat.
+     */
+    fun nodeAtBeat(node: NodeSpec, beat: Int): NodeSpec = JsonMergePatch.resolveNodeAtBeat(node, beat)
+
+    /** [unavailableReason] for every axis effect of [effects], so a picker looks each one up once. */
+    fun reasons(
+        doc: DeckDocument,
+        themeName: String?,
+        node: NodeSpec?,
+        effects: List<BuildEffectDeclaration>,
+        catalog: FontAxisCatalog,
+    ): Map<String, String> = buildMap {
+        for (decl in effects) {
+            unavailableReason(doc, themeName, node, decl, catalog)?.let { put(decl.id, it) }
+        }
+    }
+}

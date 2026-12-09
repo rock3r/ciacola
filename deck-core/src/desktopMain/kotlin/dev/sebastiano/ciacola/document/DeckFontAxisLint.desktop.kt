@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.document
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
+import kotlinx.serialization.json.JsonElement
 
 /**
  * Font-aware lint for static `axes` declared on theme typography roles, text nodes, and inline
@@ -16,6 +18,72 @@ object DeckFontAxisLint {
     const val CODE_AXES_IGNORED: String = "FONT_AXES_IGNORED"
     const val CODE_UNSUPPORTED_AXIS: String = "UNSUPPORTED_FONT_AXIS"
     const val CODE_AXIS_OUT_OF_RANGE: String = "FONT_AXIS_OUT_OF_RANGE"
+    const val CODE_AXIS_EFFECT_STATIC_FONT: String = "AXIS_EFFECT_NEEDS_VARIABLE_FONT"
+
+    /** `true` iff any build in [document] plays an effect that drives a font axis ([AxisEffects]). */
+    fun usesAxisEffects(document: DeckDocument): Boolean {
+        var found = false
+        for (slide in document.slides) {
+            forEachNode(slide.nodes) { node ->
+                if (node.builds.any { effectOf(it) in AxisEffects.IDS }) found = true
+            }
+            if (found) return true
+        }
+        return false
+    }
+
+    /**
+     * Warns about builds that play an axis effect ([AxisEffects]) on text whose face, under any
+     * theme, has no variable axis of that tag. Such a build still plays, but the text does not move,
+     * so Studio keeps it and only flags it. [resolver] is the same as for [validate].
+     */
+    fun validateAxisEffects(document: DeckDocument, resolver: DeckFontResolver?): List<DocumentIssue> {
+        val catalog = FontAxisCatalog { family, italic ->
+            if (resolver == null || family.isNullOrBlank()) emptyList() else resolver.variationAxes(family, italic)
+        }
+        val themes: List<DeckThemeSpec?> = document.themes.values.toList().ifEmpty { listOf(null) }
+        val issues = LinkedHashMap<String, DocumentIssue>()
+        for (slide in document.slides) {
+            forEachNode(slide.nodes) { node ->
+                if (node.text == null) return@forEachNode
+                node.builds.forEachIndexed { index, build ->
+                    val effect = effectOf(build)?.takeIf { it in AxisEffects.IDS } ?: return@forEachIndexed
+                    val args = argsOf(build)
+                    val atBuild = JsonMergePatch.resolveNodeBeforeBuild(node, index)
+                    val blocked = themes.any { theme ->
+                        AxisEffects.unavailableReason(effect, AxisEffects.textFaces(atBuild, theme), catalog, args) != null
+                    }
+                    if (!blocked) return@forEachIndexed
+                    val axis = AxisEffects.requiredAxis(effect, args)
+                    val address = "${slide.id}/${node.id}"
+                    issues.putIfAbsent(
+                        "$address|$index",
+                        warning(
+                            CODE_AXIS_EFFECT_STATIC_FONT,
+                            address,
+                            "Build ${index + 1} of '${node.id}' plays '$effect', which drives font axis '$axis', but the " +
+                                "text's font has no such variable axis, so the text does not move. Use a variable font.",
+                        ),
+                    )
+                }
+            }
+        }
+        return issues.values.toList()
+    }
+
+    private fun effectOf(build: Build): String? = when (build) {
+        is Build.Enter -> build.effect
+        is Build.Exit -> build.effect
+        is Build.Emphasis -> build.effect
+        else -> null
+    }
+
+    private fun argsOf(build: Build): Map<String, JsonElement> = when (build) {
+        is Build.Enter -> build.args
+        is Build.Exit -> build.args
+        is Build.Emphasis -> build.args
+        else -> emptyMap()
+    }
 
     /** `true` iff any theme role, text node, or text run in [document] declares `axes`. */
     fun declaresAxes(document: DeckDocument): Boolean {

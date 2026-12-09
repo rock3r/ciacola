@@ -2,8 +2,10 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
+import dev.sebastiano.ciacola.document.AxisEffects
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.EmphasisPresetDeclarations
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -81,13 +83,13 @@ internal object DocumentTimelineAxisEdits {
     }
 
     /** `true` when [effectId] is a preset whose `axis` argument names the variable axis it drives. */
-    fun isAxisPreset(effectId: String?): Boolean =
-        effectId == MotionPresetDeclarations.AXIS_WAVE || effectId == MotionPresetDeclarations.AXIS_RISE
+    fun isAxisPreset(effectId: String?): Boolean = effectId in AxisEffects.IDS
 
     /** Names of the [effectId] arguments measured in axis units, which the inspector ranges by the axis span. */
     fun axisUnitArgs(effectId: String?): List<String> = when (effectId) {
         MotionPresetDeclarations.AXIS_WAVE -> listOf("amplitude", "offset")
         MotionPresetDeclarations.AXIS_RISE -> listOf("axisFrom")
+        EmphasisPresetDeclarations.WEIGHT_PULSE -> listOf("amount")
         else -> emptyList()
     }
 
@@ -99,6 +101,7 @@ internal object DocumentTimelineAxisEdits {
         "amplitude" -> "Swing"
         "offset" -> "Bias"
         "axisFrom" -> "Start offset"
+        "amount" -> "Swell"
         else -> name
     }
 

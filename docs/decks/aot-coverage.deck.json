@@ -619,6 +619,23 @@
       ]
     },
     {
+      "id": "text-emphasis.emphasis",
+      "title": "Text emphasis",
+      "beats": [{"notes": "Base: every sample at rest."}, {"notes": "bounce: Each letter hops once, first to last."}, {"notes": "wordPop: Each word swells and settles in turn."}, {"notes": "swing: Each letter rocks on its base and settles upright."}, {"notes": "blurFocus: The text softens and dims, then snaps back into focus."}, {"notes": "weightPulse: The weight axis swells letter by letter. Variable fonts only."}, {"notes": "colorSweep: The accent colour washes across the letters and fades."}, {"notes": "rainbow: Hues cycle through the letters, then return to the text colour."}, {"notes": "sheen: A light band passes over the glyphs."}],
+      "transition": {"type": "slide", "direction": "left"},
+      "nodes": [
+        {"id": "text-emphasis:title", "frame": {"x": 160, "y": 80, "w": 1600, "h": 90}, "text": {"value": "Text emphasis", "font": "Roboto", "size": 64, "lineHeight": 80, "weight": 500, "color": "muted"}},
+        {"id": "text-emphasis:bounce", "frame": {"x": 160, "y": 240, "w": 780, "h": 150}, "text": {"value": "Bounce", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 1, "effect": "bounce", "durationMs": 900}]},
+        {"id": "text-emphasis:wordPop", "frame": {"x": 1000, "y": 240, "w": 780, "h": 150}, "text": {"value": "Pop each word", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 2, "effect": "wordPop", "durationMs": 1000}]},
+        {"id": "text-emphasis:swing", "frame": {"x": 160, "y": 440, "w": 780, "h": 150}, "text": {"value": "Swing", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 3, "effect": "swing", "durationMs": 1100}]},
+        {"id": "text-emphasis:blurFocus", "frame": {"x": 1000, "y": 440, "w": 780, "h": 150}, "text": {"value": "Blur focus", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 4, "effect": "blurFocus", "durationMs": 800}]},
+        {"id": "text-emphasis:weightPulse", "frame": {"x": 160, "y": 640, "w": 780, "h": 150}, "text": {"value": "Weight pulse", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 5, "effect": "weightPulse", "durationMs": 1000}]},
+        {"id": "text-emphasis:colorSweep", "frame": {"x": 1000, "y": 640, "w": 780, "h": 150}, "text": {"value": "Color sweep", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 6, "effect": "colorSweep", "durationMs": 1000}]},
+        {"id": "text-emphasis:rainbow", "frame": {"x": 160, "y": 840, "w": 780, "h": 150}, "text": {"value": "Rainbow", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 7, "effect": "rainbow", "durationMs": 1600}]},
+        {"id": "text-emphasis:sheen", "frame": {"x": 1000, "y": 840, "w": 780, "h": 150}, "text": {"value": "Sheen", "font": "Roboto", "size": 104, "lineHeight": 128, "weight": 700}, "builds": [{"kind": "emphasis", "beat": 8, "effect": "sheen", "durationMs": 1200}]}
+      ]
+    },
+    {
       "id": "repeater.depth",
       "title": "Layered depth stack",
       "beats": [{"notes": "Base: the static depth stack. Thirty copies behind the word, each 4 units further down and right, ramping from the accent to a dark tone."}, {"notes": "The extrusion direction turns slowly round the word, looping while the beat is held."}],
