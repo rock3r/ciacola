@@ -18,7 +18,7 @@ enum class ExportOutcome { Succeeded, NoFileChosen, Cancelled, Failed }
  * the observer is ignored.
  */
 interface ExportObserver {
-    /** [kind] is `"PDF"` or `"MP4"`; [details] lists the export parameters (size, pages, fps). */
+    /** [kind] is `"PDF"`, `"MP4"` or `"Image"`; [details] lists the export parameters (size, pages, fps). */
     fun onExportStarted(kind: String, target: Path, details: String)
 
     /** [target] is `null` when no file was chosen; [error] is set when [outcome] is [ExportOutcome.Failed]. */

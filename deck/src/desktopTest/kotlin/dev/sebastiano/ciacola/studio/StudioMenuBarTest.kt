@@ -26,6 +26,7 @@ class StudioMenuBarTest {
     fun menuBarFollowsMacOsOrderWithHelpLastAndPlacesEveryWindowsItems() = runComposeUiTest {
         val store = createLoadedTestDeckStore()
         val bar = JMenuBar()
+        var slideImageExports = 0
         setContent {
             val workspace = remember {
                 StudioWorkspaceController(
@@ -43,6 +44,7 @@ class StudioMenuBarTest {
                 onOpenDeck = {},
                 onExportPdf = {},
                 onExportVideo = {},
+                onExportSlideImage = { slideImageExports++ },
                 isExporting = false,
                 reducedMotion = false,
                 onToggleReducedMotion = {},
@@ -74,7 +76,19 @@ class StudioMenuBarTest {
         assertTrue(menus.all { it.itemCount > 0 }, "No top-level menu may be empty")
 
         fun labels(title: String): List<String> = menus.single { it.text == title }.allLabels()
-        assertEquals(listOf("Open .deck.json…", "Export", "PDF…", "Video (MP4)…"), labels("File"))
+        assertEquals(
+            listOf("Open .deck.json…", "Export", "PDF…", "Video (MP4)…", "Current Slide as Image…"),
+            labels("File"),
+        )
+        val exportMenu = menus.single { it.text == "File" }.let { file ->
+            (0 until file.itemCount).mapNotNull { file.getItem(it) }.filterIsInstance<JMenu>().single { it.text == "Export" }
+        }
+        val slideImageItem = (0 until exportMenu.itemCount).map { exportMenu.getItem(it) }
+            .single { it.text == "Current Slide as Image…" }
+        assertTrue(slideImageItem.isEnabled)
+        slideImageItem.doClick()
+        waitForIdle()
+        assertEquals(1, slideImageExports, "The menu item runs the slide image export")
         assertTrue("stage" in labels("View"))
         assertEquals(
             listOf("deck", "insights", "Theme", "theme", "Linter", "linter", "Review Comments", "review"),

@@ -10,7 +10,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.TextUnit
 import dev.bnorm.storyboard.Storyboard
-import dev.bnorm.storyboard.easel.ScenePreview
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import java.io.ByteArrayOutputStream
@@ -41,7 +40,6 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 
 private const val MIN_VISIBLE_ALPHA = 0.01f
-private const val MAX_LAYOUT_SETTLE_PASSES = 3
 
 internal data class PdfTextRun(
     val text: String,
@@ -125,28 +123,9 @@ class StoryboardPdfExporter(
                 // Offscreen composition stays on the caller (UI) thread: composing an
                 // ImageComposeScene on another thread while a live window composes on the AWT
                 // event thread can deadlock on the global snapshot observer locks.
-                val scene = ImageComposeScene(
-                    width = pageWidth,
-                    height = pageHeight,
-                    density = storyboard.format.density,
-                    coroutineContext = Dispatchers.Unconfined,
-                ) {
-                    ScenePreview(storyboard, frame)
-                }
-                val renderedImage: Image
-                val textRuns: List<PdfTextRun>
-                try {
-                    var image = scene.render(0L)
-                    var settlePass = 0
-                    while (scene.hasInvalidations() && settlePass < MAX_LAYOUT_SETTLE_PASSES) {
-                        image.close()
-                        image = scene.render(0L)
-                        settlePass++
-                    }
-                    renderedImage = image
+                var textRuns: List<PdfTextRun> = emptyList()
+                val renderedImage = renderStoryboardFrame(storyboard, frame) { scene ->
                     textRuns = extractPdfTextRuns(scene, pageWidth.toFloat(), pageHeight.toFloat())
-                } finally {
-                    scene.close()
                 }
 
                 try {

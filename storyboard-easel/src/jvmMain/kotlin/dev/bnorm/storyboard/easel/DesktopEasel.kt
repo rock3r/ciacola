@@ -14,6 +14,7 @@ import dev.bnorm.storyboard.easel.export.ExportCoordinator
 import dev.bnorm.storyboard.easel.export.ExportMenu
 import dev.bnorm.storyboard.easel.export.ExportObserver
 import dev.bnorm.storyboard.easel.export.ExportProgressPopup
+import dev.bnorm.storyboard.easel.export.StoryboardImageExporter
 import dev.bnorm.storyboard.easel.export.StoryboardPdfExporter
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.overlay.EaselOverlay
@@ -33,6 +34,11 @@ class DesktopExportActions(
     val isExporting: () -> Boolean,
     val exportPdf: () -> Unit,
     val exportVideo: () -> Unit,
+    /**
+     * Asks for a file and writes one resting state (a scene at one frame) as a PNG or JPEG image,
+     * drawn from the PDF export's storyboard. The second argument is the suggested file name.
+     */
+    val exportImage: (frame: Storyboard.Index, suggestedName: String) -> Unit = { _, _ -> },
 )
 
 /** Easel's own menu items, for an app that lays out the menu bar itself (`DesktopEasel(menuBar = …)`). */
@@ -103,6 +109,7 @@ fun ApplicationScope.DesktopEasel(
     val exportCoordinator = remember { ExportCoordinator() }
     exportCoordinator.observer = exportObserver
     val pdfExporter = remember(exportCoordinator) { StoryboardPdfExporter(exportCoordinator) }
+    val imageExporter = remember(exportCoordinator) { StoryboardImageExporter(exportCoordinator) }
     val latestHoldDuration by rememberUpdatedState(holdDurationForState)
     val videoExporter = remember(exportCoordinator, holdDurationForState != null) {
         StoryboardVideoExporter(
@@ -118,7 +125,7 @@ fun ApplicationScope.DesktopEasel(
     val latestStoryboard by rememberUpdatedState(animatic.storyboard)
     val latestPdfProvider by rememberUpdatedState(pdfExportStoryboardProvider)
     val latestVideoProvider by rememberUpdatedState(videoExportStoryboardProvider)
-    val exportActions = remember(exportCoordinator, pdfExporter, videoExporter) {
+    val exportActions = remember(exportCoordinator, pdfExporter, videoExporter, imageExporter) {
         DesktopExportActions(
             isExporting = { exportCoordinator.isExporting },
             exportPdf = {
@@ -129,6 +136,13 @@ fun ApplicationScope.DesktopEasel(
             exportVideo = {
                 if (!exportCoordinator.isExporting) {
                     exportScope.launch { videoExporter.export(latestVideoProvider?.invoke() ?: latestStoryboard) }
+                }
+            },
+            exportImage = { frame, suggestedName ->
+                if (!exportCoordinator.isExporting) {
+                    exportScope.launch {
+                        imageExporter.export(latestPdfProvider?.invoke() ?: latestStoryboard, frame, suggestedName)
+                    }
                 }
             },
         )

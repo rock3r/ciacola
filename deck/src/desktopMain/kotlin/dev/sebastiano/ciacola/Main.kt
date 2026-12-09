@@ -97,6 +97,7 @@ import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
 import dev.sebastiano.ciacola.studio.openRecoveryCopyIntoStore
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistSelectedThemeForDeck
+import dev.sebastiano.ciacola.studio.requestCurrentSlideImageExport
 import dev.sebastiano.ciacola.studio.pickCodeSchemeFile
 import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
 import dev.sebastiano.ciacola.studio.pickDeckJsonFile
@@ -948,6 +949,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onOpenDeck = ::requestOpenDeckFile,
         onExportPdf = { exportActionsHolder?.exportPdf?.invoke() },
         onExportVideo = { exportActionsHolder?.exportVideo?.invoke() },
+        onExportSlideImage = { requestCurrentSlideImageExport(exportActionsHolder, animatic, store.document, store.document.title.ifBlank { activeDeck.title }) },
         isExporting = exportActionsHolder?.isExporting?.invoke() == true,
         reducedMotion = effectiveReducedMotion,
         onToggleReducedMotion = { onSelectMotionMode(if (effectiveReducedMotion) ReducedMotionMode.Full else ReducedMotionMode.Reduced) },

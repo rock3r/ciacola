@@ -16,6 +16,8 @@ class StudioMenuActions(
     val onOpenDeck: () -> Unit,
     val onExportPdf: () -> Unit,
     val onExportVideo: () -> Unit,
+    /** Saves the slide on stage, at its current build step, as a PNG or JPEG image. */
+    val onExportSlideImage: () -> Unit,
     val isExporting: Boolean,
     val reducedMotion: Boolean,
     val onToggleReducedMotion: () -> Unit,
@@ -85,6 +87,13 @@ fun MenuBarScope.StudioMenus(
                 text = "Video (MP4)…",
                 enabled = !actions.isExporting,
                 onClick = actions.onExportVideo,
+            )
+            CommandItem(
+                workspace,
+                StudioActions.ExportSlideImage,
+                text = "Current Slide as Image…",
+                enabled = !actions.isExporting,
+                onClick = actions.onExportSlideImage,
             )
         }
     }
