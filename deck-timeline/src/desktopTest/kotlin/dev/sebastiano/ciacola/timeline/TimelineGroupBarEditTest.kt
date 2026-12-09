@@ -11,10 +11,14 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ChartPayload
+import dev.sebastiano.ciacola.document.ChartSeries
+import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -236,6 +240,36 @@ class TimelineGroupBarEditTest {
 
         // Grabbing the morph itself falls back to the lone resize of that bar.
         assertNull(c.groupBarEditFor(c.row("t"), TimelineBarEdge.End))
+    }
+
+    @Test
+    fun `spring-timed and duration-spaced chart bars move with the group but take no part in its resize`() {
+        val spring = node("s", Build.Enter(beat = 1, effect = "dissolve", durationMs = 400, curve = Curve.Spring(damping = 0.8, stiffness = 300.0)))
+        val chart = NodeSpec(
+            id = "k",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 450.0),
+            chart = ChartPayload(categories = listOf("A", "B", "C"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0)))),
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 400, by = DeliveryBy.Set)),
+        )
+        val doc = deck().let { base ->
+            base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(spring, chart) + base.slides.single().nodes)))
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        c.select("s", "k", "d")
+        val springBefore = c.build("s")
+        val chartBefore = c.build("k")
+
+        val resize = c.group(TimelineBarEdge.End, grabbed = "d")
+        assertEquals(listOf(c.row("d")), resize.members.map { it.trackId })
+        assertTrue(resize.apply(c, 100))
+        assertEquals(400, (c.build("d") as Build.Enter).durationMs)
+        assertEquals(springBefore, c.build("s"))
+        assertEquals(chartBefore, c.build("k"))
+        assertNull(c.groupBarEditFor(c.row("s"), TimelineBarEdge.End))
+        assertNull(c.groupBarEditFor(c.row("k"), TimelineBarEdge.End))
+
+        // A move still takes all three.
+        assertEquals(3, c.group(TimelineBarEdge.Move, grabbed = "s").members.size)
     }
 
     @Test
