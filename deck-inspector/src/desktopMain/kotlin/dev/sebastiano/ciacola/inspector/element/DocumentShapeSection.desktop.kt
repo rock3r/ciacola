@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -63,11 +64,46 @@ internal fun DocumentElementInspectorController.setShapeGeometry(geometry: Shape
     if (geometry is ShapeGeometry.Path) return false
     // The nodes present on this build, as every other inspector edit targets.
     val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
-    val patches = editTargets().filter { present.isEmpty() || it.id in present }.mapNotNull { target ->
-        val shape = target.resolved.shape ?: return@mapNotNull null
-        target.id to shapeGeometryPatch(shape, geometry)
-    }.toMap()
+    val targets = editTargets().filter { (present.isEmpty() || it.id in present) && it.resolved.shape != null }
+    if (editAllBuilds && activeBeat > 0) {
+        if (targets.isEmpty()) return false
+        val slideId = activeSlide()?.id ?: return false
+        return applyMutation("Edit geometry", useActiveGesture = false) { doc ->
+            val slide = doc.slides.firstOrNull { it.id == slideId }
+            targets.fold(doc) { acc, target ->
+                val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, target.id) }.orEmpty()
+                DocumentThemeResolver.updateNodeInSlide(acc, slideId, target.id) { node ->
+                    if (node.shape == null) node else withGeometryOnAllBuilds(node, geometry, anchorBeats)
+                }
+            }
+        }
+    }
+    val patches = targets.associate { target -> target.id to shapeGeometryPatch(checkNotNull(target.resolved.shape), geometry) }
     return applyPatchesToNodes("Edit geometry", patches)
+}
+
+/**
+ * Sets [target] on every build of [node], and gives each build the stroke that
+ * `withGeometry(target)` gives it there. Only the geometry goes to every build. A build that needs
+ * the default line stroke to stay visible gets it on that build alone, so no build loses its own
+ * stroke.
+ */
+internal fun withGeometryOnAllBuilds(node: NodeSpec, target: ShapeGeometry, anchorBeats: Set<Int>): NodeSpec {
+    val beats = (listOf(0) + node.builds.filterIsInstance<Build.Change>().map { it.beat }).distinct().sorted()
+    val wanted = beats.associateWith { beat -> JsonMergePatch.resolveNodeAtBeat(node, beat).shape?.withGeometry(target) }
+    val geometryOnly = buildJsonObject { put("shape", buildJsonObject { put("geometry", target.key()) }) }
+    var result = JsonMergePatch.applyToAllBeats(node, geometryOnly, anchorBeats)
+    // Beats in order: a stroke written on one build reaches the later builds, which are checked next.
+    for (beat in beats) {
+        val want = wanted[beat] ?: continue
+        val stroke = JsonMergePatch.resolveNodeAtBeat(result, beat).shape?.stroke
+        if (stroke == want.stroke) continue
+        val strokeEdit = buildJsonObject {
+            put("shape", buildJsonObject { put("stroke", want.stroke?.let(::strokePatch) ?: JsonNull) })
+        }
+        result = JsonMergePatch.applyEditAtBeat(result, beat, strokeEdit, anchorBeats)
+    }
+    return result
 }
 
 /** The merge patch that turns [current] into `current.withGeometry(target)`. */

@@ -37,6 +37,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -270,5 +271,46 @@ class ShapeSectionTest {
         assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("becomes", 1), "the line keeps its default stroke")
         store.undo()
         assertEquals(StrokeSpec(color = "#FFFFFF", width = 2.0), store.strokeAt("stroked", 0), "one undo step")
+    }
+
+    @Test
+    fun aGeometryChangeOnAllBuildsKeepsEachBuildsOwnStroke() {
+        // A line without a stroke in its base: build 1 draws it red 3 px, build 2 clears the stroke.
+        val clearStroke = Build.Change(
+            beat = 2,
+            set = buildJsonObject { put("shape", buildJsonObject { put("stroke", JsonNull) }) },
+        )
+        val doc = DeckDocument(
+            id = "geometry-builds",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "line",
+                            frame = FrameSpec(x = 100.0, y = 100.0, w = 200.0, h = 100.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Line),
+                            builds = listOf(strokeChange(1, "#FF0000", 3.0), clearStroke),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 2)
+        c.selectNode("line")
+        c.editAllBuilds = true
+        assertTrue(c.setShapeGeometry(ShapeGeometry.Rect), "the edit is accepted")
+        fun geometryAt(beat: Int) =
+            JsonMergePatch.resolveNodeAtBeat(store.document.slides.single().nodes.single(), beat).shape?.geometry
+        for (beat in 0..2) assertEquals(ShapeGeometry.Rect, geometryAt(beat), "build $beat is a rectangle")
+        // Each build keeps the stroke it drew with: the default where the line had none, red on build 1.
+        assertEquals(LineShapeDefaults.STROKE, store.strokeAt("line", 0))
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0), store.strokeAt("line", 1), "build 1 keeps its red stroke")
+        assertEquals(LineShapeDefaults.STROKE, store.strokeAt("line", 2))
+        store.undo()
+        assertEquals(ShapeGeometry.Line, geometryAt(2), "one undo step")
     }
 }
