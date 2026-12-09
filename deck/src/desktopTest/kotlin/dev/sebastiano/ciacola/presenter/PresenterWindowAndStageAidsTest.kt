@@ -448,18 +448,20 @@ class PresenterWindowAndStageAidsTest {
         lateinit var overviewVisibility: dev.bnorm.storyboard.easel.overview.OverviewVisibility
 
         setContent {
-            animatic = rememberAnimatic(storyboard = { deck })
-            overviewVisibility = rememberOverviewVisibility(initiallyVisible = false)
-            presenterWindow = rememberPresenterWindow(
-                animatic = animatic,
-                isStudioOpenProvider = { studioOpen },
-                isInspectOpenProvider = { inspectOpen },
-            )
-            Box(Modifier.size(960.dp, 540.dp).shortcutTestHost().then(presenterWindow.stageShortcutBindings)) {
-                CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
-                    presenterWindow.decorator.decorateInTheme(isDark = true) {
-                        EaselOverview(animatic, visibility = overviewVisibility) {
-                            Easel(animatic)
+            CompositionLocalProvider(LocalQuickSlideJumpDrawsInline provides true) {
+                animatic = rememberAnimatic(storyboard = { deck })
+                overviewVisibility = rememberOverviewVisibility(initiallyVisible = false)
+                presenterWindow = rememberPresenterWindow(
+                    animatic = animatic,
+                    isStudioOpenProvider = { studioOpen },
+                    isInspectOpenProvider = { inspectOpen },
+                )
+                Box(Modifier.size(960.dp, 540.dp).shortcutTestHost().then(presenterWindow.stageShortcutBindings)) {
+                    CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
+                        presenterWindow.decorator.decorateInTheme(isDark = true) {
+                            EaselOverview(animatic, visibility = overviewVisibility) {
+                                Easel(animatic)
+                            }
                         }
                     }
                 }
@@ -740,13 +742,15 @@ class PresenterWindowAndStageAidsTest {
         lateinit var controller: PresenterController
 
         setContent {
-            animatic = rememberAnimatic(storyboard = { twelveSlideDeck })
-            controller = remember(animatic) {
-                PresenterController(initialAnimatic = animatic, wallClockProvider = { "14:30" })
-            }
-            Box(Modifier.size(900.dp, 600.dp)) {
-                CiacolaJewelTheme(isDark = true) {
-                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
+            CompositionLocalProvider(LocalQuickSlideJumpDrawsInline provides true) {
+                animatic = rememberAnimatic(storyboard = { twelveSlideDeck })
+                controller = remember(animatic) {
+                    PresenterController(initialAnimatic = animatic, wallClockProvider = { "14:30" })
+                }
+                Box(Modifier.size(900.dp, 600.dp)) {
+                    CiacolaJewelTheme(isDark = true) {
+                        PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
+                    }
                 }
             }
         }

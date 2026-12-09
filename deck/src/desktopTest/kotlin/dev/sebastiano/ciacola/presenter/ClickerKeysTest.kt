@@ -67,29 +67,31 @@ class ClickerKeysTest {
         lateinit var animatic: Animatic
         lateinit var presenterWindow: PresenterWindow
         setContent {
-            animatic = rememberAnimatic(storyboard = { deck })
-            val overview = rememberOverviewVisibility(initiallyVisible = false)
-            presenterWindow = rememberPresenterWindow(
-                animatic = animatic,
-                isStudioOpenProvider = { false },
-                isInspectOpenProvider = { false },
-            )
-            CompositionLocalProvider(LocalOverviewOpen provides overview.isVisible) {
-                // The Story window's focus root, as production wires it: the keymap host, the
-                // presenter's stage keys and the slide navigation keys.
-                Box(
-                    Modifier.size(960.dp, 540.dp)
-                        .shortcutTestHost()
-                        .then(presenterWindow.stageShortcutBindings)
-                        .storyNavigationBindings(
-                            animaticProvider = { animatic },
-                            isTextInputActive = { false },
-                            isStudioOpen = { false },
-                            onBeforeNavigate = { presenterWindow.controller.clearCurtain() },
-                        ),
-                ) {
-                    presenterWindow.decorator.decorateInTheme(isDark = true) {
-                        EaselOverview(animatic, visibility = overview) { Easel(animatic) }
+            CompositionLocalProvider(LocalQuickSlideJumpDrawsInline provides true) {
+                animatic = rememberAnimatic(storyboard = { deck })
+                val overview = rememberOverviewVisibility(initiallyVisible = false)
+                presenterWindow = rememberPresenterWindow(
+                    animatic = animatic,
+                    isStudioOpenProvider = { false },
+                    isInspectOpenProvider = { false },
+                )
+                CompositionLocalProvider(LocalOverviewOpen provides overview.isVisible) {
+                    // The Story window's focus root, as production wires it: the keymap host, the
+                    // presenter's stage keys and the slide navigation keys.
+                    Box(
+                        Modifier.size(960.dp, 540.dp)
+                            .shortcutTestHost()
+                            .then(presenterWindow.stageShortcutBindings)
+                            .storyNavigationBindings(
+                                animaticProvider = { animatic },
+                                isTextInputActive = { false },
+                                isStudioOpen = { false },
+                                onBeforeNavigate = { presenterWindow.controller.clearCurtain() },
+                            ),
+                    ) {
+                        presenterWindow.decorator.decorateInTheme(isDark = true) {
+                            EaselOverview(animatic, visibility = overview) { Easel(animatic) }
+                        }
                     }
                 }
             }
@@ -319,24 +321,26 @@ class ClickerKeysTest {
         val stageFocus = FocusRequester()
         var escapesReachingTheStage = 0
         setContent {
-            val animatic = rememberAnimatic(storyboard = { deck })
-            presenterWindow = rememberPresenterWindow(
-                animatic = animatic,
-                isStudioOpenProvider = { false },
-                isInspectOpenProvider = { false },
-                onRestoreStageFocus = { runCatching { stageFocus.requestFocus() }.isSuccess },
-            )
-            Box(
-                Modifier.size(960.dp, 540.dp)
-                    .shortcutTestHost()
-                    // Stands in for the rest of the Escape chain (outer, once per press, as Studio binds it).
-                    .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
-                        escapesReachingTheStage++
+            CompositionLocalProvider(LocalQuickSlideJumpDrawsInline provides true) {
+                val animatic = rememberAnimatic(storyboard = { deck })
+                presenterWindow = rememberPresenterWindow(
+                    animatic = animatic,
+                    isStudioOpenProvider = { false },
+                    isInspectOpenProvider = { false },
+                    onRestoreStageFocus = { runCatching { stageFocus.requestFocus() }.isSuccess },
+                )
+                Box(
+                    Modifier.size(960.dp, 540.dp)
+                        .shortcutTestHost()
+                        // Stands in for the rest of the Escape chain (outer, once per press, as Studio binds it).
+                        .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                            escapesReachingTheStage++
+                        }
+                        .then(presenterWindow.stageShortcutBindings),
+                ) {
+                    presenterWindow.decorator.decorateInTheme(isDark = true) {
+                        Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
                     }
-                    .then(presenterWindow.stageShortcutBindings),
-            ) {
-                presenterWindow.decorator.decorateInTheme(isDark = true) {
-                    Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage"))
                 }
             }
         }
