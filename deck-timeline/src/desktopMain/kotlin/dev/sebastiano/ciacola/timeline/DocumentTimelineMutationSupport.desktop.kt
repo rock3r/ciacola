@@ -43,6 +43,8 @@ internal fun handleTimelineShortcut(
         // A focused text field (e.g. the track filter) handles its own Esc first.
         if (textInputHasFocus) return false
         if (controller.cancelActiveGesture()) return true
+        // A play-once preview (a picker's play-on-choose) stops before anything is deselected.
+        if (controller.stopPlayOncePreview()) return true
         if (controller.activeSubCompLoopId != null) {
             controller.exitLoopSubComp()
             return true

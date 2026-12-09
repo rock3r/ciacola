@@ -228,6 +228,7 @@ fun DocumentTimelineStudioPanel(
     val textInputHasFocus = focusState.textInputHasFocus ||
         LocalAuthoringTextInputTracker.current?.hasFocusedTextInput == true
     val traversalEnabled = openLoopRef == null && !textInputHasFocus && panelFocused
+    val previewPlaysOnce by rememberPlayOncePreviewPlaying(controller)
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
     val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
 
@@ -239,7 +240,7 @@ fun DocumentTimelineStudioPanel(
                 icon = activeDragCursor ?: PointerIcon.Default,
                 overrideDescendants = activeDragCursor != null,
             )
-            .timelineCancelBinding(controller, keysEnabled = !textInputHasFocus)
+            .timelineCancelBinding(controller, keysEnabled = !textInputHasFocus, previewPlaysOnce = previewPlaysOnce)
             .timelinePanelCommandBindings(controller, textInputHasFocus, onFindTrack = filterFocusRequest::request)
             // Up/Down walk the master rows, never in a loop sub-composition, which shows a single row.
             .shortcut(StudioActions.TimelineNextTrack, enabled = traversalEnabled) {
@@ -879,11 +880,18 @@ fun DocumentTimelineMotionInspector(
     val showTopFade by remember(scroll) { derivedStateOf { scroll.value > 0 } }
     val showBottomFade by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
     val panelBg = JewelTheme.globalColors.panelBackground
+    // Esc stops the play-once preview a pick here started (a focused text field keeps its own Esc).
+    val previewPlaysOnce by rememberPlayOncePreviewPlaying(controller)
+    val stopsPreview = previewPlaysOnce && LocalAuthoringTextInputTracker.current?.hasFocusedTextInput != true
     // The selection header stays put above the scrolling sections, as in the Design tab (#149).
     InspectorHeaderHost(
         tag = "ciacola-doc-animate-sticky-header",
         // An inspector, wherever it sits: the playhead keys stay off while it has focus.
-        modifier = modifier.studioFocusRegion(StudioFocusRegion.Inspector).background(panelBg).testTag("ciacola-doc-animate-panel-root"),
+        modifier = modifier
+            .studioFocusRegion(StudioFocusRegion.Inspector)
+            .playOncePreviewCancelBinding(controller, enabled = stopsPreview)
+            .background(panelBg)
+            .testTag("ciacola-doc-animate-panel-root"),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             Column(

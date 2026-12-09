@@ -979,6 +979,7 @@ private fun SelectedTrackInspectorSection(
             onCommitGesture = { controller.commitActiveGesture() },
             onCancelGesture = { controller.cancelActiveGesture() },
             onCurveChanged = { curve, inGesture -> controller.updateTrackCurve(ref, curve, useActiveGesture = inGesture) },
+            onPresetPicked = { controller.playPickedCurve(ref) },
         )
     }
 

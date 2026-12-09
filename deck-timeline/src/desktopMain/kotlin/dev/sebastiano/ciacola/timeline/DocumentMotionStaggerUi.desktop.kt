@@ -300,6 +300,7 @@ fun DocumentMotionStaggerInspector(
                                     onCurveChanged = { nextCurve, inGesture ->
                                         controller.updateTrackCurve(trTrackRef, nextCurve, useActiveGesture = inGesture)
                                     },
+                                    onPresetPicked = { controller.playPickedCurve(trTrackRef) },
                                 )
                             }
                         }
@@ -362,6 +363,9 @@ fun DocumentMotionStaggerInspector(
                                     curve = curve,
                                     useActiveGesture = inGesture,
                                 )
+                            },
+                            onCurvePresetPicked = {
+                                controller.playPickedTransitionCurve(selection.fromSlideId, selection.toSlideId)
                             },
                         )
                     }
@@ -601,6 +605,7 @@ fun IntraTextFragmentStaggerEditor(
                     },
                     selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == trackRef.trackId }?.second,
                     onPhaseSelected = { phase -> controller.selectedMorphPhase = trackRef.trackId to phase },
+                    onCurvePresetPicked = { controller.playPickedCurve(trackRef) },
                 )
             }
         }

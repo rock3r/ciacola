@@ -216,16 +216,22 @@ internal fun Modifier.timelineRootCommandBindings(
     .timelineRootTransportBindings(controller, keysEnabled = keysEnabled && rootIsFocused, surface = surface)
 
 /**
- * `Esc` ([StudioActions.Cancel]) in the timeline: cancels a drag, then leaves an open loop, then
- * clears the timeline selection. Enabled only while there is one of those to cancel, so otherwise
- * the next binding of the Escape chain gets the key. [keysEnabled] is `false` while a text field has
- * focus (the field cancels its own edit).
+ * `Esc` ([StudioActions.Cancel]) in the timeline: cancels a drag, then stops a play-once stage
+ * preview, then leaves an open loop, then clears the timeline selection. Enabled only while there is
+ * one of those to cancel, so otherwise the next binding of the Escape chain gets the key.
+ * [keysEnabled] is `false` while a text field has focus (the field cancels its own edit).
+ * [previewPlaysOnce] comes from [rememberPlayOncePreviewPlaying].
  */
-internal fun Modifier.timelineCancelBinding(controller: DocumentTimelineController, keysEnabled: Boolean): Modifier =
+internal fun Modifier.timelineCancelBinding(
+    controller: DocumentTimelineController,
+    keysEnabled: Boolean,
+    previewPlaysOnce: Boolean = false,
+): Modifier =
     shortcut(
         StudioActions.Cancel,
         enabled = keysEnabled && (
             controller.hasActiveGesture ||
+                previewPlaysOnce ||
                 controller.activeSubCompLoopId != null ||
                 controller.selection != DocumentTimelineSelection.None
             ),

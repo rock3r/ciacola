@@ -130,16 +130,26 @@ object StagePreviewDocuments {
  * play-on-choose after a picker applied its edit. Does nothing when the build is gone.
  */
 internal fun DocumentTimelineController.playChosenBuild(slideId: String, nodeId: String, buildIndex: Int) {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return
-    val build = node.builds.getOrNull(buildIndex) ?: return
-    stagePreview = StageEffectPreview(slideId, nodeId, buildIndex, build, stageSweepMs(build), once = true)
+    chosenBuildPreview(slideId, nodeId, buildIndex)?.let { stagePreview = it }
 }
 
 /** As [playChosenBuild], for the transition now stored on [fromSlideId]. */
 internal fun DocumentTimelineController.playChosenTransition(fromSlideId: String, toSlideId: String) {
-    if (store.document.slides.none { it.id == fromSlideId }) return
+    chosenTransitionPreview(fromSlideId, toSlideId)?.let { stagePreview = it }
+}
+
+/** The play-once preview of build [buildIndex] of node [nodeId], as the document now has it; `null` when it is gone. */
+internal fun DocumentTimelineController.chosenBuildPreview(slideId: String, nodeId: String, buildIndex: Int): StageEffectPreview? {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(store.document, slideId, nodeId) ?: return null
+    val build = node.builds.getOrNull(buildIndex) ?: return null
+    return StageEffectPreview(slideId, nodeId, buildIndex, build, stageSweepMs(build), once = true)
+}
+
+/** The play-once preview of the transition now stored on [fromSlideId]; `null` when the slide is gone. */
+internal fun DocumentTimelineController.chosenTransitionPreview(fromSlideId: String, toSlideId: String): StageTransitionPreview? {
+    if (store.document.slides.none { it.id == fromSlideId }) return null
     val transition = effectiveTransitionSpec(fromSlideId)
-    stagePreview = StageTransitionPreview(fromSlideId, toSlideId, transition, stageSweepMs(transition), once = true)
+    return StageTransitionPreview(fromSlideId, toSlideId, transition, stageSweepMs(transition), once = true)
 }
 
 /**
