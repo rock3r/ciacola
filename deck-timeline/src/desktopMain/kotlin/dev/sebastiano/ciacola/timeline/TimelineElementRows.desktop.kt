@@ -2,7 +2,6 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
-import dev.sebastiano.ciacola.document.TrackKind
 
 /**
  * The rows the timeline panel lists: one row per element and slide.
@@ -15,16 +14,21 @@ import dev.sebastiano.ciacola.document.TrackKind
  *
  * Only element tracks merge: slide-wide transition tracks, specimen parameter tracks and loop rows
  * stay as they are. A row with one track keeps its own label; a merged row shows the element's
- * name from [elementName], then the types of its tracks in order (`Change · Magic Move`).
+ * name from [elementName], then the types of its tracks in time order (`Change · Magic Move`).
  *
  * The merged row takes the id, the position and the category of the element's first track.
+ *
+ * Rows merge per slide they are listed under ([TimelineTrackRow.sceneIndex]). A transition track is
+ * listed under the slide it leaves, except in the `Slide` scope, which also lists the transition
+ * into the slide under that slide (see [filterTracksForScope]). There a Magic Move or an entrance
+ * joins the element's row on the slide it arrives on: those tracks use the arriving slide's node id.
  */
 internal fun groupTrackRowsByElement(
     rows: List<TimelineTrackRow>,
     refs: Map<String, DocumentTimelineTrackRef>,
     elementName: (DocumentTimelineTrackRef) -> String?,
 ): List<TimelineTrackRow> {
-    val keyed = rows.map { row -> row to refs[row.trackId]?.let(::elementRowKey) }
+    val keyed = rows.map { row -> row to refs[row.trackId]?.let { elementRowKey(it, row.sceneIndex) } }
     val members = keyed.mapNotNull { (row, key) -> key?.let { it to row } }.groupBy({ it.first }, { it.second })
     val out = ArrayList<TimelineTrackRow>(rows.size)
     val emitted = HashSet<ElementRowKey>()
@@ -40,7 +44,9 @@ internal fun groupTrackRowsByElement(
             continue
         }
         val name = refs[row.trackId]?.let(elementName) ?: row.name
-        val kind = group.mapNotNull { it.kind }.distinct().joinToString(" · ").ifEmpty { null }
+        // Types in time order: a transition into the slide is listed last but plays first.
+        val kind = group.sortedBy { it.blocks.minOfOrNull(TimelineBlockBar::startMs) ?: Int.MAX_VALUE }
+            .mapNotNull { it.kind }.distinct().joinToString(" · ").ifEmpty { null }
         out += row.copy(label = name, name = name, kind = kind, blocks = group.flatMap { it.blocks }.sortedBy { it.startMs })
     }
     return out
@@ -89,10 +95,10 @@ internal fun timelineElementName(
 
 private data class ElementRowKey(val sceneIndex: Int, val nodeId: String)
 
-private fun elementRowKey(ref: DocumentTimelineTrackRef): ElementRowKey? = when (ref) {
+private fun elementRowKey(ref: DocumentTimelineTrackRef, listedSceneIndex: Int?): ElementRowKey? = when (ref) {
     is DocumentTimelineTrackRef.SlideBuildTrack -> ElementRowKey(ref.sceneIndex, ref.nodeId)
     is DocumentTimelineTrackRef.TransitionTrackBar ->
         // Slide-wide transition tracks (`@transition…`) are not an element.
-        if (ref.nodeId.startsWith("@") || ref.trackPlan.kind == TrackKind.TransitionSlide) null else ElementRowKey(ref.fromSceneIndex, ref.nodeId)
+        if (ref.isSlideWide()) null else ElementRowKey(listedSceneIndex ?: ref.fromSceneIndex, ref.nodeId)
     else -> null
 }
