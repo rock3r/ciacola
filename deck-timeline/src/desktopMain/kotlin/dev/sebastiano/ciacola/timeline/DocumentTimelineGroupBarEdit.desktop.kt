@@ -38,6 +38,9 @@ internal enum class TimelineBarEdge {
  *   when its lead moves by all of it, part of it, or none of it.
  * - A **duration** delta (End) goes to every bar, click-started ones included.
  * - Loop bars take neither: the timeline never drags them.
+ * - Text-morph bars move with the group but take no part in a group resize (End, Start). A morph's
+ *   reachable spans depend on its spring phases, so the group could not promise it the same delta.
+ *   Resizing a morph bar on its own still works.
  *
  * The delta is clamped once for the whole group ([clamp]): no offset goes below 0 and no span below
  * the bar's fixed part, and the tightest bar sets the limit for all.
@@ -142,19 +145,12 @@ internal class TimelineGroupBarEdit private constructor(
     }
 
     /** [DocumentTimelineTrackEdits.resizeTrackBarDuration] for one member, from the captured values. */
+    /** Never called for a text morph: [capture] leaves morphs out of a group resize. */
     private fun resize(doc: DeckDocument, m: Member, requestedSpanMs: Int): DeckDocument {
         val support = DocumentTimelineMutationSupport
         val span = requestedSpanMs.coerceAtLeast(0)
         return when (val ref = m.ref) {
-            is DocumentTimelineTrackRef.SlideBuildTrack -> if (ref.isTextMorph) {
-                val plan = support.planSlideTextMorphResize(baseDoc, themeName, baseSnapshot, ref, span) ?: return doc
-                when {
-                    plan.morphPhaseDurations.isNotEmpty() -> support.applySlideTextMorphResizeDoc(doc, ref, plan)
-                    plan.fallbackDurationMs != null ->
-                        support.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, null, plan.fallbackDurationMs, null)
-                    else -> doc
-                }
-            } else {
+            is DocumentTimelineTrackRef.SlideBuildTrack -> {
                 val duration = support.buildDurationForTotalSpan(baseSnapshot, ref, span)
                 support.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, null, duration, null)
             }
@@ -174,17 +170,6 @@ internal class TimelineGroupBarEdit private constructor(
         fun transitionDuration(d: DeckDocument, ms: Int) =
             support.updateSlideTransition(d, themeName, ref.fromSlideId) { it.copy(durationMs = ms) }
         return when {
-            phase != null && ref.isTextMorph -> {
-                val plan = support.planTransitionTextMorphResize(baseDoc, themeName, baseSnapshot, ref, span) ?: return doc
-                val fallback = plan.fallbackDurationMs
-                when {
-                    plan.morphPhaseDurations.isNotEmpty() -> support.applyTransitionTextMorphResizeDoc(doc, themeName, ref, plan)
-                    fallback != null && phase == SlotPhase.Move -> MagicMoveElementEdits.setDurationDoc(doc, themeName, ref, fallback)
-                    fallback != null && plan.baseIsTransitionDuration -> transitionDuration(doc, fallback)
-                    fallback != null -> phaseDuration(doc, phase, fallback)
-                    else -> doc
-                }
-            }
             // Each travelling element owns its move duration; an unmatched element owns its exit or enter.
             phase == SlotPhase.Move -> MagicMoveElementEdits.setDurationDoc(doc, themeName, ref, span)
             ref.magicMoveUnmatchedElement(baseDoc) != null -> MagicMoveUnmatchedEdits.setDurationDoc(doc, ref, span)
@@ -204,7 +189,8 @@ internal class TimelineGroupBarEdit private constructor(
             val doc = c.store.document
             val bars = snapshot.snapshot.tracks.asSequence().flatMap { it.blocks }.associateBy { it.trackId }
             val captured = trackIds.distinct().mapNotNull { id ->
-                val ref = snapshot.trackRefsByTrackId[id]?.takeIf { it !is DocumentTimelineTrackRef.LoopTrackBar }
+                val ref = snapshot.trackRefsByTrackId[id]
+                    ?.takeIf { it !is DocumentTimelineTrackRef.LoopTrackBar && !(edge != TimelineBarEdge.Move && it.isTextMorphBar) }
                 val bar = bars[id]
                 if (ref == null || bar == null) return@mapNotNull null
                 Member(
@@ -356,5 +342,13 @@ internal fun DocumentTimelineController.groupBarEditFor(trackId: String, edge: T
     if (!hasMultiRowSelection) return null
     val ids = selectedTrackIds
     if (trackId !in ids) return null
-    return TimelineGroupBarEdit.capture(this, ids, edge)
+    // A grabbed bar the group leaves out (a text morph in a resize) gets a lone edit instead.
+    return TimelineGroupBarEdit.capture(this, ids, edge)?.takeIf { group -> group.members.any { it.trackId == trackId } }
 }
+
+private val DocumentTimelineTrackRef.isTextMorphBar: Boolean
+    get() = when (this) {
+        is DocumentTimelineTrackRef.SlideBuildTrack -> isTextMorph
+        is DocumentTimelineTrackRef.TransitionTrackBar -> isTextMorph
+        is DocumentTimelineTrackRef.SpecimenTrackBar, is DocumentTimelineTrackRef.LoopTrackBar -> false
+    }

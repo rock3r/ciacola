@@ -26,6 +26,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 
 /**
@@ -199,6 +201,41 @@ class TimelineGroupBarEditTest {
         assertEquals(before.getValue("u") - 100, start("p", 1))
         assertEquals(before.getValue("r") - 200, start("r"), "r takes the whole delta though its lead moved only part of it")
         assertEquals(200, (c.build("r") as Build.Enter).delayMs)
+    }
+
+    @Test
+    fun `a text morph takes no part in a group resize and keeps its own lone resize`() {
+        val morph = NodeSpec(
+            id = "t",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain("one two three")),
+            builds = listOf(
+                Build.Change(
+                    beat = 1,
+                    set = buildJsonObject { put("text", buildJsonObject { put("value", "one four three") }) },
+                    durationMs = 500,
+                ),
+            ),
+        )
+        val doc = deck().let { base ->
+            base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(morph) + base.slides.single().nodes)))
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        assertTrue(
+            c.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                .single { it.nodeId == "t" }.isTextMorph,
+        )
+        c.select("t", "d")
+        val morphBefore = c.build("t")
+
+        val group = c.group(TimelineBarEdge.End, grabbed = "d")
+        assertEquals(listOf(c.row("d")), group.members.map { it.trackId })
+        assertTrue(group.apply(c, 100))
+        assertEquals(400, (c.build("d") as Build.Enter).durationMs)
+        assertEquals(morphBefore, c.build("t"))
+
+        // Grabbing the morph itself falls back to the lone resize of that bar.
+        assertNull(c.groupBarEditFor(c.row("t"), TimelineBarEdge.End))
     }
 
     @Test
