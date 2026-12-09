@@ -573,6 +573,14 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
 | `outlineDraw` | Layer | `text` | Yes | — | `1400 ms` | `strokeColor` (hex or theme token; default the slide's accent), `strokeWidth` (em, `0.025`), `trace` (share of the build that traces the outline, `0.7`), `fillAt` (share of the build where the fill starts, `0.55`) |
 | `auroraFill` (emphasis) | Layer | `text` | Yes | — | `6000 ms` | `colors` (2 or 3 comma-separated hex colours or theme tokens, `accent, secondary`), `speed` (drift cycles per build, `1`), `scale` (light radius as a share of the text box, `0.45`), `fade` (share used to ease the lights in and out, `0.15`) |
 | `hairlineBuild` | Layer | `text` | Yes | `up`, `down` | `900 ms` | `distance` (em, `1`), `revealPadding` (em, `0.08`), `fadeWindow` (`0`); the line-box mask is always on |
+| `bounce` (emphasis) | Layer | All | Yes | — | `900 ms` | `height` (em, `0.3`), `hops` (`1` to `4`, `1`), `stagger` (`0` to `0.9`, `0.5`) |
+| `wordPop` (emphasis) | Layer | All | Yes | — | `1000 ms` | `amount` (scale swell, peak scale is `1 + amount`, `0.18`), `stagger` (`0.6`) |
+| `swing` (emphasis) | Layer | All | Yes | — | `1100 ms` | `angle` (deg, `10`), `swings` (`1` to `6`, `2`), `stagger` (`0.4`) |
+| `blurFocus` (emphasis) | Layer | All | Yes | — | `800 ms` | `radius` (em, `0.06`), `dim` (opacity while blurred, `0.8`), `stagger` (`0`) |
+| `weightPulse` (emphasis) | Layer | `text` | Yes | — | `1000 ms` | `axis` (tag, `wght`), `amount` (axis units, `250`), `stagger` (`0.5`) |
+| `colorSweep` (emphasis) | Layer | All | Yes | — | `1000 ms` | `color` (hex or theme token; default the slide's accent), `strength` (`0..1`, `1`), `stagger` (`0.6`) |
+| `rainbow` (emphasis) | Layer | All | Yes | — | `1600 ms` | `strength` (`0..1`, `0.85`), `spread` (hue turns across the text, `1`), `speed` (hue turns per build, `1`) |
+| `sheen` (emphasis) | Content | All | No | 8-way | `1200 ms` | `highlightColor` (`#FFFFFF`), `intensity` (`1.15`) |
 
 ### Recipes: moving off stage and scaling from an edge
 
@@ -631,7 +639,7 @@ Silent coarsening at render time (no lint, because it depends on the fonts at ha
 
 ### 5.1 Motion presets and channels
 
-`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip`, `liquid`, `pulse`, `spin`, `shake`, `colorPulse`, `outlineDraw`, `auroraFill` and `hairlineBuild` are **motion presets**: typographic effects built
+`rise`, `focusPull`, `wave`, `trackingBreathe`, `axisWave`, `axisRise`, `scramble`, `fontCycle`, `drum`, `flip`, `liquid`, `pulse`, `spin`, `shake`, `colorPulse`, `outlineDraw`, `auroraFill`, `hairlineBuild` and the text emphasis presets (`bounce`, `wordPop`, `swing`, `blurFocus`, `weightPulse`, `colorSweep`, `rainbow`) are **motion presets**: typographic effects built
 from per-piece animatable **channels**. Each preset turns its `args` into default channels, and a
 build's `channels` map overrides any of them field by field, so you can change one curve, window or
 amplitude and keep the rest. Presets work on any node, and shine with `by: "character"` or `"word"`.
@@ -722,6 +730,23 @@ or fractional `cycles`), it fades in and out over the first and last 15% of the 
 The `tint` channel moves each piece's red, green and blue towards a colour, keeping its alpha:
 `colorPulse` takes it from `color` (the slide's accent when unset), and a `tint` channel added to
 another preset uses `#FF9F0A`. Under reduced motion they all stay at rest.
+
+The text emphasis presets `bounce`, `wordPop`, `swing`, `blurFocus`, `weightPulse`, `colorSweep`
+and `rainbow` also start and end at rest, so the text never shifts after the build. On a whole text
+node, `wordPop` is drawn by word and the others, except `blurFocus`, by character. Their `stagger`
+argument is the share of the build that the start of the effect travels across the pieces, from
+the first to the last: each piece plays over the remaining `1 - stagger` of the build. `stagger`
+works on whole text too, unlike the build's own `stagger`. `bounce` hops `offsetY` up `height` and
+back, each further hop lower; `wordPop` swells `scale` to `1 + amount` and settles with a small dip;
+`swing` rocks `rotation` from side to side, smaller each time; `blurFocus` blurs and dims, holds,
+then snaps back into focus; `weightPulse` swells the `axis` (default `wght`) by `amount` and back;
+`colorSweep` washes the `tint` channel to `strength` in `color` and back; `rainbow` tints each
+piece with a hue that turns across the text (`spread`) and over the build (`speed`).
+`axisWave`, `axisRise` and `weightPulse` only move text whose every face is a variable font with the
+driven axis. Studio lists them disabled, with the line "only for variable fonts", for other text,
+and lint warns (`AXIS_EFFECT_NEEDS_VARIABLE_FONT`) about such builds in existing decks.
+`sheen` is the `shimmer` light band played as an emphasis: it passes over the glyphs in the
+`direction` given (default top left to bottom right) and leaves them exactly as they were.
 
 A channel value is `base + wave` over the piece's progress (`0..1`):
 

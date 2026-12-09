@@ -490,8 +490,11 @@ object BuildEffects {
         ),
     ).associateBy { it.id }
 
-    /** Every effect, with the glyph painting presets ([TextGlyphPresetDeclarations]) last. */
-    val declarations: Map<String, EffectDeclaration> = coreDeclarations + listOf(
+    /**
+     * Every effect, with the glyph painting presets ([TextGlyphPresetDeclarations]) and the text
+     * emphasis pack ([EmphasisPresets]) last.
+     */
+    val declarations: Map<String, EffectDeclaration> = coreDeclarations + EmphasisPresets.effectDeclarations.associateBy { it.id } + listOf(
         EffectDeclaration(
             id = TextGlyphPresetDeclarations.OUTLINE_DRAW,
             tier = EffectTier.Layer,

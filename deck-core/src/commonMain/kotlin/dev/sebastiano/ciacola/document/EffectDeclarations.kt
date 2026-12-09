@@ -557,7 +557,7 @@ class BuildEffectRegistry(
                     ),
                     defaultDurationMs = 500,
                 ),
-            ) + MotionPresetDeclarations.all,
+            ) + MotionPresetDeclarations.all + EmphasisPresetDeclarations.SHEEN_DECLARATION,
         )
     }
 }

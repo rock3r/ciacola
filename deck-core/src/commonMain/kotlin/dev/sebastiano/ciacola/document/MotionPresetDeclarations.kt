@@ -340,8 +340,11 @@ object MotionPresetDeclarations {
         ),
     )
 
-    /** Every motion preset, including the glyph painting presets of [TextGlyphPresetDeclarations]. */
-    val all: List<BuildEffectDeclaration> = movementPresets + TextGlyphPresetDeclarations.all
+    /**
+     * Every motion preset, including the glyph painting presets of [TextGlyphPresetDeclarations] and
+     * the emphasis pack of [EmphasisPresetDeclarations].
+     */
+    val all: List<BuildEffectDeclaration> = movementPresets + TextGlyphPresetDeclarations.all + EmphasisPresetDeclarations.presets
 
     val ids: Set<String> = all.mapTo(linkedSetOf()) { it.id }
 }

@@ -76,6 +76,13 @@ object MotionPresets {
         val tint: Color? = null,
         /** Glyph paint of `outlineDraw` and `auroraFill` (see [TextGlyphPresets]). */
         val glyph: TextGlyphPresets.Style? = null,
+        /**
+         * Share of the build the pieces' starts travel across, first piece to last, for the emphasis
+         * pack ([EmphasisPresets.sweptProgress]); `null` plays every piece on the build's own progress.
+         */
+        val sweep: Float? = null,
+        /** Per-piece `tint` colour cycle of `rainbow`, which then replaces [tint]. */
+        val hue: EmphasisPresets.HueCycle? = null,
     )
 
     /** `tint` colour when a build sets none and no theme accent was supplied. */
@@ -144,7 +151,7 @@ object MotionPresets {
             TextGlyphPresetDeclarations.AURORA_FILL -> TextGlyphPresets.resolveAuroraFill(kind, args)
             TextGlyphPresetDeclarations.HAIRLINE_BUILD ->
                 resolveRise(kind, TextGlyphPresets.hairlineRiseArgs(args)).copy(effectId = TextGlyphPresetDeclarations.HAIRLINE_BUILD)
-            else -> return null
+            else -> EmphasisPresets.resolve(effectId, kind, args) ?: return null
         }
         val overrides = channelOverrides(args)
         if (overrides.isEmpty()) return base
@@ -174,8 +181,10 @@ object MotionPresets {
         if (context.reducedMotion) {
             return LayerEffects.evaluateDissolve(resolved.kind, raw, null)
         }
-        val p = curve?.sample(raw)?.coerceIn(0f, 1f) ?: raw
+        val shaped = curve?.sample(raw)?.coerceIn(0f, 1f) ?: raw
         val piece = context.piece
+        // The emphasis pack staggers its pieces itself, so it also works on whole text drawn by character.
+        val p = resolved.sweep?.let { EmphasisPresets.sweptProgress(shaped, EmphasisPresets.piecePosition(piece), it) } ?: shaped
         val em = emPx(context)
 
         fun value(name: String): Double {
@@ -246,17 +255,17 @@ object MotionPresets {
             scramble = glyphScramble(resolved, p, piece.index, ::value),
             perspective = perspective,
             distortion = liquidDistortion(resolved, p, em, ::value),
-            colorMatrix = tintMatrix(resolved, ::value),
+            colorMatrix = tintMatrix(resolved, ::value, resolved.hue?.let { EmphasisPresets.hueAt(it, p, EmphasisPresets.piecePosition(piece)) }),
             glyphPaint = glyph?.let { TextGlyphPresets.evaluate(it, resolved.kind, p, em, context) },
         )
     }
 
     /** Colour matrix for the `tint` channel, or `null` while it is at rest. */
-    private fun tintMatrix(resolved: ResolvedMotion, value: (String) -> Double): FloatArray? {
+    private fun tintMatrix(resolved: ResolvedMotion, value: (String) -> Double, pieceTint: Color? = null): FloatArray? {
         if (MotionChannelNames.TINT !in resolved.channels) return null
         val amount = value(MotionChannelNames.TINT).toFloat()
         if (!(amount > 0.001f) || !amount.isFinite()) return null
-        return tintColorMatrix(resolved.tint ?: DEFAULT_TINT, amount.coerceAtMost(1f))
+        return tintColorMatrix(pieceTint ?: resolved.tint ?: DEFAULT_TINT, amount.coerceAtMost(1f))
     }
 
     /** 4×5 matrix that moves RGB [amount] of the way towards [color], leaving alpha unchanged. */

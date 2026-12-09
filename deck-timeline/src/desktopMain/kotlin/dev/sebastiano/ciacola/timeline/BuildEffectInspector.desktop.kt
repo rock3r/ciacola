@@ -242,6 +242,18 @@ private fun EffectPickerField(
             Text(label, style = studioLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
         if (open) {
+            // Axis effects need every face the text draws in at this build to have the axis.
+            val doc = controller.store.document
+            val themeName = controller.activeThemeName
+            val unavailable = remember(doc, themeName, node, ref.buildIndex, controller.fontAxisCatalog) {
+                EffectAvailability.reasons(
+                    doc = doc,
+                    themeName = themeName,
+                    node = DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex),
+                    effects = controller.effects.all,
+                    catalog = controller.fontAxisCatalog,
+                )
+            }
             EffectBrowserPopup(
                 controller = controller,
                 nodeKind = node.kind,
@@ -255,6 +267,7 @@ private fun EffectPickerField(
                     controller.playChosenBuild(ref.slideId, ref.nodeId, ref.buildIndex)
                 },
                 onDismiss = { open = false },
+                unavailableReason = { unavailable[it.id] },
                 previewBy = BuildEffectEdits.byOf(build),
                 stagePreview = { entry ->
                     val next = BuildEffectEdits.withEffect(build, entry.kind, entry.declaration, node)

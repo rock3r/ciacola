@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.EmphasisPresetDeclarations
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
@@ -543,6 +544,7 @@ internal fun EffectArgs.withThemeTint(effectId: String, colorResolver: DocumentC
     if (effectId in TextGlyphPresetDeclarations.ids) return withThemeGlyphColors(effectId, colorResolver)
     val key = when (effectId) {
         MotionPresetDeclarations.COLOR_PULSE -> "color"
+        EmphasisPresetDeclarations.COLOR_SWEEP -> "color"
         MotionPresetDeclarations.DEPTH_STACK -> "nearColor"
         else -> return this
     }

@@ -595,6 +595,19 @@ private fun AddAnimationPopupMenu(
         if (added && count > 0) controller.playChosenBuild(slideId, nodeId, count - 1)
     }
 
+    // Axis effects need every face of the element's text to have the axis (see EffectAvailability).
+    val doc = controller.store.document
+    val themeName = controller.activeThemeName
+    val unavailable = remember(doc, themeName, slideId, nodeId, controller.fontAxisCatalog) {
+        EffectAvailability.reasons(
+            doc = doc,
+            themeName = themeName,
+            node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId),
+            effects = controller.effects.all,
+            catalog = controller.fontAxisCatalog,
+        )
+    }
+
     EffectBrowserPopup(
         controller = controller,
         nodeKind = nodeKind,
@@ -605,6 +618,7 @@ private fun AddAnimationPopupMenu(
         horizontalAlignment = horizontalAlignment,
         onPick = ::addEffectBuild,
         onDismiss = onDismiss,
+        unavailableReason = { unavailable[it.id] },
         // The hovered effect plays on the element on stage, as a new animation would.
         stagePreview = { entry ->
             val build = effectBuild(entry.kind, entry.declaration)

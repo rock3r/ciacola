@@ -81,7 +81,11 @@ object PieceDelivery {
      * line. Each character keeps its paragraph's timing.
      */
     fun glyphDrawUnit(effectId: String?, by: DeliveryBy): DeliveryBy? = when {
-        effectId == null || effectId !in GLYPH_EFFECTS -> null
+        effectId == null -> null
+        // The emphasis pack plays letter by letter (or word by word) on whole text too.
+        effectId in EmphasisPresetDeclarations.WHOLE_TEXT_UNITS ->
+            if (by == DeliveryBy.Whole || by == DeliveryBy.Child) EmphasisPresetDeclarations.WHOLE_TEXT_UNITS[effectId] else null
+        effectId !in GLYPH_EFFECTS -> null
         // `by: child` on a text node has no children to split, so it plays on the whole text.
         by == DeliveryBy.Whole || by == DeliveryBy.Child -> DeliveryBy.Character
         by == DeliveryBy.Paragraph && effectId == MotionPresetDeclarations.TRACKING_BREATHE -> DeliveryBy.Character

@@ -22,7 +22,9 @@ import org.jetbrains.jewel.ui.component.Text
  * filtered as you type, each with an animated preview drawn by
  * [DocumentTimelineController.effectPreviewRenderer] on fixed sample content (delivered by
  * [previewBy] when the effect can play text per piece). See [PreviewBrowserPopup] for the keys and
- * the stage preview ([stagePreview]). Picking one calls [onPick] once and closes the browser.
+ * the stage preview ([stagePreview]). Picking one calls [onPick] once and closes the browser. An
+ * effect with an [unavailableReason] (an axis effect on a static font) is listed disabled, with the
+ * reason as its secondary line.
  *
  * Tags start with [tagPrefix]: `<prefix>-group-<kind>` for the kind segments, `<prefix>-<kind>-<id>`
  * for the entries and `<prefix>-search` for the search field.
@@ -41,6 +43,7 @@ internal fun EffectBrowserPopup(
     previewBy: DeliveryBy = DeliveryBy.Whole,
     stagePreview: ((EffectCatalogEntry) -> StagePreview?)? = null,
     footer: (@Composable () -> Unit)? = null,
+    unavailableReason: (BuildEffectDeclaration) -> String? = { null },
 ) {
     var kind by remember { mutableStateOf(initialKind) }
     PreviewBrowserPopup(
@@ -62,6 +65,7 @@ internal fun EffectBrowserPopup(
                             caption = entry.caption,
                             tag = "$tagPrefix-${entry.kind.name.lowercase()}-${entry.declaration.id}",
                             isCurrent = entry.kind == initialKind && entry.declaration.id == currentEffect,
+                            disabledReason = unavailableReason(entry.declaration),
                         )
                     },
                 )

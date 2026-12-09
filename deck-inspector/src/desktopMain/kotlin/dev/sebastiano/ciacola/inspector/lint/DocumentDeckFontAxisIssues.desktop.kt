@@ -7,11 +7,17 @@ import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import java.nio.file.Path
 
 /**
- * Checks static `axes` against the `fvar` axes of the faces they resolve to, using the same
- * shared font resolver the renderer uses for [deckDir].
+ * Checks static `axes`, and the axis effects builds play, against the `fvar` axes of the faces they
+ * resolve to, using the same shared font resolver the renderer uses for [deckDir].
  */
 internal fun fontAxisIssues(document: DeckDocument, deckDir: Path?): List<DocumentIssue> {
-    if (!DeckFontAxisLint.declaresAxes(document)) return emptyList()
+    val declaresAxes = DeckFontAxisLint.declaresAxes(document)
+    val usesAxisEffects = DeckFontAxisLint.usesAxisEffects(document)
+    if (!declaresAxes && !usesAxisEffects) return emptyList()
     val resolver = createDocumentFontResolver(document, deckDir?.toAbsolutePath()?.toString())
-    return DeckFontAxisLint.validate(document, resolver)
+    return buildList {
+        if (declaresAxes) addAll(DeckFontAxisLint.validate(document, resolver))
+        // Axis effects on static fonts still play, so this is only a gentle warning.
+        if (usesAxisEffects) addAll(DeckFontAxisLint.validateAxisEffects(document, resolver))
+    }
 }
