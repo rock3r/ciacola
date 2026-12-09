@@ -34,7 +34,7 @@ class TextGlyphPresetLintTest {
     fun `glyph presets are registered with their arguments`() {
         val expected = mapOf(
             TextGlyphPresetDeclarations.OUTLINE_DRAW to listOf("strokeColor", "strokeWidth", "trace", "fillAt"),
-            TextGlyphPresetDeclarations.AURORA_FILL to listOf("colors", "speed", "scale", "fade"),
+            TextGlyphPresetDeclarations.AURORA_FILL to listOf("colors", "speed", "scale", "fadeIn", "fadeOut", "seamless", "fade"),
             TextGlyphPresetDeclarations.HAIRLINE_BUILD to listOf("distance", "revealPadding", "fadeWindow"),
         )
         for ((id, args) in expected) {

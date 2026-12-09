@@ -116,6 +116,28 @@ class TextGlyphPresetsRenderTest {
     }
 
     @Test
+    fun `auroraFill draws the same pixels from a legacy fade, equal fade shares and the defaults`() {
+        val colors = listOf(Color(0xFFFF3B30), Color(0xFF34C759), Color(0xFF0A84FF))
+        fun aurora(extra: Map<String, Any>) =
+            frames(TextGlyphPresetDeclarations.AURORA_FILL, EffectBuildKind.Emphasis, EffectArgs(mapOf("colors" to colors) + extra), by = DeliveryBy.Word)
+        val defaults = aurora(emptyMap())
+        val legacy = aurora(mapOf("fade" to TextGlyphPresetDeclarations.AURORA_DEFAULT_FADE))
+        val split = aurora(mapOf("fadeIn" to TextGlyphPresetDeclarations.AURORA_DEFAULT_FADE, "fadeOut" to TextGlyphPresetDeclarations.AURORA_DEFAULT_FADE))
+        val customLegacy = aurora(mapOf("fade" to 0.3f))
+        val customSplit = aurora(mapOf("fadeIn" to 0.3f, "fadeOut" to 0.3f, "seamless" to false))
+        for (t in listOf(0.05f, 0.1f, 0.5f, 0.9f, 0.97f)) {
+            val elapsed = durationMs * t
+            val base = defaults.render(elapsed)
+            assertSame(base, legacy.render(elapsed), "legacy fade at $t")
+            assertSame(base, split.render(elapsed), "equal shares at $t")
+            assertSame(customLegacy.render(elapsed), customSplit.render(elapsed), "legacy 0.3 at $t")
+        }
+        // Different shares do change the frame inside the ramps.
+        val longIn = aurora(mapOf("fadeIn" to 0.5f))
+        assertDiffers(defaults.render(durationMs * 0.1f), longIn.render(durationMs * 0.1f), "a longer fade in")
+    }
+
+    @Test
     fun `hairlineBuild climbs out of the line box and lands on the resting text`() {
         val f = frames(TextGlyphPresetDeclarations.HAIRLINE_BUILD, EffectBuildKind.Enter, EffectArgs.Empty, by = DeliveryBy.Word)
         val mid = f.render(durationMs * 0.15f)

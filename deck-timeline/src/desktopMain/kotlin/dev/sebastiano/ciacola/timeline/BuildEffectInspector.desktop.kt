@@ -35,6 +35,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PieceDelivery
+import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -98,7 +99,7 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                 Column(modifier = Modifier.fillMaxWidth().testTag("ciacola-track-effect-args")) {
                     ParamSpecRows(
                         specs = args,
-                        values = BuildEffectEdits.argsOf(build),
+                        values = BuildEffectEdits.displayArgsOf(build),
                         editor = remember(controller, ref) { BuildArgEditor(controller, ref) },
                         tagPrefix = "effect-arg",
                         resetKey = ref.trackId,
@@ -417,13 +418,13 @@ private class BuildArgEditor(
 ) : ParamRowEditor {
     private fun set(name: String, value: JsonElement?, inGesture: Boolean = false) {
         controller.applyDocumentMutation(if (value == null) "Reset $name" else "Set $name", inGesture) { doc ->
-            DocumentTimelineAxisEdits.setEffectArg(doc, ref.slideId, ref.nodeId, ref.buildIndex, name, value)
+            DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) { BuildEffectEdits.withArg(it, name, value) }
         }
     }
 
     private fun currentArgs(): Map<String, JsonElement> {
         val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)
-        return node?.builds?.getOrNull(ref.buildIndex)?.let(BuildEffectEdits::argsOf).orEmpty()
+        return node?.builds?.getOrNull(ref.buildIndex)?.let(BuildEffectEdits::displayArgsOf).orEmpty()
     }
 
     override fun isModified(name: String) = name in currentArgs()
@@ -464,10 +465,42 @@ internal object BuildEffectEdits {
                 }
             }
 
-    /** Arguments with their own row here: colours belong to the Tint section, an axis preset's to Axis. */
+    /**
+     * Arguments with their own row here: colours belong to the Tint section, an axis preset's to
+     * Axis, and an aurora's colour list to Colors. The aurora's older single `fade` shows as its
+     * fade in and fade out.
+     */
     fun editableArgs(decl: BuildEffectDeclaration): List<ParamSpec<*>> {
         val axisArgs = if (DocumentTimelineAxisEdits.isAxisPreset(decl.id)) DocumentTimelineAxisEdits.axisUnitArgs(decl.id) + "axis" else emptyList()
-        return decl.args.filter { it !is ParamSpec.ColorParam && it.name !in axisArgs }
+        val auroraArgs = if (decl.id == TextGlyphPresetDeclarations.AURORA_FILL) {
+            listOf(TextGlyphPresetDeclarations.AURORA_COLORS, TextGlyphPresetDeclarations.AURORA_LEGACY_FADE)
+        } else {
+            emptyList()
+        }
+        return decl.args.filter { it !is ParamSpec.ColorParam && it.name !in axisArgs && it.name !in auroraArgs }
+    }
+
+    /** [build]'s arguments as the rows show them (an aurora's `fade` as its fade in and out). */
+    fun displayArgsOf(build: Build): Map<String, JsonElement> {
+        val args = argsOf(build)
+        val isAurora = DocumentTimelineAxisEdits.effectOf(build) == TextGlyphPresetDeclarations.AURORA_FILL
+        return if (isAurora) TextGlyphPresetDeclarations.auroraDisplayArgs(args) else args
+    }
+
+    /** [build] with argument [name] set to [value], or removed for `null`. */
+    fun withArg(build: Build, name: String, value: JsonElement?): Build {
+        val args = argsOf(build)
+        val next = if (DocumentTimelineAxisEdits.effectOf(build) == TextGlyphPresetDeclarations.AURORA_FILL) {
+            TextGlyphPresetDeclarations.withAuroraArg(args, name, value)
+        } else {
+            LinkedHashMap(args).also { if (value == null) it.remove(name) else it[name] = value }
+        }
+        return when (build) {
+            is Build.Enter -> build.copy(args = next)
+            is Build.Exit -> build.copy(args = next)
+            is Build.Emphasis -> build.copy(args = next)
+            else -> build
+        }
     }
 
     /** [decl]'s directions in a fixed reading order (compass, then in/out, then path directions). */

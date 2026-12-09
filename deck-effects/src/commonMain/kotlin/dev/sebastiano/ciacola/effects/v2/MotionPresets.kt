@@ -256,7 +256,7 @@ object MotionPresets {
             perspective = perspective,
             distortion = liquidDistortion(resolved, p, em, ::value),
             colorMatrix = tintMatrix(resolved, ::value, resolved.hue?.let { EmphasisPresets.hueAt(it, p, EmphasisPresets.piecePosition(piece)) }),
-            glyphPaint = glyph?.let { TextGlyphPresets.evaluate(it, resolved.kind, p, em, context) },
+            glyphPaint = glyph?.let { TextGlyphPresets.evaluate(it, resolved.kind, p, em, context, curve as? CurveV2.Repeat, raw) },
         )
     }
 

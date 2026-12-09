@@ -986,6 +986,7 @@ private fun SelectedTrackInspectorSection(
     if (ref is DocumentTimelineTrackRef.SlideBuildTrack) {
         BuildAxesInspectorSection(controller = controller, ref = ref)
         BuildTintInspectorSection(controller = controller, ref = ref)
+        BuildColorListInspectorSection(controller = controller, ref = ref)
         BuildRepeatInspectorSection(controller = controller, ref = ref)
         BuildPathInspectorSection(controller = controller, ref = ref)
     }
