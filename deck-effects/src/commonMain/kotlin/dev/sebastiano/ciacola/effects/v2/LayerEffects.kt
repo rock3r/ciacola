@@ -364,8 +364,9 @@ object LayerEffects {
         val p = progress.coerceIn(0f, 1f)
         if (context.reducedMotion) return evaluateDissolve(kind, p, curve)
 
-        val initialScale = args.float("initialScale", 0.78f).coerceIn(0.01f, 0.99f)
-        val overshootScale = args.float("overshootScale", 1.08f).coerceAtLeast(1f)
+        // Keynote's Pop grows the object out of a small point and overshoots before it settles.
+        val initialScale = args.float("initialScale", POP_INITIAL_SCALE).coerceIn(0.01f, 0.99f)
+        val overshootScale = args.float("overshootScale", POP_OVERSHOOT_SCALE).coerceAtLeast(1f)
         return when (kind) {
             EffectBuildKind.Enter -> {
                 if (p <= 0f) {
@@ -374,7 +375,7 @@ object LayerEffects {
                     LayerState.Identity
                 } else {
                     val s = popEnterScale(p, initialScale, overshootScale)
-                    val a = smoothstep((p / 0.35f).coerceIn(0f, 1f))
+                    val a = smoothstep((p / 0.2f).coerceIn(0f, 1f))
                     LayerState(alpha = a, scaleX = s, scaleY = s)
                 }
             }
@@ -505,20 +506,29 @@ object LayerEffects {
             return LayerState.Identity
         }
         val intensity = args.float("intensity", 1f).coerceAtLeast(0f)
-        val cycles = args.float("cycles", 4f).coerceAtLeast(1f)
+        val cycles = args.float("cycles", JIGGLE_CYCLES).coerceAtLeast(1f)
         val baseAngleDeg = when {
-            args.values["maxAngleDeg"] != null -> args.float("maxAngleDeg", 4.5f)
-            args.values["amplitude"] != null -> args.float("amplitude", 4.5f)
-            else -> 4.5f
+            args.values["maxAngleDeg"] != null -> args.float("maxAngleDeg", JIGGLE_ANGLE_DEG)
+            args.values["amplitude"] != null -> args.float("amplitude", JIGGLE_ANGLE_DEG)
+            else -> JIGGLE_ANGLE_DEG
         }.coerceAtLeast(0f)
-        val maxAngleDeg = baseAngleDeg * intensity
-        val defaultShiftPx = (baseAngleDeg / 4.5f) * 3f * context.density
+        // A piece (a word or a character) is small, so a few pixels and degrees barely show on it:
+        // it turns further, its shake scales with its font size, and neighbours shake out of step.
+        val piece = context.piece
+        val perPiece = piece.count > 1 && piece.emPx > 0f
+        val maxAngleDeg = baseAngleDeg * intensity * (if (perPiece) JIGGLE_PIECE_ANGLE_SCALE else 1f)
+        val defaultShiftPx = if (perPiece) {
+            (baseAngleDeg / JIGGLE_ANGLE_DEG) * JIGGLE_PIECE_SHIFT_EM * piece.emPx
+        } else {
+            (baseAngleDeg / 4.5f) * 3f * context.density
+        }
         val maxShiftPx = args.float("maxShiftPx", defaultShiftPx).coerceAtLeast(0f) * intensity
+        val phase = if (perPiece) piece.index * JIGGLE_PIECE_PHASE else 0.0
 
         // Sin(pi*p) envelope guarantees exact 0 displacement/rotation at p=0 and p=1.
         val envelope = sin(PI * p).toFloat() * exp(-1.15 * p).toFloat()
-        val angle = maxAngleDeg * envelope * sin(2.0 * PI * cycles * p).toFloat()
-        val shiftX = maxShiftPx * envelope * sin(2.0 * PI * cycles * p + PI * 0.5).toFloat()
+        val angle = maxAngleDeg * envelope * sin(2.0 * PI * (cycles * p + phase)).toFloat()
+        val shiftX = maxShiftPx * envelope * sin(2.0 * PI * (cycles * p + phase) + PI * 0.5).toFloat()
         return LayerState(
             alpha = 1f,
             translationX = shiftX,
@@ -868,6 +878,19 @@ object LayerEffects {
         }
         return Offset(tx, ty)
     }
+
+    /** `pop` defaults: the start scale and the overshoot peak (declared in EffectDeclarations). */
+    const val POP_INITIAL_SCALE: Float = 0.25f
+    const val POP_OVERSHOOT_SCALE: Float = 1.12f
+
+    /** `jiggle` defaults: peak angle and wobbles (declared as `amplitude` and `cycles`). */
+    const val JIGGLE_ANGLE_DEG: Float = 4.5f
+    const val JIGGLE_CYCLES: Float = 4f
+
+    /** Per-piece `jiggle`: sideways shake in em of the piece's font, turn scale, and phase step between pieces. */
+    private const val JIGGLE_PIECE_SHIFT_EM: Float = 0.1f
+    private const val JIGGLE_PIECE_ANGLE_SCALE: Float = 1.75f
+    private const val JIGGLE_PIECE_PHASE: Double = 0.31
 
     private fun popEnterScale(progress: Float, initialScale: Float, overshootScale: Float): Float {
         val p = progress.coerceIn(0f, 1f)

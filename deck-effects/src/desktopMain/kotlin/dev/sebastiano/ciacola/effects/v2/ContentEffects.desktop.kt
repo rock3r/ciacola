@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.effects.v2
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.DefaultCameraDistance
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -238,6 +239,14 @@ object ContentEffectShaders {
         uniform float2 uDir;
         uniform float4 uAccentColor;
         uniform float uIsExit;
+        uniform float4 uInk;
+
+        // The sweep runs across the content's ink (uInk: left, top, right, bottom as fractions of
+        // the layer), not the whole frame: short text in a wide frame would otherwise be crossed
+        // in a fraction of the build and then wait for the sweep to leave the empty frame.
+        float2 inkUv(float2 uv) {
+            return (uv - uInk.xy) / max(uInk.zw - uInk.xy, float2(0.0001));
+        }
 
         float directionalProj(float2 uv, float2 dir) {
             float2 c0 = float2(0.0, 0.0);
@@ -266,7 +275,7 @@ object ContentEffectShaders {
 
             float2 res = max(iResolution, float2(1.0));
             float2 uv = fragCoord / res;
-            float proj = directionalProj(uv, normalize(uDir));
+            float proj = directionalProj(inkUv(uv), normalize(uDir));
 
             // 8-neighbor alpha silhouette edge detector (2 px kernel for crisp 1080p strokes).
             float stepPx = 1.75;
@@ -324,6 +333,14 @@ object ContentEffectShaders {
         uniform float4 uSparkleColor;
         uniform float uSeed;
         uniform float uIsExit;
+        uniform float4 uInk;
+
+        // The sweep runs across the content's ink (uInk: left, top, right, bottom as fractions of
+        // the layer), not the whole frame: short text in a wide frame would otherwise be crossed
+        // in a fraction of the build and then wait for the sweep to leave the empty frame.
+        float2 inkUv(float2 uv) {
+            return (uv - uInk.xy) / max(uInk.zw - uInk.xy, float2(0.0001));
+        }
 
         float hash21(float2 p) {
             p = fract(p * float2(123.34, 456.21) + uSeed * 0.137);
@@ -362,7 +379,7 @@ object ContentEffectShaders {
 
             float2 res = max(iResolution, float2(1.0));
             float2 uv = fragCoord / res;
-            float proj = directionalProj(uv, normalize(uDir));
+            float proj = directionalProj(inkUv(uv), normalize(uDir));
 
             // Sweep front slightly wider than [0, 1] so sparkle band clears both edges cleanly.
             float front = mix(-0.18, 1.18, p);
@@ -370,37 +387,40 @@ object ContentEffectShaders {
                 ? smoothstep(front + 0.10, front - 0.08, proj)
                 : smoothstep(front - 0.10, front + 0.08, proj);
 
-            // Neighborhood silhouette halo so sparkles hug the rendered content without polluting empty stage.
-            float r = 6.0;
-            float nearA = max(
-                float(src.a),
-                max(
-                    max(float(content.eval(fragCoord + float2(r, 0.0)).a), float(content.eval(fragCoord + float2(-r, 0.0)).a)),
-                    max(float(content.eval(fragCoord + float2(0.0, r)).a), float(content.eval(fragCoord + float2(0.0, -r)).a))
-                )
-            );
+            // Halo around the ink, so the stars gather on and just around the content and never
+            // fill the empty frame.
+            float nearA = float(src.a);
+            for (int i = 0; i < 8; i++) {
+                float a = float(i) * 0.785398;
+                float2 o = float2(cos(a), sin(a));
+                nearA = max(nearA, float(content.eval(fragCoord + o * 9.0).a));
+                nearA = max(nearA, 0.6 * float(content.eval(fragCoord + o * 20.0).a));
+            }
 
-            float band = exp(-pow((proj - front) / 0.14, 2.0));
+            // A wide band of stars leads the reveal and trails behind it, as in Keynote's Sparkle.
+            float band = exp(-pow((proj - front) / 0.2, 2.0));
             float envelope = smoothstep(0.0, 0.08, p) * (1.0 - smoothstep(0.92, 1.0, p));
 
-            // Two-layer twinkling glitter grid.
-            float2 gridA = fragCoord / 18.0;
+            // Two layers of sparse star glints that flare and fade as the band passes.
+            float2 gridA = fragCoord / 26.0;
             float2 idA = floor(gridA);
             float2 fA = fract(gridA);
             float hA1 = hash21(idA);
             float hA2 = hash21(idA + 19.7);
-            float twinkleA = 0.5 + 0.5 * sin(p * 28.0 + hA1 * 24.0);
-            float gA = starGlint(fA, float2(0.2 + 0.6 * hA1, 0.2 + 0.6 * hA2), 0.34) * twinkleA;
+            float liveA = step(0.45, hash21(idA + 7.3));
+            float twinkleA = pow(0.5 + 0.5 * sin(p * 30.0 + hA1 * 24.0), 2.0);
+            float gA = starGlint(fA, float2(0.25 + 0.5 * hA1, 0.25 + 0.5 * hA2), 0.5) * twinkleA * liveA;
 
-            float2 gridB = fragCoord / 11.0 + float2(3.7, 1.3);
+            float2 gridB = fragCoord / 15.0 + float2(3.7, 1.3);
             float2 idB = floor(gridB);
             float2 fB = fract(gridB);
             float hB1 = hash21(idB + 53.1);
             float hB2 = hash21(idB + 91.4);
-            float twinkleB = 0.5 + 0.5 * sin(p * 36.0 + hB2 * 31.0);
-            float gB = starGlint(fB, float2(0.2 + 0.6 * hB1, 0.2 + 0.6 * hB2), 0.28) * twinkleB;
+            float liveB = step(0.6, hash21(idB + 11.9));
+            float twinkleB = pow(0.5 + 0.5 * sin(p * 38.0 + hB2 * 31.0), 2.0);
+            float gB = starGlint(fB, float2(0.25 + 0.5 * hB1, 0.25 + 0.5 * hB2), 0.42) * twinkleB * liveB;
 
-            float glitter = clamp((gA * 0.85 + gB * 0.65) * band * envelope * nearA, 0.0, 1.0);
+            float glitter = clamp((gA * 1.3 + gB * 0.9) * band * envelope * nearA, 0.0, 1.0);
             float3 glitterColor = mix(uSparkleColor.rgb, float3(1.0, 1.0, 1.0), glitter * 0.65);
 
             float baseAlpha = float(src.a) * reveal;
@@ -419,6 +439,14 @@ object ContentEffectShaders {
         uniform float4 uHighlightColor;
         uniform float uIntensity;
         uniform float uIsEmphasis;
+        uniform float4 uInk;
+
+        // The sweep runs across the content's ink (uInk: left, top, right, bottom as fractions of
+        // the layer), not the whole frame: short text in a wide frame would otherwise be crossed
+        // in a fraction of the build and then wait for the sweep to leave the empty frame.
+        float2 inkUv(float2 uv) {
+            return (uv - uInk.xy) / max(uInk.zw - uInk.xy, float2(0.0001));
+        }
 
         float hash21(float2 p) {
             p = fract(p * float2(234.34, 435.345));
@@ -456,7 +484,7 @@ object ContentEffectShaders {
 
             float2 res = max(iResolution, float2(1.0));
             float2 uv = fragCoord / res;
-            float proj = directionalProj(uv, normalize(uDir));
+            float proj = directionalProj(inkUv(uv), normalize(uDir));
 
             float sweepCenter = mix(-0.22, 1.22, p);
             float sheenBand = exp(-pow((proj - sweepCenter) / 0.13, 2.0));
@@ -476,7 +504,8 @@ object ContentEffectShaders {
                 : smoothstep(sweepCenter + 0.14, sweepCenter - 0.10, proj);
 
             float srcA = float(src.a) * reveal;
-            float3 basePremul = float3(src.rgb) * reveal;
+            float dim = 1.0 - 0.4 * clamp(uIntensity, 0.0, 1.5) * envelope * (1.0 - sheenBand);
+            float3 basePremul = float3(src.rgb) * reveal * dim;
             float highlightAmt = clamp((sheenBand * 0.55 + star * 1.15) * uIntensity * envelope, 0.0, 1.5);
             float3 outPremul = clamp(basePremul + uHighlightColor.rgb * highlightAmt * srcA, 0.0, 1.0);
             return half4(half3(outPremul), half(clamp(srcA, 0.0, 1.0)));
@@ -634,6 +663,7 @@ fun Modifier.applyContentEffectDynamic(
     argsProvider: () -> EffectArgs,
     reducedMotion: Boolean = false,
     curveProvider: () -> CurveV2? = { null },
+    inkProvider: () -> Rect? = { null },
 ): Modifier = this then ContentEffectElement(
     effectIdProvider = effectIdProvider,
     kindProvider = kindProvider,
@@ -641,6 +671,7 @@ fun Modifier.applyContentEffectDynamic(
     argsProvider = argsProvider,
     reducedMotion = reducedMotion,
     curveProvider = curveProvider,
+    inkProvider = inkProvider,
 )
 
 private data class ContentEffectElement(
@@ -650,6 +681,7 @@ private data class ContentEffectElement(
     val argsProvider: () -> EffectArgs,
     val reducedMotion: Boolean,
     val curveProvider: () -> CurveV2?,
+    val inkProvider: () -> Rect? = { null },
 ) : ModifierNodeElement<ContentEffectNode>() {
     override fun create(): ContentEffectNode = ContentEffectNode(this)
 
@@ -766,6 +798,7 @@ private fun GraphicsLayerScope.applyContentEffectLayer(
         progress = p,
         width = size.width.coerceAtLeast(1f),
         height = size.height.coerceAtLeast(1f),
+        ink = element.inkProvider() ?: FULL_INK,
     )
 }
 
@@ -783,6 +816,7 @@ internal class ContentEffectShaderCache {
     private var lastProgress = Float.NaN
     private var lastWidth = Float.NaN
     private var lastHeight = Float.NaN
+    private var lastInk: Rect? = null
     private var lastRenderEffect: RenderEffect? = null
 
     fun renderEffectFor(
@@ -793,6 +827,7 @@ internal class ContentEffectShaderCache {
         progress: Float,
         width: Float,
         height: Float,
+        ink: Rect = FULL_INK,
     ): RenderEffect {
         var b = builder
         if (b == null || this.effect !== effect) {
@@ -810,10 +845,15 @@ internal class ContentEffectShaderCache {
             boundKind = kind
             boundArgs = args
             lastRenderEffect = null
+            lastInk = null
         }
         val cached = lastRenderEffect
-        if (cached != null && progress == lastProgress && width == lastWidth && height == lastHeight) {
+        if (cached != null && progress == lastProgress && width == lastWidth && height == lastHeight && ink == lastInk) {
             return cached
+        }
+        if (ink != lastInk) {
+            b.uniform("uInk", ink.left, ink.top, ink.right, ink.bottom)
+            lastInk = ink
         }
         b.uniform("iResolution", width, height)
         b.uniform("uProgress", progress)
@@ -841,8 +881,12 @@ internal class ContentEffectShaderCache {
         lastProgress = Float.NaN
         lastWidth = Float.NaN
         lastHeight = Float.NaN
+        lastInk = null
     }
 }
+
+/** The whole frame, as ink fractions: the sweep's extent when the content's ink is unknown. */
+private val FULL_INK = Rect(0f, 0f, 1f, 1f)
 
 /** Number of [RuntimeShaderBuilder]s created by [ContentEffectShaderCache]; exposed for tests. */
 internal val contentEffectBuildersCreated = AtomicLong(0)
@@ -873,6 +917,7 @@ private fun bindStaticContentEffectUniforms(
     }
     val dirVec: Offset = args.direction8("direction", defaultDir).unitVector()
     builder.uniform("uDir", dirVec.x, dirVec.y)
+    builder.uniform("uInk", 0f, 0f, 1f, 1f)
 
     when (effectId) {
         BuildEffects.TRACE -> {
