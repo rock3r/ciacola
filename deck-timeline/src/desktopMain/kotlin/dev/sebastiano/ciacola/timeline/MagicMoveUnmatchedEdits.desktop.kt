@@ -108,18 +108,26 @@ internal object MagicMoveUnmatchedEdits {
         motion(doc, ref)?.isEmpty == false ||
             MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)?.stagger?.manual?.containsKey(ref.nodeId) == true
 
+    /** [setDuration] as a document transform, for edits that change several bars at once. */
+    fun setDurationDoc(doc: DeckDocument, ref: DocumentTimelineTrackRef.TransitionTrackBar, durationMs: Int?) =
+        updateDoc(doc, ref) { it.copy(durationMs = durationMs?.coerceAtLeast(0)) }
+
     private fun update(
         c: DocumentTimelineController,
         ref: DocumentTimelineTrackRef.TransitionTrackBar,
         label: String,
         useActiveGesture: Boolean,
         transform: (UnmatchedMotion) -> UnmatchedMotion,
-    ): Boolean = c.applyDocumentMutation(label, useActiveGesture) { d ->
-        DocumentTimelineMutationSupport.updateNodeOnSlide(d, ref.unmatchedSlideId, ref.nodeId) { n ->
-            val current = n.magicMove?.let { if (ref.isUnmatchedExit) it.exit else it.enter } ?: UnmatchedMotion()
-            val next = transform(current).takeUnless { it.isEmpty }
-            n.copy(magicMove = n.magicMove.withSide(ref.isUnmatchedExit, next))
-        }
+    ): Boolean = c.applyDocumentMutation(label, useActiveGesture) { d -> updateDoc(d, ref, transform) }
+
+    private fun updateDoc(
+        doc: DeckDocument,
+        ref: DocumentTimelineTrackRef.TransitionTrackBar,
+        transform: (UnmatchedMotion) -> UnmatchedMotion,
+    ): DeckDocument = DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.unmatchedSlideId, ref.nodeId) { n ->
+        val current = n.magicMove?.let { if (ref.isUnmatchedExit) it.exit else it.enter } ?: UnmatchedMotion()
+        val next = transform(current).takeUnless { it.isEmpty }
+        n.copy(magicMove = n.magicMove.withSide(ref.isUnmatchedExit, next))
     }
 
     private fun MagicMoveNodeMotion?.withSide(exit: Boolean, motion: UnmatchedMotion?): MagicMoveNodeMotion? {
