@@ -156,12 +156,9 @@ internal class TimelineGroupBarEdit private constructor(
         val span = requestedSpanMs.coerceAtLeast(0)
         return when (val ref = m.ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> {
-                // Whole-text typing fits its keystrokes into the duration, so its span is the duration.
-                val duration = if (typesWholeText(doc, ref)) {
-                    span / ((plannedTrack(baseSnapshot, ref) ?: ref.trackPlan).repeat?.passes?.coerceAtLeast(1) ?: 1)
-                } else {
-                    support.buildDurationForTotalSpan(baseSnapshot, ref, span)
-                }
+                // Whole-text typing fits its keystrokes into the duration, so its span is the duration,
+                // whatever the repeat count.
+                val duration = if (typesWholeText(doc, ref)) span else support.buildDurationForTotalSpan(baseSnapshot, ref, span)
                 support.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, null, duration, null)
             }
             is DocumentTimelineTrackRef.SpecimenTrackBar ->

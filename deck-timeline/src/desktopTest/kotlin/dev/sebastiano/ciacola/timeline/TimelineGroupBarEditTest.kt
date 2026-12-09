@@ -11,6 +11,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartSeries
 import dev.sebastiano.ciacola.document.Curve
@@ -331,6 +332,26 @@ class TimelineGroupBarEditTest {
         assertEquals(250, (c.build("kb") as Build.Enter).durationMs)
         assertEquals(50, (c.build("d") as Build.Enter).durationMs)
         assertEquals(spans.mapValues { it.value - 250 }, listOf("kb", "d").associateWith { c.bar(it).durationMs })
+    }
+
+    @Test
+    fun `repeated whole-text keyboard typing grows by the group delta, not by it times the passes`() {
+        val typing = NodeSpec(
+            id = "kb",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 800.0, h = 80.0),
+            text = TextPayload(RichTextValue.Plain("typing every letter")),
+            builds = listOf(Build.Emphasis(beat = 1, effect = "keyboard", durationMs = 500, repeat = BuildRepeat.Count(2))),
+        )
+        val doc = deck().let { base ->
+            base.copy(slides = listOf(base.slides.single().copy(nodes = listOf(typing) + base.slides.single().nodes)))
+        }
+        val c = DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+        c.select("kb", "d")
+        val spans = listOf("kb", "d").associateWith { c.bar(it).durationMs }
+
+        assertTrue(c.group(TimelineBarEdge.End, grabbed = "d").apply(c, 100))
+        assertEquals(600, (c.build("kb") as Build.Emphasis).durationMs)
+        assertEquals(spans.mapValues { it.value + 100 }, listOf("kb", "d").associateWith { c.bar(it).durationMs })
     }
 
     @Test
