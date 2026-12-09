@@ -82,6 +82,9 @@ class WordPieceRowsSpectreTest {
             val rows = controller.fragmentSlotsFor(ref).filter { it.address != Slot.SIZE_ADDRESS }.map { it.address }
             println("WORD_PIECE_ROWS rows=$rows")
             assertEquals(words.map { "$it#0" }, rows, "one timeline row per word, punctuation inside the word")
+            // The timeline lists the rows that carry a manual delay: give every row one.
+            onUi { for (address in rows) controller.setFragmentManualDelay(ref, address, 0) }
+            settle()
             for (address in rows) {
                 automator.waitForNode(tag = "ciacola-timeline-fragment-subrow-$address", timeout = 5.seconds)
             }

@@ -60,14 +60,17 @@ object FragmentProvenance {
     /**
      * Parses a manual-delay key such as `"function#0"` or `"-shader#1"`.
      * Returns `null` if the string does not match the `<token>#<nonNegativeInt>` format.
+     *
+     * Only Magic Move keys carry the `-` exit prefix. A delivery word such as `-a` keeps its
+     * hyphen, so pass [allowExitPrefix] `false` for delivery keys.
      */
-    fun parseAddress(address: String): ParsedFragmentAddress? {
+    fun parseAddress(address: String, allowExitPrefix: Boolean = true): ParsedFragmentAddress? {
         val hashIdx = address.lastIndexOf('#')
         if (hashIdx <= 0 || hashIdx == address.lastIndex) return null
         val occ = address.substring(hashIdx + 1).toIntOrNull() ?: return null
         if (occ < 0) return null
         val rawPrefix = address.substring(0, hashIdx)
-        val isExit = rawPrefix.startsWith('-') && rawPrefix.length > 1
+        val isExit = allowExitPrefix && rawPrefix.startsWith('-') && rawPrefix.length > 1
         val tokenText = if (isExit) rawPrefix.substring(1) else rawPrefix
         if (tokenText.isEmpty()) return null
         return ParsedFragmentAddress(isExit = isExit, tokenText = tokenText, occurrence = occ)
@@ -107,7 +110,7 @@ object FragmentProvenance {
         val notices = mutableListOf<ManualDelayRemapNotice>()
 
         for ((rawKey, delayMs) in manual) {
-            val parsed = parseAddress(rawKey)
+            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy)
             if (parsed == null || parsed.isExit != editingExitSource) {
                 updated[rawKey] = delayMs
                 continue
@@ -168,7 +171,7 @@ object FragmentProvenance {
         val notices = mutableListOf<ManualDelayRemapNotice>()
 
         for ((rawKey, delayMs) in manual) {
-            val parsed = parseAddress(rawKey)
+            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy)
             if (parsed == null || parsed.isExit != editingExitSource) {
                 updated[rawKey] = delayMs
                 continue
@@ -209,7 +212,7 @@ object FragmentProvenance {
 
         val issues = mutableListOf<DocumentIssue>()
         for (rawKey in manual.keys) {
-            val parsed = parseAddress(rawKey) ?: continue
+            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy) ?: continue
             if (parsed.isExit != editingExitSource) continue
             val oldCount = oldCounts[parsed.tokenText] ?: 0
             val newCount = newCounts[parsed.tokenText] ?: 0

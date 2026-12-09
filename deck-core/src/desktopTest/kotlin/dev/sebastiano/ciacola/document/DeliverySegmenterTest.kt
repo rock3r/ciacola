@@ -52,4 +52,29 @@ class DeliverySegmenterTest {
         assertEquals(mapOf("…we#0" to 300), result.updatedManual)
         assertEquals(emptyList(), result.notices)
     }
+
+    @Test
+    fun aLeadingHyphenIsPartOfADeliveryWordNotAnExitPrefix() {
+        // Deleting the first "-a " leaves the second word as the only, first occurrence.
+        val ranged = FragmentProvenance.remapForRangeEdit(
+            oldText = "-a -a",
+            edit = TextRangeEdit(start = 0, removedLength = 3, insertedText = ""),
+            manual = mapOf("-a#1" to 250),
+            by = DeliveryBy.Word,
+        )
+        assertEquals(mapOf("-a#0" to 250), ranged.updatedManual)
+
+        // Replacing the word "-a" drops its delay instead of keeping it as if it were an exit key.
+        val whole = FragmentProvenance.remapForWholeReplacement(
+            oldText = "-a b",
+            newText = "c b",
+            manual = mapOf("-a#0" to 250, "b#0" to 100),
+            by = DeliveryBy.Word,
+        )
+        assertEquals(mapOf("b#0" to 100), whole.updatedManual)
+
+        // Magic Move keys keep their exit prefix.
+        assertEquals(true, FragmentProvenance.parseAddress("-a#0")?.isExit)
+        assertEquals("-a", FragmentProvenance.parseAddress("-a#0", allowExitPrefix = false)?.tokenText)
+    }
 }
