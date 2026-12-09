@@ -100,7 +100,9 @@ class TimelineTransitionClickZoomSpectreTest {
             val samples = mutableListOf<Triple<TimelineTrackFilterMode, Float, Float>>()
             suspend fun clickTransition() {
                 val before = rulerSecondPx()
-                automator.click(automator.waitForNode(tag = pillTag, timeout = 5.seconds))
+                val pill = automator.waitForNode(tag = pillTag, timeout = 5.seconds)
+                // A real pointer click, as a user makes it.
+                awtClick(pill.centerOnScreen)
                 settle()
                 delay(900)
                 samples.add(Triple(controller.trackFilterMode, before, rulerSecondPx()))
