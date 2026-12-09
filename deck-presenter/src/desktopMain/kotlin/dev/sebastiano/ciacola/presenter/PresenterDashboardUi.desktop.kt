@@ -209,7 +209,7 @@ fun PresenterDashboard(
         }
 
         if (controller.jumpDialogHost == JumpDialogHost.Presenter) {
-            QuickSlideJumpOverlay(
+            QuickSlideJumpDialog(
                 controller = controller,
                 navigationScope = scope,
                 onDismiss = controller::closeJumpDialog,
