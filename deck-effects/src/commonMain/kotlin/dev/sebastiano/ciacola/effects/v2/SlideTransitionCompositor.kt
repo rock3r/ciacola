@@ -677,8 +677,20 @@ private fun composeCube(transition: SlideTransitionV2.Cube, p: Float, stageSize:
     }
 }
 
+/** Share of the stage the zoom flies through when it has no `via` thumbnail. */
+private const val CENTRED_ZOOM_SHARE: Float = 0.2f
+
+/** A stage-shaped rect in the middle of the stage, [CENTRED_ZOOM_SHARE] of its size. */
+private fun centredZoomRect(stageSize: Size): androidx.compose.ui.geometry.Rect {
+    val w = stageSize.width * CENTRED_ZOOM_SHARE
+    val h = stageSize.height * CENTRED_ZOOM_SHARE
+    val left = (stageSize.width - w) / 2f
+    val top = (stageSize.height - h) / 2f
+    return androidx.compose.ui.geometry.Rect(left, top, left + w, top + h)
+}
+
 private fun composeZoom(transition: SlideTransitionV2.Zoom, p: Float, stageSize: Size): SlideTransitionComposition {
-    val r0 = transition.rect
+    val r0 = transition.rect.takeIf { it.width > 0f && it.height > 0f } ?: centredZoomRect(stageSize)
     if (r0.width <= 0f || r0.height <= 0f) return composeDissolve(p, transition.curve)
     val e = transition.curve.sample(p).coerceIn(0f, 1f)
     val origin = TransformOrigin(0f, 0f)
