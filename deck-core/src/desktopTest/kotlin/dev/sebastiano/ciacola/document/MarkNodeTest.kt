@@ -285,7 +285,7 @@ class MarkNodeTest {
     }
 
     @Test
-    fun `renaming a text or copying its slide follows a mark anchor set by a change build`() {
+    fun `renaming, copying or duplicating follows a mark anchor set by a change build`() {
         val d = deckWithAnchorChange()
         val renamed = NodeKeyEdits.renameNode(d, "s", "u", "other")
         assertEquals("other", node(renamed, "m", 1).mark!!.anchor)
@@ -296,6 +296,13 @@ class MarkNodeTest {
         val copyMark = copy.nodes.first { it.mark != null }
         val copyU = copy.nodes.first { it.text?.value?.plainText == "Some other words" }
         assertEquals(copyU.id, JsonMergePatch.resolveNodeAtBeat(copyMark, 1).mark!!.anchor)
+
+        val (cloned, cloneIds) = DeckStructureAuthoringEdits.duplicateNodes(d, "s", listOf("m", "t", "u"), 20.0, 20.0)
+        val nodes = cloned.slides.single().nodes
+        val cloneMark = nodes.first { it.id in cloneIds && it.mark != null }
+        val cloneU = nodes.first { it.id in cloneIds && it.text?.value?.plainText == "Some other words" }
+        assertEquals(cloneU.id, JsonMergePatch.resolveNodeAtBeat(cloneMark, 1).mark!!.anchor)
+        assertEquals("u", node(cloned, "m", 1).mark!!.anchor)
     }
 
     @Test
