@@ -169,6 +169,9 @@ data class DocumentTimelineSnapshot(
                     val holdStart = holdStarts[it.sceneIndex to it.beatIndex] ?: (it.startMs + it.segmentMs)
                     (holdStart - originMs).toDouble()
                 },
+                // The transition into the slide, which plays just before its first beat.
+                arrivalMs = transitionHeaders.firstOrNull { it.toSlideId == headers.first().slideId }
+                    ?.segmentMs?.coerceAtLeast(0)?.toDouble() ?: 0.0,
             )
         }
     }
@@ -184,6 +187,7 @@ data class DocumentTimelineSnapshot(
             slideMs = (playheadMs - times.originMs).toDouble(),
             segmentStartsMs = times.segmentStartsMs,
             restEntriesMs = times.restEntriesMs,
+            arrivalMs = times.arrivalMs,
         )
     }
 
@@ -191,6 +195,7 @@ data class DocumentTimelineSnapshot(
         val originMs: Int,
         val segmentStartsMs: List<Double>,
         val restEntriesMs: List<Double>,
+        val arrivalMs: Double,
     )
 
     companion object {

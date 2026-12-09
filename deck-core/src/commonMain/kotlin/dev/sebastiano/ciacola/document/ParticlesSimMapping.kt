@@ -95,7 +95,7 @@ object ParticlesSimMapping {
             val offsetMs = planForBeat?.let { plannedEnterStartMs(it(beat), node.id, enter, first.index, nextId) }
                 ?: (enter.delayMs ?: 0)
             val shown = SimAppearance(beat, offsetMs.coerceAtLeast(0))
-            if (shown.beat > latest.beat || (shown.beat == latest.beat && shown.delayMs > latest.delayMs)) latest = shown
+            if (latest.withSlide || shown.beat > latest.beat || (shown.beat == latest.beat && shown.delayMs > latest.delayMs)) latest = shown
         }
         return latest
     }
