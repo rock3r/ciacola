@@ -119,9 +119,6 @@ internal fun TimelineHeaderBand(
     handleScrollEvents: Boolean = false,
     showPlayheadCap: Boolean = false,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
-    onFocusRange: (startMs: Int, segmentMs: Int) -> Unit = { startMs, _ ->
-        controller.viewport.ensureTimeVisible(startMs.toFloat(), surface = surface)
-    },
 ) {
     val docSnapshot = controller.snapshot
     val document = controller.store.document
@@ -147,7 +144,6 @@ internal fun TimelineHeaderBand(
     val textCache = remember(textMeasurer) { TimelineTextLayoutCache(maxEntries = 512) }
     val scope = rememberCoroutineScope()
     val viewport = controller.viewport
-    val latestOnFocusRange by rememberUpdatedState(onFocusRange)
     val latestOnActiveDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
     val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
     val totalMs = docSnapshot.snapshot.totalDurationMs.coerceAtLeast(1)
@@ -392,7 +388,7 @@ internal fun TimelineHeaderBand(
                     event.changes.firstOrNull()?.let { slideMenuPointerX = it.position.x }
                 }
                 // Keyed on the controller/viewport so a deck switch (new controller) restarts the
-                // gesture; the focus callback is read through `rememberUpdatedState`.
+                // gesture; the slide and beat lists are read through `rememberUpdatedState`.
                 .pointerInput(surface, controller, viewport) {
                     detectTapGestures { offset ->
                         viewport.markSurfaceActive(surface)
@@ -405,7 +401,7 @@ internal fun TimelineHeaderBand(
                             controller.selectBeatHeader(base.info.slideId, 0)
                             controller.onPointerSelection?.invoke()
                         }
-                        latestOnFocusRange(slide.startMs, (slide.endMs - slide.startMs).coerceAtLeast(400))
+                        viewport.revealHeaderRange(slide.startMs, slide.endMs, surface)
                     }
                 }
                 .testTag("ciacola-timeline-header-segments"),
@@ -685,7 +681,7 @@ internal fun TimelineHeaderBand(
                                 controller.seekToMs(info.startMs, allowCrossSlide = true)
                                 controller.selectBeatHeader(info.slideId, info.beatIndex)
                                 controller.onPointerSelection?.invoke()
-                                onFocusRange(info.startMs, info.segmentMs)
+                                viewport.revealHeaderRange(info.startMs, info.startMs + info.segmentMs, surface)
                             }
                             .semantics { contentDescription = "${beat.label} of $slideTitle" }
                             .testTag("ciacola-header-beat-${info.slideId}-${info.beatIndex}"),
@@ -825,14 +821,7 @@ internal fun TimelineHeaderBand(
                             controller.seekToMs(seekMs, allowCrossSlide = true)
                             controller.selectTransitionHeader(t.info.fromSlideId, t.info.toSlideId)
                             controller.onPointerSelection?.invoke()
-                            // Keep the zoom: a short transition block must not zoom the Timeline in.
-                            // Scroll only as far as needed to show the whole block.
-                            viewport.revealRangeKeepingZoom(
-                                startMs = t.info.startMs.toFloat(),
-                                endMs = (t.info.startMs + t.info.segmentMs).toFloat(),
-                                focusMs = t.info.startMs.toFloat(),
-                                surface = surface,
-                            )
+                            viewport.revealHeaderRange(t.info.startMs, t.info.startMs + t.info.segmentMs, surface)
                         }
                         .semantics { contentDescription = tooltipText }
                         .testTag("ciacola-header-transition-${t.info.fromSlideId}-${t.info.toSlideId}"),
@@ -932,6 +921,15 @@ private fun ViewportScrubber(
         drawRect(accent.copy(alpha = 0.35f), Offset(wx0, 0f), Size(wx1 - wx0, size.height))
         drawRect(accent, Offset(wx0, 0f), Size(wx1 - wx0, size.height), style = Stroke(1f))
     }
+}
+
+/**
+ * Shows the clicked header block (a slide clip, a beat tick or a transition) and keeps the zoom. A
+ * short block must not zoom the Timeline in. The viewport scrolls only when part of the block is off
+ * screen, and only as far as needed. When the block is wider than the viewport, its start stays in view.
+ */
+internal fun TimelineViewportState.revealHeaderRange(startMs: Int, endMs: Int, surface: TimelineSurface) {
+    revealRangeKeepingZoom(startMs.toFloat(), endMs.toFloat(), focusMs = startMs.toFloat(), surface = surface)
 }
 
 /**

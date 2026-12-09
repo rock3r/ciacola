@@ -329,19 +329,6 @@ fun DocumentTimelineStudioPanel(
             return
         }
 
-        fun focusHeaderRange(startMs: Int, segmentMs: Int) {
-            val spanMs = segmentMs.coerceAtLeast(400)
-            val spanPx = spanMs * controller.viewport.pxPerMs(surface)
-            val xStart = controller.viewport.xForTime(startMs.toFloat(), surface)
-            val xEnd = controller.viewport.xForTime((startMs + spanMs).toFloat(), surface)
-            val outOfView = xStart < 0f || xEnd > canvasWidthPx.toFloat()
-            if (spanPx < 96f || (outOfView && timelineSnapshot.slides.size > 12)) {
-                controller.viewport.zoomToRange(startMs, startMs + spanMs, paddingFraction = 0.15f, surface = surface)
-            } else {
-                controller.viewport.ensureTimeVisible(startMs.toFloat(), surface = surface)
-            }
-        }
-
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
 
         Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -384,7 +371,6 @@ fun DocumentTimelineStudioPanel(
                         surface = surface,
                         modifier = Modifier.weight(1f),
                         onActiveDragCursorChange = { activeDragCursor = it },
-                        onFocusRange = ::focusHeaderRange,
                     )
                 }
 
