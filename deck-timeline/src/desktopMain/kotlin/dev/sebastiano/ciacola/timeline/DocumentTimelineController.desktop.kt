@@ -23,6 +23,8 @@ import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 
 /**
  * Document-backed controller for the analytical Timeline Studio and motion stagger editor.
@@ -181,10 +183,9 @@ class DocumentTimelineController(
 
     // Snapshot state, so effects that wait for a gesture to end wake up when it commits or cancels.
     private var activeGestureTx: EditTransaction? by mutableStateOf(null)
-    private var lastSyncedDocument: DeckDocument? = null
-    private var lastSyncedThemeName: String? = null
-    private var lastSyncedReducedMotion: Boolean = false
-    private var lastSyncedSpecimens: DeckSpecimenRegistry? = null
+
+    // Decides when [snapshot] is out of date and plans it; see TimelineSnapshotSync.desktop.kt.
+    internal val snapshotSync = TimelineSnapshotSync(this)
 
     val hasActiveGesture: Boolean
         get() = activeGestureTx?.isActive == true
@@ -208,35 +209,20 @@ class DocumentTimelineController(
 
     /**
      * Synchronizes [snapshot] with [store.document] using incremental per-slide/per-transition
-     * caching (re-planning ONLY changed slide `N` and transitions `N-1 -> N`, `N -> N+1`).
+     * caching (re-planning ONLY changed slide `N` and transitions `N-1 -> N`, `N -> N+1`). Plans on
+     * the calling thread; [keepSnapshotInSync] plans reloads of the deck file off the UI thread instead.
      */
-    fun refreshSnapshot(force: Boolean = false): DocumentTimelineSnapshot {
-        val doc = store.document
-        val themeName = themeNameProvider()
-        val reducedMotion = reducedMotionProvider()
-        val currentSpecimens = specimens
-        if (!force &&
-            lastSyncedDocument === doc &&
-            lastSyncedThemeName == themeName &&
-            lastSyncedReducedMotion == reducedMotion &&
-            lastSyncedSpecimens === currentSpecimens
-        ) {
-            return snapshot
-        }
-        val t0 = System.nanoTime()
-        val built = plannerCache.buildSnapshot(
-            document = doc,
-            themeName = themeName,
-            reducedMotion = reducedMotion,
-            specimens = currentSpecimens,
-            effects = effects,
-        )
+    fun refreshSnapshot(force: Boolean = false): DocumentTimelineSnapshot = snapshotSync.refreshNow(force)
+
+    /** Re-plans [snapshot] after every document change until cancelled: reloads on [planningDispatcher], local edits at once. */
+    suspend fun keepSnapshotInSync(planningDispatcher: CoroutineDispatcher = Dispatchers.Default) {
+        snapshotSync.keepInSync(planningDispatcher)
+    }
+
+    /** Shows [built], planned from [doc], and keeps the playhead and presented location valid in it. */
+    internal fun applyPlannedSnapshot(doc: DeckDocument, built: DocumentTimelineSnapshot, planNanos: Long): DocumentTimelineSnapshot {
         snapshot = built
-        lastSyncedDocument = doc
-        lastSyncedThemeName = themeName
-        lastSyncedReducedMotion = reducedMotion
-        lastSyncedSpecimens = currentSpecimens
-        lastRefreshDurationNanos = System.nanoTime() - t0
+        lastRefreshDurationNanos = planNanos
         viewport.contentDurationMs = built.snapshot.totalDurationMs.coerceAtLeast(1)
         playheadMs = playheadMs.coerceIn(0, built.snapshot.totalDurationMs.coerceAtLeast(0))
 
@@ -782,6 +768,8 @@ class DocumentTimelineController(
 
     fun beginGesture(label: String): Boolean {
         if (activeGestureTx?.isActive == true) return true
+        // A gesture reads its refs from the snapshot on every move, so bring the snapshot up to date first.
+        if (snapshotSync.isBehindStore()) refreshSnapshot()
         onBeforeBeginGesture?.invoke()
         val tx = store.begin(label) ?: return false
         activeGestureTx = tx
@@ -839,6 +827,7 @@ class DocumentTimelineController(
         useActiveGesture: Boolean,
         transform: (DeckDocument) -> DeckDocument,
     ): Boolean {
+        if (refuseEditOnStaleSnapshot()) return false
         val tx = activeGestureTx
         if (useActiveGesture && tx != null && tx.isActive) {
             tx.update(transform)
