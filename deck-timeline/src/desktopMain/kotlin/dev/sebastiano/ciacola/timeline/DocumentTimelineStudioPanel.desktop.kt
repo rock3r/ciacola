@@ -108,12 +108,9 @@ fun DocumentTimelineStudioPanel(
     /** Controls at the end of the toolbar (the detached window's Dock button). */
     trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
-    // Observe store revision & document mutations so Timeline recomposes incrementally.
-    val revision = controller.store.revision
+    // Re-plan after every document change (an edit, undo, or a reload from disk) off the UI thread.
     val currentDoc = controller.store.document
-    LaunchedEffect(revision, currentDoc) {
-        controller.refreshSnapshot()
-    }
+    LaunchedEffect(controller) { controller.keepSnapshotInSync() }
 
     val globalColors = JewelTheme.globalColors
     val isDark = JewelTheme.isDark
@@ -656,9 +653,7 @@ fun DocumentTimelineCollapsedBar(
     onToggleExpanded: (() -> Unit)? = null,
     onGoToSlide: (() -> Unit)? = null,
 ) {
-    val revision = controller.store.revision
-    val currentDoc = controller.store.document
-    LaunchedEffect(revision, currentDoc) { controller.refreshSnapshot() }
+    LaunchedEffect(controller) { controller.keepSnapshotInSync() }
     val density = LocalDensity.current
     var bandWidthPx by remember { mutableIntStateOf(0) }
     val totalMs = controller.snapshot.snapshot.totalDurationMs

@@ -1,0 +1,159 @@
+package dev.sebastiano.ciacola.timeline
+
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+/**
+ * The timeline re-plans document changes off the UI thread, once per burst of changes, and ends on
+ * the same snapshot as a synchronous plan of the latest document.
+ */
+class TimelineSnapshotSyncTest {
+
+    private val uiThreadName = "timeline-sync-test-ui"
+    private val uiExecutor = Executors.newSingleThreadExecutor { Thread(it, uiThreadName).apply { isDaemon = true } }
+    private val ui = uiExecutor.asCoroutineDispatcher()
+
+    @AfterTest
+    fun tearDown() {
+        ui.close()
+    }
+
+    /** A small deck whose first build lasts longer for every [version], so each version plans differently. */
+    private fun document(version: Int): DeckDocument = DeckDocument(
+        id = "sync-test",
+        title = "Sync test",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+        defaultTheme = "dark",
+        slides = (0 until 4).map { s ->
+            SlideSpec(
+                id = "s$s",
+                title = "Slide $s",
+                beats = listOf(BeatSpec(), BeatSpec()),
+                nodes = (0 until 3).map { n ->
+                    NodeSpec(
+                        id = "s$s-n$n",
+                        frame = FrameSpec(x = 100.0 + n * 300.0, y = 200.0, w = 260.0, h = 120.0),
+                        text = TextPayload(value = RichTextValue.Plain("Node $n")),
+                        builds = listOf(
+                            Build.Enter(beat = 1, effect = "dissolve", durationMs = 300 + if (s == 0 && n == 0) version * 10 else 0),
+                        ),
+                    )
+                },
+            )
+        },
+    )
+
+    private fun synchronousPlan(
+        controller: DocumentTimelineController,
+        document: DeckDocument = controller.store.document,
+    ): DocumentTimelineSnapshot =
+        DocumentTimelinePlannerCache().buildSnapshot(
+            document = document,
+            themeName = controller.activeThemeName,
+            reducedMotion = controller.isReducedMotion,
+            specimens = controller.specimens,
+            effects = controller.effects,
+        )
+
+    @Test
+    fun aBurstOfDocumentChangesPlansAFewTimesOffTheUiThreadAndKeepsItResponsive() = runBlocking {
+        val store = DeckDocumentStore(initialDocument = document(0), initialLoad = DeckLoadState.Loaded)
+        val controller = withContext(ui) { DocumentTimelineController(store = store) }
+        val planThreads = ConcurrentLinkedQueue<String>()
+        controller.snapshotSync.onPlanForTesting = {
+            planThreads += Thread.currentThread().name
+            // A slow plan, as on a large deck: the UI thread must not wait for it.
+            Thread.sleep(PLAN_MILLIS)
+        }
+        val plansBefore = controller.snapshotSync.planCountForTesting
+        val revisions = 30
+        // Planned here, not on the UI thread, so the wait below does not stall the UI thread itself.
+        val expected = synchronousPlan(controller, document(revisions))
+
+        var maxUiGapMs = 0L
+        withContext(ui) {
+            val sync = launch { controller.keepSnapshotInSync(Dispatchers.Default) }
+            val ticker = launch {
+                var last = System.nanoTime()
+                while (isActive) {
+                    delay(5)
+                    val now = System.nanoTime()
+                    maxUiGapMs = maxOf(maxUiGapMs, (now - last) / 1_000_000)
+                    last = now
+                }
+            }
+            // External writes arrive faster than one plan takes.
+            for (version in 1..revisions) {
+                store.applyExternalChange(document(version))
+                delay(10)
+            }
+            withTimeout(20_000) {
+                while (controller.snapshot.snapshot != expected.snapshot) delay(20)
+            }
+            ticker.cancelAndJoin()
+            sync.cancelAndJoin()
+        }
+
+        val plans = controller.snapshotSync.planCountForTesting - plansBefore
+        assertTrue(plans in 1..3, "$revisions changes must give 1 to 3 plans, got $plans")
+        assertTrue(planThreads.none { it == uiThreadName }, "Plans ran on the UI thread: $planThreads")
+        assertTrue(maxUiGapMs < PLAN_MILLIS / 2, "The UI thread stalled for $maxUiGapMs ms while plans took $PLAN_MILLIS ms")
+
+        // The applied snapshot is the one a synchronous plan of the latest document gives.
+        assertEquals(expected.snapshot, controller.snapshot.snapshot)
+        assertEquals(expected.trackRefsByTrackId, controller.snapshot.trackRefsByTrackId)
+        assertEquals(expected.beatHeaders, controller.snapshot.beatHeaders)
+        assertEquals(expected.transitionHeaders, controller.snapshot.transitionHeaders)
+    }
+
+    @Test
+    fun anEditAppliedWhileABackgroundPlanRunsIsNotReplacedByTheOlderPlan() = runBlocking {
+        val store = DeckDocumentStore(initialDocument = document(0), initialLoad = DeckLoadState.Loaded)
+        val controller = withContext(ui) { DocumentTimelineController(store = store) }
+        val slow = AtomicBoolean(true)
+        controller.snapshotSync.onPlanForTesting = { if (slow.get()) Thread.sleep(PLAN_MILLIS) }
+
+        withContext(ui) {
+            store.applyExternalChange(document(1))
+            val background = launch { controller.snapshotSync.refreshInBackground(Dispatchers.Default) }
+            delay(PLAN_MILLIS / 4)
+            // An edit lands while the background plan of version 1 still runs, and refreshes at once.
+            slow.set(false)
+            store.applyExternalChange(document(2))
+            controller.refreshSnapshot()
+            background.join()
+        }
+
+        val expected = synchronousPlan(controller)
+        assertEquals(expected.snapshot, controller.snapshot.snapshot, "The older background plan replaced the edit's snapshot")
+    }
+
+    private companion object {
+        const val PLAN_MILLIS = 400L
+    }
+}

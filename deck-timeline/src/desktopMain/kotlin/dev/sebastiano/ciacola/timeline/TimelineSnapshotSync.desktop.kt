@@ -1,0 +1,118 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.runtime.snapshotFlow
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+
+/**
+ * Keeps [DocumentTimelineController.snapshot] in step with the document, the theme, reduced motion
+ * and the specimens.
+ *
+ * There are two ways to re-plan:
+ * - [refreshNow] plans on the calling thread. Edits use it, so the timeline shows an edit at once.
+ * - [keepInSync] follows the store and plans every document change on a background dispatcher.
+ *   A burst of changes (a script that rewrites the deck file many times) gives at most one plan in
+ *   flight and one for the latest document: the changes in between are skipped. The UI thread
+ *   only swaps in the finished snapshot.
+ *
+ * [DocumentTimelinePlannerCache] is not thread-safe, so every plan holds [planLock]. The other
+ * fields are only read and written on the UI thread.
+ */
+internal class TimelineSnapshotSync(private val controller: DocumentTimelineController) {
+
+    private class Inputs(
+        val document: DeckDocument,
+        val themeName: String?,
+        val reducedMotion: Boolean,
+        val specimens: DeckSpecimenRegistry,
+    ) {
+        // By reference: a deep comparison of two large documents is itself slow.
+        fun sameAs(other: Inputs?): Boolean = other != null &&
+            document === other.document &&
+            themeName == other.themeName &&
+            reducedMotion == other.reducedMotion &&
+            specimens === other.specimens
+    }
+
+    /** A store change, compared by revision and document reference only. */
+    private class StoreChange(val revision: Long, val document: DeckDocument) {
+        override fun equals(other: Any?): Boolean =
+            other is StoreChange && revision == other.revision && document === other.document
+
+        override fun hashCode(): Int = 31 * revision.hashCode() + System.identityHashCode(document)
+    }
+
+    private val planLock = Any()
+    private var applied: Inputs? = null
+
+    // Counts applied snapshots, so a background plan can tell that a newer one landed meanwhile.
+    private var appliedGeneration: Long = 0L
+
+    /** How many plans ran, for tests. */
+    @Volatile
+    internal var planCountForTesting: Int = 0
+        private set
+
+    /** Runs inside every plan, on the planning thread, for tests. */
+    @Volatile
+    internal var onPlanForTesting: (() -> Unit)? = null
+
+    private fun currentInputs(): Inputs = Inputs(
+        document = controller.store.document,
+        themeName = controller.activeThemeName,
+        reducedMotion = controller.isReducedMotion,
+        specimens = controller.specimens,
+    )
+
+    private fun plan(inputs: Inputs): DocumentTimelineSnapshot = synchronized(planLock) {
+        planCountForTesting++
+        onPlanForTesting?.invoke()
+        controller.plannerCache.buildSnapshot(
+            document = inputs.document,
+            themeName = inputs.themeName,
+            reducedMotion = inputs.reducedMotion,
+            specimens = inputs.specimens,
+            effects = controller.effects,
+        )
+    }
+
+    private fun apply(inputs: Inputs, built: DocumentTimelineSnapshot, planNanos: Long): DocumentTimelineSnapshot {
+        applied = inputs
+        appliedGeneration++
+        return controller.applyPlannedSnapshot(inputs.document, built, planNanos)
+    }
+
+    /** Plans on the calling thread when the inputs changed since the last applied snapshot, or when [force] is set. */
+    fun refreshNow(force: Boolean): DocumentTimelineSnapshot {
+        val inputs = currentInputs()
+        if (!force && inputs.sameAs(applied)) return controller.snapshot
+        val t0 = System.nanoTime()
+        val built = plan(inputs)
+        return apply(inputs, built, System.nanoTime() - t0)
+    }
+
+    /**
+     * Plans on [dispatcher] when the inputs changed, then applies the result on the caller's
+     * thread. Drops the result when another snapshot was applied while it was planned: that one
+     * came from an edit, and it is at least as new.
+     */
+    suspend fun refreshInBackground(dispatcher: CoroutineDispatcher): DocumentTimelineSnapshot {
+        val inputs = currentInputs()
+        if (inputs.sameAs(applied)) return controller.snapshot
+        val generation = appliedGeneration
+        val t0 = System.nanoTime()
+        val built = withContext(dispatcher) { plan(inputs) }
+        if (appliedGeneration != generation) return controller.snapshot
+        return apply(inputs, built, System.nanoTime() - t0)
+    }
+
+    /** Re-plans in the background after every store change until the calling coroutine is cancelled. */
+    suspend fun keepInSync(dispatcher: CoroutineDispatcher) {
+        snapshotFlow { StoreChange(controller.store.revision, controller.store.document) }
+            .conflate()
+            .collect { refreshInBackground(dispatcher) }
+    }
+}
