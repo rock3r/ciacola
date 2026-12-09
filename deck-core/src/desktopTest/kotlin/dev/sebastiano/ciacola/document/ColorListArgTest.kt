@@ -87,6 +87,19 @@ class ColorListArgTest {
     }
 
     @Test
+    fun `a theme alias keeps the slide palette, like the renderer`() {
+        val doc = DeckDocument(
+            id = "d",
+            title = "D",
+            slides = listOf(SlideSpec(id = "s", title = "S", palette = "warm")),
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("warning" to "accent"))),
+            defaultTheme = "dark",
+            palettes = mapOf("warm" to SlidePaletteSpec(accent = "#FF8800")),
+        )
+        assertEquals(Color(0xFFFF8800), ThemeColorTokens.swatch(doc, "dark", "s", "warning"))
+    }
+
+    @Test
     fun `a legacy fade shows as fade in and out, and editing one keeps the other`() {
         val legacy = mapOf<String, kotlinx.serialization.json.JsonElement>("fade" to JsonPrimitive(0.3), "speed" to JsonPrimitive(2))
         assertEquals(
