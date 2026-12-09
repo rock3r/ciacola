@@ -85,21 +85,28 @@ class AuroraColorListSpectreTest {
 
     /** Holds the stage on one frame of the looping build, so two screenshots compare the same moment. */
     private suspend fun QaStudio.holdMidBuild() {
-        val beat = controller.snapshot.snapshot.eventBeats.first { it.sceneIndex == 0 && it.frameIndex == 1 }
-        onUi { controller.seekToMs(beat.timeMs + 1500) }
+        // The aurora build is the slide's animated span; a beat's time is where it rests after the build.
+        val span = controller.snapshot.snapshot.stateSpans
+            .filter { it.sceneIndex == 0 && !it.isHold && !it.isBoundary && it.durationMs > 80 }
+            .maxBy { it.durationMs }
+        onUi { controller.seekToMs(span.startMs + span.durationMs * 3 / 8, isTimelineScrub = true) }
         settle()
         waitForWindowVisualIdle()
     }
 
-    /** Blue-dominant pixels inside the title's on-screen frame: neither the coral accent nor the teal secondary count. */
+    /**
+     * Blue-dominant pixels inside the title's on-screen frame: neither the coral accent nor the teal secondary count.
+     * The frame is inset so the blue selection outline on its edge is left out.
+     */
     private fun QaStudio.bluePixels(image: BufferedImage): Int {
         val bounds = checkNotNull(automator.findOneByTestTag("doc-node-title")?.boundsOnScreen) { "Missing doc-node-title" }
         val scale = image.width.toDouble() / window.width.coerceAtLeast(1)
         val origin = window.locationOnScreen
-        val x0 = ((bounds.x - origin.x) * scale).toInt().coerceIn(0, image.width - 1)
-        val y0 = ((bounds.y - origin.y) * scale).toInt().coerceIn(0, image.height - 1)
-        val x1 = ((bounds.x + bounds.width - origin.x) * scale).toInt().coerceIn(x0, image.width)
-        val y1 = ((bounds.y + bounds.height - origin.y) * scale).toInt().coerceIn(y0, image.height)
+        val inset = 12
+        val x0 = ((bounds.x + inset - origin.x) * scale).toInt().coerceIn(0, image.width - 1)
+        val y0 = ((bounds.y + inset - origin.y) * scale).toInt().coerceIn(0, image.height - 1)
+        val x1 = ((bounds.x + bounds.width - inset - origin.x) * scale).toInt().coerceIn(x0, image.width)
+        val y1 = ((bounds.y + bounds.height - inset - origin.y) * scale).toInt().coerceIn(y0, image.height)
         var count = 0
         for (y in y0 until y1) for (x in x0 until x1) {
             val argb = image.getRGB(x, y)
@@ -111,11 +118,33 @@ class AuroraColorListSpectreTest {
         return count
     }
 
+    /**
+     * Scrolls the Animate pane until the node tagged [tag] sits inside the pane's own viewport, clear of the
+     * sticky header and the bottom fade. The pane ends above the Speaker Notes, so the window edge is not enough.
+     */
+    private suspend fun QaStudio.scrollIntoView(tag: String): AutomatorNode {
+        automator.waitForNode(tag = tag, timeout = 10.seconds)
+        val pane = checkNotNull(automator.waitForNode(tag = "ciacola-doc-animate-panel-root", timeout = 10.seconds).boundsOnScreen)
+        val wheel = inputFor(window)
+        repeat(40) {
+            val box = automator.findOneByTestTag(tag)?.boundsOnScreen
+            if (box != null && box.height > 4 && box.y > pane.y + 90 && box.y + box.height < pane.y + pane.height - 40) {
+                return checkNotNull(automator.findOneByTestTag(tag))
+            }
+            val down = box == null || box.height <= 4 || box.y > pane.y + pane.height / 2
+            wheel.mouseMove(pane.x + pane.width / 2, pane.y + 160)
+            wheel.mouseWheel(if (down) 1 else -1)
+            delay(60)
+            settle()
+        }
+        return checkNotNull(automator.findOneByTestTag(tag)) { "$tag is on screen" }
+    }
+
     /** Opens the kind dropdown of row [index] and picks [label]; a click while a popup closes can open nothing, so it retries. */
     private suspend fun QaStudio.pickKind(index: Int, label: String) {
         var item: AutomatorNode? = null
         for (attempt in 1..3) {
-            automator.click(checkNotNull(automator.waitForNode(tag = "ciacola-track-colors-$index-kind", timeout = 5.seconds)))
+            automator.click(scrollIntoView("ciacola-track-colors-$index-kind"))
             settle()
             item = runCatching { automator.waitForNode(text = label, timeout = 2.seconds) }.getOrNull()
             if (item != null) break
@@ -128,9 +157,23 @@ class AuroraColorListSpectreTest {
     /** Types [hex] into row [index]'s hex field, replacing its text, and commits it with Enter. */
     private suspend fun QaStudio.typeHex(index: Int, hex: String) {
         val tag = "ciacola-track-colors-$index-hex"
-        automator.click(automator.waitForNode(tag = tag, timeout = 5.seconds))
-        automator.waitUntil(description = "the hex field of row $index holds the keyboard", timeout = 5.seconds) {
-            automator.findOneByTestTag(tag)?.isFocused == true
+        // The first click after a dropdown popup closes can be swallowed, so click again until the field has focus.
+        for (attempt in 1..3) {
+            automator.click(scrollIntoView(tag))
+            settle()
+            val focused = runCatching {
+                automator.waitUntil(description = "the hex field of row $index holds the keyboard", timeout = 2.seconds) {
+                    automator.findOneByTestTag(tag)?.isFocused == true
+                }
+            }.isSuccess
+            if (focused) break
+            if (attempt == 3) {
+                val pane = automator.findOneByTestTag("ciacola-doc-animate-panel-root")?.boundsOnScreen
+                val field = automator.findOneByTestTag(tag)
+                shot("aurora-colors-fail-hex-$index")
+                error("the hex field of row $index never took the keyboard: field=${field?.boundsOnScreen} focused=${field?.isFocused} pane=$pane colors=${colors()}")
+            }
+            delay(300)
         }
         val keys = inputFor(window)
         keys.keyPress(KeyEvent.VK_META)
@@ -160,6 +203,7 @@ class AuroraColorListSpectreTest {
             }
             settle()
             automator.waitForNode(tag = "ciacola-animate-section-track-colors", timeout = 5.seconds)
+            scrollIntoView("ciacola-track-colors-add")
             holdMidBuild()
             val before = bluePixels(shot("aurora-colors-1-theme-tokens"))
 
@@ -175,7 +219,7 @@ class AuroraColorListSpectreTest {
             println("AURORA_COLORS bluePixels before=$before after=$after")
             assertTrue(after > 2_000 && after > before * 5 + 500, "the aurora on stage turns blue ($before then $after blue pixels)")
 
-            automator.click(automator.waitForNode(tag = "ciacola-track-colors-add", timeout = 5.seconds))
+            automator.click(scrollIntoView("ciacola-track-colors-add"))
             settle()
             automator.waitForNode(tag = "ciacola-track-colors-2-kind", timeout = 5.seconds)
             assertEquals("#2050FF, #3060FF, accent", colors(), "Add color appends the first theme colour not in use")
