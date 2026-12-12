@@ -51,6 +51,10 @@ sealed interface EffectPreviewSubject {
     @Immutable
     data object Loupe : EffectPreviewSubject
 
+    /** A highlighter mark over a sample word, for the effects only a mark can play. */
+    @Immutable
+    data object Mark : EffectPreviewSubject
+
     /** No sample can show the effect. */
     @Immutable
     data object None : EffectPreviewSubject
@@ -209,6 +213,7 @@ internal object EffectCatalog {
         val kinds = decl.supportedNodeKinds
         val prefersShape = hints[decl.id]?.subject == EffectPreviewSubject.Shape || nodeKind in SHAPE_LIKE
         return when {
+            NodeKind.Mark in kinds && (nodeKind == NodeKind.Mark || NodeKind.Text !in kinds) -> EffectPreviewSubject.Mark
             prefersShape && NodeKind.Shape in kinds -> EffectPreviewSubject.Shape
             NodeKind.Text in kinds -> EffectPreviewSubject.Text(sampleText(decl, by))
             NodeKind.Shape in kinds -> EffectPreviewSubject.Shape

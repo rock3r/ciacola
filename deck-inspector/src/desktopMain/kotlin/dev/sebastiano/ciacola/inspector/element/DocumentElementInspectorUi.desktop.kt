@@ -167,9 +167,16 @@ private fun ElementInspectorContent(
                         if (node.chart != null) {
                             DocumentChartSection(controller = controller, node = node)
                         }
-                        // A connector's ends place it: its X/Y/W/H would be its container's, and editing them
-                        // would move that container. Layout is for the other selected elements only.
-                        DocumentLayoutSection(controller = controller, targets = presentTargets.filter { it.resolved.connector == null })
+                        if (node.mark != null) {
+                            DocumentMarkSection(controller = controller, node = node)
+                        }
+                        // A connector's ends place it, and a mark sits on its text: their X/Y/W/H would be
+                        // their container's, and editing them would move that container. Layout is for the
+                        // other selected elements only.
+                        DocumentLayoutSection(
+                            controller = controller,
+                            targets = presentTargets.filter { it.resolved.connector == null && it.resolved.mark == null },
+                        )
                         DocumentShapeSection(controller = controller, node = node)
                         DocumentCodeSection(controller = controller, node = node)
                         DocumentImageSection(controller = controller, node = node)

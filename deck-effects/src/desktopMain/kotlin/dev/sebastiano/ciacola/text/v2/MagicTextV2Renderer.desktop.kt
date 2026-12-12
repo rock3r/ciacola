@@ -8,6 +8,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.getTextLayoutResult
@@ -29,6 +30,7 @@ import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.render.LocalLookaheadTextMetricsHolder
+import dev.sebastiano.ciacola.document.render.LocalTextGlyphSink
 import dev.sebastiano.ciacola.document.render.toCurveV2
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.CurveV2
@@ -410,9 +412,12 @@ class MagicTextV2Renderer(
         val layoutDirection = LocalLayoutDirection.current
         val hotCache = remember { NodeHotCache() }
         val lookaheadHolder = LocalLookaheadTextMetricsHolder.current
+        // Marks anchored to this text read its glyphs from the layout drawn here.
+        val glyphSink = LocalTextGlyphSink.current
 
         Layout(
             modifier = modifier
+                .then(if (glyphSink != null) Modifier.onPlaced { glyphSink.onPlaced(it) } else Modifier)
                 .semantics(mergeDescendants = true) {
                     @Suppress("UNUSED_VARIABLE")
                     val ver = hotCache.semanticsVersion.intValue
@@ -462,6 +467,9 @@ class MagicTextV2Renderer(
                 lookaheadHolder.constraintMaxWidthPx = effectiveMaxW
                 lookaheadHolder.layoutWidthPx = desired.width
             }
+            // While the text itself morphs, its glyphs sit between two layouts: report none, so an
+            // anchored mark waits for the text to rest instead of drawing at the destination glyphs.
+            if (!isLookingAhead) glyphSink?.onLayout(if (active is TextContentV2.Morph) null else hotCache.targetWholeLayout)
             val w = desired.width.coerceIn(constraints.minWidth, constraints.maxWidth)
             val h = desired.height.coerceIn(constraints.minHeight, constraints.maxHeight)
             layout(w, h) {}

@@ -336,6 +336,7 @@ object NodeKeyEdits {
             },
             connector = node.connector?.let { c -> c.copy(from = ref(c.from)!!, to = ref(c.to)!!) },
             loupe = node.loupe?.let { l -> l.copy(target = ref(l.target)!!) },
+            mark = node.mark?.let { m -> m.copy(anchor = ref(m.anchor)!!) },
             particles = node.particles?.let { p ->
                 p.copy(
                     fields = p.fields.map { f -> f.copy(target = ref(f.target)) },

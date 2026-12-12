@@ -953,6 +953,7 @@ class CanonicalJsonAndValidationTest {
             "ZoomPayload" to ZoomPayload.serializer().descriptor,
             "ChartPayload" to ChartPayload.serializer().descriptor,
             "ChartSeries" to ChartSeries.serializer().descriptor,
+            "MarkPayload" to MarkPayload.serializer().descriptor,
             "NodeSpec" to NodeSpec.serializer().descriptor,
             "Timing" to Timing.serializer().descriptor,
             "Phases" to Phases.serializer().descriptor,

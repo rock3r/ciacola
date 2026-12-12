@@ -106,7 +106,7 @@ class AotCoverageDeckTest {
     private companion object {
         val PAYLOADS = setOf(
             "text", "code", "shape", "image", "connector", "specimen", "stack", "row", "column",
-            "loupe", "particles", "zoom", "chart",
+            "loupe", "particles", "zoom", "chart", "mark",
         )
     }
 }

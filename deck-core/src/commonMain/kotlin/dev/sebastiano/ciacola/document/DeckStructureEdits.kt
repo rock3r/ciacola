@@ -497,6 +497,7 @@ object DeckStructureEdits {
         edit: TextRangeEdit,
     ): Pair<DeckDocument, List<ManualDelayRemapNotice>> = applyTextNodeMutation(
         document, slideId, nodeId, beat, allBeats = false,
+        knownEdit = edit,
         transformValue = { RichTextValueEdits.applyRangeEdit(it, edit) },
         remap = { oldText, _, manual, by, isExit -> FragmentProvenance.remapForRangeEdit(oldText, edit, manual, by, isExit) },
     )
@@ -528,13 +529,14 @@ object DeckStructureEdits {
         nodeId: String,
         beat: Int,
         allBeats: Boolean,
+        knownEdit: TextRangeEdit? = null,
         transformValue: (RichTextValue) -> RichTextValue,
         remap: (oldText: String, newText: String, manual: Map<String, Int>, by: FragmentUnit, isExit: Boolean) -> ManualDelayRemapResult,
     ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
         val notices = mutableListOf<ManualDelayRemapNotice>()
         var editedOldText: String? = null
         var editedNewText: String? = null
-        val updated = updateSlide(document, slideId) { slide ->
+        val updatedText = updateSlide(document, slideId) { slide ->
             val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
             slide.copy(
                 nodes = slide.nodes.map { root ->
@@ -568,6 +570,14 @@ object DeckStructureEdits {
         }
         val old = editedOldText
         val next = editedNewText
+        // Marks keep to the same characters on every step. A range edit says exactly where the
+        // text changed; inferring it from the two texts can pick the wrong occurrence of repeated text.
+        val slideBefore = document.slides.firstOrNull { it.id == slideId }
+        val updated = if (old != null && next != null && slideBefore != null) {
+            updateSlide(updatedText, slideId) { MarkEdits.remapMarksForTextEdit(slideBefore, it, nodeId, knownEdit) }
+        } else {
+            updatedText
+        }
         val finalDoc = if (old != null && next != null) {
             FragmentProvenance.remapCrossSlideTransitionManualDelays(
                 documentBefore = document,

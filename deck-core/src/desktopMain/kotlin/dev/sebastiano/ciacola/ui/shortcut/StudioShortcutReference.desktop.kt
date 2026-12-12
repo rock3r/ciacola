@@ -30,6 +30,12 @@ sealed interface ShortcutKeys {
         override fun text(isMac: Boolean): String = shortcutNotation(toJewelKeyStroke(isMac), isMac)
     }
 
+    /** The keys [action] is bound to in the default [StudioKeymap] for the OS. */
+    data class Bound(val action: JewelAction) : ShortcutKeys {
+        override fun text(isMac: Boolean): String =
+            StudioKeymap(isMac).keymap.shortcutsFor(action.id).joinToString(" / ") { shortcutNotation(it, isMac) }
+    }
+
     /** Keys that are not a single stroke, such as "Arrow keys" or "hold ⌃". */
     data class Label(val mac: String, val other: String = mac) : ShortcutKeys {
         override fun text(isMac: Boolean): String = if (isMac) mac else other
@@ -182,6 +188,8 @@ object StudioShortcutReference {
             entry("Stage editing", "Send the selected elements backward", StageEditingShortcuts.SendBackward),
             entry("Stage editing", "Edit the selected text", StageEditingShortcuts.EditText),
             entry("Stage editing", "Add an animation to the selected element", StageEditingShortcuts.AddAnimation),
+            entry("Stage editing", "Highlight the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddHighlight)),
+            entry("Stage editing", "Underline the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddUnderline)),
             entry("Stage editing", "Cancel a drag, then clear the selection", key(Key.Escape)),
             // StudioActions.PlayPause: Edit-mode Space on the stage.
             entry("Stage editing", "Play or pause the timeline (Edit mode)", key(Key.Spacebar)),

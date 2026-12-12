@@ -1,0 +1,143 @@
+{
+  "format": 1,
+  "id": "text-marks",
+  "title": "Text marks",
+  "stage": {
+    "width": 1920,
+    "height": 1080
+  },
+  "defaultTheme": "dark",
+  "themes": {
+    "dark": {
+      "preset": "stageDark"
+    }
+  },
+  "slides": [
+    {
+      "id": "marks",
+      "title": "Highlighter and underline",
+      "beats": [
+        {
+          "notes": "Base: the title and the paragraph, no marks."
+        },
+        {
+          "notes": "The title's last word is underlined: the pen draws left to right."
+        },
+        {
+          "notes": "The highlighter sweeps over a phrase that wraps onto the next line, one line after the other at the same pen speed."
+        },
+        {
+          "notes": "A second underline draws in under another phrase."
+        },
+        {
+          "notes": "The highlighter erases in the reading direction."
+        },
+        {
+          "notes": "Both underlines erase."
+        }
+      ],
+      "nodes": [
+        {
+          "id": "body-highlight",
+          "mark": {
+            "anchor": "body",
+            "start": 26,
+            "end": 65,
+            "seed": 4
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 2,
+              "effect": "draw",
+              "durationMs": 900
+            },
+            {
+              "kind": "exit",
+              "beat": 4,
+              "effect": "erase",
+              "durationMs": 700
+            }
+          ]
+        },
+        {
+          "id": "title",
+          "frame": {
+            "x": 160,
+            "y": 140,
+            "w": 1600,
+            "h": 140
+          },
+          "text": {
+            "value": "Marks draw attention",
+            "style": "title",
+            "size": 96,
+            "color": "foreground"
+          }
+        },
+        {
+          "id": "body",
+          "frame": {
+            "x": 160,
+            "y": 420,
+            "w": 1300,
+            "h": 420
+          },
+          "text": {
+            "value": "A highlighter sweeps over the words that matter, and an underline draws in under a phrase, then both go away on their own beats.",
+            "size": 64,
+            "lineHeight": 96,
+            "color": "foreground"
+          }
+        },
+        {
+          "id": "title-underline",
+          "mark": {
+            "anchor": "title",
+            "start": 11,
+            "end": 20,
+            "style": "underline"
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 1,
+              "effect": "draw",
+              "durationMs": 600
+            },
+            {
+              "kind": "exit",
+              "beat": 5,
+              "effect": "erase",
+              "durationMs": 500
+            }
+          ]
+        },
+        {
+          "id": "body-underline",
+          "mark": {
+            "anchor": "body",
+            "start": 66,
+            "end": 89,
+            "style": "underline",
+            "color": "#4DD0E1"
+          },
+          "builds": [
+            {
+              "kind": "enter",
+              "beat": 3,
+              "effect": "draw",
+              "durationMs": 700
+            },
+            {
+              "kind": "exit",
+              "beat": 5,
+              "effect": "erase",
+              "durationMs": 500
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

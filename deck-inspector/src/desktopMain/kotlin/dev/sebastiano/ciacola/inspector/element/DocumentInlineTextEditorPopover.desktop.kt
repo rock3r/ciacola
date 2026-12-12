@@ -68,6 +68,7 @@ import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -141,6 +142,15 @@ internal fun DocumentInlineTextEditorPopover(
 
     fun commitFromEnter() = commit(fromEnterKey = true)
 
+    // Add Highlight / Add Underline: commit the edit, then mark the selected characters (the whole
+    // text when nothing is selected).
+    fun commitAndMark(style: String) {
+        val selection = textFieldState.selection
+        val nodeId = editingNodeId
+        commit()
+        DocumentMarkOps.addMark(controller, style, nodeId, selection.min, selection.max)
+    }
+
     Column(
         modifier = Modifier
             .onSizeChanged { popoverMeasuredSize = Size(it.width.toFloat(), it.height.toFloat()) }
@@ -152,7 +162,9 @@ internal fun DocumentInlineTextEditorPopover(
             .padding(8.dp)
             // While the editor has focus, no window key binding runs on its keys (Space, the arrows,
             // Backspace, Enter…), except a clicker's start button; ⌘⏎ / Ctrl+Enter saves the edit.
-            .yieldShortcutsToEditor(except = setOf(StudioActions.SaveEdit, StudioActions.ClickerStart))
+            .yieldShortcutsToEditor(
+                except = setOf(StudioActions.SaveEdit, StudioActions.ClickerStart, StudioActions.AddHighlight, StudioActions.AddUnderline),
+            )
             // The text field types a space from the KEY_TYPED event and lets the Space key-down
             // bubble up. Keep that key-down here, or the deck's story navigation moves to the next step.
             .onKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.Spacebar && !it.isCtrlPressed && !it.isMetaPressed && !it.isAltPressed }
@@ -198,6 +210,8 @@ internal fun DocumentInlineTextEditorPopover(
                     // cannot commit it, and the one that commits it cannot reopen it from the stage.
                     .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
                     .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease, onInvoke = ::commitFromEnter)
+                    .shortcut(StudioActions.AddHighlight, repeatPolicy = OnceUntilRelease) { commitAndMark(MarkStyles.HIGHLIGHTER) }
+                    .shortcut(StudioActions.AddUnderline, repeatPolicy = OnceUntilRelease) { commitAndMark(MarkStyles.UNDERLINE) }
                     // Esc cancels the edit and returns to the stage.
                     .shortcut(StudioActions.Cancel) {
                         controller.cancelInlineTextEdit()

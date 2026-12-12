@@ -9,7 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.inspector.element.DocumentMarkOps
 import dev.sebastiano.ciacola.inspector.element.StageArrangeMath
 import dev.sebastiano.ciacola.timeline.playheadKeyBindings
 import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
@@ -187,6 +189,12 @@ fun Modifier.studioStageBindings(
         }
         .arrange(StudioActions.AddAnimation, writable && element.selectedNodeId != null) {
             workspace.openAddAnimationForNode(element.selectedNodeId)
+        }
+        .arrange(StudioActions.AddHighlight, writable && DocumentMarkOps.canAddMark(element)) {
+            DocumentMarkOps.addMark(element, MarkStyles.HIGHLIGHTER)
+        }
+        .arrange(StudioActions.AddUnderline, writable && DocumentMarkOps.canAddMark(element)) {
+            DocumentMarkOps.addMark(element, MarkStyles.UNDERLINE)
         }
         .shortcut(StudioActions.SelectAllElements, enabled = elementKeys && designTab) { element.selectAllOnCurrentSlide() }
         .shortcut(StudioActions.NextSlide, enabled = slideKeys) { stepSlide(+1) }

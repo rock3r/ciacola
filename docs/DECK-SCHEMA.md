@@ -116,7 +116,7 @@ In Studio, the inspector's Zoom section edits a zoom node's Target, Shows (first
 
 ## 3. `NodeSpec` & Payloads
 
-Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, or `chart`).
+Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, `chart`, or `mark`).
 
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
@@ -248,6 +248,30 @@ Common layout/transform properties on `NodeSpec`:
     - Animating: an `enter` build grows the axes in and then the marks, staggered left to right, with the build's progress, alongside its `effect`. A `change` build that sets `chart` tweens from the data before it to the data after it: values that keep their series and category move, new ones grow in and removed ones shrink out, and the axis re-scales with them. With a chart `by` unit (§5.0) an `enter` or `exit` delivers the axes and then series, categories or values one after another, optionally one per beat. Both follow the deck clock, so scrubbing, stills, PDF and video export show the same frames; there is no hover or pointer focus. `set` is a merge patch, so a `change` replaces whole lists (`series`, `categories`): give the complete new list.
     - Lint warnings: `CHART_EMPTY` (no series, or no categories for a bar, line or area chart), `CHART_SERIES_LENGTH` (a series with more or fewer values than categories), `CHART_PIE_SERIES` (a pie with more than one series), `CHART_PIE_NEGATIVE` (negative pie values draw as empty slices) and `CHART_VALUE_NOT_FINITE` (a value too large to represent, such as `1e999`, draws as a gap), on the chart as authored and as each `change` build leaves it.
     - A worked example (a bar chart that grows in and then updates, a line chart and a pie) lives in [`docs/decks/charts.deck.json`](decks/charts.deck.json).
+12. **`mark` (`MarkPayload`)**: a highlighter, underline, strike or box drawn on a range of characters of a `text` node on the same slide. `{ "anchor": "body", "start": 26, "end": 65 }`
+    - A mark is its own node with its own builds, so each mark can draw in and out on its own beat. It has no `frame`: it draws over the lines of its anchored text, one band per wrapped line, from the renderer's glyph bounds. It follows the text when the text moves, scales or takes part in a Magic Move. When the text itself changes during a build or a Magic Move (its words, size or style morph), the mark hides until the text rests, then draws on the new glyphs. Duplicating, copying or renaming the text keeps each mark on its own text.
+    - Node order sets the layering. Put a highlighter before its text to draw it under the glyphs; put an underline, strike or box after the text to draw it over them.
+    - Fields, all optional except `anchor`:
+
+      | Field | Default | Meaning |
+      |---|---|---|
+      | `anchor` | — | Id of the `text` node on the same slide |
+      | `start`, `end` | `0`, `null` | The range `[start, end)` as UTF-16 indices into the text's plain text. `end: null` marks up to the end of the text |
+      | `style` | `"highlighter"` | `"highlighter"`, `"underline"`, `"strike"` or `"box"` |
+      | `color` | `#FFD43B` for a highlighter, `foreground` for a strike, `accent` otherwise | Theme token or hex |
+      | `opacity` | `0.4` for a highlighter, `1` otherwise | Opacity of the ink, `0..1` |
+      | `shape` | `"marker"` | Highlighter only. `"marker"` draws an uneven felt-tip band; `"rect"` draws a plain rectangle |
+      | `seed` | `1` | Highlighter `marker` only. The same seed always draws the same band |
+      | `extent` | `0.78` | Highlighter only. Band height, as a fraction of the line height |
+      | `padding` | `0.08` | Extra width on each side of the range, as a fraction of the line height |
+      | `thickness` | `0.07` | Underline, strike and box. Stroke width, as a fraction of the line height |
+      | `offset` | `0.1` | Underline only. Distance below the baseline, as a fraction of the line height |
+
+    - Animating: the `draw` enter effect and the `erase` exit effect move a pen along the reading direction (§5). Any layer effect also works on a mark: `dissolve` fades it out, and `moveIn` or `zoom` move or scale its ink, which comes to rest on the text. The mark's own `offset`, `rotation` and `scale` do not move it off its text.
+    - Editing text: when the Studio edits an anchored text, it moves each mark's range with the edit. Text typed at either end of a range stays outside it; text that replaces part of a range stays inside it. The range is an index into the text shown on each step. When the text is different on a later step, an edit on that step moves the mark only from that step on, with a `change` build on the mark. Steps whose text the edit does not change keep their range.
+    - Lint warnings. A broken mark draws nothing and never stops the deck. `MARK_UNKNOWN_ANCHOR`: no node with the `anchor` id is on the slide. `MARK_ANCHOR_NOT_TEXT`: the anchor is not a `text` node. `MARK_RANGE_INVALID`: the range is empty, inverted or starts past the text; a range whose `end` only runs past the text is clamped and still draws. `MARK_UNKNOWN_STYLE` and `MARK_UNKNOWN_SHAPE`: a value this version does not know. `MARK_IN_FLOW_CONTAINER`: the mark sits in a `row` or `column`, where it would take a slot; keep marks at the top level of the slide.
+    - Studio: select a text and use **Add Highlight** or **Add Underline** (Stage menu, context menu or keyboard). While you edit the text inline, the same commands mark the selected characters. Otherwise they mark the whole text, and the inspector's From and To fields set the range.
+    - A worked example (a highlighter that wraps across lines and two underlines, each on its own beat) lives in [`docs/decks/text-marks.deck.json`](decks/text-marks.deck.json).
 
 ---
 
@@ -547,6 +571,8 @@ way, at `…/set/repeat`, and such a `change` counts as a `repeat` for
 | `fromDarkness` | Layer | All | Yes | — | `700 ms` | — |
 | `keyboard` | Text | `text` | Yes | — | `50 ms`/char | `seed` (`1`), `caret` (`true`), `charsPerSec` (`22`) |
 | `lineDraw` | Path | `shape`, `connector` | No | `startToEnd`, `endToStart`, `fromCenter`, `clockwise`, `counterClockwise` | `800 ms` | `includeEndpoints` (`true`) |
+| `draw` | Path | `mark` | No | `forward` (default), `backward` | `600 ms`, linear | — . The Studio offers it for `enter` builds. The pen inks the mark line by line at one constant speed, so a long line takes longer than a short one |
+| `erase` | Path | `mark` | No | `forward` (default), `backward` | `500 ms`, linear | — . The Studio offers it for `exit` builds. The pen removes the mark the same way: `forward` erases from the start of the range |
 | `trace` | Content | All | No | 8-way | `1000 ms` | — |
 | `sparkle` | Content | All | No | 8-way | `900 ms` | — |
 | `shimmer` | Content | All | No | — | `900 ms` | — |
@@ -617,6 +643,7 @@ other combination plays on the whole node with the build's own duration, and lin
 | `keyboard` (`text` only) | Types by character | Whole node: text has no children | Yes | Lint error: `keyboard` is text only |
 | Content effects: `trace`, `sparkle`, `shimmer` (and loupe `emerge`, `melt`) | Yes | Yes | Whole node: a shader effect paints the node, not glyph pieces | Whole node |
 | `lineDraw` (`shape`, `connector`) | Yes | Whole node: traces one path | Whole node | Whole node |
+| `draw`, `erase` (`mark`) | Yes | Whole node | Whole node | Whole node |
 
 Charts take four more units, `series`, `set`, `elementInSeries` and `elementInSet` (Keynote's By
 Series, By Set, By Element in Series and By Element in Set; PowerPoint's By Series, By Category, By

@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -459,9 +460,10 @@ internal object BuildEffectEdits {
             .filter { nodeKind == null || nodeKind in it.supportedNodeKinds }
             .filter {
                 when (kind) {
-                    Kind.Enter -> !it.isEmphasis && it.id != LoupeGlass.MELT
+                    // A mark's pen draws on in an enter and erases in an exit.
+                    Kind.Enter -> !it.isEmphasis && it.id != LoupeGlass.MELT && it.id != MarkStyles.ERASE_EFFECT
                     Kind.Emphasis -> it.isEmphasis
-                    Kind.Exit -> !it.isEmphasis && it.id != LoupeGlass.EMERGE
+                    Kind.Exit -> !it.isEmphasis && it.id != LoupeGlass.EMERGE && it.id != MarkStyles.DRAW_EFFECT
                 }
             }
 
@@ -598,7 +600,7 @@ internal object BuildEffectEdits {
 
     private val DIRECTION_ORDER = listOf(
         "left", "up", "right", "down", "upLeft", "upRight", "downLeft", "downRight",
-        "in", "out", "startToEnd", "endToStart", "fromCenter", "clockwise", "counterClockwise",
+        "in", "out", "startToEnd", "endToStart", "fromCenter", "clockwise", "counterClockwise", "forward", "backward",
     )
 
     private val DIRECTION_GLYPHS = mapOf(

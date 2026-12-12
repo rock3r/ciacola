@@ -401,7 +401,15 @@ internal object DeckStructureAuthoringEdits {
         }
 
         val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds) }
-        val cleanedBuilds = node.builds.map { b -> b.withAfter(remapAfter(b.after)) }
+        // A change build can move a mark to another text; a copied text takes the copied mark with it.
+        fun remapMarkAnchor(b: Build): Build {
+            if (b !is Build.Change) return b
+            val mark = b.set["mark"] as? JsonObject ?: return b
+            val anchor = (mark["anchor"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return b
+            val mapped = idMap[anchor] ?: return b
+            return b.copy(set = JsonObject(b.set + ("mark" to JsonObject(mark + ("anchor" to JsonPrimitive(mapped))))))
+        }
+        val cleanedBuilds = node.builds.map { b -> remapMarkAnchor(b).withAfter(remapAfter(b.after)) }
         val cleanedLoupe = node.loupe?.let { l ->
             val resolvedTarget = idMap[l.target] ?: l.target
             val childIds = collectAllNodeIds(cleanedChildren)
@@ -414,10 +422,16 @@ internal object DeckStructureAuthoringEdits {
             if (resolvedFrom !in validExternalIds || resolvedTo !in validExternalIds) return null
             c.copy(from = resolvedFrom, to = resolvedTo)
         }
+        val cleanedMark = node.mark?.let { m ->
+            val resolvedAnchor = idMap[m.anchor] ?: m.anchor
+            if (resolvedAnchor !in validExternalIds) return null
+            m.copy(anchor = resolvedAnchor)
+        }
         return node.copy(
             builds = cleanedBuilds,
             loupe = cleanedLoupe,
             connector = cleanedConn,
+            mark = cleanedMark,
         ).withChildren(cleanedChildren)
     }
 

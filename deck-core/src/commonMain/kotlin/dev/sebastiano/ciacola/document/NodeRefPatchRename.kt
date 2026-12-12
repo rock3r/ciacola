@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * - its own `id`, and the `id` of nested nodes in `stack`, `row`, `column` and `loupe` `children`;
  * - `builds[].after` (`"id"` or `"id#build"`), the `set` patch of nested change builds, and the
  *   `stagger.manual` keys of builds delivered `by: child`;
- * - connector `from` and `to`, loupe `target`;
+ * - connector `from` and `to`, loupe `target`, mark `anchor`;
  * - particle field `target`, and physics body `text` and `node`.
  *
  * Other values are left alone, even when their text equals the old id.
@@ -43,6 +43,7 @@ internal object NodeRefPatchRename {
         }
         n = n.updateObject("connector") { it.renameValues(setOf("from", "to"), oldId, newId) }
         n = n.updateObject("loupe") { it.renameValues(setOf("target"), oldId, newId) }
+        n = n.updateObject("mark") { it.renameValues(setOf("anchor"), oldId, newId) }
         n = n.updateObject("particles") { particles ->
             var p = particles.updateArray("fields") { it.renameValues(setOf("target"), oldId, newId) }
             p = p.updateObject("physics") { physics ->

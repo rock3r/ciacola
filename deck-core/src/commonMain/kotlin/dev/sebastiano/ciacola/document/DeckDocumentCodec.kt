@@ -523,6 +523,7 @@ object DeckDocumentCodec {
 
             node.particles?.let { particles -> DeckParticlesValidation.validatePayload(particles, slide, addr, issues) }
             node.chart?.let { chart -> DeckChartValidation.validate(node, chart, addr, issues) }
+            node.mark?.let { mark -> DeckMarkValidation.validate(node, mark, slide, addr, issues) }
             DeckRepeatValidation.validate(node, addr, issues)
 
             // Validate builds

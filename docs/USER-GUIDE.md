@@ -199,6 +199,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Send the selected elements backward | `⌘[` | `Ctrl+[` |
 | Stage editing | Edit the selected text | `⏎` | `Enter` |
 | Stage editing | Add an animation to the selected element | `⇧⌘A` | `Ctrl+Shift+A` |
+| Stage editing | Highlight the selected text, or the characters selected while editing it | `⌥⇧⌘H` | `Ctrl+Alt+Shift+H` |
+| Stage editing | Underline the selected text, or the characters selected while editing it | `⌥⇧⌘U` | `Ctrl+Alt+Shift+U` |
 | Stage editing | Cancel a drag, then clear the selection | `⎋` | `Escape` |
 | Stage editing | Play or pause the timeline (Edit mode) | `Space` | `Space` |
 | Inline text editor | Save the edit | `⏎` / `⌘⏎` | `Enter` / `Ctrl+Enter` |

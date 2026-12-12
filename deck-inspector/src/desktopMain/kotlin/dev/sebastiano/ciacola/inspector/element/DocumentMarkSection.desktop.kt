@@ -1,0 +1,196 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MarkPayload
+import dev.sebastiano.ciacola.document.MarkStyles
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Text
+import kotlin.math.roundToInt
+
+/** Writes `mark.<field>` at the active beat (`null` clears it back to the default). */
+internal fun DocumentElementInspectorController.setMarkField(field: String, value: JsonElement?, inGesture: Boolean = false): Boolean =
+    applyPatchAtCurrentBeat(
+        label = "Edit mark $field",
+        patch = JsonMergePatch.nestedPatch(listOf("mark", field), value ?: JsonNull),
+        useActiveGesture = inGesture,
+    )
+
+private val StyleChoices = listOf(
+    MarkStyles.HIGHLIGHTER to "Highlight",
+    MarkStyles.UNDERLINE to "Underline",
+    MarkStyles.STRIKE to "Strike",
+    MarkStyles.BOX to "Box",
+)
+
+private val ShapeChoices = listOf(MarkStyles.SHAPE_MARKER to "Marker", MarkStyles.SHAPE_RECT to "Rectangle")
+
+/**
+ * The plain text of [anchor] on [slide] as shown on [beat], or `null` when it is not a text node
+ * there. A mark's range counts characters of this text, which a later step can change.
+ */
+internal fun markAnchorTextAt(slide: SlideSpec?, anchor: String, beat: Int): String? =
+    slide?.let { DocumentThemeResolver.findNode(it.nodes, anchor) }
+        ?.let { JsonMergePatch.resolveNodeAtBeat(it, beat) }
+        ?.text?.value?.plainText
+
+/**
+ * `Mark` section of the Design inspector for a highlight or underline: the characters it marks,
+ * its style, colour and look. The range counts characters of the anchored text; an empty end
+ * marks to the end of the text.
+ */
+@Composable
+internal fun DocumentMarkSection(controller: DocumentElementInspectorController, node: NodeSpec) {
+    val mark = node.mark ?: return
+    val anchorText = markAnchorTextAt(controller.activeSlide(), mark.anchor, controller.activeBeat)
+    val length = anchorText?.length ?: 0
+    val style = MarkStyles.styleOf(mark) ?: MarkStyles.HIGHLIGHTER
+    InspectorSection(title = "Mark", testTag = "ciacola-doc-mark-section") {
+        if (anchorText == null) {
+            Text(
+                "The text this mark is on is not on this slide.",
+                style = inspectorCaptionStyle(),
+                color = JewelTheme.globalColors.text.warning,
+                modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-mark-missing-anchor"),
+            )
+        }
+        MarkChoiceRow("Style", "style", StyleChoices, style) { controller.setMarkField("style", JsonPrimitive(it)) }
+        if (style == MarkStyles.HIGHLIGHTER) {
+            MarkChoiceRow("Shape", "shape", ShapeChoices, MarkStyles.shapeOf(mark) ?: MarkStyles.SHAPE_MARKER) {
+                controller.setMarkField("shape", JsonPrimitive(it))
+            }
+        }
+        InspectorColorRow(
+            label = "Color",
+            currentValue = mark.color ?: MarkStyles.defaultColor(style),
+            controller = controller,
+            tagPrefix = "doc-mark-color",
+            modified = mark.color != null,
+            onChanged = { color, inGesture -> controller.setMarkField("color", color?.let(::JsonPrimitive), inGesture) },
+            onReset = { controller.setMarkField("color", null) },
+        )
+        MarkNumber(controller, "Opacity", "opacity", MarkStyles.opacityOf(mark, style), 0.0..1.0, step = 0.05, decimals = 2)
+        MarkRange(controller, mark, length)
+        when (style) {
+            MarkStyles.HIGHLIGHTER -> {
+                MarkNumber(controller, "Height", "extent", mark.extent ?: MarkStyles.DEFAULT_EXTENT, 0.05..2.0, step = 0.05, decimals = 2)
+                MarkNumber(controller, "Overhang", "padding", mark.padding ?: MarkStyles.DEFAULT_PADDING, -0.5..2.0, step = 0.02, decimals = 2)
+            }
+            else -> {
+                MarkNumber(controller, "Thickness", "thickness", mark.thickness ?: MarkStyles.DEFAULT_THICKNESS, 0.005..1.0, step = 0.01, decimals = 3)
+                if (style == MarkStyles.UNDERLINE) {
+                    MarkNumber(controller, "Offset", "offset", mark.offset ?: MarkStyles.DEFAULT_OFFSET, -1.0..2.0, step = 0.02, decimals = 2)
+                }
+            }
+        }
+        if (style == MarkStyles.HIGHLIGHTER && MarkStyles.shapeOf(mark) != MarkStyles.SHAPE_RECT) {
+            InspectorNumberField(
+                value = mark.seed ?: 1,
+                onValueChange = { v, inGesture -> controller.setMarkField("seed", JsonPrimitive(v), inGesture) },
+                tag = "ciacola-mark-seed",
+                label = "Variation",
+                step = 1,
+                range = 0..9999,
+                enabled = LocalInspectorEnabled.current,
+                onBeginGesture = { controller.beginGesture("Edit mark seed") },
+                onCommitGesture = { controller.commitGesture() },
+            )
+        }
+    }
+}
+
+/** Start and end of the marked characters. An end at the text's length is written as "to the end". */
+@Composable
+private fun MarkRange(controller: DocumentElementInspectorController, mark: MarkPayload, length: Int) {
+    val max = length.coerceAtLeast(0)
+    InspectorNumberField(
+        value = mark.start.coerceIn(0, max),
+        onValueChange = { v, inGesture -> controller.setMarkField("start", JsonPrimitive(v.coerceIn(0, max)), inGesture) },
+        tag = "ciacola-mark-start",
+        label = "From",
+        step = 1,
+        range = 0..max,
+        enabled = LocalInspectorEnabled.current,
+        onBeginGesture = { controller.beginGesture("Edit mark range") },
+        onCommitGesture = { controller.commitGesture() },
+    )
+    InspectorNumberField(
+        value = (mark.end ?: max).coerceIn(0, max),
+        onValueChange = { v, inGesture ->
+            val end = v.coerceIn(0, max)
+            controller.setMarkField("end", if (end >= max) null else JsonPrimitive(end), inGesture)
+        },
+        tag = "ciacola-mark-end",
+        label = "To",
+        step = 1,
+        range = 0..max,
+        enabled = LocalInspectorEnabled.current,
+        onBeginGesture = { controller.beginGesture("Edit mark range") },
+        onCommitGesture = { controller.commitGesture() },
+    )
+}
+
+@Composable
+private fun MarkNumber(
+    controller: DocumentElementInspectorController,
+    label: String,
+    field: String,
+    value: Double,
+    range: ClosedFloatingPointRange<Double>,
+    step: Double,
+    decimals: Int,
+) {
+    InspectorNumberField(
+        value = value,
+        onValueChange = { v, inGesture ->
+            val rounded = (v.coerceIn(range) * POW10[decimals]).roundToInt() / POW10[decimals]
+            controller.setMarkField(field, JsonPrimitive(rounded), inGesture)
+        },
+        tag = "ciacola-mark-$field",
+        label = label,
+        step = step,
+        range = range,
+        decimals = decimals,
+        trimTrailingZeros = true,
+        enabled = LocalInspectorEnabled.current,
+        onBeginGesture = { controller.beginGesture("Edit mark $field") },
+        onCommitGesture = { controller.commitGesture() },
+        onReset = { controller.setMarkField(field, null) },
+    )
+}
+
+private val POW10 = doubleArrayOf(1.0, 10.0, 100.0, 1000.0)
+
+@Composable
+private fun MarkChoiceRow(label: String, tag: String, choices: List<Pair<String, String>>, current: String, onPick: (String) -> Unit) {
+    InspectorLabeledRow(label) {
+        InspectorMenuComboBox(
+            labelContent = { Text(choices.firstOrNull { it.first == current }?.second ?: current, style = inspectorBodyStyle()) },
+            enabled = LocalInspectorEnabled.current,
+            modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-mark-$tag"),
+            content = {
+                for ((value, text) in choices) {
+                    selectableItem(selected = current == value, onClick = { onPick(value) }) { Text(text, style = inspectorBodyStyle()) }
+                }
+            },
+        )
+    }
+}
