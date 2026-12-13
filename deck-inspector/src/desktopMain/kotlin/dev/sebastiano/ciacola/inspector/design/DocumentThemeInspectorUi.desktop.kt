@@ -415,9 +415,20 @@ private fun HexField(
 private const val CODE_SCHEME_PREVIEW_SNIPPET =
     "@Composable\nfun greet(name: String = \"hi\") {\n    // preview\n    val n = 42\n}"
 
+/** The preview snippet never changes, so it is lexed once, not each time the Theme sheet opens. */
+private val CODE_SCHEME_PREVIEW_TOKENS by lazy { SyntaxHighlighter.lex(CODE_SCHEME_PREVIEW_SNIPPET, SyntaxLanguage.Kotlin) }
+
+/**
+ * Loads and runs the Kotlin lexer for the code scheme preview ahead of time. Call it off the UI
+ * thread; the first Theme sheet frame then only reads the cached tokens.
+ */
+fun prewarmThemeInspector() {
+    CODE_SCHEME_PREVIEW_TOKENS
+}
+
 private fun highlightCodeSchemePreview(scheme: SyntaxColorScheme): AnnotatedString {
     val baseColor = Color(scheme.foreground.argb)
-    val tokens = SyntaxHighlighter.lex(CODE_SCHEME_PREVIEW_SNIPPET, SyntaxLanguage.Kotlin)
+    val tokens = CODE_SCHEME_PREVIEW_TOKENS
     return buildAnnotatedString {
         withStyle(SpanStyle(color = baseColor)) {
             append(CODE_SCHEME_PREVIEW_SNIPPET)

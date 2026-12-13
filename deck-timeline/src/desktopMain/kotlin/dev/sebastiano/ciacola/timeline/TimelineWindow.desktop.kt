@@ -34,7 +34,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -258,6 +260,10 @@ class DocumentTimelineWindow(
         // Overview (Esc), fullscreen Present and chrome-less modes always get the whole window:
         // never squeezed by the App Bar, the timeline or the right-hand inspector.
         val hideChrome = overviewOpen || presentingFullscreen || !this@DocumentTimelineWindow.showStudioChrome
+        // The stage is movable: a mode switch or a docking change moves the composed slide to its new
+        // place instead of building it again, which took most of a frame on large slides.
+        val currentContent by rememberUpdatedState(content)
+        val stage = remember { movableContentOf { currentContent() } }
 
         val suppressFocusRecovery = suppressFocusRecoveryProvider()
         // Keyed on the suppression too: closing chrome that held focus (Theme sheet via Esc/F7)
@@ -287,9 +293,9 @@ class DocumentTimelineWindow(
                 .focusable(),
         ) {
             if (hideChrome) {
-                Box(Modifier.fillMaxSize().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
+                Box(Modifier.fillMaxSize().trackStoryFocus().testTag("ciacola-preview-viewport")) { stage() }
             } else {
-                StudioDecoratedContent(content)
+                StudioDecoratedContent(stage)
             }
         }
     }
@@ -406,8 +412,11 @@ class DocumentTimelineWindow(
         val alternate = alternateBottomContent
         val dockLeading = bottomDockHeaderLeading
         val showSplit = alternate != null || timelineExpanded
+        // One stage box at one place in the composition for both layouts, so opening the tracks or
+        // the Issues tab only resizes the stage and never builds the slide again.
+        val stageWeight = if (showSplit) splitFraction.coerceIn(MIN_SPLIT_FRACTION, MAX_SPLIT_FRACTION) else 1f
+        Box(Modifier.fillMaxWidth().weight(stageWeight).testTag("ciacola-preview-viewport")) { EditStageInset(content) }
         if (!showSplit) {
-            Box(Modifier.fillMaxWidth().weight(1f).testTag("ciacola-preview-viewport")) { EditStageInset(content) }
             Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
             Box(
                 Modifier.fillMaxWidth()
@@ -428,12 +437,6 @@ class DocumentTimelineWindow(
             }
             return
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(splitFraction.coerceIn(MIN_SPLIT_FRACTION, MAX_SPLIT_FRACTION))
-                .testTag("ciacola-preview-viewport"),
-        ) { EditStageInset(content) }
         val splitHoverSource = remember { MutableInteractionSource() }
         val splitHovered by splitHoverSource.collectIsHoveredAsState()
         val splitBg = if (splitHovered) JewelTheme.globalColors.outlines.focused else JewelTheme.globalColors.borders.normal
