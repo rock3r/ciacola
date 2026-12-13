@@ -8,19 +8,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.modifier.modifierLocalConsumer
 import androidx.compose.ui.modifier.modifierLocalOf
-import androidx.compose.ui.modifier.modifierLocalProvider
+import androidx.compose.ui.modifier.ModifierLocalMap
+import androidx.compose.ui.modifier.ModifierLocalModifierNode
+import androidx.compose.ui.modifier.modifierLocalMapOf
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 
 /**
  * Metadata for an inspector-tunable float shader uniform exposed by a stage shader element.
@@ -77,13 +78,43 @@ val ModifierLocalStageAlpha = modifierLocalOf<() -> Float> { { 1f } }
  * Multiplies the enclosing [ModifierLocalStageAlpha] by [localAlpha] for all descendant stage
  * elements so hidden build items (`alpha == 0f`) and spotlight-dimmed items report true alpha.
  */
-fun Modifier.provideStageVisibilityAlpha(localAlpha: () -> Float): Modifier = composed {
-    var parentAlpha by remember { mutableStateOf<() -> Float>({ 1f }) }
-    this
-        .modifierLocalConsumer { parentAlpha = ModifierLocalStageAlpha.current }
-        .modifierLocalProvider(ModifierLocalStageAlpha) {
-            { (parentAlpha() * localAlpha()).coerceIn(0f, 1f) }
-        }
+fun Modifier.provideStageVisibilityAlpha(localAlpha: () -> Float): Modifier =
+    this then StageVisibilityAlphaElement(localAlpha)
+
+private class StageVisibilityAlphaElement(
+    private val localAlpha: () -> Float,
+) : ModifierNodeElement<StageVisibilityAlphaNode>() {
+    override fun create() = StageVisibilityAlphaNode(localAlpha)
+
+    override fun update(node: StageVisibilityAlphaNode) {
+        node.localAlpha = localAlpha
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "provideStageVisibilityAlpha"
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is StageVisibilityAlphaElement && other.localAlpha === localAlpha
+
+    override fun hashCode(): Int = localAlpha.hashCode()
+}
+
+/**
+ * Provides one stable lambda for its whole life. The lambda reads the enclosing provider each time
+ * it runs (while the node is attached), so it stays right if an ancestor provider comes or goes.
+ */
+private class StageVisibilityAlphaNode(var localAlpha: () -> Float) : Modifier.Node(), ModifierLocalModifierNode {
+    private var parentAlpha: () -> Float = { 1f }
+
+    private val combined: () -> Float = {
+        if (isAttached) parentAlpha = ModifierLocalStageAlpha.current
+        (parentAlpha() * localAlpha()).coerceIn(0f, 1f)
+    }
+
+    override val providedValues: ModifierLocalMap = modifierLocalMapOf(ModifierLocalStageAlpha to combined)
+
+    override val shouldAutoInvalidate: Boolean get() = false
 }
 
 /**

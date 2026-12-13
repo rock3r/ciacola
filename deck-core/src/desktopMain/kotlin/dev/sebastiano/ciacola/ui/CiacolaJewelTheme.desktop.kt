@@ -8,24 +8,16 @@ import org.jetbrains.jewel.ui.component.styling.ComboBoxMetrics
 import org.jetbrains.jewel.ui.component.styling.ComboBoxColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -281,19 +273,7 @@ fun Modifier.accessibleFocusRing(
 } else {
     drawWithContent {
         drawContent()
-        val strokePx = strokeWidth.toPx()
-        val inset = strokePx / 2f
-        val radiusPx = cornerRadius.toPx()
-        drawRoundRect(
-            color = ringColor,
-            topLeft = Offset(inset, inset),
-            size = Size(
-                width = (size.width - strokePx).coerceAtLeast(0f),
-                height = (size.height - strokePx).coerceAtLeast(0f),
-            ),
-            cornerRadius = CornerRadius(radiusPx, radiusPx),
-            style = Stroke(width = strokePx),
-        )
+        drawAccessibleFocusRing(ringColor, cornerRadius, strokeWidth)
     }
 }
 
@@ -324,22 +304,4 @@ val LocalAuthoringTextInputTracker = staticCompositionLocalOf<AuthoringTextInput
  * Registers this modifier's focus subtree as an authoring text input in [LocalAuthoringTextInputTracker],
  * automatically releasing on unmount if the field disappears while focused.
  */
-fun Modifier.trackAuthoringTextInputFocus(): Modifier = composed {
-    val tracker = LocalAuthoringTextInputTracker.current ?: return@composed this
-    var held by remember { mutableStateOf(false) }
-    DisposableEffect(tracker) {
-        onDispose {
-            if (held) {
-                held = false
-                tracker.onFocusReleased()
-            }
-        }
-    }
-    this.onFocusChanged { state ->
-        val nowFocused = state.hasFocus
-        if (nowFocused != held) {
-            held = nowFocused
-            if (nowFocused) tracker.onFocusAcquired() else tracker.onFocusReleased()
-        }
-    }
-}
+fun Modifier.trackAuthoringTextInputFocus(): Modifier = this then AuthoringTextInputFocusElement

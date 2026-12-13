@@ -31,7 +31,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
@@ -58,7 +57,7 @@ import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
+import dev.sebastiano.ciacola.ui.activatableFocusRing
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
@@ -90,21 +89,13 @@ internal fun Modifier.designActivatableFocus(
     cornerRadius: Dp = 4.dp,
     makeFocusable: Boolean = false,
     onFocusedChanged: (Boolean) -> Unit = {},
-): Modifier = composed {
-    var isFocused by remember { mutableStateOf(false) }
-    val tracked = onFocusChanged { state ->
-        val nowFocused = state.isFocused
-        if (isFocused != nowFocused) {
-            isFocused = nowFocused
-            onFocusedChanged(nowFocused)
-        }
-    }
-    val withFocusable = if (makeFocusable) tracked.focusable() else tracked
-    withFocusable.accessibleFocusRing(
-        focused = isFocused,
+): Modifier {
+    val tracked = activatableFocusRing(
         ringColor = ringColor,
         cornerRadius = cornerRadius,
+        onFocusedChanged = onFocusedChanged,
     )
+    return if (makeFocusable) tracked.focusable() else tracked
 }
 
 /**

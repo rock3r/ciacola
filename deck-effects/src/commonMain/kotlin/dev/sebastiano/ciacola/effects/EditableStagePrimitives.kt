@@ -18,7 +18,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.modifier.ModifierLocalModifierNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -61,6 +65,9 @@ private class StagePlacementRef {
     var coords: LayoutCoordinates? = null
     var layoutResult: TextLayoutResult? = null
     var stageAlphaProvider: () -> Float = { 1f }
+
+    /** Set by [Modifier.editableBox] after each composition; its placement node calls it. */
+    var onPlaced: (LayoutCoordinates) -> Unit = { coords = it }
 }
 
 /**
@@ -267,7 +274,12 @@ fun DeckEditableText(
 
 /**
  * Box styling modifier wired to [LocalStageInspectionRegistry] and [LocalStageAnchorRegistry].
+ *
+ * It reads its composition locals and runs its registry effects in the caller's composition (like
+ * `reviewTarget`), and does its placement work in one [EditableBoxPlacementNode], so it adds no
+ * composition of its own to every box.
  */
+@Composable
 fun Modifier.editableBox(
     elementId: String,
     label: String = elementId,
@@ -279,7 +291,7 @@ fun Modifier.editableBox(
     defaultPadding: Dp = 0.dp,
     recordSnapshot: Boolean = true,
     defaultPaddingValues: PaddingValues? = null,
-): Modifier = composed {
+): Modifier {
     val theme = LocalDeckTheme.current
     val registry = LocalStageInspectionRegistry.current
     val anchorRegistry = LocalStageAnchorRegistry.current
@@ -355,6 +367,15 @@ fun Modifier.editableBox(
         )
     }
 
+    // The placement node calls the latest publisher, set once the composition is applied (before
+    // the first layout), just as the onPlaced lambda used to be replaced on each recomposition.
+    SideEffect {
+        placementRef.onPlaced = { coords ->
+            placementRef.coords = coords
+            anchorRegistry?.record(elementId, coords, ownerToken)
+            publishBoxSnapshot(coords)
+        }
+    }
     if (shouldInspect) {
         observeStageRootCoordinates(rootHolder)
         SideEffect {
@@ -366,18 +387,16 @@ fun Modifier.editableBox(
     val hasShape = cornerRadius > 0.dp ||
         (fillColor != Color.Unspecified && fillColor.alpha > 0f) ||
         (borderWidth > 0.dp && borderColor != Color.Unspecified && borderColor.alpha > 0f)
-
-    this
-        .modifierLocalConsumer { placementRef.stageAlphaProvider = ModifierLocalStageAlpha.current }
-        .offset {
+    val dragOffset: Density.() -> IntOffset = remember(dragPreview, elementId) {
+        {
             val preview = dragPreview?.offsets?.get(elementId)
             IntOffset((preview?.x ?: 0.dp).roundToPx(), (preview?.y ?: 0.dp).roundToPx())
         }
-        .onPlaced { coords ->
-            placementRef.coords = coords
-            anchorRegistry?.record(elementId, coords, ownerToken)
-            publishBoxSnapshot(coords)
-        }
+    }
+
+    return this
+        .offset(dragOffset)
+        .then(EditableBoxPlacementElement(placementRef))
         .reviewTarget(kind = kind, label = label, isContainer = true)
         .let { if (hasShape && cornerRadius > 0.dp) it.clip(shape) else it }
         .let { if (fillColor != Color.Unspecified && fillColor.alpha > 0f) it.background(fillColor, shape) else it }
@@ -395,6 +414,51 @@ fun Modifier.editableBox(
                 else -> it
             }
         }
+}
+
+/**
+ * Placement half of [editableBox]: hands each placement to the box's latest publisher, and gives
+ * the box a stage alpha that reads the enclosing [ModifierLocalStageAlpha] when it is asked.
+ * Equal for the box's whole life, so recompositions never touch the node.
+ */
+private data class EditableBoxPlacementElement(
+    private val placementRef: StagePlacementRef,
+) : ModifierNodeElement<EditableBoxPlacementNode>() {
+    override fun create() = EditableBoxPlacementNode(placementRef)
+
+    override fun update(node: EditableBoxPlacementNode) {
+        node.placementRef = placementRef
+        node.bindAlpha()
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "editableBoxPlacement"
+    }
+}
+
+private class EditableBoxPlacementNode(
+    var placementRef: StagePlacementRef,
+) : Modifier.Node(), LayoutAwareModifierNode, ModifierLocalModifierNode {
+    private var stageAlpha: () -> Float = { 1f }
+
+    private val liveStageAlpha: () -> Float = {
+        if (isAttached) stageAlpha = ModifierLocalStageAlpha.current
+        stageAlpha()
+    }
+
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    override fun onAttach() {
+        bindAlpha()
+    }
+
+    fun bindAlpha() {
+        placementRef.stageAlphaProvider = liveStageAlpha
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        placementRef.onPlaced(coordinates)
+    }
 }
 
 /**
