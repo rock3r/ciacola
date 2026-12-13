@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -373,11 +375,26 @@ internal fun EaselOverviewInternal(
             onPickMatch = ::confirmColumnJump,
         )
 
-        BoxWithConstraints(
+        // The strip and grid layouts depend on this area's size. It comes from the layout pass
+        // instead of a BoxWithConstraints subcomposition, and the area stays empty until the first
+        // measure, so no frame shows a layout for the wrong size.
+        var measuredConstraints by remember { mutableStateOf<Constraints?>(null) }
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    if (Snapshot.withoutReadObservation { measuredConstraints } != constraints) {
+                        measuredConstraints = constraints
+                    }
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                },
         ) {
+            val constraints = measuredConstraints ?: return@Box
+            val density = LocalDensity.current
+            val maxWidth = with(density) { constraints.maxWidth.toDp() }
+            val maxHeight = with(density) { constraints.maxHeight.toDp() }
             val viewSize = DpSize(maxWidth, maxHeight)
             val gridColumnCount = ((maxWidth - 64.dp) / 220.dp).toInt().coerceIn(3, 6)
             val maxItemsInColumn = remember(overviewState.columns) {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -179,35 +177,34 @@ fun PresenterDashboard(
                 hasNotes = controller.resolvedCurrentNotes().hasNotes,
                 editing = controller.isEditingNotes,
             )
-            BoxWithConstraints(modifier = Modifier.fillMaxSize().weight(1f)) {
-                // The preview column hugs its previews (no dead strip); spare width goes to the notes.
-                val previewArea = maxWidth * (1f - notesFraction)
-                val layout = presenterPreviewLayout(
-                    availableWidth = previewArea - PresenterPreviewPadding * 2,
-                    availableHeight = maxHeight - PresenterPreviewPadding * 2,
+            // The preview sizes depend on the room left under the top bar. The layout pass works them
+            // out (#236), so resizing the window re-measures the previews instead of recomposing them.
+            val previewSizes = remember { PresenterPreviewSizes() }
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f)
+                    .presenterPreviewSizes(previewSizes, notesFraction),
+            ) {
+                PresenterPreviewColumn(
+                    controller = controller,
+                    palette = palette,
+                    sizes = previewSizes,
+                    modifier = Modifier
+                        .widthFrom { previewSizes.columnWidth }
+                        .fillMaxHeight(),
                 )
-                val previewColumnWidth = min(previewArea, layout.contentWidth + PresenterPreviewPadding * 2)
-                Row(modifier = Modifier.fillMaxSize()) {
-                    PresenterPreviewColumn(
-                        controller = controller,
-                        palette = palette,
-                        layout = layout,
-                        modifier = Modifier
-                            .width(previewColumnWidth)
-                            .fillMaxHeight(),
-                    )
 
-                    Divider(Orientation.Vertical, Modifier.fillMaxHeight())
+                Divider(Orientation.Vertical, Modifier.fillMaxHeight())
 
-                    PresenterSpeakerNotesPane(
-                        controller = controller,
-                        onEditorClosed = { runCatching { dashboardFocusRequester.requestFocus() } },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("ciacola-presenter-notes-pane"),
-                    )
-                }
+                PresenterSpeakerNotesPane(
+                    controller = controller,
+                    onEditorClosed = { runCatching { dashboardFocusRequester.requestFocus() } },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("ciacola-presenter-notes-pane"),
+                )
             }
         }
 
@@ -305,7 +302,7 @@ fun presenterPreviewLayout(
 private fun PresenterPreviewColumn(
     controller: PresenterController,
     palette: PresenterStatusPalette,
-    layout: PresenterPreviewLayout,
+    sizes: PresenterPreviewSizes,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -316,18 +313,18 @@ private fun PresenterPreviewColumn(
     val isTransitioning by remember(controller) { derivedStateOf { controller.isTransitioning } }
 
     // Side by side, the pair is vertically centred so a short row never strands the column's lower half.
-    Box(
+    PresenterPreviewAlignedBox(
+        sideBySide = { sizes.layout.sideBySide },
         modifier = modifier.padding(PresenterPreviewPadding),
-        contentAlignment = if (layout.sideBySide) Alignment.CenterStart else Alignment.TopStart,
     ) {
-        val previewWidth = layout.currentWidth
-        val previewHeight = previewWidth / (16f / 9f)
-        val nextWidth = layout.nextWidth
-        val nextHeight = nextWidth / (16f / 9f)
+        val previewWidth = { sizes.layout.currentWidth }
+        val previewHeight = { sizes.layout.currentWidth / (16f / 9f) }
+        val nextWidth = { sizes.layout.nextWidth }
+        val nextHeight = { sizes.layout.nextWidth / (16f / 9f) }
         // Stacked: `Current` and `Next` share one left edge and one width so the eye tracks straight
         // down. Side by side: top-aligned, `Current` larger.
         PresenterPreviewArrangement(
-            sideBySide = layout.sideBySide,
+            sideBySide = { sizes.layout.sideBySide },
             modifier = Modifier.testTag("ciacola-presenter-preview-column"),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -469,28 +466,11 @@ private fun PresenterPreviewColumn(
     }
 }
 
-@Composable
-private fun PresenterPreviewArrangement(
-    sideBySide: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    if (sideBySide) {
-        Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(PresenterPreviewGap), verticalAlignment = Alignment.Top) {
-            content()
-        }
-    } else {
-        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(PresenterPreviewGap), horizontalAlignment = Alignment.Start) {
-            content()
-        }
-    }
-}
-
 /** The one frame shared by the Current and Next previews: same corner, same 1dp edge. */
 @Composable
 private fun PresenterPreviewFrame(
-    width: Dp,
-    height: Dp,
+    width: () -> Dp,
+    height: () -> Dp,
     borderColor: Color,
     testTag: String,
     modifier: Modifier = Modifier,
@@ -499,7 +479,7 @@ private fun PresenterPreviewFrame(
 ) {
     Box(
         modifier = Modifier
-            .size(width, height)
+            .sizeFrom(width, height)
             .clip(PresenterPreviewShape)
             .then(modifier)
             .border(1.dp, borderColor, PresenterPreviewShape)
@@ -526,11 +506,11 @@ private val PresenterPreviewShape = RoundedCornerShape(6.dp)
 
 @Composable
 private fun PreviewHeader(
-    width: Dp,
+    width: () -> Dp,
     content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
 ) {
     Row(
-        modifier = Modifier.width(width).height(PresenterPreviewHeaderHeight - 4.dp),
+        modifier = Modifier.widthFrom(width).height(PresenterPreviewHeaderHeight - 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         content = content,

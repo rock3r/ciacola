@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -65,6 +65,8 @@ import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.ui.InspectorFieldGridDefaults
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.MeasuredMaxWidth
+import dev.sebastiano.ciacola.ui.measureMaxWidth
 import kotlin.math.max
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -237,6 +239,36 @@ private fun PhaseRulerLabels(
     }
 }
 
+/** Where a phase lane's bar sits and how many ms one pixel of drag moves it, for the drag handlers. */
+private class PhaseLaneMetrics {
+    var msPerPx: Float = 0f
+    var barLeftPx: Int = 0
+    var barWidthPx: Int = 0
+}
+
+/**
+ * Places a phase bar in its lane: [delayMs] from the lane's start, [durationMs] wide (at least
+ * 18px), on the lane's `0..maxMs` scale. The lane width is the incoming max constraint, so the bar
+ * moves in the layout pass and the lane needs no subcomposition (#236). It also records the bar's
+ * place and scale in [metrics] for the drag handlers.
+ */
+private fun Modifier.phaseBarPlacement(
+    metrics: PhaseLaneMetrics,
+    delayMs: Int,
+    durationMs: Int,
+    maxMs: Int,
+): Modifier = layout { measurable, constraints ->
+    val trackWidthPx = constraints.maxWidth.toDp().toPx().coerceAtLeast(1f)
+    val barLeftPx = ((delayMs.toFloat() / maxMs.toFloat()) * trackWidthPx).roundToInt()
+    val barWidthPx = ((durationMs.toFloat() / maxMs.toFloat()) * trackWidthPx).roundToInt().coerceAtLeast(18)
+    metrics.msPerPx = maxMs.toFloat() / trackWidthPx
+    metrics.barLeftPx = barLeftPx
+    metrics.barWidthPx = barWidthPx
+    val width = barWidthPx.toDp().roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(placeable.width, placeable.height) { placeable.placeRelativeWithLayer(barLeftPx, 0) }
+}
+
 internal fun effectiveTimingDurationMs(timing: Timing): Int {
     val curve = timing.curve
     return if (curve is Curve.Spring) {
@@ -306,15 +338,22 @@ internal fun InteractivePhaseBarsEditor(
         }
 
         // The ruler and the lanes share one width, so the tick step that keeps the labels apart is
-        // also the step of the lanes' gridlines.
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val rulerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-            val gridStepMs = remember(maxMs, rulerWidthPx, rulerStyle, textMeasurer, labelGapPx) {
+        // also the step of the lanes' gridlines. The labels that fit depend on that width, which
+        // comes from the layout pass (#236): until the first measure there are no labels and no
+        // gridlines (step 0), and the lanes and bars are already in place.
+        val rulerWidth = remember { MeasuredMaxWidth() }
+        val rulerWidthPx = if (rulerWidth.isMeasured) rulerWidth.px.toFloat().coerceAtLeast(1f) else 0f
+        val gridStepMs = remember(maxMs, rulerWidthPx, rulerStyle, textMeasurer, labelGapPx) {
+            if (rulerWidthPx <= 0f) {
+                0
+            } else {
                 phaseRulerStepMs(maxMs, rulerWidthPx, labelGapPx) { tick, step ->
                     textMeasurer.measure(formatTimelineRulerLabel(tick, step, maxVisibleMs = maxMs), rulerStyle, maxLines = 1)
                         .size.width.toFloat()
                 }
             }
+        }
+        Box(modifier = Modifier.fillMaxWidth().measureMaxWidth(rulerWidth)) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -326,14 +365,16 @@ internal fun InteractivePhaseBarsEditor(
                         .height(14.dp)
                         .testTag("ciacola-$tagPrefix-phase-ruler"),
                 ) {
-                    PhaseRulerLabels(
-                        maxMs = maxMs,
-                        stepMs = gridStepMs,
-                        tagPrefix = tagPrefix,
-                        style = rulerStyle,
-                        textMeasurer = textMeasurer,
-                        widthPx = rulerWidthPx,
-                    )
+                    if (gridStepMs > 0) {
+                        PhaseRulerLabels(
+                            maxMs = maxMs,
+                            stepMs = gridStepMs,
+                            tagPrefix = tagPrefix,
+                            style = rulerStyle,
+                            textMeasurer = textMeasurer,
+                            widthPx = rulerWidthPx,
+                        )
+                    }
                 }
 
                 for (phase in listOf(SlotPhase.Exit, SlotPhase.Move, SlotPhase.Enter)) {
@@ -350,8 +391,11 @@ internal fun InteractivePhaseBarsEditor(
                     var activeDragLabel by remember(tagPrefix, phase) { mutableStateOf<String?>(null) }
                     var activeDragAnchorPx by remember(tagPrefix, phase) { mutableIntStateOf(0) }
 
+                    // Bar placement and drag scale, written in the layout pass from the lane's width.
+                    val laneMetrics = remember(tagPrefix, phase) { PhaseLaneMetrics() }
+
                     Column {
-                        BoxWithConstraints(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(16.dp)
@@ -365,16 +409,10 @@ internal fun InteractivePhaseBarsEditor(
                                 .semantics { selected = phase == selectedPhase }
                                 .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-lane"),
                         ) {
-                            val trackWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
-                            val msPerPx = maxMs.toFloat() / trackWidthPx
-                            val barLeftPx = ((delayMs.toFloat() / maxMs.toFloat()) * trackWidthPx).roundToInt()
-                            val barWidthPx = ((durationMs.toFloat() / maxMs.toFloat()) * trackWidthPx)
-                                .roundToInt()
-                                .coerceAtLeast(18)
-
                             // Shared vertical time gridlines behind the lane bar.
                             val gridColor = globalColors.borders.normal.copy(alpha = 0.45f)
                             Canvas(modifier = Modifier.fillMaxSize()) {
+                                if (gridStepMs <= 0) return@Canvas
                                 var t = gridStepMs
                                 while (t < maxMs) {
                                     val gx = (t.toFloat() / maxMs.toFloat()) * size.width
@@ -391,9 +429,6 @@ internal fun InteractivePhaseBarsEditor(
                             val latestDelayMs by rememberUpdatedState(delayMs)
                             val latestDurationMs by rememberUpdatedState(durationMs)
                             val latestCurve by rememberUpdatedState(resolvedCurve)
-                            val latestMsPerPx by rememberUpdatedState(msPerPx)
-                            val latestBarLeftPx by rememberUpdatedState(barLeftPx)
-                            val latestBarWidthPx by rememberUpdatedState(barWidthPx)
                             val latestOnBegin by rememberUpdatedState(onBeginGesture)
                             val latestOnCommit by rememberUpdatedState(onCommitGesture)
                             val latestOnCancel by rememberUpdatedState(onCancelGesture)
@@ -402,8 +437,7 @@ internal fun InteractivePhaseBarsEditor(
 
                             Box(
                                 modifier = Modifier
-                                    .offset { IntOffset(barLeftPx, 0) }
-                                    .width(with(density) { barWidthPx.toDp() })
+                                    .phaseBarPlacement(laneMetrics, delayMs, durationMs, maxMs)
                                     .fillMaxHeight()
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(accent.copy(alpha = 0.80f))
@@ -421,7 +455,7 @@ internal fun InteractivePhaseBarsEditor(
                                                     dragSeedDuration = latestDurationMs
                                                     dragSeedCurve = latestCurve
                                                     dragAccumPx = 0f
-                                                    activeDragAnchorPx = latestBarLeftPx
+                                                    activeDragAnchorPx = laneMetrics.barLeftPx
                                                     activeDragLabel = "+${dragBaseDelay}ms"
                                                     gestureOpen = true
                                                     latestOnSelected(phase)
@@ -440,9 +474,9 @@ internal fun InteractivePhaseBarsEditor(
                                                 onHorizontalDrag = { change, dragAmount ->
                                                     change.consume()
                                                     dragAccumPx += dragAmount
-                                                    val nextDelay = (((dragBaseDelay + (dragAccumPx * latestMsPerPx).roundToInt()) / 5) * 5)
+                                                    val nextDelay = (((dragBaseDelay + (dragAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
                                                         .coerceAtLeast(0)
-                                                    activeDragAnchorPx = latestBarLeftPx
+                                                    activeDragAnchorPx = laneMetrics.barLeftPx
                                                     activeDragLabel = "+${nextDelay}ms"
                                                     latestOnPhaseUpdated(phase, nextDelay, dragSeedDuration, dragSeedCurve, true)
                                                 },
@@ -476,7 +510,7 @@ internal fun InteractivePhaseBarsEditor(
                                                         resizeBaseDur = latestDurationMs
                                                         resizeSeedCurve = latestCurve
                                                         resizeAccumPx = 0f
-                                                        activeDragAnchorPx = latestBarLeftPx + latestBarWidthPx
+                                                        activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
                                                         activeDragLabel = "${resizeBaseDur}ms"
                                                         gestureOpen = true
                                                         latestOnBegin(phase)
@@ -494,9 +528,9 @@ internal fun InteractivePhaseBarsEditor(
                                                     onHorizontalDrag = { change, dragAmount ->
                                                         change.consume()
                                                         resizeAccumPx += dragAmount
-                                                        val nextDur = (((resizeBaseDur + (resizeAccumPx * latestMsPerPx).roundToInt()) / 5) * 5)
+                                                        val nextDur = (((resizeBaseDur + (resizeAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
                                                             .coerceAtLeast(0)
-                                                        activeDragAnchorPx = latestBarLeftPx + latestBarWidthPx
+                                                        activeDragAnchorPx = laneMetrics.barLeftPx + laneMetrics.barWidthPx
                                                         activeDragLabel = "${nextDur}ms"
                                                         latestOnPhaseUpdated(phase, resizeSeedDelay, nextDur, resizeSeedCurve, true)
                                                     },

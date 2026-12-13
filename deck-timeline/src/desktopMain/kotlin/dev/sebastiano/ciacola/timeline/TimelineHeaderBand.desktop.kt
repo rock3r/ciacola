@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,6 +76,8 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalWindowInfo
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
+import dev.sebastiano.ciacola.ui.MeasuredMaxWidth
+import dev.sebastiano.ciacola.ui.measureMaxWidth
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
@@ -226,7 +227,10 @@ internal fun TimelineHeaderBand(
     fun existingHoverProgress(key: String): Float =
         if (key == lastHoveredExistingKey) hoveredExistingSpring.coerceIn(0f, 1f) else 0f
 
-    BoxWithConstraints(
+    // Which ticks and seams are composed, and where the Add Beat button fits, depend on the band's
+    // width. It comes from the layout pass (#236) instead of a BoxWithConstraints subcomposition.
+    val bandWidth = remember { MeasuredMaxWidth() }
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(HEADER_BAND_HEIGHT)
@@ -262,9 +266,12 @@ internal fun TimelineHeaderBand(
                     null -> Unit
                 }
             }
-            .testTag("ciacola-timeline-header-band"),
+            .testTag("ciacola-timeline-header-band")
+            .measureMaxWidth(bandWidth),
     ) {
-        val widthPx = with(density) { maxWidth.toPx() }
+        // Before the first measure nothing is culled at the right edge: the band clips what it
+        // does not show, so the first frame draws the same pixels.
+        val widthPx = if (bandWidth.isMeasured) with(density) { bandWidth.px.toDp().toPx() } else Float.POSITIVE_INFINITY
         val segPx = with(density) { segmentsHeight.toPx() }
         val halfSqueezePx = with(density) { TRANSITION_SEAM_HALF_SQUEEZE.toPx() }
         val minHitPx = with(density) { TRANSITION_MIN_HIT_WIDTH.toPx() }

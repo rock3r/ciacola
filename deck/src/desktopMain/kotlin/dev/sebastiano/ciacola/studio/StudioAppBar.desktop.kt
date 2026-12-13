@@ -14,7 +14,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,6 +48,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -245,17 +245,20 @@ fun StudioAppBar(
     hotReloadStatus: (@Composable () -> Unit)? = null,
 ) {
     val globalColors = JewelTheme.globalColors
-    BoxWithConstraints(
+    val windowInset = remember { AppBarWindowInset() }
+    val widthClass by rememberAppBarWidthClass(windowInset, NarrowAppBarWidth, BreadcrumbMinWidth)
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(StudioAppBarHeight)
             // `toolwindowBackground` is Unspecified in standalone Jewel, which left the bar transparent
             // (light window paint showing through under dark-theme text). Always paint the panel colour.
             .background(studioChromeBackground())
-            .testTag("ciacola-studio-app-bar"),
+            .testTag("ciacola-studio-app-bar")
+            .appBarWindowInset(windowInset, LocalWindowInfo.current),
     ) {
-        val narrow = maxWidth < NarrowAppBarWidth
-        val showBreadcrumb = maxWidth >= BreadcrumbMinWidth
+        val narrow = widthClass.narrow
+        val showBreadcrumb = widthClass.showBreadcrumb
         val overflowState = remember { AppBarOverflowState() }
         Row(
             modifier = Modifier
