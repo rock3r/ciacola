@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.review
 
 import androidx.compose.ui.input.key.Key
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,14 +13,16 @@ class ReviewPromptFormattingTest {
 
     @Test
     fun commentHintMatchesTheModifierFreeReviewMode() {
-        val commentKey = primaryShortcutText(Key.M)
+        val commentKey = primaryShortcutText(Key.M, shift = true)
         assertEquals(
             "Click any element or press C / $commentKey to comment.",
             reviewCommentHint(reviewModeActive = true),
         )
         val outside = reviewCommentHint(reviewModeActive = false)
-        // The only modifier hint is the host OS's own comment shortcut (⌘M on macOS, Ctrl+M elsewhere).
-        val withoutCommentKey = outside.replace(commentKey, "")
+        // The only modifier hint is the host OS's own comment shortcut (⇧⌘M on macOS, Ctrl+Shift+M elsewhere).
+        // Besides the comment keys, only Review Inspect's own keymap key may appear.
+        val inspectKey = StudioKeymap.Default.shortcutText(StudioActions.ReviewInspect).orEmpty()
+        val withoutCommentKey = outside.replace(commentKey, "").replace(inspectKey, "")
         assertFalse(
             withoutCommentKey.contains("Ctrl") || withoutCommentKey.contains("⌘"),
             "No legacy modifier instructions: $outside",

@@ -555,12 +555,16 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
         assertEquals(Storyboard.Index(3, 0), animatic.currentIndex)
 
-        // Cmd+K belongs to the Overview: it must not open the Presenter's Jump dialog.
+        // Cmd+K is Jump to Slide's second key: it opens the same field as Cmd+G. (In the Overview,
+        // the Overview's own field takes it.)
         onRoot().performKeyInput {
             keyDown(PrimaryModifierKey)
             pressKey(Key.K)
             keyUp(PrimaryModifierKey)
         }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-jump-dialog").assertIsDisplayed()
+        onNodeWithTag("ciacola-presenter-jump-input").performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
         onNodeWithTag("ciacola-presenter-jump-dialog").assertDoesNotExist()
 

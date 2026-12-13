@@ -431,6 +431,33 @@ internal object DocumentElementAuthoringOps {
         }
     }
 
+    /** Brings the selection in front of everything else in its group; `false` when it is already there. */
+    fun bringSelectedNodesToFront(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        // A node that can move one step forward can move to the front, and the other way round.
+        if (!canBringSelectedNodesForward(controller, overrideTargetIds)) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
+        return controller.applyMutation("Bring to front", useActiveGesture = false) { doc ->
+            DeckStructureEdits.bringNodesToFront(doc, slide.id, targetSet)
+        }
+    }
+
+    /** Sends the selection behind everything else in its group; `false` when it is already there. */
+    fun sendSelectedNodesToBack(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean {
+        if (!canSendSelectedNodesBackward(controller, overrideTargetIds)) return false
+        val slide = controller.activeSlide() ?: return false
+        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
+        return controller.applyMutation("Send to back", useActiveGesture = false) { doc ->
+            DeckStructureEdits.sendNodesToBack(doc, slide.id, targetSet)
+        }
+    }
+
     fun handleShortcut(
         controller: DocumentElementInspectorController,
         key: Key,

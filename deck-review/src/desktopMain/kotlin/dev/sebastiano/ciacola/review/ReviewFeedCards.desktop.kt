@@ -141,11 +141,8 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
         modifier = Modifier
             .fillMaxSize()
             .background(globalColors.panelBackground)
-            // F3 toggles Review inspect; with it on, C or ⌘M / Ctrl+M pins a comment at the selection.
-            .shortcut(StudioActions.ReviewInspect) {
-                windowController.stageCoordinator.inspectModeEnabled =
-                    !windowController.stageCoordinator.inspectModeEnabled
-            }
+            // F3 toggles Review inspect; with it on, C or ⇧⌘M / Ctrl+Shift+M pins a comment at the selection.
+            .shortcut(StudioActions.ReviewInspect) { windowController.stageCoordinator.toggleInspectModeFromKeyboard() }
             .reviewPinCommentBinding(windowController.stageCoordinator, scope),
     ) {
         ReviewToolbar(

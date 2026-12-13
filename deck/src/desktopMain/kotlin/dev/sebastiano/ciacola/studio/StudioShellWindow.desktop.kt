@@ -44,7 +44,9 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import dev.sebastiano.ciacola.ui.shortcut.ShortcutKeys
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.shortcutNotation
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -619,8 +621,12 @@ fun rememberStudioOverviewChromeStyle(): OverviewChromeStyle {
 }
 
 /**
- * Platform-aware Quick Jump hint (`⌘K` on macOS, `Ctrl+K` elsewhere), in the shortcut formatter's
- * notation. Quick Jump is the Easel overview's own key, so it has no Studio keymap action.
+ * The Overview's Jump to Slide hint (`⌘K` on macOS, `Ctrl+K` elsewhere): the [StudioActions.JumpToSlide]
+ * binding on `K`, the key the Easel overview handles itself, in the keymap's notation.
  */
-fun quickJumpShortcutLabel(osName: String = System.getProperty("os.name").orEmpty()): String =
-    ShortcutKeys.Stroke(Key.K, primary = true).text(isMac = osName.lowercase().contains("mac"))
+@OptIn(org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
+fun quickJumpShortcutLabel(osName: String = System.getProperty("os.name").orEmpty()): String {
+    val isMac = osName.lowercase().contains("mac")
+    val stroke = StudioKeymap(isMac).keymap.shortcutsFor(StudioActions.JumpToSlide.id).first { it.first.key == Key.K }
+    return shortcutNotation(stroke, isMac)
+}

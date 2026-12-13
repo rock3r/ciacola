@@ -57,7 +57,7 @@ class StudioShortcutTooltipsTest {
     }
 
     @Test
-    fun `the timeline toggle shows F9 and says what a click will do`() = runComposeUiTest {
+    fun `the timeline toggle shows its keymap key and says what a click will do`() = runComposeUiTest {
         var timelineOpen by mutableStateOf(false)
         setContent {
             CiacolaJewelTheme(isDark = true) {
@@ -70,7 +70,8 @@ class StudioShortcutTooltipsTest {
 
         val closed = tooltipText("ciacola-app-bar-timeline")
         assertEquals("Expand timeline tracks", closed["description"])
-        assertEquals("F9", closed["shortcut"])
+        // The first binding: ⌥⌘T on macOS (no Fn needed), F9 on Linux and Windows.
+        assertEquals(StudioKeymap.Default.shortcutText(StudioActions.Timeline), closed["shortcut"])
 
         timelineOpen = true
         waitForIdle()

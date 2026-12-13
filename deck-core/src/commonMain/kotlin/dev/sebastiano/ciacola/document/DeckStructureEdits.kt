@@ -485,6 +485,14 @@ object DeckStructureEdits {
     fun sendNodesBackward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
         DeckStructureAuthoringEdits.sendNodesBackward(document, slideId, nodeIds)
 
+    /** Brings every node in [nodeIds] to the front (end) of its parent node list. */
+    fun bringNodesToFront(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
+        DeckStructureAuthoringEdits.bringNodesToFront(document, slideId, nodeIds)
+
+    /** Sends every node in [nodeIds] to the back (start) of its parent node list. */
+    fun sendNodesToBack(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
+        DeckStructureAuthoringEdits.sendNodesToBack(document, slideId, nodeIds)
+
     /**
      * Applies an inline range edit to a text node at [beat] and remaps its `stagger.manual`
      * entries (including cross-slide `transition.text`) using [FragmentProvenance.remapForRangeEdit].

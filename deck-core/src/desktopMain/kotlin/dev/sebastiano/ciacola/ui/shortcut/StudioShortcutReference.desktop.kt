@@ -13,6 +13,9 @@ import org.jetbrains.skiko.hostOs
 sealed interface ShortcutKeys {
     fun text(isMac: Boolean): String
 
+    /** Each key on its own, for a list that shows one key per entry. */
+    fun texts(isMac: Boolean): List<String> = listOf(text(isMac))
+
     /**
      * A key stroke. [primary] is Cmd on macOS and Ctrl elsewhere, matching the handlers that accept
      * "the platform's primary modifier"; [ctrl] is a literal Control key on every OS.
@@ -32,8 +35,13 @@ sealed interface ShortcutKeys {
 
     /** The keys [action] is bound to in the default [StudioKeymap] for the OS. */
     data class Bound(val action: JewelAction) : ShortcutKeys {
-        override fun text(isMac: Boolean): String =
-            StudioKeymap(isMac).keymap.shortcutsFor(action.id).joinToString(" / ") { shortcutNotation(it, isMac) }
+        // Inside a row with other keys ("start / end"), one action's keys read as alternatives.
+        override fun text(isMac: Boolean): String = texts(isMac).joinToString(" or ")
+
+        override fun texts(isMac: Boolean): List<String> {
+            val all = StudioKeymap(isMac).keymap.shortcutsFor(action.id)
+            return all.filterNot { it.isNumPadTwinIn(all) }.map { shortcutNotation(it, isMac) }
+        }
     }
 
     /** Keys that are not a single stroke, such as "Arrow keys" or "hold ⌃". */
@@ -120,9 +128,21 @@ object StudioShortcutReference {
             )
             .let { actions -> collapseDeckSwitching(actions, isMac) }
         val localRows = localEntries.map { entry ->
-            ShortcutReferenceRow(entry.context, entry.title, entry.keys.map { it.text(isMac) })
+            // A row for one action lists each of its keys; a row for two actions ("start / end")
+            // keeps each action's keys together, so the list still reads in the title's order.
+            val keys = entry.keys.singleOrNull()?.texts(isMac) ?: entry.keys.map { it.text(isMac) }
+            ShortcutReferenceRow(entry.context, entry.title, keys)
         }
-        return actionRows + localRows
+        return (actionRows + localRows).map { row -> row.copy(keys = row.keys.map { readableKeyNames(it, isMac) }) }
+    }
+
+    /**
+     * [keys] with the macOS glyphs for Home, End, Page Up and Page Down written as words, which are
+     * easier to read in a list than `↖`, `↘`, `⇞` and `⇟`. Linux and Windows already use words.
+     */
+    fun readableKeyNames(keys: String, isMac: Boolean): String {
+        if (!isMac) return keys
+        return keys.replace("↖", "Home").replace("↘", "End").replace("⇞", "Page Up").replace("⇟", "Page Down")
     }
 
     /** Folds the nine "Switch to Deck N" actions into one row. */
@@ -168,29 +188,38 @@ object StudioShortcutReference {
             entry("Slides", "Next build step or slide", *next),
             entry("Slides", "Previous build step or slide", *previous),
             entry("Slides", "Next build step or slide in Show and Present", key(Key.Spacebar)),
-            entry("Slides", "Next / previous build step while the timeline is open", key(Key.PageDown), key(Key.PageUp)),
             // EaselOverview / EaselOverviewInternal.
             entry("Overview", "Close the overview", key(Key.Escape)),
             entry("Overview", "Move between slides and build steps", arrows),
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
-            entry("Overview", "Quick jump", key(Key.K, primary = true)),
+            // The Overview handles ⌘K itself, for its own Jump to Slide field; it is StudioActions.JumpToSlide's second key.
+            entry("Overview", "Jump to Slide", key(Key.K, primary = true)),
             // StudioActions.StageAuthoring and Cancel on the Story window (studioStageBindings; Design tab, stage focused).
             entry("Stage editing", "Nudge the selection by 1", arrows),
             entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),
             entry("Stage editing", "Nudge the selection by 25", ShortcutKeys.Label("⌥⇧ Arrow", "Alt+Shift+Arrow")),
-            entry("Stage editing", "Select everything on the slide", key(Key.A, primary = true)),
-            entry("Stage editing", "Cut the selected elements", StageEditingShortcuts.Cut),
-            entry("Stage editing", "Copy the selected elements", StageEditingShortcuts.Copy),
-            entry("Stage editing", "Paste elements", StageEditingShortcuts.Paste),
-            entry("Stage editing", "Duplicate the selected elements", StageEditingShortcuts.Duplicate),
-            entry("Stage editing", "Delete the selected elements", StageEditingShortcuts.Delete, StageEditingShortcuts.Backspace),
-            entry("Stage editing", "Bring the selected elements forward", StageEditingShortcuts.BringForward),
-            entry("Stage editing", "Send the selected elements backward", StageEditingShortcuts.SendBackward),
-            entry("Stage editing", "Edit the selected text", StageEditingShortcuts.EditText),
-            entry("Stage editing", "Add an animation to the selected element", StageEditingShortcuts.AddAnimation),
+            entry("Stage editing", "Select everything on the slide", ShortcutKeys.Bound(StudioActions.SelectAllElements)),
+            entry("Stage editing", "Cut the selected elements", ShortcutKeys.Bound(StudioActions.CutElements)),
+            entry("Stage editing", "Copy the selected elements", ShortcutKeys.Bound(StudioActions.CopyElements)),
+            entry("Stage editing", "Paste elements", ShortcutKeys.Bound(StudioActions.PasteElements)),
+            entry("Stage editing", "Duplicate the selected elements", ShortcutKeys.Bound(StudioActions.DuplicateElements)),
+            entry("Stage editing", "Delete the selected elements", ShortcutKeys.Bound(StudioActions.DeleteElements)),
+            entry("Stage editing", "Bring the selected elements forward", ShortcutKeys.Bound(StudioActions.BringElementsForward)),
+            entry("Stage editing", "Send the selected elements backward", ShortcutKeys.Bound(StudioActions.SendElementsBackward)),
+            entry("Stage editing", "Bring the selected elements to front", ShortcutKeys.Bound(StudioActions.BringElementsToFront)),
+            entry("Stage editing", "Send the selected elements to back", ShortcutKeys.Bound(StudioActions.SendElementsToBack)),
+            entry("Stage editing", "Edit the selected text", ShortcutKeys.Bound(StudioActions.EditText)),
+            entry("Stage editing", "Add an animation to the selected element", ShortcutKeys.Bound(StudioActions.AddAnimation)),
             entry("Stage editing", "Highlight the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddHighlight)),
             entry("Stage editing", "Underline the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddUnderline)),
             entry("Stage editing", "Cancel a drag, then clear the selection", key(Key.Escape)),
+            // StudioActions.InspectorSplitterLeft / Right while the divider has focus.
+            entry(
+                "Inspector",
+                "Move the focused divider left / right",
+                ShortcutKeys.Bound(StudioActions.InspectorSplitterLeft),
+                ShortcutKeys.Bound(StudioActions.InspectorSplitterRight),
+            ),
             // StudioActions.PlayPause: Edit-mode Space on the stage.
             entry("Stage editing", "Play or pause the timeline (Edit mode)", key(Key.Spacebar)),
             // DocumentInlineTextEditorPopover.
@@ -200,6 +229,25 @@ object StudioShortcutReference {
             // DocumentKeyboardPolicy (interactive keyboard specimens).
             entry("Interactive specimens", "Give the keyboard to the focused specimen", key(Key.Enter)),
             entry("Interactive specimens", "Take the keyboard back", key(Key.Escape)),
+            // DocumentLayersTree: one Tab stop, arrow keys inside (rovingFocusGroup).
+            entry("Layers", "Move between layers", key(Key.DirectionUp), key(Key.DirectionDown)),
+            entry("Layers", "Go to the first / last layer", key(Key.MoveHome), key(Key.MoveEnd)),
+            entry("Layers", "Expand / collapse a group", key(Key.DirectionRight), key(Key.DirectionLeft)),
+            entry("Layers", "Select the layer", key(Key.Enter), key(Key.Spacebar)),
+            entry("Layers", "Add the layer to the selection", key(Key.Enter, shift = true), key(Key.Spacebar, shift = true)),
+            // PreviewBrowserPopup: the effect, transition and other pickers with previews.
+            entry("Pickers", "Open the picker", key(Key.Enter), key(Key.Spacebar)),
+            entry("Pickers", "Search the choices", ShortcutKeys.Label("Type")),
+            entry("Pickers", "Move between choices", key(Key.DirectionUp), key(Key.DirectionDown)),
+            entry("Pickers", "Pick the highlighted choice", key(Key.Enter)),
+            entry("Pickers", "Close without picking", key(Key.Escape)),
+            // StudioActions.PlayheadPreviousStep / PlayheadNextStep (playheadKeyBindings, Edit mode).
+            entry(
+                "Timeline",
+                "Move the playhead one build step back / forward",
+                ShortcutKeys.Bound(StudioActions.PlayheadPreviousStep),
+                ShortcutKeys.Bound(StudioActions.PlayheadNextStep),
+            ),
             // StudioActions.TimelineNextTrack / TimelinePreviousTrack and TimelineCurveEditorUi.
             entry("Timeline", "Select the next / previous track", key(Key.DirectionDown), key(Key.DirectionUp)),
             // StudioActions.TimelineSelectAll and timelineRowMultiSelectClicks on the track rows.
@@ -209,7 +257,12 @@ object StudioShortcutReference {
             // StudioActions.Timeline* via timelineTransportBindings (timeline focus, docked, detached or in a loop sub-composition).
             entry("Timeline", "Play or pause", *TimelineShortcuts.PlayPause),
             entry("Timeline", "Previous / next build step", TimelineShortcuts.PreviousBuildStep, TimelineShortcuts.NextBuildStep),
-            entry("Timeline", "Go to the start / end", ShortcutKeys.Label("↖ or ⌘←", "Home"), ShortcutKeys.Label("↘ or ⌘→", "End")),
+            entry(
+                "Timeline",
+                "Go to the start / end",
+                ShortcutKeys.Bound(StudioActions.TimelineGoToStart),
+                ShortcutKeys.Bound(StudioActions.TimelineGoToEnd),
+            ),
             entry("Timeline", "Zoom in / out", TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut),
             entry("Timeline", "Fit the timeline to the view", TimelineShortcuts.Fit),
             entry("Timeline", "Delete the selected animation or build step", key(Key.Delete), key(Key.Backspace)),
@@ -221,8 +274,10 @@ object StudioShortcutReference {
             entry("Timeline", "Find a track (focus the track filter)", TimelineShortcuts.FindTrack),
             entry("Timeline", "Clear the track filter and leave it", key(Key.Escape)),
             // InspectorPropertyControls / TimelineCompactControls numeric fields.
+            // InspectorNumberField: Shift multiplies the step by 10, Alt / Option divides it by 10 (scrubMultiplier).
             entry("Number fields", "Step the value", key(Key.DirectionUp), key(Key.DirectionDown)),
-            entry("Number fields", "Step by 10", key(Key.DirectionUp, shift = true), key(Key.DirectionDown, shift = true)),
+            entry("Number fields", "Step × 10", key(Key.DirectionUp, shift = true), key(Key.DirectionDown, shift = true)),
+            entry("Number fields", "Fine step (step ÷ 10)", key(Key.DirectionUp, alt = true), key(Key.DirectionDown, alt = true)),
             entry("Number fields", "Revert and leave the field", key(Key.Escape)),
             // StudioActions.Blackout / Whiteout / RestartClip / ToggleClipPause on the stage (show mode: no authoring tools open).
             entry("Show", "Blackout / whiteout curtain", key(Key.B), key(Key.Period), key(Key.W)),
@@ -231,7 +286,6 @@ object StudioShortcutReference {
             entry("Show", "Return to Edit mode from Present", key(Key.Escape)),
             entry("Show", "Restart the slide's animated images", key(Key.R)),
             entry("Show", "Pause or resume the slide's animated images", key(Key.P)),
-            entry("Show", "Jump to a slide", key(Key.G, primary = true)),
             // StudioActions presenter bindings on the dashboard and the speaker notes pane.
             entry("Presenter", "Start or pause the timer", key(Key.T)),
             entry("Presenter", "Reset the timer", key(Key.R)),
@@ -241,16 +295,14 @@ object StudioShortcutReference {
             entry("Presenter", "Lift the curtain without moving on", ShortcutKeys.Label("Any other key")),
             // StudioActions.NextStep / PreviousStep on the dashboard: clickers send these.
             entry("Presenter", "Next / previous build step", key(Key.PageDown), key(Key.PageUp)),
-            entry("Presenter", "Jump to a slide", key(Key.G, primary = true)),
             entry("Presenter", "Smaller / larger speaker notes", key(Key.Minus, primary = true), key(Key.Equals, primary = true)),
             entry("Presenter", "Edit the speaker notes", key(Key.N)),
             entry("Presenter", "Save / cancel the notes edit", key(Key.Enter, primary = true), key(Key.Escape)),
             // Studio review pinning, the review stage layer, review popups and the Review window menu.
-            entry("Review", "Pin a comment at the selection", key(Key.C), key(Key.M, primary = true)),
+            entry("Review", "Pin a comment at the selection", ShortcutKeys.Bound(StudioActions.PinReviewComment)),
             entry("Review", "Inspect while held", ShortcutKeys.Label("hold ⌃", "hold Ctrl")),
             entry("Review", "Pin a comment at a point", ShortcutKeys.Label("⌃-Click", "Ctrl+Click")),
             entry("Review", "Send the comment / queue it", key(Key.Enter, primary = true), key(Key.Enter, primary = true, shift = true)),
-            entry("Review", "Show the review panel", key(Key.F4)),
         )
     }
 

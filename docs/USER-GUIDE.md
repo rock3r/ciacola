@@ -45,7 +45,7 @@ While iterating on Kotlin code or specimens, keep the app running and apply edit
 
 Switch to clean audience presentation via the centered **`Present`** mode segment in the App Bar (or **`⇧⌘P`** / **`Ctrl+Shift+P`**, or **`F5`** / **`Shift+F5`**). **`Esc`** returns to `Edit` once no curtain or jump dialog is left to close. Present goes full screen, and `Esc` leaves it too, so a clicker's stop key works.
 
-- **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. `Esc` opens it only in a full screen outside `Present` (`⌥⌘P` / `Ctrl+Alt+P`). Press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide number, title or text; every deck gets the same **Strip | Grid** toolbar, and decks of up to 12 slides open in Strip.
+- **Overview Grid / Quick Jump (`⇧⌘O` / `Ctrl+Shift+O`):** toggles the overview of all non-skipped slides; the grid button beside the App Bar breadcrumb opens it too, and **`Esc`** closes it. `Esc` opens it only in a full screen outside `Present` (`⌥⌘P` / `Ctrl+Alt+P`). Press **`⌘K`** (`Ctrl+K` on Linux/Windows) inside Overview to filter and jump by slide number, title or text; outside the Overview, `⌘K` and `⌘G` open the same **Jump to Slide** field; every deck gets the same **Strip | Grid** toolbar, and decks of up to 12 slides open in Strip.
 - **Presenter View (`F2`):** opens the companion window with current/next slide previews, speaker notes, talk timer, and stage controls:
   - **`T`**: start or pause the talk timer (`R` resets it)
   - **`⌘-` / `⌘=`** (`Ctrl+-` / `Ctrl+=`): zoom speaker notes text size
@@ -114,13 +114,13 @@ The Studio shell organizes deck editing around three modes in the centered App B
 ## 4. Reviewing Slides
 
 - Enter review inspect mode with **`F3`** or by holding **`Ctrl`**, then **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
-- In `Review` mode, press **`C`** or **`⌘M`** (`Ctrl+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
+- In `Review` mode, press **`C`** or **`⇧⌘M`** (`Ctrl+Shift+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
 - To ask your coding agent to change one element from any mode, right-click it on the stage or in Layers and choose **Ask Agent…**, use **Edit → Ask Agent…**, or press **`⌥⌘M`** (`Ctrl+Alt+M`). The comment composer opens, aimed at that element.
 - A dot in the App Bar shows your agent's status. Green means listening, blue means working, grey means seen earlier, an empty circle means no agent has connected, and red means a request needs your attention. Hover the dot for the status, such as **Agent working on 1 request** or **No agent, 1 waiting**, and an explanation. Click it to ask the agent, copy a setup prompt that gets an agent listening, or open the Review panel.
 - The status is real. While `review-wait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `review-resolve` also counts as a sign of life. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
 - Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
 - Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send Now, Mark as Applied, Take Back from Agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed.
-- Open the companion Review feed window with **`F4`** (or **Deck ▸ Review Comments ▸ Show Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
+- Open the companion Review feed window with **`F4`** (`⌥⇧⌘C` on macOS, or **View ▸ Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 - To delete every applied comment from the command line, run `scripts/ciacola-cli review-clear-applied --deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
 
 ---
@@ -148,6 +148,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Undo | `⌘Z` | `Ctrl+Z` |
 | Edit | Redo | `⇧⌘Z` | `Ctrl+Shift+Z` / `Ctrl+Y` |
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
+| Edit | Add Transition | `⇧⌘T` | `Ctrl+Shift+T` |
 | Edit | Ask Agent | `⌥⌘M` | `Ctrl+Alt+M` |
 | Slide | Insert Slide | `⇧⌘N` | `Ctrl+Shift+N` |
 | Slide | Duplicate Slide | `⇧⌘D` | `Ctrl+Shift+D` |
@@ -159,33 +160,29 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | View | Edit Mode | `⇧⌘E` | `Ctrl+Shift+E` |
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
 | View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
-| View | Presenter View | `F2` | `F2` |
-| View | Review Inspect | `F3` | `F3` |
-| View | Timeline Tracks | `F9` | `F9` |
-| View | Detached Timeline | `F6` | `F6` |
-| View | Deck Theme | `F7` | `F7` |
-| View | Issues | `F8` | `F8` |
+| View | Presenter View | `⌥⌘N` / `F2` | `F2` |
+| View | Review Inspect | `⌥⌘C` / `F3` | `F3` |
+| View | Timeline Tracks | `⌥⌘T` / `F9` | `F9` |
+| View | Detached Timeline | `⌥⇧⌘T` / `F6` | `F6` |
+| View | Deck Theme | `⌥⌘E` / `F7` | `F7` |
+| View | Issues | `⌥⌘L` / `F8` | `F8` |
 | View | Inspector | `⌥⌘I` | `Ctrl+Alt+I` |
 | View | Fullscreen | `⌥⌘P` | `Ctrl+Alt+P` |
 | View | Overview | `⇧⌘O` | `Ctrl+Shift+O` |
-| Navigate | Jump to Slide | `⌘G` | `Ctrl+G` |
+| Navigate | Jump to Slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
 | Navigate | Next Slide | `⌘↓` | `Ctrl+Down` |
 | Navigate | Previous Slide | `⌘↑` | `Ctrl+Up` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
-| Inspector | Move the Inspector Divider Left | `←` | `Left` |
-| Inspector | Move the Inspector Divider Right | `→` | `Right` |
 | Present | Start or Stop Presenting (Clicker) | `F5` / `⇧F5` / `⌘⏎` | `F5` / `Shift+F5` / `Ctrl+Enter` |
-| Timeline | Move the Playhead to the Previous Build Step | `←` | `Left` |
-| Timeline | Move the Playhead to the Next Build Step | `→` | `Right` |
-| Slides | Next build step or slide | `→` / `↓` / `⇟` / `⏎` | `Right` / `Down` / `Page Down` / `Enter` |
-| Slides | Previous build step or slide | `←` / `↑` / `⇞` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
+| Review | Review Panel | `⌥⇧⌘C` / `F4` | `F4` |
+| Slides | Next build step or slide | `→` / `↓` / `Page Down` / `⏎` | `Right` / `Down` / `Page Down` / `Enter` |
+| Slides | Previous build step or slide | `←` / `↑` / `Page Up` / `⌫` | `Left` / `Up` / `Page Up` / `Backspace` |
 | Slides | Next build step or slide in Show and Present | `Space` | `Space` |
-| Slides | Next / previous build step while the timeline is open | `⇟` / `⇞` | `Page Down` / `Page Up` |
 | Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and build steps | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `⏎` | `Enter` |
-| Overview | Quick jump | `⌘K` | `Ctrl+K` |
+| Overview | Jump to Slide | `⌘K` | `Ctrl+K` |
 | Stage editing | Nudge the selection by 1 | `Arrow keys` | `Arrow keys` |
 | Stage editing | Nudge the selection by 10 | `⇧ Arrow, ⌥ Arrow` | `Shift+Arrow, Alt+Arrow` |
 | Stage editing | Nudge the selection by 25 | `⌥⇧ Arrow` | `Alt+Shift+Arrow` |
@@ -194,27 +191,41 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Copy the selected elements | `⌘C` | `Ctrl+C` |
 | Stage editing | Paste elements | `⌘V` | `Ctrl+V` |
 | Stage editing | Duplicate the selected elements | `⌘D` | `Ctrl+D` |
-| Stage editing | Delete the selected elements | `⌦` / `⌫` | `Delete` / `Backspace` |
+| Stage editing | Delete the selected elements | `⌫` / `⌦` | `Delete` / `Backspace` |
 | Stage editing | Bring the selected elements forward | `⌘]` | `Ctrl+]` |
 | Stage editing | Send the selected elements backward | `⌘[` | `Ctrl+[` |
+| Stage editing | Bring the selected elements to front | `⇧⌘]` | `Ctrl+Shift+]` |
+| Stage editing | Send the selected elements to back | `⇧⌘[` | `Ctrl+Shift+[` |
 | Stage editing | Edit the selected text | `⏎` | `Enter` |
 | Stage editing | Add an animation to the selected element | `⇧⌘A` | `Ctrl+Shift+A` |
 | Stage editing | Highlight the selected text, or the characters selected while editing it | `⌥⇧⌘H` | `Ctrl+Alt+Shift+H` |
 | Stage editing | Underline the selected text, or the characters selected while editing it | `⌥⇧⌘U` | `Ctrl+Alt+Shift+U` |
 | Stage editing | Cancel a drag, then clear the selection | `⎋` | `Escape` |
+| Inspector | Move the focused divider left / right | `←` / `→` | `Left` / `Right` |
 | Stage editing | Play or pause the timeline (Edit mode) | `Space` | `Space` |
 | Inline text editor | Save the edit | `⏎` / `⌘⏎` | `Enter` / `Ctrl+Enter` |
 | Inline text editor | New line | `⇧⏎` | `Shift+Enter` |
 | Inline text editor | Cancel the edit | `⎋` | `Escape` |
 | Interactive specimens | Give the keyboard to the focused specimen | `⏎` | `Enter` |
 | Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
+| Layers | Move between layers | `↑` / `↓` | `Up` / `Down` |
+| Layers | Go to the first / last layer | `Home` / `End` | `Home` / `End` |
+| Layers | Expand / collapse a group | `→` / `←` | `Right` / `Left` |
+| Layers | Select the layer | `⏎` / `Space` | `Enter` / `Space` |
+| Layers | Add the layer to the selection | `⇧⏎` / `⇧Space` | `Shift+Enter` / `Shift+Space` |
+| Pickers | Open the picker | `⏎` / `Space` | `Enter` / `Space` |
+| Pickers | Search the choices | `Type` | `Type` |
+| Pickers | Move between choices | `↑` / `↓` | `Up` / `Down` |
+| Pickers | Pick the highlighted choice | `⏎` | `Enter` |
+| Pickers | Close without picking | `⎋` | `Escape` |
+| Timeline | Move the playhead one build step back / forward | `←` / `→` | `Left` / `Right` |
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
 | Timeline | Select every track on the slide | `⌘A` | `Ctrl+A` |
 | Timeline | Add or remove a track from the selection | `⌘-Click` | `Ctrl+Click` |
 | Timeline | Select a range of tracks | `⇧-Click` | `Shift+Click` |
 | Timeline | Play or pause | `Space` / `K` | `Space` / `K` |
 | Timeline | Previous / next build step | `J` / `L` | `J` / `L` |
-| Timeline | Go to the start / end | `↖ or ⌘←` / `↘ or ⌘→` | `Home` / `End` |
+| Timeline | Go to the start / end | `Home or ⌘←` / `End or ⌘→` | `Home` / `End` |
 | Timeline | Zoom in / out | `=` / `-` | `=` / `Minus` |
 | Timeline | Fit the timeline to the view | `0` | `0` |
 | Timeline | Delete the selected animation or build step | `⌦` / `⌫` | `Delete` / `Backspace` |
@@ -225,30 +236,28 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Timeline | Find a track (focus the track filter) | `⌘F` | `Ctrl+F` |
 | Timeline | Clear the track filter and leave it | `⎋` | `Escape` |
 | Number fields | Step the value | `↑` / `↓` | `Up` / `Down` |
-| Number fields | Step by 10 | `⇧↑` / `⇧↓` | `Shift+Up` / `Shift+Down` |
+| Number fields | Step × 10 | `⇧↑` / `⇧↓` | `Shift+Up` / `Shift+Down` |
+| Number fields | Fine step (step ÷ 10) | `⌥↑` / `⌥↓` | `Alt+Up` / `Alt+Down` |
 | Number fields | Revert and leave the field | `⎋` | `Escape` |
 | Show | Blackout / whiteout curtain | `B` / `.` / `W` | `B` / `.` / `W` |
 | Show | Lift the curtain without moving on | `Any other key` | `Any other key` |
 | Show | Return to Edit mode from Present | `⎋` | `Escape` |
 | Show | Restart the slide's animated images | `R` | `R` |
 | Show | Pause or resume the slide's animated images | `P` | `P` |
-| Show | Jump to a slide | `⌘G` | `Ctrl+G` |
 | Presenter | Start or pause the timer | `T` | `T` |
 | Presenter | Reset the timer | `R` | `R` |
 | Presenter | Restart the slide's animated images | `⇧R` | `Shift+R` |
 | Presenter | Pause or resume the slide's animated images | `P` | `P` |
 | Presenter | Blackout / whiteout curtain | `B` / `.` / `W` | `B` / `.` / `W` |
 | Presenter | Lift the curtain without moving on | `Any other key` | `Any other key` |
-| Presenter | Next / previous build step | `⇟` / `⇞` | `Page Down` / `Page Up` |
-| Presenter | Jump to a slide | `⌘G` | `Ctrl+G` |
+| Presenter | Next / previous build step | `Page Down` / `Page Up` | `Page Down` / `Page Up` |
 | Presenter | Smaller / larger speaker notes | `⌘-` / `⌘=` | `Ctrl+Minus` / `Ctrl+=` |
 | Presenter | Edit the speaker notes | `N` | `N` |
 | Presenter | Save / cancel the notes edit | `⌘⏎` / `⎋` | `Ctrl+Enter` / `Escape` |
-| Review | Pin a comment at the selection | `C` / `⌘M` | `C` / `Ctrl+M` |
+| Review | Pin a comment at the selection | `C` / `⇧⌘M` | `C` / `Ctrl+Shift+M` |
 | Review | Inspect while held | `hold ⌃` | `hold Ctrl` |
 | Review | Pin a comment at a point | `⌃-Click` | `Ctrl+Click` |
 | Review | Send the comment / queue it | `⌘⏎` / `⇧⌘⏎` | `Ctrl+Enter` / `Ctrl+Shift+Enter` |
-| Review | Show the review panel | `F4` | `F4` |
 <!-- shortcuts:end -->
 
 ---

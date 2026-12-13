@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -32,7 +34,9 @@ class DetachedTimelineDockTest {
         mainClock.advanceTimeBy(2_000)
         waitForIdle()
         onNodeWithText("Dock in Main Window", useUnmergedTree = true).fetchSemanticsNode()
-        onNodeWithText("F6", useUnmergedTree = true).fetchSemanticsNode()
+        // The tooltip shows the keymap's first key: ⇧⌥⌘T on macOS, F6 elsewhere.
+        val key = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.DetachedTimeline))
+        onNodeWithText(key, useUnmergedTree = true).fetchSemanticsNode()
 
         button.performClick()
         waitForIdle()

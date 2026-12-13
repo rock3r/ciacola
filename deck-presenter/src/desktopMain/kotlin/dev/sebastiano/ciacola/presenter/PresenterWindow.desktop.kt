@@ -13,8 +13,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
@@ -93,24 +91,17 @@ class PresenterWindow(
         val displays = controller.availableDisplays
         val readiness = controller.readinessStatus()
 
-        if (commandBindings != null) {
-            // No Swing accelerator when F2 is a keymap binding of the window (avoids double-toggle).
-            CheckboxItem(
-                text = StudioKeymap.Default.labelWithShortcut("Show Presenter View", StudioActions.PresenterView),
-                checked = visible,
-            ) {
-                visible = it
-            }
-        } else {
+        // With Studio's commands, Presenter View is View ▸ Presenter View, with its keys.
+        if (commandBindings == null) {
             CheckboxItem(
                 text = "Show Presenter View",
                 checked = visible,
-                shortcut = KeyShortcut(Key.F2),
+                shortcut = StudioKeymap.Default.keyShortcut(StudioActions.PresenterView),
             ) {
                 visible = it
             }
+            Separator()
         }
-        Separator()
         Item(
             text = "Previous Build Step",
             enabled = controller.canStepBackward,
@@ -122,7 +113,7 @@ class PresenterWindow(
             onClick = { controller.step(scope, AdvanceDirection.Forward) },
         )
         Item(
-            text = "Jump to Slide…",
+            text = StudioActions.JumpToSlide.title,
             shortcut = StudioKeymap.Default.keyShortcut(StudioActions.JumpToSlide),
             enabled = !controller.isOverviewOpen && !controller.isExternalTextInputActive,
             onClick = {
@@ -138,14 +129,14 @@ class PresenterWindow(
         )
         Separator()
         CheckboxItem(
-            text = StudioKeymap.Default.labelWithShortcut("Blackout Screen", StudioActions.Blackout),
+            text = "Blackout Screen",
             checked = controller.curtain == StageCurtain.Blackout,
             enabled = controller.isShowModeActive(),
         ) {
             controller.toggleCurtain(StageCurtain.Blackout)
         }
         CheckboxItem(
-            text = StudioKeymap.Default.labelWithShortcut("Whiteout Screen", StudioActions.Whiteout),
+            text = "Whiteout Screen",
             checked = controller.curtain == StageCurtain.Whiteout,
             enabled = controller.isShowModeActive(),
         ) {

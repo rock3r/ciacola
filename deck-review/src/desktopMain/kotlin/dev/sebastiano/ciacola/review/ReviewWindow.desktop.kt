@@ -40,7 +40,6 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 
 /**
  * Storyboard [EaselWindow] providing Ciacola's interactive `Ctrl+Click` slide review overlay,
@@ -107,26 +106,13 @@ class SlideReviewWindow(
         }
         val appliedCount = store.comments.count { it.status == ReviewCommentStatus.Applied }
 
-        // No accelerator: F3 is a keymap binding in the Story and Review windows, and a Swing menu
-        // accelerator would fire in addition to it and double-toggle inspectModeEnabled.
-        CheckboxItem(
-            text = StudioKeymap.Default.labelWithShortcut("Inspect Mode (Click without Ctrl)", StudioActions.ReviewInspect),
-            checked = stageCoordinator.inspectModeEnabled,
-        ) {
-            stageCoordinator.inspectModeEnabled = it
-        }
+        // Inspect mode and the Review panel are View ▸ Review Inspect and View ▸ Review Panel, with
+        // their keys; this menu keeps the review-only settings and commands.
         CheckboxItem(
             text = "Show Stage Pins & Toolbar",
             checked = stageCoordinator.showStageBadges,
         ) {
             stageCoordinator.showStageBadges = it
-        }
-        CheckboxItem(
-            text = "Show Review Panel",
-            checked = visible,
-            shortcut = StudioKeymap.Default.keyShortcut(StudioActions.ReviewPanel),
-        ) {
-            visible = it
         }
         Separator()
         val agentConfigured = store.effectiveConversationId().isNotBlank()
@@ -322,7 +308,7 @@ private fun ReviewOuterWindowOverlay(
             // F3 toggles Review inspect while a text field keeps the Studio command bindings off; otherwise
             // the window's own ReviewInspect binding is the nearer one and runs instead.
             .shortcut(StudioActions.ReviewInspect, enabled = coordinator.isExternalTextInputActiveProvider()) {
-                coordinator.inspectModeEnabled = !coordinator.inspectModeEnabled
+                coordinator.toggleInspectModeFromKeyboard()
             }
             // Esc closes the comment composer (keeping its draft) or the selected pin's popup.
             .shortcut(

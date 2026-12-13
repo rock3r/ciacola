@@ -504,32 +504,13 @@ class DocumentTimelineWindow(
 
     @Composable
     override fun MenuScope.Menu() {
-        CheckboxItem(
-            // No accelerators on these two: the View menu and the window key handler own the keymap
-            // bindings, and a Swing accelerator would fire in addition to them.
-            text = StudioKeymap.Default.labelWithShortcut("Dock Timeline in Story Window", StudioActions.Timeline),
-            checked = dockedInStoryWindow,
-        ) {
-            dockedInStoryWindow = it
-            if (it) detachedWindowVisible = false
-        }
-        CheckboxItem(
-            text = StudioKeymap.Default.labelWithShortcut("Show Detached Timeline Window", StudioActions.DetachedTimeline),
-            checked = visible,
-        ) {
-            if (it) {
-                dockedInStoryWindow = false
-                visible = true
-            } else {
-                requestDockInMainWindow()
-            }
-        }
+        // Showing the tracks and detaching the timeline are View ▸ Timeline Tracks and View ▸ Detached
+        // Timeline, with their keys; this menu keeps the timeline's own commands.
         val extraMenu = extraMenuContent
         if (extraMenu != null) {
-            Separator()
             extraMenu()
+            Separator()
         }
-        Separator()
         Item(text = "Zoom Timeline to Fit", onClick = { controller.viewport.zoomToFit() })
     }
 

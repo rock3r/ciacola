@@ -375,6 +375,10 @@ internal fun wireReviewAndWorkspaceCallbacks(
         if (next) reviewStageCoordinator.showStageBadges = true
     }
     studioWorkspace.onOpenReviewPanel = { reviewWindowHolderProvider()?.visible = true }
+    studioWorkspace.onToggleReviewPanel = { reviewWindowHolderProvider()?.let { it.visible = !it.visible } }
+    studioWorkspace.isReviewPanelOpenProvider = { reviewWindowHolderProvider()?.visible == true }
+    studioWorkspace.isReviewInspectOnProvider = { reviewStageCoordinator.inspectModeEnabled }
+    reviewStageCoordinator.commandGate = studioWorkspace.commandGate
     studioWorkspace.onEnterCleanShowMode = closeAuthoringChrome
     studioWorkspace.onRestoreStageFocus = restoreStageFocus
 }

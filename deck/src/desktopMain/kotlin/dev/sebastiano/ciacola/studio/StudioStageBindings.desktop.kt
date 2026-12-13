@@ -17,6 +17,7 @@ import dev.sebastiano.ciacola.timeline.playheadKeyBindings
 import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
 import dev.sebastiano.ciacola.ui.shortcut.StageNudge
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,7 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * **Stage authoring** (with [allowStageAuthoringShortcuts]), mostly while the stage holds focus in
  * Edit mode: `Enter` edits the selected text, the arrows nudge the selection on either inspector tab
  * (by 10 with `Shift` or `Alt`, by 25 with both), `⌘A` selects everything on the slide, cut, copy, paste, duplicate,
- * delete, bring forward and send backward, and `⇧⌘A` adds an animation. In Review mode, `C` and `⌘M` pin a comment at the selection. All of them yield to a
+ * delete, bring forward, send backward, bring to front and send to back, and `⇧⌘A` adds an animation. In Review mode, `C` and `⇧⌘M` pin a comment at the selection. All of them yield to a
  * focused text field and an entered keyboard specimen.
  *
  * **Slide navigation** in Edit mode: `⌘↓` / `⌘↑` (`Ctrl+Down` / `Ctrl+Up`) go to the start of the
@@ -95,10 +96,14 @@ fun Modifier.studioStageBindings(
     fun Modifier.cancel(enabled: Boolean, block: () -> Unit): Modifier =
         shortcut(StudioActions.Cancel, enabled = enabled, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = block)
 
+    // Through the command gate: Edit ▸ Cut, Copy, Paste, Duplicate and Delete carry the same keys as
+    // menu accelerators while these bindings are on (stageEditKeysLive), and one press runs once.
     fun Modifier.arrange(action: JewelAction, enabled: Boolean, block: () -> Unit): Modifier =
         shortcut(action, enabled = arrangeKeys && enabled) {
-            block()
-            workspace.timelineController.refreshSnapshot()
+            workspace.runCommand(action, StudioCommandGate.Origin.Keyboard) {
+                block()
+                workspace.timelineController.refreshSnapshot()
+            }
         }
 
     // A held Enter opens or commits an inline edit once: EditText here and the editor's commit are
@@ -187,6 +192,12 @@ fun Modifier.studioStageBindings(
         .arrange(StudioActions.SendElementsBackward, hasSelection) {
             DocumentElementArrangeOps.sendSelectedNodesBackward(element)
         }
+        .arrange(StudioActions.BringElementsToFront, hasSelection) {
+            DocumentElementArrangeOps.bringSelectedNodesToFront(element)
+        }
+        .arrange(StudioActions.SendElementsToBack, hasSelection) {
+            DocumentElementArrangeOps.sendSelectedNodesToBack(element)
+        }
         .arrange(StudioActions.AddAnimation, writable && element.selectedNodeId != null) {
             workspace.openAddAnimationForNode(element.selectedNodeId)
         }
@@ -196,7 +207,11 @@ fun Modifier.studioStageBindings(
         .arrange(StudioActions.AddUnderline, writable && DocumentMarkOps.canAddMark(element)) {
             DocumentMarkOps.addMark(element, MarkStyles.UNDERLINE)
         }
-        .shortcut(StudioActions.SelectAllElements, enabled = elementKeys && designTab) { element.selectAllOnCurrentSlide() }
+        .shortcut(StudioActions.SelectAllElements, enabled = elementKeys && designTab) {
+            workspace.runCommand(StudioActions.SelectAllElements, StudioCommandGate.Origin.Keyboard) {
+                element.selectAllOnCurrentSlide()
+            }
+        }
         .shortcut(StudioActions.NextSlide, enabled = slideKeys) { stepSlide(+1) }
         .shortcut(StudioActions.PreviousSlide, enabled = slideKeys) { stepSlide(-1) }
         // Review mode: pin a comment at the stage selection.
@@ -213,6 +228,23 @@ fun Modifier.studioStageBindings(
         }
     }
     bindings
+}
+
+/**
+ * Whether the stage's element keys (cut, copy, paste, duplicate, delete, arrange and, on the Design
+ * tab, select all) are on in the Story window right now: the stage holds the keyboard in Edit mode,
+ * with no text field, captured specimen, Layers tree, Overview, sheet or Studio chrome in the way.
+ * The same test as [studioStageBindings] makes for these keys; the Edit menu gives its items their
+ * accelerators only while it holds, so the menu and the focused binding never take one key apart.
+ */
+fun StudioWorkspaceController.stageEditKeysLive(): Boolean {
+    val element = elementController
+    val overviewOpen = overview.isVisible || this.overviewOpen
+    val sheetOpen = themeSheetOpen || insightsSettingsOpen
+    val elementKeys = !isTextEditingActive && !isKeyboardCapturedBySpecimen && isElementPickingEnabled &&
+        !element.layersTreeHasFocus
+    return elementKeys && isStageFocusedProvider() &&
+        ((!overviewOpen && !sheetOpen && !chromeHasFocus) || activeTab == StudioInspectorTab.Design)
 }
 
 /** Jumps [delta] slides from the slide on stage, to that slide's first build step. */

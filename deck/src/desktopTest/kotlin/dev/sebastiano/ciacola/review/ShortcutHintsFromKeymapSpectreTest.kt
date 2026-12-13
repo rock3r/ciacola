@@ -30,7 +30,6 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
-import javax.swing.JCheckBoxMenuItem
 import javax.swing.JMenu
 import kotlin.concurrent.thread
 import kotlin.test.Test
@@ -44,8 +43,8 @@ import org.jetbrains.jewel.foundation.JewelFlags
 import org.junit.Rule
 
 /**
- * Shortcut hints read from the keymap in real windows: the Review HUD's timeline toggle tooltip and
- * the Timeline window's menu items show the Timeline binding (F9), not the clicker's F5.
+ * Shortcut hints read from the keymap in real windows: the Review HUD's timeline toggle tooltip shows
+ * the Timeline binding, not the clicker's F5, and the Timeline window's menu writes no key into a title.
  */
 @OptIn(ExperimentalJewelApi::class)
 class ShortcutHintsFromKeymapSpectreTest {
@@ -118,14 +117,16 @@ class ShortcutHintsFromKeymapSpectreTest {
             automator.moveTo(window.x + window.width / 2, window.y + window.height - 40)
             delay(300)
 
-            // The Timeline window's items in the Window menu, read from the live Swing menu bar.
+            // The Timeline window's items in the Window menu, read from the live Swing menu bar. Docking
+            // and detaching are View ▸ Timeline Tracks and View ▸ Detached Timeline now (#512), so the
+            // timeline's own menu has no duplicate of them and no key written into a title.
             val labels = runOnEdt {
                 val menu = window.jMenuBar.getMenu(0) as JMenu
-                (0 until menu.itemCount).mapNotNull { (menu.getItem(it) as? JCheckBoxMenuItem)?.text }
+                (0 until menu.itemCount).mapNotNull { menu.getItem(it)?.text }
             }
-            assertTrue("Dock Timeline in Story Window ($timelineKey)" in labels, "Window menu: $labels")
-            assertTrue("Show Detached Timeline Window ($detachedKey)" in labels, "Window menu: $labels")
-            assertTrue(labels.none { "(F5)" in it }, "No item shows the clicker's F5: $labels")
+            assertTrue("Zoom Timeline to Fit" in labels, "Window menu: $labels")
+            assertTrue(labels.none { it.endsWith(")") }, "No item writes a key into its title: $labels")
+            assertTrue(labels.none { timelineKey in it || detachedKey in it }, "Window menu: $labels")
             runOnEdt { (window.jMenuBar.getMenu(0) as JMenu).doClick(0) }
             delay(600)
             capture(automator, window, "timeline-window-menu.png")

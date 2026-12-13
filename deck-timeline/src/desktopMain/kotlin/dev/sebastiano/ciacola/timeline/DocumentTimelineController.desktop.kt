@@ -332,6 +332,10 @@ class DocumentTimelineController(
     var pendingAddAnimationMenuRequest: Boolean by mutableStateOf(false)
         internal set
 
+    /** The transition (from, to) whose Type picker Add Transition asked to open, until that picker opens. */
+    var transitionPickerRequest: Pair<String, String>? by mutableStateOf(null)
+        internal set
+
     fun requestOpenAddAnimationMenu() {
         pendingAddAnimationMenuRequest = true
         addAnimationMenuRequestNonce++
@@ -687,6 +691,7 @@ class DocumentTimelineController(
 
     fun selectTransitionHeader(fromSlideId: String, toSlideId: String) {
         pendingAddAnimationMenuRequest = false
+        transitionPickerRequest = null
         selection = DocumentTimelineSelection.TransitionHeader(fromSlideId, toSlideId)
         expandedTextTrackId = null
         selectedFragmentAddress = null

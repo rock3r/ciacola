@@ -45,6 +45,12 @@ object StudioActions {
     val AddBuildStep: JewelAction = command("edit.addBuildStep", "Add Build Step", "Edit")
 
     /**
+     * Selects the transition from the slide on stage to the next slide and opens its Type picker in
+     * the Animate inspector (`⇧⌘T` / `Ctrl+Shift+T`, Edit ▸ Add Transition…).
+     */
+    val AddTransition: JewelAction = command("edit.addTransition", "Add Transition…", "Edit")
+
+    /**
      * Opens the request composer aimed at the selected element (or the slide when nothing is
      * selected), so the author can ask their coding agent to change it. The same composer as Review
      * mode's comments; it adds a way in, not another way to send.
@@ -60,10 +66,7 @@ object StudioActions {
     val DeckTheme: JewelAction = toggle("view.theme", "Deck Theme", "View")
     val Issues: JewelAction = toggle("view.issues", "Issues", "View")
 
-    /**
-     * Shows or hides the Review panel window. The Review window's menu item carries the accelerator;
-     * no window key handler binds it.
-     */
+    /** Shows or hides the Review panel window (View ▸ Review Panel, and the window key handlers). */
     val ReviewPanel: JewelAction = toggle("view.reviewPanel", "Review Panel", "Review")
     val PresenterView: JewelAction = toggle("view.presenter", "Presenter View", "View")
     val ReviewInspect: JewelAction = toggle("view.reviewInspect", "Review Inspect", "View")
@@ -72,6 +75,7 @@ object StudioActions {
     val Fullscreen: JewelAction = toggle("view.fullscreen", "Fullscreen", "View")
     val Overview: JewelAction = toggle("view.overview", "Overview", "View")
 
+    /** Opens the "Slide # or title" field (`⌘G` or `⌘K` / `Ctrl+G` or `Ctrl+K`). */
     val JumpToSlide: JewelAction = command("navigate.jumpToSlide", "Jump to Slide…", "Navigate")
 
     /**
@@ -281,6 +285,13 @@ object StudioActions {
     val DeleteElements: JewelAction = command("stage.delete", "Delete the Selected Elements", "Stage")
     val BringElementsForward: JewelAction = command("stage.bringForward", "Bring the Selected Elements Forward", "Stage")
     val SendElementsBackward: JewelAction = command("stage.sendBackward", "Send the Selected Elements Backward", "Stage")
+
+    /** Moves the selected elements in front of everything else in their group (`⇧⌘]` / `Ctrl+Shift+]`). */
+    val BringElementsToFront: JewelAction = command("stage.bringToFront", "Bring the Selected Elements to Front", "Stage")
+
+    /** Moves the selected elements behind everything else in their group (`⇧⌘[` / `Ctrl+Shift+[`). */
+    val SendElementsToBack: JewelAction = command("stage.sendToBack", "Send the Selected Elements to Back", "Stage")
+
     /** Opens the effect browser for the selected element on the current Build Step (`⇧⌘A` / `Ctrl+Shift+A`). */
     val AddAnimation: JewelAction = command("stage.addAnimation", "Add Animation…", "Stage")
 
@@ -293,7 +304,10 @@ object StudioActions {
     /** Plays or pauses the timeline from the stage in Edit mode (`Space`). */
     val PlayPause: JewelAction = command("stage.playPause", "Play or Pause the Timeline", "Stage")
 
-    /** Pins a review comment at the stage selection in Review mode (`C`, `⌘M` / `Ctrl+M`). */
+    /**
+     * Pins a review comment at the stage selection in Review mode (`C`, `⇧⌘M` / `Ctrl+Shift+M`).
+     * Not `⌘M`: macOS uses it to minimize the window.
+     */
     val PinReviewComment: JewelAction = command("review.pinComment", "Pin a Comment at the Selection", "Review")
 
     /** The arrow-key nudges of the stage selection: each direction by 1, 10 and 25 stage units. */
@@ -314,22 +328,24 @@ object StudioActions {
     /** The stage authoring keys, in the order the shortcut sheet lists them. */
     val StageAuthoring: List<JewelAction> = listOf(
         EditText, SelectAllElements, CutElements, CopyElements, PasteElements, DuplicateElements, DeleteElements,
-        BringElementsForward, SendElementsBackward, AddAnimation, AddHighlight, AddUnderline, PlayPause, PinReviewComment,
+        BringElementsForward, SendElementsBackward, BringElementsToFront, SendElementsToBack, AddAnimation, AddHighlight, AddUnderline, PlayPause, PinReviewComment,
     ) + Nudges.map { it.action }
 
     /**
      * Keys the shortcut sheet lists by hand with the editors and panes they belong to, so it does not
-     * show them twice: the presenting keys, [SaveEdit], [Cancel], the stage authoring keys and the
-     * [PanelKeys].
+     * show them twice: the presenting keys, [SaveEdit], [Cancel], the stage authoring keys, the
+     * playhead and inspector divider arrows, and the [PanelKeys].
      */
-    val ListedByHand: List<JewelAction> = Presenting + SaveEdit + Cancel + StageAuthoring + PanelKeys
+    val ListedByHand: List<JewelAction>
+        get() = Presenting + SaveEdit + Cancel + StageAuthoring + PanelKeys +
+            listOf(PlayheadPreviousStep, PlayheadNextStep, InspectorSplitterLeft, InspectorSplitterRight)
 
     /**
-     * Keys bound by Studio panels (the timeline, Review's composer and the Review panel's menu item)
-     * for their own focus scopes. Each one only lifts a presenting curtain, like a key with no action.
+     * Keys bound by Studio panels (the timeline and Review's composer) for their own focus scopes.
+     * Each one only lifts a presenting curtain, like a key with no action.
      */
     val PanelKeys: List<JewelAction>
-        get() = TimelineKeys + ReviewQueueComment + ReviewPanel
+        get() = TimelineKeys + ReviewQueueComment
 }
 
 /**
@@ -395,10 +411,10 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
         }.distinct().takeIf { it.isNotEmpty() }?.joinToString(" / ")
 
     /**
-     * [title] with [action]'s binding in brackets (`Show Deck Linter (F8)`), or [title] alone when
-     * [action] has no binding. Only for text that cannot show the shortcut in muted info text: native
-     * menu items that must not carry an accelerator (it would fire in addition to the window's key
-     * handler) and inline labels. Tooltips use [ShortcutTooltip] with [shortcutText] instead.
+     * [title] with [action]'s binding in brackets (`Issues (F8)`), or [title] alone when [action] has
+     * no binding. Only for inline labels that cannot show the shortcut in muted info text. Never for
+     * menu titles: a menu item takes [keyShortcut] and shows it as its accelerator. Tooltips use
+     * [ShortcutTooltip] with [shortcutText] instead.
      */
     fun labelWithShortcut(title: String, action: JewelAction): String =
         shortcutText(action)?.let { "$title ($it)" } ?: title
@@ -431,6 +447,12 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
             fun define(action: JewelAction, vararg sequences: JewelKeySequence) =
                 JewelActionDefinition(action, sequences.flatMap { listOfNotNull(it, it.numPadTwin()) }.distinct())
 
+            // A panel toggle's second key, for keyboards where the function keys need Fn. macOS only:
+            // Ctrl+Alt+letter chords are desktop shortcuts on Linux (Ctrl+Alt+T opens a terminal). On
+            // macOS this chord comes first, so menus and tooltips show it; the function key still works.
+            fun panel(action: JewelAction, functionKey: Key, chord: JewelKeySequence) =
+                if (isMac) define(action, chord, stroke(functionKey)) else define(action, stroke(functionKey))
+
             val digits = listOf(Key.One, Key.Two, Key.Three, Key.Four, Key.Five, Key.Six, Key.Seven, Key.Eight, Key.Nine)
             return listOf(
                 define(StudioActions.OpenDeck, stroke(Key.O, primary = true)),
@@ -448,25 +470,29 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                     ).toTypedArray(),
                 ),
                 define(StudioActions.AddBuildStep, stroke(Key.B, primary = true, shift = true)),
+                // Next to Add Animation (⇧⌘A) and Add Build Step (⇧⌘B).
+                define(StudioActions.AddTransition, stroke(Key.T, primary = true, shift = true)),
                 // ⌥⌘M / Ctrl+Alt+M: the "insert comment" chord of common document editors.
                 define(StudioActions.AskAgent, stroke(Key.M, primary = true, alt = true)),
                 define(StudioActions.EditMode, stroke(Key.E, primary = true, shift = true)),
                 define(StudioActions.ReviewMode, stroke(Key.R, primary = true, shift = true)),
                 // Switches to Present, like the View menu item it is the accelerator of.
                 define(StudioActions.PresentMode, stroke(Key.P, primary = true, shift = true)),
-                define(StudioActions.PresenterView, stroke(Key.F2)),
-                define(StudioActions.ReviewInspect, stroke(Key.F3)),
-                define(StudioActions.ReviewPanel, stroke(Key.F4)),
-                define(StudioActions.Timeline, stroke(Key.F9)),
-                define(StudioActions.DetachedTimeline, stroke(Key.F6)),
-                define(StudioActions.DeckTheme, stroke(Key.F7)),
-                define(StudioActions.Issues, stroke(Key.F8)),
+                // The second keys avoid macOS system chords (⌥⌘D Dock, ⌥⌘H Hide Others, ⌥⌘W Close All).
+                panel(StudioActions.PresenterView, Key.F2, stroke(Key.N, primary = true, alt = true)),
+                panel(StudioActions.ReviewInspect, Key.F3, stroke(Key.C, primary = true, alt = true)),
+                panel(StudioActions.ReviewPanel, Key.F4, stroke(Key.C, primary = true, alt = true, shift = true)),
+                panel(StudioActions.Timeline, Key.F9, stroke(Key.T, primary = true, alt = true)),
+                panel(StudioActions.DetachedTimeline, Key.F6, stroke(Key.T, primary = true, alt = true, shift = true)),
+                panel(StudioActions.DeckTheme, Key.F7, stroke(Key.E, primary = true, alt = true)),
+                panel(StudioActions.Issues, Key.F8, stroke(Key.L, primary = true, alt = true)),
                 define(StudioActions.Inspector, stroke(Key.I, primary = true, alt = true)),
                 define(StudioActions.ReducedMotion),
                 define(StudioActions.PauseAmbientLoops),
                 define(StudioActions.Fullscreen, stroke(Key.P, primary = true, alt = true)),
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
-                define(StudioActions.JumpToSlide, stroke(Key.G, primary = true)),
+                // ⌘K is the Overview's own quick jump key; outside the Overview it opens the same field as ⌘G.
+                define(StudioActions.JumpToSlide, stroke(Key.G, primary = true), stroke(Key.K, primary = true)),
                 define(StudioActions.NextSlide, stroke(Key.DirectionDown, primary = true)),
                 define(StudioActions.PreviousSlide, stroke(Key.DirectionUp, primary = true)),
                 // Slide operations. ⇧⌘N, ⇧⌘D and ⇧⌘H follow Keynote's New Slide, Duplicate and Skip Slide
@@ -531,14 +557,22 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.CopyElements, stroke(Key.C, primary = true)),
                 define(StudioActions.PasteElements, stroke(Key.V, primary = true)),
                 define(StudioActions.DuplicateElements, stroke(Key.D, primary = true)),
-                define(StudioActions.DeleteElements, stroke(Key.Delete), stroke(Key.Backspace)),
+                // The Mac "delete" key is Backspace; it comes first there, so Edit ▸ Delete shows ⌫.
+                if (isMac) {
+                    define(StudioActions.DeleteElements, stroke(Key.Backspace), stroke(Key.Delete))
+                } else {
+                    define(StudioActions.DeleteElements, stroke(Key.Delete), stroke(Key.Backspace))
+                },
                 define(StudioActions.BringElementsForward, stroke(Key.RightBracket, primary = true)),
                 define(StudioActions.SendElementsBackward, stroke(Key.LeftBracket, primary = true)),
+                define(StudioActions.BringElementsToFront, stroke(Key.RightBracket, primary = true, shift = true)),
+                define(StudioActions.SendElementsToBack, stroke(Key.LeftBracket, primary = true, shift = true)),
                 define(StudioActions.AddAnimation, stroke(Key.A, primary = true, shift = true)),
                 define(StudioActions.AddHighlight, stroke(Key.H, primary = true, shift = true, alt = true)),
                 define(StudioActions.AddUnderline, stroke(Key.U, primary = true, shift = true, alt = true)),
                 define(StudioActions.PlayPause, stroke(Key.Spacebar)),
-                define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true)),
+                // Not ⌘M, which is Minimize on macOS.
+                define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true, shift = true)),
                 // Timeline keys. The arrows and Backspace are shared with the presenting and stage keys;
                 // the focused timeline's binding is the nearer one, so it wins there. Space is PlayPause.
                 // The playhead's arrows work wherever PlayheadKeyScope allows; a nearer binding for the
