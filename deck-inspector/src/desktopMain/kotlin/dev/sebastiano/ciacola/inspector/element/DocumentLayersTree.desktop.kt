@@ -27,13 +27,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshots.SnapshotStateMap
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -63,6 +69,8 @@ import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.RovingFocusState
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -87,23 +95,51 @@ internal fun layersTreeHeightDp(rowCount: Int): Int {
     return rowCount.coerceIn(1, maxRows) * LAYER_ROW_HEIGHT_DP
 }
 
-/** One visible row of the Layers tree. */
+/** One visible row of the Layers tree, with its display name and type label already resolved. */
 internal data class LayerRow(
     val node: NodeSpec,
     val depth: Int,
     val hasChildren: Boolean,
     val presentOnBeat: Boolean,
     val firstBeat: Int,
+    val name: String,
+    val typeLabel: String,
 )
 
-/** Flattens [nodes] into Layers rows, skipping the children of [collapsed] containers. */
-internal fun buildLayerRows(nodes: List<NodeSpec>, beat: Int, collapsed: Set<String>): List<LayerRow> {
+/** The name a Layers row shows for [node] on [beat]: resolved at that build step, specimens by label. */
+internal fun layerRowName(node: NodeSpec, beat: Int, specimens: DeckSpecimenRegistry): String {
+    StudioCompositionProbe.composed(StudioCompositionProbe.LayersNodeResolved)
+    val resolved = JsonMergePatch.resolveNodeAtBeat(node, beat)
+    return InspectorDisplayNames.nodeDisplayName(
+        resolved,
+        specimenLabel = resolved.specimen?.ref?.let { specimens.find(it)?.label },
+    )
+}
+
+/**
+ * Flattens [nodes] into Layers rows, skipping the children of [collapsed] containers. Each row's name
+ * is resolved here once, so recomposing the tree (selection, hover, focus) resolves nothing (#235).
+ */
+internal fun buildLayerRows(
+    nodes: List<NodeSpec>,
+    beat: Int,
+    collapsed: Set<String>,
+    specimens: DeckSpecimenRegistry,
+): List<LayerRow> {
     val out = ArrayList<LayerRow>()
     fun visit(list: List<NodeSpec>, depth: Int, parentPresent: Boolean) {
         for (node in list) {
             val present = parentPresent && JsonMergePatch.isNodePresentAtBeat(node, beat)
             val children = node.children
-            out += LayerRow(node, depth, children.isNotEmpty(), present, InspectorDisplayNames.firstPresentBeat(node))
+            out += LayerRow(
+                node = node,
+                depth = depth,
+                hasChildren = children.isNotEmpty(),
+                presentOnBeat = present,
+                firstBeat = InspectorDisplayNames.firstPresentBeat(node),
+                name = layerRowName(node, beat, specimens),
+                typeLabel = InspectorDisplayNames.nodeTypeLabel(node),
+            )
             if (children.isNotEmpty() && node.id !in collapsed) visit(children, depth + 1, present)
         }
     }
@@ -145,6 +181,9 @@ internal fun Modifier.clickWithShift(key: Any, onClick: (shift: Boolean) -> Unit
  * Hierarchical, collapsible Layers tree (max 168dp with its own scrollbar): type glyphs, plain
  * display names (raw IDs in tooltips), `Shift+Click` multi-select, and dimmed rows with a
  * `Go to Build N` action for nodes absent on the current beat.
+ *
+ * The tree stays an eager [Column] rather than a lazy list: its single-Tab-stop arrow navigation
+ * draws the ring on, and scrolls to, rows that a lazy list would not have composed (#235).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -152,10 +191,20 @@ internal fun DocumentLayersTree(
     controller: DocumentElementInspectorController,
     specimens: DeckSpecimenRegistry = controller.specimens,
 ) {
-    val slide = controller.activeSlide() ?: return
-    val beat = controller.activeBeat
+    StudioCompositionProbe.composed(StudioCompositionProbe.LayersTreeRoot)
+    // Equal slides compare equal: an edit to another slide or the theme leaves the tree alone.
+    val activeSlide by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.activeSlide() } }
+    val slide = activeSlide ?: return
     val collapsed = remember(slide.id) { mutableStateMapOf<String, Boolean>() }
-    val rows = buildLayerRows(slide.nodes, beat, collapsed.filterValues { it }.keys)
+    val currentSpecimens by rememberUpdatedState(specimens)
+    // Every input is snapshot state, so the rows, and each node's resolved name, are rebuilt once per
+    // change of the slide, the build step, the collapsed set or the specimens, never per recomposition.
+    val rows by remember(controller, collapsed) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val nodes = activeSlide?.nodes.orEmpty()
+            buildLayerRows(nodes, controller.activeBeat, collapsed.filterValues { it }.keys, currentSpecimens)
+        }
+    }
     val colors = JewelTheme.globalColors
     val accent = inspectorAccent()
     val scroll = rememberScrollState()
@@ -175,13 +224,6 @@ internal fun DocumentLayersTree(
             }
             val roving = rememberRovingFocusState()
             val ring = rememberAccessibleFocusRingColor()
-            fun rowName(row: LayerRow): String {
-                val resolved = JsonMergePatch.resolveNodeAtBeat(row.node, beat)
-                return InspectorDisplayNames.nodeDisplayName(
-                    resolved,
-                    specimenLabel = resolved.specimen?.ref?.let { specimens.find(it)?.label },
-                )
-            }
             val rowHeightPx = with(LocalDensity.current) { LAYER_ROW_HEIGHT_DP.dp.roundToPx() }
             // Keep the highlighted row in view while the arrows move it.
             LaunchedEffect(roving.current, roving.hasFocus) {
@@ -212,136 +254,16 @@ internal fun DocumentLayersTree(
                                 else -> false
                             }
                         },
-                        itemLabel = { rowName(rows[it]) },
+                        itemLabel = { rows[it].name },
                     ) { index, event -> controller.selectNode(rows[index].node.id, additive = event.isShiftPressed) }
                     .testTag("ciacola-doc-layers-list")
                     .verticalScroll(scroll)
                     .padding(end = 10.dp),
             ) {
                 rows.forEachIndexed { index, row ->
-                    val node = row.node
-                    val isSelected = node.id in controller.selectedNodeIds
-                    val isPrimary = node.id == controller.selectedNodeId
-                    val typeLabel = InspectorDisplayNames.nodeTypeLabel(node)
-                    val name = rowName(row)
-                    val rowInteraction = remember(node.id) { MutableInteractionSource() }
-                    val rowHovered by rowInteraction.collectIsHoveredAsState()
-                    CiacolaContextMenuArea(
-                        entries = {
-                            val targetIds = if (node.id in controller.selectedNodeIds) {
-                                controller.selectedNodeIds
-                            } else {
-                                setOf(node.id)
-                            }
-                            DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds)
-                        },
-                    ) {
-                    InspectorTooltip("$name · $typeLabel") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(LAYER_ROW_HEIGHT_DP.dp)
-                                .clip(RoundedCornerShape(InspectorTokens.Corner))
-                                .rovingFocusItem(roving, index, ring, cornerRadius = InspectorTokens.Corner)
-                                .then(
-                                    when {
-                                        isPrimary -> Modifier.background(accent.copy(alpha = 0.20f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner))
-                                        isSelected -> Modifier.background(accent.copy(alpha = 0.12f))
-                                        else -> Modifier
-                                    },
-                                )
-                                .pointerInput(node.id) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                                            if (event.type == PointerEventType.Press &&
-                                                event.buttons.isSecondaryPressed &&
-                                                node.id !in controller.selectedNodeIds
-                                            ) {
-                                                controller.selectNode(node.id)
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(start = (4 + row.depth * 12).dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            if (row.hasChildren) {
-                                val isCollapsed = collapsed[node.id] == true
-                                Box(
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .focusProperties { canFocus = false }
-                                        .clickable(
-                                            indication = null,
-                                            interactionSource = null,
-                                            role = Role.Button,
-                                            onClick = { collapsed[node.id] = !isCollapsed },
-                                        )
-                                        .semantics {
-                                            contentDescription = if (isCollapsed) "Expand $name" else "Collapse $name"
-                                            stateDescription = if (isCollapsed) "Collapsed" else "Expanded"
-                                        }
-                                        .testTag("ciacola-doc-node-toggle-${node.id}"),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        key = if (isCollapsed) AllIconsKeys.General.ChevronRight else AllIconsKeys.General.ChevronDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                            } else {
-                                Spacer(Modifier.width(12.dp))
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .hoverable(rowInteraction)
-                                    .clickWithShift(node.id) { shift ->
-                                        roving.current = index
-                                        controller.selectNode(node.id, additive = shift)
-                                        // A clicked layer is edited on the stage: the arrows nudge it
-                                        // there, not whatever held the keyboard before (the timeline).
-                                        DocumentElementArrangeOps.hostCallbacksFor(controller)?.onRequestStageFocus?.invoke()
-                                    }
-                                    .semantics {
-                                        role = Role.Button
-                                        selected = isSelected
-                                        contentDescription = "$name, $typeLabel"
-                                        val rowState = buildList {
-                                            if (!row.presentOnBeat) add("hidden on current build step")
-                                            if (row.hasChildren) add(if (collapsed[node.id] == true) "collapsed" else "expanded")
-                                        }.joinToString(", ")
-                                        if (rowState.isNotEmpty()) {
-                                            stateDescription = rowState
-                                        }
-                                        onClick { controller.selectNode(node.id); true }
-                                    }
-                                    .alpha(if (row.presentOnBeat) 1f else 0.45f)
-                                    .testTag("ciacola-doc-node-item-${node.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                InspectorGlyphIcon(layerGlyph(node), tint = colors.text.info, size = 13.dp)
-                                Text(
-                                    text = name,
-                                    style = inspectorBodyStyle(),
-                                    fontWeight = if (isPrimary) FontWeight.Medium else FontWeight.Normal,
-                                    color = colors.text.normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            // Dimming already says "absent"; the link only appears on hover or selection.
-                            if (!row.presentOnBeat && row.firstBeat != beat && (rowHovered || isSelected)) {
-                                GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${node.id}")
-                            }
-                        }
-                    }
+                    // Keyed by node: a row keeps its hover state when rows above it come or go.
+                    key(row.node.id) {
+                        LayerTreeRow(controller, row, index, roving, collapsed, accent, ring)
                     }
                 }
             }
@@ -350,6 +272,147 @@ internal fun DocumentLayersTree(
                     scrollState = scroll,
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
                 )
+            }
+        }
+    }
+}
+
+/** One Layers row. Its own scope: hovering, selecting or moving the ring recomposes rows, not the tree. */
+@Composable
+private fun LayerTreeRow(
+    controller: DocumentElementInspectorController,
+    row: LayerRow,
+    index: Int,
+    roving: RovingFocusState,
+    collapsed: SnapshotStateMap<String, Boolean>,
+    accent: Color,
+    ring: Color,
+) {
+    val colors = JewelTheme.globalColors
+    // A keyed row can move (a container above it collapses): the click handler reads the current index.
+    val currentIndex by rememberUpdatedState(index)
+    val beat = controller.activeBeat
+    val node = row.node
+    val isSelected = node.id in controller.selectedNodeIds
+    val isPrimary = node.id == controller.selectedNodeId
+    val typeLabel = row.typeLabel
+    val name = row.name
+    val rowInteraction = remember(node.id) { MutableInteractionSource() }
+    val rowHovered by rowInteraction.collectIsHoveredAsState()
+    CiacolaContextMenuArea(
+        entries = {
+            val targetIds = if (node.id in controller.selectedNodeIds) {
+                controller.selectedNodeIds
+            } else {
+                setOf(node.id)
+            }
+            DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds)
+        },
+    ) {
+        InspectorTooltip("$name · $typeLabel") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(LAYER_ROW_HEIGHT_DP.dp)
+                    .clip(RoundedCornerShape(InspectorTokens.Corner))
+                    .rovingFocusItem(roving, index, ring, cornerRadius = InspectorTokens.Corner)
+                    .then(
+                        when {
+                            isPrimary -> Modifier.background(accent.copy(alpha = 0.20f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner))
+                            isSelected -> Modifier.background(accent.copy(alpha = 0.12f))
+                            else -> Modifier
+                        },
+                    )
+                    .pointerInput(node.id) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.type == PointerEventType.Press &&
+                                    event.buttons.isSecondaryPressed &&
+                                    node.id !in controller.selectedNodeIds
+                                ) {
+                                    controller.selectNode(node.id)
+                                }
+                            }
+                        }
+                    }
+                    .padding(start = (4 + row.depth * 12).dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (row.hasChildren) {
+                    val isCollapsed = collapsed[node.id] == true
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .focusProperties { canFocus = false }
+                            .clickable(
+                                indication = null,
+                                interactionSource = null,
+                                role = Role.Button,
+                                onClick = { collapsed[node.id] = !isCollapsed },
+                            )
+                            .semantics {
+                                contentDescription = if (isCollapsed) "Expand $name" else "Collapse $name"
+                                stateDescription = if (isCollapsed) "Collapsed" else "Expanded"
+                            }
+                            .testTag("ciacola-doc-node-toggle-${node.id}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            key = if (isCollapsed) AllIconsKeys.General.ChevronRight else AllIconsKeys.General.ChevronDown,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(12.dp))
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .hoverable(rowInteraction)
+                        .clickWithShift(node.id) { shift ->
+                            roving.current = currentIndex
+                            controller.selectNode(node.id, additive = shift)
+                            // A clicked layer is edited on the stage: the arrows nudge it
+                            // there, not whatever held the keyboard before (the timeline).
+                            DocumentElementArrangeOps.hostCallbacksFor(controller)?.onRequestStageFocus?.invoke()
+                        }
+                        .semantics {
+                            role = Role.Button
+                            selected = isSelected
+                            contentDescription = "$name, $typeLabel"
+                            val rowState = buildList {
+                                if (!row.presentOnBeat) add("hidden on current build step")
+                                if (row.hasChildren) add(if (collapsed[node.id] == true) "collapsed" else "expanded")
+                            }.joinToString(", ")
+                            if (rowState.isNotEmpty()) {
+                                stateDescription = rowState
+                            }
+                            onClick { controller.selectNode(node.id); true }
+                        }
+                        .alpha(if (row.presentOnBeat) 1f else 0.45f)
+                        .testTag("ciacola-doc-node-item-${node.id}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    InspectorGlyphIcon(layerGlyph(node), tint = colors.text.info, size = 13.dp)
+                    Text(
+                        text = name,
+                        style = inspectorBodyStyle(),
+                        fontWeight = if (isPrimary) FontWeight.Medium else FontWeight.Normal,
+                        color = colors.text.normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // Dimming already says "absent"; the link only appears on hover or selection.
+                if (!row.presentOnBeat && row.firstBeat != beat && (rowHovered || isSelected)) {
+                    GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${node.id}")
+                }
             }
         }
     }

@@ -27,14 +27,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -69,11 +75,13 @@ import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -160,25 +168,38 @@ fun DocumentDeckLintPanel(
     onSendToReview: ((DocumentLintIssue, editBeforeSending: Boolean) -> Unit)? = null,
     onRestoreStageFocus: (() -> Unit)? = null,
 ) {
-    val storeRev = controller.store.revision
-    val ignoreRev = controller.ignoreRevision
-    val currentSpecimensEpoch = controller.specimensEpoch
+    StudioCompositionProbe.composed(StudioCompositionProbe.IssuesPanelRoot)
     val colors = JewelTheme.globalColors
     val listState = rememberLazyListState()
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
-    var lastObservedSpecimensEpoch by remember(controller) { mutableLongStateOf(currentSpecimensEpoch) }
     var showHidden by remember(controller) { mutableStateOf(false) }
     var hideError by remember(controller) { mutableStateOf<String?>(null) }
     var altModifierHeld by remember { mutableStateOf(false) }
+    val currentThemeNamesProvider by rememberUpdatedState(themeNamesProvider)
+    // The root reads only what it shows: an edit that leaves the listed issues, their sentences and the
+    // hidden count equal does not recompose it (#229). Every input below is snapshot state.
+    val model by remember(controller) {
+        derivedStateOf(structuralEqualityPolicy()) { controller.issuesPanelModel(showHidden) }
+    }
 
-    LaunchedEffect(autoAuditCurrentSlide, currentSlideIndex, storeRev, controller.isPaused, currentSpecimensEpoch) {
-        val epochChanged = currentSpecimensEpoch != lastObservedSpecimensEpoch
-        lastObservedSpecimensEpoch = currentSpecimensEpoch
-        if (autoAuditCurrentSlide && !controller.isPaused && !controller.isAuditing) {
-            if (!epochChanged || controller.shouldAutoAuditOnSpecimensEpoch(currentSpecimensEpoch)) {
-                controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNamesProvider())
+    // Each edit, pause change or specimens change checks the current slide again. The effect follows
+    // those values itself, so the root does not read them (#229); collectLatest cancels an older check
+    // the way a restarted LaunchedEffect did.
+    // Written only by the effect below, never read in composition.
+    var lastObservedSpecimensEpoch by remember(controller) {
+        mutableLongStateOf(Snapshot.withoutReadObservation { controller.specimensEpoch })
+    }
+    LaunchedEffect(controller, autoAuditCurrentSlide, currentSlideIndex) {
+        snapshotFlow { AutoAuditTrigger(controller.store.revision, controller.isPaused, controller.specimensEpoch) }
+            .collectLatest { trigger ->
+                val epochChanged = trigger.specimensEpoch != lastObservedSpecimensEpoch
+                lastObservedSpecimensEpoch = trigger.specimensEpoch
+                if (autoAuditCurrentSlide && !controller.isPaused && !controller.isAuditing) {
+                    if (!epochChanged || controller.shouldAutoAuditOnSpecimensEpoch(trigger.specimensEpoch)) {
+                        controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = currentThemeNamesProvider())
+                    }
+                }
             }
-        }
     }
 
     fun checkDeck() {
@@ -196,8 +217,9 @@ fun DocumentDeckLintPanel(
     }
 
     // Loads the deck's hide rules when the panel opens and whenever they change.
-    LaunchedEffect(controller, ignoreRev) { controller.reloadHideRules() }
-    val hiddenIssues = controller.hiddenIssues
+    LaunchedEffect(controller) {
+        snapshotFlow { controller.ignoreRevision }.collect { controller.reloadHideRules() }
+    }
 
     fun hide(issue: DocumentLintIssue) {
         hideError = when (val res = controller.hideInsight(issue)) {
@@ -242,7 +264,7 @@ fun DocumentDeckLintPanel(
             controller = controller,
             compactHorizontal = compactHorizontal,
             isCheckingCopyInsights = isCheckingCopyInsights,
-            hiddenCount = hiddenIssues.size,
+            hiddenCount = model.hiddenCount,
             showingHidden = showHidden,
             onToggleHidden = { showHidden = !showHidden },
             onCheckDeck = ::checkDeck,
@@ -258,132 +280,169 @@ fun DocumentDeckLintPanel(
                 }
             },
         )
-        if (controller.isAuditing || isCheckingCopyInsights) {
-            val fraction = if (controller.isAuditing) controller.progress.coerceIn(0.02f, 1f) else 0.9f
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .background(colors.borders.normal.copy(alpha = 0.45f))
-                    .testTag("ciacola-doc-lint-progress-bar"),
-            ) {
-                Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(inspectorAccent()))
-            }
-        }
-        if (controller.isPaused) {
-            val pausedMessage = if (controller.hasPausedAudit) {
-                "Deck check paused while presenting — resumes automatically on exit."
-            } else {
-                "Deck checks paused while presenting."
-            }
-            Text(
-                pausedMessage,
-                style = inspectorBodyStyle(),
-                color = colors.text.info,
-                modifier = Modifier
-                    .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
-                    .testTag("ciacola-doc-lint-paused-banner"),
-            )
-        }
-        hideError?.let { err ->
-            Text(
-                err,
-                style = inspectorBodyStyle(),
-                color = colors.outlines.error,
-                modifier = Modifier
-                    .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
-                    .testTag("ciacola-doc-lint-hide-error"),
-            )
-        }
-        controller.lastError?.let { err ->
-            Text(
-                "The check stopped: $err",
-                style = inspectorBodyStyle(),
-                color = colors.outlines.error,
-                modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
-            )
-        }
-        if (!controller.isPaused && copyInsightsError != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
-                    .testTag("ciacola-doc-lint-copy-error"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Copy check failed: $copyInsightsError",
-                    style = inspectorBodyStyle(),
-                    color = colors.outlines.error,
-                    modifier = Modifier.weight(1f),
-                )
-                onOpenInsightsSettings?.let { openSettings ->
-                    LintRowButton(
-                        label = "Configure…",
-                        testTag = "ciacola-doc-lint-copy-error-configure",
-                        onClick = openSettings,
-                    )
-                }
-            }
-        }
+        LintStatusRows(
+            controller = controller,
+            isCheckingCopyInsights = isCheckingCopyInsights,
+            hideError = hideError,
+            copyInsightsError = copyInsightsError,
+            onOpenInsightsSettings = onOpenInsightsSettings,
+        )
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
 
-        val document = controller.store.document
-        run {
-            val filtered = controller.filteredIssues
-            val shownHidden = if (showHidden) hiddenIssues.filter { controller.severityFilter.accepts(it.severity) } else emptyList()
-            val listed = if (shownHidden.isEmpty()) filtered else (filtered + shownHidden).sortedWith(LintIssueOrder)
-            val groups = remember(listed, storeRev) { groupLintIssuesBySlide(listed, document) }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (groups.isEmpty()) {
-                    LintEmptyState(
-                        controller = controller,
-                        hasCopyInsightsError = copyInsightsError != null,
-                        hiddenCount = hiddenIssues.size,
-                    )
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize().padding(end = 10.dp).testTag("ciacola-doc-lint-list"),
-                    ) {
-                        for (group in groups) {
-                            val isCollapsed = collapsed[group.slideId] == true
-                            item(key = "group-${group.slideId}", contentType = "lint-group-header") {
-                                LintGroupHeader(group, isCollapsed) { collapsed[group.slideId] = !isCollapsed }
-                            }
-                            if (!isCollapsed) {
-                                items(group.issues, key = { it.id }, contentType = { "lint-issue" }) { issue ->
-                                    LintIssueRow(
-                                        issue = issue,
-                                        sentence = plainLintSentence(issue, document),
-                                        selected = controller.selectedIssueId == issue.id,
-                                        compactHorizontal = compactHorizontal,
-                                        altModifierHeldProvider = { altModifierHeld },
-                                        onShow = {
+        val groups = model.groups
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (groups.isEmpty()) {
+                LintEmptyState(
+                    controller = controller,
+                    hasCopyInsightsError = copyInsightsError != null,
+                    hiddenCount = model.hiddenCount,
+                )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(end = 10.dp).testTag("ciacola-doc-lint-list"),
+                ) {
+                    for (groupModel in groups) {
+                        val group = groupModel.group
+                        val isCollapsed = collapsed[group.slideId] == true
+                        item(key = "group-${group.slideId}", contentType = "lint-group-header") {
+                            LintGroupHeader(group, isCollapsed) { collapsed[group.slideId] = !isCollapsed }
+                        }
+                        if (!isCollapsed) {
+                            // Rows arrive with their sentence, fix and hidden state worked out: nothing is
+                            // filtered or looked up per row here (#235).
+                            items(groupModel.rows, key = { it.issue.id }, contentType = { "lint-issue" }) { row ->
+                                val issue = row.issue
+                                LintIssueRow(
+                                    issue = issue,
+                                    sentence = row.sentence,
+                                    selected = controller.selectedIssueId == issue.id,
+                                    compactHorizontal = compactHorizontal,
+                                    altModifierHeldProvider = { altModifierHeld },
+                                    onShow = {
+                                        controller.selectedIssueId = issue.id
+                                        onJumpToIssue?.invoke(issue)
+                                    },
+                                    fixDescription = row.fixDescription,
+                                    onFix = { controller.fixIssue(issue) },
+                                    onSendToReview = onSendToReview?.let { handler ->
+                                        { editBeforeSending ->
                                             controller.selectedIssueId = issue.id
-                                            onJumpToIssue?.invoke(issue)
-                                        },
-                                        onFix = lintFixDescription(issue)?.let { desc -> desc to { controller.fixIssue(issue); Unit } },
-                                        onSendToReview = onSendToReview?.let { handler ->
-                                            { editBeforeSending ->
-                                                controller.selectedIssueId = issue.id
-                                                handler(issue, editBeforeSending)
-                                            }
-                                        },
-                                        hidden = showHidden && controller.isHidden(issue),
-                                        onHide = { hide(issue) },
-                                        onUnhide = { unhide(issue) },
-                                    )
-                                }
+                                            handler(issue, editBeforeSending)
+                                        }
+                                    },
+                                    hidden = row.hidden,
+                                    onHide = { hide(issue) },
+                                    onUnhide = { unhide(issue) },
+                                )
                             }
                         }
                     }
-                    VerticalScrollbar(
-                        scrollState = listState,
-                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                    )
                 }
+                VerticalScrollbar(
+                    scrollState = listState,
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                )
+            }
+        }
+    }
+}
+
+/** What re-runs the automatic check of the current slide. */
+private data class AutoAuditTrigger(val revision: Long, val isPaused: Boolean, val specimensEpoch: Long)
+
+/** What the Issues root shows: the grouped rows and how many Insights are hidden. */
+@Immutable
+private data class IssuesPanelModel(val groups: List<LintGroupModel>, val hiddenCount: Int)
+
+private fun DocumentDeckLintController.issuesPanelModel(showHidden: Boolean): IssuesPanelModel {
+    val hidden = hiddenIssues
+    val filter = severityFilter
+    val shownHidden = if (showHidden) hidden.filter { filter.accepts(it.severity) } else emptyList()
+    val filtered = filteredIssues
+    val listed = if (shownHidden.isEmpty()) filtered else (filtered + shownHidden).sortedWith(LintIssueOrder)
+    return IssuesPanelModel(
+        groups = lintGroupModels(listed, store.document) { showHidden && isHidden(it) },
+        hiddenCount = hidden.size,
+    )
+}
+
+/** Paused, error and progress rows under the toolbar; audit progress recomposes only these. */
+@Composable
+private fun LintStatusRows(
+    controller: DocumentDeckLintController,
+    isCheckingCopyInsights: Boolean,
+    hideError: String?,
+    copyInsightsError: String?,
+    onOpenInsightsSettings: (() -> Unit)?,
+) {
+    val colors = JewelTheme.globalColors
+    if (controller.isAuditing || isCheckingCopyInsights) {
+        val fraction = if (controller.isAuditing) controller.progress.coerceIn(0.02f, 1f) else 0.9f
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(colors.borders.normal.copy(alpha = 0.45f))
+                .testTag("ciacola-doc-lint-progress-bar"),
+        ) {
+            Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(inspectorAccent()))
+        }
+    }
+    if (controller.isPaused) {
+        val pausedMessage = if (controller.hasPausedAudit) {
+            "Deck check paused while presenting — resumes automatically on exit."
+        } else {
+            "Deck checks paused while presenting."
+        }
+        Text(
+            pausedMessage,
+            style = inspectorBodyStyle(),
+            color = colors.text.info,
+            modifier = Modifier
+                .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
+                .testTag("ciacola-doc-lint-paused-banner"),
+        )
+    }
+    hideError?.let { err ->
+        Text(
+            err,
+            style = inspectorBodyStyle(),
+            color = colors.outlines.error,
+            modifier = Modifier
+                .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
+                .testTag("ciacola-doc-lint-hide-error"),
+        )
+    }
+    controller.lastError?.let { err ->
+        Text(
+            "The check stopped: $err",
+            style = inspectorBodyStyle(),
+            color = colors.outlines.error,
+            modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
+        )
+    }
+    if (!controller.isPaused && copyInsightsError != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp)
+                .testTag("ciacola-doc-lint-copy-error"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Copy check failed: $copyInsightsError",
+                style = inspectorBodyStyle(),
+                color = colors.outlines.error,
+                modifier = Modifier.weight(1f),
+            )
+            onOpenInsightsSettings?.let { openSettings ->
+                LintRowButton(
+                    label = "Configure…",
+                    testTag = "ciacola-doc-lint-copy-error-configure",
+                    onClick = openSettings,
+                )
             }
         }
     }
@@ -600,7 +659,8 @@ private fun LintIssueRow(
     compactHorizontal: Boolean,
     altModifierHeldProvider: () -> Boolean,
     onShow: () -> Unit,
-    onFix: Pair<String, () -> Unit>?,
+    fixDescription: String?,
+    onFix: () -> Unit,
     onSendToReview: ((editBeforeSending: Boolean) -> Unit)?,
     hidden: Boolean = false,
     onHide: () -> Unit,
@@ -643,8 +703,8 @@ private fun LintIssueRow(
             } else if (isInsight) {
                 add(ContextMenuItem("Hide") { onHide() })
             }
-            if (onFix != null) {
-                add(ContextMenuItem("Fix") { onFix.second() })
+            if (fixDescription != null) {
+                add(ContextMenuItem("Fix") { onFix() })
             }
             add(ContextMenuItem("Show on slide") { onShow() })
         }
@@ -674,13 +734,13 @@ private fun LintIssueRow(
                 )
             }
         }
-        if (onFix != null && revealOptionalActions) {
-            InspectorTooltip(onFix.first) {
+        if (fixDescription != null && revealOptionalActions) {
+            InspectorTooltip(fixDescription) {
                 LintRowButton(
                     label = "Fix",
                     testTag = "ciacola-doc-lint-fix-${issue.id}",
                     onFocusedChanged = { actionChildFocused = it },
-                    onClick = onFix.second,
+                    onClick = onFix,
                 )
             }
         }
