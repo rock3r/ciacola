@@ -401,7 +401,10 @@ private fun LintToolbar(
     onCheckDeck: () -> Unit,
     onCheckSlide: () -> Unit,
 ) {
-    val filters: @Composable () -> Unit = {
+    // With no issues at all the filter would only read `All 0, Errors 0, Warnings 0, Insights 0`,
+    // so it appears with the first issue.
+    val filters: @Composable () -> Unit = filters@{
+        if (controller.issues.isEmpty()) return@filters
         InspectorSegmented(
             options = LintSeverityFilter.entries,
             selected = controller.severityFilter,

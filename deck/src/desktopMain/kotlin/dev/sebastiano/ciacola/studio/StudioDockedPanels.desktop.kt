@@ -51,6 +51,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintPanel
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.timeline.DocumentTransportIconButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.awt.Cursor
@@ -215,25 +216,29 @@ private fun BottomDockTabChip(
     }
 }
 
-/** Trailing summary + close button rendered on the docked bottom header when Issues is active. */
+/**
+ * The control at the right of the docked bottom header when Issues is active. It is the Timeline
+ * tab's own collapse control (same icon, same place): it closes Issues and collapses the dock to
+ * the header band, as the Timeline tab's control does for the timeline.
+ */
 @Composable
 fun StudioBottomIssuesDockHeaderTrailing(
     workspace: StudioWorkspaceController,
 ) {
-    // Counts live in the Issues filter pills only (no duplicate header summary).
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AppBarButton(
-            icon = AllIconsKeys.Actions.Close,
-            label = null,
-            tooltip = "Close issues",
-            shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
-            testTag = "ciacola-issues-dock-close",
-            onClick = { workspace.issuesDockOpen = false },
-        )
-    }
+    // Counts live in the Issues filter only (no duplicate header summary).
+    DocumentTransportIconButton(
+        icon = AllIconsKeys.General.CollapseComponent,
+        contentDescription = "Collapse issues",
+        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
+        testTag = "ciacola-issues-dock-close",
+        onClick = { workspace.collapseIssuesDock() },
+    )
+}
+
+/** Closes the docked Issues tab and collapses the bottom dock to the header band. */
+internal fun StudioWorkspaceController.collapseIssuesDock() {
+    issuesDockOpen = false
+    timelineWindow?.timelineExpanded = false
 }
 
 internal fun rawSlideIndexForPresented(
