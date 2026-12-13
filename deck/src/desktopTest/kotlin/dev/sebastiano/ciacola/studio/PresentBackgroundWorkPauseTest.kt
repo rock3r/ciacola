@@ -215,6 +215,14 @@ class PresentBackgroundWorkPauseTest {
             mainClock.advanceTimeByFrame()
             mainClock.advanceTimeByFrame()
 
+            // The open Issues dock checks the current slide at once. That check runs on a background thread and
+            // holds the engine until it ends, so a full-deck audit started now would wait for it in real time,
+            // not in test frames. Wait until the check has published, so the frames below drive the audit alone.
+            waitUntil(timeoutMillis = 10_000) {
+                mainClock.advanceTimeByFrame()
+                lintController.auditScope == LintAuditScope.Slide
+            }
+
             // Start a full-deck audit on appScope (as StudioBottomIssuesDockBody does) and advance two slides.
             runOnIdle {
                 lintController.startFullDeckAudit(scope = appScope, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
