@@ -462,7 +462,7 @@ class DocumentThemeInspectorController(
             lastCopyStatus = "Source deck '${sourceDocument.id}' contains no themes to copy."
             return false
         }
-        val ok = applyMutation("Copy themes from ${sourceDocument.id}", useActiveGesture = false) { doc ->
+        val ok = applyMutation("Copy themes", useActiveGesture = false) { doc ->
             val nextThemes = if (replaceExisting) {
                 LinkedHashMap(sourceDocument.themes)
             } else {

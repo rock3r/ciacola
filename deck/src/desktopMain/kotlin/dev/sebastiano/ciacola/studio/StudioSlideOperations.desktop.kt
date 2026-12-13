@@ -32,6 +32,9 @@ internal val StudioWorkspaceController.canEditSlides: Boolean
 internal val StudioWorkspaceController.presentedSlideId: String?
     get() = timelineController.currentPresentedSlideId ?: elementController.activeSlide()?.id
 
+/** Why Delete Slide or Skip Slide was refused on the last slide that plays. */
+internal const val LAST_PLAYING_SLIDE_MESSAGE: String = "A deck needs at least one slide that plays."
+
 private fun DeckDocument.slide(id: String): SlideSpec? = slides.firstOrNull { it.id == id }
 
 private fun slideName(slide: SlideSpec?, fallback: String): String =
@@ -63,7 +66,10 @@ private fun StudioWorkspaceController.slideEdit(label: String, transform: (DeckD
     commitOtherActiveGestures()
     elementController.commitLiveTextEdit()
     val ok = store.edit(label, transform)
-    if (ok) timelineController.refreshSnapshot()
+    if (ok) {
+        timelineController.refreshSnapshot()
+        dismissEditNotice()
+    }
     return ok
 }
 
@@ -82,23 +88,24 @@ internal fun StudioWorkspaceController.duplicateSlide(slideId: String? = present
     var created: String? = null
     val ok = slideEdit("Duplicate slide") { doc -> DeckSlideEdits.duplicateSlide(doc, source).also { created = it.second }.first }
     val copy = created?.takeIf { ok } ?: return null
+    // The copy is now the presented slide, and Edit ▸ Undo names the change: no message is needed.
     showSlide(copy)
-    showShortcutToast("Duplicated ${slideName(store.document.slide(source), source)}")
     return copy
 }
 
 /**
  * Deletes [slideId] and fixes what referred to it (see [DeckSlideEdits.deleteSlide]), then shows the
- * slide that took its place. The toast lists the fix-ups and any lint issue the deletion added.
+ * slide that took its place. When the deletion also changed other slides or added lint issues, the
+ * banner under the App Bar says so: the stage does not show those changes.
  */
 internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedSlideId): Boolean {
     val target = slideId ?: return false
     val before = store.document
     if (!DeckSlideEdits.canDeleteSlide(before, target)) {
-        showShortcutToast("A deck needs at least one slide that plays")
+        showNotice(LAST_PLAYING_SLIDE_MESSAGE, StudioNotice.Kind.Warning)
         return false
     }
-    val name = slideName(before.slide(target), target)
+    val name = before.slide(target)?.title?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "the slide"
     val index = before.slides.indexOfFirst { it.id == target }
     val issuesBefore = store.lintIssues.mapTo(HashSet()) { it.code to it.address }
     val specimens = elementController.specimens
@@ -110,11 +117,15 @@ internal fun StudioWorkspaceController.deleteSlide(slideId: String? = presentedS
     next?.let { showSlide(it.id) }
     val newIssues = store.lintIssues.count { (it.code to it.address) !in issuesBefore }
     val parts = buildList {
-        add("Deleted $name")
-        addAll(report.describe())
+        addAll(
+            report.describe { id ->
+                before.slide(id)?.title?.takeIf { it.isNotBlank() }?.let { "“$it”" }
+                    ?: "slide ${before.slides.indexOfFirst { it.id == id } + 1}"
+            },
+        )
         if (newIssues > 0) add("$newIssues new issue(s), see Issues")
     }
-    showShortcutToast(parts.joinToString(" · "))
+    if (parts.isNotEmpty()) showNotice("Deleted $name. ${parts.joinToString(". ")}.", StudioNotice.Kind.Information)
     return true
 }
 
@@ -142,7 +153,7 @@ internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId
     val target = slideId ?: return false
     val doc = store.document
     if (skipped && !DeckSlideEdits.canSkipSlide(doc, target)) {
-        showShortcutToast("A deck needs at least one slide that plays")
+        showNotice(LAST_PLAYING_SLIDE_MESSAGE, StudioNotice.Kind.Warning)
         return false
     }
     val index = doc.slides.indexOfFirst { it.id == target }
@@ -151,8 +162,8 @@ internal fun StudioWorkspaceController.setSlideSkipped(skipped: Boolean, slideId
     if (skipped) {
         val slides = store.document.slides
         val next = slides.drop(index + 1).firstOrNull { !it.skipped } ?: slides.take(index).lastOrNull { !it.skipped }
+        // The Overview and Edit ▸ Slide ▸ Skipped Slides show the slide as skipped: no message is needed.
         next?.let { showSlide(it.id) }
-        showShortcutToast("Skipped ${slideName(doc.slide(target), target)} · unskip it from Edit ▸ Slide ▸ Skipped Slides")
     } else {
         showSlide(target)
     }

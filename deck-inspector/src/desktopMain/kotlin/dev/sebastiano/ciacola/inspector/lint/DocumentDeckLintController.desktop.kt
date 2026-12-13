@@ -560,7 +560,7 @@ class DocumentDeckLintController(
         if (store.isReadOnly) return false
         val nodeId = issue.nodeId ?: return false
         val patch = lintFixPatch(issue, store.document) ?: return false
-        val ok = store.edit("Fix: ${lintFixDescription(issue) ?: issue.code}") { doc ->
+        val ok = store.edit("Fix issue") { doc ->
             val anchorBeats = doc.slides.firstOrNull { it.id == issue.slideId }
                 ?.let { JsonMergePatch.referencedNodeAnchorBeats(it, nodeId) }
                 .orEmpty()

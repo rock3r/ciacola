@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorFilter
+import dev.sebastiano.ciacola.document.HistoryActionNames
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
@@ -130,7 +131,19 @@ data class StudioAppBarModel(
     val styleGuidePicker: StyleGuidePickerModel? = null,
     /** Whether the author's coding agent is listening; `null` hides the agent status. */
     val agent: ReviewAgentSnapshot? = null,
-)
+    /** History label of the change Undo would undo (`DeckDocumentStore.undoLabel`), or `null`. */
+    val undoLabel: String? = null,
+    /** History label of the change Redo would redo (`DeckDocumentStore.redoLabel`), or `null`. */
+    val redoLabel: String? = null,
+) {
+    /** `Undo Move slide`, or plain `Undo` when there is nothing to undo. */
+    val undoTitle: String
+        get() = HistoryActionNames.undoTitle(undoLabel.takeIf { canUndo })
+
+    /** `Redo Delete slide`, or plain `Redo` when there is nothing to redo. */
+    val redoTitle: String
+        get() = HistoryActionNames.redoTitle(redoLabel.takeIf { canRedo })
+}
 
 /** Callbacks invoked by the App Bar controls. */
 class StudioAppBarActions(
@@ -351,7 +364,7 @@ private fun AppBarSlotContent(
         AppBarSlot.Undo -> AppBarButton(
             icon = AllIconsKeys.Actions.Undo,
             label = null,
-            tooltip = "Undo",
+            tooltip = model.undoTitle,
             shortcut = keymap.shortcutText(StudioActions.Undo),
             disabledReason = undoDisabledReason(model, "undo"),
             enabled = model.canUndo,
@@ -363,7 +376,7 @@ private fun AppBarSlotContent(
             AppBarButton(
                 icon = AllIconsKeys.Actions.Redo,
                 label = null,
-                tooltip = "Redo",
+                tooltip = model.redoTitle,
                 shortcut = keymap.shortcutText(StudioActions.Redo),
                 disabledReason = undoDisabledReason(model, "redo"),
                 enabled = model.canRedo,

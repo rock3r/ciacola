@@ -190,6 +190,17 @@ class DeckDocumentStore(
     var canRedo: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * The label of the change that [undo] would undo, or `null` when there is nothing to undo. An open
+     * gesture counts: undo cancels it. Menus show it through [HistoryActionNames.undoTitle].
+     */
+    var undoLabel: String? by mutableStateOf(null)
+        private set
+
+    /** The label of the change that [redo] would redo, or `null` when there is nothing to redo. */
+    var redoLabel: String? by mutableStateOf(null)
+        private set
+
     val isReadOnly: Boolean
         get() = sync is SyncState.ReadOnly
 
@@ -607,6 +618,8 @@ class DeckDocumentStore(
     private fun refreshHistoryFlags() {
         canUndo = undoStack.isNotEmpty() || activeTransaction != null
         canRedo = redoStack.isNotEmpty() && activeTransaction == null
+        undoLabel = activeTransaction?.label ?: undoStack.lastOrNull()?.label
+        redoLabel = if (canRedo) redoStack.last().label else null
     }
 
     private inner class ActiveEditTransaction(

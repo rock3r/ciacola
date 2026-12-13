@@ -338,8 +338,8 @@ internal fun MenuScope.hiddenSlotItems(
             AppBarSlot.SaveState -> Unit
             // Always pinned (see AppBarSlot): it never moves into `⋯`.
             AppBarSlot.Agent -> Unit
-            AppBarSlot.Undo -> item(slot, "Undo", enabled = model.canUndo, shortcut = keymap.shortcutText(StudioActions.Undo), onClick = actions.onUndo)
-            AppBarSlot.Redo -> item(slot, "Redo", enabled = model.canRedo, shortcut = keymap.shortcutText(StudioActions.Redo), onClick = actions.onRedo)
+            AppBarSlot.Undo -> item(slot, model.undoTitle, enabled = model.canUndo, shortcut = keymap.shortcutText(StudioActions.Undo), onClick = actions.onUndo)
+            AppBarSlot.Redo -> item(slot, model.redoTitle, enabled = model.canRedo, shortcut = keymap.shortcutText(StudioActions.Redo), onClick = actions.onRedo)
             AppBarSlot.Theme -> item(
                 slot,
                 "Deck Theme…",

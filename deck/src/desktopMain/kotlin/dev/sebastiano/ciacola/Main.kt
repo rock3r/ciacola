@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
+import dev.sebastiano.ciacola.studio.showDeckOpenFailed
 import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.stepSlides
 import dev.sebastiano.ciacola.studio.studioStageBindings
@@ -613,8 +614,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
-                val detail = t.message?.takeIf { it.isNotBlank() } ?: t::class.simpleName.orEmpty()
-                studioWorkspace.showShortcutToast("Failed to open '${target.title}': $detail")
+                studioWorkspace.showDeckOpenFailed(target.title, t)
             } finally {
                 if (sessions.isLatestSwitchToken(token)) switchingToDeckId = null
             }

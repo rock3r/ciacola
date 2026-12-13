@@ -21,7 +21,6 @@ import dev.sebastiano.ciacola.inspector.element.pruneMissingSelection
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.pruneMissingSelection
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
@@ -227,16 +226,14 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
     // With the stage text editor open, document undo waits: the edit stays open with its text.
     if (elementController.inlineEditingNodeId != null) return false
     elementController.commitLiveTextEdit()
-    if (cancelAnyActiveGesture()) {
-        showShortcutToast("Canceled gesture")
-        return true
-    }
+    // Undo during a drag or a scrub cancels it: the stage shows the change going away.
+    if (cancelAnyActiveGesture()) return true
     if (!store.canUndo) return false
     val undone = store.document
     store.undo()
     timelineController.refreshSnapshot()
     pruneSelectionAfterHistoryChange(undoneDocument = undone)
-    showShortcutToast("${keymap.shortcutText(StudioActions.Undo)} Undo")
+    dismissEditNotice()
     return true
 }
 
@@ -247,7 +244,7 @@ internal fun StudioWorkspaceController.redoImpl(): Boolean {
     store.redo()
     timelineController.refreshSnapshot()
     pruneSelectionAfterHistoryChange(undoneDocument = null)
-    showShortcutToast("${keymap.shortcutText(StudioActions.Redo)} Redo")
+    dismissEditNotice()
     return true
 }
 
