@@ -74,7 +74,6 @@ fun shortcutNotation(sequence: JewelKeySequence, isMac: Boolean): String {
  * shared by the shortcut reference and the transport bar's tooltips.
  */
 object TimelineShortcuts {
-    val PlayPause: Array<ShortcutKeys> = arrayOf(ShortcutKeys.Stroke(Key.Spacebar), ShortcutKeys.Stroke(Key.K))
     val PreviousBuildStep: ShortcutKeys = ShortcutKeys.Stroke(Key.J)
     val NextBuildStep: ShortcutKeys = ShortcutKeys.Stroke(Key.L)
     val ZoomIn: ShortcutKeys = ShortcutKeys.Stroke(Key.Equals)
@@ -212,7 +211,12 @@ object StudioShortcutReference {
             entry("Stage editing", "Add an animation to the selected element", ShortcutKeys.Bound(StudioActions.AddAnimation)),
             entry("Stage editing", "Highlight the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddHighlight)),
             entry("Stage editing", "Underline the selected text, or the characters selected while editing it", ShortcutKeys.Bound(StudioActions.AddUnderline)),
-            entry("Stage editing", "Cancel a drag, then clear the selection", key(Key.Escape)),
+            // StudioEscapeChain: close the newest panel or sheet, cancel a drag, then clear the whole selection.
+            entry(
+                "Stage editing",
+                "Close the focused sheet or dock, cancel a drag, then clear the whole selection",
+                ShortcutKeys.Bound(StudioActions.Cancel),
+            ),
             // StudioActions.InspectorSplitterLeft / Right while the divider has focus.
             entry(
                 "Inspector",
@@ -220,8 +224,16 @@ object StudioShortcutReference {
                 ShortcutKeys.Bound(StudioActions.InspectorSplitterLeft),
                 ShortcutKeys.Bound(StudioActions.InspectorSplitterRight),
             ),
-            // StudioActions.PlayPause: Edit-mode Space on the stage.
-            entry("Stage editing", "Play or pause the timeline (Edit mode)", key(Key.Spacebar)),
+            // StudioActions.PlayPause / TimelinePlayPause: Edit mode, with the tracks open or collapsed.
+            entry(
+                "Stage editing",
+                "Play or pause the timeline (Edit mode)",
+                ShortcutKeys.Bound(StudioActions.PlayPause),
+                ShortcutKeys.Bound(StudioActions.TimelinePlayPause),
+            ),
+            // multiLineTextFieldTabKeys: Speaker Notes, the Ask Agent composer and the text field.
+            entry("Text fields", "Move to the next / previous control", key(Key.Tab), key(Key.Tab, shift = true)),
+            entry("Speaker notes", "Save and go back to the stage", ShortcutKeys.Bound(StudioActions.Cancel)),
             // DocumentInlineTextEditorPopover.
             entry("Inline text editor", "Save the edit", key(Key.Enter), key(Key.Enter, primary = true)),
             entry("Inline text editor", "New line", key(Key.Enter, shift = true)),
@@ -240,7 +252,7 @@ object StudioShortcutReference {
             entry("Pickers", "Search the choices", ShortcutKeys.Label("Type")),
             entry("Pickers", "Move between choices", key(Key.DirectionUp), key(Key.DirectionDown)),
             entry("Pickers", "Pick the highlighted choice", key(Key.Enter)),
-            entry("Pickers", "Close without picking", key(Key.Escape)),
+            entry("Pickers", "Clear the search, then close without picking", key(Key.Escape)),
             // StudioActions.PlayheadPreviousStep / PlayheadNextStep (playheadKeyBindings, Edit mode).
             entry(
                 "Timeline",
@@ -255,7 +267,12 @@ object StudioShortcutReference {
             entry("Timeline", "Add or remove a track from the selection", ShortcutKeys.Label("⌘-Click", "Ctrl+Click")),
             entry("Timeline", "Select a range of tracks", ShortcutKeys.Label("⇧-Click", "Shift+Click")),
             // StudioActions.Timeline* via timelineTransportBindings (timeline focus, docked, detached or in a loop sub-composition).
-            entry("Timeline", "Play or pause", *TimelineShortcuts.PlayPause),
+            entry(
+                "Timeline",
+                "Play or pause",
+                ShortcutKeys.Bound(StudioActions.PlayPause),
+                ShortcutKeys.Bound(StudioActions.TimelinePlayPause),
+            ),
             entry("Timeline", "Previous / next build step", TimelineShortcuts.PreviousBuildStep, TimelineShortcuts.NextBuildStep),
             entry(
                 "Timeline",
@@ -283,7 +300,7 @@ object StudioShortcutReference {
             entry("Show", "Blackout / whiteout curtain", key(Key.B), key(Key.Period), key(Key.W)),
             entry("Show", "Lift the curtain without moving on", ShortcutKeys.Label("Any other key")),
             // StudioActions.Cancel at the end of the Escape chain (after curtains and dialogs).
-            entry("Show", "Return to Edit mode from Present", key(Key.Escape)),
+            entry("Show", "Return to Edit mode from Present or Review", key(Key.Escape)),
             entry("Show", "Restart the slide's animated images", key(Key.R)),
             entry("Show", "Pause or resume the slide's animated images", key(Key.P)),
             // StudioActions presenter bindings on the dashboard and the speaker notes pane.

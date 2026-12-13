@@ -65,9 +65,10 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         .command(StudioActions.ReviewPanel) { workspace.onToggleReviewPanel?.invoke() }
         .command(StudioActions.Timeline, block = workspace::toggleStudioTimeline)
         .command(StudioActions.DetachedTimeline, block = workspace::toggleDetachedTimeline)
-        .command(StudioActions.DeckTheme, block = workspace::toggleDesignSystemEditor)
-        .command(StudioActions.Issues, block = workspace::toggleDeckLinter)
-        .command(StudioActions.Inspector, block = workspace::toggleInspector)
+        // A panel opened from the keyboard takes focus, and closing the focused one returns it to the stage.
+        .command(StudioActions.DeckTheme) { workspace.togglePanelByKeyboard(StudioPanel.DeckTheme, workspace::toggleDesignSystemEditor) }
+        .command(StudioActions.Issues) { workspace.togglePanelByKeyboard(StudioPanel.Issues, workspace::toggleDeckLinter) }
+        .command(StudioActions.Inspector) { workspace.togglePanelByKeyboard(StudioPanel.Inspector, workspace::toggleInspector) }
         .command(StudioActions.Overview, block = workspace::toggleOverview)
         .command(StudioActions.KeyboardShortcuts) { workspace.shortcutsDialogOpen = true }
         .command(StudioActions.AddBuildStep, enabled = keysFree && editing) { workspace.addBuildStep() }

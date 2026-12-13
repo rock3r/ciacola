@@ -304,7 +304,8 @@ internal fun DocumentTimelineTransportBar(
             DocumentTransportIconButton(
                 icon = if (controller.isPlaying) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
                 contentDescription = if (controller.isPlaying) "Pause" else "Play",
-                shortcut = shortcutText(*TimelineShortcuts.PlayPause),
+                // Space and K, from the keymap: both play and pause with the tracks open or collapsed.
+                shortcut = StudioKeymap.Default.allShortcutsText(StudioActions.PlayPause, StudioActions.TimelinePlayPause),
                 testTag = "ciacola-timeline-play",
             ) { controller.togglePlayback() }
             if (activeSubLoopId == null) {

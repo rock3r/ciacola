@@ -46,16 +46,13 @@ upstream in Jewel. It separates keyboard input into two lanes:
     controller. Clicking a timeline track bar and pressing `→` must never silently nudge a stage element.
   - Handle timeline transport (`Space`/`K` play-pause, `J`/`L` build step, `↑`/`↓` track selection, `Home`/`End`,
     `+`/`-`/`0` zoom/fit, `Delete`) in `DocumentTimelineController.handleShortcut` identically whether the timeline is
-    docked, detached (`F6`), or inside a loop sub-comp. In Edit mode, do not let stage navigation swallow `Space` when
-    the timeline is active.
-- **Clean `Esc` hierarchy (never overload `Esc`):**
-  1. Cancel active drag / scrub gesture.
-  2. Cancel active inline or inspector text edit (revert text, keep element selected).
-  3. Close open popup, context menu, or modal sheet.
-  4. Clear element selection on stage.
-  - **Stop there in Edit mode.** Pressing `Esc` with nothing selected must **not** eject the user into the Overview;
-    give Overview its own App Bar `IconActionButton` and dedicated chord (e.g., `Ctrl/Cmd+Shift+O`).
-  - **In Present mode:** `Esc` returns to Edit mode (matching its tooltip), not Overview with mode stuck on Present.
+    docked, detached (`F6`), or inside a loop sub-comp. In Edit mode, `Space` and `K` play and pause with the
+    timeline tracks open or collapsed, and stage navigation never swallows them.
+- **One `Esc`, `Tab` and focus rule:** the ordered rule is in the "Esc, Tab and Focus Rule" section of
+  [`SKILL.md`](../SKILL.md), and `StudioEscapeChain` (`deck`) holds it in code. In short: a focused field keeps Esc,
+  then Esc closes the newest temporary surface, cancels a gesture, clears the whole selection, and finally leaves
+  Present or Review. In Edit it stops after the selection. Pressing `Esc` with nothing selected must **not** open the
+  Overview; the Overview has its own App Bar `IconActionButton` and chord (`Ctrl/Cmd+Shift+O`).
 - **Accessibility & WCAG 2.2 (product usage & custom surfaces):**
   - **Do not fork stock Jewel components for WCAG contrast.** Stock Jewel controls own their Int UI theme tokens,
     hover/pressed/disabled states, roles, and focus outlines. WCAG 2.2 applies to how Studio *uses* controls and builds

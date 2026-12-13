@@ -63,8 +63,10 @@ Switch to clean audience presentation via the centered **`Present`** mode segmen
 The Studio shell organizes deck editing around three modes in the centered App Bar selector (**`Edit` | `Review` | `Present`**) plus standalone/overlay tools:
 
 ### Direct Stage & Selection Inspector (`Design | Animate`)
-- In `Edit` and `Review`, **`Esc`** cancels a drag or text edit, closes a sheet or popup, then clears the selection, and stops there: it never opens the Overview.
-- In `Edit` mode, **`Space`** on the stage plays or pauses the Timeline instead of advancing the slide (`Show` and `Present` keep `Space` for the next build step).
+- **`Esc`** takes one step per press. A focused text field keeps it first. Then Esc closes the newest panel or sheet, one per press (the Deck Theme or Insights sheet, or the Issues dock when it has focus or opened after the open sheet), then cancels a drag, then clears the whole selection in one press. In `Edit` it stops there: it never opens the Overview. In `Review` and `Present`, the next Esc goes back to `Edit`. In a dialog or picker with a search field, the first Esc clears the search.
+- In `Edit` mode, **`Space`** and **`K`** play or pause the Timeline instead of advancing the slide, with the Timeline tracks open or collapsed. A focused text field types them instead (`Show` and `Present` keep `Space` for the next build step).
+- **`Tab`** and **`Shift+Tab`** move between controls everywhere, also out of Speaker Notes and the Ask Agent note. **`⌥Tab`** (`Ctrl+Tab` on Linux and Windows) types a tab character in those fields. A panel opened with its key (`F7`, `F8`, the Inspector key) takes the keyboard, and closing it gives the keyboard back to the stage. The Deck Theme sheet takes the keyboard however it opens.
+- **`⌘Return`** (`Ctrl+Enter`) starts presenting from anywhere, also from Speaker Notes. Only an editor with its own save action uses it to save: the stage text editor, the Ask Agent composer and the Presenter notes editor.
 - Click elements on the stage to select them (container-first selection; double-click enters a container or opens the stage text editor on text elements; `Enter` / `⌘Enter` (`Ctrl+Enter`) saves the edit, `Esc` cancels or pops selection).
 - The stage text editor is a small box next to the element, not editing inside the element itself. The stage shows the text as you type: wrapping, size and position update with each key. Saving the edit is one undo step. Cancelling it puts the original text back. Only the editor's own `Esc` or **Cancel** discards the typed text. Any other way out saves the edit and closes the editor: changing slide or build step, selecting another element, clicking empty stage, switching to Review or Present, or closing the deck. Undo and Redo from the menu wait until the editor is closed. Text with styled runs (for example, one bold word) keeps the style of each run.
 - In `Edit` mode, **`⌘↓`** / **`⌘↑`** (`Ctrl+Down` / `Ctrl+Up`) go to the start of the next or previous slide. The arrows and `Page Down` / `Page Up` still step one build step at a time. These keys do nothing while a text field has focus or while you present.
@@ -73,7 +75,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 - **Build Steps and animations:** a **Build Step** (stored as `beat` in the deck file) is one click on a slide; an **animation** (stored as a `build`) is one element's effect on a Build Step. The Timeline's `+` adds a Build Step at the end of the slide (`⇧⌘B` / `Ctrl+Shift+B`, also `Edit ▸ Add Build Step`) or an animation for the selected element (`⇧⌘A` / `Ctrl+Shift+A`).
 - **`Animate` tab:** inspect and sculpt enter, exit, emphasis, and `change` animations, curves, stagger, and intra-text morph settings.
 - **Particles:** selecting a `particles` element shows `Design ▸ Particles`: seed (with `Reseed`), particle budget, lifespan, gravity, drag, pre-roll and the still point, then one emitter and one field at a time (pick them from the dropdowns) and the physics ground, solver iterations and particle collisions. These settings belong to the whole slide, so they edit the base element even on a later Build Step; drive a Build Step with `sim` animations instead. The stage re-simulates from the start after each edit, deterministically for the seed.
-- **Speaker notes:** the **`Speaker Notes`** section sits at the bottom of the inspector, under both tabs. It edits the plain-text notes of the slide and Build Step on the stage. Studio saves your typing when you pause for a moment, when you leave the field, or when you move to another slide or Build Step. Each burst of typing is one undo step. While the field has focus, single-key shortcuts such as `B`, `W`, `Space` and the arrows type into the notes instead. The Presenter window (`F2`, then `N`) edits the same notes.
+- **Speaker notes:** the **`Speaker Notes`** section sits at the bottom of the inspector, under both tabs. It edits the plain-text notes of the slide and Build Step on the stage. Studio saves your typing when you pause for a moment, when you leave the field, or when you move to another slide or Build Step. Each burst of typing is one undo step. While the field has focus, single-key shortcuts such as `B`, `W`, `Space` and the arrows type into the notes instead. `Tab` moves on to the next control, `⌥Tab` (`Ctrl+Tab`) types a tab character, and `Esc` saves the notes and gives the keyboard back to the stage. The Presenter window (`F2`, then `N`) edits the same notes.
 - **Magic Move keys:** select one element and open `Design ▸ Magic Move`. **`Id`** renames the element. The new id must not be empty, must not contain `#` or `/`, and must not be used by another element on the same slide. The same id on a neighbouring slide is allowed, because that is how elements without a match key pair. Studio updates every reference to the old id in one undo step: `after` links, connector ends, loupe and particle targets, physics bodies, manual stagger delays, transition text morphs, zoom `via` nodes, reprise overrides and loop keys. **`Match`** sets the element's Magic Move pairing key; leave it empty to pair by id. **`Pair with`** lists the match keys and ids on the previous and next slides, Magic Move neighbours first. Picking one pairs the two elements in one click: when the other element has no match key, it gets the same key too, because a keyed element never pairs with an unkeyed one. A reprise neighbour lists only the match keys its elements already have, because Studio cannot add a key to an element that a reprise borrows from its hub. Renaming an element that paired by id with a neighbour breaks that pairing; set a match key on both to keep it.
 - **Variable font axes:** when a text element's font is variable, `Design ▸ Text` shows one slider per axis the face declares (`Weight`, `Width`, `Optical size`, `Grade`, or the font's own name for custom axes; hover for the raw tag and range). On a later Build Step, with `This build` picked in the `Layout` section, the sliders author that step's `change` animation. In `Animate`, a `change` animation on that element shows `Axis targets`, and `axisWave` / `axisRise` animations show the driven axis and its axis-unit range. Static fonts show no axis controls, and axes the font marks as hidden are left out.
 
@@ -150,6 +152,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Add Build Step | `⇧⌘B` | `Ctrl+Shift+B` |
 | Edit | Add Transition | `⇧⌘T` | `Ctrl+Shift+T` |
 | Edit | Ask Agent | `⌥⌘M` | `Ctrl+Alt+M` |
+| Edit | Insert a Tab Character | `⌥⇥` | `Ctrl+Tab` |
 | Slide | Insert Slide | `⇧⌘N` | `Ctrl+Shift+N` |
 | Slide | Duplicate Slide | `⇧⌘D` | `Ctrl+Shift+D` |
 | Slide | Delete Slide | `⇧⌘⌫` / `⇧⌘⌦` | `Ctrl+Shift+Backspace` / `Ctrl+Shift+Delete` |
@@ -200,9 +203,11 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Add an animation to the selected element | `⇧⌘A` | `Ctrl+Shift+A` |
 | Stage editing | Highlight the selected text, or the characters selected while editing it | `⌥⇧⌘H` | `Ctrl+Alt+Shift+H` |
 | Stage editing | Underline the selected text, or the characters selected while editing it | `⌥⇧⌘U` | `Ctrl+Alt+Shift+U` |
-| Stage editing | Cancel a drag, then clear the selection | `⎋` | `Escape` |
+| Stage editing | Close the focused sheet or dock, cancel a drag, then clear the whole selection | `⎋` | `Escape` |
 | Inspector | Move the focused divider left / right | `←` / `→` | `Left` / `Right` |
-| Stage editing | Play or pause the timeline (Edit mode) | `Space` | `Space` |
+| Stage editing | Play or pause the timeline (Edit mode) | `Space` / `K` | `Space` / `K` |
+| Text fields | Move to the next / previous control | `⇥` / `⇧⇥` | `Tab` / `Shift+Tab` |
+| Speaker notes | Save and go back to the stage | `⎋` | `Escape` |
 | Inline text editor | Save the edit | `⏎` / `⌘⏎` | `Enter` / `Ctrl+Enter` |
 | Inline text editor | New line | `⇧⏎` | `Shift+Enter` |
 | Inline text editor | Cancel the edit | `⎋` | `Escape` |
@@ -217,7 +222,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Pickers | Search the choices | `Type` | `Type` |
 | Pickers | Move between choices | `↑` / `↓` | `Up` / `Down` |
 | Pickers | Pick the highlighted choice | `⏎` | `Enter` |
-| Pickers | Close without picking | `⎋` | `Escape` |
+| Pickers | Clear the search, then close without picking | `⎋` | `Escape` |
 | Timeline | Move the playhead one build step back / forward | `←` / `→` | `Left` / `Right` |
 | Timeline | Select the next / previous track | `↓` / `↑` | `Down` / `Up` |
 | Timeline | Select every track on the slide | `⌘A` | `Ctrl+A` |
@@ -241,7 +246,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Number fields | Revert and leave the field | `⎋` | `Escape` |
 | Show | Blackout / whiteout curtain | `B` / `.` / `W` | `B` / `.` / `W` |
 | Show | Lift the curtain without moving on | `Any other key` | `Any other key` |
-| Show | Return to Edit mode from Present | `⎋` | `Escape` |
+| Show | Return to Edit mode from Present or Review | `⎋` | `Escape` |
 | Show | Restart the slide's animated images | `R` | `R` |
 | Show | Pause or resume the slide's animated images | `P` | `P` |
 | Presenter | Start or pause the timer | `T` | `T` |

@@ -3,7 +3,9 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -36,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -72,7 +75,8 @@ private const val MAX_ISSUES_DOCK_HEIGHT_DP = 560f
 /**
  * Deck-level Theme sheet (`F7`): a right-aligned elevated overlay over the workspace with the
  * `Colors / Typography / Motion defaults / Palettes` editor. It never replaces the selection-scoped
- * `Design | Animate` inspector tabs. Close with `×`, `Esc`, or `F7`.
+ * `Design | Animate` inspector tabs. Close with `×`, `Esc`, or `F7`. It takes the keyboard when it
+ * opens, so `Esc` and `Tab` work in it at once (#513).
  */
 @Composable
 fun StudioThemeSheet(
@@ -83,6 +87,7 @@ fun StudioThemeSheet(
 ) {
     val globalColors = JewelTheme.globalColors
     val shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
+    val focus = rememberPanelFocusRequester(workspace, StudioPanel.DeckTheme, always = true)
     Column(
         modifier = modifier
             .width(THEME_SHEET_WIDTH_DP.dp)
@@ -91,6 +96,7 @@ fun StudioThemeSheet(
             .shadow(elevation = 14.dp, shape = shape)
             .background(globalColors.panelBackground, shape)
             .border(1.dp, globalColors.borders.normal, shape)
+            .panelFocusContainer(focus)
             .testTag("ciacola-theme-sheet"),
     ) {
         PanelHeader(
@@ -270,10 +276,13 @@ fun StudioBottomIssuesDockBody(
     onSendToReview: ((DocumentLintIssue, editBeforeSending: Boolean) -> Unit)? = null,
     onRestoreStageFocus: (() -> Unit)? = workspace.onRestoreStageFocus,
 ) {
+    val focus = rememberPanelFocusRequester(workspace, StudioPanel.Issues)
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(JewelTheme.globalColors.panelBackground)
+            // The timeline window tracks this dock's focus around its header too (onAlternateBottomFocusChanged).
+            .issuesDockFocus(workspace, focus, trackFocus = false)
             .testTag("ciacola-issues-dock"),
     ) {
         DocumentDeckLintPanel(
@@ -318,11 +327,13 @@ fun StudioIssuesDock(
 ) {
     var heightDp by rememberSaveable { mutableFloatStateOf(DEFAULT_ISSUES_DOCK_HEIGHT_DP) }
     val globalColors = JewelTheme.globalColors
+    val focus = rememberPanelFocusRequester(workspace, StudioPanel.Issues)
     Column(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp)
             .background(globalColors.panelBackground)
+            .issuesDockFocus(workspace, focus)
             .testTag("ciacola-issues-dock"),
     ) {
         IssuesDockSplitter(onDrag = { deltaDp ->
@@ -333,7 +344,10 @@ fun StudioIssuesDock(
             closeTooltip = "Close issues",
             closeShortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
             closeTestTag = "ciacola-issues-dock-close",
-            onClose = { workspace.issuesDockOpen = false },
+            onClose = {
+                workspace.issuesDockOpen = false
+                workspace.restoreStageFocusSettled()
+            },
         )
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -429,3 +443,17 @@ internal fun PanelHeader(
         )
     }
 }
+
+/**
+ * The Issues dock's focus: [StudioWorkspaceController.issuesDockHasFocus] follows it, so `Esc` closes
+ * the dock while it has focus ([closeNewestTemporarySurface]), and [focus] focuses it when a
+ * keyboard toggle opens it.
+ */
+private fun Modifier.issuesDockFocus(
+    workspace: StudioWorkspaceController,
+    focus: PanelFocus,
+    trackFocus: Boolean = true,
+): Modifier =
+    (if (trackFocus) onFocusChanged { workspace.issuesDockHasFocus = it.hasFocus } else this)
+        .studioFocusRegion(StudioFocusRegion.SidePanel)
+        .panelFocusContainer(focus)

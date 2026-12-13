@@ -94,11 +94,14 @@ fun StudioUnifiedInspectorPane(
 
     StudioInspectorSplitter(workspace)
 
+    // Opened from the keyboard, the inspector takes focus at its tabs, not at the divider (#513).
+    val focus = rememberPanelFocusRequester(workspace, StudioPanel.Inspector)
     Column(
         modifier = modifier
             .width(workspace.effectiveInspectorWidthDp.dp)
             .fillMaxHeight()
             .background(JewelTheme.globalColors.panelBackground)
+            .panelFocusContainer(focus)
             .testTag("ciacola-studio-unified-inspector"),
     ) {
         StudioInspectorTabRow(
@@ -143,6 +146,8 @@ fun StudioUnifiedInspectorPane(
                         slideId = element.activeSlideId,
                         beatIndex = element.activeBeat,
                         modifier = panelModifier,
+                        // Esc leaves the notes to the stage (#513).
+                        onLeave = { workspace.onRestoreStageFocus?.invoke() },
                     )
                 }
             }

@@ -133,6 +133,12 @@ object StudioActions {
      */
     val SaveEdit: JewelAction = command("edit.saveEdit", "Save the Edit", "Edit")
 
+    /**
+     * Types a tab character into a focused multi-line text field (`⌥Tab`, `Ctrl+Tab` on Linux and
+     * Windows, where the system keeps `Alt+Tab`). Plain `Tab` moves focus out of the field.
+     */
+    val InsertTabCharacter: JewelAction = command("edit.insertTab", "Insert a Tab Character", "Edit")
+
     /** One build step forward: `Page Down`, what clickers send. Also works while Studio panels are open. */
     val NextStep: JewelAction = command("present.nextStep", "Next Build Step", "Present")
 
@@ -522,6 +528,11 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(
                     StudioActions.SaveEdit,
                     stroke(Key.Enter, primary = true),
+                ),
+                // Alt+Tab switches windows on Linux and Windows, so those take Ctrl+Tab.
+                define(
+                    StudioActions.InsertTabCharacter,
+                    if (isMac) stroke(Key.Tab, alt = true) else stroke(Key.Tab, primary = true),
                 ),
                 define(StudioActions.NextStep, stroke(Key.PageDown)),
                 define(StudioActions.PreviousStep, stroke(Key.PageUp)),

@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,11 +28,16 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
@@ -112,7 +119,8 @@ class SpeakerNotesDraft(
  * notes for the slide and beat on the stage. While expanded it fills the height it is given, and the
  * notes field fills the space under the header and scrolls inside it. It saves through
  * [saveSpeakerNote], one undo step per burst of typing, and holds the Studio's single-key shortcuts
- * while it has focus.
+ * while it has focus. `Tab` and `Shift+Tab` leave the field, `⌥Tab` types a tab character, and
+ * `Esc` saves and gives the keyboard to the stage through [onLeave] (#513).
  */
 @Composable
 internal fun StudioSpeakerNotesPanel(
@@ -120,6 +128,7 @@ internal fun StudioSpeakerNotesPanel(
     slideId: String,
     beatIndex: Int,
     modifier: Modifier = Modifier,
+    onLeave: (() -> Unit)? = null,
 ) {
     val slide = store.document.slides.firstOrNull { it.id == slideId } ?: return
     if (beatIndex !in slide.beats.indices) return
@@ -138,6 +147,7 @@ internal fun StudioSpeakerNotesPanel(
                 beatIndex,
                 documentNotes,
                 enabled = !store.isReadOnly,
+                onLeave = onLeave,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -151,6 +161,7 @@ private fun SpeakerNotesField(
     beatIndex: Int,
     documentNotes: String,
     enabled: Boolean,
+    onLeave: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val latestStore by rememberUpdatedState(store)
@@ -195,6 +206,14 @@ private fun SpeakerNotesField(
             }
             // While it has focus, Studio's single-key shortcuts (B, W, Space, arrows) type into the notes.
             .trackAuthoringTextInputFocus()
+            // Tab leaves the notes like any other field; ⌥Tab types a tab character.
+            .multiLineTextFieldTabKeys(state)
+            // Esc saves and hands the keyboard to the stage. Once per press: a held Esc must not go
+            // on to clear the stage selection.
+            .shortcut(StudioActions.Cancel, enabled = onLeave != null, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+                draft.flush()
+                onLeave?.invoke()
+            }
             .semantics { contentDescription = "Speaker notes" }
             .testTag(SpeakerNotesPanelTags.FIELD),
     )

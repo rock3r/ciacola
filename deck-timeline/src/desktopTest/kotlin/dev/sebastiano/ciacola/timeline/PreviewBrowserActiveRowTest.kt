@@ -2,8 +2,11 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -32,6 +36,7 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,7 +45,7 @@ import kotlin.test.assertTrue
  * A preview browser has one active row: it opens on the current choice, the pointer and the arrow
  * keys both move it, Enter applies it, and the stage plays it only once it rests there.
  */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class PreviewBrowserActiveRowTest {
 
     private fun ComposeUiTest.openOn(current: TransitionType): DocumentTimelineController {
@@ -331,5 +336,26 @@ class PreviewBrowserActiveRowTest {
         assertActive(TransitionType.Cube, "the pointer pin is gone with the search")
         pressInSearch(Key.Enter)
         assertEquals(TransitionType.Cube, controller.transitionOfA())
+    }
+
+    @Test
+    fun `a held Esc clears the search and keeps the browser open, and the next press closes it`() = runComposeUiTest {
+        openOn(TransitionType.Cube)
+        type("e")
+        fun escape(type: KeyEventType) {
+            search().performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
+        fun browserOpen() = onAllNodesWithTag("ciacola-transition-browser", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+        // One physical press: the key-down, the auto-repeats while it is held, then the key-up.
+        escape(KeyEventType.KeyDown)
+        repeat(3) { escape(KeyEventType.KeyDown) }
+        escape(KeyEventType.KeyUp)
+        assertEquals("", search().fetchSemanticsNode().config[SemanticsProperties.EditableText].text, "Esc clears the search")
+        assertTrue(browserOpen(), "the held Esc clears the search only, and does not close the browser")
+
+        pressInSearch(Key.Escape)
+        assertFalse(browserOpen(), "the next press closes the browser")
     }
 }
