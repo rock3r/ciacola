@@ -4,6 +4,7 @@ package dev.sebastiano.ciacola.inspector.design
 
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,12 +25,15 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +64,7 @@ import androidx.compose.ui.window.MenuScope
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.transitionDisplayName
@@ -163,14 +168,19 @@ fun DocumentThemeInspectorUi(
     modifier: Modifier = Modifier,
     showHeaderUndoRedo: Boolean = false,
 ) {
-    controller.store.revision
-    val doc = controller.store.document
-    val themeSpec = controller.currentThemeSpec()
+    StudioCompositionProbe.composed(StudioCompositionProbe.ThemeInspectorRoot)
+    // Only the theme, its names and the palette names: an element edit leaves them equal, so the
+    // root does not recompose (#229).
+    val themeSpec by rememberThemeSpec(controller)
+    val themeNames by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.availableThemeNames() } }
+    val paletteNames by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.store.document.palettes.keys.toList() } }
     val resolvedColors = remember(themeSpec) { DocumentThemeResolver.resolveThemeColorMap(themeSpec) }
     val colors = JewelTheme.globalColors
     val scroll = rememberScrollState()
+    val showTopFade by remember(scroll) { derivedStateOf { scroll.value > 0 } }
+    val showBottomFade by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
     var activeTab by remember { mutableStateOf(ThemeInspectorSectionTab.Colors) }
-    val themeNames = controller.availableThemeNames()
+    val writable by remember(controller) { derivedStateOf { !controller.store.isReadOnly } }
 
     Column(
         modifier = modifier
@@ -242,7 +252,7 @@ fun DocumentThemeInspectorUi(
                     onClick = {
                         onPickDeckFileToCopyThemes()?.let { controller.copyThemesFromDeckFile(it, includePalettes = true) }
                     },
-                    enabled = !controller.store.isReadOnly,
+                    enabled = writable,
                     modifier = Modifier.testTag("ciacola-doc-theme-copy-from-deck"),
                 ) { Text("Copy themes from another deck…", style = inspectorBodyStyle()) }
             }
@@ -276,10 +286,10 @@ fun DocumentThemeInspectorUi(
                     }
                     ThemeInspectorSectionTab.Typography -> ThemeTypographyEditorSection(controller)
                     ThemeInspectorSectionTab.Motion -> ThemeMotionEditorSection(controller)
-                    ThemeInspectorSectionTab.Palettes -> ThemePalettesEditorSection(controller, doc.palettes.keys.toList())
+                    ThemeInspectorSectionTab.Palettes -> ThemePalettesEditorSection(controller, paletteNames)
                 }
             }
-            if (scroll.value > 0) {
+            if (showTopFade) {
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -288,7 +298,7 @@ fun DocumentThemeInspectorUi(
                         .background(Brush.verticalGradient(listOf(colors.panelBackground, colors.panelBackground.copy(alpha = 0f)))),
                 )
             }
-            if (scroll.canScrollForward) {
+            if (showBottomFade) {
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -305,6 +315,11 @@ fun DocumentThemeInspectorUi(
         }
     }
 }
+
+/** The active theme as state that changes only when the theme does, not on every document edit (#229). */
+@Composable
+private fun rememberThemeSpec(controller: DocumentThemeInspectorController): State<DeckThemeSpec> =
+    remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.currentThemeSpec() } }
 
 /**
  * Compact hex colour field. `Enter` and focus loss commit; the value is normalised to `#RRGGBB` or
@@ -440,11 +455,11 @@ private fun CodeSchemeEditorSection(
     onPickCodeSchemeFile: (() -> Path?)?,
 ) {
     val colors = JewelTheme.globalColors
-    val themeSpec = controller.currentThemeSpec()
+    val themeSpec by rememberThemeSpec(controller)
     val activeScheme = remember(themeSpec) { controller.activeCodeScheme() }
     val isImported = themeSpec.customCodeScheme != null
     val selectedLabel = if (isImported) "${activeScheme.name} (Imported)" else activeScheme.name
-    val isModified = controller.isCodeSchemeModified()
+    val isModified = remember(themeSpec) { controller.isCodeSchemeModified() }
 
     InspectorSection(title = "Code highlighting", testTag = "ciacola-doc-theme-code-scheme-section") {
         Row(
@@ -630,7 +645,8 @@ private fun ThemeColorsEditorSection(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorController) {
-    val themeSpec = controller.currentThemeSpec()
+    val themeSpec by rememberThemeSpec(controller)
+    val fonts by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.store.document.fonts } }
     val role = controller.selectedTypographyRole
     val resolved = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
     val colors = JewelTheme.globalColors
@@ -686,7 +702,7 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
         )
         val roleOverride = themeSpec.typography[role]
         val roleFamily = roleOverride?.font
-        val roleAxes = remember(roleFamily, resolved.italic, controller.store.document.fonts) {
+        val roleAxes = remember(roleFamily, resolved.italic, fonts) {
             controller.fontAxisCatalog.axesFor(roleFamily, resolved.italic)
         }
         // A face with a variable `wght` axis gets the Weight axis slider instead of the picker.
@@ -739,7 +755,7 @@ private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorContr
 
 @Composable
 private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorController) {
-    val motion = controller.currentThemeSpec().motion
+    val motion = rememberThemeSpec(controller).value.motion
     val durationMs = motion?.durationMs ?: 500
     val colors = JewelTheme.globalColors
 
@@ -814,7 +830,10 @@ private fun ThemePalettesEditorSection(
     paletteNames: List<String>,
 ) {
     val activePaletteName = controller.selectedPaletteName?.takeIf { it in paletteNames } ?: paletteNames.firstOrNull()
-    val paletteSpec = activePaletteName?.let { controller.store.document.palettes[it] }
+    val paletteSpecState = remember(controller, activePaletteName) {
+        derivedStateOf(structuralEqualityPolicy()) { activePaletteName?.let { controller.store.document.palettes[it] } }
+    }
+    val paletteSpec = paletteSpecState.value
     val colors = JewelTheme.globalColors
 
     InspectorSection(

@@ -21,11 +21,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +48,7 @@ import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
@@ -82,7 +86,9 @@ fun DocumentElementInspectorUi(
     showHeaderUndoRedo: Boolean = false,
     onCopyText: (String) -> Boolean = ::copyTextToSystemClipboard,
 ) {
-    CompositionLocalProvider(LocalInspectorEnabled provides !controller.store.isReadOnly) {
+    // Derived: the save state flips on every edit and save, read-only only when the file is (#229).
+    val writable by remember(controller) { derivedStateOf { !controller.store.isReadOnly } }
+    CompositionLocalProvider(LocalInspectorEnabled provides writable) {
         ElementInspectorContent(controller, modifier, showHeaderUndoRedo, onCopyText)
     }
 }
@@ -94,25 +100,30 @@ private fun ElementInspectorContent(
     showHeaderUndoRedo: Boolean,
     onCopyText: (String) -> Boolean,
 ) {
-    controller.store.revision
-    controller.store.document
+    StudioCompositionProbe.composed(StudioCompositionProbe.ElementInspectorRoot)
+    // The root reads only what it shows: an edit to another element, slide or the theme leaves this
+    // model equal, so the root and its sections do not recompose (#229). Sections read the rest.
+    val model by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.elementInspectorRootModel() } }
+    val selectedNodeId = model.selectedNodeId
+    val presentTargets = model.presentTargets
+    val absentTargets = model.absentTargets
 
     val colors = JewelTheme.globalColors
     val scroll = rememberScrollState()
-    val resolvedNode = controller.selectedResolvedNode()
-    val targets = controller.editTargets()
-    val presentTargets = targets.filter { JsonMergePatch.isNodePresentAtBeat(it.base, controller.activeBeat) }
-    val absentTargets = targets - presentTargets.toSet()
+    val showTopFade by remember(scroll) { derivedStateOf { scroll.value > 0 } }
+    val showBottomFade by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
+    // Every edit opens and closes a transaction: derived, so that does not recompose the root.
+    val hasSomethingToCancel by remember(controller) { derivedStateOf { controller.hasSomethingToCancel() } }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(colors.panelBackground)
             // Esc and ⌘A, but no arrow nudge, which only the stage does (#324).
-            .elementInspectorPaneBindings(controller)
+            .elementInspectorPaneBindings(controller, hasSomethingToCancel)
             .testTag("ciacola-doc-element-inspector-root"),
     ) {
-        if (showHeaderUndoRedo || resolvedNode != null) {
+        if (showHeaderUndoRedo || selectedNodeId != null) {
             SelectionHeader(controller, showHeaderUndoRedo)
         }
 
@@ -132,7 +143,7 @@ private fun ElementInspectorContent(
                 DocumentLayersTree(controller)
 
                 when {
-                    resolvedNode == null -> {
+                    selectedNodeId == null -> {
                         // Nothing selected: the slide itself is what the Design pane edits.
                         DocumentSlideSection(controller)
                         InspectorEmptyState(
@@ -144,7 +155,7 @@ private fun ElementInspectorContent(
                     }
 
                     // Nothing selected is on this build: there is nothing to edit here.
-                    presentTargets.isEmpty() -> NotPresentBanner(controller, resolvedNode.id)
+                    presentTargets.isEmpty() -> NotPresentBanner(controller, selectedNodeId)
 
                     else -> {
                         // The first present node drives the single-node sections; absent ones are noted
@@ -193,13 +204,13 @@ private fun ElementInspectorContent(
                     }
                 }
 
-                val slideId = controller.activeSlide()?.id
-                if (resolvedNode != null && slideId != null) {
-                    RawIdCopyRow(reference = InspectorDisplayNames.rawReference(slideId, resolvedNode.id), onCopyText = onCopyText)
+                val slideId = model.slideId
+                if (selectedNodeId != null && slideId != null) {
+                    RawIdCopyRow(reference = InspectorDisplayNames.rawReference(slideId, selectedNodeId), onCopyText = onCopyText)
                 }
             }
 
-            if (scroll.value > 0) {
+            if (showTopFade) {
                 // Fade scrolled content out under the opaque header so no half-clipped row shows.
                 Box(
                     Modifier
@@ -210,7 +221,7 @@ private fun ElementInspectorContent(
                         .testTag("ciacola-doc-inspector-scroll-fade"),
                 )
             }
-            if (scroll.canScrollForward) {
+            if (showBottomFade) {
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -229,6 +240,26 @@ private fun ElementInspectorContent(
             )
         }
     }
+}
+
+/** What the Design root shows: the selection, the nodes it edits on this build, and the slide. */
+@Immutable
+private data class ElementInspectorRootModel(
+    val selectedNodeId: String?,
+    val presentTargets: List<EditTarget>,
+    val absentTargets: List<EditTarget>,
+    val slideId: String?,
+)
+
+private fun DocumentElementInspectorController.elementInspectorRootModel(): ElementInspectorRootModel {
+    val targets = editTargets()
+    val present = targets.filter { JsonMergePatch.isNodePresentAtBeat(it.base, activeBeat) }
+    return ElementInspectorRootModel(
+        selectedNodeId = selectedResolvedNode()?.id,
+        presentTargets = present,
+        absentTargets = targets - present.toSet(),
+        slideId = activeSlide()?.id,
+    )
 }
 
 @Composable

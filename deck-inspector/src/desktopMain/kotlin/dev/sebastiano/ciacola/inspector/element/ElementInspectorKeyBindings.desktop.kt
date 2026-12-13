@@ -16,23 +16,29 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * edit, then a stage drag preview, then clears the selection. Enabled only while there is one of
  * those, so otherwise the next binding of the Escape chain gets the key.
  */
-internal fun Modifier.elementCancelBinding(controller: DocumentElementInspectorController, enabled: Boolean = true): Modifier =
+internal fun Modifier.elementCancelBinding(
+    controller: DocumentElementInspectorController,
+    enabled: Boolean = true,
+    hasSomethingToCancel: Boolean = controller.hasSomethingToCancel(),
+): Modifier =
     shortcut(
         StudioActions.Cancel,
-        enabled = enabled && (
-            controller.hasActiveTransaction ||
-                controller.inlineEditingNodeId != null ||
-                controller.dragPreviewNodeId != null ||
-                controller.selectedNodeId != null
-            ),
+        enabled = enabled && hasSomethingToCancel,
     ) { DocumentElementInspectorKeys.handleShortcut(controller, Key.Escape, isCommandDown = false, isShiftDown = false) }
+
+/** Whether `Esc` has a gesture, an inline edit, a drag or a selection to end. */
+internal fun DocumentElementInspectorController.hasSomethingToCancel(): Boolean =
+    hasActiveTransaction || inlineEditingNodeId != null || dragPreviewNodeId != null || selectedNodeId != null
 
 /**
  * The element inspector pane's keys: [elementCancelBinding] and `⌘A` / `Ctrl+A` to select everything
  * on the slide (not while a text field has focus). Arrow nudges belong to the stage alone (#324).
  */
-internal fun Modifier.elementInspectorPaneBindings(controller: DocumentElementInspectorController): Modifier = this
-    .elementCancelBinding(controller)
+internal fun Modifier.elementInspectorPaneBindings(
+    controller: DocumentElementInspectorController,
+    hasSomethingToCancel: Boolean = controller.hasSomethingToCancel(),
+): Modifier = this
+    .elementCancelBinding(controller, hasSomethingToCancel = hasSomethingToCancel)
     .shortcut(
         StudioActions.SelectAllElements,
         enabled = !controller.textInputHasFocus && controller.inlineEditingNodeId == null,

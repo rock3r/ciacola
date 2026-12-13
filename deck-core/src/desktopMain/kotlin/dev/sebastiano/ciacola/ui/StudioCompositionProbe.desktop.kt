@@ -1,0 +1,25 @@
+package dev.sebastiano.ciacola.ui
+
+/**
+ * Counts how often named Studio panel scopes compose, so tests can prove that an edit does not
+ * recompose panels that do not show it.
+ *
+ * A panel calls [composed] with its scope name from its composable body. Nothing listens in the
+ * app: the call is one read of a volatile field. A test sets [listener] and puts it back to `null`
+ * when it ends.
+ */
+object StudioCompositionProbe {
+    /** Receives the scope name each time a probed scope composes or recomposes; `null` outside tests. */
+    @Volatile
+    var listener: ((String) -> Unit)? = null
+
+    fun composed(scope: String) {
+        listener?.invoke(scope)
+    }
+
+    const val ElementInspectorRoot: String = "element-inspector-root"
+    const val ThemeInspectorRoot: String = "theme-inspector-root"
+    const val TimelinePanelRoot: String = "timeline-panel-root"
+    const val TimelineCollapsedBarRoot: String = "timeline-collapsed-bar-root"
+    const val MotionInspectorRoot: String = "motion-inspector-root"
+}

@@ -2,6 +2,9 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.LocalAwtWindow
@@ -40,6 +43,9 @@ internal fun Modifier.timelineTransportBindings(
 ): Modifier = composed {
     val loop = controller.activeSubCompLoopRef()
     val master = keysEnabled && loop == null
+    // Derived: the check reads the plan and the store's save state, and a composed modifier's reads
+    // recompose the composable that hosts it (the whole Timeline panel), on every edit and save (#229).
+    val canDelete by remember(controller) { derivedStateOf { canDeleteSelectedBuildOrBeat(controller) } }
     this
         .shortcut(StudioActions.TimelinePlayPause, enabled = keysEnabled) { controller.togglePlayback() }
         // A focused control keeps Space: the disabled binding also hides the window's Space behind it.
@@ -57,7 +63,7 @@ internal fun Modifier.timelineTransportBindings(
         .shortcut(StudioActions.TimelineFit, enabled = master, onInvoke = fit)
         .shortcut(
             StudioActions.TimelineDelete,
-            enabled = keysEnabled && allowDelete && canDeleteSelectedBuildOrBeat(controller),
+            enabled = keysEnabled && allowDelete && canDelete,
         ) { deleteSelectedBuildOrBeat(controller) }
 }
 
