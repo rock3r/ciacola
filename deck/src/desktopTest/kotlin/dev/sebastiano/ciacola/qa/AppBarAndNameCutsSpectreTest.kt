@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
@@ -144,7 +145,7 @@ class AppBarAndNameCutsSpectreTest {
 
     @Test
     fun hoveringAddTransitionKeepsTheNeighbourTitles(): Unit = runSpectreTest(timeout = 180.seconds) {
-        val studio = qa.launchStudio(worker = "app-bar-name-cuts-hover", deckId = "foundation")
+        val studio = qa.launchStudio(worker = "app-bar-name-cuts-hover", documentFactory = { titlesFixture() to deckSpecimens { } })
         with(studio) {
             openTimeline()
             onUi { controller.viewport.zoomToFit() }
@@ -152,9 +153,11 @@ class AppBarAndNameCutsSpectreTest {
             val band = bounds("ciacola-timeline-header-band")
             val seam = controller.snapshot.transitionHeaders.firstNotNullOfOrNull { info ->
                 if (info.transitionSpec.type != TransitionType.None && info.segmentMs > 0) return@firstNotNullOfOrNull null
+                // Away from the active slide, whose Add Beat button sits at its right end.
+                if (controller.currentPresentedSceneIndex in listOf(info.fromSceneIndex, info.toSceneIndex)) return@firstNotNullOfOrNull null
                 automator.findOneByTestTag("ciacola-header-transition-${info.fromSlideId}-${info.toSlideId}")?.boundsOnScreen
                     ?.takeIf { it.x - band.x > 90 && band.x + band.width - it.x > 90 }
-            } ?: error("no empty transition seam with room for titles on both sides")
+            } ?: error("no empty transition seam with room for titles on both sides: ${controller.snapshot.transitionHeaders}")
             val seamX = seam.x + seam.width / 2
             val left = Rectangle(seamX - 90, band.y + 2, 74, band.height - 4)
             val right = Rectangle(seamX + 14, band.y + 2, 76, band.height - 4)
@@ -185,6 +188,30 @@ class AppBarAndNameCutsSpectreTest {
         }
     }
 
+    /** Four slides with long titles and no transitions: every seam has an "add transition" `+`. */
+    private fun titlesFixture(): DeckDocument = DeckDocument(
+        id = "app-bar-name-cuts-titles",
+        title = "Titles Fixture",
+        slides = listOf("Opening the long story", "Second card with a long name", "Ambient particles drifting slowly", "Closing remarks for everyone")
+            .mapIndexed { index, title ->
+                SlideSpec(
+                    id = "t$index",
+                    title = title,
+                    transition = TransitionSpec(type = TransitionType.None),
+                    background = Fill.Solid("#111827"),
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "t$index-text",
+                            frame = FrameSpec(x = 160.0, y = 300.0, w = 900.0, h = 140.0),
+                            text = TextPayload(value = RichTextValue.Plain(title), size = 64.0, color = "foreground"),
+                            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 2_000)),
+                        ),
+                    ),
+                )
+            },
+    )
+
     private fun zoomFixture(): DeckDocument = DeckDocument(
         id = "app-bar-name-cuts-fixture",
         title = "Name Cuts Fixture",
@@ -207,8 +234,8 @@ class AppBarAndNameCutsSpectreTest {
     )
 
     @Test
-    fun cleanDeckIssueIconsAreNeutralAndAnimateRowsShareOneColumn(): Unit = runSpectreTest(timeout = 180.seconds) {
-        val studio = qa.launchStudio(worker = "app-bar-name-cuts-animate", documentFactory = { zoomFixture() to deckSpecimens { } })
+    fun aCleanDeckShowsNeutralIssueIcons(): Unit = runSpectreTest(timeout = 180.seconds) {
+        val studio = qa.launchStudio(worker = "app-bar-name-cuts-issues", documentFactory = { zoomFixture() to deckSpecimens { } })
         with(studio) {
             val lint = studioWorkspace.lintController
             onUi { lint.startFullDeckAudit(CoroutineScope(Dispatchers.Main), listOf("dark")) }
@@ -219,13 +246,18 @@ class AppBarAndNameCutsSpectreTest {
             val badge = bounds("ciacola-app-bar-issues")
             crop("issues-badge", badge, margin = 4)
             println("APP_BAR_NAME_CUTS issues errors=${lint.errorCount} warnings=${lint.warningCount} insights=${lint.insightCount}")
-            if (lint.errorCount == 0 && lint.warningCount == 0 && lint.insightCount == 0) {
-                val (image, origin, scale) = windowImage()
-                assertTrue(!hasColour(image.cropTo(badge, origin, scale)), "a deck with no issues shows an alert colour in the App Bar")
-            }
+            assertEquals(0, lint.errorCount + lint.warningCount + lint.insightCount, "the fixture deck has no issues")
+            val (image, origin, scale) = windowImage()
+            assertTrue(!hasColour(image.cropTo(badge, origin, scale)), "a deck with no issues shows an alert colour in the App Bar")
+        }
+    }
 
+    @Test
+    fun animateRowsShareOneColumn(): Unit = runSpectreTest(timeout = 180.seconds) {
+        val studio = qa.launchStudio(worker = "app-bar-name-cuts-animate", documentFactory = { zoomFixture() to deckSpecimens { } })
+        with(studio) {
             onUi {
-                studioWorkspace.inspectorWidthDp = 320f
+                studioWorkspace.inspectorWidthDp = 388f
                 val track = controller.snapshot.trackRefsByTrackId.values
                     .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
                     .single { it.nodeId == "zoomed" }
@@ -235,7 +267,7 @@ class AppBarAndNameCutsSpectreTest {
             settle()
             automator.waitForNode(tag = "ciacola-track-effect-args", timeout = 5.seconds)
             settle()
-            val start = bounds("ciacola-track-start-segments")
+            val start = automator.findOneByTestTag("ciacola-track-start-segments")?.boundsOnScreen ?: bounds("ciacola-track-start-menu")
             val axis = bounds("ciacola-effect-arg-axis")
             val fade = bounds("ciacola-scrub-box-effect-arg-fadeWindow")
             val fadeLabel = bounds("ciacola-scrub-label-effect-arg-fadeWindow")
