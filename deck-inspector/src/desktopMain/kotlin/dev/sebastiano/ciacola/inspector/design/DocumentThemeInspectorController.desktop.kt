@@ -80,8 +80,12 @@ class DocumentThemeInspectorController(
 
     private var activeTx: EditTransaction? = null
 
+    /**
+     * This pane's own gesture. It reads the store's flag first, which is snapshot state, so composition
+     * and derived readers are told when the gesture ends; this pane's transaction is always the store's.
+     */
     val hasActiveTransaction: Boolean
-        get() = activeTx?.isActive == true
+        get() = store.hasOpenTransaction && activeTx?.isActive == true
 
     fun performUndo() {
         val hook = onUndoRequest

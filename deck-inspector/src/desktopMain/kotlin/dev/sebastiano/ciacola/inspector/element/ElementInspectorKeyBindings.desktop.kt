@@ -26,9 +26,18 @@ internal fun Modifier.elementCancelBinding(
         enabled = enabled && hasSomethingToCancel,
     ) { DocumentElementInspectorKeys.handleShortcut(controller, Key.Escape, isCommandDown = false, isShiftDown = false) }
 
-/** Whether `Esc` has a gesture, an inline edit, a drag or a selection to end. */
-internal fun DocumentElementInspectorController.hasSomethingToCancel(): Boolean =
-    hasActiveTransaction || inlineEditingNodeId != null || dragPreviewNodeId != null || selectedNodeId != null
+/**
+ * Whether `Esc` has a gesture, an inline edit, a drag or a selection to end. It reads every snapshot
+ * input before it combines them: the root derives this flag, and a derived state that stops at a
+ * plain field keeps no subscription and never updates again (#229).
+ */
+internal fun DocumentElementInspectorController.hasSomethingToCancel(): Boolean {
+    val openTransaction = hasActiveTransaction
+    val inlineEditing = inlineEditingNodeId != null
+    val dragPreview = dragPreviewNodeId != null
+    val selected = selectedNodeId != null
+    return openTransaction || inlineEditing || dragPreview || selected
+}
 
 /**
  * The element inspector pane's keys: [elementCancelBinding] and `⌘A` / `Ctrl+A` to select everything
