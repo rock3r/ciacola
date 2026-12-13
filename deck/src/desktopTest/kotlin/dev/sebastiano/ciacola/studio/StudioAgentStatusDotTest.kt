@@ -50,4 +50,10 @@ class StudioAgentStatusDotTest {
         assertTrue(detail.endsWith("Click to see how to connect one."))
         assertTrue(agentTooltipDetail("Connected.", needsConnecting = false).endsWith("Click for agent options."))
     }
+
+    @Test
+    fun theTooltipDetailNamesTheAskAgentKey() {
+        val detail = agentTooltipDetail("Connected.", needsConnecting = false, askAgentShortcut = "⌥⌘M")
+        assertTrue(detail.endsWith("Click for agent options. Press ⌥⌘M to ask the agent."), detail)
+    }
 }

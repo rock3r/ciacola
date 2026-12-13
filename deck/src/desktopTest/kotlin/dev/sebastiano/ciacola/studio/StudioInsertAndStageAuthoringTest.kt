@@ -54,6 +54,9 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.qa.defaultSpectreCaptureDir
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
@@ -214,6 +217,13 @@ class StudioInsertAndStageAuthoringTest {
 
         onNodeWithTag("ciacola-app-bar-insert", useUnmergedTree = true).performClick()
         waitForIdle()
+        // Slide shows its keymap binding in the menu's shortcut column.
+        val slideKey = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.InsertSlide))
+        onNodeWithText(slideKey, useUnmergedTree = true).assertIsDisplayed()
+        defaultSpectreCaptureDir()?.let { dir ->
+            val menu = onNodeWithTag("ciacola-app-bar-insert-menu", useUnmergedTree = true).captureToImage().toAwtImage()
+            javax.imageio.ImageIO.write(menu, "png", java.io.File(dir, "insert-menu.png"))
+        }
         onNodeWithTag("ciacola-insert-menu-slide", useUnmergedTree = true).performClick()
         waitForIdle()
 

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.shortcut.controlClickText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,10 +47,8 @@ val LocalReviewHudOwnedByAppBar = compositionLocalOf { false }
  */
 val LocalAudiencePresenting = compositionLocalOf { false }
 
-private val isMacOs: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("mac")
-
-/** Platform-correct modifier name for click-to-comment (`⌃` on macOS, `Ctrl` elsewhere). */
-internal val reviewClickModifierLabel: String = if (isMacOs) "⌃-Click" else "Ctrl+Click"
+/** Platform-correct click-to-comment gesture (`⌃-click` on macOS, `Ctrl-click` elsewhere). */
+internal val reviewClickModifierLabel: String = controlClickText()
 
 /**
  * Compact, flat Int UI status bar anchored in the top-right corner of the Story window.

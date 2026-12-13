@@ -35,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -46,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -145,7 +143,8 @@ internal fun PresenterSpeakerNotesPane(
             if (resolved.hasNotes && !controller.isEditingNotes && controller.canEditNotes) {
                 PresenterToolbarButton(
                     label = presenterNotesEditLabel(resolved),
-                    tooltip = "Edit the notes for build ${resolved.beatIndex + 1} (N)",
+                    tooltip = "Edit the notes for build ${resolved.beatIndex + 1}",
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.EditNotes),
                     testTag = "ciacola-presenter-notes-edit",
                     onClick = { controller.beginEditingNotes() },
                 )
@@ -154,7 +153,8 @@ internal fun PresenterSpeakerNotesPane(
                 PresenterIconButton(
                     icon = AllIconsKeys.General.Remove,
                     contentDescription = "Decrease speaker notes font size",
-                    tooltip = "Decrease notes font size (${primaryShortcutText(Key.Minus)})",
+                    tooltip = "Decrease notes font size",
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.NotesFontSmaller),
                     enabled = controller.notesFontSizeSp > PresenterController.MIN_NOTES_FONT_SP,
                     testTag = "ciacola-presenter-notes-font-dec",
                     onClick = { controller.decreaseNotesFontSize() },
@@ -168,7 +168,8 @@ internal fun PresenterSpeakerNotesPane(
                 PresenterIconButton(
                     icon = AllIconsKeys.General.Add,
                     contentDescription = "Increase speaker notes font size",
-                    tooltip = "Increase notes font size (${primaryShortcutText(Key.Equals)})",
+                    tooltip = "Increase notes font size",
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.NotesFontLarger),
                     enabled = controller.notesFontSizeSp < PresenterController.MAX_NOTES_FONT_SP,
                     testTag = "ciacola-presenter-notes-font-inc",
                     onClick = { controller.increaseNotesFontSize() },
@@ -230,7 +231,8 @@ private fun EmptyNotesState(controller: PresenterController) {
         if (controller.canEditNotes) {
             PresenterToolbarButton(
                 label = "Add notes",
-                tooltip = "Write speaker notes for this slide (N)",
+                tooltip = "Write speaker notes for this slide",
+                shortcut = StudioKeymap.Default.shortcutText(StudioActions.EditNotes),
                 testTag = "ciacola-presenter-notes-add",
                 onClick = { controller.beginEditingNotes() },
             )
@@ -401,7 +403,8 @@ private fun SpeakerNotesEditor(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            InfoText("${primaryShortcutText(Key.Enter)} to save · Esc to cancel")
+            val saveShortcut = StudioKeymap.Default.shortcutText(StudioActions.SaveEdit)
+            InfoText("$saveShortcut to save · ${StudioKeymap.Default.shortcutText(StudioActions.Cancel)} to cancel")
             Spacer(Modifier.weight(1f))
             Tooltip(tooltip = { ShortcutTooltipContent("Discard changes", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) }) {
                 OutlinedButton(
@@ -409,7 +412,7 @@ private fun SpeakerNotesEditor(
                     modifier = Modifier.testTag("ciacola-presenter-notes-cancel"),
                 ) { Text("Cancel") }
             }
-            Tooltip(tooltip = { Text("Save notes to the deck file (${primaryShortcutText(Key.Enter)})") }) {
+            Tooltip(tooltip = { ShortcutTooltipContent("Save notes to the deck file", saveShortcut) }) {
                 DefaultButton(
                     onClick = { save() },
                     modifier = Modifier.testTag("ciacola-presenter-notes-save"),

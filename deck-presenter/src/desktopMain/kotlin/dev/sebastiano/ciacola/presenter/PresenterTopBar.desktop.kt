@@ -48,6 +48,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -76,6 +77,7 @@ internal fun PresenterTopControlBar(
 ) {
     val scope = rememberCoroutineScope()
     val globalColors = JewelTheme.globalColors
+    val keymap = StudioKeymap.Default
     val displays = controller.availableDisplays
     LocalPresenterCompositionProbe.current?.invoke(PresenterCompositionSites.TOP_BAR)
     // `isTransitioning` reads the per-frame transition fraction; derive it so the bar recomposes
@@ -116,7 +118,8 @@ internal fun PresenterTopControlBar(
                         PresenterIconButton(
                             icon = AllIconsKeys.General.ChevronLeft,
                             contentDescription = "Previous Build Step",
-                            tooltip = "Previous Build Step (← / ↑ / PgUp / Backspace)",
+                            tooltip = "Previous Build Step",
+                            shortcut = keymap.allShortcutsText(StudioActions.GoBack, StudioActions.PreviousStep),
                             enabled = controller.canStepBackward,
                             testTag = "ciacola-presenter-prev-beat",
                             onClick = { controller.step(scope, AdvanceDirection.Backward) },
@@ -124,7 +127,8 @@ internal fun PresenterTopControlBar(
                         PresenterIconButton(
                             icon = AllIconsKeys.General.ChevronRight,
                             contentDescription = "Next Build Step",
-                            tooltip = "Next Build Step (→ / ↓ / PgDn / Space / Enter)",
+                            tooltip = "Next Build Step",
+                            shortcut = keymap.allShortcutsText(StudioActions.Advance, StudioActions.NextStep, StudioActions.Continue),
                             enabled = controller.canStepForward,
                             testTag = "ciacola-presenter-next-beat",
                             onClick = { controller.step(scope, AdvanceDirection.Forward) },
@@ -190,11 +194,15 @@ internal fun PresenterTopControlBar(
 
                         if (controller.curtain != StageCurtain.None) {
                             val curtainLabel = when (controller.curtain) {
-                                StageCurtain.Blackout -> "Blackout (B)"
-                                StageCurtain.Whiteout -> "Whiteout (W)"
+                                StageCurtain.Blackout -> "Blackout"
+                                StageCurtain.Whiteout -> "Whiteout"
                                 StageCurtain.None -> ""
                             }
-                            Tooltip(tooltip = { Text("Click or press Esc / B / W to resume live stage") }) {
+                            Tooltip(
+                                tooltip = {
+                                    ShortcutTooltipContent("Click to resume the live stage", keymap.shortcutText(StudioActions.Cancel))
+                                },
+                            ) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
@@ -219,17 +227,18 @@ internal fun PresenterTopControlBar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val showTooltips = !controller.jumpDialogOpen && !displayPopupOpen
-                        val jumpShortcut = StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide).orEmpty()
                         PresenterToolbarButton(
-                            label = if (wideBar) "Jump ($jumpShortcut)" else "Jump",
-                            tooltip = "Jump to slide by number or title ($jumpShortcut)",
+                            label = "Jump",
+                            tooltip = "Jump to slide by number or title",
+                            shortcut = keymap.shortcutText(StudioActions.JumpToSlide),
                             showTooltip = showTooltips,
                             testTag = "ciacola-presenter-jump-button",
                             onClick = { controller.openJumpDialog(JumpDialogHost.Presenter) },
                         )
                         PresenterToolbarButton(
-                            label = if (wideBar) "Blackout (B)" else "Black",
-                            tooltip = "Blackout audience stage (B)",
+                            label = if (wideBar) "Blackout" else "Black",
+                            tooltip = "Blackout audience stage",
+                            shortcut = keymap.shortcutText(StudioActions.Blackout),
                             showTooltip = showTooltips,
                             testTag = "ciacola-presenter-blackout-button",
                             active = controller.curtain == StageCurtain.Blackout,
@@ -237,8 +246,9 @@ internal fun PresenterTopControlBar(
                             onClick = { controller.toggleCurtain(StageCurtain.Blackout) },
                         )
                         PresenterToolbarButton(
-                            label = if (wideBar) "Whiteout (W)" else "White",
-                            tooltip = "Whiteout audience stage (W)",
+                            label = if (wideBar) "Whiteout" else "White",
+                            tooltip = "Whiteout audience stage",
+                            shortcut = keymap.shortcutText(StudioActions.Whiteout),
                             showTooltip = showTooltips,
                             testTag = "ciacola-presenter-whiteout-button",
                             active = controller.curtain == StageCurtain.Whiteout,
@@ -296,6 +306,7 @@ internal fun PresenterTopControlBar(
                     }
 
                     val timerToggleLabel = if (timerRunning) "Pause timer" else "Start timer"
+                    val timerToggleShortcut = keymap.shortcutText(StudioActions.PresenterTimerToggle)
                     if (compactStatus) {
                         // Below the compact breakpoint the toggle shortens to its icon, like Jump/Black/White.
                         IconActionButton(
@@ -303,10 +314,10 @@ internal fun PresenterTopControlBar(
                             contentDescription = timerToggleLabel,
                             onClick = { controller.timer.togglePlayPause() },
                             modifier = Modifier.testTag("ciacola-presenter-timer-play-pause"),
-                            tooltip = { Text("$timerToggleLabel (T)") },
+                            tooltip = { ShortcutTooltipContent(timerToggleLabel, timerToggleShortcut) },
                         )
                     } else {
-                        Tooltip(tooltip = { Text("$timerToggleLabel (T)") }) {
+                        Tooltip(tooltip = { ShortcutTooltipContent(timerToggleLabel, timerToggleShortcut) }) {
                             OutlinedButton(
                                 onClick = { controller.timer.togglePlayPause() },
                                 modifier = Modifier.testTag("ciacola-presenter-timer-play-pause"),
@@ -321,7 +332,7 @@ internal fun PresenterTopControlBar(
                         contentDescription = "Reset timer",
                         onClick = { controller.timer.reset() },
                         modifier = Modifier.testTag("ciacola-presenter-timer-reset"),
-                        tooltip = { Text("Reset timer (R)") },
+                        tooltip = { ShortcutTooltipContent("Reset timer", keymap.shortcutText(StudioActions.PresenterTimerReset)) },
                     )
                 }
 
@@ -609,6 +620,7 @@ internal fun PresenterToolbarButton(
     label: String,
     tooltip: String,
     testTag: String,
+    shortcut: String? = null,
     active: Boolean = false,
     enabled: Boolean = true,
     showTooltip: Boolean = true,
@@ -659,7 +671,7 @@ internal fun PresenterToolbarButton(
             }
         }
     }
-    Tooltip(tooltip = { Text(tooltip) }, enabled = showTooltip) { buttonContent() }
+    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }, enabled = showTooltip) { buttonContent() }
 }
 
 /** Stock Jewel menu routing the audience stage to a display, or swapping the two screens. */
@@ -725,12 +737,13 @@ internal fun PresenterIconButton(
     contentDescription: String,
     tooltip: String,
     testTag: String,
+    shortcut: String? = null,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val focusRingColor = rememberAccessibleFocusRingColor()
     var focused by remember { mutableStateOf(false) }
-    Tooltip(tooltip = { Text(tooltip) }) {
+    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }) {
         IconButton(
             onClick = onClick,
             enabled = enabled,

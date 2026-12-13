@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.shortcut.primaryClickText
 import dev.sebastiano.ciacola.ui.inspectorSelectionSubtitle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -136,8 +137,7 @@ private fun ElementInspectorContent(
                         DocumentSlideSection(controller)
                         InspectorEmptyState(
                             message = "Select an element on the stage or in Layers. Shift-click, " +
-                                (if (DocumentElementArrangeOps.isMacOs()) "⌘-click" else "Ctrl-click") +
-                                " or drag a marquee to select several.",
+                                primaryClickText() + " or drag a marquee to select several.",
                             testTag = "ciacola-doc-inspector-empty",
                             modifier = Modifier.padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 4.dp),
                         )

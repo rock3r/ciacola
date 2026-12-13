@@ -303,6 +303,24 @@ class StudioKeymapTest {
     }
 
     @Test
+    fun allShortcutsTextJoinsEveryBindingOfSeveralActions() {
+        val next = arrayOf(StudioActions.Advance, StudioActions.NextStep, StudioActions.Continue)
+        assertEquals("→ / ↓ / ⇟ / Space / ⏎", mac.allShortcutsText(*next))
+        assertEquals("Right / Down / Page Down / Space / Enter", linux.allShortcutsText(*next))
+        assertEquals("← / ↑ / ⌫ / ⇞", mac.allShortcutsText(StudioActions.GoBack, StudioActions.PreviousStep))
+        // Numpad twins and keys two actions share are listed once.
+        assertEquals("= / ⇧= / + / ⇧+", mac.allShortcutsText(StudioActions.TimelineZoomIn, StudioActions.TimelineZoomIn))
+        assertEquals("C / ⌘M", mac.allShortcutsText(StudioActions.PinReviewComment))
+        assertEquals(null, mac.allShortcutsText(StudioActions.ExportPdf))
+    }
+
+    @Test
+    fun shortcutTextUsesTheKeymapsOwnOsNotation() {
+        assertEquals("⌘G", mac.shortcutText(StudioActions.JumpToSlide))
+        assertEquals("Ctrl+G", linux.shortcutText(StudioActions.JumpToSlide))
+    }
+
+    @Test
     fun shortcutReferenceLeavesOutTheNumPadTwins() {
         for (isMac in listOf(false, true)) {
             val keys = StudioShortcutReference.rows(isMac).flatMap { it.keys }

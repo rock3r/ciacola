@@ -22,6 +22,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -70,6 +72,13 @@ class TimelineAddBeatButtonTest {
 
         hover(addBeat)
         onNodeWithText("Add Build Step or Animation to Intro", useUnmergedTree = true).fetchSemanticsNode()
+        // The tooltip names both keys, read from the keymap.
+        val keys = StudioKeymap.Default.allShortcutsText(StudioActions.AddBuildStep, StudioActions.AddAnimation)
+        assertEquals(
+            keys,
+            onNodeWithTag("ciacola-tooltip-shortcut", useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].joinToString { it.text },
+        )
 
         val beats = controller.store.document.slides.first().beats.size
         button.performClick()

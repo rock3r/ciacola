@@ -138,14 +138,14 @@ class PresenterWindow(
         )
         Separator()
         CheckboxItem(
-            text = "Blackout Screen (B)",
+            text = StudioKeymap.Default.labelWithShortcut("Blackout Screen", StudioActions.Blackout),
             checked = controller.curtain == StageCurtain.Blackout,
             enabled = controller.isShowModeActive(),
         ) {
             controller.toggleCurtain(StageCurtain.Blackout)
         }
         CheckboxItem(
-            text = "Whiteout Screen (W)",
+            text = StudioKeymap.Default.labelWithShortcut("Whiteout Screen", StudioActions.Whiteout),
             checked = controller.curtain == StageCurtain.Whiteout,
             enabled = controller.isShowModeActive(),
         ) {

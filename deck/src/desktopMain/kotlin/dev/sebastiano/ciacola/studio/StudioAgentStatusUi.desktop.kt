@@ -50,8 +50,9 @@ class AgentStatusActions(
 )
 
 /** The tooltip's second line: what the status means, then what a click on the dot does. */
-internal fun agentTooltipDetail(explanation: String, needsConnecting: Boolean): String =
-    explanation + if (needsConnecting) " Click to see how to connect one." else " Click for agent options."
+internal fun agentTooltipDetail(explanation: String, needsConnecting: Boolean, askAgentShortcut: String? = null): String =
+    explanation + (if (needsConnecting) " Click to see how to connect one." else " Click for agent options.") +
+        askAgentShortcut?.let { " Press $it to ask the agent." }.orEmpty()
 
 /** Whether [status] means nobody is picking requests up right now, so the menu explains how to connect. */
 internal fun agentNeedsConnecting(status: ReviewAgentStatus): Boolean =
@@ -83,7 +84,11 @@ internal fun AgentStatusAppBarButton(
                 ShortcutTooltipContent(
                     description = label,
                     shortcut = null,
-                    detail = agentTooltipDetail(explanation, needsConnecting),
+                    detail = agentTooltipDetail(
+                        explanation,
+                        needsConnecting,
+                        askAgentShortcut = actions.onAskAgent?.let { StudioKeymap.Default.shortcutText(StudioActions.AskAgent) },
+                    ),
                 )
             },
             modifier = Modifier
