@@ -288,6 +288,30 @@ internal object DeckStructureAuthoringEdits {
         }
     }
 
+    /** Moves every node in [nodeIds] to the end of its parent node list (on top), keeping their order. */
+    fun bringNodesToFront(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
+        partitionNodes(document, slideId, nodeIds, selectedFirst = false)
+
+    /** Moves every node in [nodeIds] to the start of its parent node list (at the back), keeping their order. */
+    fun sendNodesToBack(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
+        partitionNodes(document, slideId, nodeIds, selectedFirst = true)
+
+    private fun partitionNodes(
+        document: DeckDocument,
+        slideId: String,
+        nodeIds: Set<String>,
+        selectedFirst: Boolean,
+    ): DeckDocument {
+        if (nodeIds.isEmpty()) return document
+        return DeckStructureEdits.updateSlide(document, slideId) { slide ->
+            fun reorder(nodes: List<NodeSpec>): List<NodeSpec> {
+                val (selected, others) = nodes.map { it.withChildren(reorder(it.children)) }.partition { it.id in nodeIds }
+                return if (selectedFirst) selected + others else others + selected
+            }
+            slide.copy(nodes = reorder(slide.nodes))
+        }
+    }
+
     private fun collectAllNodeIds(nodes: List<NodeSpec>): Set<String> {
         val ids = HashSet<String>()
         fun visit(list: List<NodeSpec>) {

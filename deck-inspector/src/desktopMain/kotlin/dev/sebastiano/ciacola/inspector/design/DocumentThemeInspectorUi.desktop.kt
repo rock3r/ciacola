@@ -109,7 +109,6 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 
 private enum class ThemeInspectorSectionTab(val label: String) {
     Colors("Colors"),
@@ -972,12 +971,7 @@ class DocumentThemeInspectorWindow(
                 onCheckedChange = { onToggleAmbientLoopsPaused(it) },
             )
         }
-        Separator()
-        CheckboxItem(
-            text = StudioKeymap.Default.labelWithShortcut("Show Theme & Palette Inspector", StudioActions.DeckTheme),
-            checked = isEditorShownProvider(),
-            onCheckedChange = { onToggleEditor() },
-        )
+        // The Theme & Palette inspector is View ▸ Deck Theme, with its keys.
     }
 
     @Composable

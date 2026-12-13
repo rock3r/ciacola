@@ -957,6 +957,12 @@ object DocumentElementArrangeOps {
         overrideTargetIds: Set<String>? = null,
     ): Boolean = DocumentElementAuthoringOps.sendSelectedNodesBackward(controller, overrideTargetIds)
 
+    fun bringSelectedNodesToFront(controller: DocumentElementInspectorController): Boolean =
+        DocumentElementAuthoringOps.bringSelectedNodesToFront(controller)
+
+    fun sendSelectedNodesToBack(controller: DocumentElementInspectorController): Boolean =
+        DocumentElementAuthoringOps.sendSelectedNodesToBack(controller)
+
     /**
      * Handles stage-focused authoring shortcuts:
      * - `Delete` / `Backspace`: delete selected node(s)

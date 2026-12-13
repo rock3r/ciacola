@@ -524,11 +524,13 @@ class ReviewErgonomicsTest {
         waitForIdle()
         onNodeWithTag("ciacola-review-stage").performKeyInput {
             keyDown(PrimaryModifierKey)
+            keyDown(Key.ShiftLeft)
             pressKey(Key.M)
+            keyUp(Key.ShiftLeft)
             keyUp(PrimaryModifierKey)
         }
         waitForIdle()
-        assertTrue(coordinator.pendingSelection != null, "Expected ⌘M to open pending review selection")
+        assertTrue(coordinator.pendingSelection != null, "Expected ⇧⌘M to open pending review selection")
     }
 
     @Test

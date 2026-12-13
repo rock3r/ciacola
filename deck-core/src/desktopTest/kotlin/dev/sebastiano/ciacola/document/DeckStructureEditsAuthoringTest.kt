@@ -440,4 +440,23 @@ class DeckStructureEditsAuthoringTest {
             .filter { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError }
         assertTrue(errsWithTargets.isEmpty(), "Expected 0 validation errors: $errsWithTargets")
     }
+
+    @Test
+    fun bringToFrontAndSendToBackMoveTheSelectionToTheEndsAndKeepItsOrder() {
+        val doc = sampleDocument()
+        fun order(d: DeckDocument) = d.slides.first { it.id == "s0" }.nodes.map { it.id }
+        assertEquals(listOf("title", "card", "badge"), order(doc))
+
+        assertEquals(listOf("card", "badge", "title"), order(DeckStructureEdits.bringNodesToFront(doc, "s0", setOf("title"))))
+        assertEquals(listOf("badge", "title", "card"), order(DeckStructureEdits.sendNodesToBack(doc, "s0", setOf("badge"))))
+        // Several nodes keep their order among themselves.
+        assertEquals(listOf("card", "title", "badge"), order(DeckStructureEdits.bringNodesToFront(doc, "s0", setOf("badge", "title"))))
+        assertEquals(listOf("title", "badge", "card"), order(DeckStructureEdits.sendNodesToBack(doc, "s0", setOf("badge", "title"))))
+        // A node already at the end, and an unknown id, change nothing.
+        assertEquals(order(doc), order(DeckStructureEdits.bringNodesToFront(doc, "s0", setOf("badge"))))
+        assertEquals(order(doc), order(DeckStructureEdits.sendNodesToBack(doc, "s0", setOf("missing"))))
+        // A child moves inside its own parent; the parent stays where it is.
+        val nested = DeckStructureEdits.sendNodesToBack(doc, "s0", setOf("card-label"))
+        assertEquals(order(doc), order(nested))
+    }
 }

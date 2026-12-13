@@ -19,6 +19,8 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
 import dev.sebastiano.ciacola.inspector.element.pruneMissingSelection
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
+import dev.sebastiano.ciacola.timeline.requestAddTransition
+import dev.sebastiano.ciacola.timeline.transitionAfter
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.pruneMissingSelection
 import java.awt.FileDialog
@@ -192,6 +194,25 @@ internal fun StudioWorkspaceController.openAddAnimationForNodeImpl(nodeId: Strin
     timelineController.updatePresentedLocation(slideId, sceneIdx, elementController.activeBeat)
     timelineController.selectTracksForNode(slideId, targetId)
     timelineController.requestOpenAddAnimationMenu()
+}
+
+/** Whether Add Transition can run: Edit mode, a writable deck, and a slide on stage that another slide follows. */
+internal fun StudioWorkspaceController.canAddTransitionImpl(): Boolean {
+    if (store.isReadOnly || mode != StudioMode.Edit) return false
+    val slideId = elementController.activeSlide()?.id ?: return false
+    return timelineController.transitionAfter(slideId) != null
+}
+
+/**
+ * Add Transition (`⇧⌘T` / `Ctrl+Shift+T`, Edit ▸ Add Transition…): selects the transition from the
+ * slide on stage to the next one, shows it in the Animate inspector and opens its Type picker.
+ */
+internal fun StudioWorkspaceController.openAddTransitionImpl(): Boolean {
+    if (!canAddTransitionImpl()) return false
+    val slideId = elementController.activeSlide()?.id ?: return false
+    if (!isInspectorVisible) toggleInspector()
+    selectTabInStudio(StudioInspectorTab.Animate)
+    return timelineController.requestAddTransition(slideId)
 }
 
 /** Adds a Build Step at the end of the presented slide (#145); `false` when read-only or nothing is presented. */

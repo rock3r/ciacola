@@ -18,8 +18,9 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * - A clicker's start button: `F5` / `Shift+F5`, or `⌘⏎` / `Ctrl+Enter` when its Next button is held.
  *   It toggles between Present and Edit and works even while a text field has focus, unless a
  *   focused editor binds `⌘⏎` to save.
- * - `F2` Presenter View, `F3` Review Inspect, `F9` / `F6` docked or detached timeline, `F7` Deck
- *   Theme, `F8` Issues, `⌥⌘I` / `Ctrl+Alt+I` Inspector, the Overview, Keyboard Shortcuts, Add Build Step and the slide
+ * - `F2` Presenter View, `F3` Review Inspect, `F4` Review Panel, `F9` / `F6` docked or detached
+ *   timeline, `F7` Deck Theme, `F8` Issues (each also on an `⌥⌘` chord on macOS), `⌥⌘I` / `Ctrl+Alt+I`
+ *   Inspector, the Overview, Keyboard Shortcuts, Add Build Step, Add Transition and the slide
  *   operations (Edit mode only),
  *   `⌥⌘M` / `Ctrl+Alt+M` Ask Agent and switching to deck 1–9.
  * - Undo and Redo of the document.
@@ -61,6 +62,7 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         }
         .command(StudioActions.PresenterView) { workspace.onTogglePresenter?.invoke() }
         .command(StudioActions.ReviewInspect) { workspace.onToggleReviewInspect?.invoke() }
+        .command(StudioActions.ReviewPanel) { workspace.onToggleReviewPanel?.invoke() }
         .command(StudioActions.Timeline, block = workspace::toggleStudioTimeline)
         .command(StudioActions.DetachedTimeline, block = workspace::toggleDetachedTimeline)
         .command(StudioActions.DeckTheme, block = workspace::toggleDesignSystemEditor)
@@ -69,6 +71,7 @@ fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifi
         .command(StudioActions.Overview, block = workspace::toggleOverview)
         .command(StudioActions.KeyboardShortcuts) { workspace.shortcutsDialogOpen = true }
         .command(StudioActions.AddBuildStep, enabled = keysFree && editing) { workspace.addBuildStep() }
+        .command(StudioActions.AddTransition, enabled = keysFree && editing) { workspace.openAddTransition() }
         .command(StudioActions.InsertSlide, enabled = keysFree && editing) { workspace.insertSlideAfter() }
         .command(StudioActions.DuplicateSlide, enabled = keysFree && editing) { workspace.duplicateSlide() }
         .command(StudioActions.RenameSlide, enabled = keysFree && editing) { workspace.renameSlide() }

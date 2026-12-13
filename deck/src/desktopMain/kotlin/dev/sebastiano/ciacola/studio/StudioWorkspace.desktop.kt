@@ -246,6 +246,19 @@ class StudioWorkspaceController(
     }
 
     var onTogglePresenter: (() -> Unit)? = null
+
+    /** Whether the Presenter window is open, for View ▸ Presenter View. */
+    var isPresenterOpenProvider: () -> Boolean = { false }
+
+    /** Shows or hides the Review panel window (`F4`, View ▸ Review Panel). */
+    var onToggleReviewPanel: (() -> Unit)? = null
+
+    /** Whether the Review panel window is open, for View ▸ Review Panel. */
+    var isReviewPanelOpenProvider: () -> Boolean = { false }
+
+    /** Whether Review Inspect is on, for View ▸ Review Inspect. */
+    var isReviewInspectOnProvider: () -> Boolean = { false }
+
     var onToggleDockedTimeline: (() -> Unit)? = null
     var onToggleDetachedTimeline: (() -> Unit)? = null
     var onSelectDeckByIndex: ((Int) -> Unit)? = null
@@ -256,7 +269,7 @@ class StudioWorkspaceController(
     /** Toggles review click-to-comment inspect mode (`F3`) regardless of which Studio pane holds focus. */
     var onToggleReviewInspect: (() -> Unit)? = null
 
-    /** Pins a review comment to the active target when `C` or `⌘M` is pressed in Review mode. */
+    /** Pins a review comment to the active target when `C` or `⇧⌘M` is pressed in Review mode. */
     var onPinReviewComment: (() -> Boolean)? = null
 
     /**
@@ -764,6 +777,13 @@ class StudioWorkspaceController(
         elementController.saveInlineTextEdit()
         return open(request)
     }
+
+    /** Whether [openAddTransition] can run: Edit mode, a writable deck, and a next slide. */
+    val canAddTransition: Boolean
+        get() = canAddTransitionImpl()
+
+    /** Opens the Type picker of the transition from the slide on stage to the next one (Edit ▸ Add Transition…). */
+    fun openAddTransition(): Boolean = openAddTransitionImpl()
 
     /** Adds a Build Step at the end of the presented slide (`⇧⌘B` / `Ctrl+Shift+B`, Edit ▸ Add Build Step). */
     fun addBuildStep(): Boolean = addBuildStepImpl()

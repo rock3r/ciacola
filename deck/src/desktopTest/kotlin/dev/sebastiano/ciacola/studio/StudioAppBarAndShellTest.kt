@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -591,9 +592,7 @@ class StudioAppBarAndShellTest {
         assertEquals(1, pinCount)
 
         onNodeWithTag("review-stage").performKeyInput {
-            keyDown(PrimaryModifierKey)
-            pressKey(Key.M)
-            keyUp(PrimaryModifierKey)
+            withKeyDown(PrimaryModifierKey) { withKeyDown(Key.ShiftLeft) { pressKey(Key.M) } }
         }
         waitForIdle()
         assertEquals(2, pinCount)

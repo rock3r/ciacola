@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,10 @@ internal fun TransitionTypePickerField(
     modifier: Modifier = Modifier,
 ) {
     var open by remember(fromSlideId) { mutableStateOf(false) }
+    // Edit ▸ Add Transition… opens this picker once it shows its transition.
+    LaunchedEffect(controller.transitionPickerRequest, fromSlideId, toSlideId) {
+        if (controller.consumeTransitionPickerRequest(fromSlideId, toSlideId)) open = true
+    }
     val enabled = LocalInspectorEnabled.current
     val label = TimelineDisplayNames.transitionTypeName(transition.type)
     Box(modifier) {

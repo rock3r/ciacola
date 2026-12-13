@@ -1,0 +1,69 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.window.MenuScope
+import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
+
+/**
+ * Edit ▸ Cut, Copy, Paste, Duplicate, Delete and Select All, and the Arrange submenu, for the
+ * elements selected on the stage in Edit mode. Each item is disabled when it has nothing to act on.
+ *
+ * An item carries its keymap accelerator only while the stage's own binding for that key is on
+ * ([stageEditKeysLive]). Elsewhere the key belongs to whatever has focus (a text field cuts text,
+ * the focused timeline selects its tracks with `⌘A`), so the menu must not take it. Both routes run
+ * through [StudioWorkspaceController.runCommand], so a press that both see runs once.
+ */
+@Composable
+internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
+    val element = workspace.elementController
+    val canEdit = workspace.mode == StudioMode.Edit && workspace.isElementPickingEnabled &&
+        !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
+    val writable = canEdit && !workspace.store.isReadOnly
+    val hasSelection = element.selectedNodeIds.isNotEmpty()
+    val keysLive = workspace.stageEditKeysLive()
+
+    @Composable
+    fun item(action: JewelAction, text: String, enabled: Boolean, withShortcut: Boolean = keysLive, run: () -> Unit) =
+        CommandItem(workspace, action, text = text, enabled = enabled, withShortcut = withShortcut) {
+            run()
+            workspace.timelineController.refreshSnapshot()
+        }
+
+    item(StudioActions.CutElements, "Cut", writable && hasSelection) { DocumentElementArrangeOps.cutSelectedNodes(element) }
+    item(StudioActions.CopyElements, "Copy", canEdit && hasSelection) { DocumentElementArrangeOps.copySelectedNodes(element) }
+    item(StudioActions.PasteElements, "Paste", writable && DocumentElementArrangeOps.canPasteNodes(element)) {
+        DocumentElementArrangeOps.pasteNodes(element)
+    }
+    item(StudioActions.DuplicateElements, "Duplicate", writable && hasSelection) {
+        DocumentElementArrangeOps.duplicateSelectedNodes(element)
+    }
+    item(StudioActions.DeleteElements, "Delete", writable && hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(element) }
+    // The stage binds ⌘A on the Design tab only; the Animate tab's timeline keeps it for its tracks.
+    item(
+        StudioActions.SelectAllElements,
+        "Select All",
+        canEdit,
+        withShortcut = keysLive && workspace.activeTab == StudioInspectorTab.Design,
+    ) { element.selectAllOnCurrentSlide() }
+    Menu("Arrange", enabled = writable && hasSelection) {
+        val forward = writable && DocumentElementArrangeOps.canBringSelectedNodesForward(element)
+        val backward = writable && DocumentElementArrangeOps.canSendSelectedNodesBackward(element)
+        item(StudioActions.BringElementsToFront, "Bring to Front", forward) {
+            DocumentElementArrangeOps.bringSelectedNodesToFront(element)
+        }
+        item(StudioActions.BringElementsForward, "Bring Forward", forward) {
+            DocumentElementArrangeOps.bringSelectedNodesForward(element)
+        }
+        item(StudioActions.SendElementsBackward, "Send Backward", backward) {
+            DocumentElementArrangeOps.sendSelectedNodesBackward(element)
+        }
+        item(StudioActions.SendElementsToBack, "Send to Back", backward) {
+            DocumentElementArrangeOps.sendSelectedNodesToBack(element)
+        }
+    }
+}

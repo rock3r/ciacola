@@ -156,6 +156,8 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
         onClick = { workspace.redo() },
     )
     Separator()
+    ClipboardItems(workspace)
+    Separator()
     CommandItem(
         workspace,
         StudioActions.AddBuildStep,
@@ -170,6 +172,13 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
             workspace.elementController.selectedNodeId != null,
         withShortcut = withShortcut,
         onClick = { workspace.openAddAnimationForNode() },
+    )
+    CommandItem(
+        workspace,
+        StudioActions.AddTransition,
+        enabled = !textEditing && workspace.canAddTransition,
+        withShortcut = withShortcut,
+        onClick = { workspace.openAddTransition() },
     )
     for ((action, style) in listOf(StudioActions.AddHighlight to MarkStyles.HIGHLIGHTER, StudioActions.AddUnderline to MarkStyles.UNDERLINE)) {
         CommandItem(
@@ -226,12 +235,20 @@ private fun MenuScope.ViewItems(
         )
     }
     Separator()
+    // One item per panel, named as in the App Bar. Each panel's own menu no longer lists it.
     ToggleItem(
         workspace,
         StudioActions.Timeline,
         workspace.isTimelineTracksOpen,
         withShortcut,
         workspace::toggleStudioTimeline,
+    )
+    ToggleItem(
+        workspace,
+        StudioActions.DetachedTimeline,
+        workspace.timelineWindow?.detachedWindowVisible == true,
+        withShortcut,
+        workspace::toggleDetachedTimeline,
     )
     ToggleItem(
         workspace,
@@ -249,6 +266,10 @@ private fun MenuScope.ViewItems(
     )
     ToggleItem(workspace, StudioActions.Issues, workspace.issuesDockOpen, withShortcut, workspace::toggleDeckLinter)
     ToggleItem(workspace, StudioActions.Overview, workspace.overviewOpen, withShortcut, workspace::toggleOverview)
+    Separator()
+    WindowToggleItem(workspace, StudioActions.PresenterView, workspace.isPresenterOpenProvider, withShortcut, workspace.onTogglePresenter)
+    WindowToggleItem(workspace, StudioActions.ReviewInspect, workspace.isReviewInspectOnProvider, withShortcut, workspace.onToggleReviewInspect)
+    WindowToggleItem(workspace, StudioActions.ReviewPanel, workspace.isReviewPanelOpenProvider, withShortcut, workspace.onToggleReviewPanel)
     Separator()
     sections.stageWindowItems(this)
     Separator()
@@ -276,7 +297,7 @@ private fun MenuScope.ViewItems(
 }
 
 @Composable
-private fun MenuScope.CommandItem(
+internal fun MenuScope.CommandItem(
     workspace: StudioWorkspaceController,
     action: JewelAction,
     text: String = action.title,
@@ -289,6 +310,32 @@ private fun MenuScope.CommandItem(
         enabled = enabled,
         shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
         onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onClick) },
+    )
+}
+
+/**
+ * A toggle whose state another window also changes with its own key binding (the Presenter window
+ * closes itself on `F2`; the Review window toggles inspect mode on `F3`). It sets the state the item
+ * asks for instead of flipping it, so a press that both routes see ends in the state it asked for.
+ */
+@Composable
+private fun MenuScope.WindowToggleItem(
+    workspace: StudioWorkspaceController,
+    action: JewelAction,
+    isOn: () -> Boolean,
+    withShortcut: Boolean,
+    onToggle: (() -> Unit)?,
+) {
+    CheckboxItem(
+        text = action.title,
+        checked = isOn(),
+        enabled = onToggle != null,
+        shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
+        onCheckedChange = { wanted ->
+            workspace.runCommand(action, StudioCommandGate.Origin.Menu) {
+                if (isOn() != wanted) onToggle?.invoke()
+            }
+        },
     )
 }
 

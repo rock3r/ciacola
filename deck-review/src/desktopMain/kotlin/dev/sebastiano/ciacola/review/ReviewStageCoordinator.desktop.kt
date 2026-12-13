@@ -87,6 +87,7 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.typography
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
@@ -303,6 +304,18 @@ class ReviewStageCoordinator : ReviewStageBridge {
     /** Tracks whether the Story stage subtree currently holds keyboard focus. */
     var stageHasFocus: Boolean by mutableStateOf(false)
         internal set
+
+    /**
+     * Studio's command gate, so the Review window's own `F3` binding and View ▸ Review Inspect's
+     * accelerator toggle inspect mode once per press; `null` runs the binding directly.
+     */
+    var commandGate: StudioCommandGate? = null
+
+    /** Toggles inspect mode from a key binding, through [commandGate]. */
+    fun toggleInspectModeFromKeyboard() {
+        val toggle = { inspectModeEnabled = !inspectModeEnabled }
+        commandGate?.run(StudioActions.ReviewInspect.id, StudioCommandGate.Origin.Keyboard, toggle) ?: toggle()
+    }
 
     override fun registerTarget(
         key: Any,
@@ -1010,7 +1023,7 @@ fun computeStagePinCenter(
 }
 
 /**
- * `C` or `⌘M` / `Ctrl+M` pins a review comment at the inspected selection, while Review inspect is on
+ * `C` or `⇧⌘M` / `Ctrl+Shift+M` pins a review comment at the inspected selection, while Review inspect is on
  * and no composer, pin popup or other text field is open. Apply it before the surface's `focusable()`.
  */
 internal fun Modifier.reviewPinCommentBinding(

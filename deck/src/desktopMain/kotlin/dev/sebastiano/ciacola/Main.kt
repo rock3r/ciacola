@@ -727,9 +727,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         studioWorkspace.themeSheetOpen || studioWorkspace.insightsSettingsOpen || reviewStageCoordinator.inspectModeEnabled ||
             reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
     }
-    studioWorkspace.onTogglePresenter = {
-        presenterWindowHolder?.let { it.visible = !it.visible }
-    }
+    studioWorkspace.onTogglePresenter = { presenterWindowHolder?.let { it.visible = !it.visible } }
+    studioWorkspace.isPresenterOpenProvider = { presenterWindowHolder?.visible == true }
     studioWorkspace.onSelectDeckByIndex = { idx ->
         catalogRefreshCoordinator.launchActionRefresh(
             scope = appScope,

@@ -310,7 +310,7 @@ class StudioKeymapTest {
         assertEquals("← / ↑ / ⌫ / ⇞", mac.allShortcutsText(StudioActions.GoBack, StudioActions.PreviousStep))
         // Numpad twins and keys two actions share are listed once.
         assertEquals("= / ⇧= / + / ⇧+", mac.allShortcutsText(StudioActions.TimelineZoomIn, StudioActions.TimelineZoomIn))
-        assertEquals("C / ⌘M", mac.allShortcutsText(StudioActions.PinReviewComment))
+        assertEquals("C / ⇧⌘M", mac.allShortcutsText(StudioActions.PinReviewComment))
         assertEquals(null, mac.allShortcutsText(StudioActions.ExportPdf))
     }
 
@@ -325,6 +325,61 @@ class StudioKeymapTest {
         for (isMac in listOf(false, true)) {
             val keys = StudioShortcutReference.rows(isMac).flatMap { it.keys }
             assertTrue(keys.none { "NumPad" in it || "⌨" in it }, "numpad twins listed: $keys")
+        }
+    }
+
+    @Test
+    fun newCommandsHaveRegistryBindingsOnBothSystems() {
+        assertEquals(KeyShortcut(Key.RightBracket, meta = true, shift = true), mac.keyShortcut(StudioActions.BringElementsToFront))
+        assertEquals(KeyShortcut(Key.LeftBracket, meta = true, shift = true), mac.keyShortcut(StudioActions.SendElementsToBack))
+        assertEquals(KeyShortcut(Key.RightBracket, ctrl = true, shift = true), linux.keyShortcut(StudioActions.BringElementsToFront))
+        assertEquals(KeyShortcut(Key.LeftBracket, ctrl = true, shift = true), linux.keyShortcut(StudioActions.SendElementsToBack))
+        assertEquals(KeyShortcut(Key.T, meta = true, shift = true), mac.keyShortcut(StudioActions.AddTransition))
+        assertEquals(KeyShortcut(Key.T, ctrl = true, shift = true), linux.keyShortcut(StudioActions.AddTransition))
+        assertTrue(StudioActions.BringElementsToFront in StudioActions.StageAuthoring)
+        assertTrue(StudioActions.SendElementsToBack in StudioActions.StageAuthoring)
+    }
+
+    @Test
+    fun jumpToSlideAnswersCmdGAndCmdK() {
+        for ((keymap, ctrl) in listOf(linux to true, mac to false)) {
+            for (key in listOf(Key.G, Key.K)) {
+                val stroke = JewelKeySequence(JewelKeyStroke(key, ctrl = ctrl, meta = !ctrl))
+                assertEquals(
+                    listOf(StudioActions.JumpToSlide.id),
+                    keymap.keymap.actionIdsFor(stroke),
+                    "$stroke opens Jump to Slide",
+                )
+            }
+        }
+        assertEquals("⌘G / ⌘K", mac.allShortcutsText(StudioActions.JumpToSlide))
+    }
+
+    @Test
+    fun pinACommentLeavesCmdMToTheSystem() {
+        for (keymap in listOf(linux, mac)) {
+            val plain = keymap.keymap.shortcutsFor(StudioActions.PinReviewComment.id).map { it.first }
+            assertTrue(plain.none { it.key == Key.M && !it.shift }, "Pin a Comment keeps off ⌘M / Ctrl+M: $plain")
+        }
+    }
+
+    @Test
+    fun panelTogglesListANoFnChordFirstOnMacAndKeepTheirFunctionKey() {
+        val panels = mapOf(
+            StudioActions.PresenterView to Key.F2,
+            StudioActions.ReviewInspect to Key.F3,
+            StudioActions.ReviewPanel to Key.F4,
+            StudioActions.DetachedTimeline to Key.F6,
+            StudioActions.DeckTheme to Key.F7,
+            StudioActions.Issues to Key.F8,
+            StudioActions.Timeline to Key.F9,
+        )
+        for ((action, fn) in panels) {
+            val macKeys = mac.keymap.shortcutsFor(action.id).map { it.first }
+            assertTrue(macKeys.first().meta && macKeys.first().alt, "${action.title}: ⌥⌘ chord first on macOS: $macKeys")
+            assertTrue(macKeys.any { it.key == fn }, "${action.title} keeps $fn on macOS")
+            // Ctrl+Alt+letter is taken by Linux desktops, so Linux and Windows keep only the function key.
+            assertEquals(listOf(fn), linux.keymap.shortcutsFor(action.id).map { it.first.key }, action.title)
         }
     }
 }
