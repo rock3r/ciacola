@@ -442,7 +442,13 @@ internal fun EaselOverviewInternal(
                         state = hState,
                         modifier = Modifier.fillMaxSize().testTag("easel-overview-strip"),
                     ) {
-                        itemsIndexed(overviewState.columns) { columnIndex, column ->
+                        // Keyed by slide index, like the grid view. Explicit keys and content types let
+                        // the strip reuse column slots and keep each column when the deck is rebuilt.
+                        itemsIndexed(
+                            items = overviewState.columns,
+                            key = { _, column -> column.index },
+                            contentType = { _, _ -> OverviewStripColumnContentType },
+                        ) { columnIndex, column ->
                             val isCurrentColumn = columnIndex == overviewState.currentColumnIndex
                             val vState = rememberOverviewStateScroll(stripLayout.rowsVisible, column)
 
@@ -503,6 +509,12 @@ private fun rememberOverviewSceneScroll(
     return hState
 }
 
+// Lazy content types of the Overview strip: columns, faded start and end frames, and build frames.
+private const val OverviewStripColumnContentType = "overview-strip-column"
+private const val OverviewStartFrameContentType = "overview-start-frame"
+private const val OverviewEndFrameContentType = "overview-end-frame"
+private const val OverviewBuildFrameContentType = "overview-build-frame"
+
 /** Items a strip column renders, including the faded start/end placeholder frames. */
 internal fun stripColumnItemCount(column: OverviewState.SceneColumn<*>): Int =
     column.items.size + (if (column.start) 1 else 0) + (if (column.end) 1 else 0)
@@ -552,7 +564,7 @@ private fun OverviewLazyColumn(
         modifier = Modifier.fillMaxHeight()
     ) {
         if (column.start) {
-            item("start") {
+            item(key = "start", contentType = OverviewStartFrameContentType) {
                 Item(itemSize) {
                     ScenePreview(
                         storyboard = storyboard,
@@ -564,7 +576,11 @@ private fun OverviewLazyColumn(
             }
         }
 
-        itemsIndexed(column.items) { itemIndex, item ->
+        itemsIndexed(
+            items = column.items,
+            key = { _, item -> item.index.frameIndex },
+            contentType = { _, _ -> OverviewBuildFrameContentType },
+        ) { itemIndex, item ->
             val isCurrentIndex = isCurrentColumn && column.currentItemIndex == itemIndex
             val chrome = currentOverviewChromeStyle()
             val currentColor by animateColorAsState(
@@ -600,7 +616,7 @@ private fun OverviewLazyColumn(
         }
 
         if (column.end) {
-            item("end") {
+            item(key = "end", contentType = OverviewEndFrameContentType) {
                 Item(itemSize) {
                     ScenePreview(
                         storyboard = storyboard,

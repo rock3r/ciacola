@@ -22,4 +22,9 @@ object StudioCompositionProbe {
     const val TimelinePanelRoot: String = "timeline-panel-root"
     const val TimelineCollapsedBarRoot: String = "timeline-collapsed-bar-root"
     const val MotionInspectorRoot: String = "motion-inspector-root"
+    const val IssuesPanelRoot: String = "issues-panel-root"
+    const val LayersTreeRoot: String = "layers-tree-root"
+
+    /** Not a composition: reported each time the Layers tree resolves one node at the current build step. */
+    const val LayersNodeResolved: String = "layers-node-resolved"
 }

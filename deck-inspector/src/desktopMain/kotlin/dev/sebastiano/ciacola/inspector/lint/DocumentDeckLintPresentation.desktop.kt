@@ -57,6 +57,45 @@ fun groupLintIssuesBySlide(issues: List<DocumentLintIssue>, document: DeckDocume
             )
         }
 
+/**
+ * One row of the Issues list. The sentence, the fix and the hidden state are worked out once per
+ * change of the issues or the document, not each time the row recomposes (#235).
+ */
+@Immutable
+data class LintIssueRowModel(
+    val issue: DocumentLintIssue,
+    val sentence: String,
+    val fixDescription: String?,
+    val hidden: Boolean,
+)
+
+/** One slide group of the Issues list with its ready-made rows. */
+@Immutable
+data class LintGroupModel(
+    val group: LintSlideGroup,
+    val rows: List<LintIssueRowModel>,
+)
+
+/** Groups [issues] by slide like [groupLintIssuesBySlide] and builds each row's [LintIssueRowModel]. */
+fun lintGroupModels(
+    issues: List<DocumentLintIssue>,
+    document: DeckDocument?,
+    isHidden: (DocumentLintIssue) -> Boolean = { false },
+): List<LintGroupModel> =
+    groupLintIssuesBySlide(issues, document).map { group ->
+        LintGroupModel(
+            group = group,
+            rows = group.issues.map { issue ->
+                LintIssueRowModel(
+                    issue = issue,
+                    sentence = plainLintSentence(issue, document),
+                    fixDescription = lintFixDescription(issue),
+                    hidden = isHidden(issue),
+                )
+            },
+        )
+    }
+
 /** `52 errors · 270 warnings` (never `52E · 270W`). */
 fun humanLintSummary(errorCount: Int, warningCount: Int): String =
     "$errorCount ${if (errorCount == 1) "error" else "errors"} · $warningCount ${if (warningCount == 1) "warning" else "warnings"}"
