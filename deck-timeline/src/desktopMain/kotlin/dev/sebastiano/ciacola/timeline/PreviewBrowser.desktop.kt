@@ -64,6 +64,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.isEnterKey
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.StudioMotion
+import dev.sebastiano.ciacola.ui.StudioMotionValues
+import dev.sebastiano.ciacola.ui.studioScrollToItem
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
@@ -143,6 +147,8 @@ internal fun <T> PreviewBrowserPopup(
     // The list opens with the current choice in view, one row below its top.
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = remember { previewListOpeningIndex(groups) })
     val scope = rememberCoroutineScope()
+    // The list follows the keys and the search with StudioMotion.Layout; it jumps with Reduce motion on.
+    val motion = LocalStudioMotion.current
     // The one active row. The pointer and the keys pin it; a new search drops the pin.
     var pinned by remember { mutableStateOf<PinnedRow?>(null) }
     val active = previewBrowserActiveChoice(choices, pinned?.takeIf { it.query == query }?.key, query)
@@ -165,7 +171,7 @@ internal fun <T> PreviewBrowserPopup(
         val key = active?.key ?: return@LaunchedEffect
         val count = groups.size + items.size
         snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == count }
-        listState.reveal(groups, key)
+        listState.reveal(groups, key, motion)
     }
 
     // The stage preview this browser shows, and whether a choice was picked (its play-on-choose
@@ -221,7 +227,7 @@ internal fun <T> PreviewBrowserPopup(
         }
         val key = choices[next].key
         activate(key)
-        scope.launch { listState.reveal(groups, key) }
+        scope.launch { listState.reveal(groups, key, motion) }
     }
 
     fun onKey(ev: KeyEvent): Boolean {
@@ -350,15 +356,15 @@ private fun <T> previewListIndexOf(groups: List<PreviewBrowserGroup<T>>, matches
 }
 
 /** Scrolls the least distance that shows the whole row [key]. */
-private suspend fun <T> LazyListState.reveal(groups: List<PreviewBrowserGroup<T>>, key: String) {
+private suspend fun <T> LazyListState.reveal(groups: List<PreviewBrowserGroup<T>>, key: String, motion: StudioMotionValues) {
     val index = previewListIndexOf(groups) { it.key == key } ?: return
     val info = layoutInfo
     val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
     when {
-        shown == null -> animateScrollToItem((index - 1).coerceAtLeast(0))
-        shown.offset < info.viewportStartOffset -> animateScrollBy((shown.offset - info.viewportStartOffset).toFloat())
+        shown == null -> studioScrollToItem((index - 1).coerceAtLeast(0), motion)
+        shown.offset < info.viewportStartOffset -> animateScrollBy((shown.offset - info.viewportStartOffset).toFloat(), motion.layout)
         shown.offset + shown.size > info.viewportEndOffset ->
-            animateScrollBy((shown.offset + shown.size - info.viewportEndOffset).toFloat())
+            animateScrollBy((shown.offset + shown.size - info.viewportEndOffset).toFloat(), motion.layout)
     }
 }
 
@@ -540,5 +546,5 @@ private const val DISABLED_TILE_ALPHA = 0.4f
  * How long the active choice must stay the same before the stage plays it: long enough to pass
  * over a row on the way to another, short enough to feel immediate.
  */
-internal const val STAGE_PREVIEW_SETTLE_MS = 150L
+internal const val STAGE_PREVIEW_SETTLE_MS = StudioMotion.HoverIntentMs
 private val LIST_MAX_HEIGHT = 500.dp

@@ -84,8 +84,10 @@ fun CiacolaDialogWindow(
             LocalHostWindowDensity provides LocalDensity.current,
         ) {
             CiacolaJewelTheme(isDark = isDark) {
-                Box(Modifier.fillMaxSize().background(JewelTheme.globalColors.panelBackground)) {
-                    content()
+                ProvideStudioMotion {
+                    Box(Modifier.fillMaxSize().background(JewelTheme.globalColors.panelBackground)) {
+                        content()
+                    }
                 }
             }
         }

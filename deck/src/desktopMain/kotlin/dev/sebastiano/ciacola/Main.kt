@@ -127,6 +127,7 @@ import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
 import dev.sebastiano.ciacola.theme.parseReducedMotionEnv
 import dev.sebastiano.ciacola.theme.rememberSystemReducedMotion
+import dev.sebastiano.ciacola.ui.LocalStudioReducedMotion
 import dev.sebastiano.ciacola.theme.resolveEffectiveReducedMotion
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
@@ -194,7 +195,8 @@ private fun ciacolaApplication(smokeDirectory: String?, launch: StudioLaunch?) =
 
     // Log window crashes with their stack trace before Compose shows its error dialog.
     val windowExceptionHandlerFactory = remember { LoggingWindowExceptionHandlerFactory() }
-    CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides windowExceptionHandlerFactory) {
+    // Each Studio window turns LocalStudioReducedMotion into its StudioMotion values (#507).
+    CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides windowExceptionHandlerFactory, LocalStudioReducedMotion provides effectiveReducedMotion) {
         DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
             if (StudioHotReload.isActive && smokeDirectory == null) {
                 HotReloadCompositionWatchdog(StudioHotReload.supervisor)

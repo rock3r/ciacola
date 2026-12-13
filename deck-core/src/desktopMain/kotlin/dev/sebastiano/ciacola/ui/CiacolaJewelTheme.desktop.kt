@@ -72,7 +72,10 @@ fun CiacolaJewelWindow(
             // Read here, before any scene sets its own density: this is the window's real density,
             // and it follows the window when it moves to a screen with another scale.
             LocalHostWindowDensity provides LocalDensity.current,
-        ) { content() }
+        ) {
+            // Each window provides its own motion values, so Reduce motion reaches every call site.
+            ProvideStudioMotion { content() }
+        }
     }
 }
 

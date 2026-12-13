@@ -128,6 +128,9 @@ import dev.sebastiano.ciacola.timeline.TimelineSurface
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.LocalStudioReducedMotion
+import dev.sebastiano.ciacola.ui.StudioMotion
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.spectre.core.AutomatorNode
 import dev.sebastiano.spectre.core.ComposeAutomator
@@ -207,6 +210,7 @@ class QaStudioRule : TestRule {
         presentationWarmUp: Boolean = false,
         mountSyncGate: Boolean = false,
         nativePopups: Boolean = false,
+        reducedMotion: Boolean = false,
     ): QaStudio = launchStudio(
         automator = automator,
         preset = preset,
@@ -235,6 +239,7 @@ class QaStudioRule : TestRule {
         presentationWarmUp = presentationWarmUp,
         mountSyncGate = mountSyncGate,
         nativePopups = nativePopups,
+        reducedMotion = reducedMotion,
     ).also { launchedStudios += it }
 
     override fun apply(base: Statement, description: Description): Statement {
@@ -787,6 +792,8 @@ fun launchStudio(
     mountSyncGate: Boolean = false,
     /** Opens the Story window as the app does, so Jewel popups get their own native windows. */
     nativePopups: Boolean = false,
+    /** Runs Studio as if Reduce Motion were on, without touching the system setting. */
+    reducedMotion: Boolean = false,
 ): QaStudio {
     val resolvedWorker = QaPaths.resolveWorker(worker)
     val resolvedEvidenceDir = evidenceDir ?: QaPaths.evidenceDir(worker = resolvedWorker, qaRoot = qaRoot)
@@ -978,6 +985,7 @@ fun launchStudio(
                     store = store,
                     specimens = activeSpecimens,
                     themeNameProvider = { themeController.activeThemeName },
+                    reducedMotionProvider = { reducedMotion },
                 )
             }.also(controllerRef::set)
             // As in the app: effect and transition pickers draw previews with the real renderer.
@@ -1602,6 +1610,10 @@ fun launchStudio(
                     LocalStageInspectionRegistry provides stageInspectionRegistry,
                     LocalStageDragPreview provides stageDragPreview,
                     LocalReviewAgentRequester provides studioWorkspace.reviewAgentRequester,
+                    // As in the app: windows turn this into their motion values. The plain test windows
+                    // have no window root of their own, so the motion values are provided here too.
+                    LocalStudioReducedMotion provides reducedMotion,
+                    LocalStudioMotion provides StudioMotion.values(reducedMotion),
                 ) {
                     CiacolaJewelTheme(isDark = activePreset == DeckThemePreset.StageDark) {
                         DeckHostTheme(hostTheme) {

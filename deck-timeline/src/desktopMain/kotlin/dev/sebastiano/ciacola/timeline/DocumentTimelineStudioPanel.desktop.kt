@@ -6,6 +6,9 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.InspectorHeaderHost
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.StudioMotionValues
+import dev.sebastiano.ciacola.ui.studioScrollToItem
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -123,6 +126,8 @@ fun DocumentTimelineStudioPanel(
     val focusState = LocalStudioA11yFocusState.current ?: remember { StudioA11yFocusState() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    // Scrolls the panel starts use StudioMotion.Layout; they jump with Reduce motion on (#507).
+    val motion = LocalStudioMotion.current
     var canvasWidthPx by remember { mutableIntStateOf(800) }
     val textMeasurer = rememberTextMeasurer()
     val textCache = remember(textMeasurer) { TimelineTextLayoutCache() }
@@ -201,7 +206,7 @@ fun DocumentTimelineStudioPanel(
 
     // Selection reveal: bring the selected row into view vertically AND its time bar horizontally.
     LaunchedEffect(controller.selection, controller.revealRequestNonce, filteredTracks) {
-        revealSelection(controller, controller.snapshot, filteredTracks, listState, surface)
+        revealSelection(controller, controller.snapshot, filteredTracks, listState, surface, motion)
     }
 
     val openLoopRef = controller.activeSubCompLoopRef()
@@ -524,7 +529,7 @@ fun DocumentTimelineStudioPanel(
                             controller.selectTrack(targetRow.trackId, targetRow.blocks.firstOrNull()?.id)
                         }
                         trackRoving.current = nextIdx
-                        scope.launch { listState.animateScrollToItem(nextIdx) }
+                        scope.launch { listState.studioScrollToItem(nextIdx, motion) }
                     }
                     val listItems = model.listItems
                     val noTracksNote = model.noTracksNote
@@ -798,6 +803,7 @@ private suspend fun revealSelection(
     rows: List<TimelineTrackRow>,
     listState: LazyListState,
     surface: TimelineSurface,
+    motion: StudioMotionValues,
 ) {
     if (controller.hasActiveGesture || controller.isScrubbingRuler) return
     val rowIdx = when (val sel = controller.selection) {
@@ -820,7 +826,7 @@ private suspend fun revealSelection(
     val info = listState.layoutInfo
     val item = info.visibleItemsInfo.firstOrNull { it.index == rowIdx }
     val fullyVisible = item != null && item.offset >= info.viewportStartOffset && item.offset + item.size <= info.viewportEndOffset
-    if (!controller.suppressAutoFrameFromScrub && !fullyVisible) listState.animateScrollToItem(rowIdx)
+    if (!controller.suppressAutoFrameFromScrub && !fullyVisible) listState.studioScrollToItem(rowIdx, motion)
     if (!controller.suppressAutoFrameFromScrub &&
         (controller.selection is DocumentTimelineSelection.Track || controller.selection is DocumentTimelineSelection.Loop)
     ) {

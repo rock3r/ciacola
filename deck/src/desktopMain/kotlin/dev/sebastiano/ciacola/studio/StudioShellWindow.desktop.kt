@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
@@ -9,8 +10,6 @@ import dev.sebastiano.ciacola.review.rememberReviewAgentSnapshot
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -349,10 +348,12 @@ internal fun StudioShell(
                         .onPointerEvent(PointerEventType.Enter) { revealBar = true }
                         .testTag("ciacola-present-reveal-zone"),
                 )
+                // The bar only fades (StudioMotion.Quick); with Reduce motion on it appears and goes at once.
+                val motion = LocalStudioMotion.current
                 AnimatedVisibility(
                     visible = revealBar,
-                    enter = fadeIn() + slideInVertically { -it },
-                    exit = fadeOut() + slideOutVertically { -it },
+                    enter = fadeIn(motion.quick),
+                    exit = fadeOut(motion.quick),
                     modifier = Modifier.align(Alignment.TopCenter),
                 ) {
                     Box(

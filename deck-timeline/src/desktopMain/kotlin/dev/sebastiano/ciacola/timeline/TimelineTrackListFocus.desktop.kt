@@ -7,6 +7,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import dev.bnorm.storyboard.easel.isEnterKey
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.studioScrollToItem
 import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
 
@@ -76,6 +78,7 @@ internal fun Modifier.trackListFocusGroup(
  */
 @Composable
 internal fun RevealRovingTrackRow(roving: RovingFocusState, listState: LazyListState) {
+    val motion = LocalStudioMotion.current
     LaunchedEffect(roving.current, roving.hasFocus) {
         if (!roving.hasFocus) return@LaunchedEffect
         val index = roving.current
@@ -84,6 +87,6 @@ internal fun RevealRovingTrackRow(roving: RovingFocusState, listState: LazyListS
         val item = info.visibleItemsInfo.firstOrNull { it.index == index }
         val fullyVisible = item != null &&
             item.offset >= info.viewportStartOffset && item.offset + item.size <= info.viewportEndOffset
-        if (!fullyVisible) listState.animateScrollToItem(index)
+        if (!fullyVisible) listState.studioScrollToItem(index, motion)
     }
 }
