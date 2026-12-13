@@ -6,9 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,16 +22,18 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +46,14 @@ import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.ProvideHostWindowDensity
 import kotlin.math.roundToInt
+
+/** What a stage badge shows. None of it depends on the stage's size. */
+internal data class StageIssueBadgeLabel(
+    val issue: DocumentLintIssue,
+    val codePrefix: String,
+    val color: Color,
+    val badgeSize: Size,
+)
 
 internal data class PositionedStageIssueBadge(
     val issue: DocumentLintIssue,
@@ -102,89 +110,22 @@ fun DocumentDeckLintStageOverlay(
         )
     }
 
-    BoxWithConstraints(
+    val density = LocalDensity.current
+    val padHPx = with(density) { 4.dp.toPx() }
+    val padVPx = with(density) { 2.dp.toPx() }
+    val labels = remember(issues, textMeasurer, density) {
+        stageIssueBadgeLabels(issues, errorColor, warningColor, insightColor, textMeasurer, badgeStyle, padHPx, padVPx)
+    }
+    // Where the boxes and badges go depends on the stage's size. The Canvas and the badges ask for
+    // it in the draw and layout passes, so a resize does not recompose the overlay (#236).
+    val placer = remember(labels, stageFormatSize) { StageIssueBadgePlacer(labels, stageFormatSize) }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .testTag("ciacola-lint-overlay"),
     ) {
-        val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
-        val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        val padHPx = with(density) { 4.dp.toPx() }
-        val padVPx = with(density) { 2.dp.toPx() }
-        val formatW = stageFormatSize.width.toFloat().coerceAtLeast(1f)
-        val formatH = stageFormatSize.height.toFloat().coerceAtLeast(1f)
-        val sx = widthPx / formatW
-        val sy = heightPx / formatH
-
-        val positioned = remember(issues, widthPx, heightPx, stageFormatSize) {
-            var errorCounter = 0
-            var warningCounter = 0
-            var insightCounter = 0
-            val occupiedBadgeRects = ArrayList<Rect>(issues.size)
-
-            issues.map { issue ->
-                val codePrefix = when (issue.severity) {
-                    LintSeverity.Error -> {
-                        errorCounter++
-                        "E$errorCounter"
-                    }
-                    LintSeverity.Warning -> {
-                        warningCounter++
-                        "W$warningCounter"
-                    }
-                    LintSeverity.Insight -> {
-                        insightCounter++
-                        "I$insightCounter"
-                    }
-                }
-                val color = when (issue.severity) {
-                    LintSeverity.Error -> errorColor
-                    LintSeverity.Warning -> warningColor
-                    LintSeverity.Insight -> insightColor
-                }
-                val rawLeft = issue.stageBounds.left * sx
-                val rawTop = issue.stageBounds.top * sy
-                val rawRight = issue.stageBounds.right * sx
-                val rawBottom = issue.stageBounds.bottom * sy
-
-                val clampedLeft = rawLeft.coerceIn(2f, (widthPx - 12f).coerceAtLeast(2f))
-                val clampedTop = rawTop.coerceIn(2f, (heightPx - 12f).coerceAtLeast(2f))
-                val clampedRight = rawRight.coerceIn(clampedLeft + 8f, widthPx - 2f)
-                val clampedBottom = rawBottom.coerceIn(clampedTop + 8f, heightPx - 2f)
-                val boxSize = Size(clampedRight - clampedLeft, clampedBottom - clampedTop)
-                val boxTopLeft = Offset(clampedLeft, clampedTop)
-
-                val layoutResult = textMeasurer.measure(text = codePrefix, style = badgeStyle)
-                val badgeW = layoutResult.size.width + padHPx * 2f
-                val badgeH = layoutResult.size.height + padVPx * 2f
-                var badgeX = clampedLeft.coerceIn(2f, (widthPx - badgeW - 2f).coerceAtLeast(2f))
-                val baseBadgeY = (clampedTop - badgeH - 2f).let { above ->
-                    if (above >= 2f) above else clampedTop + 2f
-                }.coerceIn(2f, (heightPx - badgeH - 2f).coerceAtLeast(2f))
-
-                var candidate = Rect(badgeX, baseBadgeY, badgeX + badgeW, baseBadgeY + badgeH)
-                var guard = 0
-                while (occupiedBadgeRects.any { it.overlaps(candidate) } && guard < 12) {
-                    badgeX = (candidate.right + 4f).coerceIn(2f, (widthPx - badgeW - 2f).coerceAtLeast(2f))
-                    candidate = Rect(badgeX, baseBadgeY, badgeX + badgeW, baseBadgeY + badgeH)
-                    guard++
-                }
-                occupiedBadgeRects += candidate
-
-                PositionedStageIssueBadge(
-                    issue = issue,
-                    codePrefix = codePrefix,
-                    color = color,
-                    boxTopLeft = boxTopLeft,
-                    boxSize = boxSize,
-                    badgeTopLeft = Offset(candidate.left, candidate.top),
-                    badgeSize = Size(badgeW, badgeH),
-                )
-            }
-        }
-
-        val hoveredStates = positioned.map { entry ->
+        val hoveredStates = labels.map { entry ->
             val interaction = remember(entry.issue.id) { MutableInteractionSource() }
             val hovered by interaction.collectIsHoveredAsState()
             Triple(entry, interaction, hovered)
@@ -192,7 +133,10 @@ fun DocumentDeckLintStageOverlay(
 
         Canvas(modifier = Modifier.fillMaxSize()) {
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 5.dp.toPx()), 0f)
-            for ((entry, _, hovered) in hoveredStates) {
+            val placed = placer.placed(this, size.width.roundToInt(), size.height.roundToInt())
+            for ((index, state) in hoveredStates.withIndex()) {
+                val (_, _, hovered) = state
+                val entry = placed[index]
                 val isHighlighted = entry.issue.id == highlightedId || hovered
                 val color = entry.color
                 val isInsight = entry.issue.severity == LintSeverity.Insight
@@ -245,7 +189,8 @@ fun DocumentDeckLintStageOverlay(
         }
 
         // Hover tooltip and click target sit only on the compact badge pill so direct-edit picking inside element bounds stays undisturbed.
-        for ((entry, interaction, _) in hoveredStates) {
+        for ((index, state) in hoveredStates.withIndex()) {
+            val (entry, interaction, _) = state
             val sentence = remember(entry.issue.id, document) {
                 plainLintSentence(entry.issue, document)
             }
@@ -260,12 +205,7 @@ fun DocumentDeckLintStageOverlay(
                     CompositionLocalProvider(LocalDensity provides sceneDensity) {
                         Box(
                             modifier = Modifier
-                                .offset {
-                                    IntOffset(
-                                        x = entry.badgeTopLeft.x.roundToInt(),
-                                        y = entry.badgeTopLeft.y.roundToInt(),
-                                    )
-                                }
+                                .stageBadgeOffset(placer, index)
                                 .size(width = badgeWidthDp, height = badgeHeightDp)
                                 .pointerHoverIcon(PointerIcon.Hand)
                                 .clickable(
@@ -286,5 +226,136 @@ fun DocumentDeckLintStageOverlay(
                 }
             }
         }
+    }
+}
+
+/** The code prefix (`E1`, `W1`, `I1`), colour and badge size of each issue, in [issues] order. */
+private fun stageIssueBadgeLabels(
+    issues: List<DocumentLintIssue>,
+    errorColor: Color,
+    warningColor: Color,
+    insightColor: Color,
+    textMeasurer: TextMeasurer,
+    badgeStyle: TextStyle,
+    padHPx: Float,
+    padVPx: Float,
+): List<StageIssueBadgeLabel> {
+    var errorCounter = 0
+    var warningCounter = 0
+    var insightCounter = 0
+    return issues.map { issue ->
+        val codePrefix = when (issue.severity) {
+            LintSeverity.Error -> {
+                errorCounter++
+                "E$errorCounter"
+            }
+            LintSeverity.Warning -> {
+                warningCounter++
+                "W$warningCounter"
+            }
+            LintSeverity.Insight -> {
+                insightCounter++
+                "I$insightCounter"
+            }
+        }
+        val color = when (issue.severity) {
+            LintSeverity.Error -> errorColor
+            LintSeverity.Warning -> warningColor
+            LintSeverity.Insight -> insightColor
+        }
+        val layoutResult = textMeasurer.measure(text = codePrefix, style = badgeStyle)
+        StageIssueBadgeLabel(
+            issue = issue,
+            codePrefix = codePrefix,
+            color = color,
+            badgeSize = Size(layoutResult.size.width + padHPx * 2f, layoutResult.size.height + padVPx * 2f),
+        )
+    }
+}
+
+/**
+ * Places the callout boxes and badges of [labels] on a stage of a given size in pixels. It keeps
+ * the last result, because the Canvas and every badge ask for the same size in one frame.
+ */
+private class StageIssueBadgePlacer(
+    private val labels: List<StageIssueBadgeLabel>,
+    private val stageFormatSize: IntSize,
+) {
+    private var lastWidthPx = Float.NaN
+    private var lastHeightPx = Float.NaN
+    private var last: List<PositionedStageIssueBadge> = emptyList()
+
+    /** The badges on a stage of [stageWidthPx] by [stageHeightPx] pixels at [density]. */
+    fun placed(density: Density, stageWidthPx: Int, stageHeightPx: Int): List<PositionedStageIssueBadge> {
+        // The pixel size goes through dp, as `BoxWithConstraints` gave it, so the positions do not move.
+        val widthPx = with(density) { stageWidthPx.toDp().toPx() }.coerceAtLeast(1f)
+        val heightPx = with(density) { stageHeightPx.toDp().toPx() }.coerceAtLeast(1f)
+        if (widthPx != lastWidthPx || heightPx != lastHeightPx) {
+            last = place(widthPx, heightPx)
+            lastWidthPx = widthPx
+            lastHeightPx = heightPx
+        }
+        return last
+    }
+
+    private fun place(widthPx: Float, heightPx: Float): List<PositionedStageIssueBadge> {
+        val formatW = stageFormatSize.width.toFloat().coerceAtLeast(1f)
+        val formatH = stageFormatSize.height.toFloat().coerceAtLeast(1f)
+        val sx = widthPx / formatW
+        val sy = heightPx / formatH
+        val occupiedBadgeRects = ArrayList<Rect>(labels.size)
+
+        return labels.map { label ->
+            val issue = label.issue
+            val rawLeft = issue.stageBounds.left * sx
+            val rawTop = issue.stageBounds.top * sy
+            val rawRight = issue.stageBounds.right * sx
+            val rawBottom = issue.stageBounds.bottom * sy
+
+            val clampedLeft = rawLeft.coerceIn(2f, (widthPx - 12f).coerceAtLeast(2f))
+            val clampedTop = rawTop.coerceIn(2f, (heightPx - 12f).coerceAtLeast(2f))
+            val clampedRight = rawRight.coerceIn(clampedLeft + 8f, widthPx - 2f)
+            val clampedBottom = rawBottom.coerceIn(clampedTop + 8f, heightPx - 2f)
+            val boxSize = Size(clampedRight - clampedLeft, clampedBottom - clampedTop)
+            val boxTopLeft = Offset(clampedLeft, clampedTop)
+
+            val badgeW = label.badgeSize.width
+            val badgeH = label.badgeSize.height
+            var badgeX = clampedLeft.coerceIn(2f, (widthPx - badgeW - 2f).coerceAtLeast(2f))
+            val baseBadgeY = (clampedTop - badgeH - 2f).let { above ->
+                if (above >= 2f) above else clampedTop + 2f
+            }.coerceIn(2f, (heightPx - badgeH - 2f).coerceAtLeast(2f))
+
+            var candidate = Rect(badgeX, baseBadgeY, badgeX + badgeW, baseBadgeY + badgeH)
+            var guard = 0
+            while (occupiedBadgeRects.any { it.overlaps(candidate) } && guard < 12) {
+                badgeX = (candidate.right + 4f).coerceIn(2f, (widthPx - badgeW - 2f).coerceAtLeast(2f))
+                candidate = Rect(badgeX, baseBadgeY, badgeX + badgeW, baseBadgeY + badgeH)
+                guard++
+            }
+            occupiedBadgeRects += candidate
+
+            PositionedStageIssueBadge(
+                issue = issue,
+                codePrefix = label.codePrefix,
+                color = label.color,
+                boxTopLeft = boxTopLeft,
+                boxSize = boxSize,
+                badgeTopLeft = Offset(candidate.left, candidate.top),
+                badgeSize = label.badgeSize,
+            )
+        }
+    }
+}
+
+/**
+ * Places a badge's hit target where [placer] puts badge [index], on a stage of the incoming max
+ * size. It places in the layout pass, as `offset { }` did, so a resize does not recompose it.
+ */
+private fun Modifier.stageBadgeOffset(placer: StageIssueBadgePlacer, index: Int): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        val topLeft = placer.placed(this@layout, constraints.maxWidth, constraints.maxHeight)[index].badgeTopLeft
+        placeable.placeRelativeWithLayer(topLeft.x.roundToInt(), topLeft.y.roundToInt())
     }
 }

@@ -5,10 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -27,11 +25,14 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -215,26 +216,30 @@ internal fun MotionPathStageHandles(controller: DocumentTimelineController) {
     val color = LocalDeckTheme.current.colors.motionPathPreview
     val readOnly = controller.store.isReadOnly
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val scaleX = with(density) { maxWidth.toPx() } / doc.stage.width.toFloat().coerceAtLeast(1f)
-        val scaleY = with(density) { maxHeight.toPx() } / doc.stage.height.toFloat().coerceAtLeast(1f)
-        fun toScreen(p: MotionPath.Point) = Offset(((originX + p.x) * scaleX).toFloat(), ((originY + p.y) * scaleY).toFloat())
-        val startScreen = toScreen(MotionPath.Point(0.0, 0.0))
+    val density = LocalDensity.current
+    val stageWidth = doc.stage.width.toFloat().coerceAtLeast(1f)
+    val stageHeight = doc.stage.height.toFloat().coerceAtLeast(1f)
+    // The overlay's size, as the last layout pass measured it, for the drag gestures. The drawing and
+    // the handles read their size in the draw and layout passes, so a resize does not recompose (#236).
+    val overlaySize = remember { MotionPathOverlaySize() }
+    fun screenFor(size: IntSize) = MotionPathScreen(density, size, stageWidth, stageHeight, originX, originY)
 
+    Box(Modifier.fillMaxSize().onSizeChanged { overlaySize.size = it }) {
         Canvas(Modifier.fillMaxSize().testTag("ciacola-motion-path-overlay")) {
+            val screen = screenFor(IntSize(size.width.roundToInt(), size.height.roundToInt()))
+            val startScreen = screen.toScreen(MotionPath.Point(0.0, 0.0))
             val samples = 96
             val line = Path()
             line.moveTo(startScreen.x, startScreen.y)
             // Trace the path by its arc length so curves draw as they play.
-            val pts = pathScreenPoints(path, samples, ::toScreen)
+            val pts = pathScreenPoints(path, samples, screen::toScreen)
             for (p in pts) line.lineTo(p.x, p.y)
             drawPath(line, color, style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)))
             for (h in path.handles()) {
                 if (!h.isAnchor) {
                     // Control arms from the neighbouring anchors.
                     val anchor = path.handles().firstOrNull { it.isAnchor && it.index > h.index }?.point
-                    if (anchor != null) drawLine(color.copy(alpha = 0.5f), toScreen(h.point), toScreen(anchor), strokeWidth = 1f)
+                    if (anchor != null) drawLine(color.copy(alpha = 0.5f), screen.toScreen(h.point), screen.toScreen(anchor), strokeWidth = 1f)
                 }
             }
             drawCircle(color, radius = 5f, center = startScreen)
@@ -245,12 +250,13 @@ internal fun MotionPathStageHandles(controller: DocumentTimelineController) {
             key(ref.slideId, ref.nodeId, ref.buildIndex, handle.index) {
                 PathHandle(
                     handle = handle,
-                    center = toScreen(handle.point),
+                    center = { size -> screenFor(size).toScreen(handle.point) },
+                    currentCenter = { screenFor(overlaySize.size).toScreen(handle.point) },
                     color = color,
                     enabled = !readOnly,
                     onDragStart = { controller.beginGesture("Edit motion path") },
                     onDrag = { screen ->
-                        val p = MotionPath.Point(screen.x / scaleX - originX, screen.y / scaleY - originY)
+                        val p = screenFor(overlaySize.size).toPath(screen)
                         controller.movePathPoint(ref, handle.index, p, useActiveGesture = true)
                     },
                     onDragEnd = { controller.commitActiveGesture() },
@@ -258,6 +264,31 @@ internal fun MotionPathStageHandles(controller: DocumentTimelineController) {
             }
         }
     }
+}
+
+/** The overlay's last measured size. The drag gestures read it; nothing composes from it. */
+private class MotionPathOverlaySize {
+    var size: IntSize = IntSize.Zero
+}
+
+/**
+ * Maps path points to the pixels of an overlay of [size], and back. The size goes through dp, as
+ * `BoxWithConstraints` gave it, so the points land on the same pixels.
+ */
+private class MotionPathScreen(
+    density: Density,
+    size: IntSize,
+    stageWidth: Float,
+    stageHeight: Float,
+    private val originX: Double,
+    private val originY: Double,
+) {
+    private val scaleX = with(density) { size.width.toDp().toPx() } / stageWidth
+    private val scaleY = with(density) { size.height.toDp().toPx() } / stageHeight
+
+    fun toScreen(p: MotionPath.Point) = Offset(((originX + p.x) * scaleX).toFloat(), ((originY + p.y) * scaleY).toFloat())
+
+    fun toPath(screen: Offset) = MotionPath.Point(screen.x / scaleX - originX, screen.y / scaleY - originY)
 }
 
 /** Screen points along [path], tracing each segment (curves sampled) for the dashed preview. */
@@ -297,7 +328,8 @@ private fun pathScreenPoints(path: MotionPath, samplesPerCurve: Int, toScreen: (
 @Composable
 private fun PathHandle(
     handle: MotionPath.Handle,
-    center: Offset,
+    center: (overlaySize: IntSize) -> Offset,
+    currentCenter: () -> Offset,
     color: Color,
     enabled: Boolean,
     onDragStart: () -> Unit,
@@ -307,7 +339,7 @@ private fun PathHandle(
     val sizeDp = 14.dp
     val half = with(LocalDensity.current) { (sizeDp / 2).toPx() }
     var dragAt by remember { mutableStateOf<Offset?>(null) }
-    val latestCenter by rememberUpdatedState(center)
+    val latestCenter by rememberUpdatedState(currentCenter)
     // The gesture coroutine outlives recompositions: always call the current callbacks.
     val latestOnDragStart by rememberUpdatedState(onDragStart)
     val latestOnDrag by rememberUpdatedState(onDrag)
@@ -315,7 +347,7 @@ private fun PathHandle(
     val shape = if (handle.isAnchor) RoundedCornerShape(2.dp) else CircleShape
     Box(
         Modifier
-            .offset { IntOffset((center.x - half).roundToInt(), (center.y - half).roundToInt()) }
+            .pathHandleOffset(half) { size -> center(size) }
             .size(sizeDp)
             .background(if (handle.isAnchor) color else Color.White, shape)
             .border(1.5.dp, if (handle.isAnchor) Color.White else color, shape)
@@ -328,7 +360,7 @@ private fun PathHandle(
                     Modifier.pointerInput(handle.index) {
                         detectDragGestures(
                             onDragStart = {
-                                dragAt = latestCenter
+                                dragAt = latestCenter()
                                 latestOnDragStart()
                             },
                             onDragEnd = {
@@ -341,7 +373,7 @@ private fun PathHandle(
                             },
                         ) { change, amount ->
                             change.consume()
-                            val next = (dragAt ?: latestCenter) + amount
+                            val next = (dragAt ?: latestCenter()) + amount
                             dragAt = next
                             latestOnDrag(next)
                         }
@@ -350,3 +382,16 @@ private fun PathHandle(
             ),
     )
 }
+
+/**
+ * Centres a handle on [center] of the overlay that holds it, in the layout pass. The overlay's size
+ * is the incoming max constraint, so the handle needs no subcomposition to know it (#236).
+ */
+private fun Modifier.pathHandleOffset(half: Float, center: (overlaySize: IntSize) -> Offset): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(placeable.width, placeable.height) {
+            val c = center(IntSize(constraints.maxWidth, constraints.maxHeight))
+            placeable.placeRelativeWithLayer((c.x - half).roundToInt(), (c.y - half).roundToInt())
+        }
+    }

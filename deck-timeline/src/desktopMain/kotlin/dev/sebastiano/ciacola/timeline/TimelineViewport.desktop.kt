@@ -99,6 +99,15 @@ class TimelineViewportState {
     /** Track id whose row should be scrolled into view by the canvas (consumed once). */
     var pendingRevealTrackId by mutableStateOf<String?>(null)
 
+    private val transportBarWidths = HashMap<TimelineSurface, TransportBarWidth>()
+
+    /**
+     * The transport bar's width on [surface]. It outlives the bar, which is rebuilt when the tracks
+     * open or close, so the first frame of a new bar uses the last measured width (#236).
+     */
+    internal fun transportBarWidth(surface: TimelineSurface): TransportBarWidth =
+        transportBarWidths.getOrPut(surface) { TransportBarWidth() }
+
     private fun densityFor(surface: TimelineSurface?): Float =
         if (surface != null) surfaceDensities[surface] ?: density else density
 

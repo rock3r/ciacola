@@ -68,7 +68,9 @@ import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
+import dev.sebastiano.ciacola.ui.WindowRelativeWidth
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
+import dev.sebastiano.ciacola.ui.measureWindowInset
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -245,8 +247,9 @@ fun StudioAppBar(
     hotReloadStatus: (@Composable () -> Unit)? = null,
 ) {
     val globalColors = JewelTheme.globalColors
-    val windowInset = remember { AppBarWindowInset() }
-    val widthClass by rememberAppBarWidthClass(windowInset, NarrowAppBarWidth, BreadcrumbMinWidth)
+    // The bar spans the window in Studio, so its inset starts at 0.
+    val barWidth = remember { WindowRelativeWidth(initialInsetPx = 0) }
+    val widthClass by rememberAppBarWidthClass(barWidth, NarrowAppBarWidth, BreadcrumbMinWidth)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -255,7 +258,7 @@ fun StudioAppBar(
             // (light window paint showing through under dark-theme text). Always paint the panel colour.
             .background(studioChromeBackground())
             .testTag("ciacola-studio-app-bar")
-            .appBarWindowInset(windowInset, LocalWindowInfo.current),
+            .measureWindowInset(barWidth, LocalWindowInfo.current),
     ) {
         val narrow = widthClass.narrow
         val showBreadcrumb = widthClass.showBreadcrumb
