@@ -67,6 +67,28 @@ upstream in Jewel. It separates keyboard input into two lanes:
     and popups must support `Tab` / `Shift+Tab`, `Enter`, and `Esc` (returning focus cleanly on dismiss); lists, trees,
     tables, and composite controls (segmented controls, origin grid, toolbars) must use a single Tab stop with arrow-key
     navigation / roving.
+  - **Tab stops — one per composite widget, arrows inside:** A list, tree, band, grid, toolbar of items or
+    segmented control is **one** Tab stop, however many items it holds. Tab and Shift+Tab move between widgets;
+    the arrow keys move between items inside one widget. The number of Tab presses from the stage to the
+    inspector must never grow with the deck (#510).
+    - Build it with `Modifier.rovingFocusGroup` on the container and `Modifier.rovingFocusItem` on each item
+      (`deck-core/.../ui/RovingFocus.desktop.kt`). Layers, the origin grid, the timeline header band and the
+      track list are the reference uses. The item modifier sets `canFocus = false` and draws the ring, so put
+      it before the item's `clickable` in the chain. A nested focusable (an icon button inside a row) needs
+      its own `focusProperties { canFocus = false }` and another keyboard path (a menu entry or an inspector
+      button).
+    - `Enter` and `Space` call the same function as a click (`onActivate`). Factor the click body into one
+      function and call it from both, so the two never drift.
+    - When the widget's keys already mean something else (the track list: `Space` plays, `Up` / `Down`
+      select a track), pass `leavesKey` so those keys reach their keymap bindings, and keep
+      `RovingFocusState.current` in step with the selection.
+    - The highlighted item keeps a visible ring (`rememberAccessibleFocusRingColor()`), and the group's state
+      description names it with its position ("Build 1 of Intro, 2 of 9"). Scroll the highlighted item into
+      view while the arrows move it. Pass `itemKeys` when items can change while the group is focused (rows
+      that follow the playhead, steps added or deleted): the highlight stays on the same item, or is clamped.
+      Never index the item list directly in `onActivate` or `itemLabel`; use `getOrNull`.
+    - Test it: a Compose UI test that counts Tab presses from the stage to the inspector for a short and a
+      long deck (the count must be equal), and a test that the arrows move inside and `Enter` activates.
   - **Focus visibility & target sizes:** Only interactive controls are focusable. Leave `>= 2.dp` outer inset around
     stock Jewel controls (such as `SegmentedControl`) so parent bounds never clip Jewel's native focus halos. Apply
     `Modifier.accessibleFocusRing` strictly to custom domain canvases/controls that lack a built-in Jewel focus outline,

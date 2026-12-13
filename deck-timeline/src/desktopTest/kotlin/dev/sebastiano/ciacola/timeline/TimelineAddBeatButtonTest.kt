@@ -17,6 +17,9 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -39,7 +42,7 @@ class TimelineAddBeatButtonTest {
     private val seam = "ciacola-header-transition-s001-s002"
 
     private fun ComposeUiTest.showPanel(controller: DocumentTimelineController) {
-        setContent {
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(1_100.dp, 220.dp)) { DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false) }
             }
@@ -56,7 +59,7 @@ class TimelineAddBeatButtonTest {
     }
 
     @Test
-    fun `the plus is a focusable icon button whose menu adds a Build Step`() = runComposeUiTest {
+    fun `the plus is an icon button in the header band's Tab stop whose menu adds a Build Step`() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         showPanel(controller)
         val button = onNodeWithTag(addBeat, useUnmergedTree = true)
@@ -67,8 +70,16 @@ class TimelineAddBeatButtonTest {
         // The same size as the Add Transition squircle.
         assertEquals(18f, bounds(addBeat).width / density.density, 0.5f)
 
-        button.performSemanticsAction(SemanticsActions.RequestFocus)
-        button.assertIsFocused()
+        // Not a Tab stop of its own (#510): the arrows reach it inside the header band.
+        val band = onNodeWithTag("ciacola-timeline-header-band", useUnmergedTree = true)
+        band.performSemanticsAction(SemanticsActions.RequestFocus)
+        band.assertIsFocused()
+        band.performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(
+            "Add Build Step or Animation to Intro, 3 of 9",
+            band.fetchSemanticsNode().config[SemanticsProperties.StateDescription],
+        )
 
         hover(addBeat)
         onNodeWithText("Add Build Step or Animation to Intro", useUnmergedTree = true).fetchSemanticsNode()
