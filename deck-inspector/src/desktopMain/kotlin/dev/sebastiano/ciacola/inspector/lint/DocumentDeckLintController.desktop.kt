@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -26,9 +27,14 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -154,6 +160,37 @@ class DocumentDeckLintController(
     private val singleSlideLock = Any()
     private val activeSingleSlideJobs = LinkedHashSet<CompletableJob>()
 
+    // Guarded by singleSlideLock: the newest single-slide check started, and the newest one published.
+    private var singleSlideTickets: Long = 0L
+    private var lastPublishedTicket: Long = 0L
+
+    // Serializes engine work: a single-slide check runs off the UI thread, a full-deck audit on it.
+    private val engineLock = Mutex()
+
+    private class SingleSlideOutcome(
+        val report: DocumentLintReport,
+        val hadDeckSummaries: Boolean,
+        val hideRules: InsightsIgnoreDocument,
+    )
+
+    /** Test hook: runs in a single-slide check off the caller's thread, before the engine, with the check's ticket. */
+    internal var beforeSingleSlideCheck: (suspend (ticket: Long) -> Unit)? = null
+
+    /**
+     * How long the automatic check of the current slide waits after the last edit before it runs.
+     * Bursts of edits (repeated nudges, Undo held down) cost one check at the end, not one per edit.
+     */
+    var autoCheckSettleMs: Long = DEFAULT_AUTO_CHECK_SETTLE_MS
+
+    private fun claimPublication(ticket: Long): Boolean = synchronized(singleSlideLock) {
+        if (ticket < lastPublishedTicket) {
+            false
+        } else {
+            lastPublishedTicket = ticket
+            true
+        }
+    }
+
     internal fun shouldAutoAuditOnSpecimensEpoch(epoch: Long): Boolean = reauditScheduledForEpoch != epoch
 
     val filteredIssues: List<DocumentLintIssue>
@@ -189,10 +226,12 @@ class DocumentDeckLintController(
 
     /** Re-reads [hideRules] from the sidecar, so edits made outside Studio apply on the next check. */
     fun reloadHideRules() {
-        val loaded = (loadSuppressedIgnores() as? InsightsIgnoreDecodeResult.Loaded)?.document
-            ?: InsightsIgnoreDocument.Empty
+        val loaded = loadHideRulesDocument()
         if (loaded != hideRules) hideRules = loaded
     }
+
+    private fun loadHideRulesDocument(): InsightsIgnoreDocument =
+        (loadSuppressedIgnores() as? InsightsIgnoreDecodeResult.Loaded)?.document ?: InsightsIgnoreDocument.Empty
 
     /** Returns `true` when [issue] is an Insight that a rule in [hideRules] hides. */
     fun isHidden(issue: DocumentLintIssue): Boolean = isHiddenBy(issue, hideRules)
@@ -322,6 +361,53 @@ class DocumentDeckLintController(
         )
     }
 
+    // The specimens epoch the automatic check saw last, so a specimens change it already re-checked
+    // through [updateSpecimens] is not checked twice.
+    private var lastObservedSpecimensEpoch: Long? = null
+
+    private data class AutoCheckTrigger(
+        val revision: Long,
+        val isPaused: Boolean,
+        val specimensEpoch: Long,
+        val gestureOpen: Boolean,
+    )
+
+    /**
+     * Checks slide [slideIndex] now, then again after every edit, until cancelled. Only does the
+     * checks when [enabled]. The Issues panel runs this for the current slide.
+     *
+     * A check waits until no gesture is open (a drag, a scrub, a live text edit). After an edit it
+     * also waits until the edits pause for [autoCheckSettleMs], so a burst of edits costs one check
+     * at its end. A newer edit cancels a pending or running check.
+     */
+    suspend fun followSlide(slideIndex: Int, enabled: Boolean, themeNames: () -> List<String>) {
+        if (lastObservedSpecimensEpoch == null) lastObservedSpecimensEpoch = specimensEpoch
+        var lastRevision: Long? = null
+        snapshotFlow { AutoCheckTrigger(store.revision, isPaused, specimensEpoch, store.hasOpenTransaction) }
+            .collectLatest { trigger ->
+                val epochChanged = trigger.specimensEpoch != lastObservedSpecimensEpoch
+                lastObservedSpecimensEpoch = trigger.specimensEpoch
+                // Only an edit waits for the edits to settle; opening the panel, a slide change or a resume
+                // checks at once.
+                val settle = lastRevision != null && trigger.revision != lastRevision
+                lastRevision = trigger.revision
+                if (!enabled || trigger.isPaused || trigger.gestureOpen) return@collectLatest
+                if (epochChanged && !shouldAutoAuditOnSpecimensEpoch(trigger.specimensEpoch)) return@collectLatest
+                if (settle && autoCheckSettleMs > 0) delay(autoCheckSettleMs)
+                if (!isPaused && !isAuditing) lintSlideNow(slideIndex = slideIndex, themeNames = themeNames())
+            }
+    }
+
+    /**
+     * Checks one slide and publishes its findings.
+     *
+     * The engine work and the hide-rule file read run on [Dispatchers.Default], not on the caller's
+     * thread, so a check started from the UI does not hold up a frame. Two parts still touch the UI
+     * thread: the merge into [allIssues], and the pixel backdrop render that some text needs on a
+     * cache miss (Compose lays out offscreen scenes on the AWT event thread). [allIssues] uses structural equality, so an equal
+     * result changes nothing on screen. When checks overlap, a check never replaces the findings
+     * of a check that started after it.
+     */
     suspend fun lintSlideNow(
         slideIndex: Int,
         themeNames: List<String> = emptyList(),
@@ -333,6 +419,7 @@ class DocumentDeckLintController(
         val singleJob = Job(parentJob)
         val targetEngine: DocumentDeckLintEngine
         val startEpoch: Long
+        val ticket: Long
         synchronized(singleSlideLock) {
             if (isPaused || closed) {
                 singleJob.complete()
@@ -340,51 +427,66 @@ class DocumentDeckLintController(
             }
             targetEngine = engine
             startEpoch = specimensEpoch
+            ticket = ++singleSlideTickets
             activeSingleSlideJobs += singleJob
         }
+        // Everything the background work needs is read here, on the caller's thread.
+        val document = store.document
+        val checkDeckDir = deckDir
+        val checkAssetsDir = assetsDir
+        val externalEditWarnings = externalEditWarningsProvider()
         val isFullDeckRefresh = auditScope == LintAuditScope.Deck
-        val activeTheme = DocumentThemeResolver.resolveActiveThemeName(store.document)
+        val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
         val primaryTheme = if (themeNames.isEmpty() || activeTheme in themeNames) {
             activeTheme
         } else {
             themeNames.first()
         }
-        val hadDeckSummaries = targetEngine.hasFullDeckSummarySnapshot(store.document, primaryTheme)
         val effectiveIncludeStructural = includeStructuralInsights
         return try {
-            val report = withContext(singleJob) {
-                targetEngine.lintSingleSlide(
-                    document = store.document,
-                    slideIndex = slideIndex,
-                    themeNames = themeNames,
-                    deckDir = deckDir,
-                    assetsDir = assetsDir,
-                    externalEditWarnings = externalEditWarningsProvider(),
-                    ignoreStore = unfilteredIgnoreStore,
-                    reevaluateDeckWideContext = isFullDeckRefresh,
-                    includeStructuralInsights = effectiveIncludeStructural,
-                )
+            val outcome = withContext(singleJob + Dispatchers.Default) {
+                beforeSingleSlideCheck?.invoke(ticket)
+                // One check at a time per engine: its caches are not thread-safe.
+                engineLock.withLock {
+                    val hadSummaries = targetEngine.hasFullDeckSummarySnapshot(document, primaryTheme)
+                    val report = targetEngine.lintSingleSlide(
+                        document = document,
+                        slideIndex = slideIndex,
+                        themeNames = themeNames,
+                        deckDir = checkDeckDir,
+                        assetsDir = checkAssetsDir,
+                        externalEditWarnings = externalEditWarnings,
+                        ignoreStore = unfilteredIgnoreStore,
+                        reevaluateDeckWideContext = isFullDeckRefresh,
+                        includeStructuralInsights = effectiveIncludeStructural,
+                    )
+                    SingleSlideOutcome(report, hadSummaries, loadHideRulesDocument())
+                }
             }
+            val report = outcome.report
+            val hadDeckSummaries = outcome.hadDeckSummaries
             if (isPaused || closed || specimensEpoch != startEpoch) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
+            // A check that started later has already published: this result is older, so it is dropped.
+            if (!claimPublication(ticket)) return report
             val currentIncludeStructural = includeStructuralInsights
             val publishedReportIssues = if (currentIncludeStructural) {
                 report.issues
             } else {
                 report.issues.filterNot { it.severity == LintSeverity.Insight }
             }
-            reloadHideRules()
+            if (outcome.hideRules != hideRules) hideRules = outcome.hideRules
             // After a full-deck audit, re-checking one slide refreshes this slide's issues,
             // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             allIssues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
                 val refreshedIds = publishedReportIssues.mapTo(HashSet()) { it.id }
-                val invalidatedBoundaryPrefixes = targetEngine.crossSlideRefreshedBoundaryPrefixes(store.document, slideIndex)
+                val invalidatedBoundaryPrefixes = targetEngine.crossSlideRefreshedBoundaryPrefixes(document, slideIndex)
                 val invalidatedNeighborhood = if (hadDeckSummaries) {
                     null
                 } else {
                     DocumentDeckStructuralInsights
-                        .deckWideNeighborhoodSlideIndices(store.document, slideIndex)
+                        .deckWideNeighborhoodSlideIndices(document, slideIndex)
                         .toHashSet()
                 }
                 val merged = allIssues.filterNot { existing ->
@@ -479,22 +581,24 @@ class DocumentDeckLintController(
         val effectiveIncludeStructural = includeStructuralInsights
         val job = scope.launch {
             try {
-                val report = targetEngine.lintFullDeck(
-                    document = store.document,
-                    themeNames = spec.themeNames,
-                    deckDir = deckDir,
-                    assetsDir = assetsDir,
-                    externalEditWarnings = externalEditWarningsProvider(),
-                    sliceBudgetMs = spec.sliceBudgetMs,
-                    ignoreStore = unfilteredIgnoreStore,
-                    includeStructuralInsights = effectiveIncludeStructural,
-                    onProgress = { p ->
-                        if (activeRunId == runId && !isPaused && !closed) {
-                            progress = p
-                            auditedSlides = (p * slideTotal).roundToInt().coerceIn(0, slideTotal)
-                        }
-                    },
-                )
+                val report = engineLock.withLock {
+                    targetEngine.lintFullDeck(
+                        document = store.document,
+                        themeNames = spec.themeNames,
+                        deckDir = deckDir,
+                        assetsDir = assetsDir,
+                        externalEditWarnings = externalEditWarningsProvider(),
+                        sliceBudgetMs = spec.sliceBudgetMs,
+                        ignoreStore = unfilteredIgnoreStore,
+                        includeStructuralInsights = effectiveIncludeStructural,
+                        onProgress = { p ->
+                            if (activeRunId == runId && !isPaused && !closed) {
+                                progress = p
+                                auditedSlides = (p * slideTotal).roundToInt().coerceIn(0, slideTotal)
+                            }
+                        },
+                    )
+                }
                 if (activeRunId == runId && !isPaused && !closed) {
                     val currentIncludeStructural = includeStructuralInsights
                     val structuralAndLintIssues = if (currentIncludeStructural) {
@@ -790,6 +894,9 @@ class DocumentDeckLintController(
         return jobs
     }
 }
+
+/** The pause after the last edit before the automatic slide check runs. */
+const val DEFAULT_AUTO_CHECK_SETTLE_MS: Long = 120L
 
 /** The order the Issues list uses: severity, then slide, beat, rule and ID. */
 internal val LintIssueOrder: Comparator<DocumentLintIssue> =

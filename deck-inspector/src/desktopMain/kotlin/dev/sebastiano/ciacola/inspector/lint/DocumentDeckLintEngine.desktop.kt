@@ -21,6 +21,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
@@ -146,7 +147,8 @@ class DocumentDeckLintEngine(
     )
 
     private val slideCache = LinkedHashMap<String, CachedSlideResult>(256, 0.75f, true)
-    private val assetStatCache = HashMap<Path, AssetStatCacheEntry>()
+    // Concurrent: the controller reads asset fingerprints on the UI thread while a slide check runs.
+    private val assetStatCache = ConcurrentHashMap<Path, AssetStatCacheEntry>()
     private val backdropRenderer = DocumentDeckLintBackdropRenderer(specimens)
     private var lastFullDeckSummarySnapshot: DeckWideSummarySnapshot? = null
 

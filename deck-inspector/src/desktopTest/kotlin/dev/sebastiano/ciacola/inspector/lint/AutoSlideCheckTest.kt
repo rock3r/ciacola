@@ -1,0 +1,240 @@
+package dev.sebastiano.ciacola.inspector.lint
+
+import androidx.compose.runtime.snapshots.Snapshot
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.test.fail
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+
+/**
+ * The automatic check of the current slide ([DocumentDeckLintController.followSlide]): it runs off the
+ * caller's thread, waits for gestures to end and edits to settle, and never lets an older result
+ * replace a newer one.
+ */
+class AutoSlideCheckTest {
+
+    // Dark text on the dark stage background: a low-contrast finding the edits below fix and undo.
+    private fun deck(): DeckDocument = DeckDocument(
+        id = "auto-slide-check",
+        defaultTheme = "dark",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+        slides = (0 until 3).map { s ->
+            SlideSpec(
+                id = "s$s",
+                title = "Slide $s",
+                nodes = listOf(
+                    NodeSpec(
+                        id = "s$s-dim",
+                        frame = FrameSpec(x = 120.0, y = 120.0, w = 1200.0, h = 90.0),
+                        text = TextPayload(RichTextValue.Plain("Dim line on slide $s"), color = "#121212"),
+                    ),
+                ),
+            )
+        },
+    )
+
+    private fun DeckDocument.withColor(nodeId: String, color: String): DeckDocument = copy(
+        slides = slides.map { s ->
+            s.copy(nodes = s.nodes.map { n -> if (n.id == nodeId) n.copy(text = n.text!!.copy(color = color)) else n })
+        },
+    )
+
+    private fun DocumentDeckLintController.flagged(nodeId: String): Boolean = allIssues.any { it.nodeId == nodeId }
+
+    private suspend fun awaitThat(what: String, timeoutMs: Long = 5_000, condition: () -> Boolean) {
+        try {
+            withTimeout(timeoutMs) {
+                while (!condition()) {
+                    Snapshot.sendApplyNotifications()
+                    delay(5)
+                }
+            }
+        } catch (_: CancellationException) {
+            fail("Timed out waiting until $what")
+        }
+    }
+
+    private fun edit(store: DeckDocumentStore, label: String, transform: (DeckDocument) -> DeckDocument) {
+        assertTrue(store.edit(label, transform), "edit '$label' applies")
+        Snapshot.sendApplyNotifications()
+    }
+
+    private fun withFollowedSlide(
+        slideIndex: Int = 0,
+        settleMs: Long = 150,
+        block: suspend CoroutineScope.(DeckDocumentStore, DocumentDeckLintController, AtomicInteger) -> Unit,
+    ) = runBlocking {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        controller.autoCheckSettleMs = settleMs
+        val checks = AtomicInteger()
+        controller.beforeSingleSlideCheck = { checks.incrementAndGet() }
+        val follow = launch(Dispatchers.Default) { controller.followSlide(slideIndex, enabled = true) { listOf("dark") } }
+        try {
+            awaitThat("the first check lands") { controller.auditScope == LintAuditScope.Slide }
+            block(store, controller, checks)
+        } finally {
+            follow.cancelAndJoin()
+            controller.close()
+        }
+    }
+
+    @Test
+    fun theCheckRunsOffTheCallersThread() = runBlocking {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        val caller = Thread.currentThread()
+        var checkThread: Thread? = null
+        controller.beforeSingleSlideCheck = { checkThread = Thread.currentThread() }
+        controller.lintSlideNow(0, listOf("dark"))
+        assertNotEquals(caller, checkThread, "the engine work does not run on the caller's thread")
+        assertTrue(controller.flagged("s0-dim"), "the result is still published: ${controller.allIssues}")
+        controller.close()
+    }
+
+    @Test
+    fun issuesUpdateAfterAGestureEndsNotDuringIt() = withFollowedSlide { store, controller, checks ->
+        assertTrue(controller.flagged("s0-dim"), "the first check flags the dim line")
+        val before = checks.get()
+
+        // A drag or a live text edit keeps a gesture open: the preview changes but nothing is checked.
+        val tx = store.begin("Recolor")!!
+        repeat(10) { i ->
+            tx.update { it.withColor("s0-dim", if (i % 2 == 0) "#FFFFFF" else "#FAFAFA") }
+            Snapshot.sendApplyNotifications()
+            delay(30)
+        }
+        delay(300)
+        assertEquals(before, checks.get(), "no check runs while the gesture is open")
+        assertTrue(controller.flagged("s0-dim"), "the list keeps the last settled result during the gesture")
+
+        val endedAt = System.nanoTime()
+        assertTrue(tx.commit())
+        Snapshot.sendApplyNotifications()
+        awaitThat("the fix is checked") { !controller.flagged("s0-dim") }
+        val latencyMs = (System.nanoTime() - endedAt) / 1_000_000
+        assertEquals(before + 1, checks.get(), "one check after the gesture")
+        assertTrue(latencyMs >= 150, "the check waits for the edit to settle ($latencyMs ms)")
+        assertTrue(latencyMs < 1_500, "the check lands soon after the gesture ends ($latencyMs ms)")
+    }
+
+    @Test
+    fun aBurstOfEditsCostsOneCheckAtItsEnd() = withFollowedSlide { store, controller, checks ->
+        val before = checks.get()
+        repeat(20) { i ->
+            edit(store, "Nudge $i") { it.withColor("s0-dim", if (i % 2 == 0) "#202020" else "#FFFFFF") }
+            delay(20)
+        }
+        awaitThat("the burst is checked") { !controller.flagged("s0-dim") }
+        delay(400)
+        assertEquals(before + 1, checks.get(), "20 edits 20 ms apart cost one check")
+    }
+
+    @Test
+    fun undoAndRedoAreCheckedAgain() = withFollowedSlide { store, controller, _ ->
+        edit(store, "Fix") { it.withColor("s0-dim", "#FFFFFF") }
+        awaitThat("the fix is checked") { !controller.flagged("s0-dim") }
+
+        store.undo()
+        Snapshot.sendApplyNotifications()
+        awaitThat("Undo brings the finding back") { controller.flagged("s0-dim") }
+
+        store.redo()
+        Snapshot.sendApplyNotifications()
+        awaitThat("Redo removes it again") { !controller.flagged("s0-dim") }
+    }
+
+    @Test
+    fun aSlideChangeShowsThatSlidesIssues() = runBlocking {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        controller.autoCheckSettleMs = 150
+        var follow: Job = launch(Dispatchers.Default) { controller.followSlide(0, enabled = true) { listOf("dark") } }
+        awaitThat("slide 1 is checked") { controller.flagged("s0-dim") }
+        // A slide change restarts the follow, the way the Issues panel's effect is keyed on the slide.
+        follow.cancelAndJoin()
+        follow = launch(Dispatchers.Default) { controller.followSlide(2, enabled = true) { listOf("dark") } }
+        awaitThat("slide 3 is checked") { controller.flagged("s2-dim") }
+        assertFalse(controller.flagged("s0-dim"), "the earlier slide's findings are gone: ${controller.allIssues}")
+        assertEquals(2, controller.lastAuditedSlideIndex)
+        follow.cancelAndJoin()
+        controller.close()
+    }
+
+    @Test
+    fun anOlderCheckNeverReplacesANewerResult() = runBlocking {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        val release = CompletableDeferred<Unit>()
+        val heldTicket = AtomicInteger(-1)
+        controller.beforeSingleSlideCheck = { ticket ->
+            if (heldTicket.compareAndSet(-1, ticket.toInt())) release.await()
+        }
+        // The older check reads the document with the dim line, then stalls before the engine.
+        val older = async(Dispatchers.Default) { controller.lintSlideNow(0, listOf("dark")) }
+        awaitThat("the older check has started") { heldTicket.get() != -1 }
+
+        edit(store, "Fix") { it.withColor("s0-dim", "#FFFFFF") }
+        controller.lintSlideNow(0, listOf("dark"))
+        assertFalse(controller.flagged("s0-dim"), "the newer check publishes the fixed slide")
+
+        release.complete(Unit)
+        val olderReport = older.await()
+        assertTrue(olderReport.issues.any { it.nodeId == "s0-dim" }, "the older check did see the old document")
+        assertFalse(controller.flagged("s0-dim"), "its older result is dropped, not published")
+        controller.close()
+    }
+
+    @Test
+    fun aNewerEditCancelsAPendingCheck() = withFollowedSlide(settleMs = 50) { store, controller, checks ->
+        val stalled = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        controller.beforeSingleSlideCheck = { _ ->
+            checks.incrementAndGet()
+            if (!stalled.isCompleted) {
+                stalled.complete(Unit)
+                try {
+                    CompletableDeferred<Unit>().await() // Stalls until the next edit cancels it.
+                } catch (c: CancellationException) {
+                    cancelled.complete(Unit)
+                    throw c
+                }
+            }
+        }
+        val initialDetail = controller.allIssues.first { it.nodeId == "s0-dim" }.detail
+        val before = checks.get()
+        edit(store, "Brighten") { it.withColor("s0-dim", "#FFFFFF") }
+        withTimeout(5_000) { stalled.await() }
+        edit(store, "Dim again") { it.withColor("s0-dim", "#303030") }
+        withTimeout(5_000) { cancelled.await() }
+        awaitThat("the newer edit is checked") {
+            controller.allIssues.firstOrNull { it.nodeId == "s0-dim" }?.detail.let { it != null && it != initialDetail }
+        }
+        delay(200)
+        assertEquals(before + 2, checks.get(), "the stalled check and the one after the newer edit")
+        assertTrue(controller.flagged("s0-dim"), "the cancelled check published nothing: ${controller.allIssues}")
+    }
+}

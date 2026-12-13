@@ -31,7 +31,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,7 +38,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -81,7 +79,6 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -224,24 +221,11 @@ private fun IssuesPanelRoot(
         derivedStateOf(structuralEqualityPolicy()) { controller.issuesPanelModel(showHidden) }
     }
 
-    // Each edit, pause change or specimens change checks the current slide again. The effect follows
-    // those values itself, so the root does not read them (#229); collectLatest cancels an older check
-    // the way a restarted LaunchedEffect did.
-    // Written only by the effect below, never read in composition.
-    var lastObservedSpecimensEpoch by remember(controller) {
-        mutableLongStateOf(Snapshot.withoutReadObservation { controller.specimensEpoch })
-    }
+    // Each edit, pause change or specimens change checks the current slide again, off the UI thread and
+    // only once the edits settle. The controller follows those values itself, so the root does not read
+    // them (#229).
     LaunchedEffect(controller, autoAuditCurrentSlide, currentSlideIndex) {
-        snapshotFlow { AutoAuditTrigger(controller.store.revision, controller.isPaused, controller.specimensEpoch) }
-            .collectLatest { trigger ->
-                val epochChanged = trigger.specimensEpoch != lastObservedSpecimensEpoch
-                lastObservedSpecimensEpoch = trigger.specimensEpoch
-                if (autoAuditCurrentSlide && !controller.isPaused && !controller.isAuditing) {
-                    if (!epochChanged || controller.shouldAutoAuditOnSpecimensEpoch(trigger.specimensEpoch)) {
-                        controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = currentThemeNamesProvider())
-                    }
-                }
-            }
+        controller.followSlide(currentSlideIndex, enabled = autoAuditCurrentSlide) { currentThemeNamesProvider() }
     }
 
     fun checkDeck() {
@@ -389,9 +373,6 @@ private fun IssuesPanelRoot(
         }
     }
 }
-
-/** What re-runs the automatic check of the current slide. */
-private data class AutoAuditTrigger(val revision: Long, val isPaused: Boolean, val specimensEpoch: Long)
 
 /** What the Issues root shows: the grouped rows and how many Insights are hidden. */
 @Immutable
