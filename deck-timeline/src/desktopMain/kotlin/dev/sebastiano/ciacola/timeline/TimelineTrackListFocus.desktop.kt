@@ -49,6 +49,8 @@ internal fun Modifier.trackListFocusGroup(
     roving: RovingFocusState,
     rows: List<TimelineTrackRow>,
     refs: Map<String, DocumentTimelineTrackRef>,
+    /** The keys of [rows], worked out once per change of the rows. */
+    rowKeys: List<String> = rows.map { it.trackId },
 ): Modifier = this
     .trackRowSpaceBinding(controller)
     .rovingFocusGroup(
@@ -60,7 +62,7 @@ internal fun Modifier.trackListFocusGroup(
         leavesKey = { event -> !event.key.isEnterKey() },
         // The rows change under the focused list when the playhead moves to another slide: keep the
         // highlight on the same track, or clamp it when that track is gone.
-        itemKeys = rows.map { it.trackId },
+        itemKeys = rowKeys,
         itemLabel = { rows.getOrNull(it)?.name.orEmpty() },
     ) { index, _ ->
         val row = rows.getOrNull(index) ?: return@rovingFocusGroup

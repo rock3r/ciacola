@@ -161,14 +161,9 @@ fun DocumentTimelineStudioPanel(
     // In the `All` scope, the active slide's first row, or (when it lists none) the row the
     // "No tracks on this slide" note sits above: the first of a later slide, else the end.
     val activeGroupRow = groupScenes.indexOfFirst { it == activeSceneIndex }
-    // Whether the slide has rows of its own at all, before the search filter: when it does, the
-    // filter hid them, and the note says so instead of claiming the slide is empty.
-    val activeHasOwnRows = model.activeHasOwnRows
     // Slide, beat and transition guides behind the track rows, at the header band's positions.
     val boundaryGuides = model.boundaryGuides
     val guideColors = timelineGuideColors(isDark, globalColors.text.info)
-    val noTracksMessage = model.noTracksMessage
-    val clearSearch: (() -> Unit)? = if (activeHasOwnRows) ({ controller.trackSearchQuery = "" }) else null
     val noTracksBeforeRow = if (activeGroupRow >= 0 || filteredTracks.isEmpty()) -1 else
         groupScenes.indexOfFirst { it != null && it > activeSceneIndex }.let { if (it < 0) filteredTracks.size else it }
 
@@ -531,6 +526,10 @@ fun DocumentTimelineStudioPanel(
                         trackRoving.current = nextIdx
                         scope.launch { listState.animateScrollToItem(nextIdx) }
                     }
+                    val listItems = model.listItems
+                    val noTracksNote = model.noTracksNote
+                    val onActiveDragCursorChange: (PointerIcon?) -> Unit = remember { { activeDragCursor = it } }
+                    val orderedRows: () -> List<TimelineTrackRow> = remember(filteredTracks) { { filteredTracks } }
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -550,58 +549,53 @@ fun DocumentTimelineStudioPanel(
                             .shortcut(StudioActions.TimelinePreviousTrack, enabled = !textInputHasFocus) {
                                 selectTrackRowFromKeyboard(-1)
                             }
-                            .trackListFocusGroup(controller, trackRoving, filteredTracks, model.trackRefsByTrackId)
+                            .trackListFocusGroup(controller, trackRoving, filteredTracks, model.trackRefsByTrackId, model.rowKeys)
                             .testTag("ciacola-doc-timeline-track-list"),
                     ) {
+                        // Each item only reads its precomputed model: nothing is filtered or looked up per row (#235).
                         itemsIndexed(
-                            items = filteredTracks,
-                            key = { _, row -> row.trackId },
-                            contentType = { _, _ -> "track-row" },
-                        ) { idx, row ->
-                            val ref = model.trackRefsByTrackId[row.trackId]
+                            items = listItems,
+                            key = { _, item -> item.key },
+                            contentType = { _, item -> item.contentType },
+                        ) { idx, item ->
+                            val row = item.row
+                            StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackListItem)
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 // `All` scope: a labelled slide group header opens each slide's tracks
                                 // (inside the row's item so list indices still match `filteredTracks`).
-                                val groupScene = groupScenes.getOrNull(idx)
-                                val allScope = controller.trackFilterMode == TimelineTrackFilterMode.AllSlides
-                                if (allScope && idx == noTracksBeforeRow) {
-                                    TimelineNoTracksGroup(model.slideGroupLabel(activeSceneIndex), activeSceneIndex, noTracksMessage, clearSearch)
+                                if (item.noTracksNoteBefore && noTracksNote != null) {
+                                    TimelineNoTracksGroup(noTracksNote, controller)
                                 }
-                                if (allScope && groupScene != null && (idx == 0 || groupScenes[idx - 1] != groupScene)) {
-                                    TimelineSlideGroupHeader(
-                                        label = model.slideGroupLabel(groupScene),
-                                        sceneIndex = groupScene,
-                                    )
+                                if (item.groupHeaderScene != null && item.groupHeaderLabel != null) {
+                                    TimelineSlideGroupHeader(label = item.groupHeaderLabel, sceneIndex = item.groupHeaderScene)
                                 }
                                 DocumentTrackRowItem(
                                     controller = controller,
                                     row = row,
-                                    ref = ref,
+                                    ref = item.ref,
                                     surface = surface,
-                                    onActiveDragCursorChange = { activeDragCursor = it },
-                                    orderedRows = { filteredTracks },
+                                    onActiveDragCursorChange = onActiveDragCursorChange,
+                                    orderedRows = orderedRows,
                                     focusItem = Modifier.rovingFocusItem(trackRoving, idx, trackRing, cornerRadius = 0.dp, strokeWidth = 1.dp),
                                 )
                                 // Per-word rows: the words placed by hand, or every word while the
                                 // Animate pane shows the fragment bars.
-                                for (block in row.blocks) {
-                                    val blockRef = model.trackRefsByTrackId[block.trackId] ?: continue
-                                    if (!controller.isExpandableTextTrack(blockRef)) continue
+                                for (expandable in item.expandableBlocks) {
                                     TextFragmentSubRows(
                                         controller = controller,
-                                        ref = blockRef,
-                                        trackAbsStartMs = block.startMs,
-                                        showAll = controller.expandedTextTrackId == block.trackId,
+                                        ref = expandable.ref,
+                                        trackAbsStartMs = expandable.block.startMs,
+                                        showAll = controller.expandedTextTrackId == expandable.block.trackId,
                                         surface = surface,
-                                        onActiveDragCursorChange = { activeDragCursor = it },
+                                        onActiveDragCursorChange = onActiveDragCursorChange,
                                     )
                                 }
                             }
                         }
                         // The active slide lists no rows and no later slide does either: say so at the end.
-                        if (controller.trackFilterMode == TimelineTrackFilterMode.AllSlides && noTracksBeforeRow == filteredTracks.size) {
+                        if (noTracksNote != null && noTracksNote.atEnd) {
                             item(key = "no-tracks", contentType = "no-tracks") {
-                                TimelineNoTracksGroup(model.slideGroupLabel(activeSceneIndex), activeSceneIndex, noTracksMessage, clearSearch)
+                                TimelineNoTracksGroup(noTracksNote, controller)
                             }
                         }
                     }
@@ -779,26 +773,21 @@ private fun TimelineSlideGroupHeader(label: String, sceneIndex: Int) {
 }
 
 /**
- * The active slide's group in the `All` scope when it lists no rows: its header and [message], and
- * a way to clear the search when [onClearSearch] is given (the search is what hides its rows).
+ * The active slide's group in the `All` scope when it lists no rows: its header and message, and a
+ * way to clear the search when the search is what hides its rows.
  */
 @Composable
-private fun TimelineNoTracksGroup(
-    label: String,
-    sceneIndex: Int,
-    message: String,
-    onClearSearch: (() -> Unit)?,
-) {
-    TimelineSlideGroupHeader(label = label, sceneIndex = sceneIndex)
+private fun TimelineNoTracksGroup(note: TimelineNoTracksNote, controller: DocumentTimelineController) {
+    TimelineSlideGroupHeader(label = note.label, sceneIndex = note.sceneIndex)
     Text(
-        text = message,
+        text = note.message,
         style = studioCaptionStyle(),
         color = JewelTheme.globalColors.text.info,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).testTag("ciacola-doc-timeline-no-tracks-$sceneIndex"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp).testTag("ciacola-doc-timeline-no-tracks-${note.sceneIndex}"),
     )
-    if (onClearSearch != null) {
+    if (note.offersClearSearch) {
         Box(Modifier.padding(start = 8.dp, bottom = 6.dp)) {
-            CompactTextButton("Clear search", onClearSearch, "ciacola-doc-timeline-no-tracks-clear-search")
+            CompactTextButton("Clear search", { controller.trackSearchQuery = "" }, "ciacola-doc-timeline-no-tracks-clear-search")
         }
     }
 }

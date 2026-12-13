@@ -25,6 +25,9 @@ object StudioCompositionProbe {
     const val IssuesPanelRoot: String = "issues-panel-root"
     const val LayersTreeRoot: String = "layers-tree-root"
 
+    /** One item of the Timeline track list, each time it composes or recomposes. */
+    const val TimelineTrackListItem: String = "timeline-track-list-item"
+
     /** Not a composition: reported each time the Layers tree resolves one node at the current build step. */
     const val LayersNodeResolved: String = "layers-node-resolved"
 }
