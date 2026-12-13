@@ -38,6 +38,7 @@ import org.jetbrains.jewel.intui.standalone.theme.lightThemeDefinition
 import org.jetbrains.jewel.intui.standalone.window.Window as JewelStandaloneWindow
 import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.icon.IconKey
+import org.jetbrains.jewel.ui.LocalTypography
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
 
@@ -95,7 +96,10 @@ fun CiacolaJewelTheme(
         styling = ComponentStyling.default(),
         swingCompatMode = false,
     ) {
-        CompositionLocalProvider(LocalDefaultComboBoxStyle provides inspectorComboBoxStyle(), content = content)
+        // Each text style is built once per theme instead of once per call site (#514).
+        CompositionLocalProvider(LocalTypography provides rememberCachedTypography(LocalTypography.current)) {
+            CompositionLocalProvider(LocalDefaultComboBoxStyle provides inspectorComboBoxStyle(), content = content)
+        }
     }
 }
 

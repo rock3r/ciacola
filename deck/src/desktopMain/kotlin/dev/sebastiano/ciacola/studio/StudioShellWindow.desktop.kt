@@ -63,6 +63,7 @@ import dev.bnorm.storyboard.easel.LocalStagePasteboardColor
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
 import dev.bnorm.storyboard.easel.LocalStageViewportHairlineColor
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
+import dev.sebastiano.ciacola.inspector.design.prewarmThemeInspector
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrend
@@ -72,8 +73,10 @@ import dev.sebastiano.ciacola.review.LocalAudiencePresenting
 import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUp
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpNoticeLayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -220,6 +223,12 @@ internal fun StudioShell(
             revealBar = false
             pointerOverBar = false
         }
+    }
+    LaunchedEffect(Unit) {
+        // Off the UI thread, once Studio has settled: the first Deck Theme open no longer loads and
+        // runs the Kotlin lexer for its code preview inside a frame (#514).
+        delay(PANEL_PREWARM_DELAY_MS)
+        withContext(Dispatchers.Default) { prewarmThemeInspector() }
     }
 
     CompositionLocalProvider(
@@ -407,6 +416,7 @@ private fun ImageImportErrorBar(
 
 private val PRESENT_REVEAL_ZONE_HEIGHT = 6.dp
 private const val PRESENT_REVEAL_HIDE_DELAY_MS = 600L
+private const val PANEL_PREWARM_DELAY_MS = 2_000L
 
 /** [StudioAppBarHost] fed from the same [StudioMenuActions] as the File, Edit and View menus. */
 @Composable

@@ -74,6 +74,23 @@ timeline, app bar, popups, and keyboard flows.
 8. **Measure toolbar overflow instead of clipping.** App Bar and toolbars must collapse lower-priority controls into `⋯`
    before clipping essential actions (`⋯`, Inspector toggle, Presenter) across narrow widths (820–1000dp).
 
+## Panel Toggles and Mode Switches (decided in #514)
+
+- **Panel toggles stay instant.** Opening or closing the inspector, the timeline tracks, the Issues tab or the
+  Deck Theme sheet changes the layout in one frame, with no animation. The stage moves or resizes at once. This is
+  normal for a desktop tool: do not add a slide or fade to these panels.
+- **The mode switch stays a cut.** Edit, Review and Present change in one frame. Do not add a transition between modes.
+- **Because there is no animation, the first frame must be cheap.** Keep the frame that opens a panel or switches a
+  mode short. `PanelAndModeFirstFrameSpectreTest` (`:deck:spectreTest`) measures it. Rules that keep it short:
+  - Never move the stage to a different place in the composition when a panel opens. Keep one stage box for every
+    dock layout, and move the stage with `movableContentOf` when its parent must change (docked and undocked).
+  - Do not build costly derived data in composition each time a panel opens. Cache values that never change (such
+    as the lexed code preview) and warm them off the UI thread after startup.
+  - Read text styles through `JewelTheme.typography`: `CiacolaJewelTheme` caches them per theme. Do not call
+    Jewel's `createDefaultTextStyle` in a composable, because it reads the font file each time.
+- **Left for later:** a cue for an inspector tab swap after a timeline click, and for a timeline re-plan after Add
+  Build Step or Undo. Review them after the talk, with the shared motion values.
+
 ## Jewel-First Build Check
 
 `./gradlew :deck-core:jewelFirstCheck` (part of `check`) fails when Studio UI code uses a raw Compose API that has a

@@ -905,8 +905,12 @@ public class ShortcutResolverRootNode(public var state: JewelShortcutHostState, 
      * contract of the dispatch tests. Depth is recomputed on every registration change, so tree edits that fire focus
      * or attach events can never leave a stale order behind; the sort is stable, so registration order breaks ties.
      */
-    private fun <T : ShortcutRegistrarNode> sortedSnapshot(nodes: List<T>): List<T> =
-        nodes.sortedBy(ShortcutRegistrarNode::nestingDepth)
+    private fun <T : ShortcutRegistrarNode> sortedSnapshot(nodes: List<T>): List<T> {
+        // Ciacola vendoring: each node's depth is computed once per sort instead of once per comparison. A depth walks
+        // every ancestor, and a panel that attaches many nodes in one frame re-sorted the whole list on each attach.
+        val depths = IntArray(nodes.size) { nodes[it].nestingDepth() }
+        return nodes.indices.sortedBy { depths[it] }.map { nodes[it] }
+    }
 
     internal fun engineBindings(): List<EngineBinding> =
         bindingSnapshot.map { node ->

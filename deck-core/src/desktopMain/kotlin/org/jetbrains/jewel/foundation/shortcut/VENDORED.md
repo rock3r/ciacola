@@ -65,7 +65,12 @@ upstream now does the same thing:
    `org.jetbrains.jewel.foundation.JewelFlags`. `JewelFlags.kt` (new, this package) is an internal
    stand-in that reads `-Djewel.strictMode`. `JewelShortcutHost.kt` and `ShortcutUiTest.kt` drop
    their `org.jetbrains.jewel.foundation.JewelFlags` import, so the unqualified name resolves to it.
-2. **Test dependency.** `deck-core` adds `compose.desktop.uiTestJUnit4` to `desktopTest`, because the
+2. **Depth computed once per sort.** `ShortcutResolverRootNode.sortedSnapshot` used
+   `sortedBy(ShortcutRegistrarNode::nestingDepth)`, which walks all ancestors of a node on every
+   comparison. A Studio panel that attaches many focused shortcut nodes in one frame re-sorts on each
+   attach, and this sort took about 14% of the UI thread in those frames (#514). The copy computes
+   each depth once and sorts by it. The order is the same, and the sort is still stable.
+3. **Test dependency.** `deck-core` adds `compose.desktop.uiTestJUnit4` to `desktopTest`, because the
    vendored UI tests use the JUnit4 `createComposeRule()`.
 
 Nothing else needed changing. `com.intellij.platform.icons.IconDescriptor` comes from
