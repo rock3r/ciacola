@@ -58,7 +58,6 @@ import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
-import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -70,6 +69,7 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
@@ -185,8 +185,9 @@ internal fun DocumentInlineTextEditorPopover(
                 modifier = Modifier.weight(1f).padding(end = 8.dp).testTag("ciacola-doc-inline-text-header"),
             )
             Text(
-                text = "${plainShortcutText(Key.Enter)} / ${primaryShortcutText(Key.Enter)} Commit · " +
-                    "${plainShortcutText(Key.Enter, shift = true)} Newline · Esc",
+                text = "${plainShortcutText(Key.Enter)} / ${StudioKeymap.Default.shortcutText(StudioActions.SaveEdit)} Commit · " +
+                    "${plainShortcutText(Key.Enter, shift = true)} Newline · " +
+                    "${StudioKeymap.Default.shortcutText(StudioActions.Cancel)} Cancel",
                 style = inspectorCaptionStyle(),
                 color = colors.text.info,
                 maxLines = 1,

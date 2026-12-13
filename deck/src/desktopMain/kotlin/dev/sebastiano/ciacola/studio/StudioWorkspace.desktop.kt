@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -33,7 +32,6 @@ import dev.sebastiano.ciacola.ui.PendingTextEdits
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
-import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import java.nio.file.Path
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
@@ -106,9 +104,14 @@ enum class StudioMode(val label: String, val tooltip: String) {
     Edit(label = "Edit", tooltip = "Edit slides with the timeline and inspector"),
     Review(
         label = "Review",
-        tooltip = "Click the stage or press C / ${primaryShortcutText(Key.M)} to leave review comments",
+        tooltip = "Click the stage or press " +
+            "${StudioKeymap.Default.allShortcutsText(StudioActions.PinReviewComment)} to leave review comments",
     ),
-    Present(label = "Present", tooltip = "Clean show mode for live presenting (Esc returns to Edit)"),
+    Present(
+        label = "Present",
+        tooltip = "Clean show mode for live presenting. " +
+            "${StudioKeymap.Default.shortcutText(StudioActions.Cancel)} returns to Edit",
+    ),
 }
 
 /** Plain-language persistence state shown by the App Bar save indicator. */

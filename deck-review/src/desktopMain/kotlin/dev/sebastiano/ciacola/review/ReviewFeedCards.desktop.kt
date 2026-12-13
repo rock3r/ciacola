@@ -43,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -57,7 +56,6 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.labelText
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
-import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -83,10 +81,13 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 
 /** Plain-language instruction for leaving a review comment (Review mode needs no modifier). */
-internal fun reviewCommentHint(reviewModeActive: Boolean): String = if (reviewModeActive) {
-    "Click any element or press C / ${primaryShortcutText(Key.M)} to comment."
-} else {
-    "${StudioKeymap.Default.labelWithShortcut("Switch to Review mode", StudioActions.ReviewInspect)}, then click any element or press C / ${primaryShortcutText(Key.M)} to comment."
+internal fun reviewCommentHint(reviewModeActive: Boolean): String {
+    val pinKeys = StudioKeymap.Default.allShortcutsText(StudioActions.PinReviewComment)
+    return if (reviewModeActive) {
+        "Click any element or press $pinKeys to comment."
+    } else {
+        "${StudioKeymap.Default.labelWithShortcut("Switch to Review mode", StudioActions.ReviewInspect)}, then click any element or press $pinKeys to comment."
+    }
 }
 
 /**

@@ -551,6 +551,7 @@ private fun InsertAppBarButton(
                 selectableItem(
                     selected = false,
                     enabled = actions.onInsertSlide != null,
+                    keybinding = StudioKeymap.Default.shortcutText(StudioActions.InsertSlide)?.let { setOf(it) },
                     onClick = {
                         onExpandedChange(false)
                         actions.onInsertSlide?.invoke()

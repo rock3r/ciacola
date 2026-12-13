@@ -223,9 +223,12 @@ internal fun PresenterStageDecorator(
                 StageCurtain.Whiteout -> Color.White
                 StageCurtain.None -> Color.Transparent
             }
+            val keymap = StudioKeymap.Default
             val curtainDesc = when (activeCurtain) {
-                StageCurtain.Blackout -> "Stage blackout screen active. Press Escape, B, or click to resume."
-                StageCurtain.Whiteout -> "Stage whiteout screen active. Press Escape, W, or click to resume."
+                StageCurtain.Blackout -> "Stage blackout screen active. Press ${keymap.shortcutText(StudioActions.Cancel)}, " +
+                    "${keymap.shortcutText(StudioActions.Blackout)}, or click to resume."
+                StageCurtain.Whiteout -> "Stage whiteout screen active. Press ${keymap.shortcutText(StudioActions.Cancel)}, " +
+                    "${keymap.shortcutText(StudioActions.Whiteout)}, or click to resume."
                 StageCurtain.None -> ""
             }
             Box(

@@ -380,7 +380,19 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
 
     /** Display text for [action]'s binding in host OS conventions (`⇧⌘E` / `Ctrl+Shift+E`). */
     fun shortcutText(action: JewelAction): String? =
-        keymap.shortcutsFor(action.id).firstOrNull()?.displayText()
+        keymap.shortcutsFor(action.id).firstOrNull()?.let { shortcutNotation(it, isMac) }
+
+    /**
+     * Every binding of [actions], in order, joined the way the shortcut reference joins them
+     * (`→ / ↓ / ⇟ / Space / ↩`), or `null` when none of them has a binding. Numpad twins and keys that
+     * two actions share appear once. For controls that several actions drive, such as the Presenter's
+     * Next Build Step button ([StudioActions.Advance], [StudioActions.NextStep], [StudioActions.Continue]).
+     */
+    fun allShortcutsText(vararg actions: JewelAction): String? =
+        actions.flatMap { action ->
+            val all = keymap.shortcutsFor(action.id)
+            all.filterNot { it.isNumPadTwinIn(all) }.map { shortcutNotation(it, isMac) }
+        }.distinct().takeIf { it.isNotEmpty() }?.joinToString(" / ")
 
     /**
      * [title] with [action]'s binding in brackets (`Show Deck Linter (F8)`), or [title] alone when
@@ -612,6 +624,15 @@ fun primaryShortcutText(key: Key, shift: Boolean = false, alt: Boolean = false):
 
 /** Display text for an unmodified (or Shift-only) key, in host OS conventions (`↩` / `Enter`). */
 fun plainShortcutText(key: Key, shift: Boolean = false): String = JewelKeyStroke(key = key, shift = shift).displayText()
+
+/**
+ * A click with the primary modifier held, in host OS notation: `⌘-click` on macOS, `Ctrl-click`
+ * elsewhere. For mouse gestures, which have no keymap binding.
+ */
+fun primaryClickText(isMac: Boolean = hostOs.isMacOS): String = if (isMac) "⌘-click" else "Ctrl-click"
+
+/** A click with the Control key held, in host OS notation: `⌃-click` on macOS, `Ctrl-click` elsewhere. */
+fun controlClickText(isMac: Boolean = hostOs.isMacOS): String = if (isMac) "⌃-click" else "Ctrl-click"
 
 /** Converts a keymap stroke to a Compose menu accelerator. */
 fun JewelKeyStroke.toKeyShortcut(): KeyShortcut =

@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
@@ -400,7 +401,7 @@ private fun DocumentBezierCurveCanvas(
             .focusable()
             .semantics {
                 contentDescription = "Bezier control points, $label"
-                stateDescription = "P${activeHandle + 1} active; Space switches"
+                stateDescription = "P${activeHandle + 1} active; ${plainShortcutText(Key.Spacebar)} switches"
             }
             .testTag("ciacola-bezier-handles")
             .padding(8.dp),

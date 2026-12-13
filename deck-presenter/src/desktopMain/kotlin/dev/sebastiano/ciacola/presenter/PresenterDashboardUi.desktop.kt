@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -420,7 +423,12 @@ private fun PresenterPreviewColumn(
                         }
                     }
                     Tooltip(
-                        tooltip = { Text("Advance to ${controller.nextStepLabel()} (→ / Space)") },
+                        tooltip = {
+                            ShortcutTooltipContent(
+                                "Advance to ${controller.nextStepLabel()}",
+                                StudioKeymap.Default.allShortcutsText(StudioActions.Advance, StudioActions.Continue),
+                            )
+                        },
                         enabled = !controller.jumpDialogOpen,
                     ) {
                         cardContent()

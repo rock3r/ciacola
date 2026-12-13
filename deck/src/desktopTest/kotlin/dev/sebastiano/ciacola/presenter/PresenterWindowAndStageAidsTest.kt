@@ -49,8 +49,6 @@ import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.decorateInTheme
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Rectangle
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -185,10 +183,13 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithTag("ciacola-presenter-pace-pill").assertTextContains("On pace", substring = true)
         onNodeWithTag("ciacola-presenter-current-preview").assertIsDisplayed()
         onNodeWithTag("ciacola-presenter-next-preview").assertIsDisplayed()
-        // Jump names the one registry chord (Cmd/Ctrl+G), never the Overview's K.
-        val jumpChord = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide))
+        // Keys live in the tooltips, which read them from the keymap; the button names carry none.
         onNodeWithTag("ciacola-presenter-jump-button")
-            .assertContentDescriptionEquals("Jump to slide by number or title ($jumpChord)")
+            .assertContentDescriptionEquals("Jump to slide by number or title")
+        onNodeWithTag("ciacola-presenter-blackout-button")
+            .assertContentDescriptionEquals("Blackout audience stage")
+        onNodeWithTag("ciacola-presenter-whiteout-button")
+            .assertContentDescriptionEquals("Whiteout audience stage")
         // One caption per preview: no separate "NEXT BUILD" badge beside "Next Build Step (2 of 3)".
         onNodeWithTag("ciacola-presenter-next-header", useUnmergedTree = true).assertTextEquals("Next Build Step (2 of 3)")
         onNodeWithText("NEXT BUILD", useUnmergedTree = true).assertDoesNotExist()

@@ -29,7 +29,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import dev.sebastiano.ciacola.ui.shortcut.primaryShortcutText
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
@@ -347,9 +346,9 @@ internal fun AnchoredCommentComposerPopup(
                             placeholder = {
                                 Text(
                                     text = if (pushAvailable) {
-                                        "Describe what to change (${primaryShortcutText(Key.Enter)} sends)…"
+                                        "Describe what to change (${StudioKeymap.Default.shortcutText(StudioActions.SaveEdit)} sends)…"
                                     } else {
-                                        "Describe what to change (${primaryShortcutText(Key.Enter)} queues)…"
+                                        "Describe what to change (${StudioKeymap.Default.shortcutText(StudioActions.SaveEdit)} queues)…"
                                     },
                                     style = JewelTheme.typography.regular,
                                 )
@@ -423,26 +422,47 @@ internal fun AnchoredCommentComposerPopup(
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (pushAvailable) {
-                                OutlinedButton(
-                                    enabled = hasNote && !submitting,
-                                    onClick = { submit(dispatchImmediate = false) },
-                                    modifier = Modifier.testTag("ciacola-review-queue-button"),
+                                Tooltip(
+                                    tooltip = {
+                                        ShortcutTooltipContent(
+                                            "Queue the comment for later",
+                                            StudioKeymap.Default.shortcutText(StudioActions.ReviewQueueComment),
+                                        )
+                                    },
                                 ) {
-                                    Text("Queue")
+                                    OutlinedButton(
+                                        enabled = hasNote && !submitting,
+                                        onClick = { submit(dispatchImmediate = false) },
+                                        modifier = Modifier.testTag("ciacola-review-queue-button"),
+                                    ) {
+                                        Text("Queue")
+                                    }
                                 }
-                                DefaultButton(
-                                    onClick = { submit(dispatchImmediate = true) },
-                                    modifier = Modifier.testTag("ciacola-review-send-button"),
-                                    enabled = hasNote && !submitting,
+                                Tooltip(
+                                    tooltip = {
+                                        ShortcutTooltipContent(
+                                            "Send the comment to the agent now",
+                                            StudioKeymap.Default.shortcutText(StudioActions.SaveEdit),
+                                        )
+                                    },
                                 ) {
-                                    Text("Send", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    DefaultButton(
+                                        onClick = { submit(dispatchImmediate = true) },
+                                        modifier = Modifier.testTag("ciacola-review-send-button"),
+                                        enabled = hasNote && !submitting,
+                                    ) {
+                                        Text("Send", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
                                 }
                             } else {
                                 // Nothing to push to, so Send would be Queue with a different word on
                                 // it and a notice afterwards explaining why it was not a send.
                                 Tooltip(
                                     tooltip = {
-                                        Text("An agent on :deck:reviewWait picks this up within seconds")
+                                        ShortcutTooltipContent(
+                                            "An agent on :deck:reviewWait picks this up within seconds",
+                                            StudioKeymap.Default.shortcutText(StudioActions.SaveEdit),
+                                        )
                                     },
                                 ) {
                                     DefaultButton(
