@@ -39,6 +39,37 @@ import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 internal val LocalIsGhostSubtree = compositionLocalOf { false }
 
 /**
+ * Keeps the inspection registry's records of one slide's nodes current when the slide moves to
+ * another segment. A node whose composition does not change skips recomposition, so its own
+ * [SideEffect] does not record it again; the slide calls [refreshAll] instead. [beatIndex] is the
+ * slide's current beat, which every record carries.
+ */
+internal class StageNodeRecordRefresher {
+    var beatIndex: Int = 0
+    private val recorders = LinkedHashMap<Any, () -> Unit>()
+
+    fun register(owner: Any, record: () -> Unit) {
+        recorders[owner] = record
+    }
+
+    fun unregister(owner: Any) {
+        recorders.remove(owner)
+    }
+
+    /** Records every registered node again, with what it shows now. */
+    fun refreshAll() {
+        for (record in recorders.values.toList()) record()
+    }
+}
+
+/** The refresher for a slide at [beatIndex] while an inspection registry records it, else `null`. */
+@Composable
+internal fun rememberStageNodeRecordRefresher(slideId: String, beatIndex: Int): StageNodeRecordRefresher? {
+    if (LocalStageInspectionRegistry.current == null) return null
+    return remember(slideId) { StageNodeRecordRefresher() }.also { it.beatIndex = beatIndex }
+}
+
+/**
  * Registers a visible stage node (or active `Overlay` travelling node) in both
  * [LocalStageAnchorRegistry] and [LocalStageInspectionRegistry] using a per-mount [ownerToken]
  * and cleans up on exit. Ghost subtrees pass `enabled = false` so ghosts never collide with
@@ -60,6 +91,8 @@ internal fun rememberStageNodeHooksModifier(
     contentOnStageProvider: (() -> Boolean)? = null,
     /** What the node draws in, when its renderer draws less than its layout box. */
     contentExtent: NodeContentExtent? = null,
+    /** Re-records the node when its slide changes segment, and gives the beat it records. */
+    recordRefresher: StageNodeRecordRefresher? = null,
 ): Modifier {
     if (!enabled) return Modifier
     val ownerToken = remember(nodeId) { Any() }
@@ -84,7 +117,7 @@ internal fun rememberStageNodeHooksModifier(
         DisposableEffect(inspectionRegistry, nodeId) {
             onDispose { inspectionRegistry.remove(nodeId, ownerToken) }
         }
-        SideEffect {
+        val recordNow: () -> Unit = {
             val bounds = resolveStageBounds(placedCoordsHolder.coords, stageRootHolder)
             if (bounds != null) {
                 inspectionRegistry.recordMetadata(
@@ -104,7 +137,7 @@ internal fun rememberStageNodeHooksModifier(
                             ?: node.specimen?.ref
                             ?: node.id,
                         sceneIndex = sceneIndex,
-                        beatIndex = beatIndex,
+                        beatIndex = recordRefresher?.beatIndex ?: beatIndex,
                         stageBounds = bounds,
                         resolvedText = node.text?.value?.plainText.orEmpty(),
                         effectiveAlpha = effectiveAlphaProvider(),
@@ -121,6 +154,17 @@ internal fun rememberStageNodeHooksModifier(
                     contentOnStageProvider = contentOnStageProvider,
                     contentSizeProvider = contentSizeProvider,
                 )
+            }
+        }
+        val latestRecord = remember(nodeId) { arrayOfNulls<() -> Unit>(1) }
+        SideEffect {
+            latestRecord[0] = recordNow
+            recordNow()
+        }
+        if (recordRefresher != null) {
+            DisposableEffect(recordRefresher, ownerToken) {
+                recordRefresher.register(ownerToken) { latestRecord[0]?.invoke() }
+                onDispose { recordRefresher.unregister(ownerToken) }
             }
         }
     }
@@ -152,7 +196,7 @@ internal fun rememberStageNodeHooksModifier(
                             ?: activeNode.specimen?.ref
                             ?: activeNode.id,
                         sceneIndex = sceneIndex,
-                        beatIndex = beatIndex,
+                        beatIndex = recordRefresher?.beatIndex ?: beatIndex,
                         stageBounds = bounds,
                         resolvedText = activeNode.text?.value?.plainText.orEmpty(),
                         effectiveAlpha = effectiveAlphaProvider(),

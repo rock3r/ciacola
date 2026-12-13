@@ -429,8 +429,11 @@ private fun buildDocumentStoryboardInternal(
                         frame = transition.currentState,
                     )
                     val sceneClockProvider: () -> DeckClock = if (boundClockProvider != null) {
-                        remember(boundClockProvider, sceneStructuralClock) {
-                            { boundClockProvider() ?: sceneStructuralClock }
+                        // One reader per mount, so the nodes' context stays equal from one segment to the next.
+                        val fallbackClock = remember(boundClockProvider) { arrayOfNulls<DeckClock>(1) }
+                        fallbackClock[0] = sceneStructuralClock
+                        remember(boundClockProvider) {
+                            { boundClockProvider() ?: checkNotNull(fallbackClock[0]) }
                         }
                     } else {
                         remember(sceneStructuralClock) { { sceneStructuralClock } }
@@ -518,9 +521,7 @@ private fun DocumentStageHostDecorator(
     }
     clockReader.cache = renderCache
     val clockProvider: () -> DeckClock? = clockReader.read
-    val structuralClock: DeckClock? = rootTransition?.rootSegmentStructure()?.let { rootSeg ->
-        DeckClock.fromRootSegment(rootSeg, nonSkipped)
-    }
+    val structuralClock: DeckClock? = rootTransition?.rootSegmentStructure()?.let(renderCache::structuralClockFor)
 
     // Notify keyboard capture controller whenever active slide changes (auto-exit on navigation)
     // without reading per-frame playTimeNanos during composition.
@@ -928,6 +929,7 @@ private fun DocumentSlideSceneBody(
         { rawNode, bIdx -> renderCache.resolveNodeAfterBuild(slide.id, rawNode, bIdx) }
     }
 
+    val recordRefresher = rememberStageNodeRecordRefresher(slide.id, currentBeatIndex)
     val renderCtx = DocumentNodeRenderContext(
         document = doc,
         slide = slide,
@@ -957,6 +959,7 @@ private fun DocumentSlideSceneBody(
         resolveNodeAtBeat = resolveNodeAtBeatFn,
         resolveNodeAfterBuild = resolveNodeAfterBuildFn,
         lookaheadStore = LocalCrossSlideLookaheadGeometryStore.current,
+        stageRecordRefresher = recordRefresher,
     )
 
     CompositionLocalProvider(
@@ -989,6 +992,10 @@ private fun DocumentSlideSceneBody(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+    // Nodes that skipped this recomposition still record the new segment's beat, bounds and alpha.
+    if (recordRefresher != null) {
+        SideEffect { recordRefresher.refreshAll() }
     }
 }
 
