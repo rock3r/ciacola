@@ -168,6 +168,48 @@ fun DocumentDeckLintPanel(
     onSendToReview: ((DocumentLintIssue, editBeforeSending: Boolean) -> Unit)? = null,
     onRestoreStageFocus: (() -> Unit)? = null,
 ) {
+    // The body lives in a function without default values, so it skips when the host recomposes with
+    // equal arguments: a host that reads the document must not recompose the Issues root (#229).
+    IssuesPanelRoot(
+        controller = controller,
+        currentSlideIndex = currentSlideIndex,
+        themeNamesProvider = themeNamesProvider,
+        onJumpToIssue = onJumpToIssue,
+        autoAuditCurrentSlide = autoAuditCurrentSlide,
+        modifier = modifier,
+        compactHorizontal = compactHorizontal,
+        auditScope = auditScope,
+        onExternalCheckDeck = onExternalCheckDeck,
+        onExternalCheckSlide = onExternalCheckSlide,
+        onExternalCancelChecks = onExternalCancelChecks,
+        isCheckingCopyInsights = isCheckingCopyInsights,
+        copyInsightsError = copyInsightsError,
+        onOpenInsightsSettings = onOpenInsightsSettings,
+        onSendToReview = onSendToReview,
+        onRestoreStageFocus = onRestoreStageFocus,
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+@Composable
+private fun IssuesPanelRoot(
+    controller: DocumentDeckLintController,
+    currentSlideIndex: Int,
+    themeNamesProvider: () -> List<String>,
+    onJumpToIssue: ((DocumentLintIssue) -> Unit)?,
+    autoAuditCurrentSlide: Boolean,
+    modifier: Modifier,
+    compactHorizontal: Boolean,
+    auditScope: CoroutineScope,
+    onExternalCheckDeck: (() -> Unit)?,
+    onExternalCheckSlide: ((Int) -> Unit)?,
+    onExternalCancelChecks: (() -> Unit)?,
+    isCheckingCopyInsights: Boolean,
+    copyInsightsError: String?,
+    onOpenInsightsSettings: (() -> Unit)?,
+    onSendToReview: ((DocumentLintIssue, editBeforeSending: Boolean) -> Unit)?,
+    onRestoreStageFocus: (() -> Unit)?,
+) {
     StudioCompositionProbe.composed(StudioCompositionProbe.IssuesPanelRoot)
     val colors = JewelTheme.globalColors
     val listState = rememberLazyListState()

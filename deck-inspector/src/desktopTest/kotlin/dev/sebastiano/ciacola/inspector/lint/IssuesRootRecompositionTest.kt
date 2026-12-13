@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -139,6 +141,37 @@ class IssuesRootRecompositionTest {
         assertEquals(0, selection, "Issues root, an issue selected")
         assertEquals(1, renamed, "the Issues root still shows a changed sentence")
         onNodeWithText("“Now renamed” is hard to read", substring = true, useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `a host that recomposes on every edit does not recompose the Issues root`() = runComposeUiTest {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        runBlocking { controller.lintSlideNow(slideIndex = 1, themeNames = listOf("dark")) }
+        val hostCompositions = AtomicInteger()
+        StudioCompositionProbe.listener = { if (it == StudioCompositionProbe.IssuesPanelRoot) rootCompositions.incrementAndGet() }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                // Like the Studio dock host, which reads the document to find the current slide.
+                store.revision
+                hostCompositions.incrementAndGet()
+                val scope = rememberCoroutineScope()
+                Box(Modifier.size(1100.dp, 600.dp)) {
+                    DocumentDeckLintPanel(
+                        controller = controller,
+                        currentSlideIndex = 1,
+                        autoAuditCurrentSlide = false,
+                    )
+                }
+            }
+        }
+        val hostStart = run { waitForIdle(); hostCompositions.get() }
+        val root = rootCompositionsDuring(EDITS) { i ->
+            store.edit("Opacity of other") { d -> d.withNode("other") { it.copy(opacity = 0.9 - i * 0.05) } }
+        }
+        println("#229 host recompositions ${hostCompositions.get() - hostStart}, Issues root recompositions $root")
+        assertTrue(hostCompositions.get() - hostStart >= EDITS, "the host recomposes on every edit")
+        assertEquals(0, root, "the Issues root skips when its host recomposes with equal arguments")
     }
 
     @Test
