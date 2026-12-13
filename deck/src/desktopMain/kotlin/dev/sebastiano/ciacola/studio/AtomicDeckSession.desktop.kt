@@ -1,26 +1,9 @@
 package dev.sebastiano.ciacola.studio
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.easel.EaselWindow
@@ -49,13 +32,9 @@ import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.typography
 
 /**
  * Atomic bundle representing a fully decoded, lock-acquired deck session.
@@ -222,63 +201,6 @@ fun openInitialDeckSession(
     )
 }
 
-/**
- * Non-interactive top-center stage pill confirming `⌘Z Undo` / `⇧⌘Z Redo` / gesture cancellation
- * without ever overlapping bottom-right Inspector controls.
- */
-@Composable
-fun StageShortcutToastOverlay(
-    toast: Pair<Long, String>?,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    displayDurationMs: Long = 1_200L,
-    onDismissed: (Long) -> Unit = {},
-) {
-    var visible by remember { mutableStateOf(false) }
-    var lastText by remember { mutableStateOf("") }
-
-    LaunchedEffect(toast?.first, enabled) {
-        if (!enabled) {
-            visible = false
-            toast?.first?.let(onDismissed)
-            return@LaunchedEffect
-        }
-        val current = toast ?: run {
-            visible = false
-            return@LaunchedEffect
-        }
-        lastText = current.second
-        visible = true
-        delay(displayDurationMs)
-        visible = false
-        onDismissed(current.first)
-    }
-
-    AnimatedVisibility(
-        visible = enabled && visible && lastText.isNotBlank(),
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = modifier.padding(top = 12.dp),
-    ) {
-        val shape = RoundedCornerShape(999.dp)
-        Box(
-            modifier = Modifier
-                .clip(shape)
-                .background(Color(0xE0141821), shape)
-                .border(1.dp, Color(0x6694A3B8), shape)
-                .padding(horizontal = 12.dp, vertical = 5.dp)
-                .testTag("ciacola-stage-shortcut-toast"),
-        ) {
-            Text(
-                text = lastText,
-                style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                color = Color(0xFFF8FAFC),
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 /** Applies a chosen recovery `.deck.json` file into [store] as an external change. */
 fun openRecoveryCopyIntoStore(
     recoveryPath: Path,
@@ -295,7 +217,7 @@ fun openRecoveryCopyIntoStore(
     if (decoded is DeckDecodeResult.Success) {
         store.applyExternalChange(
             newDocument = decoded.document,
-            label = "Open recovery copy ${recoveryPath.fileName}",
+            label = "Open recovery copy",
             markAsSaved = false,
             issues = decoded.lintIssues,
         )

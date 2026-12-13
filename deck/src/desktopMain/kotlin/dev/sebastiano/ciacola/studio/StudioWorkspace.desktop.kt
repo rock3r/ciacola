@@ -209,10 +209,13 @@ class StudioWorkspaceController(
         initialInspectorWidthDp.coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP),
     )
 
-    /** Top-center stage toast `(seq, message)` emitted on `⌘Z`/`⇧⌘Z`/gesture cancel. */
-    var lastShortcutToast: Pair<Long, String>? by mutableStateOf(null)
+    /**
+     * The message the banner under the App Bar shows (see [StudioNoticeBanner]), or `null`. It stays
+     * until the author dismisses it or a newer message replaces it.
+     */
+    var notice: StudioNotice? by mutableStateOf(null)
         private set
-    private var shortcutToastSeq: Long = 0L
+    private var noticeSeq: Long = 0L
 
     var designSidecarVisibleProvider: () -> Boolean = { false }
     var setDesignSidecarVisible: (Boolean) -> Unit = {}
@@ -387,15 +390,20 @@ class StudioWorkspaceController(
         bindControllerHooks()
     }
 
-    fun showShortcutToast(message: String) {
-        shortcutToastSeq += 1L
-        lastShortcutToast = shortcutToastSeq to message
+    /** Shows [message] in the banner under the App Bar, replacing any earlier one. */
+    fun showNotice(message: String, kind: StudioNotice.Kind) {
+        noticeSeq += 1L
+        notice = StudioNotice(noticeSeq, message, kind)
     }
 
-    fun clearShortcutToast(seq: Long) {
-        if (lastShortcutToast?.first == seq) {
-            lastShortcutToast = null
-        }
+    /** Removes the banner message [seq], or any message when [seq] is `null`. */
+    fun dismissNotice(seq: Long? = null) {
+        if (seq == null || notice?.seq == seq) notice = null
+    }
+
+    /** Removes a message about an earlier edit (not an error), once a later edit, Undo or Redo makes it stale. */
+    internal fun dismissEditNotice() {
+        if (notice?.kind != StudioNotice.Kind.Error) notice = null
     }
 
     fun updateBindings(

@@ -44,7 +44,6 @@ import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
@@ -102,7 +101,7 @@ class StudioUxPolishTest {
     }
 
     @Test
-    fun unifiedWorkspaceUndoCommitsCrossControllerGesturesEmitsToastAndShowsPersistentDirtyDot() = runComposeUiTest {
+    fun unifiedWorkspaceUndoCommitsCrossControllerGesturesNamesTheChangeAndShowsPersistentDirtyDot() = runComposeUiTest {
         val doc = loadFoundationTestDocument()
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val timelineController = DocumentTimelineController(store)
@@ -132,13 +131,17 @@ class StudioUxPolishTest {
         elementController.setOpacity(0.5, useActiveGesture = true)
         elementController.commitGesture()
 
-        // 2. Undo routed via controller emits top-center toast and reverts step-by-step.
+        // 2. Undo routed via controller reverts step-by-step; the history names each step, with no toast.
+        assertEquals("Element drag", store.undoLabel)
         elementController.performUndo()
-        assertEquals("${workspace.keymap.shortcutText(StudioActions.Undo)} Undo", workspace.lastShortcutToast?.second)
+        assertEquals("Theme drag", store.undoLabel)
+        assertEquals("Element drag", store.redoLabel)
+        assertNull(workspace.notice, "Undo shows no message: Edit ▸ Redo names what came back")
         assertTrue(store.isDirty, "Theme edit remains committed so store is still dirty")
 
         elementController.performRedo()
-        assertEquals("${workspace.keymap.shortcutText(StudioActions.Redo)} Redo", workspace.lastShortcutToast?.second)
+        assertEquals("Element drag", store.undoLabel)
+        assertNull(store.redoLabel)
 
         // 3. Save state remains visible across ALL 4 Studio Inspector tabs.
         val storyboard = buildDocumentStoryboard(

@@ -267,6 +267,7 @@ internal fun StudioShell(
                 if (chromeVisible) {
                     Box(Modifier.onFocusChanged { appBarFocused = it.hasFocus }.studioFocusRegion(StudioFocusRegion.AppBar)) { appBar() }
                 }
+                if (chromeVisible) StudioNoticeBanner(workspace.notice, onDismiss = workspace::dismissNotice)
                 val importError = workspace.imageImportError
                 if (chromeVisible && importError != null) {
                     ImageImportErrorBar(
@@ -474,6 +475,8 @@ fun StudioAppBarHost(
         mode = workspace.mode,
         canUndo = store.canUndo || hasActiveGesture,
         canRedo = store.canRedo,
+        undoLabel = store.undoLabel,
+        redoLabel = store.redoLabel,
         saveState = workspace.saveState,
         themeOpen = workspace.themeSheetOpen,
         issuesOpen = workspace.issuesDockOpen,

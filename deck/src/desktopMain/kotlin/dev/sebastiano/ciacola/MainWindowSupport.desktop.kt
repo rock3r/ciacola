@@ -16,7 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.window.ApplicationScope
@@ -56,7 +55,6 @@ import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorder
 import dev.sebastiano.ciacola.studio.OverviewSlideProviders
 import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
-import dev.sebastiano.ciacola.studio.StageShortcutToastOverlay
 import dev.sebastiano.ciacola.studio.StudioBottomDockTabStrip
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
@@ -171,12 +169,6 @@ internal fun rememberDirectEditStageDecorator(
                 )
                 // A click, a scrub or a step elsewhere stops a play-once preview early.
                 StopPlayOncePreviewOnInterrupt(timelineController)
-                StageShortcutToastOverlay(
-                    toast = studioWorkspace.lastShortcutToast,
-                    enabled = studioWorkspace.mode != StudioMode.Present,
-                    onDismissed = studioWorkspace::clearShortcutToast,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
             }
         }
     }

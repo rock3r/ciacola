@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.document.HistoryActionNames
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.inspector.element.DocumentMarkOps
 import androidx.compose.runtime.Composable
@@ -135,17 +136,22 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
     // capture, but an explicit menu click still undoes the document.
     val textEditing = workspace.isTextEditingActive
     val withShortcut = !textEditing && !workspace.isKeyboardCapturedBySpecimen
+    // The items name the change they undo or redo ("Undo Move slide"), and read plain "Undo" when disabled.
+    val canUndo = workspace.store.canUndo && !textEditing
+    val canRedo = workspace.store.canRedo && !textEditing
     CommandItem(
         workspace,
         StudioActions.Undo,
-        enabled = workspace.store.canUndo && !textEditing,
+        text = HistoryActionNames.undoTitle(workspace.store.undoLabel.takeIf { canUndo }),
+        enabled = canUndo,
         withShortcut = withShortcut,
         onClick = { workspace.undo() },
     )
     CommandItem(
         workspace,
         StudioActions.Redo,
-        enabled = workspace.store.canRedo && !textEditing,
+        text = HistoryActionNames.redoTitle(workspace.store.redoLabel.takeIf { canRedo }),
+        enabled = canRedo,
         withShortcut = withShortcut,
         onClick = { workspace.redo() },
     )

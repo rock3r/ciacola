@@ -40,8 +40,11 @@ data class SlideDeleteReport(
         get() = materializedReprises.isNotEmpty() || retargetedZooms.isNotEmpty() || orphanedZooms.isNotEmpty() ||
             removedLoopKeys.isNotEmpty() || relinkedMagicMove != null || relinkedZoomOut != null
 
-    /** One plain sentence per change, for the confirmation toast. */
-    fun describe(): List<String> = buildList {
+    /**
+     * One plain sentence per change, for the message after Delete Slide. [slideName] turns a slide id
+     * into the name the author knows, such as its title.
+     */
+    fun describe(slideName: (String) -> String = { "'$it'" }): List<String> = buildList {
         if (materializedReprises.isNotEmpty()) {
             add("${materializedReprises.size} reprise slide(s) now keep the hub's content as their own")
         }
@@ -49,10 +52,10 @@ data class SlideDeleteReport(
         if (orphanedZooms.isNotEmpty()) add("${orphanedZooms.size} zoom(s) have no slide to show")
         if (removedLoopKeys.isNotEmpty()) add("${removedLoopKeys.size} loop setting(s) removed")
         relinkedMagicMove?.let { (from, to) ->
-            add(if (to != null) "Magic Move from '$from' now morphs into '$to'" else "Magic Move from '$from' has no next slide")
+            add(if (to != null) "Magic Move from ${slideName(from)} now morphs into ${slideName(to)}" else "Magic Move from ${slideName(from)} has no next slide")
         }
         relinkedZoomOut?.let { (from, to) ->
-            add(if (to != null) "Zoom out from '$from' now lands on '$to'" else "Zoom out from '$from' has no next slide")
+            add(if (to != null) "Zoom out from ${slideName(from)} now lands on ${slideName(to)}" else "Zoom out from ${slideName(from)} has no next slide")
         }
     }
 }

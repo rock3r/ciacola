@@ -91,7 +91,6 @@ import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
-import dev.sebastiano.ciacola.studio.StageShortcutToastOverlay
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
 import dev.sebastiano.ciacola.studio.StudioBottomDockTabStrip
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
@@ -1096,12 +1095,6 @@ fun launchStudio(
                                 onFinished = { done -> if (timelineController.stagePreview == done) timelineController.stagePreview = null },
                             )
                             dev.sebastiano.ciacola.timeline.StopPlayOncePreviewOnInterrupt(timelineController)
-                            StageShortcutToastOverlay(
-                                toast = studioWorkspace.lastShortcutToast,
-                                enabled = studioWorkspace.mode != StudioMode.Present,
-                                onDismissed = studioWorkspace::clearShortcutToast,
-                                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter),
-                            )
                         }
                     }
                 }
