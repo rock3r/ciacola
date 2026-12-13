@@ -22,8 +22,11 @@ object InspectorFieldGridDefaults {
     /** Space between two rows. */
     val RowGap: Dp = 4.dp
 
-    /** A field for a duration such as `12000 ms`. */
-    val TimeFieldWidth: Dp = 72.dp
+    /**
+     * A field for a duration such as `28350 ms`: five digits and the unit, with Jewel's text field
+     * padding (`InspectorFieldGridTest` and `InspectorNumberFieldNameAndScrubTest` measure it).
+     */
+    val TimeFieldWidth: Dp = 78.dp
 
     /** A field for a short decimal such as `-0.25`. */
     val DecimalFieldWidth: Dp = MIN_FIELD_WIDTH

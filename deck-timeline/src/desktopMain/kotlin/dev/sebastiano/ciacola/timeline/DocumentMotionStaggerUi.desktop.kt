@@ -266,6 +266,7 @@ fun DocumentMotionStaggerInspector(
                         InspectorRow("Duration", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(durationScrub)) {
                             InspectorNumberField(
                                 label = "",
+                                accessibleName = "Duration",
                                 scrubLink = durationScrub,
                                 value = effectiveDurationMs,
                                 step = 50,
@@ -494,6 +495,7 @@ private fun ParticipatingNodeManualDelaysSection(
                 }
                 InspectorNumberField(
                     label = "",
+                    accessibleName = "Start, ${displayName(nodeId)}",
                     value = effectiveMs,
                     tag = "node-$nodeId",
                     onValueChange = { v, _ -> onSetManual(nodeId, v) },
@@ -692,6 +694,7 @@ private fun WipeShapeControls(
         InspectorRow("Bars", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(barsScrub)) {
             InspectorNumberField(
                 label = "",
+                accessibleName = "Bars",
                 scrubLink = barsScrub,
                 value = (transition.count ?: 8).coerceIn(2, 40),
                 onValueChange = { v, g -> controller.updateTransitionWipeShape(fromSlideId, WipeShape.Bars, v, useActiveGesture = g) },

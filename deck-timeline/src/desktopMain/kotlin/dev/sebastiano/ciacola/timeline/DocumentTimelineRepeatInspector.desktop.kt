@@ -1,6 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -9,6 +9,8 @@ import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.MIN_FIELD_WIDTH
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
@@ -81,11 +83,13 @@ internal fun BuildRepeatInspectorSection(
             editTarget = ref.trackId,
             step = 1,
             range = 1..DocumentTimelineRepeatEdits.MAX_COUNT,
-            suffix = "×",
             enabled = !readOnly && !loops,
             onBeginGesture = { controller.beginGesture("Set build repeat") },
             onCommitGesture = { controller.commitActiveGesture() },
-            modifier = Modifier.fillMaxWidth(),
+            // The label starts where the checkboxes below start, and the field is as wide as a short
+            // count needs rather than the whole row.
+            leading = null,
+            modifier = Modifier.width(InspectorRowDefaults.LabelWidth + InspectorRowDefaults.Gap + MIN_FIELD_WIDTH),
             textInputModifier = Modifier.studioTextInputFocus(),
         )
         CheckboxRow(

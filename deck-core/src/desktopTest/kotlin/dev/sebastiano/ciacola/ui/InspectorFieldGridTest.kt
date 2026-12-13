@@ -68,6 +68,8 @@ class InspectorFieldGridTest {
                                     tag = "cell-$index",
                                     label = "x$index",
                                     labelWidth = InspectorFieldGridDefaults.ShortLabelWidth,
+                                    // A bezier control point's range, as the curve editor gives it.
+                                    range = -0.6..1.6,
                                     decimals = 2,
                                     leading = null,
                                     modifier = Modifier.width(bezierCell),

@@ -40,7 +40,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import org.jetbrains.jewel.ui.theme.textFieldStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -57,6 +59,7 @@ import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.ui.InspectorFieldGridDefaults
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import kotlin.math.max
@@ -495,8 +498,21 @@ private data class AnchorTopStartOffsetPositionProvider(private val offset: IntO
     ): IntOffset = anchorBounds.topLeft + offset
 }
 
-private val PhaseNameColumn = 56.dp
-private val PhaseFieldColumn = 76.dp
+// The phase column fits the dot and `Enter`; each number column fits `28350 ms` (#504).
+private val PhaseNameColumn = 52.dp
+private val PhaseFieldColumn = InspectorFieldGridDefaults.TimeFieldWidth
+
+/** A number column's header in [PhaseTimingGrid]: right-aligned over the column, as the numbers are. */
+@Composable
+private fun PhaseColumnHeader(text: String) {
+    val padding = JewelTheme.textFieldStyle.metrics.contentPadding
+    InfoText(
+        text,
+        textAlign = TextAlign.End,
+        maxLines = 1,
+        modifier = Modifier.width(PhaseFieldColumn).padding(end = padding.calculateRightPadding(LayoutDirection.Ltr)),
+    )
+}
 
 /**
  * The phases' timings as one grid with a fixed phase column, so every delay and duration field
@@ -515,8 +531,9 @@ private fun PhaseTimingGrid(
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Spacer(Modifier.width(PhaseNameColumn))
-            InfoText("Delay", modifier = Modifier.width(PhaseFieldColumn))
-            InfoText("Duration", modifier = Modifier.width(PhaseFieldColumn))
+            // Right-aligned like the numbers below them, ending where the field's text ends.
+            PhaseColumnHeader("Delay")
+            PhaseColumnHeader("Duration")
             InfoText("Curve")
         }
         for ((phase, timing) in phases) {
@@ -534,6 +551,7 @@ private fun PhaseTimingGrid(
                 }
                 InspectorNumberField(
                     label = "",
+                    accessibleName = "Delay, ${phase.name}",
                     value = delayMs,
                     tag = "$tagPrefix-phase-$key-delay",
                     onValueChange = { v, g -> onPhaseUpdated(phase, v, durationMs, timing.curve, g) },
@@ -545,6 +563,7 @@ private fun PhaseTimingGrid(
                 )
                 InspectorNumberField(
                     label = "",
+                    accessibleName = "Duration, ${phase.name}",
                     value = durationMs,
                     tag = "$tagPrefix-phase-$key-duration",
                     onValueChange = { v, g -> onPhaseUpdated(phase, delayMs, v, timing.curve, g) },

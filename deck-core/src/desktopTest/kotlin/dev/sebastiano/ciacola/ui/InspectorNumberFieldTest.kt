@@ -293,6 +293,7 @@ class InspectorNumberFieldTest {
                 InspectorRow("Period", labelModifier = Modifier.numberScrubLabel(link).testTag("host-label"), modifier = Modifier.width(300.dp)) {
                     InspectorNumberField(
                         label = "",
+                        accessibleName = "Period",
                         value = value,
                         onValueChange = { next, inGesture ->
                             events += if (inGesture) "drag" else "set"
@@ -347,6 +348,7 @@ class InspectorNumberFieldTest {
                     val link = rememberNumberScrubLink()
                     InspectorRow("Period", labelModifier = Modifier.numberScrubLabel(link).testTag("host-label"), modifier = Modifier.width(300.dp)) {
                         InspectorNumberField(
+                            accessibleName = "Value",
                             value = value,
                             onValueChange = { next, _ -> value = next },
                             tag = "period",
@@ -407,7 +409,7 @@ class InspectorNumberFieldTest {
     fun aFiveDigitValueFitsAndTheFieldNeverGoesBelowItsMinimumWidth() = runComposeUiTest {
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                InspectorNumberField(value = 20_000, onValueChange = { _, _ -> }, tag = "period", suffix = "ms", modifier = Modifier.width(40.dp))
+                InspectorNumberField(accessibleName = "Period", value = 20_000, onValueChange = { _, _ -> }, tag = "period", suffix = "ms", modifier = Modifier.width(40.dp))
             }
         }
         val box = onNodeWithTag("ciacola-scrub-box-period", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -611,6 +613,7 @@ class InspectorNumberFieldTest {
             CiacolaJewelTheme(isDark = true) {
                 Column {
                     InspectorNumberField(
+                        accessibleName = "Value",
                         value = value,
                         onValueChange = { next, _ ->
                             commits += next
@@ -644,6 +647,7 @@ class InspectorNumberFieldTest {
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 InspectorNumberField(
+                    accessibleName = "Value",
                     value = value,
                     onValueChange = { next, _ -> value = next },
                     tag = "x",

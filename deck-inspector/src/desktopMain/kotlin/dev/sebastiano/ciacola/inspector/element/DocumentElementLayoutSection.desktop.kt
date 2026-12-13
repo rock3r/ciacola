@@ -270,6 +270,7 @@ internal fun GridPropertyField(
     val onReset: (() -> Unit)? = if (canReset) editor::reset else null
     InspectorNumberField(
         label = property.label,
+        accessibleName = property.label.ifBlank { property.tag },
         value = shared ?: 0.0,
         mixed = shared == null,
         placeholder = editor.placeholder(),

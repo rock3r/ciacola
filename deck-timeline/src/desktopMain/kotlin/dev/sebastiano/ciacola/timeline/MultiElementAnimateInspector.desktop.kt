@@ -121,6 +121,7 @@ internal fun SharedStepFields(
         InspectorRow("Delay", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(delayScrub)) {
             InspectorNumberField(
                 label = "",
+                accessibleName = "Delay",
                 scrubLink = delayScrub,
                 value = delays.first(),
                 tag = "multi-delay",
@@ -142,6 +143,7 @@ internal fun SharedStepFields(
     InspectorRow("Duration", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(durationScrub)) {
         InspectorNumberField(
             label = "",
+            accessibleName = "Duration",
             scrubLink = durationScrub,
             value = durations.first(),
             tag = "multi-duration",
