@@ -767,6 +767,7 @@ private fun LoopPeriodInspectorSection(
             )
             InspectorNumberField(
                 label = "",
+                accessibleName = "Period",
                 scrubLink = periodScrub,
                 value = ref.effectivePeriodMs.toInt(),
                 step = 50,
@@ -799,6 +800,7 @@ private fun LoopPeriodInspectorSection(
             )
             InspectorNumberField(
                 label = "",
+                accessibleName = "Pause",
                 scrubLink = pauseScrub,
                 value = ref.effectivePauseMs.toInt(),
                 step = 50,
@@ -1047,6 +1049,7 @@ private fun LoopRepeatRow(controller: DocumentTimelineController, ref: DocumentT
         )
         InspectorNumberField(
             label = "",
+            accessibleName = "Repeat count",
             value = if (mode == LoopRepeatMode.Count) iterations!! else lastCount,
             step = 1,
             range = 2..99,

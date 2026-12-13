@@ -127,6 +127,7 @@ internal fun NumericParamRow(
         tag = tag,
         modifier = Modifier.fillMaxWidth(),
         label = format.label,
+        accessibleName = format.label.ifBlank { spec.name },
         step = format.step,
         range = format.range,
         decimals = format.decimals,

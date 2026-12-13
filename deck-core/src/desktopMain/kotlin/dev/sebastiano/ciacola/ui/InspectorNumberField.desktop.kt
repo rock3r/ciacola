@@ -50,7 +50,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
+import org.jetbrains.jewel.ui.theme.textFieldStyle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -132,6 +137,7 @@ fun InspectorNumberField(
     tag: String,
     modifier: Modifier = Modifier,
     label: String = "",
+    accessibleName: String = label,
     labelWidth: Dp = InspectorRowDefaults.LabelWidth,
     step: Int = 10,
     range: IntRange = 0..20_000,
@@ -150,6 +156,7 @@ fun InspectorNumberField(
     tag = tag,
     modifier = modifier,
     label = label,
+    accessibleName = accessibleName,
     labelWidth = labelWidth,
     step = step.toDouble(),
     range = range.first.toDouble()..range.last.toDouble(),
@@ -168,15 +175,16 @@ fun InspectorNumberField(
 /**
  * The Design and Animate panes' one numeric field (#150): a 24dp field with right-aligned tabular
  * digits and an optional unit [suffix], that stretches to the room it gets and never goes below
- * [MIN_FIELD_WIDTH], so every field in a pane lines up in one column and a five-digit value never
- * clips.
+ * [MIN_FIELD_WIDTH] or the width its widest value and suffix need (up to five digits), so every
+ * field in a pane lines up in one column and a five-digit value never clips.
  *
  * - Typing: focusing selects the value, so typing replaces it; `Enter` or focus loss commits, `Esc`
  *   reverts and leaves. An out-of-range or non-numeric entry is never clamped into the document:
  *   `Enter` keeps focus and flags the error, and leaving reverts. A typed entry always goes to the
  *   element it was typed for, also when the selection changes or the field goes away first.
  * - Scrubbing: drag the [label] sideways (it shows a horizontal resize cursor). `Shift` ×10,
- *   `Alt` ×0.1. Each drag is one gesture: [onBeginGesture], changes with `inGesture = true`, then
+ *   `Alt` ×0.1. The speed comes from [scrubUnitsPerDp]: a quarter step per dp, and for a small
+ *   whole-number range (a count) about one unit per 8dp. Each drag is one gesture: [onBeginGesture], changes with `inGesture = true`, then
  *   [onCommitGesture], so it undoes in one step. A press and drag inside the field selects text, as
  *   in any text field; it never scrubs. A field whose label is drawn by its host (an
  *   [InspectorRow] label, say) scrubs from that label through [scrubLink] and
@@ -195,6 +203,10 @@ fun InspectorNumberField(
  * [trimTrailingZeros] shows `12.5` and `100` rather than `12.50` and `100.00`. [maxDigits] caps the
  * whole part of a typed number; raise it only for a field whose [range] needs more digits.
  *
+ * [accessibleName] is what a screen reader says for the field. It is the [label] unless the caller
+ * gives another one, and it is required when the field has no label of its own: a table cell passes
+ * its column and row, such as `Delay, Exit`.
+ *
  * [editTarget] names what the field edits (a track, a loop, an element). When it changes while the
  * field holds a typed edit, the edit goes to the old target and the field then shows the new one, also
  * when both have the same value. Without it, only a change of [value] or [mixed] tells the field.
@@ -206,6 +218,7 @@ fun InspectorNumberField(
     tag: String,
     modifier: Modifier = Modifier,
     label: String = "",
+    accessibleName: String = label,
     labelWidth: Dp = InspectorRowDefaults.LabelWidth,
     step: Double = 1.0,
     range: ClosedFloatingPointRange<Double> = 0.0..20_000.0,
@@ -227,6 +240,9 @@ fun InspectorNumberField(
     scrubLink: NumberScrubLink? = null,
     maxDigits: Int = DEFAULT_NUMBER_FIELD_DIGITS,
 ) {
+    require(accessibleName.isNotBlank()) {
+        "InspectorNumberField '$tag' has no label, so it needs an accessibleName such as \"Delay, Exit\""
+    }
     val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val focusManager = LocalFocusManager.current
@@ -344,8 +360,8 @@ fun InspectorNumberField(
         }
     }
 
-    // One scrub gesture: start from the value at the press, add `step / 4` per dp of drag (times the
-    // modifier held at each move), snap to the field's precision.
+    // One scrub gesture: start from the value at the press, add scrubUnitsPerDp per dp of drag (times
+    // the modifier held at each move), snap to the field's precision.
     val focusedNow: () -> Boolean = { focused }
     var scrubBase by remember(tag) { mutableStateOf(0.0) }
     var scrubAccum by remember(tag) { mutableStateOf(0.0) }
@@ -361,7 +377,7 @@ fun InspectorNumberField(
                 latestBegin()
             },
             onDrag = { dxDp, multiplier ->
-                scrubAccum += dxDp * multiplier * max(latestStep / 4.0, latestUnit)
+                scrubAccum += dxDp * multiplier * scrubUnitsPerDp(latestStep, latestUnit, latestRange)
                 val nudge = latestNudge
                 if (nudge != null) nudge(round(scrubAccum), true) else emit(snap(scrubBase + scrubAccum), inGesture = true)
             },
@@ -376,7 +392,8 @@ fun InspectorNumberField(
     }
 
     // The minimum comes first so a narrower width from the caller is raised to it, not the other way round.
-    val minWidth = MIN_FIELD_WIDTH + if (label.isNotEmpty()) {
+    val fieldMinWidth = maxOf(MIN_FIELD_WIDTH, numberFieldNaturalWidth(range, decimals, suffix))
+    val minWidth = fieldMinWidth + if (label.isNotEmpty()) {
         labelWidth + InspectorRowDefaults.Gap + if (leading != null) InspectorRowDefaults.LabelInset else 0.dp
     } else {
         0.dp
@@ -409,7 +426,7 @@ fun InspectorNumberField(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .widthIn(min = MIN_FIELD_WIDTH)
+                .widthIn(min = fieldMinWidth)
                 .height(InspectorTokens.RowHeight)
                 .pointerInput(tag) {
                     awaitEachGesture {
@@ -482,7 +499,7 @@ fun InspectorNumberField(
                             style = inspectorCaptionStyle(),
                             color = if (isEnabled) colors.text.info else colors.text.disabled,
                             maxLines = 1,
-                            modifier = Modifier.padding(start = 2.dp),
+                            modifier = Modifier.padding(start = SuffixGap),
                         )
                     }
                 } else {
@@ -521,15 +538,83 @@ fun InspectorNumberField(
                         revert()
                         focusManager.clearFocus()
                     }
-                    .semantics { if (invalid) this.error("Enter a number from ${format(range.start)} to ${format(range.endInclusive)}") }
+                    .semantics {
+                        contentDescription = accessibleName
+                        if (invalid) this.error("Enter a number from ${format(range.start)} to ${format(range.endInclusive)}")
+                    }
                     .testTag("ciacola-scrub-input-$tag"),
             )
         }
     }
 }
 
-/** The narrowest an [InspectorNumberField] gets: room for five digits and a unit. */
+/**
+ * The narrowest an [InspectorNumberField] gets, so short fields in a pane still line up. A field
+ * whose widest value or suffix needs more room is as wide as [numberFieldNaturalWidth] says.
+ */
 val MIN_FIELD_WIDTH: Dp = 56.dp
+
+/** The most digits [numberFieldNaturalWidth] makes room for; a field with more scrolls its text. */
+private const val SIZED_DIGITS = 5
+
+/** How far a label drag must travel to cross the whole range of a small whole-number field. */
+private const val SCRUB_FULL_RANGE_DP = 800.0
+
+/**
+ * How much one dp of label drag changes a field that steps by [step], shows values to [unit] and
+ * accepts [range]. Most fields move a quarter step per dp, so a millisecond field with a step of 10
+ * moves 2.5 ms per dp. A whole-number field that steps by one (a count such as `Times`) instead
+ * takes its speed from its range, so a short range moves about one unit per 8dp and a drag does
+ * not jump from 3 to 63. The speed stays between one unit per 8dp and one unit per dp.
+ */
+fun scrubUnitsPerDp(step: Double, unit: Double, range: ClosedFloatingPointRange<Double>): Double {
+    val countsWholeNumbers = unit >= 1.0 && step <= unit
+    if (!countsWholeNumbers) return max(step / 4.0, unit)
+    val span = range.endInclusive - range.start
+    return (span / SCRUB_FULL_RANGE_DP).coerceIn(unit / 8.0, unit)
+}
+
+/**
+ * The widest text a field over [range] with [decimals] shows, in zeros (tabular digits all have the
+ * same width), with a sign when the range goes below zero. At most [SIZED_DIGITS] digits.
+ */
+internal fun numberFieldWidthSample(range: ClosedFloatingPointRange<Double>, decimals: Int): String {
+    val largest = max(abs(range.start), abs(range.endInclusive))
+    val whole = if (largest.isFinite()) largest.roundToLong().toString().length else SIZED_DIGITS
+    val digits = (whole + decimals).coerceIn(1, SIZED_DIGITS)
+    val shownDecimals = decimals.coerceAtMost(digits - 1)
+    val zeros = "0".repeat(digits - shownDecimals) + if (shownDecimals > 0) "." + "0".repeat(shownDecimals) else ""
+    return if (range.start < 0.0) "-$zeros" else zeros
+}
+
+/**
+ * The width a stock Jewel text field needs to show the widest value of [range] and the [suffix]
+ * without clipping: Jewel's content padding, the digits, the suffix and its gap, and room for the
+ * caret.
+ */
+@Composable
+internal fun numberFieldNaturalWidth(range: ClosedFloatingPointRange<Double>, decimals: Int, suffix: String): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val body = inspectorBodyStyle()
+    val caption = inspectorCaptionStyle()
+    val padding = JewelTheme.textFieldStyle.metrics.contentPadding
+    val sample = numberFieldWidthSample(range, decimals)
+    return remember(measurer, density, body, caption, padding, sample, suffix) {
+        val digitsPx = measurer.measure(sample, body, maxLines = 1, softWrap = false).size.width
+        val suffixPx = if (suffix.isEmpty()) 0 else measurer.measure(suffix, caption, maxLines = 1, softWrap = false).size.width
+        val horizontalPadding = padding.calculateLeftPadding(LayoutDirection.Ltr) + padding.calculateRightPadding(LayoutDirection.Ltr)
+        with(density) {
+            horizontalPadding + digitsPx.toDp() + CaretRoom + if (suffix.isEmpty()) 0.dp else SuffixGap + suffixPx.toDp()
+        }
+    }
+}
+
+/** The gap between the digits and the suffix. */
+private val SuffixGap: Dp = 2.dp
+
+/** Room for the caret after the last digit. */
+private val CaretRoom: Dp = 2.dp
 
 private val ScrubCursor = PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))
 
