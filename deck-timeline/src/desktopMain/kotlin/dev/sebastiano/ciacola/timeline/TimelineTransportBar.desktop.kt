@@ -22,7 +22,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,6 +33,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -52,6 +52,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +60,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.ui.WindowRelativeWidth
+import dev.sebastiano.ciacola.ui.measureWindowInset
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberWindowWidthClass
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -130,6 +134,51 @@ fun transportBarLayoutFor(width: Dp): TransportBarLayout = TransportBarLayout(
     compactTimecode = width < TRANSPORT_BUTTONS_MIN_WIDTH,
     scopeInMenu = width < TRANSPORT_SCOPE_MIN_WIDTH,
 )
+
+/**
+ * What the transport bar shows at one width: the [layout] for the width left after the leading
+ * content, whether the deck toolbar shows, and two more breakpoints of that width.
+ */
+@Immutable
+internal data class TransportBarWidthClass(
+    val showDeckToolbar: Boolean,
+    val layout: TransportBarLayout,
+    /** The width left is below 680dp, where an open search field folds the zoom into a menu. */
+    val narrowForSearch: Boolean,
+    /** The width left fits the This slide and Loops toggles. */
+    val playbackTogglesFit: Boolean,
+) {
+    companion object {
+        fun of(barWidth: Dp, leadingWidth: Dp, hasLeadingToolbar: Boolean): TransportBarWidthClass {
+            // The optional deck toolbar only shows when there is generous room, and reserves a fixed
+            // budget, so its own visibility never feeds back into the measurement.
+            val showDeckToolbar = hasLeadingToolbar && barWidth - leadingWidth >= TRANSPORT_DECK_TOOLBAR_MIN_WIDTH
+            val availableWidth = barWidth - leadingWidth - if (showDeckToolbar) TRANSPORT_DECK_TOOLBAR_BUDGET else 0.dp
+            return TransportBarWidthClass(
+                showDeckToolbar = showDeckToolbar,
+                layout = transportBarLayoutFor(availableWidth),
+                narrowForSearch = availableWidth < 680.dp,
+                playbackTogglesFit = availableWidth >= TRANSPORT_BUTTONS_MIN_WIDTH,
+            )
+        }
+    }
+}
+
+/**
+ * The transport bar's width, kept by [TimelineViewportState.transportBarWidth] while the bar is
+ * rebuilt, so the first frame of a new bar uses the last measured values (#236).
+ */
+@Stable
+internal class TransportBarWidth {
+    /** The bar's width, predicted from its window's width. */
+    val bar = WindowRelativeWidth()
+
+    /**
+     * Width taken by host-provided leading content (e.g. `Timeline | Issues` tabs). It is measured
+     * and subtracted so the priority groups always fit the space that is really left.
+     */
+    var leadingWidth: Dp by mutableStateOf(0.dp)
+}
 
 /**
  * The icon button of the timeline transport bar. The bottom dock's Issues tab uses it for its
@@ -227,21 +276,27 @@ internal fun DocumentTimelineTransportBar(
     val readoutTotalMs = activeSubLoopRef?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
     val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
 
-    BoxWithConstraints(
+    // The layout depends on the bar's width. It comes from the window's width less an inset measured
+    // in the layout pass (#236), instead of a BoxWithConstraints subcomposition, so the bar
+    // recomposes only when a breakpoint is crossed.
+    val barWidth = remember(controller, surface) { controller.viewport.transportBarWidth(surface) }
+    val hasLeadingToolbar = leadingToolbarContent != null
+    val widthClass by rememberWindowWidthClass(barWidth.bar, unmeasured = null) { width ->
+        TransportBarWidthClass.of(width, barWidth.leadingWidth, hasLeadingToolbar)
+    }
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .background(globalColors.panelBackground)
-            .testTag("ciacola-doc-timeline-toolbar"),
+            .testTag("ciacola-doc-timeline-toolbar")
+            .measureWindowInset(barWidth.bar, LocalWindowInfo.current),
     ) {
-        // Width taken by host-provided leading content (e.g. `Timeline | Issues` tabs) is measured
-        // and subtracted so the priority groups always fit the space that is really left.
-        var leadingWidth by remember { mutableStateOf(0.dp) }
         val density = LocalDensity.current
-        // The optional deck toolbar only shows when there is generous room, and reserves a fixed
-        // budget, so its own visibility never feeds back into the measurement above.
-        val showDeckToolbar = leadingToolbarContent != null && maxWidth - leadingWidth >= TRANSPORT_DECK_TOOLBAR_MIN_WIDTH
-        val availableWidth = maxWidth - leadingWidth - if (showDeckToolbar) TRANSPORT_DECK_TOOLBAR_BUDGET else 0.dp
-        val layout = transportBarLayoutFor(availableWidth)
+        // Before the bar's first measure on this surface its width is not known. That frame shows
+        // the empty bar at its full height, and the controls come one frame later.
+        val currentClass = widthClass ?: TransportBarWidthClass.of(0.dp, 0.dp, hasLeadingToolbar = false)
+        val showDeckToolbar = currentClass.showDeckToolbar
+        val layout = currentClass.layout
         var searchOpen by remember(surface) { mutableStateOf(false) }
         // Ctrl/Cmd+F reveals the filter (opening the collapsed search icon) and focuses it once.
         val focusRequestCount = filterFocusRequest?.count ?: 0
@@ -251,7 +306,7 @@ internal fun DocumentTimelineTransportBar(
         // Collapsed, no track rows are shown, so the filter and the Slide | All scope that act on them go too.
         val showTrackControls = isExpanded
         val searchActive = showTrackControls && (layout.inlineFilterField || searchOpen || controller.trackSearchQuery.isNotEmpty())
-        val narrowSearchActive = searchActive && !layout.inlineFilterField && availableWidth < 680.dp
+        val narrowSearchActive = searchActive && !layout.inlineFilterField && currentClass.narrowForSearch
         val effectiveZoomMode = if (narrowSearchActive) TransportZoomMode.Menu else layout.zoomMode
         val effectiveScopeInMenu = layout.scopeInMenu ||
             (searchActive && !layout.inlineFilterField && effectiveZoomMode == TransportZoomMode.Menu)
@@ -266,11 +321,11 @@ internal fun DocumentTimelineTransportBar(
         ) {
             // ── Priority 1: never hidden ────────────────────────────────────────────────────────
             val hasHeaderLeading = headerLeadingContent != null
-            LaunchedEffect(hasHeaderLeading) { if (!hasHeaderLeading) leadingWidth = 0.dp }
+            LaunchedEffect(hasHeaderLeading) { if (!hasHeaderLeading) barWidth.leadingWidth = 0.dp }
             if (headerLeadingContent != null) {
                 Row(
                     modifier = Modifier
-                        .onSizeChanged { leadingWidth = with(density) { it.width.toDp() } + 4.dp }
+                        .onSizeChanged { barWidth.leadingWidth = with(density) { it.width.toDp() } + 4.dp }
                         .testTag("ciacola-timeline-dock-header-leading"),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -279,6 +334,8 @@ internal fun DocumentTimelineTransportBar(
                     Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
                 }
             }
+            // The leading content is measured in the first frame too, so the next frame is right.
+            if (widthClass == null) return@Row
             if (leadingToolbarContent != null && showDeckToolbar) {
                 leadingToolbarContent()
                 Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
@@ -357,7 +414,7 @@ internal fun DocumentTimelineTransportBar(
                 return@Row
             }
 
-            val showPlaybackTogglesInline = availableWidth >= TRANSPORT_BUTTONS_MIN_WIDTH && !narrowSearchActive
+            val showPlaybackTogglesInline = currentClass.playbackTogglesFit && !narrowSearchActive
             if (showPlaybackTogglesInline) {
                 val slideOnly = controller.playCurrentSlideOnly
                 ShortcutTooltip(

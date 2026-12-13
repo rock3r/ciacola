@@ -6,14 +6,12 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -34,7 +32,17 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,11 +50,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrain
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
+import dev.sebastiano.ciacola.ui.WindowRelativeWidth
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
+import dev.sebastiano.ciacola.ui.measureWindowInset
+import dev.sebastiano.ciacola.ui.rememberWindowWidthClass
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -88,16 +103,28 @@ internal fun PresenterTopControlBar(
         " · Build ${controller.currentBeatIndex + 1} of ${controller.currentBeatCount}"
     val timerRunning = controller.timer.runState == TimerRunState.Running
 
-    // One width for both rows: the toolbar labels and the timer controls compact together.
-    BoxWithConstraints(
+    // One width for both rows: the toolbar labels and the timer controls compact together. The
+    // width comes from the window's width less an inset measured in the layout pass (#236), instead
+    // of a BoxWithConstraints subcomposition, so the bar recomposes only when a breakpoint is
+    // crossed. In the Presenter window the bar spans the window, so the inset starts at its padding
+    // and the first frame is right.
+    val density = LocalDensity.current
+    val windowInfo = LocalWindowInfo.current
+    val barWidth = remember(density) {
+        WindowRelativeWidth(initialInsetPx = with(density) { PresenterBarHorizontalPadding.roundToPx() } * 2)
+    }
+    val widthClass by rememberWindowWidthClass(barWidth, unmeasured = PresenterBarWidthClass.of(960.dp)) {
+        PresenterBarWidthClass.of(it)
+    }
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(globalColors.panelBackground)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = PresenterBarHorizontalPadding, vertical = 8.dp)
+            .measureWindowInset(barWidth, windowInfo),
     ) {
-        val wideBar = maxWidth >= 960.dp
-        val compactStatus = presenterStageStatusCompact(maxWidth)
-        val deckTitleMaxWidth = maxWidth * DECK_TITLE_MAX_WIDTH_FRACTION
+        val wideBar = widthClass.wideBar
+        val compactStatus = widthClass.compactStatus
         val sceneTitle = controller.currentSlideTitle()
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -153,7 +180,7 @@ internal fun PresenterTopControlBar(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
-                                            .widthIn(max = deckTitleMaxWidth)
+                                            .widthAtMostBarFraction(barWidth, windowInfo, DECK_TITLE_MAX_WIDTH_FRACTION)
                                             .testTag("ciacola-presenter-deck-title"),
                                     )
                                 }
@@ -580,6 +607,73 @@ private fun PaceStatusPill(
 }
 
 private const val DECK_TITLE_MAX_WIDTH_FRACTION = 0.34f
+
+private val PresenterBarHorizontalPadding = 12.dp
+
+/** What the Presenter top bar shows at one bar width. */
+@Immutable
+private data class PresenterBarWidthClass(val wideBar: Boolean, val compactStatus: Boolean) {
+    companion object {
+        fun of(barWidth: Dp) = PresenterBarWidthClass(
+            wideBar = barWidth >= 960.dp,
+            compactStatus = presenterStageStatusCompact(barWidth),
+        )
+    }
+}
+
+/**
+ * `widthIn(max = bar width × fraction)`, with the bar's width read in the layout pass, so a resize
+ * relayouts the deck title instead of recomposing the bar (#236).
+ */
+private fun Modifier.widthAtMostBarFraction(barWidth: WindowRelativeWidth, windowInfo: WindowInfo, fraction: Float): Modifier =
+    this then BarFractionWidthElement(barWidth, windowInfo, fraction)
+
+private data class BarFractionWidthElement(
+    val barWidth: WindowRelativeWidth,
+    val windowInfo: WindowInfo,
+    val fraction: Float,
+) : ModifierNodeElement<BarFractionWidthNode>() {
+    override fun create() = BarFractionWidthNode(barWidth, windowInfo, fraction)
+
+    override fun update(node: BarFractionWidthNode) {
+        node.barWidth = barWidth
+        node.windowInfo = windowInfo
+        node.fraction = fraction
+    }
+}
+
+/** Measures like `Modifier.widthIn(max = ...)`, intrinsics included. */
+private class BarFractionWidthNode(
+    var barWidth: WindowRelativeWidth,
+    var windowInfo: WindowInfo,
+    var fraction: Float,
+) : Modifier.Node(), LayoutModifierNode {
+    private fun Density.targetConstraints(): Constraints {
+        val maxWidth = (barWidth.widthPx(windowInfo).toDp() * fraction).roundToPx().coerceAtLeast(0)
+        return Constraints(minWidth = 0, maxWidth = maxWidth, minHeight = 0, maxHeight = Constraints.Infinity)
+    }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints.constrain(targetConstraints()))
+        return layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int): Int {
+        val target = targetConstraints()
+        return if (target.hasFixedWidth) target.maxWidth else target.constrainWidth(measurable.minIntrinsicWidth(height))
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int): Int {
+        val target = targetConstraints()
+        return if (target.hasFixedWidth) target.maxWidth else target.constrainWidth(measurable.maxIntrinsicWidth(height))
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int): Int =
+        measurable.minIntrinsicHeight(width)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int): Int =
+        measurable.maxIntrinsicHeight(width)
+}
 
 private val PresenterStatusCompactBreakpoint = 720.dp
 
