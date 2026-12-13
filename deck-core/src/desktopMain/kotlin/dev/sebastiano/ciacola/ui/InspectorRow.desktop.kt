@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -8,14 +9,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
 
 /** Metrics shared by inspector rows in the Design and Animate panes. */
 object InspectorRowDefaults {
@@ -61,14 +68,38 @@ fun InspectorRow(
         horizontalArrangement = Arrangement.spacedBy(InspectorRowDefaults.Gap),
     ) {
         leading?.invoke()
+        InspectorRowLabel(label, labelStyle, Modifier.width(labelWidth).then(labelModifier))
+        content()
+    }
+}
+
+/**
+ * A label cut to its column with an ellipsis. When the column cuts it, a tooltip shows the whole
+ * label, so a long name such as `Fade window` stays readable (#516). [tooltip] replaces the label in
+ * that tooltip, and when it says more than the label it shows even when nothing is cut.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun InspectorRowLabel(
+    label: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    tooltip: String? = null,
+    color: Color = JewelTheme.globalColors.text.normal,
+) {
+    var cut by remember(label) { mutableStateOf(false) }
+    Tooltip(
+        tooltip = { Text(tooltip ?: label) },
+        enabled = cut || (tooltip != null && tooltip != label),
+    ) {
         Text(
             text = label,
-            style = labelStyle,
-            color = JewelTheme.globalColors.text.normal,
+            style = style,
+            color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(labelWidth).then(labelModifier),
+            onTextLayout = { cut = it.hasVisualOverflow },
+            modifier = modifier,
         )
-        content()
     }
 }

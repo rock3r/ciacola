@@ -57,6 +57,18 @@ internal enum class AppBarSlot(val collapseRank: Int) {
     Inspector(4),
 }
 
+/**
+ * The slots that leave the bar with this one. Undo and Redo are one group: the bar never shows one
+ * without the other (#515).
+ */
+internal val AppBarSlot.collapseGroup: Set<AppBarSlot>
+    get() = when (this) {
+        AppBarSlot.Undo, AppBarSlot.Redo -> UndoRedoGroup
+        else -> setOf(this)
+    }
+
+private val UndoRedoGroup = setOf(AppBarSlot.Undo, AppBarSlot.Redo)
+
 /** What the last layout pass chose: which labelled slots went icon-only, and which slots moved into `⋯`. */
 @Stable
 internal class AppBarOverflowState {
@@ -70,7 +82,7 @@ internal class AppBarOverflowState {
  * Lays out [slots] right-aligned with `⋯` ([overflow]) pinned at the end. Slots that [hasLabel] are
  * composed in both forms. Each pass measures everything once, then, while the row does not fit, drops
  * labels one slot at a time and after that leaves whole slots unplaced, both lowest
- * [AppBarSlot.collapseRank] first. Nothing clips and nothing is subcomposed; [state] records the choice
+ * [AppBarSlot.collapseRank] first. A slot leaves with its whole [AppBarSlot.collapseGroup]. Nothing clips and nothing is subcomposed; [state] records the choice
  * for the `⋯` menu and for semantics.
  */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -150,8 +162,11 @@ internal fun AppBarOverflowRow(
         }
         for (index in collapseOrder) {
             if (usedWidth(items, shown) <= constraints.maxWidth) break
-            if (isPinned(slots[index])) continue
-            shown[index] = false
+            if (isPinned(slots[index]) || !shown[index]) continue
+            val group = slots[index].collapseGroup
+            for (other in slots.indices) {
+                if (slots[other] in group && !isPinned(slots[other])) shown[other] = false
+            }
         }
         val hidden = slots.filterIndexed { index, _ -> !shown[index] && full[index].width > 0 }.toSet()
         val unlabelled = slots.filterIndexed { index, _ -> labelledSlots[index] && items[index] === iconOnly[index] }.toSet()
@@ -198,26 +213,91 @@ internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modi
     }
 }
 
-/** Shows [full] when it fits on one line, otherwise [short] ellipsized; only the chosen text is measured and placed. */
+/**
+ * The parts of a breadcrumb [short] (one without its build segment) that has a slide title:
+ * `Slide 1 of 5 · “`, the title, and the closing `”`. `null` when it has no title.
+ */
+internal fun breadcrumbTitleParts(short: String): Triple<String, String, String>? {
+    val open = short.indexOf(" · \u201C")
+    val close = short.lastIndexOf('\u201D')
+    if (open < 0 || close <= open + 3) return null
+    return Triple(short.substring(0, open + 4), short.substring(open + 4, close), short.substring(close))
+}
+
+/** Which form of the breadcrumb [BreadcrumbText] draws. */
+internal enum class BreadcrumbForm { Full, Short, CutTitle, SlideOnly }
+
+/**
+ * Picks the breadcrumb form for [maxWidth]: the full text, then the text without its build segment,
+ * then the title cut inside its quote marks when the quotes ([quotesWidth], `null` without a title)
+ * and at least [minimalTitleWidth] (one letter and an ellipsis) fit, else the slide position alone.
+ */
+internal fun breadcrumbForm(maxWidth: Int, fullWidth: Int, shortWidth: Int, quotesWidth: Int?, minimalTitleWidth: Int): BreadcrumbForm = when {
+    fullWidth <= maxWidth -> BreadcrumbForm.Full
+    shortWidth <= maxWidth -> BreadcrumbForm.Short
+    quotesWidth != null && maxWidth - quotesWidth >= minimalTitleWidth -> BreadcrumbForm.CutTitle
+    else -> BreadcrumbForm.SlideOnly
+}
+
+/**
+ * Shows [full] when it fits on one line, then [short]. When [short] does not fit either, the title is
+ * cut by width inside its quote marks (`Slide 1 of 5 · “A long ti…”`), and when not even one letter
+ * of it fits, only `Slide 1 of 5` shows: never a lone quote mark (#515). Only the chosen form is placed.
+ */
 @Composable
 private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Modifier) {
     val style = JewelTheme.typography.regular
     val color = JewelTheme.globalColors.text.info
+    val parts = remember(short) { breadcrumbTitleParts(short) }
     Layout(
         content = {
             Text(full, style = style, color = color, maxLines = 1, softWrap = false)
-            Text(short, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(short, style = style, color = color, maxLines = 1, softWrap = false)
+            if (parts != null) {
+                val (prefix, title, suffix) = parts
+                Text(prefix, style = style, color = color, maxLines = 1, softWrap = false)
+                Text(title, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(suffix, style = style, color = color, maxLines = 1, softWrap = false)
+                Text(title.take(1) + "\u2026", style = style, maxLines = 1, softWrap = false)
+                Text(prefix.removeSuffix(" · \u201C"), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Text(short, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         },
         // Whichever form is drawn, assistive tech and tests read the full breadcrumb once.
         modifier = modifier.clearAndSetSemantics { text = AnnotatedString(full) },
     ) { measurables, constraints ->
-        val fullPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
-        val chosen = if (fullPlaceable.width <= constraints.maxWidth) {
-            fullPlaceable
-        } else {
-            measurables[1].measure(constraints.copy(minWidth = 0))
+        val loose = constraints.copy(minWidth = 0)
+        val unbounded = loose.copy(maxWidth = Constraints.Infinity)
+        val maxWidth = constraints.maxWidth
+        fun single(placeable: Placeable) = layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+
+        val fullPlaceable = measurables[0].measure(unbounded)
+        val shortPlaceable = measurables[1].measure(unbounded)
+        val prefix = if (parts != null) measurables[2].measure(unbounded) else null
+        val suffix = if (parts != null) measurables[4].measure(unbounded) else null
+        val form = breadcrumbForm(
+            maxWidth = maxWidth,
+            fullWidth = fullPlaceable.width,
+            shortWidth = shortPlaceable.width,
+            quotesWidth = if (prefix != null && suffix != null) prefix.width + suffix.width else null,
+            minimalTitleWidth = if (parts != null) measurables[5].measure(unbounded).width else 0,
+        )
+        when (form) {
+            BreadcrumbForm.Full -> return@Layout single(fullPlaceable)
+            BreadcrumbForm.Short -> return@Layout single(shortPlaceable)
+            BreadcrumbForm.SlideOnly -> return@Layout single(measurables[if (parts != null) 6 else 2].measure(loose))
+            BreadcrumbForm.CutTitle -> Unit
         }
-        layout(chosen.width, chosen.height) { chosen.placeRelative(0, 0) }
+        val open = checkNotNull(prefix)
+        val close = checkNotNull(suffix)
+        val title = measurables[3].measure(loose.copy(maxWidth = maxWidth - open.width - close.width))
+        val height = maxOf(open.height, title.height, close.height)
+        layout(open.width + title.width + close.width, height) {
+            open.placeRelative(0, 0)
+            title.placeRelative(open.width, 0)
+            close.placeRelative(open.width + title.width, 0)
+        }
     }
 }
 

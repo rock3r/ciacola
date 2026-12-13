@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.ui
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -12,7 +14,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.SegmentedControl
@@ -25,7 +29,8 @@ import org.jetbrains.jewel.ui.theme.segmentedControlStyle
 
 /**
  * A single choice for an inspector row. It shows a Jewel [SegmentedControl] when every option fits
- * at its natural width in the space the row gives it, and an [InspectorMenuComboBox] with the same
+ * at its natural width in the space the row gives it (then stretched to fill the row), and an
+ * [InspectorMenuComboBox] with the same
  * options when it does not, so a segment is never clipped at any inspector width.
  *
  * The control measures the segmented control's natural width on every layout pass, so it switches
@@ -56,10 +61,15 @@ fun <T> InspectorChoiceControl(
     fun Modifier.optionTag(option: T): Modifier = tag(option)?.let { testTag(it) } ?: this
 
     @Composable
-    fun Segments(probe: Boolean) {
+    fun Segments(probe: Boolean, extraPadding: Dp = 0.dp) {
+        val buttonStyle = if (extraPadding > 0.dp) {
+            remember(segmentedButtonStyle, extraPadding) { segmentedButtonStyle.withExtraHorizontalPadding(extraPadding) }
+        } else {
+            segmentedButtonStyle
+        }
         SegmentedControl(
             enabled = enabled && !probe,
-            buttonStyle = segmentedButtonStyle,
+            buttonStyle = buttonStyle,
             textStyle = textStyle,
             // The probe only reports the natural width: it is never placed, focused or read out.
             modifier = when {
@@ -114,18 +124,45 @@ fun <T> InspectorChoiceControl(
     }
 
     SubcomposeLayout(modifier) { constraints ->
-        val fits = preferSegments && (
-            !constraints.hasBoundedWidth ||
-                subcompose(ChoiceSlot.Probe) { Segments(probe = true) }
-                    .first()
-                    .maxIntrinsicWidth(constraints.maxHeight) <= constraints.maxWidth
-            )
+        val naturalWidth = if (preferSegments && constraints.hasBoundedWidth) {
+            subcompose(ChoiceSlot.Probe) { Segments(probe = true) }.first().maxIntrinsicWidth(constraints.maxHeight)
+        } else {
+            0
+        }
+        val fits = preferSegments && (!constraints.hasBoundedWidth || naturalWidth <= constraints.maxWidth)
+        // Segments fill the row, like every other control in the column: the spare width goes to
+        // the segments' padding, and the control's border spans the whole row (#516).
+        val stretch = fits && constraints.hasBoundedWidth
+        val extraPadding = if (stretch) {
+            ((constraints.maxWidth - naturalWidth) / (2 * options.size.coerceAtLeast(1))).toDp()
+        } else {
+            0.dp
+        }
         val placeable = subcompose(if (fits) ChoiceSlot.Segments else ChoiceSlot.Menu) {
-            if (fits) Segments(probe = false) else Menu()
-        }.first().measure(constraints.copy(minWidth = 0))
+            if (fits) Segments(probe = false, extraPadding = extraPadding) else Menu()
+        }.first().measure(if (stretch) constraints.copy(minWidth = constraints.maxWidth) else constraints.copy(minWidth = 0))
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
         layout(width, placeable.height) { placeable.placeRelative(0, 0) }
     }
+}
+
+/** This style with [extra] more padding at the start and end of each segment. */
+private fun SegmentedControlButtonStyle.withExtraHorizontalPadding(extra: Dp): SegmentedControlButtonStyle {
+    val padding = metrics.segmentedButtonPadding
+    return SegmentedControlButtonStyle(
+        colors = colors,
+        metrics = SegmentedControlButtonMetrics(
+            cornerSize = metrics.cornerSize,
+            segmentedButtonPadding = PaddingValues(
+                start = padding.calculateStartPadding(LayoutDirection.Ltr) + extra,
+                top = padding.calculateTopPadding(),
+                end = padding.calculateEndPadding(LayoutDirection.Ltr) + extra,
+                bottom = padding.calculateBottomPadding(),
+            ),
+            minSize = metrics.minSize,
+            borderWidth = metrics.borderWidth,
+        ),
+    )
 }
 
 private enum class ChoiceSlot { Probe, Segments, Menu }

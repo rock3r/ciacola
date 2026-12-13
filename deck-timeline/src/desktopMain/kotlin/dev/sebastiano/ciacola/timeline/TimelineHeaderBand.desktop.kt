@@ -94,7 +94,6 @@ internal val TRANSITION_MIN_HIT_WIDTH = 12.dp
 internal val TRANSITION_PILL_GAP = 2.dp
 private val TRANSITION_ADD_SQUIRCLE_SIZE = 18.dp
 private val TRANSITION_SEAM_HALF_SQUEEZE = 10.dp
-private val TRANSITION_LEFT_TITLE_BUMP = 3.dp
 
 /**
  * One crisp 22dp time-aligned header band drawn in the same time coordinates as the tracks:
@@ -231,7 +230,6 @@ internal fun TimelineHeaderBand(
         val widthPx = with(density) { maxWidth.toPx() }
         val segPx = with(density) { segmentsHeight.toPx() }
         val halfSqueezePx = with(density) { TRANSITION_SEAM_HALF_SQUEEZE.toPx() }
-        val leftTitleBumpPx = with(density) { TRANSITION_LEFT_TITLE_BUMP.toPx() }
         val minHitPx = with(density) { TRANSITION_MIN_HIT_WIDTH.toPx() }
         val pillGapPx = with(density) { TRANSITION_PILL_GAP.toPx() }
         val addSquirclePx = with(density) { TRANSITION_ADD_SQUIRCLE_SIZE.toPx() }
@@ -254,7 +252,15 @@ internal fun TimelineHeaderBand(
             return (pillRight - pillLeft) / 2f + pillGapPx
         }
 
-        fun slideVisualSpan(slide: HeaderBandEntry.Slide, settledRightSeam: Boolean = false): SlideHeaderVisualSpan {
+        /**
+         * [slide]'s clip as drawn now. With [atRest] the empty seams count as closed, so a title laid
+         * out in that span keeps its text while a neighbour's `+` pops open (#515).
+         */
+        fun slideVisualSpan(
+            slide: HeaderBandEntry.Slide,
+            settledRightSeam: Boolean = false,
+            atRest: Boolean = false,
+        ): SlideHeaderVisualSpan {
             val inTr = transitionsByToScene[slide.sceneIndex]
             val outTr = transitionsByFromScene[slide.sceneIndex]
             // Neighboring slide clips meet cleanly at each transition midpoint (Premiere Pro style),
@@ -269,16 +275,16 @@ internal fun TimelineHeaderBand(
             return computeSlideHeaderVisualSpan(
                 baseLeftX = baseLeftX,
                 baseRightX = baseRightX,
-                leftSeamPop = if (leftActive) 0f else emptyPopProgress(inTr?.key),
+                leftSeamPop = if (leftActive || atRest) 0f else emptyPopProgress(inTr?.key),
                 rightSeamPop = when {
-                    rightActive -> 0f
+                    rightActive || atRest -> 0f
                     // As if the empty seam had popped: the Add Beat button sits there whether or not
                     // the pointer is over the seam, so moving between the two never moves it.
                     settledRightSeam && outTr != null -> 1f
                     else -> emptyPopProgress(outTr?.key)
                 },
                 halfGapPx = halfSqueezePx,
-                leftNeighborTitleBumpPx = leftTitleBumpPx,
+                leftNeighborTitleBumpPx = 0f,
                 leftFixedReservePx = activePillHalfReservePx(inTr),
                 rightFixedReservePx = activePillHalfReservePx(outTr),
             )
@@ -560,35 +566,40 @@ internal fun TimelineHeaderBand(
             }
 
             for (slide in slides) {
+                // Lay the title out in the clip at rest, then clip it to the clip as drawn now: a
+                // popping `+` beside it moves or covers the title but never changes its text (#515).
                 val span = slideVisualSpan(slide)
-                val x0 = span.leftX
-                val x1 = span.rightX
-                if (x1 < -2f || x0 > size.width + 2f) continue
+                val rest = slideVisualSpan(slide, atRest = true)
+                if (span.rightX < -2f || span.leftX > size.width + 2f) continue
                 val isActive = slide.sceneIndex == activeScene
                 val isSlideSelected = isActive && !hasSelectedTransition
                 val reservedRight = slideLabelReservedRightPx(
-                    spanRightX = x1,
+                    spanRightX = rest.rightX,
                     canvasWidthPx = size.width,
                     addBeatLeftPx = if (isSlideSelected) activeAddButtonLeft else null,
                     addBeatPx = activeBtnPx,
                     density = density.density,
                 )
                 val labelBounds = slideLabelBoundsPx(
-                    spanLeftX = x0,
-                    spanRightX = x1,
+                    spanLeftX = rest.leftX,
+                    spanRightX = rest.rightX,
                     inPillHalfPx = 0f,
                     outPillHalfPx = 0f,
                     canvasWidthPx = size.width,
-                    leftTitleNudgePx = span.leftTitleNudgePx,
+                    leftTitleNudgePx = 0f,
                     reservedRightPx = reservedRight,
                     density = density.density,
                 )
                 if (labelBounds != null) {
-                    val (labelLeft, labelMax) = labelBounds
+                    val (restLabelLeft, labelMax) = labelBounds
+                    val style = if (isSlideSelected) activeLabelStyle else labelStyle
+                    val text = slideChipLabel(slide.label, slide.sceneIndex, labelMax) { candidate ->
+                        textCache.measure(textMeasurer = textMeasurer, text = candidate, style = style, density = density.density).size.width
+                    }
                     val measured = textCache.measure(
                         textMeasurer = textMeasurer,
-                        text = slide.label,
-                        style = if (isSlideSelected) activeLabelStyle else labelStyle,
+                        text = text,
+                        style = style,
                         density = density.density,
                         maxWidthPx = labelMax,
                         overflow = TextOverflow.Ellipsis,
@@ -599,7 +610,10 @@ internal fun TimelineHeaderBand(
                     } else {
                         baseLabelTop
                     }
-                    drawText(measured, topLeft = Offset(labelLeft, labelTop))
+                    val labelLeft = restLabelLeft + (span.leftX - rest.leftX).coerceAtLeast(0f)
+                    clipRect(left = span.leftX, top = 0f, right = span.rightX - 2f * density.density, bottom = segPx) {
+                        drawText(measured, topLeft = Offset(labelLeft, labelTop))
+                    }
                 }
             }
 
@@ -1019,5 +1033,6 @@ internal fun slideLabelBoundsPx(
     val labelLeft = maxOf(defaultLeft, pillClearedLeft)
     val rightEdge = minOf(spanRightX - outPillHalfPx, canvasWidthPx)
     val labelMax = (rightEdge - labelLeft - reservedRightPx).toInt()
-    return if (labelMax > 18 * density) labelLeft to labelMax else null
+    // Room for at least a one-digit slide number (#515); [slideChipLabel] picks what fits.
+    return if (labelMax >= 6 * density) labelLeft to labelMax else null
 }

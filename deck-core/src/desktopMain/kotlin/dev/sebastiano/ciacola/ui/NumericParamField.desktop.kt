@@ -133,8 +133,7 @@ internal fun NumericParamRow(
         decimals = format.decimals,
         suffix = format.unit,
         trimTrailingZeros = true,
-        // A long label is cut to the label column; the tooltip keeps the full name.
-        tooltip = spec.label.takeIf { it.length > LONG_LABEL },
+        // A label the column cuts shows its full name in a tooltip (see [InspectorRowLabel]).
         leading = { ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tag") { editor.reset(spec.name) } },
         onBeginGesture = { editor.beginGesture("Adjust ${format.label}") },
         onCommitGesture = editor::commitGesture,
@@ -144,4 +143,3 @@ internal fun NumericParamRow(
     )
 }
 
-private const val LONG_LABEL = 11

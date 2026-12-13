@@ -3,6 +3,12 @@ package dev.sebastiano.ciacola.document
 import kotlin.math.abs
 
 private const val NODE_TEXT_EXCERPT_MAX_CHARS = 28
+
+/**
+ * The longest text a node name keeps. It is not a layout limit: Studio cuts names by the width
+ * they have, with an ellipsis (#515). It only keeps a whole paragraph out of menus and tooltips.
+ */
+const val NODE_NAME_MAX_CHARS = 120
 private const val BEZIER_MATCH_EPSILON = 1e-3
 
 /**
@@ -114,11 +120,12 @@ fun nodeTypeLabel(node: NodeSpec): String = when {
 }
 
 /**
- * Formats a concise human-readable name for [node] without exposing raw JSON `node.id` strings.
+ * Formats a human-readable name for [node] without exposing raw JSON `node.id` strings. A text
+ * node is named by its whole text (up to [NODE_NAME_MAX_CHARS]); the UI cuts it to fit.
  */
 fun nodeDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
     node.text?.let { textPayload ->
-        val excerpt = excerptText(textPayload.value.plainText)
+        val excerpt = excerptText(textPayload.value.plainText, NODE_NAME_MAX_CHARS)
         return excerpt ?: "Text"
     }
     node.code?.let { codePayload ->

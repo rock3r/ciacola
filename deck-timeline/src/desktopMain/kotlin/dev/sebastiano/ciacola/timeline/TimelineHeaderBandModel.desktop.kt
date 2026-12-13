@@ -199,3 +199,17 @@ internal fun TimelineTrackRow.timeRange(): Pair<Int, Int>? {
     val b = blocks.firstOrNull() ?: return null
     return b.startMs to (b.startMs + b.durationMs)
 }
+
+/**
+ * The text a slide clip in the header band shows in [availablePx] (#515): the whole [label]
+ * (`3 · Ambient`) when it fits, the label to be cut with an ellipsis when at least the number and the
+ * name's first letter fit (`3 · A…`), and otherwise only the slide number (`3`), so even a narrow
+ * clip at the minimum window size keeps a readable label. [widthOf] measures a text in pixels.
+ */
+internal fun slideChipLabel(label: String, sceneIndex: Int, availablePx: Int, widthOf: (String) -> Int): String {
+    if (widthOf(label) <= availablePx) return label
+    val number = "${sceneIndex + 1}"
+    val name = label.substringAfter(" · ", missingDelimiterValue = "")
+    if (name.isNotEmpty() && widthOf("$number · ${name.take(1)}…") <= availablePx) return label
+    return number
+}

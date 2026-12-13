@@ -374,7 +374,7 @@ private fun AppBarSlotContent(
             AppBarDivider()
         }
         AppBarSlot.Theme -> AppBarButton(
-            icon = AllIconsKeys.Actions.Colors,
+            icon = AllIconsKeys.Toolwindows.ToolWindowPalette,
             label = if (labelled) "Theme" else null,
             tooltip = if (model.themeOpen) "Hide deck theme" else "Show deck theme",
             shortcut = keymap.shortcutText(StudioActions.DeckTheme),
@@ -907,123 +907,11 @@ internal fun saveStateIcon(state: StudioSaveState): IconKey = when (state) {
     StudioSaveState.Failed, StudioSaveState.Invalid -> AllIconsKeys.General.Error
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun IssuesBadgeButton(
-    errorCount: Int,
-    warningCount: Int,
-    insightCount: Int?,
-    audited: Boolean,
-    copyInsightsError: String? = null,
-    toggled: Boolean,
-    compact: Boolean = false,
-    onRestoreStageFocus: () -> Unit,
-    onClick: () -> Unit,
-) {
-    val globalColors = JewelTheme.globalColors
-    val activation = rememberPointerActivationTracker(onRestoreStageFocus)
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    val shape = RoundedCornerShape(4.dp)
-    val bg = when {
-        toggled -> globalColors.outlines.focused.copy(alpha = 0.16f)
-        hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
-        else -> Color.Transparent
-    }
-    val hasCopyError = copyInsightsError != null
-    val description = if (audited) {
-        if (insightCount != null) {
-            if (hasCopyError) {
-                "$errorCount errors, $warningCount warnings, $insightCount insights — copy check failed: $copyInsightsError"
-            } else {
-                "$errorCount errors, $warningCount warnings, $insightCount insights"
-            }
-        } else {
-            "$errorCount errors, $warningCount warnings"
-        }
-    } else {
-        "Not yet checked — open Issues and click Check deck"
-    }
-    val tooltipText = "Issues: $description"
-    ShortcutTooltip(
-        description = if (toggled) "Hide issues" else "Show issues",
-        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
-        detail = tooltipText,
-    ) {
-        Row(
-            modifier = Modifier
-                .height(26.dp)
-                .clip(shape)
-                .background(bg, shape)
-                .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .trackPointerActivation(activation)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = { activation.run(onClick, onRestoreStageFocus, restoreBefore = false) },
-                )
-                .semantics {
-                    contentDescription = tooltipText
-                    stateDescription = if (toggled) "Open" else "Closed"
-                }
-                .padding(horizontal = if (compact) 5.dp else 7.dp)
-                .testTag("ciacola-app-bar-issues"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
-        ) {
-            if (audited) {
-                Icon(key = AllIconsKeys.General.Error, contentDescription = null, modifier = Modifier.size(14.dp))
-                Text(
-                    text = errorCount.toString(),
-                    style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
-                    color = globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-app-bar-issues-errors"),
-                )
-                Text(text = "·", style = JewelTheme.typography.regular, color = globalColors.text.info)
-                Icon(key = AllIconsKeys.General.Warning, contentDescription = null, modifier = Modifier.size(14.dp))
-                Text(
-                    text = warningCount.toString(),
-                    style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
-                    color = globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-app-bar-issues-warnings"),
-                )
-                if (insightCount != null) {
-                    val isDark = JewelTheme.isDark
-                    val insightErrorColor = if (isDark) Color(0xFFF28B82) else Color(0xFFC62828)
-                    Text(text = "·", style = JewelTheme.typography.regular, color = globalColors.text.info)
-                    Icon(
-                        key = AllIconsKeys.General.ShowInfos,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp).testTag("ciacola-app-bar-issues-insights-icon"),
-                    )
-                    Text(
-                        text = if (hasCopyError) "$insightCount!" else insightCount.toString(),
-                        style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
-                        color = if (hasCopyError) insightErrorColor else globalColors.text.normal,
-                        modifier = Modifier.testTag("ciacola-app-bar-issues-insights"),
-                    )
-                }
-            } else {
-                Icon(key = AllIconsKeys.General.InspectionsEye, contentDescription = null, modifier = Modifier.size(14.dp))
-                Text(
-                    text = "Check",
-                    style = JewelTheme.typography.regular,
-                    color = globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-app-bar-issues-unchecked"),
-                )
-            }
-        }
-    }
-}
-
 /**
  * Remembers whether the next App Bar button activation came from a pointer (mouse/trackpad) or the
  * keyboard, so pointer clicks hand focus back to the stage while keyboard activation keeps it.
  */
-private class PointerActivationTracker {
+internal class PointerActivationTracker {
     var fromPointer: Boolean = false
 
     /** Bumped per pointer activation so the stage focus is re-asserted once the click's UI settles. */
@@ -1045,7 +933,7 @@ private class PointerActivationTracker {
  * which can drop the focus restored synchronously; re-assert it after the next frame.
  */
 @Composable
-private fun rememberPointerActivationTracker(onRestoreStageFocus: () -> Unit): PointerActivationTracker {
+internal fun rememberPointerActivationTracker(onRestoreStageFocus: () -> Unit): PointerActivationTracker {
     val tracker = remember { PointerActivationTracker() }
     val restore by rememberUpdatedState(onRestoreStageFocus)
     LaunchedEffect(tracker.settledRestoreRequests) {
@@ -1062,7 +950,7 @@ private fun rememberPointerActivationTracker(onRestoreStageFocus: () -> Unit): P
  * Must be placed before `clickable` so it wraps the button's focus target.
  */
 @OptIn(ExperimentalComposeUiApi::class)
-private fun Modifier.trackPointerActivation(tracker: PointerActivationTracker): Modifier =
+internal fun Modifier.trackPointerActivation(tracker: PointerActivationTracker): Modifier =
     this
         .onFocusChanged { if (!it.isFocused) tracker.fromPointer = false }
         .onPreviewKeyEvent { event ->
