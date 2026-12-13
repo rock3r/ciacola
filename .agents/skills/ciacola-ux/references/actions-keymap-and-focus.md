@@ -84,7 +84,9 @@ upstream in Jewel. It separates keyboard input into two lanes:
       `RovingFocusState.current` in step with the selection.
     - The highlighted item keeps a visible ring (`rememberAccessibleFocusRingColor()`), and the group's state
       description names it with its position ("Build 1 of Intro, 2 of 9"). Scroll the highlighted item into
-      view while the arrows move it, and keep the highlight on the same item (by key) when the list changes.
+      view while the arrows move it. Pass `itemKeys` when items can change while the group is focused (rows
+      that follow the playhead, steps added or deleted): the highlight stays on the same item, or is clamped.
+      Never index the item list directly in `onActivate` or `itemLabel`; use `getOrNull`.
     - Test it: a Compose UI test that counts Tab presses from the stage to the inspector for a short and a
       long deck (the count must be equal), and a test that the arrows move inside and `Enter` activates.
   - **Focus visibility & target sizes:** Only interactive controls are focusable. Leave `>= 2.dp` outer inset around

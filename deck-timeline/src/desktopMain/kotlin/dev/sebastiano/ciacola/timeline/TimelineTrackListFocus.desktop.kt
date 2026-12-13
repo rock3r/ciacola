@@ -44,8 +44,11 @@ internal fun Modifier.trackListFocusGroup(
             selected?.let(rows::indexOfRowShowing)?.takeIf { it >= 0 } ?: roving.current
         },
         leavesKey = { event -> !event.key.isEnterKey() },
-        itemLabel = { rows[it].name },
+        // The rows change under the focused list when the playhead moves to another slide: keep the
+        // highlight on the same track, or clamp it when that track is gone.
+        itemKeys = rows.map { it.trackId },
+        itemLabel = { rows.getOrNull(it)?.name.orEmpty() },
     ) { index, _ ->
-        val row = rows[index]
+        val row = rows.getOrNull(index) ?: return@rovingFocusGroup
         controller.activateTrackRow(row, refs[row.trackId])
     }

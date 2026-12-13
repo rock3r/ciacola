@@ -3,7 +3,6 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.RovingFocusState
 
@@ -107,23 +106,6 @@ internal fun DocumentTimelineController.activateHeaderTransition(info: DocumentT
     selectTransitionHeader(info.fromSlideId, info.toSlideId)
     onPointerSelection?.invoke()
     viewport.revealHeaderRange(info.startMs, info.startMs + info.segmentMs, surface)
-}
-
-/**
- * Keeps [roving] on the same item when [items] change. Activating an item can add or remove the `+`
- * (selecting a transition hides it), which shifts every later index.
- */
-@Composable
-internal fun KeepRovingOnSameItem(roving: RovingFocusState, items: List<HeaderFocusItem>) {
-    val lastKeys = remember { arrayOfNulls<List<String>>(1) }
-    val keys = items.map { it.key }
-    val previous = lastKeys[0]
-    if (previous != null && previous != keys) {
-        val index = keys.indexOf(previous.getOrNull(roving.current))
-        val next = if (index >= 0) index else roving.current.coerceIn(0, (keys.size - 1).coerceAtLeast(0))
-        if (next != roving.current) roving.current = next
-    }
-    lastKeys[0] = keys
 }
 
 /** Scrolls the band so the highlighted item is on screen while the arrows move it. */

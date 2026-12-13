@@ -12,12 +12,15 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -179,6 +182,118 @@ class TimelineGroupTabStopsTest {
         press(tracks, Key.Spacebar)
         assertFalse(controller.isPlaying)
     }
+
+    @Test
+    fun `the track list highlight survives rows shrinking under it and Enter stays in range`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        var pointerSelections = 0
+        controller.onPointerSelection = { pointerSelections++ }
+        runOnIdle {
+            // Give the second slide fewer rows than the first: drop its looping specimen.
+            controller.store.edit("Trim") { doc ->
+                doc.copy(slides = doc.slides.map { if (it.id == "s002") it.copy(nodes = it.nodes.filterNot { n -> n.id == "wave" }) else it })
+            }
+            controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+        }
+        showPanel(controller)
+        onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        // Down selects each row in turn (and wraps); stop on the slide's last row.
+        press(tracks, Key.DirectionDown)
+        repeat(position(tracks).second - 1) { press(tracks, Key.DirectionDown) }
+        val (introIndex, introRows) = position(tracks)
+        assertEquals(introRows, introIndex, "the last of the first slide's rows: ${state(tracks)}")
+
+        // The playhead moves to a slide with fewer rows while the list keeps focus.
+        runOnIdle { controller.seekToMs(controller.snapshot.beatHeader("s002", 0)!!.startMs, allowCrossSlide = true) }
+        waitForIdle()
+        assertEquals(tracks, focusedTag(), "the list keeps focus")
+        val (middleIndex, middleRows) = position(tracks)
+        assertTrue(middleRows in 1 until introRows, "the second slide has fewer rows: ${state(tracks)}")
+        assertEquals(middleRows, middleIndex, "the highlight is clamped to the last row: ${state(tracks)}")
+
+        press(tracks, Key.Enter)
+        assertEquals(1, pointerSelections, "Enter activates the clamped row instead of reading past the end")
+        assertTrue(controller.selection is DocumentTimelineSelection.Track || controller.selection is DocumentTimelineSelection.Loop, "${controller.selection}")
+    }
+
+    @Test
+    fun `the track list highlight stays on the same track when a row above it goes away`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        showPanel(controller)
+        onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        press(tracks, Key.DirectionDown)
+        press(tracks, Key.DirectionDown)
+        press(tracks, Key.DirectionDown)
+        val before = state(tracks)!!
+        val rows = position(tracks).second
+        val name = before.substringBeforeLast(", ")
+        runOnIdle {
+            controller.store.edit("Delete") { doc ->
+                doc.copy(slides = doc.slides.map { slide ->
+                    if (slide.id == "s001") slide.copy(nodes = slide.nodes.filterNot { it.id == "s1:prose" }) else slide
+                })
+            }
+        }
+        waitForIdle()
+        // The deleted line of prose was a row above it: the highlight moves up one with its track.
+        assertEquals("$name, 2 of ${rows - 1}", state(tracks))
+    }
+
+    @Test
+    fun `an empty track list is no Tab stop and Enter there does nothing`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        var pointerSelections = 0
+        controller.onPointerSelection = { pointerSelections++ }
+        runOnIdle {
+            controller.store.edit("Add slide") { doc -> doc.copy(slides = doc.slides + SlideSpec(id = "s004", title = "Empty", beats = listOf(BeatSpec()))) }
+            controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+        }
+        showPanel(controller)
+        onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        press(tracks, Key.DirectionDown)
+        runOnIdle { controller.seekToMs(controller.snapshot.beatHeader("s004", 0)!!.startMs, allowCrossSlide = true) }
+        waitForIdle()
+        // The empty slide shows no track list at all, so nothing is left to focus or activate.
+        assertTrue(onAllNodes(SemanticsMatcher("track list") { it.config.getOrNull(SemanticsProperties.TestTag) == tracks }, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        val before = pointerSelections
+        onRoot().performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(before, pointerSelections, "no row, nothing to activate")
+    }
+
+    @Test
+    fun `the header band highlight stays on its item when steps or slides change under it`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        showPanel(controller)
+        onNodeWithTag(band, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        repeat(5) { press(band, Key.DirectionRight) }
+        assertEquals("Build 1 of Middle, 6 of 9", state(band))
+
+        // A step is added to the first slide while the band is focused: the highlight keeps its item.
+        runOnIdle {
+            controller.store.edit("Add step") { doc ->
+                doc.copy(slides = doc.slides.map { if (it.id == "s001") it.copy(beats = it.beats + BeatSpec()) else it })
+            }
+        }
+        waitForIdle()
+        assertEquals("Build 1 of Middle, 7 of 10", state(band))
+
+        // The highlighted slide is deleted: the highlight is clamped, and Enter acts on a real item.
+        runOnIdle { controller.store.edit("Delete slide") { doc -> doc.copy(slides = doc.slides.filterNot { it.id == "s002" }) } }
+        waitForIdle()
+        val (index, count) = position(band)
+        assertTrue(index in 1..count, "${state(band)}")
+        press(band, Key.Enter)
+        assertTrue(controller.selection != DocumentTimelineSelection.None, "Enter activates the clamped item: ${controller.selection}")
+    }
+
+    /** The highlighted position, `index of count`, read from the group's state description. */
+    private fun ComposeUiTest.position(tag: String): Pair<Int, Int> =
+        state(tag)!!.substringAfterLast(", ").split(" of ").map(String::toInt).let { it[0] to it[1] }
 
     private fun ComposeUiTest.rowCount(controller: DocumentTimelineController): Int =
         onAllNodes(SemanticsMatcher("track row") {

@@ -168,7 +168,10 @@ internal fun TimelineHeaderBand(
     var addMenuOpen by remember { mutableStateOf(false) }
     // Whether the `+` fits this frame: it is skipped by the arrows while it is not drawn.
     val addButtonPlaced = remember { booleanArrayOf(false) }
-    KeepRovingOnSameItem(roving, focusItems)
+    // Keep the highlight on the same item when items come and go under it: activating a transition
+    // hides the `+`, and steps, transitions or whole slides can be added or deleted while it is focused.
+    val focusKeys = remember(focusItems) { focusItems.map { it.key } }
+    roving.reconcile(focusKeys)
     RevealRovingHeaderItem(controller, roving, focusItems, surface)
     val focusedItem = if (roving.hasFocus) focusItems.getOrNull(roving.current) else null
     fun focusIndexOf(key: String): Int = focusItems.indexOfFirst { it.key == key }
@@ -249,12 +252,14 @@ internal fun TimelineHeaderBand(
                 name = "Deck header band: ${slides.size} slides",
                 startIndex = { headerFocusStartIndex(focusItems, controller.selection, controller.currentPresentedSceneIndex) },
                 isItemEnabled = { index -> focusItems.getOrNull(index) !is HeaderFocusItem.AddToSlide || addButtonPlaced[0] },
-                itemLabel = { focusItems[it].label },
+                itemKeys = focusKeys,
+                itemLabel = { focusItems.getOrNull(it)?.label.orEmpty() },
             ) { index, _ ->
-                when (val item = focusItems[index]) {
+                when (val item = focusItems.getOrNull(index)) {
                     is HeaderFocusItem.Beat -> controller.activateHeaderBeat(item.entry.info, surface)
                     is HeaderFocusItem.Transition -> controller.activateHeaderTransition(item.entry.info, surface)
                     is HeaderFocusItem.AddToSlide -> addMenuOpen = true
+                    null -> Unit
                 }
             }
             .testTag("ciacola-timeline-header-band"),

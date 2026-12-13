@@ -42,6 +42,24 @@ class RovingFocusState {
     var current by mutableIntStateOf(0)
     var hasFocus by mutableStateOf(false)
         internal set
+
+    /** The item keys the group saw last, to keep [current] on the same item when the items change. */
+    private var lastKeys: List<Any>? = null
+
+    /**
+     * Keeps [current] on the item it highlighted when the items change under it, for example rows
+     * that come and go while the group holds focus. If that item is gone, [current] is clamped to the
+     * new range. [rovingFocusGroup] calls it with its `itemKeys`; call it earlier in composition
+     * when items draw their highlight before the group's modifier is built.
+     */
+    fun reconcile(keys: List<Any>) {
+        val previous = lastKeys
+        lastKeys = keys
+        if (previous == null || previous == keys) return
+        val kept = previous.getOrNull(current)?.let(keys::indexOf) ?: -1
+        val next = if (kept >= 0) kept else current.coerceIn(0, (keys.size - 1).coerceAtLeast(0))
+        if (next != current) current = next
+    }
 }
 
 @Composable
@@ -55,6 +73,11 @@ fun rememberRovingFocusState(): RovingFocusState = remember { RovingFocusState()
  * `Right` in a one-column tree, and returns `true` for the ones it handled. Keys that [leavesKey]
  * accepts are not claimed at all: they reach the outer keymap bindings, as they would from any other
  * focused control (for example, a track list leaves `Space` to play and pause).
+ *
+ * Pass [itemKeys] (one stable key per item) when the items can change while the group holds focus:
+ * the highlight then stays on the same item, or is clamped when that item is gone. Without keys, a
+ * highlight past the end is clamped on the next key press. `Enter` and `Space` never activate an
+ * index outside `0 until count`.
  *
  * The group's state description names the highlighted item and its position, for example
  * "Center, 5 of 9", so a screen reader announces each move. It reads [RovingFocusState.current]
@@ -70,9 +93,11 @@ fun Modifier.rovingFocusGroup(
     isItemEnabled: (Int) -> Boolean = { true },
     onOtherKey: (KeyEvent) -> Boolean = { false },
     leavesKey: (KeyEvent) -> Boolean = { false },
+    itemKeys: List<Any>? = null,
     itemLabel: (Int) -> String,
     onActivate: (index: Int, event: KeyEvent) -> Unit,
 ): Modifier {
+    if (itemKeys != null) state.reconcile(itemKeys)
     val current = state.current
     val position = if (current in 0 until count) "${itemLabel(current)}, ${current + 1} of $count" else null
     return rovingFocusGroupNode(state, count, name, position, columns, enabled, startIndex, isItemEnabled, onOtherKey, leavesKey, onActivate)
@@ -102,6 +127,8 @@ private fun Modifier.rovingFocusGroupNode(
     // do not move, so they never reach outer handlers such as stage nudging), Home, End, Enter and Space.
     .claimKeyEvent(matcher = { event -> count > 0 && event.isRovingFocusKey() && !leavesKey(event) }) { event ->
         if (onOtherKey(event)) return@claimKeyEvent
+        // The items can shrink while the group holds focus; never act on an index past the end.
+        if (state.current !in 0 until count) state.current = state.current.coerceIn(0, count - 1)
         val step = when (event.key) {
             Key.DirectionLeft -> if (columns > 1) -1 else null
             Key.DirectionRight -> if (columns > 1) 1 else null
