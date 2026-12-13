@@ -198,7 +198,7 @@ class TimelineGroupTabStopsTest {
         showPanel(controller)
         onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
         waitForIdle()
-        // Down selects each row in turn (and wraps); stop on the slide's last row.
+        // Down selects each row in turn; stop on the slide's last row.
         press(tracks, Key.DirectionDown)
         repeat(position(tracks).second - 1) { press(tracks, Key.DirectionDown) }
         val (introIndex, introRows) = position(tracks)
@@ -289,6 +289,37 @@ class TimelineGroupTabStopsTest {
         assertTrue(index in 1..count, "${state(band)}")
         press(band, Key.Enter)
         assertTrue(controller.selection != DocumentTimelineSelection.None, "Enter activates the clamped item: ${controller.selection}")
+    }
+
+    @Test
+    fun `Down and Up walk the whole track list through loop rows in both directions`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        runOnIdle { controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) }
+        showPanel(controller)
+        onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+
+        press(tracks, Key.DirectionDown)
+        val rows = position(tracks).second
+        val down = mutableListOf(position(tracks).first)
+        val loops = mutableListOf<Int>()
+        repeat(rows - 1) {
+            if (controller.selection is DocumentTimelineSelection.Loop) loops += down.last()
+            press(tracks, Key.DirectionDown)
+            down += position(tracks).first
+        }
+        // The fixture's first slide ends with a loop row, and other slides' rows follow it.
+        assertTrue(loops.any { it < rows }, "a loop row with rows after it: loops at $loops of $rows")
+        assertEquals((1..rows).toList(), down, "Down steps past every loop row to the next one")
+        press(tracks, Key.DirectionDown)
+        assertEquals(rows, position(tracks).first, "Down on the last row stays there")
+
+        val up = mutableListOf(position(tracks).first)
+        repeat(rows - 1) {
+            press(tracks, Key.DirectionUp)
+            up += position(tracks).first
+        }
+        assertEquals((rows downTo 1).toList(), up, "Up steps past every loop row to the one before")
     }
 
     /** The highlighted position, `index of count`, read from the group's state description. */

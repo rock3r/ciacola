@@ -515,8 +515,7 @@ fun DocumentTimelineStudioPanel(
                     val trackRoving = rememberRovingFocusState()
                     val trackRing = rememberAccessibleFocusRingColor()
                     fun selectTrackRowFromKeyboard(delta: Int) {
-                        val currentTrackId = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
-                        val curIdx = currentTrackId?.let(filteredTracks::indexOfRowShowing) ?: -1
+                        val curIdx = filteredTracks.indexOfSelectedRow(controller.selection, controller.snapshot.trackRefsByTrackId)
                         val nextIdx = when {
                             curIdx < 0 -> 0
                             else -> (curIdx + delta).coerceIn(0, filteredTracks.lastIndex)

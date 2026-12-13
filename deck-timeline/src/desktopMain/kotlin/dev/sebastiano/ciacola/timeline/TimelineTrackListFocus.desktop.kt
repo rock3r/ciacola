@@ -21,6 +21,20 @@ internal fun DocumentTimelineController.activateTrackRow(row: TimelineTrackRow, 
 }
 
 /**
+ * The row the selection shows, or -1. A row selects either its track or, for a loop row, its loop
+ * ([activateTrackRow]), so both resolve here; `Up` and `Down` step on from that row.
+ */
+internal fun List<TimelineTrackRow>.indexOfSelectedRow(
+    selection: DocumentTimelineSelection,
+    refs: Map<String, DocumentTimelineTrackRef>,
+): Int = when (selection) {
+    is DocumentTimelineSelection.Track -> indexOfRowShowing(selection.trackId)
+    is DocumentTimelineSelection.Loop ->
+        indexOfFirst { (refs[it.trackId] as? DocumentTimelineTrackRef.LoopTrackBar)?.loopId == selection.loopId }
+    else -> -1
+}
+
+/**
  * Makes the track list one Tab stop (#510). Its highlighted row follows the selection: the list's own
  * `Up` / `Down` bindings ([StudioActions.TimelineNextTrack]) select the next row and move the highlight
  * with it, and `Enter` does what a click on the highlighted row does. The other keys a focused row had
@@ -39,10 +53,7 @@ internal fun Modifier.trackListFocusGroup(
         count = rows.size,
         name = "Tracks",
         columns = 1,
-        startIndex = {
-            val selected = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
-            selected?.let(rows::indexOfRowShowing)?.takeIf { it >= 0 } ?: roving.current
-        },
+        startIndex = { rows.indexOfSelectedRow(controller.selection, refs).takeIf { it >= 0 } ?: roving.current },
         leavesKey = { event -> !event.key.isEnterKey() },
         // The rows change under the focused list when the playhead moves to another slide: keep the
         // highlight on the same track, or clamp it when that track is gone.
