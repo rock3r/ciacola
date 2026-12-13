@@ -1,0 +1,187 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * The header band and the track list are one Tab stop each (#510): the arrow keys move inside them,
+ * `Enter` (and `Space` in the header band) does what a click does, and Tab leaves them.
+ */
+@OptIn(ExperimentalTestApi::class)
+class TimelineGroupTabStopsTest {
+
+    private val band = "ciacola-timeline-header-band"
+    private val tracks = "ciacola-doc-timeline-track-list"
+
+    private fun ComposeUiTest.showPanel(controller: DocumentTimelineController) {
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_100.dp, 320.dp)) { DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false) }
+            }
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.state(tag: String): String? =
+        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+
+    private fun ComposeUiTest.press(tag: String, key: Key) {
+        onNodeWithTag(tag, useUnmergedTree = true).performKeyInput { pressKey(key) }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.focusedTag(): String? =
+        onAllNodes(isFocused(), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.TestTag)
+
+    private fun ComposeUiTest.focusedNode(): SemanticsNode? =
+        onAllNodes(isFocused(), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+
+    @Test
+    fun `no header item or track row is a Tab stop of its own`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        showPanel(controller)
+        val stops = mutableListOf<String?>()
+        onNodeWithTag(band, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        repeat(4) {
+            stops += focusedTag()
+            onNodeWithTag(band, useUnmergedTree = true).performKeyInput { pressKey(Key.Tab) }
+            waitForIdle()
+        }
+        assertEquals(band, stops[0])
+        assertEquals(tracks, stops[1], "Tab from the header band goes straight to the track list: $stops")
+        val leaked = stops.filter { tag ->
+            tag != null && (tag.startsWith("ciacola-header-") || tag.startsWith("ciacola-doc-track-row-") || tag == "ciacola-doc-timeline-insert-beat")
+        }
+        assertTrue(leaked.isEmpty(), "header items and rows are never Tab stops: $stops")
+    }
+
+    @Test
+    fun `Shift+Tab goes back from the track list to the header band and on to the transport`() = runComposeUiTest {
+        showPanel(TimelineFixtures.controller())
+        onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        onNodeWithTag(tracks, useUnmergedTree = true).performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        waitForIdle()
+        assertEquals(band, focusedTag())
+        onNodeWithTag(band, useUnmergedTree = true).performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        waitForIdle()
+        val before = focusedTag()
+        assertFalse(before == band || before?.startsWith("ciacola-header-") == true, "Shift+Tab leaves the band: $before")
+        assertTrue(focusedNode() != null, "Shift+Tab lands on the transport")
+    }
+
+    @Test
+    fun `arrows move through the header band and Enter or Space does what a click does`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        showPanel(controller)
+        onNodeWithTag(band, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        // Slide 1's two build steps, its `+`, the seam to slide 2, slide 2's steps, the dissolve, slide 3's steps.
+        assertTrue(state(band)!!.endsWith("1 of 9"), "starts on the active slide's first step: ${state(band)}")
+        press(band, Key.DirectionRight)
+        assertTrue(state(band)!!.endsWith("2 of 9"), state(band))
+        assertEquals(DocumentTimelineSelection.None, controller.selection, "arrows only move the highlight")
+
+        press(band, Key.DirectionRight)
+        assertEquals("Add Build Step or Animation to Intro, 3 of 9", state(band))
+        press(band, Key.DirectionRight)
+        press(band, Key.Enter)
+        assertEquals(DocumentTimelineSelection.TransitionHeader("s001", "s002"), controller.selection)
+        // A selected transition hides the `+`: the highlight stays on the transition.
+        assertEquals("Add transition (Slide 1 → 2), 3 of 8", state(band))
+
+        press(band, Key.DirectionLeft)
+        press(band, Key.Spacebar)
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", 1), controller.selection)
+
+        // Up and Down neither move the highlight nor change the selection inside the band.
+        val highlighted = state(band)
+        press(band, Key.DirectionDown)
+        press(band, Key.DirectionUp)
+        assertEquals(highlighted, state(band))
+        assertEquals(DocumentTimelineSelection.BeatHeader("s001", 1), controller.selection)
+
+        // The `+` is back; Enter on it opens its menu, as a click does.
+        press(band, Key.DirectionRight)
+        assertTrue(state(band)!!.startsWith("Add Build Step or Animation"), state(band))
+        press(band, Key.Enter)
+        onNodeWithTag("ciacola-timeline-add-menu", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `End reaches the last step of the deck and the band scrolls to it`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck(slideCount = 20))
+        showPanel(controller)
+        runOnIdle { controller.viewport.zoomBy(factor = 8f, anchorX = 0f, surface = TimelineSurface.Docked) }
+        waitForIdle()
+        onNodeWithTag(band, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        press(band, Key.MoveEnd)
+        // 20 slides of two steps, 19 transitions and the active slide's `+`.
+        assertEquals("Build 1 of Slide 19, 60 of 60", state(band))
+        press(band, Key.Enter)
+        val selection = controller.selection as DocumentTimelineSelection.BeatHeader
+        assertEquals("big-19", selection.slideId)
+        onNodeWithTag("ciacola-header-beat-big-19-${selection.beatIndex}", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun `Up and Down select tracks in the focused list and Enter does what a click does`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        var pointerSelections = 0
+        controller.onPointerSelection = { pointerSelections++ }
+        showPanel(controller)
+        onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+
+        press(tracks, Key.DirectionDown)
+        val first = (controller.selection as DocumentTimelineSelection.Track).trackId
+        assertTrue(state(tracks)!!.endsWith(", 1 of ${rowCount(controller)}"), state(tracks))
+        press(tracks, Key.DirectionDown)
+        val second = (controller.selection as DocumentTimelineSelection.Track).trackId
+        assertTrue(first != second, "Down selects the next row")
+        assertTrue(state(tracks)!!.endsWith(", 2 of ${rowCount(controller)}"), state(tracks))
+        press(tracks, Key.DirectionUp)
+        assertEquals(first, (controller.selection as DocumentTimelineSelection.Track).trackId)
+
+        assertEquals(0, pointerSelections)
+        press(tracks, Key.Enter)
+        assertEquals(1, pointerSelections, "Enter tells the host, as a click does (it opens Animate)")
+        assertEquals(first, (controller.selection as DocumentTimelineSelection.Track).trackId)
+
+        // Space still plays and pauses, as it did on a focused row.
+        assertFalse(controller.isPlaying)
+        press(tracks, Key.Spacebar)
+        assertTrue(controller.isPlaying)
+        press(tracks, Key.Spacebar)
+        assertFalse(controller.isPlaying)
+    }
+
+    private fun ComposeUiTest.rowCount(controller: DocumentTimelineController): Int =
+        onAllNodes(SemanticsMatcher("track row") {
+            it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("ciacola-doc-track-row-") == true
+        }, useUnmergedTree = true).fetchSemanticsNodes().size.also { check(it > 0) { "rows for ${controller.store.document.id}" } }
+}

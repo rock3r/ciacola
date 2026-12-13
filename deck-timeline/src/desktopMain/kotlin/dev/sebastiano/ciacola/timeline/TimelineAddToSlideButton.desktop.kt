@@ -5,10 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,11 +23,21 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 /**
  * The header `+` (#145): opens a menu with Add Build Step (a click step at the end of the slide) and
  * Add Animation to the stage selection, which is unavailable with nothing selected.
+ *
+ * The header band owns [open], so `Enter` on the `+` in its keyboard group opens the same menu.
+ * [focusModifier] makes the button an item of that group instead of a Tab stop of its own.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AddToSlideButton(controller: DocumentTimelineController, slideId: String, slideTitle: String, beatCount: Int) {
-    var open by remember { mutableStateOf(false) }
+internal fun AddToSlideButton(
+    controller: DocumentTimelineController,
+    slideId: String,
+    slideTitle: String,
+    beatCount: Int,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    focusModifier: Modifier = Modifier,
+) {
     val targetId = controller.stageSelectionIds.firstOrNull()
     val targetName = targetId?.let { id ->
         TimelineDisplayNames.nodeName(DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, id), id, controller.specimens)
@@ -40,22 +46,22 @@ internal fun AddToSlideButton(controller: DocumentTimelineController, slideId: S
     Tooltip(
         tooltip = {
             ShortcutTooltipContent(
-                "Add Build Step or Animation to $slideTitle",
+                addToSlideLabel(slideTitle),
                 keymap.allShortcutsText(StudioActions.AddBuildStep, StudioActions.AddAnimation),
             )
         },
     ) {
         IconActionButton(
             key = AllIconsKeys.General.Add,
-            contentDescription = "Add Build Step or Animation to $slideTitle",
-            onClick = { open = !open },
-            modifier = Modifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat"),
+            contentDescription = addToSlideLabel(slideTitle),
+            onClick = { onOpenChange(!open) },
+            modifier = focusModifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat"),
         )
     }
     if (!open) return
     PopupMenu(
         onDismissRequest = {
-            open = false
+            onOpenChange(false)
             true
         },
         horizontalAlignment = Alignment.Start,
@@ -65,7 +71,7 @@ internal fun AddToSlideButton(controller: DocumentTimelineController, slideId: S
         selectableItem(
             selected = false,
             onClick = {
-                open = false
+                onOpenChange(false)
                 controller.insertBeat(slideId, beatCount)
             },
         ) { AddMenuRow("Add Build Step", keymap.shortcutText(StudioActions.AddBuildStep), "ciacola-timeline-add-build-step") }
@@ -73,7 +79,7 @@ internal fun AddToSlideButton(controller: DocumentTimelineController, slideId: S
             selected = false,
             enabled = targetId != null && controller.onAddAnimationRequest != null,
             onClick = {
-                open = false
+                onOpenChange(false)
                 if (targetId != null) controller.onAddAnimationRequest?.invoke(targetId)
             },
         ) {

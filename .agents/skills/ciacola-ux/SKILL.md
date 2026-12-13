@@ -65,7 +65,9 @@ timeline, app bar, popups, and keyboard flows.
    (`ctrl = !isMac, meta = isMac`; never hardcode `⌘ ⌥ ⇧ ↩` or `meta = true` on Linux/Windows) and vendor the two-lane
    standalone Jewel dispatch from `https://specs.sebastiano.dev/actions/` into `deck-core` until merged upstream. Render
    shortcut hints inside tooltips and menus in muted info text (`JewelTheme.globalColors.text.info`), never primary
-   text. Wrap every icon-only control in a Jewel `Tooltip` carrying action name + shortcut. Attach
+   text. Wrap every icon-only control in a Jewel `Tooltip` carrying action name + shortcut. Every composite
+   widget (list, tree, band, grid, segmented control) is **one Tab stop with arrow keys inside**
+   (`rovingFocusGroup` / `rovingFocusItem`; see the focus reference), so Tab presses never grow with the deck. Attach
    `Modifier.trackAuthoringTextInputFocus()` to every authoring `TextField`/`TextArea`, gate stage nudging/deletion on
    stage focus, and stop the Edit-mode `Esc` chain at deselect (Overview uses its own button and chord).
 7. **Preserve timeline scrub, scroll, and zoom invariants.** Never bypass `StudioTimelineAnimaticSync`'s conflated scrub

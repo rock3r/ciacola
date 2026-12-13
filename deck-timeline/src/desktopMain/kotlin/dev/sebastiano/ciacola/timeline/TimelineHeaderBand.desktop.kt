@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,13 +71,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalWindowInfo
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -153,10 +157,25 @@ internal fun TimelineHeaderBand(
     val selectedTrans = selection as? DocumentTimelineSelection.TransitionHeader
     var hoveredTransitionKey by remember { mutableStateOf<String?>(null) }
 
-    fun HeaderBandEntry.Transition.hasActiveTransition(): Boolean =
-        info.transitionSpec.type != TransitionType.None && info.segmentMs > 0
+    // One Tab stop for the whole band: Left and Right move through its build steps, transitions and
+    // `+`, and Enter or Space does what a click does (see TimelineHeaderBandFocus).
+    val addSlideScene = activeScene.takeIf {
+        selectedTrans == null && !controller.store.isReadOnly && controller.activeSubCompLoopId == null
+    }
+    val focusItems = remember(entries, addSlideScene) { headerFocusItems(entries, addSlideScene) }
+    val roving = rememberRovingFocusState()
+    val focusRing = rememberAccessibleFocusRingColor()
+    var addMenuOpen by remember { mutableStateOf(false) }
+    // Whether the `+` fits this frame: it is skipped by the arrows while it is not drawn.
+    val addButtonPlaced = remember { booleanArrayOf(false) }
+    KeepRovingOnSameItem(roving, focusItems)
+    RevealRovingHeaderItem(controller, roving, focusItems, surface)
+    val focusedItem = if (roving.hasFocus) focusItems.getOrNull(roving.current) else null
+    fun focusIndexOf(key: String): Int = focusItems.indexOfFirst { it.key == key }
 
-    val hoveredEntry = hoveredTransitionKey?.let { key -> transitions.firstOrNull { it.key == key } }
+    // A keyboard-focused empty seam pops its `+` as hovering does.
+    val hoverOrFocusKey = hoveredTransitionKey ?: (focusedItem as? HeaderFocusItem.Transition)?.key
+    val hoveredEntry = hoverOrFocusKey?.let { key -> transitions.firstOrNull { it.key == key } }
     val hoveredEmptyKey = hoveredEntry?.takeIf { !it.hasActiveTransition() }?.key
     val hoveredExistingKey = hoveredEntry?.takeIf { it.hasActiveTransition() }?.key
     val selectedEmptyKey = selectedTrans?.let { sel ->
@@ -224,7 +243,20 @@ internal fun TimelineHeaderBand(
                     base
                 }
             }
-            .semantics { contentDescription = "Deck header band: ${slides.size} slides" }
+            .rovingFocusGroup(
+                state = roving,
+                count = focusItems.size,
+                name = "Deck header band: ${slides.size} slides",
+                startIndex = { headerFocusStartIndex(focusItems, controller.selection, controller.currentPresentedSceneIndex) },
+                isItemEnabled = { index -> focusItems.getOrNull(index) !is HeaderFocusItem.AddToSlide || addButtonPlaced[0] },
+                itemLabel = { focusItems[it].label },
+            ) { index, _ ->
+                when (val item = focusItems[index]) {
+                    is HeaderFocusItem.Beat -> controller.activateHeaderBeat(item.entry.info, surface)
+                    is HeaderFocusItem.Transition -> controller.activateHeaderTransition(item.entry.info, surface)
+                    is HeaderFocusItem.AddToSlide -> addMenuOpen = true
+                }
+            }
             .testTag("ciacola-timeline-header-band"),
     ) {
         val widthPx = with(density) { maxWidth.toPx() }
@@ -301,6 +333,9 @@ internal fun TimelineHeaderBand(
         } else {
             null
         }
+        addButtonPlaced[0] = activeAddButtonLeft != null
+        // A menu opened from the keyboard closes when its `+` goes away (another slide or a transition is selected).
+        LaunchedEffect(activeAddButtonLeft == null) { if (activeAddButtonLeft == null) addMenuOpen = false }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -683,13 +718,10 @@ internal fun TimelineHeaderBand(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(if (tickHovered) timelineHoverTint() else Color.Transparent)
+                            .rovingFocusItem(roving, focusIndexOf(beat.key), focusRing, cornerRadius = 2.dp)
                             .onPointerEvent(PointerEventType.Exit) { tickTooltip.onPointerExit() }
                             .clickable(interactionSource = tickInteraction, indication = null) {
-                                viewport.markSurfaceActive(surface)
-                                controller.seekToMs(info.startMs, allowCrossSlide = true)
-                                controller.selectBeatHeader(info.slideId, info.beatIndex)
-                                controller.onPointerSelection?.invoke()
-                                viewport.revealHeaderRange(info.startMs, info.startMs + info.segmentMs, surface)
+                                controller.activateHeaderBeat(info, surface)
                             }
                             .semantics { contentDescription = "${beat.label} of $slideTitle" }
                             .testTag("ciacola-header-beat-${info.slideId}-${info.beatIndex}"),
@@ -779,11 +811,7 @@ internal fun TimelineHeaderBand(
             val w = (x1 - x0).coerceAtLeast(maxOf(minHitPx, poppedW))
             val left = midX - w / 2f
             if (left + w < 0f || left > widthPx) continue
-            val tooltipText = if (hasTr) {
-                "Edit transition · ${TimelineDisplayNames.transitionTypeName(t.info.transitionSpec.type)} (${t.info.segmentMs}ms)"
-            } else {
-                "Add transition (Slide ${t.info.fromSceneIndex + 1} → ${t.info.toSceneIndex + 1})"
-            }
+            val tooltipText = headerTransitionLabel(t)
             DisposableEffect(t.key) {
                 onDispose {
                     if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
@@ -820,16 +848,10 @@ internal fun TimelineHeaderBand(
                             if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
                             pillTooltip.onPointerExit()
                         }
+                        .rovingFocusItem(roving, focusIndexOf(t.key), focusRing)
                         // No Material ripple: hovering pops the transition squircle instead.
                         .clickable(interactionSource = null, indication = null) {
-                            viewport.markSurfaceActive(surface)
-                            // Keep 0 ms seams anchored to the outgoing slide so selecting a cut
-                            // transition never accidentally highlights the next slide.
-                            val seekMs = if (t.info.segmentMs > 0) t.info.startMs else (t.info.startMs - 1).coerceAtLeast(0)
-                            controller.seekToMs(seekMs, allowCrossSlide = true)
-                            controller.selectTransitionHeader(t.info.fromSlideId, t.info.toSlideId)
-                            controller.onPointerSelection?.invoke()
-                            viewport.revealHeaderRange(t.info.startMs, t.info.startMs + t.info.segmentMs, surface)
+                            controller.activateHeaderTransition(t.info, surface)
                         }
                         .semantics { contentDescription = tooltipText }
                         .testTag("ciacola-header-transition-${t.info.fromSlideId}-${t.info.toSlideId}"),
@@ -847,7 +869,15 @@ internal fun TimelineHeaderBand(
                 modifier = Modifier
                     .offset { IntOffset(activeAddButtonLeft.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0)) },
             ) {
-                AddToSlideButton(controller, activeSlide.slideId, activeSlide.title, activeSlide.beatCount)
+                AddToSlideButton(
+                    controller = controller,
+                    slideId = activeSlide.slideId,
+                    slideTitle = activeSlide.title,
+                    beatCount = activeSlide.beatCount,
+                    open = addMenuOpen,
+                    onOpenChange = { addMenuOpen = it },
+                    focusModifier = Modifier.rovingFocusItem(roving, focusIndexOf("add:${activeSlide.slideId}"), focusRing),
+                )
             }
         }
 

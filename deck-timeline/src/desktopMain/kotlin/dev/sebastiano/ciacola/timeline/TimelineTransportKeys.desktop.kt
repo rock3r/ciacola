@@ -198,8 +198,8 @@ internal fun Modifier.timelinePanelCommandBindings(
     .shortcut(StudioActions.TimelineFindTrack, onInvoke = onFindTrack)
 
 /**
- * `Space` as play / pause on a focused track row: rows are focusable clickables, so a plain `Space`
- * would otherwise "click" the row again (`Enter` still selects it). Apply it before the row's clickable.
+ * `Space` as play / pause on the focused track list ([trackListFocusGroup]): the list leaves `Space`
+ * to this binding, so it plays as it does elsewhere in the timeline (`Enter` selects the highlighted row).
  */
 internal fun Modifier.trackRowSpaceBinding(controller: DocumentTimelineController): Modifier =
     shortcut(StudioActions.PlayPause) { controller.togglePlayback() }

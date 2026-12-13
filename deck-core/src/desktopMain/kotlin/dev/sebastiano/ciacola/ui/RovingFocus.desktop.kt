@@ -52,7 +52,9 @@ fun rememberRovingFocusState(): RovingFocusState = remember { RovingFocusState()
  * [columns]. On focus the highlight starts at [startIndex]; the arrow keys move it (skipping items
  * [isItemEnabled] rejects), `Home` and `End` jump to the ends, and `Enter` or `Space` calls
  * [onActivate] with the highlighted item. [onOtherKey] sees those key-downs first, such as `Left` and
- * `Right` in a one-column tree, and returns `true` for the ones it handled.
+ * `Right` in a one-column tree, and returns `true` for the ones it handled. Keys that [leavesKey]
+ * accepts are not claimed at all: they reach the outer keymap bindings, as they would from any other
+ * focused control (for example, a track list leaves `Space` to play and pause).
  *
  * The group's state description names the highlighted item and its position, for example
  * "Center, 5 of 9", so a screen reader announces each move. It reads [RovingFocusState.current]
@@ -67,12 +69,13 @@ fun Modifier.rovingFocusGroup(
     startIndex: () -> Int = { 0 },
     isItemEnabled: (Int) -> Boolean = { true },
     onOtherKey: (KeyEvent) -> Boolean = { false },
+    leavesKey: (KeyEvent) -> Boolean = { false },
     itemLabel: (Int) -> String,
     onActivate: (index: Int, event: KeyEvent) -> Unit,
 ): Modifier {
     val current = state.current
     val position = if (current in 0 until count) "${itemLabel(current)}, ${current + 1} of $count" else null
-    return rovingFocusGroupNode(state, count, name, position, columns, enabled, startIndex, isItemEnabled, onOtherKey, onActivate)
+    return rovingFocusGroupNode(state, count, name, position, columns, enabled, startIndex, isItemEnabled, onOtherKey, leavesKey, onActivate)
 }
 
 private fun Modifier.rovingFocusGroupNode(
@@ -85,6 +88,7 @@ private fun Modifier.rovingFocusGroupNode(
     startIndex: () -> Int,
     isItemEnabled: (Int) -> Boolean,
     onOtherKey: (KeyEvent) -> Boolean,
+    leavesKey: (KeyEvent) -> Boolean,
     onActivate: (index: Int, event: KeyEvent) -> Unit,
 ): Modifier = this
     .onFocusChanged { focus ->
@@ -96,7 +100,7 @@ private fun Modifier.rovingFocusGroupNode(
     }
     // The group owns its keys while focused, ahead of keymap commands: the arrows (even the ones that
     // do not move, so they never reach outer handlers such as stage nudging), Home, End, Enter and Space.
-    .claimKeyEvent(matcher = { event -> count > 0 && event.isRovingFocusKey() }) { event ->
+    .claimKeyEvent(matcher = { event -> count > 0 && event.isRovingFocusKey() && !leavesKey(event) }) { event ->
         if (onOtherKey(event)) return@claimKeyEvent
         val step = when (event.key) {
             Key.DirectionLeft -> if (columns > 1) -1 else null
@@ -137,9 +141,15 @@ private fun moveTo(state: RovingFocusState, target: Int, step: Int, count: Int, 
  * An item of a [rovingFocusGroup]: never a Tab stop of its own, and ringed in [ringColor] (see
  * [rememberAccessibleFocusRingColor]) while the group holds focus and [index] is the highlighted item.
  */
-fun Modifier.rovingFocusItem(state: RovingFocusState, index: Int, ringColor: Color, cornerRadius: Dp = 4.dp): Modifier = this
+fun Modifier.rovingFocusItem(
+    state: RovingFocusState,
+    index: Int,
+    ringColor: Color,
+    cornerRadius: Dp = 4.dp,
+    strokeWidth: Dp = 2.dp,
+): Modifier = this
     .focusProperties { canFocus = false }
-    .accessibleFocusRing(state.hasFocus && state.current == index, ringColor, cornerRadius)
+    .accessibleFocusRing(state.hasFocus && state.current == index, ringColor, cornerRadius, strokeWidth)
 
 private val RovingFocusKeys = setOf(
     Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,

@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -47,6 +46,7 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -85,8 +85,6 @@ import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -114,6 +112,8 @@ internal fun DocumentTrackRowItem(
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
     /** The rows the panel shows, in order: the range a `Shift`-click selects from. */
     orderedRows: () -> List<TimelineTrackRow> = { listOf(row) },
+    /** Makes the row an item of the track list's single Tab stop ([trackListFocusGroup]) and draws its ring. */
+    focusItem: Modifier = Modifier,
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
@@ -146,9 +146,7 @@ internal fun DocumentTrackRowItem(
     val menuAnchors = rememberTimelineRowAnchorTracker(row.trackId)
     // No Material ripple: the row shows hover, selection and keyboard focus itself, like a Jewel list.
     val rowInteraction = remember(row.trackId) { MutableInteractionSource() }
-    val rowFocused by rowInteraction.collectIsFocusedAsState()
     val isHovered = controller.hoveredTrackId == row.trackId
-    val focusRingColor = rememberAccessibleFocusRingColor()
 
     CiacolaContextMenuArea(
         entries = {
@@ -168,7 +166,7 @@ internal fun DocumentTrackRowItem(
                     else -> Color.Transparent
                 },
             )
-            .accessibleFocusRing(rowFocused, focusRingColor, cornerRadius = 0.dp, strokeWidth = 1.dp)
+            .then(focusItem)
             // Runs before the lane's handler below, which sets the bar when the click is on one.
             .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) {
                 if (it.buttons.isSecondaryPressed) {
@@ -180,7 +178,6 @@ internal fun DocumentTrackRowItem(
             .onPointerEvent(PointerEventType.Exit) {
                 if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
             }
-            .trackRowSpaceBinding(controller)
             .timelineRowMultiSelectClicks(controller, row.trackId) { latestOrderedRows() }
             .semantics { selected = isSelected }
             .then(
@@ -189,16 +186,12 @@ internal fun DocumentTrackRowItem(
                     Modifier.combinedClickable(
                         interactionSource = rowInteraction,
                         indication = null,
-                        onClick = {
-                            controller.selectLoop(ref.loopId)
-                            controller.onPointerSelection?.invoke()
-                        },
+                        onClick = { controller.activateTrackRow(row, ref) },
                         onDoubleClick = { controller.enterLoopSubComp(ref.loopId) },
                     )
                 } else {
                     Modifier.clickable(interactionSource = rowInteraction, indication = null) {
-                        controller.selectTrack(row.trackId, row.blocks.firstOrNull()?.id)
-                        controller.onPointerSelection?.invoke()
+                        controller.activateTrackRow(row, ref)
                     }
                 },
             )
@@ -249,7 +242,8 @@ internal fun DocumentTrackRowItem(
                     key = AllIconsKeys.Actions.Forward,
                     contentDescription = "Open loop timeline",
                     onClick = { controller.enterLoopSubComp(ref.loopId) },
-                    modifier = Modifier.testTag("ciacola-timeline-open-loop-${ref.loopId}"),
+                    // Not a Tab stop: from the keyboard, Enter selects the loop and its Animate pane opens it.
+                    modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-timeline-open-loop-${ref.loopId}"),
                     tooltip = { Text("Open loop timeline (or double-click the loop)") },
                 )
             }

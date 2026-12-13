@@ -770,21 +770,21 @@ class TimelineUiTest {
     }
 
     @Test
-    fun spaceOnAFocusedTrackRowPlaysInsteadOfReselectingIt() = runComposeUiTest {
+    fun spaceOnTheFocusedTrackListPlaysInsteadOfSelectingARow() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         controller.selectTracksForNode("s001", "s1:prose")
-        val trackId = (controller.selection as DocumentTimelineSelection.Track).trackId
         setTimelinePanel(controller, 1_200.dp)
-        val row = onNodeWithTag("ciacola-doc-track-row-$trackId", useUnmergedTree = true)
-        row.requestFocus()
+        // The track list is one Tab stop (#510): its rows never take focus themselves.
+        val list = onNodeWithTag("ciacola-doc-timeline-track-list", useUnmergedTree = true)
+        list.requestFocus()
         waitForIdle()
         runOnIdle { controller.clearSelection() }
-        row.performKeyInput { pressKey(Key.Spacebar) }
+        list.performKeyInput { pressKey(Key.Spacebar) }
         waitForIdle()
-        assertTrue(controller.isPlaying, "Space on a focused row plays")
-        assertEquals(DocumentTimelineSelection.None, controller.selection, "Space must not click (select) the row")
-        row.performKeyInput { pressKey(Key.Spacebar) }
+        assertTrue(controller.isPlaying, "Space on the focused track list plays")
+        assertEquals(DocumentTimelineSelection.None, controller.selection, "Space must not click (select) the highlighted row")
+        list.performKeyInput { pressKey(Key.Spacebar) }
         waitForIdle()
         assertFalse(controller.isPlaying)
     }

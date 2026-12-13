@@ -49,6 +49,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -508,6 +511,9 @@ fun DocumentTimelineStudioPanel(
                 if (filteredTracks.isEmpty()) {
                     TimelineEmptyState(controller, model.trackCount, Modifier.weight(1f).fillMaxWidth())
                 } else {
+                    // The track list is one Tab stop; its highlighted row follows the selection (#510).
+                    val trackRoving = rememberRovingFocusState()
+                    val trackRing = rememberAccessibleFocusRingColor()
                     fun selectTrackRowFromKeyboard(delta: Int) {
                         val currentTrackId = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
                         val curIdx = currentTrackId?.let(filteredTracks::indexOfRowShowing) ?: -1
@@ -522,6 +528,7 @@ fun DocumentTimelineStudioPanel(
                         } else {
                             controller.selectTrack(targetRow.trackId, targetRow.blocks.firstOrNull()?.id)
                         }
+                        trackRoving.current = nextIdx
                         scope.launch { listState.animateScrollToItem(nextIdx) }
                     }
                     LazyColumn(
@@ -543,6 +550,7 @@ fun DocumentTimelineStudioPanel(
                             .shortcut(StudioActions.TimelinePreviousTrack, enabled = !textInputHasFocus) {
                                 selectTrackRowFromKeyboard(-1)
                             }
+                            .trackListFocusGroup(controller, trackRoving, filteredTracks, model.trackRefsByTrackId)
                             .testTag("ciacola-doc-timeline-track-list"),
                     ) {
                         itemsIndexed(
@@ -572,6 +580,7 @@ fun DocumentTimelineStudioPanel(
                                     surface = surface,
                                     onActiveDragCursorChange = { activeDragCursor = it },
                                     orderedRows = { filteredTracks },
+                                    focusItem = Modifier.rovingFocusItem(trackRoving, idx, trackRing, cornerRadius = 0.dp, strokeWidth = 1.dp),
                                 )
                                 // Per-word rows: the words placed by hand, or every word while the
                                 // Animate pane shows the fragment bars.
