@@ -30,6 +30,12 @@ internal data class TimelinePanelModel(
     /** `Slide 3 · Title` for each presented slide, by scene index. */
     val slideGroupLabels: List<String>,
     val trackRefsByTrackId: Map<String, DocumentTimelineTrackRef>,
+    /** The track list's items, one per row in [rows] order, worked out once per change (#235). */
+    val listItems: List<TimelineTrackListItem>,
+    /** The keys of [rows], for the track list's single Tab stop. */
+    val rowKeys: List<String>,
+    /** The `All` scope's "No tracks on this slide" note, when it is shown. */
+    val noTracksNote: TimelineNoTracksNote?,
 ) {
     fun slideGroupLabel(sceneIndex: Int): String =
         slideGroupLabels.getOrNull(sceneIndex) ?: timelineSlideGroupLabel(null, sceneIndex)
@@ -45,20 +51,100 @@ internal fun DocumentTimelineController.timelinePanelModel(): TimelinePanelModel
         refs = refs,
     ) { ref -> timelineElementName(document, specimens, ref) }
     val activeHasOwnRows = docSnapshot.snapshot.tracks.any { timelineRowGroupScene(it, refs[it.trackId]) == sceneIndex }
+    val groupScenes = rows.map { timelineRowGroupScene(it, refs[it.trackId]) }
+    val noTracksMessage = if (activeHasOwnRows) "No matching tracks on this slide" else timelineNoTracksMessage(docSnapshot, sceneIndex)
+    val slideGroupLabels = document.slides.filterNot { it.skipped }
+        .mapIndexed { index, slide -> timelineSlideGroupLabel(slide, index, specimens) }
+    val allScope = trackFilterMode == TimelineTrackFilterMode.AllSlides
+    // In the `All` scope, the note sits where the active slide's rows would be: above the first row
+    // of a later slide, or at the end. It is shown only when the active slide lists no rows.
+    val noTracksBeforeRow = when {
+        !allScope || rows.isEmpty() || groupScenes.any { it == sceneIndex } -> -1
+        else -> groupScenes.indexOfFirst { it != null && it > sceneIndex }.let { if (it < 0) rows.size else it }
+    }
+    val listItems = rows.mapIndexed { index, row ->
+        val groupScene = groupScenes[index]
+        val opensGroup = allScope && groupScene != null && (index == 0 || groupScenes[index - 1] != groupScene)
+        TimelineTrackListItem(
+            row = row,
+            ref = refs[row.trackId],
+            noTracksNoteBefore = index == noTracksBeforeRow,
+            groupHeaderScene = groupScene.takeIf { opensGroup },
+            groupHeaderLabel = if (opensGroup) slideGroupLabels.getOrNull(groupScene!!) ?: timelineSlideGroupLabel(null, groupScene) else null,
+            expandableBlocks = row.blocks.mapNotNull { block ->
+                refs[block.trackId]?.takeIf { isExpandableTextTrack(it) }?.let { TimelineExpandableBlock(block, it) }
+            },
+        )
+    }
     return TimelinePanelModel(
         totalDurationMs = docSnapshot.snapshot.totalDurationMs,
         slideCount = docSnapshot.snapshot.slides.size,
         trackCount = docSnapshot.snapshot.tracks.size,
         rows = rows,
-        groupScenes = rows.map { timelineRowGroupScene(it, refs[it.trackId]) },
+        groupScenes = groupScenes,
         activeHasOwnRows = activeHasOwnRows,
         boundaryGuides = buildTimelineGuides(buildHeaderBandEntries(docSnapshot)),
-        noTracksMessage = if (activeHasOwnRows) "No matching tracks on this slide" else timelineNoTracksMessage(docSnapshot, sceneIndex),
-        slideGroupLabels = document.slides.filterNot { it.skipped }
-            .mapIndexed { index, slide -> timelineSlideGroupLabel(slide, index, specimens) },
+        noTracksMessage = noTracksMessage,
+        slideGroupLabels = slideGroupLabels,
         trackRefsByTrackId = refs,
+        listItems = listItems,
+        rowKeys = rows.map { it.trackId },
+        noTracksNote = if (noTracksBeforeRow < 0) null else TimelineNoTracksNote(
+            label = slideGroupLabels.getOrNull(sceneIndex) ?: timelineSlideGroupLabel(null, sceneIndex),
+            sceneIndex = sceneIndex,
+            message = noTracksMessage,
+            offersClearSearch = activeHasOwnRows,
+            atEnd = noTracksBeforeRow == rows.size,
+        ),
     )
 }
+
+/**
+ * One row of the track list, with everything its item shows worked out in advance: the list's
+ * `items` block only reads it, so it filters and allocates nothing per row (#235).
+ */
+@Immutable
+internal data class TimelineTrackListItem(
+    val row: TimelineTrackRow,
+    val ref: DocumentTimelineTrackRef?,
+    /** The "No tracks on this slide" note ([TimelinePanelModel.noTracksNote]) sits above this row. */
+    val noTracksNoteBefore: Boolean,
+    /** In the `All` scope, the slide whose group header opens with this row; otherwise `null`. */
+    val groupHeaderScene: Int?,
+    val groupHeaderLabel: String?,
+    /** This row's text bars that can show per-word rows. */
+    val expandableBlocks: List<TimelineExpandableBlock>,
+) {
+    val key: String get() = row.trackId
+
+    /** Items of the same type have the same layout, so the list reuses their slots. */
+    val contentType: String get() {
+        val opensGroup = groupHeaderScene != null || noTracksNoteBefore
+        val loop = ref is DocumentTimelineTrackRef.LoopTrackBar
+        return when {
+            opensGroup && loop -> "loop-row-opening-group"
+            opensGroup -> "track-row-opening-group"
+            loop -> "loop-row"
+            else -> "track-row"
+        }
+    }
+}
+
+/** A text bar of a row and its track, which can show per-word rows. */
+@Immutable
+internal data class TimelineExpandableBlock(val block: TimelineBlockBar, val ref: DocumentTimelineTrackRef)
+
+/** The `All` scope's note for an active slide that lists no rows of its own. */
+@Immutable
+internal data class TimelineNoTracksNote(
+    val label: String,
+    val sceneIndex: Int,
+    val message: String,
+    /** The slide has rows, but the search hides them: the note offers to clear the search. */
+    val offersClearSearch: Boolean,
+    /** No later slide lists rows either: the note closes the list. */
+    val atEnd: Boolean,
+)
 
 /** The [TimelinePanelModel] as state that changes only when what the panel shows changes. */
 @Composable

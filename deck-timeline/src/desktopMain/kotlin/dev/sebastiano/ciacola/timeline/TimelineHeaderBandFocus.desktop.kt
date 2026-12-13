@@ -46,8 +46,11 @@ internal sealed interface HeaderFocusItem {
 }
 
 /** Whether [this] join holds a transition that plays, rather than an empty seam that offers to add one. */
-internal fun HeaderBandEntry.Transition.hasActiveTransition(): Boolean =
-    info.transitionSpec.type != TransitionType.None && info.segmentMs > 0
+internal fun HeaderBandEntry.Transition.hasActiveTransition(): Boolean = info.hasActiveTransition()
+
+/** Whether [this] seam holds a transition that plays; an empty seam offers to add one. */
+internal fun DocumentTransitionHeaderInfo.hasActiveTransition(): Boolean =
+    transitionSpec.type != TransitionType.None && segmentMs > 0
 
 /** The tooltip and accessible name of a transition join. */
 internal fun headerTransitionLabel(t: HeaderBandEntry.Transition): String = if (t.hasActiveTransition()) {
@@ -96,14 +99,22 @@ internal fun DocumentTimelineController.activateHeaderBeat(info: DocumentBeatHea
     viewport.revealHeaderRange(info.startMs, info.startMs + info.segmentMs, surface)
 }
 
-/** A click on a transition join, or `Enter` / `Space` on it: seek there, select it and show it. */
+/**
+ * A click on a transition join, or `Enter` / `Space` on it: seek there, select it and show it. An empty
+ * seam also opens its Type picker ([requestAddTransition]).
+ */
 internal fun DocumentTimelineController.activateHeaderTransition(info: DocumentTransitionHeaderInfo, surface: TimelineSurface) {
     viewport.markSurfaceActive(surface)
-    // Keep 0 ms seams anchored to the outgoing slide so selecting a cut
-    // transition never accidentally highlights the next slide.
-    val seekMs = if (info.segmentMs > 0) info.startMs else (info.startMs - 1).coerceAtLeast(0)
-    seekToMs(seekMs, allowCrossSlide = true)
-    selectTransitionHeader(info.fromSlideId, info.toSlideId)
+    // An empty seam is an Add Transition button: it also opens the Type picker, as Edit ▸ Add
+    // Transition… does (#512). A seam that holds a transition only selects it.
+    val addsTransition = !info.hasActiveTransition() && !store.isReadOnly && requestAddTransition(info.fromSlideId)
+    if (!addsTransition) {
+        // Keep 0 ms seams anchored to the outgoing slide so selecting a cut
+        // transition never accidentally highlights the next slide.
+        val seekMs = if (info.segmentMs > 0) info.startMs else (info.startMs - 1).coerceAtLeast(0)
+        seekToMs(seekMs, allowCrossSlide = true)
+        selectTransitionHeader(info.fromSlideId, info.toSlideId)
+    }
     onPointerSelection?.invoke()
     viewport.revealHeaderRange(info.startMs, info.startMs + info.segmentMs, surface)
 }
