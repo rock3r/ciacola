@@ -784,6 +784,7 @@ class DocumentTimelineController(
             cancelActiveGesture()
             store.undo()
             refreshSnapshot()
+            pruneMissingSelection()
         }
     }
 
@@ -795,6 +796,7 @@ class DocumentTimelineController(
             cancelActiveGesture()
             store.redo()
             refreshSnapshot()
+            pruneMissingSelection()
         }
     }
 
