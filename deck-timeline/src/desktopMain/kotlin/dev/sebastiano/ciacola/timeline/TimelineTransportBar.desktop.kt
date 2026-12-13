@@ -131,9 +131,13 @@ fun transportBarLayoutFor(width: Dp): TransportBarLayout = TransportBarLayout(
     scopeInMenu = width < TRANSPORT_SCOPE_MIN_WIDTH,
 )
 
+/**
+ * The icon button of the timeline transport bar. The bottom dock's Issues tab uses it for its
+ * collapse control too, so both dock tabs close with the same control.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DocumentTransportIconButton(
+fun DocumentTransportIconButton(
     icon: IconKey,
     contentDescription: String,
     shortcut: String?,

@@ -1,0 +1,109 @@
+package dev.sebastiano.ciacola.inspector.lint
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+/** With no issues the Issues panel shows no severity filter, not four zero counts (#517). */
+@OptIn(ExperimentalTestApi::class)
+class IssuesFilterWithoutIssuesTest {
+
+    private val filterTags = LintSeverityFilter.entries.map { "ciacola-doc-lint-filter-${it.name.lowercase()}" }
+
+    private fun deck(withProblem: Boolean) = DeckDocument(
+        id = "issues-filter",
+        title = "Issues filter",
+        defaultTheme = "dark",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("canvas" to "#111827", "ink" to "#F8FAFC"))),
+        slides = listOf(
+            SlideSpec(
+                id = "s1",
+                title = "Welcome",
+                background = Fill.Solid("#111827"),
+                nodes = if (withProblem) {
+                    listOf(
+                        NodeSpec(
+                            id = "dim",
+                            frame = FrameSpec(x = 200.0, y = 400.0, w = 500.0, h = 80.0),
+                            text = TextPayload(value = RichTextValue.Plain("Barely visible"), color = "#111827", size = 40.0),
+                        ),
+                    )
+                } else {
+                    emptyList()
+                },
+            ),
+        ),
+    )
+
+    @Test
+    fun `the severity filter appears only once there are issues`() = runComposeUiTest {
+        val store = DeckDocumentStore(deck(withProblem = false), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_100.dp, 320.dp)) {
+                    DocumentDeckLintPanel(controller = controller, autoAuditCurrentSlide = false)
+                }
+            }
+        }
+        runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+        waitForIdle()
+        assertTrue(controller.issues.isEmpty(), "The clean slide has no issues: ${controller.issues.map { it.code }}")
+        for (tag in filterTags) onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
+        // The check buttons stay where they are.
+        onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).assertIsDisplayed()
+
+        runOnIdle { store.edit("Add a dim text") { deck(withProblem = true) } }
+        runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+        waitForIdle()
+        assertTrue(controller.issues.isNotEmpty())
+        for (tag in filterTags) onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** Saves the empty Issues panel when `CIACOLA_SHOTS_DIR` is set (#517 evidence). */
+    @Test
+    fun `save issues panel without issues screenshots`() {
+        val dir = System.getenv("CIACOLA_SHOTS_DIR")?.let(::File) ?: return
+        dir.mkdirs()
+        val suffix = System.getenv("CIACOLA_SHOTS_SUFFIX") ?: "after"
+        for (dark in listOf(true, false)) runComposeUiTest {
+            val store = DeckDocumentStore(deck(withProblem = false), initialLoad = DeckLoadState.Loaded)
+            val controller = DocumentDeckLintController(store)
+            setContent {
+                CiacolaJewelTheme(isDark = dark) {
+                    Box(Modifier.size(1_000.dp, 220.dp)) {
+                        DocumentDeckLintPanel(controller = controller, autoAuditCurrentSlide = false)
+                    }
+                }
+            }
+            runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+            waitForIdle()
+            val theme = if (dark) "dark" else "light"
+            ImageIO.write(onRoot().captureToImage().toAwtImage(), "png", File(dir, "issues-no-issues-$theme-$suffix.png"))
+        }
+    }
+}

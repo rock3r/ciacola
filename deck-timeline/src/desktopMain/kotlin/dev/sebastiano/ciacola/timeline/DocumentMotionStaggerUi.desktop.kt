@@ -3,6 +3,8 @@ package dev.sebastiano.ciacola.timeline
 import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
 import dev.sebastiano.ciacola.ui.numberScrubLabel
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
@@ -455,7 +458,16 @@ internal fun StaggerControlsSection(
     }
 }
 
-/** Compact `Element | Start` table: auto offsets read `Auto`, typing a value makes it manual. */
+/** Whether a participant's start time follows the stagger rule or a value the author typed. */
+internal enum class ParticipantDelayMode(val label: String) {
+    Auto("Auto"),
+    Manual("Manual"),
+}
+
+/**
+ * Compact `Element | Timing | Start` table. Every row has the same `Auto | Manual` segmented choice:
+ * `Auto` follows the stagger rule, `Manual` keeps the typed start. Typing a start also makes the row manual.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ParticipatingNodeManualDelaysSection(
@@ -467,14 +479,30 @@ private fun ParticipatingNodeManualDelaysSection(
     onResetManual: (nodeId: String) -> Unit,
 ) {
     val colors = JewelTheme.globalColors
+    val segmentedStyle = rememberInspectorRowSegmentedStyle()
     InspectorSection(title = "Elements · ${nodeIds.size}", testTag = "ciacola-animate-section-participants") {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Element", style = studioCaptionStyle(), color = colors.text.normal.copy(alpha = 0.78f), modifier = Modifier.weight(1f))
-            Text("Start", style = studioCaptionStyle(), color = colors.text.normal.copy(alpha = 0.78f))
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("ciacola-stagger-delay-header"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val headerColor = colors.text.normal.copy(alpha = 0.78f)
+            Text("Element", style = studioCaptionStyle(), color = headerColor, modifier = Modifier.weight(1f))
+            Text("Timing", style = studioCaptionStyle(), color = headerColor, modifier = Modifier.width(DelayModeColumnWidth))
+            // Right-aligned, like the start values under it.
+            Text(
+                "Start",
+                style = studioCaptionStyle(),
+                color = headerColor,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(DelayStartColumnWidth),
+            )
         }
         for (nodeId in nodeIds) {
             val manualMs = manualMap[nodeId]
-            val effectiveMs = manualMs ?: plannedDelayForNode(nodeId)
+            val plannedMs = plannedDelayForNode(nodeId)
+            val effectiveMs = manualMs ?: plannedMs
+            val mode = if (manualMs != null) ParticipantDelayMode.Manual else ParticipantDelayMode.Auto
             Row(
                 modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT).testTag("ciacola-stagger-node-row-$nodeId"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -483,16 +511,24 @@ private fun ParticipatingNodeManualDelaysSection(
                 Tooltip(tooltip = { Text(displayName(nodeId)) }, modifier = Modifier.weight(1f)) {
                     Text(displayName(nodeId), style = studioLabelStyle(), color = colors.text.normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (manualMs != null) {
-                    CompactToggleChip(
-                        label = "Manual",
-                        selected = true,
-                        onClick = { onResetManual(nodeId) },
-                        tag = "ciacola-stagger-reset-node-$nodeId",
-                    )
-                } else {
-                    Text("Auto", style = studioCaptionStyle(), color = colors.text.normal.copy(alpha = 0.78f), modifier = Modifier.testTag("ciacola-stagger-auto-$nodeId"))
-                }
+                InspectorChoiceControl(
+                    options = ParticipantDelayMode.entries,
+                    selected = mode,
+                    label = { it.label },
+                    description = { "${it.label} start, ${displayName(nodeId)}" },
+                    onSelect = { chosen ->
+                        when (chosen) {
+                            ParticipantDelayMode.Auto -> onResetManual(nodeId)
+                            // Pins the start where the rule puts it now; the field edits it from there.
+                            ParticipantDelayMode.Manual -> onSetManual(nodeId, plannedMs)
+                        }
+                    },
+                    controlTag = "ciacola-stagger-delay-mode-$nodeId",
+                    tag = { "ciacola-stagger-delay-mode-$nodeId-${it.name.lowercase()}" },
+                    textStyle = studioLabelStyle(),
+                    segmentedButtonStyle = segmentedStyle,
+                    modifier = Modifier.width(DelayModeColumnWidth),
+                )
                 InspectorNumberField(
                     label = "",
                     accessibleName = "Start, ${displayName(nodeId)}",
@@ -500,13 +536,16 @@ private fun ParticipatingNodeManualDelaysSection(
                     tag = "node-$nodeId",
                     onValueChange = { v, _ -> onSetManual(nodeId, v) },
                     suffix = "ms",
-                    modifier = Modifier.width(80.dp),
+                    modifier = Modifier.width(DelayStartColumnWidth),
                     textInputModifier = Modifier.studioTextInputFocus(),
                 )
             }
         }
     }
 }
+
+private val DelayModeColumnWidth = 112.dp
+private val DelayStartColumnWidth = 80.dp
 
 /**
  * Text fragment stagger for a text morph / delivery track. Per-fragment bars live in the timeline

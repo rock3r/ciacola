@@ -38,6 +38,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -162,6 +165,78 @@ internal fun phaseGridStepMs(maxMs: Int): Int = when {
     else -> 1_000
 }
 
+/** Space between two neighbouring labels on the phase ruler. */
+private val PHASE_RULER_LABEL_GAP = 6.dp
+
+/**
+ * The phase ruler's tick step for a ruler [widthPx] wide: the finest step, never finer than
+ * [phaseGridStepMs], at which every label ([labelWidthPx] wide) plus [gapPx] fits before the next
+ * tick. Like the master Timeline ruler ([chooseMasterRulerTickStepMs]), a long span or a narrow
+ * pane gets a coarser step instead of labels drawn over each other.
+ */
+internal fun phaseRulerStepMs(
+    maxMs: Int,
+    widthPx: Float,
+    gapPx: Float,
+    labelWidthPx: (tickMs: Int, stepMs: Int) -> Float,
+): Int {
+    val safeMaxMs = maxMs.coerceAtLeast(1)
+    val minStep = phaseGridStepMs(safeMaxMs)
+    var step = minStep
+    for (candidate in MASTER_RULER_TICK_STEPS_MS) {
+        if (candidate < minStep) continue
+        step = candidate
+        val spacingPx = candidate.toFloat() / safeMaxMs * widthPx
+        var widestPx = 0f
+        var tick = 0
+        while (tick <= safeMaxMs) {
+            widestPx = max(widestPx, labelWidthPx(tick, candidate))
+            tick += candidate
+        }
+        if (spacingPx >= widestPx + gapPx) return candidate
+    }
+    return step
+}
+
+/**
+ * The time labels over the phase lanes, at [stepMs]. A label is left out when it would run past
+ * the right edge or into the label before it, so labels never overlap.
+ */
+@Composable
+private fun PhaseRulerLabels(
+    maxMs: Int,
+    stepMs: Int,
+    tagPrefix: String,
+    style: TextStyle,
+    textMeasurer: TextMeasurer,
+    widthPx: Float,
+) {
+    val gapPx = with(LocalDensity.current) { PHASE_RULER_LABEL_GAP.toPx() }
+    val color = JewelTheme.globalColors.text.normal.copy(alpha = 0.7f)
+    var lastRightPx = Float.NEGATIVE_INFINITY
+    var tick = 0
+    while (tick <= maxMs) {
+        val label = formatTimelineRulerLabel(tick, stepMs, maxVisibleMs = maxMs)
+        val labelWidthPx = textMeasurer.measure(label, style, maxLines = 1).size.width.toFloat()
+        val xPx = (tick.toFloat() / maxMs.toFloat()) * widthPx
+        val fits = tick == 0 || (xPx + labelWidthPx <= widthPx && xPx >= lastRightPx + gapPx)
+        if (fits) {
+            Text(
+                text = label,
+                style = style,
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .offset { IntOffset(xPx.roundToInt(), 0) }
+                    .testTag("ciacola-$tagPrefix-phase-ruler-label-$tick"),
+            )
+            lastRightPx = xPx + labelWidthPx
+        }
+        tick += stepMs
+    }
+}
+
 internal fun effectiveTimingDurationMs(timing: Timing): Int {
     val curve = timing.curve
     return if (curve is Curve.Spring) {
@@ -200,7 +275,9 @@ internal fun InteractivePhaseBarsEditor(
     val enterT = resolvedPhases.enter
     val totalSpanMs = listOf(exitT, moveT, enterT).maxOf { (it.delayMs ?: 0) + effectiveTimingDurationMs(it) }
     val maxMs = phaseScaleMaxMs(totalSpanMs)
-    val gridStepMs = phaseGridStepMs(maxMs)
+    val rulerStyle = studioCaptionStyle().copy(fontSize = 10.sp, fontFeatureSettings = "tnum")
+    val textMeasurer = rememberTextMeasurer()
+    val labelGapPx = with(density) { PHASE_RULER_LABEL_GAP.toPx() }
 
     Column(
         modifier = Modifier
@@ -228,176 +305,126 @@ internal fun InteractivePhaseBarsEditor(
             )
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            // Shared time tick ruler across the top of the choreography card.
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(14.dp),
-            ) {
-                val widthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
-                var tick = 0
-                while (tick <= maxMs) {
-                    val xPx = ((tick.toFloat() / maxMs.toFloat()) * widthPx).roundToInt()
-                    if (xPx <= (widthPx - 28f).roundToInt() || tick == 0) {
-                        Text(
-                            text = formatTimelineRulerLabel(tick, gridStepMs, maxVisibleMs = maxMs),
-                            style = studioCaptionStyle().copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
-                            color = globalColors.text.normal.copy(alpha = 0.7f),
-                            maxLines = 1,
-                            modifier = Modifier.offset { IntOffset(xPx, 0) },
-                        )
-                    }
-                    tick += gridStepMs
+        // The ruler and the lanes share one width, so the tick step that keeps the labels apart is
+        // also the step of the lanes' gridlines.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val rulerWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+            val gridStepMs = remember(maxMs, rulerWidthPx, rulerStyle, textMeasurer, labelGapPx) {
+                phaseRulerStepMs(maxMs, rulerWidthPx, labelGapPx) { tick, step ->
+                    textMeasurer.measure(formatTimelineRulerLabel(tick, step, maxVisibleMs = maxMs), rulerStyle, maxLines = 1)
+                        .size.width.toFloat()
                 }
             }
-
-            for (phase in listOf(SlotPhase.Exit, SlotPhase.Move, SlotPhase.Enter)) {
-                val timing = when (phase) {
-                    SlotPhase.Exit -> exitT
-                    SlotPhase.Move -> moveT
-                    SlotPhase.Enter -> enterT
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                // Shared time tick ruler across the top of the choreography card.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .testTag("ciacola-$tagPrefix-phase-ruler"),
+                ) {
+                    PhaseRulerLabels(
+                        maxMs = maxMs,
+                        stepMs = gridStepMs,
+                        tagPrefix = tagPrefix,
+                        style = rulerStyle,
+                        textMeasurer = textMeasurer,
+                        widthPx = rulerWidthPx,
+                    )
                 }
-                val delayMs = timing.delayMs ?: 0
-                val durationMs = effectiveTimingDurationMs(timing)
-                val resolvedCurve = timing.curve
-                val accent = phaseAccentColor(phase)
 
-                var activeDragLabel by remember(tagPrefix, phase) { mutableStateOf<String?>(null) }
-                var activeDragAnchorPx by remember(tagPrefix, phase) { mutableIntStateOf(0) }
+                for (phase in listOf(SlotPhase.Exit, SlotPhase.Move, SlotPhase.Enter)) {
+                    val timing = when (phase) {
+                        SlotPhase.Exit -> exitT
+                        SlotPhase.Move -> moveT
+                        SlotPhase.Enter -> enterT
+                    }
+                    val delayMs = timing.delayMs ?: 0
+                    val durationMs = effectiveTimingDurationMs(timing)
+                    val resolvedCurve = timing.curve
+                    val accent = phaseAccentColor(phase)
 
-                Column {
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(16.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(globalColors.borders.normal.copy(alpha = 0.16f))
-                            .border(
-                                width = if (phase == selectedPhase) 2.dp else 1.dp,
-                                color = if (phase == selectedPhase) accent else globalColors.borders.normal.copy(alpha = 0.7f),
-                                shape = RoundedCornerShape(4.dp),
-                            )
-                            .semantics { selected = phase == selectedPhase }
-                            .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-lane"),
-                    ) {
-                        val trackWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
-                        val msPerPx = maxMs.toFloat() / trackWidthPx
-                        val barLeftPx = ((delayMs.toFloat() / maxMs.toFloat()) * trackWidthPx).roundToInt()
-                        val barWidthPx = ((durationMs.toFloat() / maxMs.toFloat()) * trackWidthPx)
-                            .roundToInt()
-                            .coerceAtLeast(18)
+                    var activeDragLabel by remember(tagPrefix, phase) { mutableStateOf<String?>(null) }
+                    var activeDragAnchorPx by remember(tagPrefix, phase) { mutableIntStateOf(0) }
 
-                        // Shared vertical time gridlines behind the lane bar.
-                        val gridColor = globalColors.borders.normal.copy(alpha = 0.45f)
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            var t = gridStepMs
-                            while (t < maxMs) {
-                                val gx = (t.toFloat() / maxMs.toFloat()) * size.width
-                                drawLine(
-                                    color = gridColor,
-                                    start = Offset(gx, 0f),
-                                    end = Offset(gx, size.height),
-                                    strokeWidth = 1f,
-                                )
-                                t += gridStepMs
-                            }
-                        }
-
-                        val latestDelayMs by rememberUpdatedState(delayMs)
-                        val latestDurationMs by rememberUpdatedState(durationMs)
-                        val latestCurve by rememberUpdatedState(resolvedCurve)
-                        val latestMsPerPx by rememberUpdatedState(msPerPx)
-                        val latestBarLeftPx by rememberUpdatedState(barLeftPx)
-                        val latestBarWidthPx by rememberUpdatedState(barWidthPx)
-                        val latestOnBegin by rememberUpdatedState(onBeginGesture)
-                        val latestOnCommit by rememberUpdatedState(onCommitGesture)
-                        val latestOnCancel by rememberUpdatedState(onCancelGesture)
-                        val latestOnPhaseUpdated by rememberUpdatedState(onPhaseUpdated)
-                        val latestOnSelected by rememberUpdatedState(onPhaseSelected)
-
-                        Box(
+                    Column {
+                        BoxWithConstraints(
                             modifier = Modifier
-                                .offset { IntOffset(barLeftPx, 0) }
-                                .width(with(density) { barWidthPx.toDp() })
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(accent.copy(alpha = 0.80f))
-                                // Keyed ONLY on stable phase identity so growing maxMs never cancels drag.
-                                .pointerInput(tagPrefix, phase) {
-                                    var dragBaseDelay = 0
-                                    var dragSeedDuration = 500
-                                    var dragSeedCurve: Curve? = null
-                                    var dragAccumPx = 0f
-                                    var gestureOpen = false
-                                    try {
-                                        detectHorizontalDragGestures(
-                                            onDragStart = {
-                                                dragBaseDelay = latestDelayMs
-                                                dragSeedDuration = latestDurationMs
-                                                dragSeedCurve = latestCurve
-                                                dragAccumPx = 0f
-                                                activeDragAnchorPx = latestBarLeftPx
-                                                activeDragLabel = "+${dragBaseDelay}ms"
-                                                gestureOpen = true
-                                                latestOnSelected(phase)
-                                                latestOnBegin(phase)
-                                            },
-                                            onDragEnd = {
-                                                activeDragLabel = null
-                                                gestureOpen = false
-                                                latestOnCommit()
-                                            },
-                                            onDragCancel = {
-                                                activeDragLabel = null
-                                                gestureOpen = false
-                                                latestOnCancel()
-                                            },
-                                            onHorizontalDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragAccumPx += dragAmount
-                                                val nextDelay = (((dragBaseDelay + (dragAccumPx * latestMsPerPx).roundToInt()) / 5) * 5)
-                                                    .coerceAtLeast(0)
-                                                activeDragAnchorPx = latestBarLeftPx
-                                                activeDragLabel = "+${nextDelay}ms"
-                                                latestOnPhaseUpdated(phase, nextDelay, dragSeedDuration, dragSeedCurve, true)
-                                            },
-                                        )
-                                    } finally {
-                                        if (gestureOpen) {
-                                            activeDragLabel = null
-                                            gestureOpen = false
-                                            latestOnCancel()
-                                        }
-                                    }
-                                }
-                                .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-bar"),
+                                .fillMaxWidth()
+                                .height(16.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(globalColors.borders.normal.copy(alpha = 0.16f))
+                                .border(
+                                    width = if (phase == selectedPhase) 2.dp else 1.dp,
+                                    color = if (phase == selectedPhase) accent else globalColors.borders.normal.copy(alpha = 0.7f),
+                                    shape = RoundedCornerShape(4.dp),
+                                )
+                                .semantics { selected = phase == selectedPhase }
+                                .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-lane"),
                         ) {
+                            val trackWidthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
+                            val msPerPx = maxMs.toFloat() / trackWidthPx
+                            val barLeftPx = ((delayMs.toFloat() / maxMs.toFloat()) * trackWidthPx).roundToInt()
+                            val barWidthPx = ((durationMs.toFloat() / maxMs.toFloat()) * trackWidthPx)
+                                .roundToInt()
+                                .coerceAtLeast(18)
+
+                            // Shared vertical time gridlines behind the lane bar.
+                            val gridColor = globalColors.borders.normal.copy(alpha = 0.45f)
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                var t = gridStepMs
+                                while (t < maxMs) {
+                                    val gx = (t.toFloat() / maxMs.toFloat()) * size.width
+                                    drawLine(
+                                        color = gridColor,
+                                        start = Offset(gx, 0f),
+                                        end = Offset(gx, size.height),
+                                        strokeWidth = 1f,
+                                    )
+                                    t += gridStepMs
+                                }
+                            }
+
+                            val latestDelayMs by rememberUpdatedState(delayMs)
+                            val latestDurationMs by rememberUpdatedState(durationMs)
+                            val latestCurve by rememberUpdatedState(resolvedCurve)
+                            val latestMsPerPx by rememberUpdatedState(msPerPx)
+                            val latestBarLeftPx by rememberUpdatedState(barLeftPx)
+                            val latestBarWidthPx by rememberUpdatedState(barWidthPx)
+                            val latestOnBegin by rememberUpdatedState(onBeginGesture)
+                            val latestOnCommit by rememberUpdatedState(onCommitGesture)
+                            val latestOnCancel by rememberUpdatedState(onCancelGesture)
+                            val latestOnPhaseUpdated by rememberUpdatedState(onPhaseUpdated)
+                            val latestOnSelected by rememberUpdatedState(onPhaseSelected)
+
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .width(8.dp)
+                                    .offset { IntOffset(barLeftPx, 0) }
+                                    .width(with(density) { barWidthPx.toDp() })
                                     .fillMaxHeight()
-                                    .background(Color.White.copy(alpha = 0.35f))
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(accent.copy(alpha = 0.80f))
+                                    // Keyed ONLY on stable phase identity so growing maxMs never cancels drag.
                                     .pointerInput(tagPrefix, phase) {
-                                        var resizeSeedDelay = 0
-                                        var resizeBaseDur = 0
-                                        var resizeSeedCurve: Curve? = null
-                                        var resizeAccumPx = 0f
+                                        var dragBaseDelay = 0
+                                        var dragSeedDuration = 500
+                                        var dragSeedCurve: Curve? = null
+                                        var dragAccumPx = 0f
                                         var gestureOpen = false
                                         try {
                                             detectHorizontalDragGestures(
                                                 onDragStart = {
-                                                    resizeSeedDelay = latestDelayMs
-                                                    resizeBaseDur = latestDurationMs
-                                                    resizeSeedCurve = latestCurve
-                                                    resizeAccumPx = 0f
-                                                    activeDragAnchorPx = latestBarLeftPx + latestBarWidthPx
-                                                    activeDragLabel = "${resizeBaseDur}ms"
+                                                    dragBaseDelay = latestDelayMs
+                                                    dragSeedDuration = latestDurationMs
+                                                    dragSeedCurve = latestCurve
+                                                    dragAccumPx = 0f
+                                                    activeDragAnchorPx = latestBarLeftPx
+                                                    activeDragLabel = "+${dragBaseDelay}ms"
                                                     gestureOpen = true
+                                                    latestOnSelected(phase)
                                                     latestOnBegin(phase)
                                                 },
                                                 onDragEnd = {
@@ -412,12 +439,12 @@ internal fun InteractivePhaseBarsEditor(
                                                 },
                                                 onHorizontalDrag = { change, dragAmount ->
                                                     change.consume()
-                                                    resizeAccumPx += dragAmount
-                                                    val nextDur = (((resizeBaseDur + (resizeAccumPx * latestMsPerPx).roundToInt()) / 5) * 5)
+                                                    dragAccumPx += dragAmount
+                                                    val nextDelay = (((dragBaseDelay + (dragAccumPx * latestMsPerPx).roundToInt()) / 5) * 5)
                                                         .coerceAtLeast(0)
-                                                    activeDragAnchorPx = latestBarLeftPx + latestBarWidthPx
-                                                    activeDragLabel = "${nextDur}ms"
-                                                    latestOnPhaseUpdated(phase, resizeSeedDelay, nextDur, resizeSeedCurve, true)
+                                                    activeDragAnchorPx = latestBarLeftPx
+                                                    activeDragLabel = "+${nextDelay}ms"
+                                                    latestOnPhaseUpdated(phase, nextDelay, dragSeedDuration, dragSeedCurve, true)
                                                 },
                                             )
                                         } finally {
@@ -428,43 +455,98 @@ internal fun InteractivePhaseBarsEditor(
                                             }
                                         }
                                     }
-                                    .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-resize"),
-                            )
-                        }
-
-                        // Floating ms readout anchored ABOVE the dragged bar so the cursor never covers it.
-                        // Jewel's popup container gives the native popup window rounded corners, border and
-                        // shadow; a bare popup opens a square window whose corners show black. The readout
-                        // never takes focus, so the drag keeps the pointer and the keys.
-                        val liveLabel = activeDragLabel
-                        if (liveLabel != null) {
-                            val liftPx = with(density) { 26.dp.roundToPx() }
-                            PopupContainer(
-                                onDismissRequest = {},
-                                horizontalAlignment = Alignment.Start,
-                                popupProperties = PopupProperties(focusable = false),
-                                popupPositionProvider = AnchorTopStartOffsetPositionProvider(
-                                    IntOffset(activeDragAnchorPx.coerceAtLeast(0), -liftPx),
-                                ),
-                                modifier = Modifier.testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-drag-readout"),
+                                    .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-bar"),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .width(8.dp)
+                                        .fillMaxHeight()
+                                        .background(Color.White.copy(alpha = 0.35f))
+                                        .pointerInput(tagPrefix, phase) {
+                                            var resizeSeedDelay = 0
+                                            var resizeBaseDur = 0
+                                            var resizeSeedCurve: Curve? = null
+                                            var resizeAccumPx = 0f
+                                            var gestureOpen = false
+                                            try {
+                                                detectHorizontalDragGestures(
+                                                    onDragStart = {
+                                                        resizeSeedDelay = latestDelayMs
+                                                        resizeBaseDur = latestDurationMs
+                                                        resizeSeedCurve = latestCurve
+                                                        resizeAccumPx = 0f
+                                                        activeDragAnchorPx = latestBarLeftPx + latestBarWidthPx
+                                                        activeDragLabel = "${resizeBaseDur}ms"
+                                                        gestureOpen = true
+                                                        latestOnBegin(phase)
+                                                    },
+                                                    onDragEnd = {
+                                                        activeDragLabel = null
+                                                        gestureOpen = false
+                                                        latestOnCommit()
+                                                    },
+                                                    onDragCancel = {
+                                                        activeDragLabel = null
+                                                        gestureOpen = false
+                                                        latestOnCancel()
+                                                    },
+                                                    onHorizontalDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        resizeAccumPx += dragAmount
+                                                        val nextDur = (((resizeBaseDur + (resizeAccumPx * latestMsPerPx).roundToInt()) / 5) * 5)
+                                                            .coerceAtLeast(0)
+                                                        activeDragAnchorPx = latestBarLeftPx + latestBarWidthPx
+                                                        activeDragLabel = "${nextDur}ms"
+                                                        latestOnPhaseUpdated(phase, resizeSeedDelay, nextDur, resizeSeedCurve, true)
+                                                    },
+                                                )
+                                            } finally {
+                                                if (gestureOpen) {
+                                                    activeDragLabel = null
+                                                    gestureOpen = false
+                                                    latestOnCancel()
+                                                }
+                                            }
+                                        }
+                                        .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-resize"),
+                                )
+                            }
+
+                            // Floating ms readout anchored ABOVE the dragged bar so the cursor never covers it.
+                            // Jewel's popup container gives the native popup window rounded corners, border and
+                            // shadow; a bare popup opens a square window whose corners show black. The readout
+                            // never takes focus, so the drag keeps the pointer and the keys.
+                            val liveLabel = activeDragLabel
+                            if (liveLabel != null) {
+                                val liftPx = with(density) { 26.dp.roundToPx() }
+                                PopupContainer(
+                                    onDismissRequest = {},
+                                    horizontalAlignment = Alignment.Start,
+                                    popupProperties = PopupProperties(focusable = false),
+                                    popupPositionProvider = AnchorTopStartOffsetPositionProvider(
+                                        IntOffset(activeDragAnchorPx.coerceAtLeast(0), -liftPx),
+                                    ),
+                                    modifier = Modifier.testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-drag-readout"),
                                 ) {
-                                    // The phase colour marks the phase; the text uses the popup's text colour,
-                                    // which reads on both the dark and the light popup background.
-                                    Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(accent))
-                                    Text(
-                                        text = "${phase.name} $liveLabel",
-                                        style = JewelTheme.typography.small.copy(
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.SemiBold,
-                                        ),
-                                        color = JewelTheme.globalColors.text.normal,
-                                        maxLines = 1,
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        // The phase colour marks the phase; the text uses the popup's text colour,
+                                        // which reads on both the dark and the light popup background.
+                                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(accent))
+                                        Text(
+                                            text = "${phase.name} $liveLabel",
+                                            style = JewelTheme.typography.small.copy(
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            color = JewelTheme.globalColors.text.normal,
+                                            maxLines = 1,
+                                        )
+                                    }
                                 }
                             }
                         }
