@@ -3,15 +3,15 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,41 +30,55 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.GroupHeader
+import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.ListItemState
 import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.simpleListItemStyle
 
 /**
@@ -89,16 +103,19 @@ internal data class PreviewBrowserItem<T>(
 @Immutable
 internal data class PreviewBrowserGroup<T>(val key: String, val label: String, val tag: String, val items: List<PreviewBrowserItem<T>>)
 
+/** The row the pointer or the keys moved to, and the search it was moved in. */
+@Immutable
+private data class PinnedRow(val key: String, val query: String)
+
 /**
  * A searchable list of choices, each with an animated preview tile, in a popup anchored to the
- * picker that opens it. Typing filters ([groupsFor] gets the query), `↑`/`↓` move the highlight,
- * Enter picks the highlighted choice (or the first match of a search), Esc closes. Enter with no
- * search and no highlight keeps the current choice and only closes. The hovered or highlighted
- * choice plays in its [tile] and, through [stagePreview], on stage
- * ([DocumentTimelineController.stagePreview]) once the pointer or the keys rest on it for
- * [STAGE_PREVIEW_SETTLE_MS]; a new choice restarts it from the beginning. The stage preview ends
- * when nothing is highlighted or the popup closes. Picking closes the popup, then calls [onPick]
- * once.
+ * picker that opens it. One row is active: it is highlighted, its tile plays, and Enter applies it.
+ * The list opens scrolled to the current choice, with that row active. The pointer and `↑`/`↓`
+ * both move the active row. Typing filters ([groupsFor] gets the query) and makes the first match
+ * active. Esc closes. Once the pointer or the keys moved the active row and it stays the same for
+ * [STAGE_PREVIEW_SETTLE_MS], it also plays on stage through [stagePreview]
+ * ([DocumentTimelineController.stagePreview]); a new row restarts it from the beginning. The stage
+ * preview ends when the popup closes. Picking closes the popup, then calls [onPick] once.
  */
 @Composable
 internal fun <T> PreviewBrowserPopup(
@@ -122,19 +139,40 @@ internal fun <T> PreviewBrowserPopup(
     val items = remember(groups) { groups.flatMap { it.items } }
     val choices = remember(items) { items.filter { it.isEnabled } }
     val searchFocus = remember { FocusRequester() }
-    val listState = rememberLazyListState()
-    // The choice the keys moved to, and the one under the pointer: the pointer wins while it is there.
-    var keyed by remember { mutableStateOf<String?>(null) }
-    var hovered by remember { mutableStateOf<String?>(null) }
-    val highlighted = choices.firstOrNull { it.key == keyed }
-    val active = choices.firstOrNull { it.key == hovered } ?: highlighted
+    // The list opens with the current choice in view, one row below its top.
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = remember { previewListOpeningIndex(groups) })
+    val scope = rememberCoroutineScope()
+    // The one active row. The pointer and the keys pin it; a new search drops the pin.
+    var pinned by remember { mutableStateOf<PinnedRow?>(null) }
+    val active = previewBrowserActiveChoice(choices, pinned?.takeIf { it.query == query }?.key, query)
+    // The stage shows the deck until the pointer or the keys move the active row.
+    var moved by remember { mutableStateOf(false) }
+    // A new search can make a row active that is out of view (the first match): scroll to it, so
+    // Enter never applies a row the list does not show.
+    // The list already opens on the active row, so only later query changes need a reveal. The
+    // flag is one-shot: clearing a search back to the opening query must still reveal the row.
+    val opening = remember { booleanArrayOf(true) }
+    LaunchedEffect(query) {
+        // A pin belongs to the search it was made in. Drop it for good once the search changes, so
+        // going back to that search makes its first match active, not the old pin. (Until this
+        // runs, the query check above already ignores the old pin.)
+        if (pinned?.query != query) pinned = null
+        if (opening[0]) {
+            opening[0] = false
+            return@LaunchedEffect
+        }
+        val key = active?.key ?: return@LaunchedEffect
+        val count = groups.size + items.size
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == count }
+        listState.reveal(groups, key)
+    }
 
     // The stage preview this browser shows, and whether a choice was picked (its play-on-choose
     // preview then owns the stage).
     val shown = remember { arrayOfNulls<StagePreview>(1) }
     var picked by remember { mutableStateOf(false) }
     if (stagePreview != null) {
-        val preview = active?.let { stagePreview(it.value) }
+        val preview = if (moved) active?.let { stagePreview(it.value) } else null
         LaunchedEffect(preview) {
             if (preview == shown[0]) return@LaunchedEffect
             // Wait for the pointer (or the arrow keys) to settle, so the rows it only crosses do
@@ -159,16 +197,29 @@ internal fun <T> PreviewBrowserPopup(
         onPick(item.value)
     }
 
+    // The list's pointer handler keeps the first `activate` it was given, so read the search and
+    // the choices as they are now, not as they were when that handler started.
+    val currentQuery by rememberUpdatedState(query)
+    val currentChoices by rememberUpdatedState(choices)
+
+    fun activate(key: String) {
+        if (currentChoices.none { it.key == key }) return
+        pinned = PinnedRow(key, currentQuery)
+        moved = true
+    }
+
     fun move(step: Int) {
         // The arrow keys move between the choices that can be picked, past any disabled one.
         if (choices.isEmpty()) return
-        val from = choices.indexOf(highlighted)
+        val from = choices.indexOf(active)
         val next = when {
             from >= 0 -> (from + step).coerceIn(0, choices.lastIndex)
-            step > 0 -> choices.indexOfFirst { it.isCurrent }.coerceAtLeast(0)
+            step > 0 -> 0
             else -> choices.lastIndex
         }
-        keyed = choices[next].key
+        val key = choices[next].key
+        activate(key)
+        scope.launch { listState.reveal(groups, key) }
     }
 
     fun onKey(ev: KeyEvent): Boolean {
@@ -178,7 +229,7 @@ internal fun <T> PreviewBrowserPopup(
             ev.key == Key.DirectionUp -> { move(-1); true }
             ev.key == Key.Escape -> { onDismiss(); true }
             ev.key.isEnterKey() -> {
-                val choice = previewBrowserEnterChoice(choices, highlighted, query)
+                val choice = previewBrowserEnterChoice(choices, active, query)
                 if (choice != null) pick(choice) else onDismiss()
                 true
             }
@@ -205,7 +256,7 @@ internal fun <T> PreviewBrowserPopup(
                             .fillMaxWidth()
                             .focusRequester(searchFocus)
                             // The field keeps the focus while ↑/↓ move through the list, so typing
-                            // still filters; Enter takes the highlighted choice or the first match.
+                            // still filters; Enter applies the active row.
                             .onPreviewKeyEvent(::onKey)
                             .studioTextInputFocus()
                             .testTag("$tagPrefix-search"),
@@ -227,11 +278,9 @@ internal fun <T> PreviewBrowserPopup(
                         groups = groups,
                         listState = listState,
                         activeKey = active?.key,
-                        keyedKey = highlighted?.key,
                         tagPrefix = tagPrefix,
                         tile = tile,
-                        onHover = { key, isHovered -> if (isHovered) hovered = key else if (hovered == key) hovered = null },
-                        onFocus = { keyed = it },
+                        onPoint = ::activate,
                         onPick = ::pick,
                     )
                 }
@@ -242,8 +291,23 @@ internal fun <T> PreviewBrowserPopup(
 }
 
 /**
+ * The active row of a [PreviewBrowserPopup]: the [pinnedKey] row (where the pointer or the keys
+ * moved), else the first match of a non-blank [query], else the current choice. Only a choice that
+ * can be picked is ever active.
+ */
+internal fun <T> previewBrowserActiveChoice(
+    choices: List<PreviewBrowserItem<T>>,
+    pinnedKey: String?,
+    query: String,
+): PreviewBrowserItem<T>? {
+    val enabled = choices.filter { it.isEnabled }
+    return enabled.firstOrNull { it.key == pinnedKey }
+        ?: if (query.isNotBlank()) enabled.firstOrNull() else enabled.firstOrNull { it.isCurrent }
+}
+
+/**
  * The choice Enter takes in a [PreviewBrowserPopup]: the [highlighted] one, else the first match
- * of a non-blank [query]. With no highlight and no search it is `null`, so the current choice stays.
+ * of a non-blank [query]. With no highlight and no search it is `null`, so the browser only closes.
  */
 internal fun <T> previewBrowserEnterChoice(
     items: List<PreviewBrowserItem<T>>,
@@ -251,53 +315,117 @@ internal fun <T> previewBrowserEnterChoice(
     query: String,
 ): PreviewBrowserItem<T>? = highlighted?.takeIf { it.isEnabled } ?: if (query.isNotBlank()) items.firstOrNull { it.isEnabled } else null
 
+/**
+ * The first list item a browser of [groups] shows when it opens: the row above the current choice
+ * (or its group's header), so the current choice is in view with one row of context.
+ */
+internal fun <T> previewListOpeningIndex(groups: List<PreviewBrowserGroup<T>>): Int {
+    val index = previewListIndexOf(groups) { it.isCurrent } ?: return 0
+    return (index - 1).coerceAtLeast(0)
+}
+
+/** The index in the lazy list (each group adds its header before its items) of the first item that matches. */
+private fun <T> previewListIndexOf(groups: List<PreviewBrowserGroup<T>>, matches: (PreviewBrowserItem<T>) -> Boolean): Int? {
+    var index = 0
+    for (group in groups) {
+        index++
+        val at = group.items.indexOfFirst(matches)
+        if (at >= 0) return index + at
+        index += group.items.size
+    }
+    return null
+}
+
+/** Scrolls the least distance that shows the whole row [key]. */
+private suspend fun <T> LazyListState.reveal(groups: List<PreviewBrowserGroup<T>>, key: String) {
+    val index = previewListIndexOf(groups) { it.key == key } ?: return
+    val info = layoutInfo
+    val shown = info.visibleItemsInfo.firstOrNull { it.index == index }
+    when {
+        shown == null -> animateScrollToItem((index - 1).coerceAtLeast(0))
+        shown.offset < info.viewportStartOffset -> animateScrollBy((shown.offset - info.viewportStartOffset).toFloat())
+        shown.offset + shown.size > info.viewportEndOffset ->
+            animateScrollBy((shown.offset + shown.size - info.viewportEndOffset).toFloat())
+    }
+}
+
+/**
+ * The list's height: as many whole items as fit in [LIST_MAX_HEIGHT] from [first] on (or, near
+ * the end, before it), so the list never ends on a cut row when it opens.
+ */
+private fun <T> Density.previewListHeight(groups: List<PreviewBrowserGroup<T>>, first: Int): Dp {
+    val heights = groups.flatMap { group -> listOf(HEADER_HEIGHT.roundToPx()) + group.items.map { ROW_HEIGHT.roundToPx() } }
+    if (heights.isEmpty()) return 0.dp
+    val gap = ROW_GAP.roundToPx()
+    val max = LIST_MAX_HEIGHT.roundToPx()
+    var total = 0
+    fun fits(i: Int) = total + (if (total > 0) gap else 0) + heights[i] <= max
+    fun add(i: Int) { total += (if (total > 0) gap else 0) + heights[i] }
+    val start = first.coerceIn(0, heights.lastIndex)
+    var i = start
+    while (i <= heights.lastIndex && fits(i)) add(i++)
+    if (i > heights.lastIndex) {
+        var j = start - 1
+        while (j >= 0 && fits(j)) add(j--)
+    }
+    // A single item taller than the list still shows (cut), rather than an empty list.
+    return (if (total > 0) total else max).toDp()
+}
+
 @Composable
 private fun <T> PreviewList(
     groups: List<PreviewBrowserGroup<T>>,
     listState: LazyListState,
     activeKey: String?,
-    keyedKey: String?,
     tagPrefix: String,
     tile: @Composable (PreviewBrowserItem<T>, Boolean) -> Unit,
-    onHover: (String, Boolean) -> Unit,
-    onFocus: (String) -> Unit,
+    onPoint: (String) -> Unit,
     onPick: (PreviewBrowserItem<T>) -> Unit,
 ) {
-    // Keep the choice the keys moved to in view (each group adds its header before its items).
-    LaunchedEffect(keyedKey, groups) {
-        val target = keyedKey ?: return@LaunchedEffect
-        var index = 0
-        for (group in groups) {
-            index++
-            val at = group.items.indexOfFirst { it.key == target }
-            if (at >= 0) {
-                index += at
-                val info = listState.layoutInfo
-                val fullyVisible = info.visibleItemsInfo.any {
-                    it.index == index && it.offset >= 0 && it.offset + it.size <= info.viewportEndOffset
-                }
-                if (!fullyVisible) listState.animateScrollToItem((index - 1).coerceAtLeast(0))
-                return@LaunchedEffect
-            }
-            index += group.items.size
-        }
+    val density = LocalDensity.current
+    val height = remember(groups, density) {
+        val first = Snapshot.withoutReadObservation { listState.firstVisibleItemIndex }
+        density.previewListHeight(groups, first)
     }
+    val latestOnPoint by rememberUpdatedState(onPoint)
     LazyColumn(
         state = listState,
-        modifier = Modifier.fillMaxWidth().heightIn(max = LIST_MAX_HEIGHT).testTag("$tagPrefix-list"),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = height)
+            // The row under the pointer becomes active only when the pointer itself moves: rows
+            // that scroll under a pointer at rest (after an arrow key) do not take over.
+            .pointerInput(listState) {
+                var last: Offset? = null
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Exit) last = null
+                        if (event.type != PointerEventType.Move && event.type != PointerEventType.Enter) continue
+                        val position = event.changes.firstOrNull()?.position ?: continue
+                        if (position == last) continue
+                        last = position
+                        val y = position.y.toInt()
+                        val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
+                        (row?.key as? String)?.let { latestOnPoint(it) }
+                    }
+                }
+            }
+            .testTag("$tagPrefix-list"),
+        verticalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
         for (group in groups) {
             item(key = "header-${group.key}") {
-                GroupHeader(text = group.label, modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag(group.tag))
+                Box(Modifier.fillMaxWidth().height(HEADER_HEIGHT), contentAlignment = Alignment.BottomStart) {
+                    GroupHeader(text = group.label, modifier = Modifier.fillMaxWidth().testTag(group.tag))
+                }
             }
             items(group.items, key = { it.key }) { item ->
                 PreviewRow(
                     item = item,
                     isActive = item.key == activeKey,
                     tile = tile,
-                    onHover = { onHover(item.key, it) },
-                    onFocus = { onFocus(item.key) },
+                    onFocus = { onPoint(item.key) },
                     onClick = { onPick(item) },
                 )
             }
@@ -306,48 +434,42 @@ private fun <T> PreviewList(
 }
 
 /**
- * One choice: its preview, name and caption. The preview plays only while the choice is active
- * (hovered, focused, or highlighted with the arrow keys); otherwise it rests on one telling frame.
+ * One choice: its preview, name and caption. Only the active row is highlighted, and only its
+ * preview plays; every other preview rests on one readable frame. The current choice carries a
+ * check mark.
  */
 @Composable
 private fun <T> PreviewRow(
     item: PreviewBrowserItem<T>,
     isActive: Boolean,
     tile: @Composable (PreviewBrowserItem<T>, Boolean) -> Unit,
-    onHover: (Boolean) -> Unit,
     onFocus: () -> Unit,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
     val focused by interaction.collectIsFocusedAsState()
-    val latestOnHover by rememberUpdatedState(onHover)
     val latestOnFocus by rememberUpdatedState(onFocus)
-    LaunchedEffect(hovered) { latestOnHover(hovered) }
     LaunchedEffect(focused) { if (focused) latestOnFocus() }
-    DisposableEffect(Unit) { onDispose { latestOnHover(false) } }
     val enabled = item.isEnabled
     val listStyle = JewelTheme.simpleListItemStyle
-    val state = ListItemState(isSelected = item.isCurrent, isActive = item.isCurrent || isActive)
-    val background = when {
-        item.isCurrent -> listStyle.colors.backgroundFor(state).value
-        isActive || focused -> JewelTheme.globalColors.text.normal.copy(alpha = if (JewelTheme.isDark) 0.10f else 0.07f)
-        else -> listStyle.colors.backgroundFor(state).value
-    }
+    val state = ListItemState(isSelected = isActive, isActive = isActive)
+    val background = listStyle.colors.backgroundFor(state).value
     val shape = RoundedCornerShape(listStyle.metrics.selectionBackgroundCornerSize)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .height(ROW_HEIGHT)
             .clip(shape)
             .background(background, shape)
-            .hoverable(interaction, enabled = enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .semantics {
-                selected = item.isCurrent
-                contentDescription = item.disabledReason?.let { "${item.name}, $it" } ?: item.name
+                // The active row is the selected option: the one Enter applies.
+                selected = isActive
+                val name = if (item.isCurrent) "${item.name}, current" else item.name
+                contentDescription = item.disabledReason?.let { "$name, $it" } ?: name
                 if (!enabled) disabled()
             }
-            .padding(4.dp)
+            .padding(ROW_PADDING)
             .testTag(item.tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -362,7 +484,7 @@ private fun <T> PreviewRow(
             contentAlignment = Alignment.Center,
         ) {
             // A disabled choice rests on its still frame: it never plays.
-            tile(item, enabled && (isActive || hovered || focused))
+            tile(item, enabled && isActive)
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -383,20 +505,27 @@ private fun <T> PreviewRow(
                 )
             }
         }
+        if (item.isCurrent) {
+            Icon(AllIconsKeys.Actions.Checked, contentDescription = null, modifier = Modifier.testTag("${item.tag}-current"))
+        }
     }
 }
 
-/** The tile's size: big enough to read a sample word and see the motion. */
-internal val PREVIEW_WIDTH = 160.dp
-internal val PREVIEW_HEIGHT = 90.dp
+/** The tile's size: small enough for about six rows, big enough to read the sample word. */
+internal val PREVIEW_WIDTH = 112.dp
+internal val PREVIEW_HEIGHT = 63.dp
+private val ROW_PADDING = 4.dp
+private val ROW_HEIGHT = PREVIEW_HEIGHT + ROW_PADDING * 2
+private val ROW_GAP = 2.dp
+private val HEADER_HEIGHT = 28.dp
 private val BROWSER_WIDTH = 400.dp
 
 /** How faint a disabled choice's preview tile is. */
 private const val DISABLED_TILE_ALPHA = 0.4f
 
 /**
- * How long the hovered or highlighted choice must stay the same before the stage plays it: long
- * enough to pass over a row on the way to another, short enough to feel immediate.
+ * How long the active choice must stay the same before the stage plays it: long enough to pass
+ * over a row on the way to another, short enough to feel immediate.
  */
 internal const val STAGE_PREVIEW_SETTLE_MS = 150L
 private val LIST_MAX_HEIGHT = 500.dp

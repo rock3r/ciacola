@@ -161,9 +161,23 @@ internal object TransitionCatalog {
         TransitionPreviewRequest(
             TransitionSpec(type = type, via = if (type == TransitionType.Zoom) TRANSITION_PREVIEW_ZOOM_VIA else null),
             sweepMs = if (type == TransitionType.None) 400 else 900,
-            // Mid-way a fade through colour is only the colour: rest a little earlier, where both slides show.
-            stillFraction = 0.35f,
+            stillFraction = restFraction(type),
         )
+
+    /**
+     * Where a tile of [type] rests: a frame in the middle of the transition that shows how this
+     * type differs from the others, with both sample slides partly visible and no letter cut.
+     * A cut has no middle, so it rests on the second slide. Halfway through a fade through colour
+     * is only the colour, so it rests where the first slide fades out.
+     */
+    fun restFraction(type: TransitionType): Float = when (type) {
+        TransitionType.None -> 1f
+        TransitionType.FadeThroughColor -> 0.3f
+        TransitionType.MagicMove, TransitionType.Slide -> 0.4f
+        TransitionType.Flip -> 0.6f
+        TransitionType.Dissolve, TransitionType.Push, TransitionType.Reveal, TransitionType.Wipe, TransitionType.Iris,
+        TransitionType.Split, TransitionType.Scale, TransitionType.Cube, TransitionType.Zoom -> 0.5f
+    }
 }
 
 /** Previews of every transition type, keyed by its name. For tools and tests. */

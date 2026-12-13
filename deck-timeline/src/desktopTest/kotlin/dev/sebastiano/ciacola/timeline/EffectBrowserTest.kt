@@ -141,7 +141,7 @@ class EffectBrowserTest {
     }
 
     @Test
-    fun `enter in the effect picker with no search and no highlight keeps the current effect`() = runComposeUiTest {
+    fun `Enter as the effect picker opens applies the current effect, so the effect stays`() = runComposeUiTest {
         val controller = TimelineFixtures.controller()
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         val track = controller.snapshot.trackRefsByTrackId.values

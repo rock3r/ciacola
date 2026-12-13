@@ -267,14 +267,11 @@ internal object EffectCatalog {
             build = build,
             subject = subject,
             sweepMs = sweep.coerceIn(MIN_SWEEP_MS, MAX_SWEEP_MS),
-            // An instant effect has no middle: it rests on its result.
-            stillFraction = when {
-                decl.defaultDurationMs <= 0 -> 1f
-                else -> when (entry.kind) {
-                    BuildEffectEdits.Kind.Enter -> 0.45f
-                    BuildEffectEdits.Kind.Emphasis -> 0.3f
-                    BuildEffectEdits.Kind.Exit -> 0.4f
-                }
+            // A tile at rest shows a readable frame, never a word cut mid-motion: an entrance and
+            // an emphasis rest on their last frame, an exit on its last frame before it leaves.
+            stillFraction = when (entry.kind) {
+                BuildEffectEdits.Kind.Exit -> if (decl.defaultDurationMs <= 0) 1f else 0f
+                else -> 1f
             },
         )
     }
