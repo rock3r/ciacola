@@ -19,8 +19,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 
 /**
@@ -85,18 +87,29 @@ fun ExternalReloadShimmerDriver(reloadCount: () -> Long, state: ExternalReloadSh
     LaunchedEffect(state, count) { state.observe(count) }
     DisposableEffect(state) { onDispose { state.forgetBaseline() } }
     val sweep = state.sweepCount
+    val reducedMotion = LocalStudioMotion.current.isReduced
     LaunchedEffect(state, sweep) {
         // Remounting the driver (for example, after presenting) must not replay a sweep it already ran.
         if (!state.claimSweep(sweep)) return@LaunchedEffect
         try {
-            animate(0f, 1f, animationSpec = tween(ExternalReloadShimmerState.SWEEP_MILLIS, easing = LinearEasing)) { value, _ ->
-                state.progress = value
+            if (reducedMotion) {
+                // Reduce motion: the border shows still, with its light at the middle, for as long as a sweep.
+                state.progress = REDUCED_MOTION_PROGRESS
+                delay(ExternalReloadShimmerState.SWEEP_MILLIS.toLong())
+            } else {
+                // No StudioMotion value fits a light that travels around the window: it keeps its own duration.
+                animate(0f, 1f, animationSpec = tween(ExternalReloadShimmerState.SWEEP_MILLIS, easing = LinearEasing)) { value, _ ->
+                    state.progress = value
+                }
             }
         } finally {
             state.progress = ExternalReloadShimmerState.IDLE
         }
     }
 }
+
+/** Where the still border's light sits with Reduce motion on: the middle, at full strength. */
+private const val REDUCED_MOTION_PROGRESS = 0.5f
 
 /**
  * Draws the reload sweep over the content as a thin border just inside the bounds. It only draws,

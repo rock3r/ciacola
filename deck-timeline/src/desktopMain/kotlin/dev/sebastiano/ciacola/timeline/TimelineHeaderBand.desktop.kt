@@ -1,8 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -70,12 +68,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalWindowInfo
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.MeasuredMaxWidth
 import dev.sebastiano.ciacola.ui.measureMaxWidth
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -136,7 +134,8 @@ internal fun TimelineHeaderBand(
     val accent = studioAccentColor()
     val isDark = JewelTheme.isDark
     val transitionAccent = timelineTransitionAccent(isDark)
-    val reducedMotion = LocalReducedMotion.current || controller.isReducedMotion
+    // The window's motion values: every one of them is snap() with Reduce motion on (#507).
+    val motion = LocalStudioMotion.current
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val textCache = remember(textMeasurer) { TimelineTextLayoutCache(maxEntries = 512) }
@@ -195,12 +194,9 @@ internal fun TimelineHeaderBand(
     var lastHoveredExistingKey by remember { mutableStateOf<String?>(null) }
     if (hoveredExistingKey != null) lastHoveredExistingKey = hoveredExistingKey
 
-    val expressiveSpec = remember(reducedMotion) {
-        if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.56f, stiffness = 420f)
-    }
-    val subtleHoverSpec = remember(reducedMotion) {
-        if (reducedMotion) snap<Float>() else spring(dampingRatio = 0.85f, stiffness = 500f)
-    }
+    // The empty seam's `+` grows under the pointer (Affordance); a transition's hover only fades (Quick).
+    val expressiveSpec = motion.affordance
+    val subtleHoverSpec = motion.quick
     val hoveredEmptySpring by animateFloatAsState(
         targetValue = if (hoveredEmptyKey != null) 1f else 0f,
         animationSpec = expressiveSpec,

@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -225,14 +226,15 @@ internal fun DocumentLayersTree(
             val roving = rememberRovingFocusState()
             val ring = rememberAccessibleFocusRingColor()
             val rowHeightPx = with(LocalDensity.current) { LAYER_ROW_HEIGHT_DP.dp.roundToPx() }
-            // Keep the highlighted row in view while the arrows move it.
+            // Keep the highlighted row in view while the arrows move it (StudioMotion.Layout).
+            val motion = LocalStudioMotion.current
             LaunchedEffect(roving.current, roving.hasFocus) {
                 if (!roving.hasFocus) return@LaunchedEffect
                 val top = roving.current * rowHeightPx
                 val viewport = scroll.viewportSize
                 when {
-                    top < scroll.value -> scroll.animateScrollTo(top)
-                    top + rowHeightPx > scroll.value + viewport -> scroll.animateScrollTo(top + rowHeightPx - viewport)
+                    top < scroll.value -> scroll.animateScrollTo(top, motion.layout)
+                    top + rowHeightPx > scroll.value + viewport -> scroll.animateScrollTo(top + rowHeightPx - viewport, motion.layout)
                 }
             }
             Column(

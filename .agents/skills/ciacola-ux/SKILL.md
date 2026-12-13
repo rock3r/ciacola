@@ -146,6 +146,36 @@ editor has its own save action: the inline text editor, the review composer and 
 
 Shortcut hints for all of these come from the `StudioKeymap` registry. Never hardcode them.
 
+## Motion (decided in #507)
+
+Studio chrome uses only the values in `StudioMotion` (`deck-core`, `ui/StudioMotion.desktop.kt`). Slide content
+keeps its own motion in the deck theme.
+
+| Value | Spec | Use |
+|---|---|---|
+| `Instant` | `snap()` | Selection, tabs, panels, menus, tooltips, popups and the theme switch |
+| `Quick` | `tween(125, LinearEasing)` | Opacity only: the Present reveal bar, a soft hover |
+| `Layout` | `tween(200, FastOutSlowInEasing)` | Timeline and list scrolls that Studio starts, not the user |
+| `Affordance` | `spring(0.56f, 420f)` | A small control that grows under the pointer. Never a panel |
+| `HoverIntentMs` | 150 ms | How long the pointer rests before a hover starts a stage preview |
+
+**Read the values from `LocalStudioMotion.current`, never from `StudioMotion` directly.** Each window root
+(`CiacolaJewelWindow`, `CiacolaDialogWindow`) calls `ProvideStudioMotion`. With Reduce motion on, it provides
+`StudioMotion.Reduced`, where every spec is `snap()`, so a call site never checks Reduce motion itself. Motion that is
+not a spec reads `isReduced`: the reload border sweep shows a still border instead. `HoverIntentMs` is a delay, not
+a motion, so it stays the same. For a program-started scroll of a lazy list, use `LazyListState.studioScrollToItem`.
+
+Reduce motion is the macOS setting, or the app's own Reduce Motion choice (`LocalStudioReducedMotion`, provided at
+the application root). The JVM gets no notification when the macOS setting changes, so each window reads it again
+when it gains focus.
+
+Panels, tabs, menus, tooltips and the theme switch stay instant, as in IntelliJ. Do not add a new spec: add a value
+here first.
+
+**Effect previews are content, not chrome.** The user asked to see the effect, so a stage preview from the effect or
+transition picker plays in full even with Reduce motion on (`StagePreviewOverlay` passes `reducedMotion = false`).
+This is open for Seb to revisit.
+
 ## Verification Loop
 
 Before finishing any Studio UI change, run targeted checks, inspect visuals, fix regressions, and re-run:

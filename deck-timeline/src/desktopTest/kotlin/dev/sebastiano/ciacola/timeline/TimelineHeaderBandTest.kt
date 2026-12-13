@@ -27,7 +27,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
-import dev.sebastiano.ciacola.theme.LocalReducedMotion
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.StudioMotion
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -100,7 +101,7 @@ class TimelineHeaderBandTest {
             controller.viewport.setZoomDpPerMs(0.20f, anchorX = 0f, surface = TimelineSurface.Docked)
 
             setContent {
-                CompositionLocalProvider(LocalReducedMotion provides true) {
+                CompositionLocalProvider(LocalStudioMotion provides StudioMotion.Reduced) {
                     CiacolaJewelTheme(isDark = isDark) {
                         Box(Modifier.size(1_000.dp, 64.dp)) {
                             TimelineHeaderBand(
@@ -220,7 +221,7 @@ class TimelineHeaderBandTest {
             narrowController.viewport.updateSurfaceMetrics(TimelineSurface.Docked, 1_000f, 1f)
             narrowController.viewport.zoomToFit(TimelineSurface.Docked)
             setContent {
-                CompositionLocalProvider(LocalReducedMotion provides true) {
+                CompositionLocalProvider(LocalStudioMotion provides StudioMotion.Reduced) {
                     CiacolaJewelTheme(isDark = isDark) {
                         Box(Modifier.size(1_000.dp, 64.dp)) {
                             TimelineHeaderBand(
@@ -282,7 +283,7 @@ class TimelineHeaderBandTest {
             controller.viewport.setZoomDpPerMs(0.20f, anchorX = 0f, surface = TimelineSurface.Docked)
 
             setContent {
-                CompositionLocalProvider(LocalReducedMotion provides true) {
+                CompositionLocalProvider(LocalStudioMotion provides StudioMotion.Reduced) {
                     CiacolaJewelTheme(isDark = isDark) {
                         Box(Modifier.size(800.dp, 64.dp)) {
                             TimelineHeaderBand(
