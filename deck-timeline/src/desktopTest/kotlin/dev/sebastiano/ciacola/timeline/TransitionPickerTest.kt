@@ -139,6 +139,18 @@ class TransitionPickerTest {
     }
 
     @Test
+    fun `transition tiles rest mid-transition, so each type looks different at rest`() {
+        val requests = allTransitionPreviewRequests()
+        for ((name, request) in requests) {
+            if (name == TransitionType.None.name) {
+                assertEquals(1f, request.stillFraction, "a cut has no middle")
+            } else {
+                assertTrue(request.stillFraction > 0.2f && request.stillFraction < 0.8f, "$name rests at ${request.stillFraction}")
+            }
+        }
+    }
+
+    @Test
     fun `only the zoom preview names the sample thumbnail it flies through`() {
         val requests = allTransitionPreviewRequests()
         assertEquals(TRANSITION_PREVIEW_ZOOM_VIA, requests.getValue(TransitionType.Zoom.name).transition.via)
