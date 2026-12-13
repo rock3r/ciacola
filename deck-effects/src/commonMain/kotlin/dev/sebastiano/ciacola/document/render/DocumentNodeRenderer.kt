@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -47,6 +49,7 @@ import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DecomposedTransform
+import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.NodeContentExtent
@@ -62,6 +65,7 @@ import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalWarpSegmentObserver
 import dev.sebastiano.ciacola.effects.loupeVisibilityAlpha
+import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.review.LocalReviewStageBridge
@@ -76,6 +80,7 @@ internal val LocalNodeRecompositionObserver = compositionLocalOf<((String) -> Un
 internal val EmptyChildDeliveriesProvider: () -> Map<String, ChildDeliveryOverride> = { emptyMap() }
 
 /** Shared render context threaded down a slide's node hierarchy. */
+@Stable
 internal data class DocumentNodeRenderContext(
     val document: DeckDocument,
     val slide: SlideSpec,
@@ -121,6 +126,8 @@ internal data class DocumentNodeRenderContext(
      * source node paired under a different id (a `match` key) travels as its destination id.
      */
     val connectorEndpointRemap: Map<String, String> = emptyMap(),
+    /** Re-records the slide's nodes in the Studio inspection registry; `null` outside the Studio. */
+    val stageRecordRefresher: StageNodeRecordRefresher? = null,
 ) {
     /** Live [DeckClock] for callers that read it inside draw/layout/evaluation scopes. */
     val clock: DeckClock
@@ -140,6 +147,44 @@ internal fun DocumentNodeRenderContext.connectorPayload(payload: ConnectorPayloa
     val to = connectorEndpointRemap[payload.to] ?: payload.to
     return if (from == payload.from && to == payload.to) payload else payload.copy(from = from, to = to)
 }
+
+/** Node kinds whose composition reads the playback segment only through [segmentStableLeafContext]. */
+private val SEGMENT_STABLE_LEAF_KINDS = setOf(NodeKind.Shape, NodeKind.Text, NodeKind.Connector)
+
+/** The segment a [segmentStableLeafContext] carries in place of the real one. Nothing reads it. */
+private val SEGMENT_STABLE_CLOCK = DeckClock(segment = DocSegment.Rest(slideId = "", beat = 0), t = 0f, effMs = 0f)
+
+private val NO_HELD_LOOP: () -> HeldLoop? = { null }
+
+/**
+ * Whether [desc] is a leaf whose composition does not change with the playback segment: a shape,
+ * text or connector without `repeat` copies. Its segment-dependent values reach it as the
+ * `staticLayer` and `presentAtBeat` parameters of [DocumentNodeItem], and its draw and layout
+ * lambdas read the live segment through its [NodeEvalCache].
+ */
+internal fun isSegmentStableLeaf(desc: StructuralNodeDescriptor): Boolean =
+    desc.rawNode.kind in SEGMENT_STABLE_LEAF_KINDS &&
+        desc.settledNode.kind in SEGMENT_STABLE_LEAF_KINDS &&
+        desc.settledNode.repeat == null &&
+        !usesRepeater(desc.rawNode)
+
+/**
+ * The context a segment-stable leaf ([isSegmentStableLeaf]) is composed with. The fields that
+ * change with every playback segment are fixed, so the context stays equal from one segment to
+ * the next and the leaf skips recomposition when nothing it shows has changed. The leaf's
+ * [NodeEvalCache] keeps the real context for evaluation.
+ *
+ * [keepBeatIndex] keeps the real beat for an inspection registry that records it without a
+ * [DocumentNodeRenderContext.stageRecordRefresher].
+ */
+internal fun DocumentNodeRenderContext.segmentStableLeafContext(keepBeatIndex: Boolean): DocumentNodeRenderContext =
+    copy(
+        beatIndex = if (keepBeatIndex) beatIndex else 0,
+        structuralClock = SEGMENT_STABLE_CLOCK,
+        segmentPlan = SegmentPlan.Empty,
+        hasPotentialHeldLoop = false,
+        heldLoopProvider = NO_HELD_LOOP,
+    )
 
 /**
  * Renders the root node list of a slide inside its `1920x1080` fixed stage using exact stack
@@ -245,9 +290,8 @@ internal fun DocumentStackChildrenLayout(
                     } else {
                         ctx
                     }
-                    DocumentNodeItem(
+                    DocumentChildNodeItem(
                         desc = desc,
-                        evalProvider = holder.evaluate,
                         evalCache = holder,
                         ctx = childCtx,
                         parentAlreadyFading = desc.childFading,
@@ -331,6 +375,48 @@ internal fun DocumentStackChildrenLayout(
 }
 
 /**
+ * Renders a child of a container. A segment-stable leaf ([isSegmentStableLeaf]) gets a context
+ * that stays equal across segments, plus its segment-dependent values, so it skips recomposition
+ * when the slide moves to another segment and nothing it shows has changed.
+ */
+@Composable
+@NonRestartableComposable
+internal fun DocumentChildNodeItem(
+    desc: StructuralNodeDescriptor,
+    evalCache: NodeEvalCache,
+    ctx: DocumentNodeRenderContext,
+    parentAlreadyFading: Boolean,
+    maxWidthPx: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (isSegmentStableLeaf(desc)) {
+        // The inspection registry records each node's beat; the slide's refresher gives it otherwise.
+        val keepBeatIndex = LocalStageInspectionRegistry.current != null && ctx.stageRecordRefresher == null
+        DocumentNodeItem(
+            desc = desc,
+            evalProvider = evalCache.evaluate,
+            evalCache = evalCache,
+            ctx = ctx.segmentStableLeafContext(keepBeatIndex = keepBeatIndex),
+            parentAlreadyFading = parentAlreadyFading,
+            maxWidthPx = maxWidthPx,
+            modifier = modifier,
+            staticLayer = if (desc.isAnimatedOnSegment) null else evalCache.peekStaticLayer(desc, ctx, LocalDensity.current.density),
+            presentAtBeat = JsonMergePatch.isNodePresentAtBeat(desc.rawNode, ctx.beatIndex),
+        )
+    } else {
+        DocumentNodeItem(
+            desc = desc,
+            evalProvider = evalCache.evaluate,
+            evalCache = evalCache,
+            ctx = ctx,
+            parentAlreadyFading = parentAlreadyFading,
+            maxWidthPx = maxWidthPx,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
  * Renders a single structural [NodeSpec] with anchor/inspector registration, drag-preview delta,
  * node transforms, Layer/Content/Path build effects, and payload dispatch without recomposing on
  * per-frame animation ticks.
@@ -344,6 +430,10 @@ internal fun DocumentNodeItem(
     maxWidthPx: Int,
     modifier: Modifier = Modifier,
     evalCache: NodeEvalCache? = null,
+    /** The node's build layer when it does not animate on this segment; `null` computes it here. */
+    staticLayer: LayerState? = null,
+    /** Whether the node is on the slide at the context's beat. */
+    presentAtBeat: Boolean = JsonMergePatch.isNodePresentAtBeat(desc.rawNode, ctx.beatIndex),
 ) {
     val rawNode = desc.rawNode
     LocalNodeRecompositionObserver.current?.invoke("node:${rawNode.id}")
@@ -388,6 +478,7 @@ internal fun DocumentNodeItem(
         // Children of a loupe keep drawing before its lens enters, so they stay on stage.
         contentOnStageProvider = if (settledNode.kind == NodeKind.Loupe) ({ true }) else null,
         contentExtent = contentExtent,
+        recordRefresher = ctx.stageRecordRefresher,
     )
 
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
@@ -410,7 +501,7 @@ internal fun DocumentNodeItem(
         .let { m ->
             if (isGhost) {
                 m.clearAndSetSemantics {}.drawWithContent { /* ghost: Overlay owns drawing */ }
-            } else if (!JsonMergePatch.isNodePresentAtBeat(rawNode, ctx.beatIndex)) {
+            } else if (!presentAtBeat) {
                 // Absent on this build: no review hit target, so no phantom hover outline.
                 m
             } else {
@@ -596,9 +687,10 @@ internal fun DocumentNodeItem(
         nodeModifier = if (desc.isAnimatedOnSegment) {
             nodeModifier.applyDocumentLayerState(holdsParticles, overflow) { evalProvider().layerState }
         } else {
-            val staticLayer = evalCache?.peekStaticLayer(desc, ctx, density.density)
+            val layer = staticLayer
+                ?: evalCache?.peekStaticLayer(desc, ctx, density.density)
                 ?: Snapshot.withoutReadObservation { evalProvider().layerState }
-            if (staticLayer.isIdentity) nodeModifier else nodeModifier.applyDocumentLayerState(staticLayer, holdsParticles, overflow)
+            if (layer.isIdentity) nodeModifier else nodeModifier.applyDocumentLayerState(layer, holdsParticles, overflow)
         }
     } else if (desc.usesUnmatchedAlpha) {
         nodeModifier = nodeModifier.graphicsLayer {

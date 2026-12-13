@@ -33,3 +33,16 @@ internal fun DocumentRenderCache.deckClockFor(root: RootSegment): DeckClock {
     if (plannedMs <= 0) return clock
     return DeckClock.fromRootSegment(root.copy(effMs = plannedMs.toFloat()), nonSkippedSlides)
 }
+
+/**
+ * Maps the root transition's structure onto the structural [DeckClock] that composition reads.
+ *
+ * Within a slide it fills in the planned duration as [deckClockFor] does, so the first frame of a
+ * beat or entrance already has the clock that the rest of the segment has. Otherwise every slide
+ * node would compose a second time, one frame in, only because the duration arrived. A slide
+ * change keeps the clock as the root transition reports it.
+ */
+internal fun DocumentRenderCache.structuralClockFor(root: RootSegment): DeckClock {
+    val clock = DeckClock.fromRootSegment(root, nonSkippedSlides)
+    return if (clock.segment is DocSegment.Cross) clock else deckClockFor(root)
+}

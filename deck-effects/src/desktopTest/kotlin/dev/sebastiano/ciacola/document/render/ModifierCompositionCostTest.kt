@@ -107,6 +107,7 @@ class ModifierCompositionCostTest {
         }
         val scrubScopes = counter.scopesEntered
         val scrubCompositions = counter.compositions
+        val scrubTop = counter.topScopes(TOP_SCOPES)
 
         // Slide change: leave the slide and come back, timing each arrival.
         counter.reset()
@@ -128,6 +129,7 @@ class ModifierCompositionCostTest {
                 "[modifier-cost] scrub rounds=$SCRUB_ROUNDS steps=${SCRUB_ROUNDS * BEATS * 2} " +
                     "scopesEntered=$scrubScopes compositions=$scrubCompositions",
             )
+            scrubTop.forEach { (name, count) -> appendLine("[modifier-cost] scrubScope $count $name") }
             appendLine("[modifier-cost] slideChanges=$SLIDE_CHANGES scopesEntered=$slideChangeScopes")
             appendLine("[modifier-cost] slideArrivalMedianMs=${"%.2f".format(medianArrivalMs)}")
         }
@@ -141,10 +143,17 @@ class ModifierCompositionCostTest {
         var compositions = 0
             private set
 
+        private val byBlock = HashMap<String, Int>()
+
         fun reset() {
             scopesEntered = 0
             compositions = 0
+            byBlock.clear()
         }
+
+        /** The scopes entered most often, named by the class of their restart lambda. */
+        fun topScopes(limit: Int): List<Pair<String, Int>> =
+            byBlock.entries.sortedByDescending { it.value }.take(limit).map { it.key to it.value }
 
         override fun onBeginComposition(composition: ObservableComposition) {
             compositions++
@@ -152,6 +161,26 @@ class ModifierCompositionCostTest {
 
         override fun onScopeEnter(scope: RecomposeScope) {
             scopesEntered++
+            val name = blockName(scope)
+            byBlock[name] = (byBlock[name] ?: 0) + 1
+        }
+
+        /**
+         * Names a scope by the composable function that entered it: the first stack frame
+         * outside the Compose runtime. A scope without a restart lambda yet is being composed
+         * for the first time, so it is tagged `new`.
+         */
+        private fun blockName(scope: RecomposeScope): String {
+            val block = runCatching {
+                scope.javaClass.getDeclaredField("block").apply { isAccessible = true }.get(scope)
+            }.getOrNull()
+            val frame = Thread.currentThread().stackTrace.firstOrNull { frame ->
+                !frame.className.startsWith("androidx.compose.runtime.") &&
+                    !frame.className.startsWith("java.") &&
+                    !frame.className.contains("ModifierCompositionCostTest")
+            }
+            val where = frame?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" }
+            return (if (block == null) "new " else "re ") + where
         }
 
         override fun onReadInScope(scope: RecomposeScope, value: Any) = Unit
@@ -219,5 +248,6 @@ class ModifierCompositionCostTest {
         const val BEATS = 4
         const val SCRUB_ROUNDS = 3
         const val SLIDE_CHANGES = 9
+        const val TOP_SCOPES = 25
     }
 }

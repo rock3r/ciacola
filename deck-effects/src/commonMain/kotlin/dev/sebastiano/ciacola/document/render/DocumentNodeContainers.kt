@@ -394,14 +394,14 @@ private fun DocumentFlowChildSlot(
     modifier: Modifier,
 ) {
     val itemCtx = if (desc.isGhostChild && !childCtx.isGhostSubtree) childCtx.copy(isGhostSubtree = true) else childCtx
-    DocumentNodeItem(
+    DocumentChildNodeItem(
         desc = desc,
-        evalProvider = evalProvider,
         evalCache = evalCache,
         ctx = itemCtx,
         parentAlreadyFading = parentAlreadyFading || desc.usesUnmatchedAlpha,
         maxWidthPx = Int.MAX_VALUE,
-        modifier = modifier.flowChildTextBoxConstraints { evalProvider().resolvedNode },
+        // Kept across recompositions, so a child that has not changed can skip.
+        modifier = remember(modifier, evalProvider) { modifier.flowChildTextBoxConstraints { evalProvider().resolvedNode } },
     )
 }
 
