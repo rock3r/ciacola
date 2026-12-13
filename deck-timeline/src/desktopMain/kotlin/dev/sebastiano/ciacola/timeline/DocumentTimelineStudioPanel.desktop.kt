@@ -514,6 +514,7 @@ fun DocumentTimelineStudioPanel(
                     // The track list is one Tab stop; its highlighted row follows the selection (#510).
                     val trackRoving = rememberRovingFocusState()
                     val trackRing = rememberAccessibleFocusRingColor()
+                    RevealRovingTrackRow(trackRoving, listState)
                     fun selectTrackRowFromKeyboard(delta: Int) {
                         val curIdx = filteredTracks.indexOfSelectedRow(controller.selection, controller.snapshot.trackRefsByTrackId)
                         val nextIdx = when {

@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
@@ -63,3 +66,22 @@ internal fun Modifier.trackListFocusGroup(
         val row = rows.getOrNull(index) ?: return@rovingFocusGroup
         controller.activateTrackRow(row, refs[row.trackId])
     }
+
+/**
+ * Scrolls the highlighted row fully into view while the track list holds focus: when Tab brings focus
+ * back after the list was scrolled away, and on each arrow move. Focus belongs to the list, not to the
+ * row, so Compose does not bring the row into view by itself.
+ */
+@Composable
+internal fun RevealRovingTrackRow(roving: RovingFocusState, listState: LazyListState) {
+    LaunchedEffect(roving.current, roving.hasFocus) {
+        if (!roving.hasFocus) return@LaunchedEffect
+        val index = roving.current
+        val info = listState.layoutInfo
+        if (index !in 0 until info.totalItemsCount) return@LaunchedEffect
+        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+        val fullyVisible = item != null &&
+            item.offset >= info.viewportStartOffset && item.offset + item.size <= info.viewportEndOffset
+        if (!fullyVisible) listState.animateScrollToItem(index)
+    }
+}

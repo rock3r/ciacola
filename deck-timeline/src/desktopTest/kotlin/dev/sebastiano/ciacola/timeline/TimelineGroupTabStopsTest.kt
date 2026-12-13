@@ -14,6 +14,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -320,6 +321,75 @@ class TimelineGroupTabStopsTest {
             up += position(tracks).first
         }
         assertEquals((rows downTo 1).toList(), up, "Up steps past every loop row to the one before")
+    }
+
+    @Test
+    fun `Tab back into a scrolled track list brings the highlighted row into view`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck(slideCount = 20))
+        runOnIdle { controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) }
+        showPanel(controller)
+        onNodeWithTag(tracks, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        press(tracks, Key.DirectionDown)
+        val trackId = (controller.selection as DocumentTimelineSelection.Track).trackId
+        val row = "ciacola-doc-track-row-$trackId"
+        assertTrue(position(tracks).second > 20, "a list much taller than the panel: ${state(tracks)}")
+
+        // Leave the list, scroll the highlighted row away with the wheel, and Tab back in.
+        onNodeWithTag(band, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        onNodeWithTag(tracks, useUnmergedTree = true).performScrollToIndex(position(tracks).second - 1)
+        waitForIdle()
+        assertFalse(isInside(row, tracks), "the row is scrolled out of view")
+        onNodeWithTag(band, useUnmergedTree = true).performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+
+        assertEquals(tracks, focusedTag())
+        assertTrue(state(tracks)!!.endsWith(", 1 of ${position(tracks).second}"), "the highlight is restored: ${state(tracks)}")
+        // The ring is drawn on the highlighted row while the list holds focus; the row must be on screen.
+        assertTrue(isInside(row, tracks), "Tab in scrolls the highlighted row into view")
+
+        // Arrow moves deep into the list keep the highlighted row in view.
+        repeat(15) { press(tracks, Key.DirectionDown) }
+        val moved = (controller.selection as DocumentTimelineSelection.Track).trackId
+        assertTrue(state(tracks)!!.endsWith(", 16 of ${position(tracks).second}"), state(tracks))
+        assertTrue(isInside("ciacola-doc-track-row-$moved", tracks), "Down keeps the highlighted row in view")
+    }
+
+    @Test
+    fun `Tab back into a scrolled header band brings the highlighted step into view`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck(slideCount = 20))
+        showPanel(controller)
+        runOnIdle { controller.viewport.zoomBy(factor = 8f, anchorX = 0f, surface = TimelineSurface.Docked) }
+        waitForIdle()
+        onNodeWithTag(band, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        assertTrue(state(band)!!.startsWith("Base of Slide 0, "), state(band))
+        val tick = "ciacola-header-beat-big-0-0"
+        assertTrue(isInside(tick, band), "the first slide's step starts in view")
+
+        // Leave the band, scroll it to the end of the deck, and Shift+Tab back in.
+        onNodeWithTag(band, useUnmergedTree = true).performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        runOnIdle { controller.viewport.scrollHorizontallyTo(1_000_000f, TimelineSurface.Docked) }
+        waitForIdle()
+        assertFalse(isInside(tick, band), "the step is scrolled out of view")
+        onNodeWithTag(tracks, useUnmergedTree = true).performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        waitForIdle()
+
+        assertEquals(band, focusedTag())
+        assertTrue(state(band)!!.startsWith("Base of Slide 0, "), state(band))
+        assertTrue(isInside(tick, band), "Tab in scrolls the highlighted step into view")
+    }
+
+    /** Whether the node tagged [child] exists and lies fully inside the bounds of the node tagged [parent]. */
+    private fun ComposeUiTest.isInside(child: String, parent: String): Boolean {
+        val node = onAllNodes(SemanticsMatcher("tag $child") { it.config.getOrNull(SemanticsProperties.TestTag) == child }, useUnmergedTree = true)
+            .fetchSemanticsNodes().firstOrNull() ?: return false
+        val outer = onNodeWithTag(parent, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val inner = node.boundsInRoot
+        return inner.width > 0f && inner.left >= outer.left - 0.5f && inner.right <= outer.right + 0.5f &&
+            inner.top >= outer.top - 0.5f && inner.bottom <= outer.bottom + 0.5f
     }
 
     /** The highlighted position, `index of count`, read from the group's state description. */
