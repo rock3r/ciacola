@@ -13,14 +13,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +33,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -52,7 +51,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
@@ -380,7 +378,7 @@ private fun DocumentBezierCurveCanvas(
         latestOnCommit()
     }
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(112.dp)
@@ -486,8 +484,6 @@ private fun DocumentBezierCurveCanvas(
             description = "Bezier control point P1, $label",
             x = latestBezier.x1,
             y = latestBezier.y1,
-            maxWidth = maxWidth,
-            maxHeight = maxHeight,
             accentColor = p1Color,
             ringed = handlesFocused && activeHandle == 0,
         )
@@ -496,8 +492,6 @@ private fun DocumentBezierCurveCanvas(
             description = "Bezier control point P2, $label",
             x = latestBezier.x2,
             y = latestBezier.y2,
-            maxWidth = maxWidth,
-            maxHeight = maxHeight,
             accentColor = p2Color,
             ringed = handlesFocused && activeHandle == 1,
         )
@@ -521,17 +515,12 @@ private fun BezierHandleTarget(
     description: String,
     x: Double,
     y: Double,
-    maxWidth: Dp,
-    maxHeight: Dp,
     accentColor: Color,
     ringed: Boolean,
 ) {
-    val half = 10.dp
-    val cx = maxWidth * x.toFloat().coerceIn(0f, 1f)
-    val cy = maxHeight * (1f - y.toFloat().coerceIn(-0.2f, 1.2f))
     Box(
         modifier = Modifier
-            .offset(x = cx - half, y = cy - half)
+            .bezierHandleOffset(x, y)
             .size(20.dp)
             .accessibleFocusRing(ringed, accentColor, cornerRadius = 10.dp)
             .semantics {
@@ -540,6 +529,21 @@ private fun BezierHandleTarget(
             }
             .testTag(tag),
     )
+}
+
+/**
+ * Centres a 20dp handle on the control point ([x], [y]) of the canvas that holds it. The canvas
+ * size is the incoming max constraint, so the handle is placed in the layout pass and the editor
+ * needs no subcomposition to know its size (#236).
+ */
+private fun Modifier.bezierHandleOffset(x: Double, y: Double): Modifier = layout { measurable, constraints ->
+    val half = 10.dp
+    val cx = constraints.maxWidth.toDp() * x.toFloat().coerceIn(0f, 1f)
+    val cy = constraints.maxHeight.toDp() * (1f - y.toFloat().coerceIn(-0.2f, 1.2f))
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        placeable.placeRelative((cx - half).roundToPx(), (cy - half).roundToPx())
+    }
 }
 
 /** The four control points as one aligned 2×2 grid of shared number fields (#150). */
