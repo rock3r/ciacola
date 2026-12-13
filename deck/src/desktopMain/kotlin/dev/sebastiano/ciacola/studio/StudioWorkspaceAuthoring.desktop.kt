@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
@@ -231,9 +232,10 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
         return true
     }
     if (!store.canUndo) return false
+    val undone = store.document
     store.undo()
     timelineController.refreshSnapshot()
-    pruneSelectionAfterHistoryChange()
+    pruneSelectionAfterHistoryChange(undoneDocument = undone)
     showShortcutToast("${keymap.shortcutText(StudioActions.Undo)} Undo")
     return true
 }
@@ -244,18 +246,19 @@ internal fun StudioWorkspaceController.redoImpl(): Boolean {
     if (!store.canRedo) return false
     store.redo()
     timelineController.refreshSnapshot()
-    pruneSelectionAfterHistoryChange()
+    pruneSelectionAfterHistoryChange(undoneDocument = null)
     showShortcutToast("${keymap.shortcutText(StudioActions.Redo)} Redo")
     return true
 }
 
 /**
  * After Undo or Redo, removes selected elements and timeline rows that the change removed, so
- * Delete and Copy act on what is really selected. Undoing a Duplicate selects the originals again.
+ * Delete and Copy act on what is really selected. [undoneDocument] is the document an Undo just
+ * left (`null` after Redo): undoing a Duplicate selects the originals again.
  * The element selection goes first: its change moves the timeline selection to the new element.
  */
-private fun StudioWorkspaceController.pruneSelectionAfterHistoryChange() {
-    elementController.pruneMissingSelection()
+private fun StudioWorkspaceController.pruneSelectionAfterHistoryChange(undoneDocument: DeckDocument?) {
+    elementController.pruneMissingSelection(undoneDocument)
     timelineController.pruneMissingSelection()
 }
 

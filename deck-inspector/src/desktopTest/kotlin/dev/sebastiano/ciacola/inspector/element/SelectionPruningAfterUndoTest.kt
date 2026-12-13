@@ -106,6 +106,45 @@ class SelectionPruningAfterUndoTest {
     }
 
     @Test
+    fun `undoing a paste that reuses an earlier copy id does not restore that Duplicate's selection`() {
+        val controller = controller()
+        DocumentElementArrangeOps.clearNodeClipboardForTests()
+        controller.selectNodes(setOf("a", "b"), primaryId = "a")
+        assertTrue(DocumentElementArrangeOps.duplicateSelectedNodes(controller))
+        val duplicateCopies = controller.selectedNodeIds
+        controller.performUndo()
+        assertEquals(setOf("a", "b"), controller.selectedNodeIds)
+
+        controller.selectNode("a")
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(controller))
+        assertTrue(DocumentElementArrangeOps.pasteNodes(controller))
+        val pasted = controller.selectedNodeIds
+        assertTrue(pasted.any { it in duplicateCopies }, "the paste reuses a copy id of the undone Duplicate: $pasted")
+
+        controller.performUndo()
+
+        assertTrue(controller.selectedNodeIds.isEmpty(), "undoing the paste selects nothing: ${controller.selectedNodeIds}")
+        assertFalse(DocumentElementArrangeOps.deleteSelectedNodes(controller), "Delete has nothing to remove")
+        assertTrue("a" in controller.nodeIds() && "b" in controller.nodeIds())
+        DocumentElementArrangeOps.clearNodeClipboardForTests()
+    }
+
+    @Test
+    fun `undoing a Duplicate again after Redo selects the originals again`() {
+        val controller = controller()
+        controller.selectNode("a")
+        assertTrue(DocumentElementArrangeOps.duplicateSelectedNodes(controller))
+        val copy = checkNotNull(controller.selectedNodeId)
+        controller.performUndo()
+        controller.performRedo()
+        controller.selectNode(copy)
+
+        controller.performUndo()
+
+        assertEquals(setOf("a"), controller.selectedNodeIds)
+    }
+
+    @Test
     fun `pruning keeps a selection whose elements all exist`() {
         val controller = controller()
         controller.selectNodes(setOf("a", "b"), primaryId = "a")

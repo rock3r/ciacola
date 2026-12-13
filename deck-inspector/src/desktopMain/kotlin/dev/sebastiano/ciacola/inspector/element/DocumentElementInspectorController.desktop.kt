@@ -362,8 +362,9 @@ class DocumentElementInspectorController(
         commitLiveTextEdit()
         onUndoRequest?.let { return it() }
         cancelGesture()
+        val undone = store.document
         store.undo()
-        pruneMissingSelection()
+        pruneMissingSelection(undoneDocument = undone)
     }
 
     fun performRedo() {
