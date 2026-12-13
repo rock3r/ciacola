@@ -20,6 +20,7 @@ import kotlin.test.fail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -205,6 +206,60 @@ class AutoSlideCheckTest {
         val olderReport = older.await()
         assertTrue(olderReport.issues.any { it.nodeId == "s0-dim" }, "the older check did see the old document")
         assertFalse(controller.flagged("s0-dim"), "its older result is dropped, not published")
+        controller.close()
+    }
+
+    /** Starts a slide check that stalls before the engine until the returned release completes. */
+    private suspend fun CoroutineScope.stalledSlideCheck(
+        controller: DocumentDeckLintController,
+    ): Pair<Deferred<DocumentLintReport>, CompletableDeferred<Unit>> {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        controller.beforeSingleSlideCheck = { _ ->
+            started.complete(Unit)
+            release.await()
+        }
+        val check = async(Dispatchers.Default) { controller.lintSlideNow(0, listOf("dark")) }
+        withTimeout(5_000) { started.await() }
+        controller.beforeSingleSlideCheck = null
+        return check to release
+    }
+
+    @Test
+    fun aSlideCheckOlderThanADeckAuditIsDroppedAfterTheDeckWasAudited() = runBlocking {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        controller.startFullDeckAudit(this, listOf("dark")).join()
+        assertEquals(LintAuditScope.Deck, controller.auditScope)
+
+        // The slide check reads the dim document, then stalls. The scope stays Deck throughout.
+        val (older, release) = stalledSlideCheck(controller)
+        edit(store, "Fix") { it.withColor("s0-dim", "#FFFFFF") }
+        controller.startFullDeckAudit(this, listOf("dark")).join()
+        assertFalse(controller.flagged("s0-dim"), "the newer deck audit publishes the fixed slide")
+
+        release.complete(Unit)
+        assertTrue(older.await().issues.any { it.nodeId == "s0-dim" }, "the older check did see the old document")
+        assertFalse(controller.flagged("s0-dim"), "its older result is dropped: ${controller.allIssues}")
+        assertTrue(controller.flagged("s1-dim") && controller.flagged("s2-dim"), "the deck findings stay")
+        controller.close()
+    }
+
+    @Test
+    fun aSlideCheckOlderThanTheFirstDeckAuditIsDropped() = runBlocking {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+
+        // Before any deck audit, a slide check result would replace the whole list.
+        val (older, release) = stalledSlideCheck(controller)
+        edit(store, "Fix") { it.withColor("s0-dim", "#FFFFFF") }
+        controller.startFullDeckAudit(this, listOf("dark")).join()
+
+        release.complete(Unit)
+        older.await()
+        assertFalse(controller.flagged("s0-dim"), "the older slide result is dropped: ${controller.allIssues}")
+        assertTrue(controller.flagged("s1-dim") && controller.flagged("s2-dim"), "it does not replace the deck findings")
+        assertEquals(LintAuditScope.Deck, controller.auditScope)
         controller.close()
     }
 

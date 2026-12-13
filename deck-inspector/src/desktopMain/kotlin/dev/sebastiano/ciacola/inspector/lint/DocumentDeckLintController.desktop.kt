@@ -160,8 +160,11 @@ class DocumentDeckLintController(
     private val singleSlideLock = Any()
     private val activeSingleSlideJobs = LinkedHashSet<CompletableJob>()
 
-    // Guarded by singleSlideLock: the newest single-slide check started, and the newest one published.
-    private var singleSlideTickets: Long = 0L
+    // Guarded by singleSlideLock. One ticket sequence orders every publication of findings. A
+    // single-slide check takes a ticket when it starts and publishes only if no publication with a
+    // later ticket happened meanwhile. A full-deck audit takes a fresh ticket when it publishes, so
+    // every slide check that started before that moment is older and is dropped.
+    private var publicationTickets: Long = 0L
     private var lastPublishedTicket: Long = 0L
 
     // Serializes engine work: a single-slide check runs off the UI thread, a full-deck audit on it.
@@ -185,12 +188,20 @@ class DocumentDeckLintController(
      */
     var autoCheckSettleMs: Long = DEFAULT_AUTO_CHECK_SETTLE_MS
 
+    /** Claims the right to publish the findings of a single-slide check that started with [ticket]. */
     private fun claimPublication(ticket: Long): Boolean = synchronized(singleSlideLock) {
         if (ticket < lastPublishedTicket) {
             false
         } else {
             lastPublishedTicket = ticket
             true
+        }
+    }
+
+    /** Records a publication that replaces every slide's findings. Slide checks started before it are dropped. */
+    private fun supersedeSlideChecks() {
+        synchronized(singleSlideLock) {
+            lastPublishedTicket = ++publicationTickets
         }
     }
 
@@ -430,7 +441,7 @@ class DocumentDeckLintController(
             }
             targetEngine = engine
             startEpoch = specimensEpoch
-            ticket = ++singleSlideTickets
+            ticket = ++publicationTickets
             activeSingleSlideJobs += singleJob
         }
         // Everything the background work needs is read here, on the caller's thread.
@@ -473,13 +484,12 @@ class DocumentDeckLintController(
             if (isPaused || closed || specimensEpoch != startEpoch) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
+            // A later slide check or a full-deck audit has already published: this result is older, so it is
+            // dropped. Its hide rules are dropped too: the newer publication read the sidecar later.
+            if (!claimPublication(ticket)) return report
             // Rules read off the thread replace the current ones only if no Hide or Unhide happened since the
             // read started. Either way the list filters with the newest rules, through [issuePartition].
             if (ignoreRevision == startIgnoreRevision && outcome.hideRules != hideRules) hideRules = outcome.hideRules
-            // A full-deck audit that finished meanwhile published newer findings for every slide.
-            if ((auditScope == LintAuditScope.Deck) != isFullDeckRefresh) return report
-            // A check that started later has already published: this result is older, so it is dropped.
-            if (!claimPublication(ticket)) return report
             val currentIncludeStructural = includeStructuralInsights
             val publishedReportIssues = if (currentIncludeStructural) {
                 report.issues
@@ -626,6 +636,7 @@ class DocumentDeckLintController(
                     } else {
                         emptyList()
                     }
+                    supersedeSlideChecks()
                     reloadHideRules()
                     allIssues = (structuralAndLintIssues + preservedExternalInsights)
                         .distinctBy { it.id }
