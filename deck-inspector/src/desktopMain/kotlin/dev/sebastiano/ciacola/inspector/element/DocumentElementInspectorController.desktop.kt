@@ -185,7 +185,8 @@ class DocumentElementInspectorController(
     val isLiveTextEditOpen: Boolean get() = store.revision.let { liveTextEdit != null && activeTx?.isActive == true }
 
     val hasActiveTransaction: Boolean
-        get() = activeTx?.isActive == true || store.hasOpenTransaction
+        // The store's flag first: it is snapshot state, so a derived reader stays subscribed (#229).
+        get() = store.hasOpenTransaction || activeTx?.isActive == true
 
     internal fun activeGestureStartDocument(): DeckDocument? =
         gestureStartDocument?.takeIf { activeTx?.isActive == true }

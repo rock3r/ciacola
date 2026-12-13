@@ -5,6 +5,7 @@ package dev.sebastiano.ciacola.timeline
 import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.InspectorHeaderHost
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -67,7 +68,6 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,14 +108,15 @@ fun DocumentTimelineStudioPanel(
     /** Controls at the end of the toolbar (the detached window's Dock button). */
     trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.TimelinePanelRoot)
     // Re-plan after every document change (an edit, undo, or a reload from disk) off the UI thread.
-    val currentDoc = controller.store.document
     LaunchedEffect(controller) { controller.keepSnapshotInSync() }
 
     val globalColors = JewelTheme.globalColors
     val isDark = JewelTheme.isDark
-    val docSnapshot = controller.snapshot
-    val timelineSnapshot = docSnapshot.snapshot
+    // The root reads this model, never the store or the plan, so an edit that changes no row, label
+    // or time does not recompose it (#229). Event handlers read `controller.snapshot` when they run.
+    val model by rememberTimelinePanelModel(controller)
     val focusState = LocalStudioA11yFocusState.current ?: remember { StudioA11yFocusState() }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -125,14 +126,14 @@ fun DocumentTimelineStudioPanel(
 
     val density = LocalDensity.current
     LaunchedEffect(
-        timelineSnapshot.totalDurationMs,
+        model.totalDurationMs,
         canvasWidthPx,
         density.density,
         surface,
         controller.hasActiveGesture,
         controller.isScrubbingRuler,
     ) {
-        controller.viewport.contentDurationMs = timelineSnapshot.totalDurationMs.coerceAtLeast(1)
+        controller.viewport.contentDurationMs = model.totalDurationMs.coerceAtLeast(1)
         controller.viewport.updateSurfaceMetrics(
             surface = surface,
             widthPx = canvasWidthPx.toFloat().coerceAtLeast(1f),
@@ -146,44 +147,33 @@ fun DocumentTimelineStudioPanel(
     val activeSceneIndex = controller.currentPresentedSceneIndex
     val activeSlideId = controller.currentPresentedSlideId
     // One row per element and slide: its builds and its Magic Move moves share the row.
-    val filteredTracks = remember(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery, currentDoc) {
-        groupTrackRowsByElement(
-            rows = filterTracksForScope(docSnapshot, controller.trackFilterMode, activeSceneIndex, controller.trackSearchQuery),
-            refs = docSnapshot.trackRefsByTrackId,
-        ) { ref -> timelineElementName(currentDoc, controller.specimens, ref) }
-    }
+    val filteredTracks = model.rows
     // Up/Down step from the selected bar's row, whichever bar of a merged row is selected.
     fun navigationRowIds(): List<String> {
         val selected = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
         return filteredTracks.map { row -> selected?.takeIf { it in row.memberTrackIds() } ?: row.trackId }
     }
-    // Presented slides, filtered once per document instead of once per group header row (#235).
-    val presentedSlides = remember(currentDoc) { currentDoc.slides.filterNot { it.skipped } }
     // The slide each row is listed under in the `All` scope (shared loops under their first slide).
-    val groupScenes = remember(docSnapshot, filteredTracks) {
-        filteredTracks.map { timelineRowGroupScene(it, docSnapshot.trackRefsByTrackId[it.trackId]) }
-    }
+    val groupScenes = model.groupScenes
     // In the `All` scope, the active slide's first row, or (when it lists none) the row the
     // "No tracks on this slide" note sits above: the first of a later slide, else the end.
     val activeGroupRow = groupScenes.indexOfFirst { it == activeSceneIndex }
     // Whether the slide has rows of its own at all, before the search filter: when it does, the
     // filter hid them, and the note says so instead of claiming the slide is empty.
-    val activeHasOwnRows = remember(docSnapshot, activeSceneIndex) {
-        docSnapshot.snapshot.tracks.any { timelineRowGroupScene(it, docSnapshot.trackRefsByTrackId[it.trackId]) == activeSceneIndex }
-    }
+    val activeHasOwnRows = model.activeHasOwnRows
     // Slide, beat and transition guides behind the track rows, at the header band's positions.
-    val boundaryGuides = remember(docSnapshot) { buildTimelineGuides(buildHeaderBandEntries(docSnapshot)) }
+    val boundaryGuides = model.boundaryGuides
     val guideColors = timelineGuideColors(isDark, globalColors.text.info)
-    val noTracksMessage = if (activeHasOwnRows) "No matching tracks on this slide" else timelineNoTracksMessage(docSnapshot, activeSceneIndex)
+    val noTracksMessage = model.noTracksMessage
     val clearSearch: (() -> Unit)? = if (activeHasOwnRows) ({ controller.trackSearchQuery = "" }) else null
     val noTracksBeforeRow = if (activeGroupRow >= 0 || filteredTracks.isEmpty()) -1 else
         groupScenes.indexOfFirst { it != null && it > activeSceneIndex }.let { if (it < 0) filteredTracks.size else it }
 
     // Stage <-> Timeline viewport <-> track list sync when the slide or scope changes.
     var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Triple<Int, TimelineTrackFilterMode, Boolean>?>(null) }
-    LaunchedEffect(activeSceneIndex, activeSlideId, controller.trackFilterMode, canvasWidthPx, timelineSnapshot.slides.size) {
+    LaunchedEffect(activeSceneIndex, activeSlideId, controller.trackFilterMode, canvasWidthPx, model.slideCount) {
         if (controller.hasActiveGesture || canvasWidthPx <= 0) return@LaunchedEffect
-        val isLargeDeck = timelineSnapshot.slides.size > 12
+        val isLargeDeck = model.slideCount > 12
         val syncKey = Triple(activeSceneIndex, controller.trackFilterMode, isLargeDeck)
         val previous = lastAutoSyncedKey
         if (previous == syncKey) return@LaunchedEffect
@@ -213,7 +203,7 @@ fun DocumentTimelineStudioPanel(
 
     // Selection reveal: bring the selected row into view vertically AND its time bar horizontally.
     LaunchedEffect(controller.selection, controller.revealRequestNonce, filteredTracks) {
-        revealSelection(controller, docSnapshot, filteredTracks, listState, surface)
+        revealSelection(controller, controller.snapshot, filteredTracks, listState, surface)
     }
 
     val openLoopRef = controller.activeSubCompLoopRef()
@@ -296,9 +286,8 @@ fun DocumentTimelineStudioPanel(
             .focusable()
             .testTag("ciacola-doc-timeline-panel"),
     ) {
-        DocumentTimelineTransportBar(
+        PlanReadingTransportBar(
             controller = controller,
-            docSnapshot = docSnapshot,
             canvasWidthPx = canvasWidthPx,
             surface = surface,
             leadingToolbarContent = leadingToolbarContent,
@@ -357,7 +346,7 @@ fun DocumentTimelineStudioPanel(
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        val slideCount = timelineSnapshot.slides.size
+                        val slideCount = model.slideCount
                         Text(
                             text = "Slide ${(activeSceneIndex + 1).coerceAtMost(slideCount.coerceAtLeast(1))} of $slideCount",
                             style = studioCaptionStyle(),
@@ -387,7 +376,7 @@ fun DocumentTimelineStudioPanel(
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         val scopeLabel = if (controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
-                            "Slide tracks · ${filteredTracks.size} of ${timelineSnapshot.tracks.size}"
+                            "Slide tracks · ${filteredTracks.size} of ${model.trackCount}"
                         } else {
                             "All tracks · ${filteredTracks.size}"
                         }
@@ -459,12 +448,13 @@ fun DocumentTimelineStudioPanel(
                                 }
                             .testTag("ciacola-doc-timeline-ruler"),
                     ) {
-                        val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
+                        val totalDurationMs = model.totalDurationMs
                         val borderCol = globalColors.borders.normal
                         val tickTextColor = studioSecondaryTextColor(isDark)
-                        val lockedRange = if (controller.playCurrentSlideOnly) controller.activeSlideOwnTimeRange() else null
                         val lockAccent = studioAccentColor()
                         Canvas(Modifier.fillMaxSize()) {
+                            // Read while drawing too: the range comes from the plan, which every edit replaces.
+                            val lockedRange = if (controller.playCurrentSlideOnly) controller.activeSlideOwnTimeRange() else null
                             if (lockedRange != null) {
                                 val lx0 = controller.viewport.xForTime(lockedRange.first.toFloat(), surface).coerceIn(0f, size.width)
                                 val lx1 = controller.viewport.xForTime((lockedRange.second + 1).toFloat(), surface).coerceIn(lx0, size.width)
@@ -484,7 +474,7 @@ fun DocumentTimelineStudioPanel(
                                 }
                             }
                             val stepMs = chooseMasterRulerTickStepMs(controller.viewport.dpPerMs)
-                            val maxMs = timelineSnapshot.totalDurationMs.coerceAtLeast(stepMs)
+                            val maxMs = totalDurationMs.coerceAtLeast(stepMs)
                             val visStartMs = (floor(controller.viewport.timeForX(0f, surface) / stepMs).toInt() * stepMs)
                                 .coerceAtLeast(0)
                             val visEndMs = (controller.viewport.timeForX(size.width, surface).roundToInt() + stepMs)
@@ -505,6 +495,8 @@ fun DocumentTimelineStudioPanel(
                                 }
                                 t += stepMs
                             }
+                            // Read while drawing: a scrub or playback redraws the ruler, never recomposes the panel (#229).
+                            val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
                             if (playheadX in -6f..(size.width + 6f)) {
                                 drawPlayheadWithPentagonCap(playheadX, size.height, Color(0xFFFF6B57))
                             }
@@ -514,7 +506,7 @@ fun DocumentTimelineStudioPanel(
                 Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
 
                 if (filteredTracks.isEmpty()) {
-                    TimelineEmptyState(controller, timelineSnapshot, Modifier.weight(1f).fillMaxWidth())
+                    TimelineEmptyState(controller, model.trackCount, Modifier.weight(1f).fillMaxWidth())
                 } else {
                     fun selectTrackRowFromKeyboard(delta: Int) {
                         val currentTrackId = (controller.selection as? DocumentTimelineSelection.Track)?.trackId
@@ -524,7 +516,7 @@ fun DocumentTimelineStudioPanel(
                             else -> (curIdx + delta).coerceIn(0, filteredTracks.lastIndex)
                         }
                         val targetRow = filteredTracks[nextIdx]
-                        val targetRef = docSnapshot.trackRefsByTrackId[targetRow.trackId]
+                        val targetRef = controller.snapshot.trackRefsByTrackId[targetRow.trackId]
                         if (targetRef is DocumentTimelineTrackRef.LoopTrackBar) {
                             controller.selectLoop(targetRef.loopId)
                         } else {
@@ -558,22 +550,18 @@ fun DocumentTimelineStudioPanel(
                             key = { _, row -> row.trackId },
                             contentType = { _, _ -> "track-row" },
                         ) { idx, row ->
-                            val ref = docSnapshot.trackRefsByTrackId[row.trackId]
+                            val ref = model.trackRefsByTrackId[row.trackId]
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 // `All` scope: a labelled slide group header opens each slide's tracks
                                 // (inside the row's item so list indices still match `filteredTracks`).
                                 val groupScene = groupScenes.getOrNull(idx)
                                 val allScope = controller.trackFilterMode == TimelineTrackFilterMode.AllSlides
                                 if (allScope && idx == noTracksBeforeRow) {
-                                    TimelineNoTracksGroup(currentDoc, controller.specimens, activeSceneIndex, noTracksMessage, clearSearch)
+                                    TimelineNoTracksGroup(model.slideGroupLabel(activeSceneIndex), activeSceneIndex, noTracksMessage, clearSearch)
                                 }
                                 if (allScope && groupScene != null && (idx == 0 || groupScenes[idx - 1] != groupScene)) {
                                     TimelineSlideGroupHeader(
-                                        label = timelineSlideGroupLabel(
-                                            presentedSlides.getOrNull(groupScene),
-                                            groupScene,
-                                            controller.specimens,
-                                        ),
+                                        label = model.slideGroupLabel(groupScene),
                                         sceneIndex = groupScene,
                                     )
                                 }
@@ -581,7 +569,6 @@ fun DocumentTimelineStudioPanel(
                                     controller = controller,
                                     row = row,
                                     ref = ref,
-                                    document = currentDoc,
                                     surface = surface,
                                     onActiveDragCursorChange = { activeDragCursor = it },
                                     orderedRows = { filteredTracks },
@@ -589,7 +576,7 @@ fun DocumentTimelineStudioPanel(
                                 // Per-word rows: the words placed by hand, or every word while the
                                 // Animate pane shows the fragment bars.
                                 for (block in row.blocks) {
-                                    val blockRef = docSnapshot.trackRefsByTrackId[block.trackId] ?: continue
+                                    val blockRef = model.trackRefsByTrackId[block.trackId] ?: continue
                                     if (!controller.isExpandableTextTrack(blockRef)) continue
                                     TextFragmentSubRows(
                                         controller = controller,
@@ -605,7 +592,7 @@ fun DocumentTimelineStudioPanel(
                         // The active slide lists no rows and no later slide does either: say so at the end.
                         if (controller.trackFilterMode == TimelineTrackFilterMode.AllSlides && noTracksBeforeRow == filteredTracks.size) {
                             item(key = "no-tracks", contentType = "no-tracks") {
-                                TimelineNoTracksGroup(currentDoc, controller.specimens, activeSceneIndex, noTracksMessage, clearSearch)
+                                TimelineNoTracksGroup(model.slideGroupLabel(activeSceneIndex), activeSceneIndex, noTracksMessage, clearSearch)
                             }
                         }
                     }
@@ -637,10 +624,12 @@ fun DocumentTimelineCollapsedBar(
     onToggleExpanded: (() -> Unit)? = null,
     onGoToSlide: (() -> Unit)? = null,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.TimelineCollapsedBarRoot)
     LaunchedEffect(controller) { controller.keepSnapshotInSync() }
     val density = LocalDensity.current
     var bandWidthPx by remember { mutableIntStateOf(0) }
-    val totalMs = controller.snapshot.snapshot.totalDurationMs
+    // Only the length: a re-plan that keeps it does not recompose the bar (#229).
+    val totalMs by remember(controller) { derivedStateOf { controller.snapshot.snapshot.totalDurationMs } }
     LaunchedEffect(totalMs, bandWidthPx, density.density, surface) {
         if (bandWidthPx <= 0) return@LaunchedEffect
         controller.viewport.contentDurationMs = totalMs.coerceAtLeast(1)
@@ -682,9 +671,8 @@ fun DocumentTimelineCollapsedBar(
             )
             .testTag("ciacola-timeline-collapsed-bar"),
     ) {
-        DocumentTimelineTransportBar(
+        PlanReadingTransportBar(
             controller = controller,
-            docSnapshot = controller.snapshot,
             canvasWidthPx = bandWidthPx,
             surface = surface,
             leadingToolbarContent = leadingToolbarContent,
@@ -725,14 +713,14 @@ internal fun frameActiveSlide(controller: DocumentTimelineController, surface: T
 @Composable
 private fun TimelineEmptyState(
     controller: DocumentTimelineController,
-    timelineSnapshot: DeckTimelineSnapshot,
+    trackCount: Int,
     modifier: Modifier,
 ) {
     Box(modifier = modifier.padding(16.dp).testTag("ciacola-timeline-empty-state"), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val slideLabel = "${controller.currentPresentedSceneIndex + 1}"
             val isStaticSlideInScope = controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide &&
-                timelineSnapshot.tracks.isNotEmpty() && controller.trackSearchQuery.isBlank()
+                trackCount > 0 && controller.trackSearchQuery.isBlank()
             val emptyMessage = when {
                 controller.trackSearchQuery.isNotBlank() -> "No tracks matching \"${controller.trackSearchQuery.trim()}\"."
                 isStaticSlideInScope -> "No motion tracks on slide $slideLabel."
@@ -741,7 +729,7 @@ private fun TimelineEmptyState(
             Text(text = emptyMessage, style = studioLabelStyle(), color = JewelTheme.globalColors.text.normal)
             if (isStaticSlideInScope) {
                 CompactTextButton(
-                    label = "Show all ${timelineSnapshot.tracks.size} tracks",
+                    label = "Show all $trackCount tracks",
                     onClick = { controller.setTrackFilter(TimelineTrackFilterMode.AllSlides) },
                     tag = "ciacola-timeline-empty-show-all",
                 )
@@ -787,16 +775,12 @@ private fun TimelineSlideGroupHeader(label: String, sceneIndex: Int) {
  */
 @Composable
 private fun TimelineNoTracksGroup(
-    document: DeckDocument,
-    specimens: DeckSpecimenRegistry,
+    label: String,
     sceneIndex: Int,
     message: String,
     onClearSearch: (() -> Unit)?,
 ) {
-    TimelineSlideGroupHeader(
-        label = timelineSlideGroupLabel(document.slides.filterNot { it.skipped }.getOrNull(sceneIndex), sceneIndex, specimens),
-        sceneIndex = sceneIndex,
-    )
+    TimelineSlideGroupHeader(label = label, sceneIndex = sceneIndex)
     Text(
         text = message,
         style = studioCaptionStyle(),
@@ -860,8 +844,8 @@ fun DocumentTimelineMotionInspector(
     controller: DocumentTimelineController,
     modifier: Modifier = Modifier,
 ) {
-    controller.store.revision
-    controller.store.document
+    StudioCompositionProbe.composed(StudioCompositionProbe.MotionInspectorRoot)
+    // No store reads here: the sections read what they show, so an edit recomposes only them (#229).
     val scroll = rememberScrollState()
     val showTopFade by remember(scroll) { derivedStateOf { scroll.value > 0 } }
     val showBottomFade by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
@@ -915,4 +899,36 @@ fun DocumentTimelineMotionInspector(
             )
         }
     }
+}
+
+/**
+ * The transport bar, reading the plan in its own scope: a re-plan recomposes the bar, not the panel
+ * root that hosts it (#229).
+ */
+@Composable
+private fun PlanReadingTransportBar(
+    controller: DocumentTimelineController,
+    canvasWidthPx: Int,
+    surface: TimelineSurface,
+    leadingToolbarContent: (@Composable () -> Unit)?,
+    headerLeadingContent: (@Composable () -> Unit)?,
+    isExpanded: Boolean,
+    onToggleExpanded: (() -> Unit)?,
+    onGoToSlide: (() -> Unit)?,
+    trailingToolbarContent: (@Composable () -> Unit)? = null,
+    filterFocusRequest: TrackFilterFocusRequest? = null,
+) {
+    DocumentTimelineTransportBar(
+        controller = controller,
+        docSnapshot = controller.snapshot,
+        canvasWidthPx = canvasWidthPx,
+        surface = surface,
+        leadingToolbarContent = leadingToolbarContent,
+        headerLeadingContent = headerLeadingContent,
+        isExpanded = isExpanded,
+        onToggleExpanded = onToggleExpanded,
+        onGoToSlide = onGoToSlide,
+        trailingToolbarContent = trailingToolbarContent,
+        filterFocusRequest = filterFocusRequest,
+    )
 }
