@@ -300,7 +300,7 @@ class TimelineModelTest {
     fun trackLabelsArePlainWithBeatNumbersAndNoRawIds() {
         val controller = TimelineFixtures.controller()
         val labels = controller.snapshot.snapshot.tracks.map { it.label }
-        assertTrue("Build 1 · A scene begins with a…" in labels, "Got $labels")
+        assertTrue("Build 1 · A scene begins with a single line of prose" in labels, "the whole name; rows cut it by width (#515). Got $labels")
         assertTrue("Build 1 · An aside" in labels, "Got $labels")
         // Untitled slide 3 is named after its specimen's registry label, the issue's fallback before `Slide N` (#174).
         assertTrue(labels.any { it.startsWith("→ Pulse field · Dissolve") }, "Whole-slide transition reads plainly: $labels")

@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.MarkStyles
+import dev.sebastiano.ciacola.document.NODE_NAME_MAX_CHARS
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.clampedRange
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -75,12 +76,14 @@ internal object TimelineDisplayNames {
     }
 
     /**
-     * Readable node name: text excerpt for text/code nodes, specimen label for specimens, and a
+     * Readable node name: the whole text for text nodes (up to [NODE_NAME_MAX_CHARS]; rows cut it
+     * by their width, #515), specimen label for specimens, and a
      * humanized kind or id for everything else (`Rectangle`, `Image`, `Arrow`).
      */
     fun nodeName(node: NodeSpec?, nodeId: String, specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty): String {
         if (node == null) return humanizeId(nodeId)
-        node.text?.value?.plainText?.let(::stripMarkdownPunctuation)?.takeIf { it.isNotBlank() }?.let { return excerpt(it) }
+        node.text?.value?.plainText?.let(::stripMarkdownPunctuation)?.takeIf { it.isNotBlank() }
+            ?.let { return excerpt(it, maxChars = NODE_NAME_MAX_CHARS) }
         if (node.code != null) return "Code · ${humanizeId(nodeId)}"
         node.specimen?.let { sp ->
             val decl = specimens.find(sp.ref)

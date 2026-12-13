@@ -406,19 +406,17 @@ fun InspectorNumberField(
         // A labelled field keeps the dot column, so its label lines up with every other row's.
         if (label.isNotEmpty()) leading?.invoke()
         if (label.isNotEmpty()) {
-            val labelText: @Composable () -> Unit = { Text(
-                text = label,
+            InspectorRowLabel(
+                label = label,
                 style = inspectorBodyStyle(),
                 color = colors.text.normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                tooltip = tooltip,
                 modifier = Modifier
                     .width(labelWidth)
                     .then(if (isEnabled) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
                     .scrub(key = tag) { scrubber }
                     .testTag("ciacola-scrub-label-$tag"),
-            ) }
-            if (tooltip != null) InspectorTooltip(tooltip, labelText) else labelText()
+            )
         }
         // The box carries the click handling; the field itself is Jewel's stock text field, with its own
         // background, border, focus ring, error outline and text cursor. Only the label scrubs, so a

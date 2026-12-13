@@ -34,9 +34,14 @@ class DeckDisplayNamesTest {
             id = "s1:long",
             text = TextPayload(value = RichTextValue.Plain("A scene begins with a single clear sentence")),
         )
-        val longName = nodeDisplayName(longText)
-        assertTrue(longName.length <= 28, "Expected <= 28 chars, got '$longName' (${longName.length})")
-        assertTrue(longName.endsWith("…"), "Expected ellipsis on truncated text, got '$longName'")
+        // The whole sentence: the UI cuts it by the width it has, not by a character count (#515).
+        assertEquals("A scene begins with a single clear sentence", nodeDisplayName(longText))
+
+        // Only a paragraph-sized text is shortened, to keep it out of menus and tooltips.
+        val paragraph = NodeSpec(id = "s1:para", text = TextPayload(value = RichTextValue.Plain("word ".repeat(60))))
+        val paragraphName = nodeDisplayName(paragraph)
+        assertTrue(paragraphName.length <= NODE_NAME_MAX_CHARS, "Expected <= $NODE_NAME_MAX_CHARS chars, got ${paragraphName.length}")
+        assertTrue(paragraphName.endsWith("…"), "Expected ellipsis on a paragraph, got '$paragraphName'")
 
         val rect = NodeSpec(id = "s1:rect", shape = ShapePayload(geometry = ShapeGeometry.Rect))
         assertEquals("Rectangle", nodeDisplayName(rect))

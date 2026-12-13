@@ -122,7 +122,12 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                 InspectorMenuComboBox(
                     labelContent = {
                         val target = ends.firstOrNull { it.id == current }
-                        Text(target?.let { InspectorDisplayNames.nodeDisplayName(it) } ?: "$current (missing)", style = inspectorBodyStyle())
+                        Text(
+                            target?.let { InspectorDisplayNames.nodeDisplayName(it) } ?: "$current (missing)",
+                            style = inspectorBodyStyle(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     enabled = single && LocalInspectorEnabled.current,
                     modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-connector-$end"),

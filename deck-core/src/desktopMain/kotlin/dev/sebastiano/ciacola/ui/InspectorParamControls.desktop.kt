@@ -380,10 +380,11 @@ fun ParamSpecRows(
             }
             is ParamSpec.BooleanParam -> {
                 val resolved = ParamResolver.resolve(spec, values[spec.name]).value
+                // The checkbox starts in the label column, like every other row's label.
                 Row(
                     modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(InspectorRowDefaults.Gap),
                 ) {
                     ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
                     CheckboxRow(
@@ -401,13 +402,13 @@ fun ParamSpecRows(
             }
             is ParamSpec.ChoiceParam -> {
                 val resolved = ParamResolver.resolve(spec, values[spec.name]).value
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                // The shared row: label in the label column, control from the same x as every other row (#516).
+                InspectorRow(
+                    label = spec.label,
+                    labelStyle = inspectorBodyStyle(),
+                    modifier = Modifier.height(InspectorTokens.RowHeight),
+                    leading = { ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) } },
                 ) {
-                    ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
-                    Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
                     InspectorMenuComboBox(
                         labelContent = { Text(DeckDisplayNames.tokenDisplayName(resolved), style = inspectorBodyStyle()) },
                         enabled = LocalInspectorEnabled.current,
@@ -433,13 +434,11 @@ fun ParamSpecRows(
                 LaunchedEffect(resolved, fieldFocused) {
                     if (!fieldFocused && tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                InspectorRow(
+                    label = spec.label,
+                    labelStyle = inspectorBodyStyle(),
+                    leading = { ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) } },
                 ) {
-                    ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) }
-                    Text(spec.label, style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(72.dp))
                     TextField(
                         enabled = LocalInspectorEnabled.current,
                         state = tfState,
