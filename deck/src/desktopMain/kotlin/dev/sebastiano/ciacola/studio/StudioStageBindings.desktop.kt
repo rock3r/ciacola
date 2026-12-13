@@ -31,12 +31,14 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * The Story window's own Studio keys, as keymap bindings: the Escape chain and the stage authoring
  * keys. Studio's window-global commands are [studioCommandBindings].
  *
- * **Escape chain.** Each step binds [StudioActions.Cancel], enabled only while it has something to
- * cancel, and the nearest enabled binding wins. From the outermost (last resort) inwards:
- * - close the open Overview; else open it while presenting full screen, or leave in-window Present;
- * - cancel a stage drag preview, then clear the stage selection;
- * - close the Theme or Insights sheet;
- * - cancel an active gesture (a drag in the timeline, on the stage or in the inspector).
+ * **Escape chain** ([StudioEscapeChain], the rule in the `ciacola-ux` skill). Each step binds
+ * [StudioActions.Cancel], enabled only while it has something to do, and the nearest enabled binding
+ * wins. From the outermost (last resort) inwards:
+ * - close the open Overview; else open it while presenting full screen, or leave Present or Review
+ *   for Edit;
+ * - clear the whole selection, every element and timeline row, in one press;
+ * - cancel an active gesture (a drag in the timeline, on the stage or in the inspector);
+ * - close the newest temporary surface (the Theme or Insights sheet, or the focused Issues dock).
  *
  * Bindings applied after this one (the presenter's curtain and quick slide jump, an entered
  * keyboard specimen) are nearer, so they come first. While the Overview is open, only the first
@@ -54,6 +56,7 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  *
  * **Playhead keys** in Edit mode ([playheadKeyBindings]): the arrows, `Space`, `J` / `K` / `L` and
  * `Home` / `End` move the playhead from anywhere in the window that [PlayheadKeyScope] allows.
+ * `Space` and `K` play and pause whether the timeline tracks are open or collapsed.
  *
  * Apply this at the Story window's fallback focus target, before its `focusable()`.
  */
@@ -68,10 +71,8 @@ fun Modifier.studioStageBindings(
     val captured = workspace.isKeyboardCapturedBySpecimen
     val escapeFree = !overviewOpen && !textEditing
     val sheetOpen = workspace.themeSheetOpen || workspace.insightsSettingsOpen
-    val gestureActive = workspace.store.hasOpenTransaction ||
-        workspace.timelineController.hasActiveGesture ||
-        element.hasActiveTransaction ||
-        workspace.themeController.hasActiveTransaction
+    val gestureActive = workspace.hasGestureToCancel
+    val surfaceToClose = workspace.hasTemporarySurfaceToClose
     val picking = allowStageAuthoringShortcuts && workspace.isElementPickingEnabled
     val stageFocused = workspace.isStageFocusedProvider()
     val designTab = workspace.activeTab == StudioInspectorTab.Design
@@ -131,7 +132,10 @@ fun Modifier.studioStageBindings(
         .shortcut(
             StudioActions.Cancel,
             enabled = !textEditing && !overview.isQuickJumpOpen && !overview.escapePressHeld &&
-                (overview.isVisible || workspace.isFullscreenPresenting || workspace.mode == StudioMode.Present),
+                (
+                    overview.isVisible || workspace.isFullscreenPresenting ||
+                        workspace.mode == StudioMode.Present || workspace.mode == StudioMode.Review
+                    ),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
             when {
@@ -144,23 +148,19 @@ fun Modifier.studioStageBindings(
                 }
                 workspace.mode == StudioMode.Present -> workspace.switchMode(StudioMode.Edit)
                 workspace.isFullscreenPresenting -> overview.open()
+                // Review leaves for Edit like Present does (#513).
                 else -> workspace.switchMode(StudioMode.Edit)
             }
         }
-        .cancel(
-            enabled = escapeFree && picking && designTab && !layersFocused && element.dragPreviewNodeId != null,
-            block = element::cancelStageDragPreview,
-        )
-        .cancel(enabled = escapeFree && picking && hasSelection) { element.selectNode(null) }
-        .cancel(enabled = escapeFree && sheetOpen) {
-            workspace.themeSheetOpen = false
-            workspace.insightsSettingsOpen = false
-        }
-        .cancel(enabled = escapeFree && gestureActive) { workspace.cancelAnyActiveGesture() }
+        // Clear the whole selection in one press: the timeline rows follow the stage selection.
+        .cancel(enabled = escapeFree && picking && workspace.hasSelectionToClear) { workspace.clearWholeSelection() }
+        .cancel(enabled = escapeFree && gestureActive) { workspace.cancelGestureForEscape() }
+        // The newest temporary surface closes first. The shell's key handler runs this step too, ahead
+        // of bindings nearer to the focus than this one.
+        .cancel(enabled = escapeFree && surfaceToClose) { workspace.closeNewestTemporarySurface() }
         // Edit mode: the playhead keys (arrows, Space, J / K / L, Home / End) work from the stage, the
         // timeline, the App Bar or nothing in particular, never from a text field, the inspector or a
-        // side panel (PlayheadKeyScope). Space plays or pauses only while the timeline tracks are open,
-        // and takes the key either way instead of advancing the slide.
+        // side panel (PlayheadKeyScope). Space and K play or pause with the tracks open or collapsed.
         .playheadKeyBindings(
             controller = workspace.timelineController,
             focus = PlayheadKeyFocus(
@@ -169,7 +169,6 @@ fun Modifier.studioStageBindings(
                 stageSelectionNudges = nudgeKeys,
             ),
             enabled = authoring && !overviewOpen && workspace.mode == StudioMode.Edit && !workspace.isFullscreenPresenting,
-            canTogglePlayback = { workspace.isTimelineTracksOpen },
         )
         // Once per press: the editor takes the keyboard, and a held Enter must not commit or reopen it.
         .shortcut(

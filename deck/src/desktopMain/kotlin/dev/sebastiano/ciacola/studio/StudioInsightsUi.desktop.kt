@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -191,7 +192,7 @@ fun HectorInsightsPopup(
     styleGuideActions: StyleGuidePickerActions? = null,
 ) {
     val textColors = JewelTheme.globalColors.text
-    var swallowEscapeKeyUp by remember { mutableStateOf(false) }
+    val escapeLatch = remember { EscapeHoldLatch() }
     // Pull keyboard focus into the popup as it opens (pointer or keyboard), so its Esc handler
     // and Tab traversal work before anything inside has been clicked.
     val popupFocusRequester = remember { FocusRequester() }
@@ -217,13 +218,10 @@ fun HectorInsightsPopup(
             // before its content (and the content's shortcut root) sees it.
             .onPreviewKeyEvent { ev ->
                 if (ev.key != Key.Escape) return@onPreviewKeyEvent false
-                if (ev.type == KeyEventType.KeyUp && swallowEscapeKeyUp) {
-                    swallowEscapeKeyUp = false
-                    return@onPreviewKeyEvent true
-                }
+                if (escapeLatch.isHeldRepeat(ev)) return@onPreviewKeyEvent true
                 if (ev.type == KeyEventType.KeyDown) {
-                    swallowEscapeKeyUp = true
-                    onDismiss(true)
+                    // Dismiss on the key-up, so a held Esc does not go on to the Story window (#513).
+                    escapeLatch.latch(onRelease = { onDismiss(true) })
                     return@onPreviewKeyEvent true
                 }
                 false

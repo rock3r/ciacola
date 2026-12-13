@@ -117,9 +117,67 @@ class StudioEscapeHierarchyTest {
         assertEquals(false, overviewShown())
         assertEquals(StudioMode.Edit, workspace.mode)
 
+    }
+
+    @Test
+    fun `in Review, Esc leaves for Edit as Present does, and never opens the overview`() = runComposeUiTest {
+        val workspace = showStudio()
         runOnIdle { workspace.switchMode(StudioMode.Review) }
+        waitForIdle()
         press(Key.Escape)
-        assertEquals(false, workspace.overview.isVisible, "Review stops there too")
+        assertEquals(StudioMode.Edit, workspace.mode, "Esc leaves Review")
+        assertEquals(false, workspace.overview.isVisible)
+        press(Key.Escape)
+        assertEquals(StudioMode.Edit, workspace.mode, "and Edit stops there")
+        assertEquals(false, workspace.overview.isVisible)
+    }
+
+    @Test
+    fun `Esc takes the steps in order - sheet, then gesture, then the whole selection`() = runComposeUiTest {
+        val workspace = showStudio()
+        val element = workspace.elementController
+        runOnIdle {
+            element.selectNode("s1:eyebrow")
+            element.selectNode("s1:prose", additive = true)
+            element.beginMultiDrag("s1:eyebrow")
+            element.updateMultiDrag(12.0, 8.0)
+            workspace.themeSheetOpen = true
+        }
+        waitForIdle()
+        assertEquals(setOf("s1:eyebrow", "s1:prose"), element.selectedNodeIds.toSet())
+
+        press(Key.Escape)
+        assertEquals(false, workspace.themeSheetOpen, "1: the sheet closes first")
+        assertTrue(element.dragPreviewNodeId != null, "the drag waits for the next press")
+        assertEquals(2, element.selectedNodeIds.size)
+
+        press(Key.Escape)
+        assertEquals(null, element.dragPreviewNodeId, "2: the drag is cancelled")
+        assertEquals(2, element.selectedNodeIds.size, "the selection waits for the next press")
+
+        press(Key.Escape)
+        assertTrue(element.selectedNodeIds.isEmpty(), "3: one press clears both selected elements")
+
+        press(Key.Escape)
+        assertEquals(StudioMode.Edit, workspace.mode, "4: Edit stops there")
+        assertEquals(false, workspace.overview.isVisible)
+    }
+
+    @Test
+    fun `Esc closes the Issues dock only while it has focus`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle {
+            workspace.issuesDockOpen = true
+            workspace.elementController.selectNode("s1:eyebrow")
+        }
+        waitForIdle()
+        press(Key.Escape)
+        assertEquals(true, workspace.issuesDockOpen, "Esc on the stage leaves an unfocused dock open")
+        assertTrue(workspace.elementController.selectedNodeIds.isEmpty(), "and clears the selection instead")
+
+        runOnIdle { workspace.issuesDockHasFocus = true }
+        press(Key.Escape)
+        assertEquals(false, workspace.issuesDockOpen, "Esc closes the focused dock")
     }
 
     @Test

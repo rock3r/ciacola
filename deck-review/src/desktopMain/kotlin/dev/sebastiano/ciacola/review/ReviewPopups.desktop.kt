@@ -3,6 +3,7 @@
 package dev.sebastiano.ciacola.review
 
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -70,6 +71,7 @@ import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.labelText
 import dev.sebastiano.ciacola.ui.popupsUseNativeWindows
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
+import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import java.time.Instant
 import kotlin.math.roundToInt
@@ -185,6 +187,8 @@ internal fun AnchoredCommentComposerPopup(
     var submitting by remember(pending) { mutableStateOf(false) }
     var validationError by remember(pending) { mutableStateOf<String?>(null) }
     val noteFocusRequester = remember(pending) { FocusRequester() }
+    // Tab from the note goes to the action row (#513). The popup is its own window, so name the target.
+    val actionsFocus = remember(pending) { FocusRequester() }
     val convIdFocusRequester = remember(pending) { FocusRequester() }
     var noteFocused by remember(pending) { mutableStateOf(false) }
     var initialFocusDone by remember(pending) { mutableStateOf(false) }
@@ -372,6 +376,8 @@ internal fun AnchoredCommentComposerPopup(
                                 }
                                 .focusRequester(noteFocusRequester)
                                 .trackAuthoringTextInputFocus()
+                                // Tab moves on to the buttons; ⌥Tab types a tab character (#513).
+                                .multiLineTextFieldTabKeys(noteState, next = actionsFocus)
                                 .testTag("ciacola-review-note-input"),
                         )
                     }
@@ -408,7 +414,8 @@ internal fun AnchoredCommentComposerPopup(
                     // One action row: copy the agent prompt on the left, Queue / Send on the right
                     // (the header's close button and Esc cancel the comment).
                     Row(
-                        modifier = Modifier.fillMaxWidth().testTag("ciacola-review-composer-actions"),
+                        modifier = Modifier.fillMaxWidth().focusRequester(actionsFocus).focusGroup()
+                            .testTag("ciacola-review-composer-actions"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

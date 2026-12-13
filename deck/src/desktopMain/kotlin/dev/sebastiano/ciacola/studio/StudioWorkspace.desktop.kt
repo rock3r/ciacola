@@ -8,6 +8,7 @@ import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -163,6 +164,8 @@ class StudioWorkspaceController(
         get() = timelineWindowState
         set(value) {
             value?.onDockInMainWindow = ::dockTimelineInMainWindow
+            // The docked Issues tab's focus covers its header (the tab strip and Collapse), so Esc closes it from there.
+            value?.onAlternateBottomFocusChanged = { issuesDockHasFocus = it }
             timelineWindowState = value
         }
     var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
@@ -176,9 +179,46 @@ class StudioWorkspaceController(
     val pendingTextEdits: PendingTextEdits = PendingTextEdits()
     var mode: StudioMode by mutableStateOf(StudioMode.Edit)
         private set
-    var themeSheetOpen: Boolean by mutableStateOf(false)
-    var insightsSettingsOpen: Boolean by mutableStateOf(false)
-    var issuesDockOpen: Boolean by mutableStateOf(false)
+    private var themeSheetOpenState: Boolean by mutableStateOf(false)
+    private var insightsSettingsOpenState: Boolean by mutableStateOf(false)
+    private var issuesDockOpenState: Boolean by mutableStateOf(false)
+    private var surfacesOpened = 0
+
+    /** When the open Deck Theme or Insights sheet opened, in [surfacesOpened] order, so Esc closes the newest surface. */
+    internal var sheetOpenedOrder: Int by mutableIntStateOf(0)
+        private set
+
+    /** When the Issues dock opened, in the same order as [sheetOpenedOrder]. */
+    internal var issuesDockOpenedOrder: Int by mutableIntStateOf(0)
+        private set
+
+    var themeSheetOpen: Boolean
+        get() = themeSheetOpenState
+        set(value) {
+            if (value && !themeSheetOpenState) sheetOpenedOrder = ++surfacesOpened
+            themeSheetOpenState = value
+        }
+    var insightsSettingsOpen: Boolean
+        get() = insightsSettingsOpenState
+        set(value) {
+            if (value && !insightsSettingsOpenState) sheetOpenedOrder = ++surfacesOpened
+            insightsSettingsOpenState = value
+        }
+    var issuesDockOpen: Boolean
+        get() = issuesDockOpenState
+        set(value) {
+            if (value && !issuesDockOpenState) issuesDockOpenedOrder = ++surfacesOpened
+            issuesDockOpenState = value
+        }
+
+    /** Whether the Issues dock (docked or standalone) holds keyboard focus, so Esc closes it ([StudioEscapeChain]). */
+    var issuesDockHasFocus: Boolean by mutableStateOf(false)
+
+    /** The panel that a keyboard toggle just opened and that takes focus as it appears ([togglePanelByKeyboard]). */
+    internal var pendingPanelFocus: StudioPanel? by mutableStateOf(null)
+
+    /** Counts requests to give the stage the keyboard once the layout settles ([restoreStageFocusSettled]). */
+    internal var stageFocusRequests: Int by mutableIntStateOf(0)
 
     /** Whether the Keyboard Shortcuts reference dialog (Help ▸ Keyboard Shortcuts…, `F1`) is open. */
     var shortcutsDialogOpen: Boolean by mutableStateOf(false)

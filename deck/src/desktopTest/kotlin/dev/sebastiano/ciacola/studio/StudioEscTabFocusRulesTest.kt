@@ -1,0 +1,528 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.rememberAnimatic
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.loadFoundationTestDocument
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
+import dev.sebastiano.ciacola.ui.shortcut.KeyboardShortcutsPanel
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutReference
+import dev.sebastiano.ciacola.ui.shortcut.escapeClearsQueryFirst
+import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import org.jetbrains.jewel.ui.component.TextField
+
+/**
+ * The Esc, Tab and focus rule of the Story window (#513, [StudioEscapeChain]): Space and K play with
+ * the tracks collapsed, panels opened from the keyboard take focus and give it back to the stage,
+ * Tab leaves multi-line fields, and Esc clears a filter before it closes its dialog. The Esc chain's
+ * order is in [StudioEscapeHierarchyTest].
+ */
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
+class StudioEscTabFocusRulesTest {
+    private val stage = "fake-stage"
+    private val textField = "fake-text-field"
+
+    private class Studio(val workspace: StudioWorkspaceController)
+
+    /**
+     * The Story window with a docked timeline whose tracks are collapsed, a Theme sheet and an Issues
+     * dock. With [dockedIssues], Issues opens as the docked tab under the stage (with its header tab
+     * strip and Collapse button), as in Edit mode, instead of the standalone dock.
+     */
+    private fun ComposeUiTest.showStudio(dockedIssues: Boolean = false): Studio {
+        val document = loadFoundationTestDocument()
+        val store = createLoadedTestDeckStore(document)
+        val stageFocus = FocusRequester()
+        var stageFocused = false
+        val storyboard = buildDocumentStoryboard(session = RenderSession.forStill(document), config = DocumentRenderConfig())
+        lateinit var workspace: StudioWorkspaceController
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { storyboard })
+            val scope = rememberCoroutineScope()
+            val specimens = AllDocumentDecks.foundation.specimens
+            val timelineController = remember { DocumentTimelineController(store = store, specimens = specimens) }
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = timelineController,
+                    elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = DocumentDeckLintController(store = store, specimens = specimens),
+                    initialInspectorWidthDp = 388f,
+                )
+            }
+            val timelineWindow = rememberDocumentTimelineWindow(
+                controller = timelineController,
+                trailingPane = { StudioUnifiedInspectorPane(workspace = workspace, animatic = animatic, scope = scope) },
+                initialDocked = true,
+                initialExpanded = false,
+                bottomDockHeaderLeading = if (dockedIssues) {
+                    {
+                        StudioBottomDockTabStrip(
+                            issuesActive = workspace.issuesDockOpen,
+                            errorCount = 0,
+                            warningCount = 0,
+                            onSelectTimeline = { workspace.issuesDockOpen = false },
+                            onSelectIssues = { workspace.issuesDockOpen = true },
+                        )
+                    }
+                } else {
+                    null
+                },
+                bottomDockHeaderTrailing = if (dockedIssues && workspace.issuesDockOpen) {
+                    { StudioBottomIssuesDockHeaderTrailing(workspace) }
+                } else {
+                    null
+                },
+                alternateBottomContent = if (dockedIssues && workspace.issuesDockOpen) {
+                    { StudioBottomIssuesDockBody(workspace, animatic, scope) }
+                } else {
+                    null
+                },
+            )
+            // As in the app: the timeline's focus recovery leaves Studio chrome (sheets, docks) alone.
+            timelineWindow.suppressFocusRecoveryProvider = { workspace.chromeHasFocus }
+            workspace.timelineWindow = timelineWindow
+            CompositionLocalProvider(
+                LocalStudioFocusRegionTracker provides workspace.focusRegions,
+                LocalAuthoringTextInputTracker provides remember { AuthoringTextInputFocusTracker() },
+            ) {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(1_400.dp, 900.dp).studioKeyTestHost(workspace)) {
+                        StudioShell(
+                            workspace = workspace,
+                            appBar = {},
+                            themeSheet = { StudioThemeSheet(workspace, onPickDeckFileToCopyThemes = null) },
+                            issuesDock = if (dockedIssues) null else ({ StudioIssuesDock(workspace, animatic, scope) }),
+                        ) {
+                            timelineWindow.decorator.decorate {
+                                Column(Modifier.fillMaxSize()) {
+                                    Box(
+                                        Modifier.size(600.dp, 300.dp).focusRequester(stageFocus)
+                                            .onFocusChanged { stageFocused = it.isFocused }.focusable().testTag(stage),
+                                    )
+                                    TextField(
+                                        rememberTextFieldState(),
+                                        Modifier.trackAuthoringTextInputFocus().testTag(textField),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        runOnIdle {
+            workspace.isStageFocusedProvider = { stageFocused }
+            workspace.onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } }
+            stageFocus.requestFocus()
+        }
+        waitForIdle()
+        return Studio(workspace)
+    }
+
+    private fun ComposeUiTest.focusedNode(): SemanticsNode? =
+        onAllNodes(isFocused(), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+
+    /** The test tags of the focused node and its ancestors, nearest first. */
+    private fun ComposeUiTest.focusedTags(): List<String> =
+        generateSequence(focusedNode()) { it.parent }.mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }.toList()
+
+    private fun ComposeUiTest.press(block: KeyInjectionScope.() -> Unit) {
+        onRoot().performKeyInput(block)
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+    }
+
+    /** Presses [action]'s first keystroke from the workspace keymap, with its modifiers. */
+    private fun ComposeUiTest.press(workspace: StudioWorkspaceController, action: JewelAction) {
+        val stroke = assertNotNull(workspace.keymap.strokeFor(action), "${action.id} has a key")
+        val held = buildList {
+            if (stroke.meta) add(Key.MetaLeft)
+            if (stroke.ctrl) add(Key.CtrlLeft)
+            if (stroke.alt) add(Key.AltLeft)
+            if (stroke.shift) add(Key.ShiftLeft)
+        }
+        press {
+            fun down(index: Int) {
+                if (index == held.size) pressKey(stroke.key) else withKeyDown(held[index]) { down(index + 1) }
+            }
+            down(0)
+        }
+    }
+
+    @Test
+    fun `Space and K play and pause with the tracks collapsed, and type into a focused text field`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        val timeline = workspace.timelineController
+        assertFalse(workspace.isTimelineTracksOpen, "precondition: the tracks are collapsed")
+        mainClock.autoAdvance = false
+
+        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        runOnIdle { assertTrue(timeline.isPlaying, "Space plays with the tracks collapsed") }
+        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        runOnIdle { assertFalse(timeline.isPlaying, "Space pauses") }
+        onRoot().performKeyInput { pressKey(Key.K) }
+        runOnIdle { assertTrue(timeline.isPlaying, "K plays with the tracks collapsed") }
+        onRoot().performKeyInput { pressKey(Key.K) }
+        runOnIdle { assertFalse(timeline.isPlaying, "K pauses") }
+
+        mainClock.autoAdvance = true
+        onNodeWithTag(textField).performClick()
+        waitForIdle()
+        onNodeWithTag(textField).performTextInput("a")
+        onNodeWithTag(textField).performKeyInput { pressKey(Key.Spacebar); pressKey(Key.K) }
+        waitForIdle()
+        assertFalse(timeline.isPlaying, "Space and K type into a focused text field")
+    }
+
+    @Test
+    fun `the Issues dock opened with its key takes focus, and Esc or the key closes it and focuses the stage`() =
+        runComposeUiTest {
+            val workspace = showStudio().workspace
+            press(workspace, StudioActions.Issues)
+            assertTrue(workspace.issuesDockOpen)
+            assertTrue("ciacola-issues-dock" in focusedTags(), "the dock takes focus: ${focusedTags()}")
+
+            press { pressKey(Key.Escape) }
+            assertFalse(workspace.issuesDockOpen, "Esc closes the focused dock")
+            assertEquals(stage, focusedTags().firstOrNull(), "the stage gets the keyboard back")
+
+            press(workspace, StudioActions.Issues)
+            assertTrue("ciacola-issues-dock" in focusedTags())
+            press(workspace, StudioActions.Issues)
+            assertFalse(workspace.issuesDockOpen)
+            assertEquals(stage, focusedTags().firstOrNull(), "a toggle that closes the dock focuses the stage")
+        }
+
+    @Test
+    fun `the Deck Theme sheet takes focus when it opens, and Esc gives the stage the keyboard back`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        press(workspace, StudioActions.DeckTheme)
+        assertTrue(workspace.themeSheetOpen)
+        assertTrue("ciacola-theme-sheet" in focusedTags(), "the sheet takes focus: ${focusedTags()}")
+        press { pressKey(Key.Escape) }
+        assertFalse(workspace.themeSheetOpen)
+        assertEquals(stage, focusedTags().firstOrNull())
+
+        // Opened any other way (the App Bar button, the menu), it takes focus too.
+        runOnIdle { workspace.themeSheetOpen = true }
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        assertTrue("ciacola-theme-sheet" in focusedTags(), "the sheet takes focus: ${focusedTags()}")
+    }
+
+    @Test
+    fun `the Inspector opened with its key takes focus past its divider, and closing it focuses the stage`() =
+        runComposeUiTest {
+            val workspace = showStudio().workspace
+            assertTrue(workspace.isInspectorVisible, "precondition: the inspector shows")
+            press(workspace, StudioActions.Inspector)
+            assertFalse(workspace.isInspectorVisible)
+            assertEquals(stage, focusedTags().firstOrNull())
+            press { pressKey(Key.Tab) }
+            assertFalse(
+                "ciacola-studio-inspector-splitter" in focusedTags(),
+                "the first Tab after a toggle is not the divider: ${focusedTags()}",
+            )
+
+            runOnIdle { workspace.onRestoreStageFocus?.invoke() }
+            waitForIdle()
+            press(workspace, StudioActions.Inspector)
+            assertTrue(workspace.isInspectorVisible)
+            val tags = focusedTags()
+            assertTrue("ciacola-studio-unified-inspector" in tags, "the inspector takes focus: $tags")
+            assertFalse("ciacola-studio-inspector-splitter" in tags, "not at its divider: $tags")
+
+            press(workspace, StudioActions.Inspector)
+            assertFalse(workspace.isInspectorVisible)
+            assertEquals(stage, focusedTags().firstOrNull(), "closing the inspector focuses the stage")
+        }
+
+    private fun notesStore() = DeckDocumentStore(
+        DeckDocument(id = "notes", slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(notes = "Hello"))))),
+        initialLoad = DeckLoadState.Loaded,
+    )
+
+    @Test
+    fun `Tab leaves Speaker Notes, the tab-character key types a tab, and Esc saves and leaves to the stage`() =
+        runComposeUiTest {
+            val store = notesStore()
+            val stageFocus = FocusRequester()
+            var left by mutableStateOf(0)
+            setKeymapContent {
+                CompositionLocalProvider(LocalAuthoringTextInputTracker provides remember { AuthoringTextInputFocusTracker() }) {
+                    CiacolaJewelTheme(isDark = true) {
+                        Column(Modifier.size(360.dp, 400.dp)) {
+                            Box(Modifier.size(20.dp).focusRequester(stageFocus).focusable().testTag(stage))
+                            StudioSpeakerNotesPanel(
+                                store = store,
+                                slideId = "s1",
+                                beatIndex = 0,
+                                modifier = Modifier.size(360.dp, 200.dp),
+                                onLeave = {
+                                    left++
+                                    stageFocus.requestFocus()
+                                },
+                            )
+                            Box(Modifier.size(20.dp).focusable().testTag("after"))
+                        }
+                    }
+                }
+            }
+            waitForIdle()
+            val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+            field.performClick()
+            waitForIdle()
+            field.performKeyInput { pressKey(Key.MoveEnd) }
+
+            val stroke = assertNotNull(StudioKeymap.Default.strokeFor(StudioActions.InsertTabCharacter))
+            field.performKeyInput { withKeyDown(if (stroke.alt) Key.AltLeft else Key.CtrlLeft) { pressKey(Key.Tab) } }
+            waitForIdle()
+            field.performTextInput("there")
+            waitForIdle()
+            assertEquals("Hello\tthere", notesText(), "the tab-character key types a tab")
+
+            field.performKeyInput { pressKey(Key.Tab) }
+            waitForIdle()
+            assertEquals("Hello\tthere", notesText(), "Tab types nothing")
+            assertEquals("after", focusedTags().firstOrNull(), "Tab moves on to the next control")
+
+            onNodeWithTag("after").performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+            waitForIdle()
+            assertTrue(SpeakerNotesPanelTags.FIELD in focusedTags(), "Shift+Tab comes back: ${focusedTags()}")
+
+            field.performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            assertEquals(1, left, "Esc leaves the notes")
+            assertEquals(stage, focusedTags().firstOrNull(), "for the stage")
+            assertEquals("Hello\tthere", store.document.slides.single().beats.single().notes, "and saves them first")
+        }
+
+    private fun ComposeUiTest.notesText(): String =
+        onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].let(AnnotatedString::text)
+
+    @Test
+    fun `in Keyboard Shortcuts, the first Esc clears the search and the next one closes it`() = runComposeUiTest {
+        var open by mutableStateOf(true)
+        lateinit var query: TextFieldState
+        setKeymapContent {
+            query = rememberTextFieldState()
+            val latch = remember { EscapeHoldLatch() }
+            if (open) {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(560.dp, 640.dp).onPreviewKeyEvent { escapeClearsQueryFirst(it, query, latch) { open = false } }) {
+                        KeyboardShortcutsPanel(StudioShortcutReference.rows(), queryState = query)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val search = onNodeWithTag("ciacola-shortcuts-search", useUnmergedTree = true)
+        search.performTextInput("play")
+        waitForIdle()
+        assertEquals("play", query.text.toString())
+
+        search.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertEquals("", query.text.toString(), "the first Esc clears the search")
+        assertTrue(open, "and keeps the dialog open")
+
+        search.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertFalse(open, "Esc with no search text closes the dialog")
+    }
+
+    @Test
+    fun `in Keyboard Shortcuts, a held Esc clears the search and keeps the dialog open`() = runComposeUiTest {
+        var open by mutableStateOf(true)
+        lateinit var query: TextFieldState
+        setKeymapContent {
+            query = rememberTextFieldState()
+            val latch = remember { EscapeHoldLatch() }
+            if (open) {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(560.dp, 640.dp).onPreviewKeyEvent { escapeClearsQueryFirst(it, query, latch) { open = false } }) {
+                        KeyboardShortcutsPanel(StudioShortcutReference.rows(), queryState = query)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val search = onNodeWithTag("ciacola-shortcuts-search", useUnmergedTree = true)
+        search.performTextInput("play")
+        waitForIdle()
+        fun escape(type: KeyEventType) {
+            search.performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
+
+        // One physical press: the key-down, the auto-repeats while it is held, then the key-up.
+        escape(KeyEventType.KeyDown)
+        repeat(3) { escape(KeyEventType.KeyDown) }
+        assertEquals("", query.text.toString(), "the held Esc clears the search")
+        assertTrue(open, "and its repeats do not close the dialog")
+        escape(KeyEventType.KeyUp)
+        assertTrue(open, "nor does its key-up")
+
+        // With no search text, the dialog closes on the key-up, so no repeat reaches the window below.
+        escape(KeyEventType.KeyDown)
+        repeat(3) { escape(KeyEventType.KeyDown) }
+        assertTrue(open, "a held Esc with no search text waits for its key-up")
+        escape(KeyEventType.KeyUp)
+        assertFalse(open, "and closes the dialog on it")
+    }
+
+    @Test
+    fun `Esc closes the docked Issues tab from its header, the Issues tab or the Collapse button`() = runComposeUiTest {
+        val workspace = showStudio(dockedIssues = true).workspace
+        for (header in listOf("ciacola-bottom-dock-tab-issues", "ciacola-issues-dock-close")) {
+            runOnIdle { workspace.issuesDockOpen = true }
+            waitForIdle()
+            onNodeWithTag(header, useUnmergedTree = true).requestFocus()
+            waitForIdle()
+            assertTrue(header in focusedTags(), "precondition: $header has focus: ${focusedTags()}")
+            assertTrue(workspace.issuesDockHasFocus, "focus on $header is focus in the Issues dock")
+
+            press { pressKey(Key.Escape) }
+            assertFalse(workspace.issuesDockOpen, "Esc with $header focused closes Issues")
+            assertEquals(stage, focusedTags().firstOrNull(), "and the stage gets the keyboard back")
+        }
+    }
+
+    private fun ComposeUiTest.escape(type: KeyEventType) {
+        onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+    }
+
+    /** Opens [first] then [second] with their keys: the Deck Theme sheet and the Issues dock. */
+    private fun ComposeUiTest.openInOrder(workspace: StudioWorkspaceController, first: JewelAction, second: JewelAction) {
+        press(workspace, first)
+        press(workspace, second)
+        assertTrue(workspace.themeSheetOpen && workspace.issuesDockOpen, "precondition: both surfaces are open")
+    }
+
+    @Test
+    fun `Esc closes the Issues dock opened after the Theme sheet first, then the sheet`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        openInOrder(workspace, StudioActions.DeckTheme, StudioActions.Issues)
+        assertTrue("ciacola-issues-dock" in focusedTags(), "the newer Issues dock has focus: ${focusedTags()}")
+
+        press { pressKey(Key.Escape) }
+        assertFalse(workspace.issuesDockOpen, "the first Esc closes the newest surface, the Issues dock")
+        assertTrue(workspace.themeSheetOpen, "and leaves the older sheet open")
+        assertTrue("ciacola-theme-sheet" in focusedTags(), "which gets the keyboard back: ${focusedTags()}")
+
+        press { pressKey(Key.Escape) }
+        assertFalse(workspace.themeSheetOpen, "the second Esc closes the sheet")
+        assertEquals(stage, focusedTags().firstOrNull(), "and the stage gets the keyboard")
+    }
+
+    @Test
+    fun `Esc closes the Theme sheet opened after the Issues dock first, then the dock`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        openInOrder(workspace, StudioActions.Issues, StudioActions.DeckTheme)
+        assertTrue("ciacola-theme-sheet" in focusedTags(), "the newer sheet has focus: ${focusedTags()}")
+
+        press { pressKey(Key.Escape) }
+        assertFalse(workspace.themeSheetOpen, "the first Esc closes the newest surface, the sheet")
+        assertTrue(workspace.issuesDockOpen, "and leaves the older Issues dock open")
+        assertTrue("ciacola-issues-dock" in focusedTags(), "which gets the keyboard back: ${focusedTags()}")
+
+        press { pressKey(Key.Escape) }
+        assertFalse(workspace.issuesDockOpen, "the second Esc closes the Issues dock")
+        assertEquals(stage, focusedTags().firstOrNull(), "and the stage gets the keyboard")
+    }
+
+    @Test
+    fun `a held Esc closes one surface per press, in either order`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        for ((first, second) in listOf(
+            StudioActions.DeckTheme to StudioActions.Issues,
+            StudioActions.Issues to StudioActions.DeckTheme,
+        )) {
+            runOnIdle { workspace.onRestoreStageFocus?.invoke() }
+            waitForIdle()
+            openInOrder(workspace, first, second)
+            // One physical press: the key-down, the auto-repeats while it is held, then the key-up.
+            escape(KeyEventType.KeyDown)
+            repeat(3) { escape(KeyEventType.KeyDown) }
+            escape(KeyEventType.KeyUp)
+            val open = listOf(workspace.themeSheetOpen, workspace.issuesDockOpen).count { it }
+            assertEquals(1, open, "a held Esc after ${first.id} then ${second.id} closes one surface only")
+
+            press { pressKey(Key.Escape) }
+            assertFalse(workspace.themeSheetOpen || workspace.issuesDockOpen, "the next press closes the other")
+        }
+    }
+}

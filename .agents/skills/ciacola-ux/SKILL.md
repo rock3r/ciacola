@@ -69,7 +69,7 @@ timeline, app bar, popups, and keyboard flows.
    widget (list, tree, band, grid, segmented control) is **one Tab stop with arrow keys inside**
    (`rovingFocusGroup` / `rovingFocusItem`; see the focus reference), so Tab presses never grow with the deck. Attach
    `Modifier.trackAuthoringTextInputFocus()` to every authoring `TextField`/`TextArea`, gate stage nudging/deletion on
-   stage focus, and stop the Edit-mode `Esc` chain at deselect (Overview uses its own button and chord).
+   stage focus, and follow the one Esc, Tab and focus rule below (Overview uses its own button and chord).
 7. **Preserve timeline scrub, scroll, and zoom invariants.** Never bypass `StudioTimelineAnimaticSync`'s conflated scrub
    worker, `Animatic.presentedLocation()`, `restedAtBoundaryBySeek`, `suppressAutoFrameFromScrub`, or
    `Modifier.timelineScrollAndZoom` (`PointerEventPass.Initial` + axis locking).
@@ -110,6 +110,41 @@ Jewel equivalent. It needs no display and runs in seconds.
   above. The reason needs at least 20 characters. A marker that covers nothing also fails.
 - **Baseline:** `config/jewel-first-baseline.txt` lists old violations as `path:API`. It may only shrink: an entry with
   no matching violation fails the check, so delete the line when you migrate the file. Never add entries for new code.
+
+## Esc, Tab and Focus Rule (decided in #513)
+
+Studio has one rule for these keys. `StudioEscapeChain` (`deck`) holds it in code: add a step there, not a new
+per-surface Esc handler.
+
+**Esc** takes the first step that has something to do, and only that step. A held Esc takes one step per press:
+bind Esc with `ShortcutRepeatPolicy.OnceUntilRelease`, or, in a hand-written Esc handler, use `EscapeHoldLatch`. A
+handler that closes the window or popup that has the keys closes it on the key-up, so no repeat reaches the window
+below.
+
+1. A focused text field or editor keeps Esc. It reverts, cancels or leaves the field (Speaker Notes saves and
+   gives the keyboard to the stage).
+2. Esc closes the newest temporary surface, one per press, in the order they opened: a popup or dialog, the Deck
+   Theme or Insights sheet, or the Issues dock. A sheet closes wherever the focus is. The Issues dock closes while it
+   has focus (its header, tab strip and Collapse button included), or when it opened after the open sheet; on its
+   own and without focus it stays open. In a dialog or picker with a filter, the first Esc clears the filter. The
+   surface below, if one is still open, gets the keyboard back; otherwise the stage does.
+3. Esc cancels a gesture: a drag on the stage, in the timeline or in the inspector.
+4. Esc clears the whole selection in one press: every selected element and timeline row.
+5. Esc leaves Present or Review for Edit, or closes the Overview. In Edit, Esc stops after step 4.
+
+**Tab** moves focus everywhere, including out of multi-line fields (Speaker Notes, the Ask Agent composer). Shift+Tab
+moves back. `StudioActions.InsertTabCharacter` (`⌥Tab`, `Ctrl+Tab` on Linux and Windows) types a tab character.
+Use `Modifier.multiLineTextFieldTabKeys` on every multi-line `TextArea`.
+
+**Focus** follows the panels. A panel opened with its key takes focus, past its divider. The Deck Theme sheet takes
+focus however it opens. A toggle that closes a panel gives the keyboard to the stage. Esc gives it to the surface
+below, if one is still open, or else to the stage.
+
+**Single keys.** `Space` and `K` play and pause in Edit mode whether the timeline tracks are open or collapsed. A
+focused text field takes them as typing. `⌘Return` (`Ctrl+Enter`) is Start Presenting everywhere, unless the focused
+editor has its own save action: the inline text editor, the review composer and the Presenter notes editor.
+
+Shortcut hints for all of these come from the `StudioKeymap` registry. Never hardcode them.
 
 ## Verification Loop
 

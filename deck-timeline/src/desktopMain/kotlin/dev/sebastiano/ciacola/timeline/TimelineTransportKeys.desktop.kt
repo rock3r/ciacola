@@ -149,14 +149,13 @@ internal fun DocumentTimelineController.goToTimelineEdge(atStart: Boolean) {
  *
  * Surfaces with their own binding for one of these keys (the timeline panel, a track row) are
  * nearer, so theirs wins while they have focus. The steps stay with the master timeline: inside an
- * open loop sub-composition they are off. [canTogglePlayback] says whether play and pause do anything
- * now; when it is `false` they still take the key, so `Space` never falls through to slide stepping.
+ * open loop sub-composition they are off. `Space` and `K` play and pause whether the timeline tracks
+ * are open or collapsed, and never fall through to slide stepping.
  */
 fun Modifier.playheadKeyBindings(
     controller: DocumentTimelineController,
     focus: PlayheadKeyFocus,
     enabled: Boolean,
-    canTogglePlayback: () -> Boolean = { true },
 ): Modifier = composed {
     val window = LocalAwtWindow.current
     val master = controller.activeSubCompLoopRef() == null
@@ -169,9 +168,7 @@ fun Modifier.playheadKeyBindings(
             val now = focus.copy(popupOpen = window?.showsPopupWindow() == true)
             if (PlayheadKeyScope.allows(action, now)) run()
         }
-    fun togglePlayback() {
-        if (canTogglePlayback()) controller.togglePlayback()
-    }
+    fun togglePlayback() = controller.togglePlayback()
     this
         .bind(StudioActions.PlayheadPreviousStep, available = master) { controller.stepBeat(-1) }
         .bind(StudioActions.PlayheadNextStep, available = master) { controller.stepBeat(+1) }

@@ -66,6 +66,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -201,6 +202,7 @@ internal fun <T> PreviewBrowserPopup(
     // the choices as they are now, not as they were when that handler started.
     val currentQuery by rememberUpdatedState(query)
     val currentChoices by rememberUpdatedState(choices)
+    val escapeLatch = remember { EscapeHoldLatch() }
 
     fun activate(key: String) {
         if (currentChoices.none { it.key == key }) return
@@ -223,11 +225,22 @@ internal fun <T> PreviewBrowserPopup(
     }
 
     fun onKey(ev: KeyEvent): Boolean {
+        // One physical Esc press runs one step, however long it is held (#513).
+        if (escapeLatch.isHeldRepeat(ev)) return true
         if (ev.type != KeyEventType.KeyDown) return false
         return when {
             ev.key == Key.DirectionDown -> { move(1); true }
             ev.key == Key.DirectionUp -> { move(-1); true }
-            ev.key == Key.Escape -> { onDismiss(); true }
+            // The first Esc clears the search, the next closes the browser on its key-up (#513).
+            ev.key == Key.Escape -> {
+                if (query.isNotEmpty()) {
+                    searchState.textFieldState.clearText()
+                    escapeLatch.latch()
+                } else {
+                    escapeLatch.latch(onRelease = { onDismiss() })
+                }
+                true
+            }
             ev.key.isEnterKey() -> {
                 val choice = previewBrowserEnterChoice(choices, active, query)
                 if (choice != null) pick(choice) else onDismiss()

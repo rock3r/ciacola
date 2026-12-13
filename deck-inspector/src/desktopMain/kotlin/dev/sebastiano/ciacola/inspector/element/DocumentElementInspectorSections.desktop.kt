@@ -59,6 +59,7 @@ import dev.sebastiano.ciacola.ui.SteppedSliderRow
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
+import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -245,6 +246,8 @@ internal fun DocumentTextSection(
                 // Esc cancels the edit and stays in the field, so the selection is kept.
                 .shortcut(StudioActions.Cancel) { cancelLiveEdit() }
                 .trackAuthoringTextInputFocus()
+                // Tab leaves the field like any other; ⌥Tab types a tab character (#513).
+                .multiLineTextFieldTabKeys(textFieldState)
                 .testTag("ciacola-doc-text-value-input"),
         )
 

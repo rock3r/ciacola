@@ -193,6 +193,9 @@ class DocumentTimelineWindow(
     /** When non-null, the bottom dock shows this (e.g. Issues) while stage + inspector stay visible. */
     var alternateBottomContent: (@Composable () -> Unit)? by mutableStateOf(alternateBottomContent)
 
+    /** Called when focus enters or leaves the bottom dock's [alternateBottomContent], its header included. */
+    var onAlternateBottomFocusChanged: ((hasFocus: Boolean) -> Unit)? = null
+
     /** Full-window overlay drawn above all Studio chrome (e.g. the App Bar Theme sheet). */
     var fullWindowOverlayContent: (@Composable () -> Unit)? by mutableStateOf(fullWindowOverlayContent)
 
@@ -471,7 +474,11 @@ class DocumentTimelineWindow(
                 .testTag(if (alternate != null) "ciacola-bottom-dock-alternate" else "ciacola-timeline-studio"),
         ) {
             if (alternate != null) {
-                Column(Modifier.fillMaxSize().background(JewelTheme.globalColors.panelBackground)) {
+                Column(
+                    Modifier.fillMaxSize()
+                        .background(JewelTheme.globalColors.panelBackground)
+                        .onFocusChanged { onAlternateBottomFocusChanged?.invoke(it.hasFocus) },
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT + 8.dp).padding(horizontal = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,11 +40,16 @@ import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
 
 /**
  * Searchable list of every Studio shortcut, grouped by context: the action title in regular text and
- * its keys in muted info text. The search field takes focus when the panel opens.
+ * its keys in muted info text. The search field takes focus when the panel opens. [queryState] holds
+ * the search text, so the host can clear it with the first `Esc` ([escapeClearsQueryFirst]).
  */
 @Composable
-fun KeyboardShortcutsPanel(rows: List<ShortcutReferenceRow>, modifier: Modifier = Modifier) {
-    val searchState = rememberSearchTextFieldState(rememberTextFieldState())
+fun KeyboardShortcutsPanel(
+    rows: List<ShortcutReferenceRow>,
+    modifier: Modifier = Modifier,
+    queryState: TextFieldState = rememberTextFieldState(),
+) {
+    val searchState = rememberSearchTextFieldState(queryState)
     val query = searchState.textFieldState.text.toString()
     val visible = remember(rows, query) { StudioShortcutReference.filter(rows, query) }
     val focusRequester = remember { FocusRequester() }
@@ -77,6 +89,31 @@ fun KeyboardShortcutsPanel(rows: List<ShortcutReferenceRow>, modifier: Modifier 
             }
         }
     }
+}
+
+/**
+ * `Esc` in a dialog with a filter field (#513): the first press clears the filter, and only a press
+ * with an empty filter closes the dialog through [close], on the key-up. A held `Esc` runs one
+ * step: [latch] swallows its auto-repeats until the key-up. Returns whether it handled [event].
+ */
+fun escapeClearsQueryFirst(
+    event: KeyEvent,
+    queryState: TextFieldState,
+    latch: EscapeHoldLatch,
+    close: () -> Unit,
+): Boolean {
+    if (event.key != Key.Escape) return false
+    if (latch.isHeldRepeat(event)) return true
+    if (event.type == KeyEventType.KeyDown) {
+        if (queryState.text.isNotEmpty()) {
+            queryState.clearText()
+            latch.latch()
+        } else {
+            // Close on the key-up, so a held Esc does not go on to the window below.
+            latch.latch(onRelease = close)
+        }
+    }
+    return true
 }
 
 @Composable
