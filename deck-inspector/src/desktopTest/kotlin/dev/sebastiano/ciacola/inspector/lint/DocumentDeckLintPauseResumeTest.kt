@@ -272,6 +272,8 @@ class DocumentDeckLintPauseResumeTest {
             // Unpausing enables auto-audit of the current slide and clears the paused banner.
             runOnIdle { controller.resumeAfterPresenting(panelScope) }
             repeat(4) { mainClock.advanceTimeByFrame() }
+            // The check runs off the UI thread, so it lands a moment later.
+            waitUntil(timeoutMillis = 5_000) { controller.auditScope == LintAuditScope.Slide }
             assertEquals(LintAuditScope.Slide, controller.auditScope)
             onNodeWithTag("ciacola-doc-lint-paused-banner", useUnmergedTree = true).assertDoesNotExist()
             onNodeWithTag("ciacola-doc-lint-audit-slide", useUnmergedTree = true).assertIsEnabled()
