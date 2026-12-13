@@ -128,15 +128,19 @@ class AppBarAndNameCutsSpectreTest {
                     ?.let { info.beatIndex to it.x + it.width / 2 }
             }
             val starts = beatXs.filter { it.first == 0 }.map { it.second }.filter { it in band.x..(band.x + band.width) }.sorted()
-            val ticks = beatXs.map { it.second }
+            // The transition buttons between clips are coloured, so a clip's region stops at the next one.
+            val seamLefts = controller.snapshot.transitionHeaders.mapNotNull { info ->
+                automator.findOneByTestTag("ciacola-header-transition-${info.fromSlideId}-${info.toSlideId}")?.boundsOnScreen?.x
+            }
             var checked = 0
             for ((index, start) in starts.withIndex()) {
-                val end = starts.getOrNull(index + 1) ?: (band.x + band.width)
-                if (end - start < 26) continue
-                val region = Rectangle(start + 8, band.y + 4, end - start - 16, (band.height - 8).coerceAtLeast(4))
+                val nextStart = starts.getOrNull(index + 1) ?: (band.x + band.width)
+                val end = seamLefts.filter { it in (start + 1)..nextStart }.minOrNull() ?: nextStart
+                if (end - start < 16) continue
+                // Only the label rows: the beat ticks sit in the lower part of the band, below the text.
+                val region = Rectangle(start + 4, band.y + 4, end - start - 8, (band.height * 55 / 100 - 4).coerceAtLeast(4))
                 val chip = image.cropTo(region, origin, scale)
-                val tickColumns = ticks.filter { it in region.x..(region.x + region.width) }.map { ((it - region.x) * scale).toInt() }
-                assertTrue(hasInk(chip, skipColumns = tickColumns, columnMargin = (4 * scale).toInt()), "slide clip ${index + 1} at x=$start..$end shows no label at 640 × 420")
+                assertTrue(hasInk(chip), "slide clip ${index + 1} at x=$start..$end shows no label at 640 × 420")
                 checked++
             }
             println("APP_BAR_NAME_CUTS checked $checked slide clips at 640x420")
@@ -298,8 +302,8 @@ class AppBarAndNameCutsSpectreTest {
     }
 
     companion object {
-        /** Whether [image] has pixels much brighter or darker than its typical colour, outside [skipColumns]. */
-        fun hasInk(image: BufferedImage, skipColumns: List<Int>, columnMargin: Int): Boolean {
+        /** Whether [image] has pixels much brighter or darker than its typical colour. */
+        fun hasInk(image: BufferedImage): Boolean {
             val lum = IntArray(image.width * image.height)
             for (y in 0 until image.height) for (x in 0 until image.width) {
                 val rgb = image.getRGB(x, y)
@@ -308,7 +312,6 @@ class AppBarAndNameCutsSpectreTest {
             val median = lum.sorted()[lum.size / 2]
             var ink = 0
             for (y in 0 until image.height) for (x in 0 until image.width) {
-                if (skipColumns.any { abs(it - x) <= columnMargin }) continue
                 if (abs(lum[y * image.width + x] - median) > 70) ink++
             }
             return ink >= 6
