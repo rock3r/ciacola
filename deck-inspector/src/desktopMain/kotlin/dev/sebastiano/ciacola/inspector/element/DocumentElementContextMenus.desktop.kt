@@ -318,6 +318,8 @@ internal object DocumentElementAuthoringOps {
             updated
         }
         if (ok && createdIds.isNotEmpty()) {
+            val primarySource = controller.selectedNodeId?.takeIf { it in targetIds } ?: targetIds.first()
+            controller.recordDuplicate(createdIds, targetIds, primarySource)
             controller.selectNodes(createdIds.toSet(), primaryId = createdIds.first())
         }
         return ok

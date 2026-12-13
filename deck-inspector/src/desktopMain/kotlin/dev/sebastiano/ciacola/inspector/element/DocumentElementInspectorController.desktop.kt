@@ -111,6 +111,9 @@ class DocumentElementInspectorController(
         get() = primarySelectionId
         set(value) = updateSelection(setOfNotNull(value), value)
 
+    /** The selections Duplicate replaced with its copies, newest last; see [pruneMissingSelection]. */
+    internal val duplicateOrigins: ArrayDeque<DuplicateOrigin> = ArrayDeque()
+
     /** Invoked whenever the primary selection changes (bidirectional Timeline sync). */
     var onSelectionChanged: ((String?) -> Unit)? = null
 
@@ -360,6 +363,7 @@ class DocumentElementInspectorController(
         onUndoRequest?.let { return it() }
         cancelGesture()
         store.undo()
+        pruneMissingSelection()
     }
 
     fun performRedo() {
@@ -368,6 +372,7 @@ class DocumentElementInspectorController(
         onRedoRequest?.let { return it() }
         cancelGesture()
         store.redo()
+        pruneMissingSelection()
     }
 
     internal fun applyMutation(

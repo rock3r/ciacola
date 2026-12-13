@@ -16,8 +16,10 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
+import dev.sebastiano.ciacola.inspector.element.pruneMissingSelection
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.pruneMissingSelection
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.awt.FileDialog
 import java.awt.Frame
@@ -231,6 +233,7 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
     if (!store.canUndo) return false
     store.undo()
     timelineController.refreshSnapshot()
+    pruneSelectionAfterHistoryChange()
     showShortcutToast("${keymap.shortcutText(StudioActions.Undo)} Undo")
     return true
 }
@@ -241,8 +244,19 @@ internal fun StudioWorkspaceController.redoImpl(): Boolean {
     if (!store.canRedo) return false
     store.redo()
     timelineController.refreshSnapshot()
+    pruneSelectionAfterHistoryChange()
     showShortcutToast("${keymap.shortcutText(StudioActions.Redo)} Redo")
     return true
+}
+
+/**
+ * After Undo or Redo, removes selected elements and timeline rows that the change removed, so
+ * Delete and Copy act on what is really selected. Undoing a Duplicate selects the originals again.
+ * The element selection goes first: its change moves the timeline selection to the new element.
+ */
+private fun StudioWorkspaceController.pruneSelectionAfterHistoryChange() {
+    elementController.pruneMissingSelection()
+    timelineController.pruneMissingSelection()
 }
 
 /** Narrow-window clamp for the right inspector (pure for tests). */
