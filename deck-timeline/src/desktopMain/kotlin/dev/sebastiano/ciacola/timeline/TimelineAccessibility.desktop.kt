@@ -2,22 +2,23 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
+import dev.sebastiano.ciacola.ui.activatableFocusRing
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 
 /**
@@ -67,54 +68,82 @@ internal fun Modifier.studioActivatableFocus(
     makeFocusable: Boolean = false,
     interactionSource: MutableInteractionSource? = null,
     onFocusedChanged: (Boolean) -> Unit = {},
-): Modifier = composed {
-    val focusState = LocalStudioA11yFocusState.current
-    val key = remember { Any() }
-    var isFocused by remember { mutableStateOf(false) }
-
-    DisposableEffect(focusState, key) {
-        onDispose {
-            focusState?.setActivatableFocused(key, false)
-        }
-    }
-
-    val tracked = onFocusChanged { state ->
-        val nowFocused = state.isFocused
-        if (isFocused != nowFocused) {
-            isFocused = nowFocused
-            onFocusedChanged(nowFocused)
-        }
-        focusState?.setActivatableFocused(key, nowFocused)
-    }
-    val withFocusable = if (makeFocusable) {
-        tracked.focusable(interactionSource = interactionSource)
-    } else {
-        tracked
-    }
-    withFocusable.accessibleFocusRing(
-        focused = isFocused,
-        ringColor = ringColor,
-        cornerRadius = cornerRadius,
-    )
+): Modifier {
+    val tracked = this
+        .then(StudioFocusRegistrationElement(StudioFocusRegistrationKind.Activatable))
+        .activatableFocusRing(
+            ringColor = ringColor,
+            cornerRadius = cornerRadius,
+            onFocusedChanged = onFocusedChanged,
+        )
+    return if (makeFocusable) tracked.focusable(interactionSource = interactionSource) else tracked
 }
 
 /**
  * Registers a text-input field (such as numeric Bezier inputs) so global studio shortcuts yield
  * printable keys, minus/plus, brackets, and cursor arrows while the user is typing.
  */
-internal fun Modifier.studioTextInputFocus(): Modifier = composed {
-    val focusState = LocalStudioA11yFocusState.current
-    val key = remember { Any() }
+internal fun Modifier.studioTextInputFocus(): Modifier = this
+    .then(StudioFocusRegistrationElement(StudioFocusRegistrationKind.TextInput))
+    .trackAuthoringTextInputFocus()
 
-    DisposableEffect(focusState, key) {
-        onDispose {
-            focusState?.setTextInputFocused(key, false)
-        }
+internal enum class StudioFocusRegistrationKind { Activatable, TextInput }
+
+/**
+ * Marks its node as focused in [LocalStudioA11yFocusState] while a focus target in its subtree is
+ * focused, and clears the mark when it leaves the tree.
+ */
+private data class StudioFocusRegistrationElement(
+    private val kind: StudioFocusRegistrationKind,
+) : ModifierNodeElement<StudioFocusRegistrationNode>() {
+    override fun create() = StudioFocusRegistrationNode(kind)
+
+    override fun update(node: StudioFocusRegistrationNode) {
+        node.kind = kind
     }
 
-    onFocusChanged { state ->
-        focusState?.setTextInputFocused(key, state.isFocused)
-    }.trackAuthoringTextInputFocus()
+    override fun InspectorInfo.inspectableProperties() {
+        name = "studioFocusRegistration"
+        properties["kind"] = kind
+    }
+}
+
+private class StudioFocusRegistrationNode(
+    var kind: StudioFocusRegistrationKind,
+) : Modifier.Node(), FocusEventModifierNode, CompositionLocalConsumerModifierNode {
+    private var lastState: FocusState? = null
+
+    /** The state this node last marked itself in, so it can clear the mark there. */
+    private var registeredIn: StudioA11yFocusState? = null
+
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    override fun onFocusEvent(focusState: FocusState) {
+        if (lastState == focusState) return
+        lastState = focusState
+        if (!isAttached) return
+        val state = currentValueOf(LocalStudioA11yFocusState)
+        if (state !== registeredIn) clear()
+        registeredIn = state
+        state?.mark(this, kind, focusState.isFocused)
+    }
+
+    override fun onDetach() {
+        clear()
+        lastState = null
+    }
+
+    private fun clear() {
+        registeredIn?.mark(this, kind, false)
+        registeredIn = null
+    }
+}
+
+private fun StudioA11yFocusState.mark(key: Any, kind: StudioFocusRegistrationKind, focused: Boolean) {
+    when (kind) {
+        StudioFocusRegistrationKind.Activatable -> setActivatableFocused(key, focused)
+        StudioFocusRegistrationKind.TextInput -> setTextInputFocused(key, focused)
+    }
 }
 
 internal fun TrackCategory.accessibleLabel(): String = when (this) {

@@ -12,11 +12,9 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -48,9 +46,17 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.modifier.modifierLocalConsumer
 import androidx.compose.ui.modifier.modifierLocalOf
-import androidx.compose.ui.modifier.modifierLocalProvider
+import androidx.compose.ui.modifier.ModifierLocalMap
+import androidx.compose.ui.modifier.ModifierLocalModifierNode
+import androidx.compose.ui.modifier.modifierLocalMapOf
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.observeReads
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -158,11 +164,13 @@ class LoupeBitmapRegistry {
         var colorFilter: ColorFilter? by mutableStateOf(null)
         var coordinates: LayoutCoordinates? = null
         var alpha: () -> Float = { 1f }
+
         /** Clipping ancestors, outermost first, so the nearest redraw shows exactly what the slide shows. */
-        var clips: List<LoupeClip> = emptyList()
+        var clipsProvider: () -> List<LoupeClip> = NoLoupeClips
+        val clips: List<LoupeClip> get() = clipsProvider()
     }
 
-    // Plain collections, deliberately not snapshot state: sources register in a DisposableEffect,
+    // Plain collections, deliberately not snapshot state: sources register when their node attaches,
     // which runs before the first draw, and a source's own bitmap is state (so a new animation
     // frame redraws the lens). Writing state from registration or placement would schedule extra
     // frames for nothing.
@@ -187,20 +195,58 @@ class LoupeClip internal constructor(internal val shape: Shape) {
     internal var coordinates: LayoutCoordinates? = null
 }
 
-/** Clipping ancestors seen by descendants, outermost first. */
-internal val ModifierLocalLoupeClips = modifierLocalOf<List<LoupeClip>> { emptyList() }
+private val NoLoupeClips: () -> List<LoupeClip> = { emptyList() }
+
+/**
+ * Clipping ancestors seen by descendants, outermost first. The value is a function, so a reader
+ * always gets the chain as it is now, even after an ancestor boundary comes or goes.
+ */
+internal val ModifierLocalLoupeClips = modifierLocalOf { NoLoupeClips }
 
 /**
  * Marks this node as clipping its content to [shape] for nearest-sampling loupes. Put it right
  * before the matching `clip` / `clipToBounds`; it draws nothing itself.
  */
-fun Modifier.loupeClipBoundary(shape: Shape = RectangleShape): Modifier = composed {
-    val clip = remember(shape) { LoupeClip(shape) }
-    var parent by remember { mutableStateOf(emptyList<LoupeClip>()) }
-    Modifier
-        .modifierLocalConsumer { parent = ModifierLocalLoupeClips.current }
-        .modifierLocalProvider(ModifierLocalLoupeClips) { parent + clip }
-        .onPlaced { clip.coordinates = it }
+fun Modifier.loupeClipBoundary(shape: Shape = RectangleShape): Modifier = this then LoupeClipBoundaryElement(shape)
+
+private data class LoupeClipBoundaryElement(private val shape: Shape) : ModifierNodeElement<LoupeClipBoundaryNode>() {
+    override fun create() = LoupeClipBoundaryNode(shape)
+
+    override fun update(node: LoupeClipBoundaryNode) {
+        node.updateShape(shape)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "loupeClipBoundary"
+        properties["shape"] = shape
+    }
+}
+
+private class LoupeClipBoundaryNode(shape: Shape) :
+    Modifier.Node(),
+    ModifierLocalModifierNode,
+    LayoutAwareModifierNode {
+    private var clip = LoupeClip(shape)
+    private var parentClips: () -> List<LoupeClip> = NoLoupeClips
+
+    private val chain: () -> List<LoupeClip> = {
+        if (isAttached) parentClips = ModifierLocalLoupeClips.current
+        parentClips() + clip
+    }
+
+    override val providedValues: ModifierLocalMap = modifierLocalMapOf(ModifierLocalLoupeClips to chain)
+
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    fun updateShape(shape: Shape) {
+        if (clip.shape == shape) return
+        val placedAt = clip.coordinates
+        clip = LoupeClip(shape).also { it.coordinates = placedAt }
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        clip.coordinates = coordinates
+    }
 }
 
 /** Visibility alpha that the document applies through graphics layers, multiplied down the tree. */
@@ -210,12 +256,41 @@ internal val ModifierLocalLoupeAlpha = modifierLocalOf<() -> Float> { { 1f } }
  * Tells nearest-sampling loupes that this node draws its content at [alpha] (node opacity, build
  * visibility), so bitmaps below it are redrawn just as visible. It draws nothing itself.
  */
-fun Modifier.loupeVisibilityAlpha(alpha: () -> Float): Modifier = composed {
-    val current by rememberUpdatedState(alpha)
-    var parent by remember { mutableStateOf<() -> Float>({ 1f }) }
-    Modifier
-        .modifierLocalConsumer { parent = ModifierLocalLoupeAlpha.current }
-        .modifierLocalProvider(ModifierLocalLoupeAlpha) { { parent() * current().coerceIn(0f, 1f) } }
+fun Modifier.loupeVisibilityAlpha(alpha: () -> Float): Modifier = this then LoupeVisibilityAlphaElement(alpha)
+
+private class LoupeVisibilityAlphaElement(
+    private val alpha: () -> Float,
+) : ModifierNodeElement<LoupeVisibilityAlphaNode>() {
+    override fun create() = LoupeVisibilityAlphaNode(alpha)
+
+    override fun update(node: LoupeVisibilityAlphaNode) {
+        node.alpha = alpha
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "loupeVisibilityAlpha"
+    }
+
+    override fun equals(other: Any?): Boolean = other is LoupeVisibilityAlphaElement && other.alpha === alpha
+
+    override fun hashCode(): Int = alpha.hashCode()
+}
+
+/**
+ * Provides one stable lambda for its whole life. It reads the enclosing provider each time it runs
+ * (while attached) and the latest [alpha], so no composition is needed to keep it current.
+ */
+private class LoupeVisibilityAlphaNode(var alpha: () -> Float) : Modifier.Node(), ModifierLocalModifierNode {
+    private var parentAlpha: () -> Float = { 1f }
+
+    private val combined: () -> Float = {
+        if (isAttached) parentAlpha = ModifierLocalLoupeAlpha.current
+        parentAlpha() * alpha().coerceIn(0f, 1f)
+    }
+
+    override val providedValues: ModifierLocalMap = modifierLocalMapOf(ModifierLocalLoupeAlpha to combined)
+
+    override val shouldAutoInvalidate: Boolean get() = false
 }
 
 /** Set by a glass loupe with nearest sampling; bitmap sources inside it register themselves. */
@@ -230,27 +305,98 @@ fun Modifier.loupeBitmapSource(
     contentScale: ContentScale,
     colorFilter: ColorFilter? = null,
     alignment: Alignment = Alignment.Center,
-): Modifier = composed {
-    val registry = LocalLoupeBitmapRegistry.current ?: return@composed Modifier
-    val entry = remember(registry) { LoupeBitmapRegistry.Entry() }
-    entry.bitmap = bitmap
-    entry.contentScale = contentScale
-    entry.colorFilter = colorFilter
-    entry.alignment = alignment
-    DisposableEffect(registry, entry) {
-        registry.add(entry)
-        onDispose { registry.remove(entry) }
+): Modifier = this then LoupeBitmapSourceElement(bitmap, contentScale, colorFilter, alignment)
+
+private data class LoupeBitmapSourceElement(
+    private val bitmap: ImageBitmap?,
+    private val contentScale: ContentScale,
+    private val colorFilter: ColorFilter?,
+    private val alignment: Alignment,
+) : ModifierNodeElement<LoupeBitmapSourceNode>() {
+    override fun create() = LoupeBitmapSourceNode().also { it.entry.write() }
+
+    override fun update(node: LoupeBitmapSourceNode) {
+        node.entry.write()
     }
-    Modifier
-        .modifierLocalConsumer {
-            val stageAlpha = ModifierLocalStageAlpha.current
-            val nodeAlpha = ModifierLocalLoupeAlpha.current
-            entry.alpha = { stageAlpha() * nodeAlpha() }
-            entry.clips = ModifierLocalLoupeClips.current
+
+    private fun LoupeBitmapRegistry.Entry.write() {
+        bitmap = this@LoupeBitmapSourceElement.bitmap
+        contentScale = this@LoupeBitmapSourceElement.contentScale
+        colorFilter = this@LoupeBitmapSourceElement.colorFilter
+        alignment = this@LoupeBitmapSourceElement.alignment
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "loupeBitmapSource"
+        properties["contentScale"] = contentScale
+        properties["alignment"] = alignment
+    }
+}
+
+/**
+ * Keeps one registry entry for its whole life and adds it to the [LocalLoupeBitmapRegistry] in
+ * scope (watched, so a new registry takes it over). The entry's alpha and clips read the enclosing
+ * modifier locals when a loupe draws, so they need no composition either.
+ */
+private class LoupeBitmapSourceNode :
+    Modifier.Node(),
+    CompositionLocalConsumerModifierNode,
+    ObserverModifierNode,
+    ModifierLocalModifierNode,
+    LayoutAwareModifierNode {
+    val entry = LoupeBitmapRegistry.Entry()
+    private var registry: LoupeBitmapRegistry? = null
+    private var stageAlpha: () -> Float = { 1f }
+    private var nodeAlpha: () -> Float = { 1f }
+    private var clips: () -> List<LoupeClip> = NoLoupeClips
+
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    init {
+        entry.alpha = {
+            readLocals()
+            stageAlpha() * nodeAlpha()
         }
-        // Coordinates are read at draw time; a move already redraws the slide and so the lens,
-        // so no state is written from placement.
-        .onPlaced { coords -> entry.coordinates = coords }
+        entry.clipsProvider = {
+            readLocals()
+            clips()
+        }
+    }
+
+    private fun readLocals() {
+        if (!isAttached) return
+        stageAlpha = ModifierLocalStageAlpha.current
+        nodeAlpha = ModifierLocalLoupeAlpha.current
+        clips = ModifierLocalLoupeClips.current
+    }
+
+    override fun onAttach() {
+        syncRegistry()
+    }
+
+    override fun onObservedReadsChanged() {
+        syncRegistry()
+    }
+
+    private fun syncRegistry() {
+        var next: LoupeBitmapRegistry? = null
+        observeReads { next = currentValueOf(LocalLoupeBitmapRegistry) }
+        if (next === registry) return
+        registry?.remove(entry)
+        registry = next
+        next?.add(entry)
+    }
+
+    override fun onDetach() {
+        registry?.remove(entry)
+        registry = null
+    }
+
+    // Coordinates are read at draw time; a move already redraws the slide and so the lens, so no
+    // state is written from placement.
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        entry.coordinates = coordinates
+    }
 }
 
 /**
