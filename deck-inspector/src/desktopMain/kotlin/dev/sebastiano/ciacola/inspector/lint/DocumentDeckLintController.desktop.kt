@@ -176,6 +176,9 @@ class DocumentDeckLintController(
     /** Test hook: runs in a single-slide check off the caller's thread, before the engine, with the check's ticket. */
     internal var beforeSingleSlideCheck: (suspend (ticket: Long) -> Unit)? = null
 
+    /** Test hook: runs in a single-slide check off the caller's thread, after the engine and the sidecar read. */
+    internal var afterSingleSlideCheck: (suspend (ticket: Long) -> Unit)? = null
+
     /**
      * How long the automatic check of the current slide waits after the last edit before it runs.
      * Bursts of edits (repeated nudges, Undo held down) cost one check at the end, not one per edit.
@@ -436,6 +439,8 @@ class DocumentDeckLintController(
         val checkAssetsDir = assetsDir
         val externalEditWarnings = externalEditWarningsProvider()
         val isFullDeckRefresh = auditScope == LintAuditScope.Deck
+        // Hide and Unhide publish their rules at once; a sidecar read that started before them is older.
+        val startIgnoreRevision = ignoreRevision
         val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
         val primaryTheme = if (themeNames.isEmpty() || activeTheme in themeNames) {
             activeTheme
@@ -461,13 +466,18 @@ class DocumentDeckLintController(
                         includeStructuralInsights = effectiveIncludeStructural,
                     )
                     SingleSlideOutcome(report, hadSummaries, loadHideRulesDocument())
-                }
+                }.also { afterSingleSlideCheck?.invoke(ticket) }
             }
             val report = outcome.report
             val hadDeckSummaries = outcome.hadDeckSummaries
             if (isPaused || closed || specimensEpoch != startEpoch) {
                 return DocumentLintReport(emptyList(), DocumentDeckLintStats())
             }
+            // Rules read off the thread replace the current ones only if no Hide or Unhide happened since the
+            // read started. Either way the list filters with the newest rules, through [issuePartition].
+            if (ignoreRevision == startIgnoreRevision && outcome.hideRules != hideRules) hideRules = outcome.hideRules
+            // A full-deck audit that finished meanwhile published newer findings for every slide.
+            if ((auditScope == LintAuditScope.Deck) != isFullDeckRefresh) return report
             // A check that started later has already published: this result is older, so it is dropped.
             if (!claimPublication(ticket)) return report
             val currentIncludeStructural = includeStructuralInsights
@@ -476,7 +486,6 @@ class DocumentDeckLintController(
             } else {
                 report.issues.filterNot { it.severity == LintSeverity.Insight }
             }
-            if (outcome.hideRules != hideRules) hideRules = outcome.hideRules
             // After a full-deck audit, re-checking one slide refreshes this slide's issues,
             // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             allIssues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
