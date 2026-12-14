@@ -6,6 +6,8 @@ import org.jetbrains.jewel.ui.component.styling.LocalDefaultComboBoxStyle
 import org.jetbrains.jewel.ui.component.styling.ComboBoxStyle
 import org.jetbrains.jewel.ui.component.styling.ComboBoxMetrics
 import org.jetbrains.jewel.ui.component.styling.ComboBoxColors
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -26,6 +28,7 @@ import androidx.compose.ui.window.WindowState
 import androidx.compose.ui.window.rememberWindowState
 import dev.bnorm.storyboard.ContentDecorator
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
+import dev.sebastiano.ciacola.theme.LocalSelectionColorsFromStudioChrome
 import dev.sebastiano.ciacola.theme.contrastRatio
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.JewelFlags
@@ -101,10 +104,32 @@ fun CiacolaJewelTheme(
     ) {
         // Each text style is built once per theme instead of once per call site (#514).
         CompositionLocalProvider(LocalTypography provides rememberCachedTypography(LocalTypography.current)) {
-            CompositionLocalProvider(LocalDefaultComboBoxStyle provides inspectorComboBoxStyle(), content = content)
+            CompositionLocalProvider(
+                LocalDefaultComboBoxStyle provides inspectorComboBoxStyle(),
+                // Jewel sets no selection colours, so without this a text field selects with whatever
+                // a host above provided, such as a deck's accent (#217). Deck surfaces inside set
+                // their own again: see DeckSurfaceSelectionColors.
+                LocalTextSelectionColors provides rememberJewelTextSelectionColors(),
+                LocalSelectionColorsFromStudioChrome provides true,
+                content = content,
+            )
         }
     }
 }
+
+/**
+ * The text selection colours of the Studio chrome, taken from the Jewel theme's focus colour: a
+ * text field marks its selection in the same blue that outlines it.
+ */
+@Composable
+fun rememberJewelTextSelectionColors(): TextSelectionColors {
+    val focused = JewelTheme.globalColors.outlines.focused
+    return remember(focused) {
+        TextSelectionColors(handleColor = focused, backgroundColor = focused.copy(alpha = JEWEL_SELECTION_ALPHA))
+    }
+}
+
+private const val JEWEL_SELECTION_ALPHA = 0.4f
 
 /**
  * Jewel's combo box with the metrics and background the deprecated `Dropdown` had (#315): 24dp tall,
