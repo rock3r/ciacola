@@ -362,8 +362,11 @@ private fun ElementAnimationsSection(
             controller = controller,
             ref = activeTrackRef,
             showHeader = false,
+            showMorphPhases = node?.text == null,
         )
     }
+    // A text node's Morph section shows with or without an animation, and holds its morph phases (#596).
+    if (node?.text != null) TextMorphInspectorSection(controller, slideId, nodeId, activeTrackRef)
 
     val outgoingTransition = DocumentTimelineSelectionSupport.outgoingTransitionForNode(
         snapshot = controller.snapshot,
@@ -832,6 +835,7 @@ private fun SelectedTrackInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef,
     showHeader: Boolean = true,
+    showMorphPhases: Boolean = true,
 ) {
     val plan = when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> ref.trackPlan
@@ -988,7 +992,7 @@ private fun SelectedTrackInspectorSection(
 
     val fragmentSlots = controller.fragmentSlotsFor(ref)
     if (fragmentSlots.isNotEmpty() || controller.currentTextMorphSpec(ref) != null) {
-        IntraTextFragmentStaggerEditor(controller = controller, trackRef = ref)
+        IntraTextFragmentStaggerEditor(controller = controller, trackRef = ref, showMorphPhases = showMorphPhases)
     }
 }
 

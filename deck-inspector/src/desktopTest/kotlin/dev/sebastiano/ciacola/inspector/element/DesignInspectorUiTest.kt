@@ -57,8 +57,8 @@ class DesignInspectorUiTest {
         onAllNodesWithText("Hello stage world", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty().let(::assertTrue)
         onAllNodesWithText("Rectangle", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty().let(::assertTrue)
         onAllNodesWithText("late", useUnmergedTree = true).assertCountEquals(0)
-        // Full morph labels and no truncated `Parag` / `Chara`.
-        onNodeWithText("Character", useUnmergedTree = true).assertExists()
+        // Morph by lives in the Animate pane's Morph section now (#596), not in Design.
+        onNodeWithText("Character", useUnmergedTree = true).assertDoesNotExist()
         onAllNodesWithText("Chara", useUnmergedTree = true).assertCountEquals(0)
         onNodeWithTag("ciacola-doc-text-align-start", useUnmergedTree = true).assertExists()
     }

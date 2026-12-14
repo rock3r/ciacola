@@ -1,0 +1,198 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.TextMorphSpec
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
+import dev.sebastiano.ciacola.ui.InspectorRow
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.InspectorSection
+import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Text
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+
+/** How a text node morphs when its text changes: as one block, or piece by piece. */
+internal enum class TextMorphByOption(val label: String, val by: MorphBy?) {
+    Whole("Whole", null),
+    Paragraph("Paragraph", MorphBy.Paragraph),
+    Word("Word", MorphBy.Word),
+    Character("Character", MorphBy.Character),
+    Line("Line", MorphBy.Line),
+    ;
+
+    companion object {
+        fun of(by: MorphBy?): TextMorphByOption = entries.first { it.by == by }
+    }
+}
+
+/**
+ * Sets how the text node [nodeId] on [slideId] morphs (`text.morph.by`), as one undo step. Whole
+ * removes the morph. Another choice keeps the morph's stagger and phases and changes only its unit.
+ *
+ * Morph by is one value for the whole node, so the node's Build Steps stop overriding it: a
+ * `set.text.morph.by` patch is dropped, and a Build Step's own morph takes the new unit. Without
+ * this, an older override (for example one written for a single Build Step) would keep its unit.
+ */
+internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: String, option: TextMorphByOption): Boolean {
+    val label = if (option.by == null) "Morph text as a whole" else "Morph text by ${option.label.lowercase()}"
+    return applyDocumentMutation(label, useActiveGesture = false) { doc ->
+        DocumentTimelineMutationSupport.updateNodeOnSlide(doc, slideId, nodeId) { node ->
+            val text = node.text ?: return@updateNodeOnSlide node
+            val nextMorph = option.by?.let { by -> (text.morph ?: TextMorphSpec()).copy(by = by) }
+            val nextBuilds = node.builds.map { build ->
+                if (build !is Build.Change) return@map build
+                // A Build Step's own morph always names a unit. Whole morphs by the default unit.
+                val buildMorph = build.morph?.copy(by = option.by ?: TextMorphSpec().by)
+                build.copy(set = withoutMorphOverride(build.set, whole = option.by == null), morph = buildMorph)
+            }
+            val next = node.copy(text = text.copy(morph = nextMorph), builds = nextBuilds)
+            if (next == node) node else next
+        }
+    }
+}
+
+/**
+ * [set] without the morph override that would fight the node's Morph by. For a unit, only
+ * `text.morph.by` goes, and the step keeps its other morph settings. For [whole], the whole
+ * `text.morph` object goes: any morph object left behind would resolve to a default Word morph and
+ * bring pieces back. A `text.morph: null` override already means Whole, so [whole] keeps it.
+ */
+private fun withoutMorphOverride(set: JsonObject, whole: Boolean): JsonObject {
+    val text = set["text"] as? JsonObject ?: return set
+    val morph = text["morph"] ?: return set
+    val nextText = when {
+        whole && morph is JsonObject -> JsonObject(text - "morph")
+        morph is JsonObject && "by" in morph -> {
+            val rest = morph - "by"
+            JsonObject(if (rest.isEmpty()) text - "morph" else text + ("morph" to JsonObject(rest)))
+        }
+        morph is JsonNull && !whole -> JsonObject(text - "morph")
+        else -> return set
+    }
+    // An empty `set` is a valid Build Step that changes nothing, so the step stays in place.
+    return if (nextText.isNotEmpty()) JsonObject(set + ("text" to nextText)) else JsonObject(set - "text")
+}
+
+/**
+ * The Morph by choice that takes effect for [node]: the node's own one, unless the text change at
+ * [buildIndex] morphs by another unit (a Build Step override, as the timeline plans it).
+ */
+internal fun effectiveTextMorphOption(node: NodeSpec, buildIndex: Int?): TextMorphByOption {
+    val base = node.text?.morph?.by
+    val index = buildIndex ?: return TextMorphByOption.of(base)
+    val build = node.builds.getOrNull(index) as? Build.Change ?: return TextMorphByOption.of(base)
+    val planned = build.morph
+        ?: JsonMergePatch.resolveNodeAfterBuild(node, index).text?.morph
+        ?: JsonMergePatch.resolveNodeBeforeBuild(node, index).text?.morph
+        ?: TextMorphSpec()
+    // Whole morphs a text change by the default unit, so that unit still reads as Whole.
+    return if (planned.by == (base ?: TextMorphSpec().by)) TextMorphByOption.of(base) else TextMorphByOption.of(planned.by)
+}
+
+/**
+ * The Animate pane's Morph section for a selected text node (#596). It shows whether or not the
+ * node has an animation. It holds Morph by, and once a morph is set, the morph phases of the
+ * selected text change (or of the node's first one when no text change is selected).
+ */
+@Composable
+internal fun TextMorphInspectorSection(
+    controller: DocumentTimelineController,
+    slideId: String,
+    nodeId: String,
+    activeTrackRef: DocumentTimelineTrackRef?,
+) {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId) ?: return
+    val text = node.text ?: return
+    val morphRef = textMorphTrackRef(controller, slideId, nodeId, activeTrackRef)
+        ?.takeIf { controller.currentTextMorphSpec(it) != null }
+    val current = effectiveTextMorphOption(node, morphRef?.buildIndex)
+    // Line has no button of its own: it shows only on a node that already morphs by line.
+    val options = TextMorphByOption.entries.filter { it != TextMorphByOption.Line || it == current }
+
+    InspectorSection(title = "Morph", testTag = "ciacola-animate-section-text-morph") {
+        InspectorRow("Morph by", labelStyle = studioLabelStyle()) {
+            InspectorChoiceControl(
+                options = options,
+                selected = current,
+                label = { it.label },
+                onSelect = { controller.setTextMorphBy(slideId, nodeId, it) },
+                modifier = Modifier.weight(1f),
+                controlTag = "ciacola-animate-text-morph-by",
+                tag = { "ciacola-animate-text-morph-by-${it.name.lowercase()}" },
+                textStyle = studioLabelStyle(),
+                segmentedButtonStyle = rememberCompactSegmentedStyle(),
+            )
+        }
+        if (morphRef != null) {
+            if (morphRef != activeTrackRef) {
+                val beat = (node.builds.getOrNull(morphRef.buildIndex) as? Build.Change)?.beat
+                if (beat != null) MorphCaption("Phases of the text change in ${TimelineDisplayNames.beatLabel(beat)}")
+            }
+            TextMorphPhasesEditor(controller, morphRef)
+        } else if (text.morph != null) {
+            MorphCaption("Phases show once a Build Step changes this text.")
+        }
+    }
+}
+
+@Composable
+private fun MorphCaption(text: String) {
+    Text(
+        text = text,
+        style = studioCaptionStyle(),
+        color = JewelTheme.globalColors.text.info,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = InspectorRowDefaults.LabelInset)
+            .testTag("ciacola-animate-text-morph-caption"),
+    )
+}
+
+/** The selected text change of the node, else its first one; null when its text never changes. */
+private fun textMorphTrackRef(
+    controller: DocumentTimelineController,
+    slideId: String,
+    nodeId: String,
+    activeTrackRef: DocumentTimelineTrackRef?,
+): DocumentTimelineTrackRef.SlideBuildTrack? {
+    (activeTrackRef as? DocumentTimelineTrackRef.SlideBuildTrack)
+        ?.takeIf { it.isTextMorph && it.slideId == slideId && it.nodeId == nodeId }
+        ?.let { return it }
+    return controller.snapshot.trackRefsByTrackId.values
+        .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+        .filter { it.isTextMorph && it.slideId == slideId && it.nodeId == nodeId }
+        .minByOrNull { it.buildIndex }
+}
+
+/** Exit, move and enter timing of a text morph: one bar per phase, edited in place. */
+@Composable
+internal fun TextMorphPhasesEditor(controller: DocumentTimelineController, trackRef: DocumentTimelineTrackRef) {
+    InteractivePhaseBarsEditor(
+        resolvedPhases = controller.resolvedTextMorphPhases(trackRef),
+        tagPrefix = "text-morph",
+        onBeginGesture = { phase -> controller.beginGesture("Adjust text morph ${phase.name.lowercase()} phase") },
+        onCommitGesture = { controller.commitActiveGesture() },
+        onCancelGesture = { controller.cancelActiveGesture() },
+        onPhaseUpdated = { phase, delayMs, durationMs, curve, inGesture ->
+            controller.updateTextMorphPhaseTiming(
+                ref = trackRef,
+                phase = phase,
+                delayMs = delayMs,
+                durationMs = durationMs,
+                curve = curve,
+                useActiveGesture = inGesture,
+            )
+        },
+        selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == trackRef.trackId }?.second,
+        onPhaseSelected = { phase -> controller.selectedMorphPhase = trackRef.trackId to phase },
+        onCurvePresetPicked = { controller.playPickedCurve(trackRef) },
+    )
+}

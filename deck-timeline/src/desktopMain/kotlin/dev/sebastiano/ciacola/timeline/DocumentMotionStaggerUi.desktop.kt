@@ -547,12 +547,12 @@ fun IntraTextFragmentStaggerEditor(
     controller: DocumentTimelineController,
     trackRef: DocumentTimelineTrackRef,
     modifier: Modifier = Modifier,
+    showMorphPhases: Boolean = true,
 ) {
     val focusRingColor = rememberAccessibleFocusRingColor()
     val slots = controller.fragmentSlotsFor(trackRef)
     val manualMap = controller.currentFragmentManualDelays(trackRef)
     val morphSpec = controller.currentTextMorphSpec(trackRef)
-    val resolvedMorphPhases = controller.resolvedTextMorphPhases(trackRef)
     val deliveryBuild = if (morphSpec == null) controller.pieceDeliveryBuild(trackRef) else null
     val summary = if (deliveryBuild != null) {
         deliverySummaryLabel(slots.size, BuildEffectEdits.byOf(deliveryBuild), pieceStaggerOf(deliveryBuild))
@@ -615,28 +615,10 @@ fun IntraTextFragmentStaggerEditor(
                 }
             }
         }
-        if (morphSpec != null) {
+        // In an element's Animate pane, the phases live in its Morph section instead (#596).
+        if (morphSpec != null && showMorphPhases) {
             InspectorSection(title = "Morph phases", testTag = "ciacola-animate-section-text-morph-phases") {
-                InteractivePhaseBarsEditor(
-                    resolvedPhases = resolvedMorphPhases,
-                    tagPrefix = "text-morph",
-                    onBeginGesture = { phase -> controller.beginGesture("Adjust text morph ${phase.name.lowercase()} phase") },
-                    onCommitGesture = { controller.commitActiveGesture() },
-                    onCancelGesture = { controller.cancelActiveGesture() },
-                    onPhaseUpdated = { phase, delayMs, durationMs, curve, inGesture ->
-                        controller.updateTextMorphPhaseTiming(
-                            ref = trackRef,
-                            phase = phase,
-                            delayMs = delayMs,
-                            durationMs = durationMs,
-                            curve = curve,
-                            useActiveGesture = inGesture,
-                        )
-                    },
-                    selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == trackRef.trackId }?.second,
-                    onPhaseSelected = { phase -> controller.selectedMorphPhase = trackRef.trackId to phase },
-                    onCurvePresetPicked = { controller.playPickedCurve(trackRef) },
-                )
+                TextMorphPhasesEditor(controller, trackRef)
             }
         }
     }

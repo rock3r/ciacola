@@ -48,12 +48,13 @@ import org.junit.Rule
 /**
  * The inspector's segmented controls in a real Studio window, in both themes, at inspector widths of
  * 388, 360 and 320 dp:
- * - Layout, Vertical and Morph by (a text area), Geometry (a shape), Fit (a code block) and Repeat
- *   (a loop, in the Animate pane) draw every label whole. The check reads the text layout each
+ * - Layout and Vertical (a text area), Geometry (a shape), Fit (a code block), and Morph by (a
+ *   text area) and Repeat (a loop) in the Animate pane draw every label whole. The check reads the text layout each
  *   label produced ([clippedTextViolations]) while the inspector scrolls past every control.
  * - Repeat shows segments at 388 dp. Narrower, it shows segments only while they fit whole.
- * - Tab moves keyboard focus into the Vertical control and the Morph by control, each shows a
- *   focus ring, and the arrow keys (with Enter for Morph by) change the value.
+ * - Tab moves keyboard focus into the Vertical control, which shows a focus ring, and the arrow
+ *   keys change its value. The Animate pane's Morph by control takes focus, and the arrow keys
+ *   change its value too.
  *
  * Crops of each control go to the QA evidence directory; each path is printed as
  * `SEGMENTED_EVIDENCE`.
@@ -106,6 +107,19 @@ class InspectorSegmentedControlsSpectreTest {
                 }
                 cropRows("segmented-$theme-$width-area", "area", "ciacola-doc-text-vertical-top", "ciacola-doc-text-layout-area")
 
+                // Morph by lives in the Animate pane's Morph section (#596).
+                onUi {
+                    studioWorkspace.activeTab = StudioInspectorTab.Animate
+                    elementController.selectNode("area")
+                }
+                settle()
+                val morphBy = automator.waitForNode(tag = "ciacola-animate-section-text-morph", timeout = 5.seconds)
+                println("SEGMENTED $theme width=$width morph=${morphBy.boundsOnScreen}")
+                found += scanForClippedLabels("$theme ${width}dp, area selected in Animate", "ciacola-studio-inspector-tab-pane")
+                // Narrower, Morph by may become a dropdown, so crop the whole Morph section.
+                scrollTo("ciacola-animate-section-text-morph", "ciacola-studio-inspector-tab-pane")
+                saveCrop("segmented-$theme-$width-morph-by.png", rowBounds("ciacola-animate-section-text-morph"), padding = 6)
+
                 onUi {
                     studioWorkspace.activeTab = StudioInspectorTab.Animate
                     controller.selectLoop(loopId)
@@ -149,26 +163,25 @@ class InspectorSegmentedControlsSpectreTest {
             assertEquals(TextVerticalAligns.BOTTOM, textOf("area")?.verticalAlign, "Right moves Vertical from Middle to Bottom")
             saveCrop("segmented-keys-$theme-2-vertical-bottom.png", rowBounds("ciacola-doc-text-vertical-top"), padding = 8)
 
-            // Morph by (Ciacola's own segmented control): Tab reaches it, Right moves the highlight
-            // and Enter picks it.
-            var reached = false
-            for (step in 1..30) {
-                automator.pressKey(KeyEvent.VK_TAB)
-                settle()
-                if (focusedNodeTexts().containsAll(listOf("Whole", "Paragraph"))) {
-                    reached = true
-                    break
-                }
+            // Morph by lives in the Animate pane's Morph section (#596). It takes focus, and Right
+            // moves it from Whole to Paragraph.
+            onUi {
+                studioWorkspace.activeTab = StudioInspectorTab.Animate
+                elementController.selectNode("area")
             }
-            assertTrue(reached, "Tab reaches the Morph by control")
-            scrollTo("ciacola-doc-text-morph-word", "ciacola-doc-element-inspector")
-            saveCrop("segmented-keys-$theme-3-morph-focused.png", rowBounds("ciacola-doc-text-morph-word"), padding = 8)
+            settle()
+            automator.waitForNode(tag = "ciacola-animate-section-text-morph", timeout = 5.seconds)
+            scrollTo("ciacola-animate-text-morph-by-whole", "ciacola-studio-inspector-tab-pane")
+            val morphBy = checkNotNull(segmentedControlHolding("ciacola-animate-text-morph-by-whole")) { "the Morph by segments" }
+            onEdt { morphBy.config[SemanticsActions.RequestFocus].action?.invoke(); Unit }
+            settle()
+            assertTrue(focusedNodeTexts().containsAll(listOf("Whole", "Paragraph")), "the Morph by control takes focus: ${focusedNodeTexts()}")
+            saveCrop("segmented-keys-$theme-3-morph-focused.png", rowBounds("ciacola-animate-text-morph-by-whole"), padding = 8)
             automator.pressKey(KeyEvent.VK_RIGHT)
-            automator.pressKey(KeyEvent.VK_ENTER)
             settle()
             delay(200)
-            assertEquals(MorphBy.Paragraph, textOf("area")?.morph?.by, "Right then Enter picks Paragraph")
-            saveCrop("segmented-keys-$theme-4-morph-paragraph.png", rowBounds("ciacola-doc-text-morph-word"), padding = 8)
+            assertEquals(MorphBy.Paragraph, textOf("area")?.morph?.by, "Right moves Morph by from Whole to Paragraph")
+            saveCrop("segmented-keys-$theme-4-morph-paragraph.png", rowBounds("ciacola-animate-text-morph-by-whole"), padding = 8)
         }
     }
 
