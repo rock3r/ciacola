@@ -297,7 +297,7 @@ class StudioWorkspaceController(
     /** Whether the Review panel window is open, for View ▸ Review Panel. */
     var isReviewPanelOpenProvider: () -> Boolean = { false }
 
-    /** Whether Review Inspect is on, for View ▸ Review Inspect. */
+    /** Whether Review mode is on, for View ▸ Toggle Review Mode. */
     var isReviewInspectOnProvider: () -> Boolean = { false }
 
     var onToggleDockedTimeline: (() -> Unit)? = null
@@ -307,7 +307,7 @@ class StudioWorkspaceController(
     /** Turns review click-to-comment inspect mode on/off (wired to `ReviewStageCoordinator`). */
     var setReviewInspectMode: (Boolean) -> Unit = {}
 
-    /** Toggles review click-to-comment inspect mode (`F3`) regardless of which Studio pane holds focus. */
+    /** Switches to and from Review mode (`F3`, [toggleReviewMode]) regardless of which Studio pane holds focus. */
     var onToggleReviewInspect: (() -> Unit)? = null
 
     /** Pins a review comment to the active target when `C` or `⇧⌘M` is pressed in Review mode. */
@@ -657,6 +657,11 @@ class StudioWorkspaceController(
         onRestoreStageFocus?.invoke()
     }
 
+    /** `F3`: switches to Review mode, or back to Edit from Review (#197). */
+    fun toggleReviewMode() {
+        switchMode(if (mode == StudioMode.Review) StudioMode.Edit else StudioMode.Review)
+    }
+
     /** Records an externally entered Clean Show Mode (e.g. the Presenter readiness banner). */
     fun markPresentMode() {
         lintController.pauseForPresenting()
@@ -916,7 +921,11 @@ class StudioWorkspaceController(
         if (isDesignEditorVisible) add(StudioActions.DeckTheme)
         if (isLinterVisible) add(StudioActions.Issues)
         if (reviewInspectOpen) add(StudioActions.ReviewInspect)
-    }.map { action -> keymap.labelWithShortcut(action.title, action) }
+    }.map { action -> keymap.labelWithShortcut(readinessName(action), action) }
+
+    /** `F3` is a toggle, but the readiness list names what is open: Review mode. */
+    private fun readinessName(action: JewelAction): String =
+        if (action == StudioActions.ReviewInspect) "Review Mode" else action.title
 
     /** Detaches the timeline into its own window, or docks it back in the main window (`F6`). */
     fun toggleDetachedTimeline() {

@@ -66,6 +66,7 @@ internal fun BoxScope.ReviewHudToolbar(
     deliveringCount: Int = 0,
     appliedCount: Int,
     needsAttentionCount: Int = 0,
+    slideHasComments: Boolean = false,
     onHudBoundsChanged: (Rect) -> Unit = {},
     onToggleInspectMode: () -> Unit,
     onToggleTimeline: (() -> Unit)? = null,
@@ -76,7 +77,18 @@ internal fun BoxScope.ReviewHudToolbar(
     // With the App Bar showing, its agent status already counts the requests, so a second
     // floating counter over the stage would only repeat it.
     if (appBarOwned) {
-        SideEffect { onHudBoundsChanged(Rect.Zero) }
+        if (LocalStudioReviewModeActive.current) {
+            // Review mode still needs a hint, Inspect and the panel on the stage (#197).
+            StudioReviewModeHud(
+                inspectOn = inspectPinned,
+                slideHasComments = slideHasComments,
+                onHudBoundsChanged = onHudBoundsChanged,
+                onToggleInspect = onToggleInspectMode,
+                onOpenReviewPanel = onOpenReviewPanel,
+            )
+        } else {
+            SideEffect { onHudBoundsChanged(Rect.Zero) }
+        }
         return
     }
     val globalColors = JewelTheme.globalColors
@@ -258,7 +270,7 @@ internal fun BoxScope.ReviewHudToolbar(
             // the waiting is the label, rather than the other way round.
             Tooltip(
                 tooltip = {
-                    Text("$queuedCount comment(s) waiting — an agent on :deck:reviewWait picks them up")
+                    Text("$queuedCount comment(s) waiting. A listening agent picks them up.")
                 },
             ) {
                 Row(
@@ -300,7 +312,7 @@ internal fun BoxScope.ReviewHudToolbar(
                             ShortcutTooltipContent(
                                 "Open Review panel",
                                 reviewPanelShortcut,
-                                detail = "No Conversation ID configured. Set one there to push instead of waiting.",
+                                detail = "No agent connection. Set one there to push instead of waiting.",
                             )
                         },
                     ) {
@@ -308,7 +320,7 @@ internal fun BoxScope.ReviewHudToolbar(
                             onClick = onOpenReviewPanel,
                             modifier = Modifier.testTag("ciacola-hud-send-queued"),
                         ) {
-                            Text("Set Agent", style = JewelTheme.typography.small)
+                            Text("Set agent…", style = JewelTheme.typography.small)
                         }
                     }
                 }

@@ -111,7 +111,7 @@ class ReviewUnconfiguredConversationTest {
             "Composer must remain open with inline validation when Conversation ID is blank",
         )
         assertTrue(store.comments.isEmpty(), "Blank-ID Send must not silently persist a demoted comment")
-        onNode(hasText("Enter a Target Agent Conversation ID", substring = true)).assertIsDisplayed()
+        onNode(hasText("Enter the agent's conversation ID", substring = true)).assertIsDisplayed()
         onNodeWithTag("ciacola-review-conv-id-input").assertIsFocused()
 
         // Clicking Queue explicitly saves the comment as Queued and closes the composer.
@@ -138,13 +138,13 @@ class ReviewUnconfiguredConversationTest {
         // instead of silently looping Queued -> Applying -> Queued.
         // The button needs the push command, which the store finds on its IO dispatcher.
         waitUntil(conditionDescription = "HUD push button shown", timeoutMillis = 5_000) {
-            onAllNodes(hasText("Set Agent") or hasText("Send now")).fetchSemanticsNodes().isNotEmpty()
+            onAllNodes(hasText("Set agent…") or hasText("Send now")).fetchSemanticsNodes().isNotEmpty()
         }
-        onNode(hasText("Set Agent") or hasText("Send now")).performClick()
+        onNode(hasText("Set agent…") or hasText("Send now")).performClick()
         waitForIdle()
 
         assertTrue(reviewWindow.visible, "HUD queued button must open the F4 Review configuration panel when unconfigured")
-        onNode(hasText("No Conversation ID configured", substring = true)).assertIsDisplayed()
+        onNode(hasText("No agent connection", substring = true)).assertIsDisplayed()
         assertEquals(ReviewCommentStatus.Queued, store.comments.single().status)
     }
 }

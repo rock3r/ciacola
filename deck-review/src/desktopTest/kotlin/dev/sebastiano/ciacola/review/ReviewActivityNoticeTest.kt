@@ -18,7 +18,9 @@ class ReviewActivityNoticeTest {
     fun queueingSaysWhoPicksTheCommentUp() {
         val (title, detail) = queuedNotice(listOf(9), agentConfigured = false)
         assertEquals("Queued comment #9", title)
-        assertTrue(detail.contains("reviewWait"), detail)
+        assertTrue(detail.contains("listening agent"), detail)
+        // Plain words only: no build task names in what the author reads.
+        assertTrue(!detail.contains(":deck:"), detail)
         // Nothing to push to, so do not offer a Send button that is not there.
         assertTrue(!detail.contains("Send"), detail)
     }
@@ -26,14 +28,16 @@ class ReviewActivityNoticeTest {
     @Test
     fun queueingOffersThePushShortcutOnlyWhenAnAgentIsConfigured() {
         val (_, detail) = queuedNotice(listOf(9), agentConfigured = true)
-        assertTrue(detail.contains("Send"), detail)
+        // The same words as the button it points at.
+        assertTrue(detail.contains("Send now"), detail)
     }
 
     @Test
     fun aFailedPushWithNoAgentInstalledStillReadsAsWaiting() {
         val (title, detail) = nothingToPushToNotice(listOf(4))
         assertTrue(title.contains("still queued"), title)
-        assertTrue(detail.contains("reviewWait"), detail)
+        assertTrue(detail.contains("listening agent"), detail)
+        assertTrue(!detail.contains(":deck:"), detail)
     }
 
     @Test

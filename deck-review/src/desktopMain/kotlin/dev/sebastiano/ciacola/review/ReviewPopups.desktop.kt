@@ -241,7 +241,7 @@ internal fun AnchoredCommentComposerPopup(
         val enteredConv = convIdState.text.toString().trim()
         val effectiveConv = enteredConv.ifEmpty { store.effectiveConversationId() }
         if (dispatchImmediate && effectiveConv.isBlank()) {
-            validationError = "Enter a Target Agent Conversation ID to send now, or click Queue to save for later."
+            validationError = "Enter the agent's conversation ID to send now, or click Queue to save it for later."
             runCatching { convIdFocusRequester.requestFocus() }
             return
         }
@@ -411,7 +411,7 @@ internal fun AnchoredCommentComposerPopup(
                                 TextField(
                                     state = convIdState,
                                     outline = if (validationError != null && noteState.text.isNotBlank()) Outline.Error else Outline.None,
-                                    placeholder = { Text("Target Agent Conversation ID") },
+                                    placeholder = { Text("Agent conversation ID") },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .focusRequester(convIdFocusRequester)
@@ -419,7 +419,7 @@ internal fun AnchoredCommentComposerPopup(
                                         .testTag("ciacola-review-conv-id-input"),
                                 )
                             }
-                            InfoText("Saved to .storyboard/review-config.json for live agentapi push.")
+                            InfoText("Saved with this deck's review settings.")
                         }
                     }
 
@@ -480,7 +480,7 @@ internal fun AnchoredCommentComposerPopup(
                                 Tooltip(
                                     tooltip = {
                                         ShortcutTooltipContent(
-                                            "An agent on :deck:reviewWait picks this up within seconds",
+                                            "A listening agent picks this up within seconds",
                                             StudioKeymap.Default.shortcutText(StudioActions.SaveEdit),
                                         )
                                     },
@@ -749,7 +749,7 @@ internal fun AnchoredSelectedPinPopup(
                             )
                         }
                         if (actions.overflow.isNotEmpty()) {
-                            PinOverflowButton(actions = actions.overflow, onAction = perform)
+                            ReviewActionsMenuButton(actions = actions.overflow, onAction = perform)
                         }
                         IconActionButton(
                             key = AllIconsKeys.General.Close,
@@ -833,18 +833,21 @@ internal fun AnchoredSelectedPinPopup(
     }
 }
 
-/** The pin popup's `More` menu, holding the actions that are not worth a button. */
+/**
+ * A comment's `More` menu, on its pin popup and its Review panel card, holding the actions that
+ * are not worth a button. [tagSuffix] tells the cards' menus apart in tests.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PinOverflowButton(actions: List<PinAction>, onAction: (PinAction) -> Unit) {
+internal fun ReviewActionsMenuButton(actions: List<PinAction>, onAction: (PinAction) -> Unit, tagSuffix: String = "") {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconActionButton(
             key = AllIconsKeys.Actions.More,
             contentDescription = "More actions",
             onClick = { expanded = !expanded },
-            modifier = Modifier.testTag("ciacola-review-pin-more"),
-            tooltip = { Text("More Actions") },
+            modifier = Modifier.testTag("ciacola-review-pin-more$tagSuffix"),
+            tooltip = { Text("More actions") },
         )
         if (expanded) {
             PopupMenu(
@@ -854,7 +857,7 @@ private fun PinOverflowButton(actions: List<PinAction>, onAction: (PinAction) ->
                 },
                 horizontalAlignment = Alignment.End,
                 popupProperties = PopupProperties(focusable = true),
-                modifier = Modifier.testTag("ciacola-review-pin-more-menu"),
+                modifier = Modifier.testTag("ciacola-review-pin-more-menu$tagSuffix"),
             ) {
                 for (action in actions) {
                     selectableItem(
@@ -864,7 +867,7 @@ private fun PinOverflowButton(actions: List<PinAction>, onAction: (PinAction) ->
                             onAction(action)
                         },
                     ) {
-                        Text(action.label, modifier = Modifier.testTag("ciacola-review-pin-action-${action.name}"))
+                        Text(action.label, modifier = Modifier.testTag("ciacola-review-pin-action-${action.name}$tagSuffix"))
                     }
                 }
             }
@@ -882,7 +885,7 @@ internal fun CopyPromptForAgentButton(
     onCopy: () -> Unit,
     testTag: String,
     enabled: Boolean = true,
-    tooltipText: String = "Copy Prompt for Agent",
+    tooltipText: String = "Copy prompt for agent",
     modifier: Modifier = Modifier,
 ) {
     var copiedNonce by remember { mutableIntStateOf(0) }

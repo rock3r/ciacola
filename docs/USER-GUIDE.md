@@ -115,13 +115,13 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 ## 4. Reviewing Slides
 
-- Enter review inspect mode with **`F3`** or by holding **`Ctrl`**, then **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
+- **`F3`** switches to `Review` mode, and back to `Edit`. In `Review` mode a click on the stage starts a comment, and a small bar at the top right of the stage shows a hint while the slide has no comments, the **Inspect** toggle (turn it off to click pins only), and **Open panel** (`F4`). Outside `Review` mode, hold **`Ctrl`** and **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
 - In `Review` mode, press **`C`** or **`⇧⌘M`** (`Ctrl+Shift+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
 - To ask your coding agent to change one element from any mode, right-click it on the stage or in Layers and choose **Ask Agent…**, use **Edit → Ask Agent…**, or press **`⌥⌘M`** (`Ctrl+Alt+M`). The comment composer opens, aimed at that element.
 - A dot in the App Bar shows your agent's status. Green means listening, blue means working, grey means seen earlier, an empty circle means no agent has connected, and red means a request needs your attention. Hover the dot for the status, such as **Agent working on 1 request** or **No agent, 1 waiting**, and an explanation. Click it to ask the agent, copy a setup prompt that gets an agent listening, or open the Review panel.
 - The status is real. While `review-wait` runs, it rewrites `.storyboard/decks/<deckId>/review-agent-heartbeat.json` every 15 seconds. When it returns, it marks itself as not listening. `review-resolve` also counts as a sign of life. Studio shows the agent as listening only when that file says so and is less than 45 seconds old.
 - Progress shows in place. The pin changes state, and the agent status counts the request. Studio shows a banner along the top of the stage only when a send or a save fails.
-- Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send Now, Mark as Applied, Take Back from Agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed.
+- Click a pin to see its status, your comment, and the agent's reply. The copy icon copies a prompt for the agent. The **More** menu holds the less common actions (Send now, Mark as applied, Take back from agent, Discard). A button appears only for the obvious next step: **Resolve** once a comment is applied, or **Retry** after a send failed. Each comment card in the Review panel follows the same rule, and the panel's toolbar holds **Send now** for every waiting comment. The agent's conversation ID is under the **Agent connection** toggle in the panel's toolbar.
 - Open the companion Review feed window with **`F4`** (`⌥⇧⌘C` on macOS, or **View ▸ Review Panel**) to triage comments, copy structured prompts, or dispatch them via `agentapi`.
 - To delete every applied comment from the command line, run `scripts/ciacola-cli review-clear-applied --deck=<deckId>`. It does the same thing as the Review window's **Clear applied** button, including when Studio is open. It prints only the number of comments it deleted, such as `Cleared 3 applied comments`.
 
@@ -165,7 +165,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
 | View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
 | View | Presenter View | `⌥⌘N` / `F2` | `F2` |
-| View | Review Inspect | `⌥⌘C` / `F3` | `F3` |
+| View | Toggle Review Mode | `⌥⌘C` / `F3` | `F3` |
 | View | Timeline Tracks | `⌥⌘T` / `F9` | `F9` |
 | View | Detached Timeline | `⌥⇧⌘T` / `F6` | `F6` |
 | View | Deck Theme | `⌥⌘E` / `F7` | `F7` |

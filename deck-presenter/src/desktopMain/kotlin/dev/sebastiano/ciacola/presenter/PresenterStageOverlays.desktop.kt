@@ -111,7 +111,7 @@ internal fun PreShowReadinessBanner(
             addAll(readiness.openAuthoringTools)
         } else {
             if (readiness.studioOpen) add(StudioKeymap.Default.labelWithShortcut("Timeline", StudioActions.Timeline))
-            if (readiness.inspectOpen) add(StudioKeymap.Default.labelWithShortcut("Review Inspect", StudioActions.ReviewInspect))
+            if (readiness.inspectOpen) add(StudioKeymap.Default.labelWithShortcut("Review Mode", StudioActions.ReviewInspect))
         }
     }
     val text = "Pre-show check — open tools: ${activeItems.joinToString(" · ")}"

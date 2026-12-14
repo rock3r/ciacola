@@ -663,11 +663,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 reviewStageCoordinator.inspectModeEnabled = enabled
                 if (enabled) reviewStageCoordinator.showStageBadges = true else reviewStageCoordinator.dismissActivePopups()
             }
-            studioWorkspace.onToggleReviewInspect = {
-                val next = !reviewStageCoordinator.inspectModeEnabled
-                reviewStageCoordinator.inspectModeEnabled = next
-                if (next) reviewStageCoordinator.showStageBadges = true
-            }
+            studioWorkspace.onToggleReviewInspect = studioWorkspace::toggleReviewMode
+            reviewStageCoordinator.keyboardToggleOverride = studioWorkspace::toggleReviewMode
             studioWorkspace.onOpenReviewPanel = { reviewWinHolder?.visible = true }
             studioWorkspace.onEnterCleanShowMode = ::closeAuthoringChrome
             studioWorkspace.onRestoreStageFocus = restoreStageFocus

@@ -74,6 +74,7 @@ import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.review.LocalAudiencePresenting
 import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
+import dev.sebastiano.ciacola.review.LocalStudioReviewModeActive
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUp
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpNoticeLayer
 import kotlinx.coroutines.Dispatchers
@@ -249,6 +250,7 @@ internal fun StudioShell(
     CompositionLocalProvider(
         LocalReviewHudOwnedByAppBar provides (chromeVisible || (presenting && !fullscreen)),
         LocalAudiencePresenting provides (presenting || fullscreen),
+        LocalStudioReviewModeActive provides (workspace.mode == StudioMode.Review && chromeVisible),
     ) {
         val chromeBackground = studioChromeBackground()
         Box(

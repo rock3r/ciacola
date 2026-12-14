@@ -72,9 +72,9 @@ private fun plural(numbers: List<Int>, one: String, many: String) =
 internal fun queuedNotice(numbers: List<Int>, agentConfigured: Boolean): Pair<String, String> {
     val subject = formatCommentNumbers(numbers)
     val title = "Queued ${plural(numbers, "comment", "comments")} $subject"
-    val push = if (agentConfigured) " Or press Send in the top right to push now." else ""
+    val push = if (agentConfigured) " Or click Send now to push ${itThem(numbers)} now." else ""
     return title to
-        "An agent waiting on :deck:reviewWait picks ${itThem(numbers)} up within seconds.$push"
+        "A listening agent picks ${itThem(numbers)} up within seconds.$push"
 }
 
 internal fun sendingNotice(numbers: List<Int>): Pair<String, String> =
@@ -91,7 +91,7 @@ private fun comments(numbers: List<Int>) = if (numbers.size == 1) "This comment"
 internal fun alreadyWithAnAgentNotice(numbers: List<Int>): Pair<String, String> =
     "${comments(numbers)} ${isAre(numbers)} already with an agent" to
         "Sending again would give two agents the same slide. If that agent has stopped, " +
-        "use Take Back from Agent on the pin."
+        "use Take back from agent on the pin."
 
 /** Shown: plain words. The file name stays out; it means nothing to the author. */
 @Suppress("UNUSED_PARAMETER")
@@ -111,8 +111,8 @@ internal fun deliveredNotice(numbers: List<Int>): Pair<String, String> =
 
 internal fun nothingToPushToNotice(numbers: List<Int>): Pair<String, String> =
     "${formatCommentNumbers(numbers)} ${isAre(numbers)} still queued" to
-        "No push command is installed, so nothing was pushed. An agent waiting on " +
-        ":deck:reviewWait picks ${itThem(numbers)} up from the queue instead."
+        "No push command is installed, so nothing was pushed. A listening agent picks " +
+        "${itThem(numbers)} up from the queue instead."
 
 /** Shown: the reason is the command's own message, which the author may need to act on. */
 internal fun deliveryFailedNotice(numbers: List<Int>, reason: String): Pair<String, String> =

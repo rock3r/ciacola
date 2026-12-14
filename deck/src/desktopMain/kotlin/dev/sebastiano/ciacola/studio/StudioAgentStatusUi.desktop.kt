@@ -173,7 +173,7 @@ private fun AgentStatusMenu(
         actions.onOpenReviewPanel?.let { onOpen ->
             selectableItem(
                 selected = false,
-                keybinding = setOf("F4"),
+                keybinding = StudioKeymap.Default.shortcutText(StudioActions.ReviewPanel)?.let { setOf(it) },
                 onClick = {
                     onDismiss()
                     onOpen()

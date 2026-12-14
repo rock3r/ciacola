@@ -254,7 +254,11 @@ class CiacolaStudioSpectreTest {
                 // Review composer: typing (with spaces and shortcut keys) is not eaten by timeline shortcuts; Escape closes.
                 restOnBeat(sceneIndex = 0, frameIndex = 0)
                 automator.pressKey(KeyEvent.VK_F3)
-                automator.waitUntil(description = "F3 enables inspect mode", timeout = 5.seconds) { review.inspectModeEnabled }
+                automator.waitUntil(description = "F3 enters Review mode", timeout = 5.seconds) { review.inspectModeEnabled }
+                // Review mode folds the timeline; open it again, as an author can, to type over it.
+                onUi { timelineWindow.dockedInStoryWindow = true }
+                automator.waitForNode(tag = "ciacola-doc-timeline-panel", timeout = 5.seconds)
+                settle()
                 automator.click(automator.waitForNode(tag = "ciacola-review-stage", timeout = 5.seconds))
                 val noteInput = automator.waitForNode(tag = "ciacola-review-note-input", timeout = 5.seconds)
                 automator.click(noteInput)

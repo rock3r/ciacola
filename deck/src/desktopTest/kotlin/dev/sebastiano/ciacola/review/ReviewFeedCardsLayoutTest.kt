@@ -37,7 +37,7 @@ class ReviewFeedCardsLayoutTest {
         }
 
     @Test
-    fun actionButtonsIncludingResolveStayOnSingleRowAt460DpWidth() = runComposeUiTest {
+    fun cardShowsAtMostOneButtonOnOneRowAt460DpWidth() = runComposeUiTest {
         val tempDirQueued = Files.createTempDirectory("ciacola-review-card-queued-460-")
         val tempDirFailed = Files.createTempDirectory("ciacola-review-card-failed-460-")
         try {
@@ -131,27 +131,38 @@ class ReviewFeedCardsLayoutTest {
             }
             waitForIdle()
 
-            for ((item, expectedLabel) in listOf(queued to "Send Now", failed to "Retry Send")) {
+            // One button at most per card, as on the pin (#198): Retry after a failed send, none
+            // for a waiting comment, whose Send now lives in More and in the panel's toolbar.
+            for ((item, expectedPrimary) in listOf(queued to null, failed to "Retry")) {
                 val actionsRowBounds = onNodeWithTag("ciacola-review-card-actions-${item.id}", useUnmergedTree = true)
                     .getBoundsInRoot()
                 val copyBounds = onNodeWithTag("ciacola-review-copy-prompt-${item.id}", useUnmergedTree = true)
                     .assertIsDisplayed()
                     .getBoundsInRoot()
-                val appliedBounds = onNodeWithTag("ciacola-review-mark-applied-${item.id}", useUnmergedTree = true)
+                val moreBounds = onNodeWithTag("ciacola-review-pin-more-${item.id}", useUnmergedTree = true)
                     .assertIsDisplayed()
                     .getBoundsInRoot()
-                val dispatchBounds = onNodeWithTag("ciacola-review-retry-${item.id}")
-                    .assertIsDisplayed()
-                    .assertTextContains(expectedLabel, substring = true)
-                    .getBoundsInRoot()
-                val resolveBounds = onNodeWithTag("ciacola-review-resolve-${item.id}", useUnmergedTree = true)
-                    .assertIsDisplayed()
-                    .getBoundsInRoot()
+                val primaryNodes = onAllNodesWithTag("ciacola-review-retry-${item.id}", useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                val rowItems = mutableListOf(copyBounds, moreBounds)
+                if (expectedPrimary == null) {
+                    assertEquals(0, primaryNodes.size, "A waiting comment's card has no button of its own")
+                } else {
+                    rowItems += onNodeWithTag("ciacola-review-retry-${item.id}")
+                        .assertIsDisplayed()
+                        .assertTextContains(expectedPrimary, substring = true)
+                        .getBoundsInRoot()
+                }
+                assertEquals(
+                    0,
+                    onAllNodesWithTag("ciacola-review-mark-applied-${item.id}", useUnmergedTree = true).fetchSemanticsNodes().size,
+                    "Mark as applied lives in More, not as a button",
+                )
 
-                for (b in listOf(copyBounds, appliedBounds, dispatchBounds, resolveBounds)) {
+                for (b in rowItems) {
                     assertTrue(
                         abs((b.top.value + b.bottom.value) - (copyBounds.top.value + copyBounds.bottom.value)) / 2f <= 1f,
-                        "Expected single action row at 460dp for ${item.id} ($expectedLabel); got $b vs $copyBounds",
+                        "Expected single action row at 460dp for ${item.id}; got $b vs $copyBounds",
                     )
                     assertTrue(
                         b.left.value >= actionsRowBounds.left.value - 0.5f &&
@@ -161,8 +172,14 @@ class ReviewFeedCardsLayoutTest {
                 }
             }
 
-            // Clicking Resolve still opens inline discard confirmation cleanly.
-            onNodeWithTag("ciacola-review-resolve-${queued.id}", useUnmergedTree = true).performClick()
+            // More holds the rest in sentence case, and Discard… still asks first.
+            onNodeWithTag("ciacola-review-pin-more-${queued.id}", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-review-pin-action-SendNow-${queued.id}", useUnmergedTree = true)
+                .assertTextContains("Send now")
+            onNodeWithTag("ciacola-review-pin-action-MarkApplied-${queued.id}", useUnmergedTree = true)
+                .assertTextContains("Mark as applied")
+            onNodeWithTag("ciacola-review-pin-action-Discard-${queued.id}", useUnmergedTree = true).performClick()
             waitForIdle()
             onNodeWithTag("ciacola-review-card-discard-confirm-${queued.id}", useUnmergedTree = true).assertIsDisplayed()
         } finally {
@@ -233,10 +250,12 @@ class ReviewFeedCardsLayoutTest {
                 0,
                 onAllNodesWithTag("ciacola-review-retry-${delivered.id}", useUnmergedTree = true)
                     .fetchSemanticsNodes().size,
-                "A comment already with the agent must not offer Retry Send or Send Now",
+                "A comment already with the agent must not offer a Retry button",
             )
-            onNodeWithTag("ciacola-review-mark-applied-${delivered.id}", useUnmergedTree = true).assertIsDisplayed()
-            onNodeWithTag("ciacola-review-resolve-${delivered.id}", useUnmergedTree = true).assertIsDisplayed()
+            onNodeWithTag("ciacola-review-pin-more-${delivered.id}", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-review-pin-action-MarkApplied-${delivered.id}", useUnmergedTree = true).assertExists()
+            onNodeWithTag("ciacola-review-pin-action-Discard-${delivered.id}", useUnmergedTree = true).assertExists()
         } finally {
             reviewStores.closeAll()
             tempDir.toFile().deleteRecursively()
@@ -244,7 +263,7 @@ class ReviewFeedCardsLayoutTest {
     }
 
     @Test
-    fun unconfiguredAgentSetAgentAndResolveFourButtonRowFitsAt460DpWidth() = runComposeUiTest {
+    fun unconfiguredAgentKeepsSetAgentInTheMoreMenu() = runComposeUiTest {
         val tempDir = Files.createTempDirectory("ciacola-review-set-agent-460-")
         try {
             val storyboardDir = Files.createDirectories(tempDir.resolve(".storyboard"))
@@ -294,27 +313,17 @@ class ReviewFeedCardsLayoutTest {
             }
             waitForIdle()
 
-            val actionsRowBounds = onNodeWithTag("ciacola-review-card-actions-${queued.id}", useUnmergedTree = true)
-                .getBoundsInRoot()
-            val copyBounds = onNodeWithTag("ciacola-review-copy-prompt-${queued.id}", useUnmergedTree = true)
-                .assertIsDisplayed().getBoundsInRoot()
-            val appliedBounds = onNodeWithTag("ciacola-review-mark-applied-${queued.id}", useUnmergedTree = true)
-                .assertIsDisplayed().getBoundsInRoot()
-            val setAgentBounds = onNodeWithTag("ciacola-review-set-agent-${queued.id}", useUnmergedTree = true)
-                .assertIsDisplayed().getBoundsInRoot()
-            val resolveBounds = onNodeWithTag("ciacola-review-resolve-${queued.id}", useUnmergedTree = true)
-                .assertIsDisplayed().getBoundsInRoot()
-            for (b in listOf(copyBounds, appliedBounds, setAgentBounds, resolveBounds)) {
-                assertTrue(
-                    abs((b.top.value + b.bottom.value) - (copyBounds.top.value + copyBounds.bottom.value)) / 2f <= 1f,
-                    "Expected Set Agent + Resolve on a single row at 460dp; got $b vs $copyBounds",
-                )
-                assertTrue(
-                    b.left.value >= actionsRowBounds.left.value - 0.5f &&
-                        b.right.value <= actionsRowBounds.right.value + 0.5f,
-                    "Action button $b clipped outside $actionsRowBounds",
-                )
-            }
+            // No agent connection: Set agent… is in More, and the card shows no button.
+            onNodeWithTag("ciacola-review-card-actions-${queued.id}", useUnmergedTree = true).assertExists()
+            onNodeWithTag("ciacola-review-copy-prompt-${queued.id}", useUnmergedTree = true).assertIsDisplayed()
+            assertEquals(
+                0,
+                onAllNodesWithTag("ciacola-review-set-agent-${queued.id}", useUnmergedTree = true).fetchSemanticsNodes().size,
+            )
+            onNodeWithTag("ciacola-review-pin-more-${queued.id}", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-review-pin-action-SetAgent-${queued.id}", useUnmergedTree = true)
+                .assertTextContains("Set agent…")
         } finally {
             reviewStores.closeAll()
             tempDir.toFile().deleteRecursively()
