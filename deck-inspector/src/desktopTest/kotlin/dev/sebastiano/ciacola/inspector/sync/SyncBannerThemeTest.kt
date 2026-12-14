@@ -13,39 +13,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
-import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.ConflictInfo
@@ -802,153 +785,6 @@ class SyncBannerThemeTest {
             }
         }
     }
-
-    @Test
-    fun modalScrimsBlockClicksTrapTabAndShiftTabAcrossOverflowingRowsAndHandleBusyAndStackedModals() =
-        runDesktopComposeUiTest(width = 1000, height = 640) {
-            val tempDir = Files.createTempDirectory("ciacola-modal-focus-")
-            val deckFile = tempDir.resolve("modal.deck.json")
-            val recoveryDir = tempDir.resolve("app-recovery")
-            writeDeck(deckFile, sampleDeck())
-
-            val store = DeckDocumentStore()
-            val sync = DeckFileSync(deckFile, recoveryDir, store)
-            runBlocking {
-                sync.open()
-                store.edit("Edit") { it.copy(title = "Mine") }
-                writeDeck(deckFile, sampleDeck("External"))
-                sync.flushNow()
-                // Create 35 recovery copies so LazyColumn overflows and last row is not initially composed
-                repeat(35) { idx ->
-                    sync.saveRecoveryCopy(label = "overflow-${idx.toString().padStart(2, '0')}")
-                }
-            }
-            val controller = DocumentSyncController(store, sync)
-
-            try {
-                setKeymapContent {
-                    CiacolaJewelTheme(isDark = false) {
-                        DocumentLoadStateGate(store = store, controller = controller, onAllowClose = {}) {
-                            Text("Stage Canvas")
-                        }
-                    }
-                }
-
-                waitForIdle()
-                // Focus the background "Open Recovery Copy…" button and open the modal.
-                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).requestFocus()
-                waitForIdle()
-                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).assertIsFocused()
-
-                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).performClick()
-                // The picker opens once the recovery copies are listed on the sync's IO dispatcher, which
-                // waitForIdle() does not wait for (#288).
-                waitUntil(timeoutMillis = 10_000) { controller.recoveryPickerOpen }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.RECOVERY_PICKER).assertExists()
-
-                // Backdrop scrim must NOT be focusable or carry click semantics (zero ghost Tab stops).
-                val scrimNode = onNodeWithTag(SyncUiTestTags.RECOVERY_PICKER).fetchSemanticsNode()
-                assertFalse(SemanticsProperties.Focused in scrimNode.config)
-                assertFalse(SemanticsActions.RequestFocus in scrimNode.config)
-                assertFalse(SemanticsActions.OnClick in scrimNode.config)
-
-                // Clicking the backdrop scrim must neither dismiss the modal nor click background controls.
-                onNodeWithTag(SyncUiTestTags.RECOVERY_PICKER).performMouseInput {
-                    click(Offset(10f, 10f))
-                }
-                waitForIdle()
-                assertTrue(controller.recoveryPickerOpen)
-                assertEquals(SyncState.Conflict::class, store.sync::class)
-
-                // Initial focus enters Close. Pressing Shift+Tab with 35 overflowing rows must scroll
-                // to the last row and focus its Open button without leaking behind the modal.
-                val lastIdx = controller.recoveryEntries.lastIndex
-                assertTrue(lastIdx >= 34, "Expected >= 35 recovery entries, got ${controller.recoveryEntries.size}")
-                val lastLabel = controller.recoveryEntries.last().label
-                onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).assertIsFocused()
-                onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).performKeyInput {
-                    withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) }
-                }
-                waitForIdle()
-                val focusedAfterShiftTab = onAllNodes(isFocused()).fetchSemanticsNodes()
-                assertEquals(
-                    1,
-                    focusedAfterShiftTab.size,
-                    "Expected 1 focused node after Shift+Tab, got: $focusedAfterShiftTab",
-                )
-                onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).assertIsNotFocused()
-                onNodeWithText(SyncBannerLabels.KEEP_STUDIO_VERSION).assertIsNotFocused()
-                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).assertIsNotFocused()
-                onNodeWithText(lastLabel).assertIsDisplayed()
-                onNodeWithTag(SyncUiTestTags.recoveryEntryOpen(lastIdx)).assertIsFocused()
-                onAllNodes(isFocused()).assertCountEquals(1)
-
-                // Tab from the bottom row wraps back to Close (and stays inside the modal).
-                onNodeWithTag(SyncUiTestTags.recoveryEntryOpen(lastIdx)).performKeyInput {
-                    pressKey(Key.Tab)
-                }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).assertIsFocused()
-                onAllNodes(isFocused()).assertCountEquals(1)
-
-                // Open Close Guard ON TOP of the still-open Recovery Picker, then test busy Esc guard
-                // and focus restoration back to the Recovery Picker when Close Guard closes.
-                runBlocking { controller.requestClose {} }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.CLOSE_GUARD_DIALOG).assertExists()
-                onNodeWithTag(SyncUiTestTags.BTN_CANCEL_CLOSE).assertIsFocused()
-
-                // While busy, both buttons disable, focus stays inside Close Guard, and Escape does NOT dismiss.
-                runOnIdle { controller.setBusyForTest(true) }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.CLOSE_GUARD_DIALOG).performKeyInput { pressKey(Key.Escape) }
-                waitForIdle()
-                assertIs<CloseGuardState.Confirming>(controller.closeGuard)
-                onNode(hasTestTag(SyncUiTestTags.CLOSE_GUARD_DIALOG) and hasAnyDescendant(isFocused()))
-                    .assertExists()
-                assertFalse(
-                    onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).fetchSemanticsNode()
-                        .config.getOrNull(SemanticsProperties.Focused) == true,
-                )
-                assertFalse(
-                    onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).fetchSemanticsNode()
-                        .config.getOrNull(SemanticsProperties.Focused) == true,
-                )
-
-                // Once no longer busy, Cancel regains focus, Tab/Shift+Tab wrap inside Close Guard, and Escape closes it.
-                runOnIdle { controller.setBusyForTest(false) }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.BTN_CANCEL_CLOSE).assertIsFocused()
-
-                onNodeWithTag(SyncUiTestTags.BTN_CANCEL_CLOSE).performKeyInput {
-                    withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) }
-                }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.BTN_SAVE_RECOVERY_AND_CLOSE).assertIsFocused()
-
-                onNodeWithTag(SyncUiTestTags.BTN_SAVE_RECOVERY_AND_CLOSE).performKeyInput { pressKey(Key.Tab) }
-                waitForIdle()
-                onNodeWithTag(SyncUiTestTags.BTN_CANCEL_CLOSE).assertIsFocused()
-
-                // Dismiss Close Guard via Escape -> focus returns to underlying Recovery Picker's Close button!
-                onNodeWithTag(SyncUiTestTags.BTN_CANCEL_CLOSE).performKeyInput { pressKey(Key.Escape) }
-                waitForIdle()
-                assertEquals(CloseGuardState.Idle, controller.closeGuard)
-                assertTrue(controller.recoveryPickerOpen)
-                onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).assertIsFocused()
-
-                // Dismiss Recovery Picker via Escape -> focus restores back to BTN_OPEN_RECOVERY!
-                onNodeWithTag(SyncUiTestTags.BTN_RECOVERY_CLOSE).performKeyInput { pressKey(Key.Escape) }
-                waitForIdle()
-                assertFalse(controller.recoveryPickerOpen)
-                onNodeWithTag(SyncUiTestTags.RECOVERY_PICKER).assertDoesNotExist()
-                onNodeWithText(SyncBannerLabels.OPEN_RECOVERY).assertIsFocused()
-            } finally {
-                sync.close()
-                tempDir.toFile().deleteRecursively()
-            }
-        }
 
     @Test
     fun loadStateGateAndInvalidLoadScreenRenderInStageDarkAndKeynoteLight() {

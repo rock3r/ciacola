@@ -52,6 +52,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -66,6 +67,7 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsProviderKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsTestConnectionState
 import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.insights.normalizeInsightsFieldInput
 import dev.sebastiano.ciacola.inspector.insights.requestModelSuggestions
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
@@ -184,12 +186,14 @@ fun InsightsSettingsPage(
     }
 
     fun commitTextFields(): InsightsConfig {
-        val nextSamples = samplesState.text.toString().trim().toIntOrNull()?.coerceIn(1, 16)
-            ?: controller.config.samples
+        // An invalid draft is never saved: its field keeps showing the error until the author fixes it.
+        val nextSamples = insightsSamplesDraftValue(samplesState.text.toString()) ?: controller.config.samples
         val committed = controller.config.copy(
             endpoint = endpointState.text.toString(),
             model = modelState.text.toString(),
-            apiKey = apiKeyState.text.toString().trim().takeIf { it.isNotEmpty() },
+            apiKey = apiKeyState.text.toString().trim().let { draft ->
+                if (insightsApiKeyDraftError(draft) != null) controller.config.apiKey else draft.takeIf { it.isNotEmpty() }
+            },
             samples = nextSamples,
         )
         controller.updateBackendSettings(
@@ -261,6 +265,8 @@ fun InsightsSettingsPage(
             SettingsLabeledRow(
                 label = "Endpoint",
                 helper = endpointHelperText(config.provider).takeIf { endpointError == null },
+                error = endpointError,
+                errorTestTag = "ciacola-insights-endpoint-error",
             ) {
                 val isDark = JewelTheme.isDark
                 TextField(
@@ -283,16 +289,9 @@ fun InsightsSettingsPage(
                                 controller.updateEndpoint(endpointState.text.toString())
                             }
                         }
+                        .invalidInput(endpointError)
                         .testTag("ciacola-insights-endpoint-field"),
                 )
-                if (endpointError != null) {
-                    Text(
-                        text = endpointError,
-                        style = JewelTheme.typography.small,
-                        color = JewelTheme.globalColors.text.error,
-                        modifier = Modifier.testTag("ciacola-insights-endpoint-error"),
-                    )
-                }
             }
 
             SettingsLabeledRow(label = "Model") {
@@ -304,13 +303,17 @@ fun InsightsSettingsPage(
                 )
             }
 
+            val apiKeyError = insightsApiKeyDraftError(apiKeyState.text.toString())
             SettingsLabeledRow(
                 label = "API key",
-                helper = apiKeyHelperText(config.provider),
+                helper = apiKeyHelperText(config.provider).takeIf { apiKeyError == null },
+                error = apiKeyError,
+                errorTestTag = "ciacola-insights-apikey-error",
             ) {
                 val isDark = JewelTheme.isDark
                 TextField(
                     state = apiKeyState,
+                    outline = if (apiKeyError != null) Outline.Error else Outline.None,
                     placeholder = {
                         Text(
                             text = if (config.provider == InsightsProviderKind.Local) {
@@ -328,10 +331,12 @@ fun InsightsSettingsPage(
                         .fillMaxWidth()
                         .trackAuthoringTextInputFocus()
                         .onFocusChanged { state ->
-                            if (!state.isFocused) {
-                                controller.updateApiKey(apiKeyState.text.toString())
+                            val draft = apiKeyState.text.toString()
+                            if (!state.isFocused && insightsApiKeyDraftError(draft) == null) {
+                                controller.updateApiKey(draft)
                             }
                         }
+                        .invalidInput(apiKeyError)
                         .testTag("ciacola-insights-apikey-field"),
                 )
             }
@@ -439,28 +444,27 @@ fun InsightsSettingsPage(
                             .testTag("ciacola-insights-advanced-body"),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        val samplesError = insightsSamplesDraftError(samplesState.text.toString())
                         SettingsLabeledRow(
                             label = "Samples",
-                            helper = "Number of decisions averaged per check (1–16).",
+                            helper = "Number of decisions averaged per check (1–16).".takeIf { samplesError == null },
+                            error = samplesError,
+                            errorTestTag = "ciacola-insights-samples-error",
                         ) {
                             TextField(
                                 state = samplesState,
+                                outline = if (samplesError != null) Outline.Error else Outline.None,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier
                                     .width(88.dp)
                                     .trackAuthoringTextInputFocus()
                                     .onFocusChanged { state ->
-                                        if (!state.isFocused) {
-                                            val parsed = samplesState.text.toString().trim().toIntOrNull()
-                                            if (parsed != null) {
-                                                val clamped = parsed.coerceIn(1, 16)
-                                                controller.updateSamples(clamped)
-                                                samplesState.setTextAndPlaceCursorAtEnd(clamped.toString())
-                                            } else {
-                                                samplesState.setTextAndPlaceCursorAtEnd(controller.config.samples.toString())
-                                            }
-                                        }
+                                        // A value out of range is not clamped in silence: the field keeps it
+                                        // and shows the error, and the saved value stays until it is fixed.
+                                        val parsed = insightsSamplesDraftValue(samplesState.text.toString())
+                                        if (!state.isFocused && parsed != null) controller.updateSamples(parsed)
                                     }
+                                    .invalidInput(samplesError)
                                     .testTag("ciacola-insights-samples-field"),
                             )
                         }
@@ -517,6 +521,8 @@ fun InsightsSettingsPage(
 private fun SettingsLabeledRow(
     label: String,
     helper: String? = null,
+    error: String? = null,
+    errorTestTag: String? = null,
     control: @Composable () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
@@ -531,7 +537,15 @@ private fun SettingsLabeledRow(
             color = globalColors.text.normal,
         )
         control()
-        if (helper != null) {
+        if (error != null) {
+            // The field's own message, in place of its help text, as in an IntelliJ settings page.
+            Text(
+                text = error,
+                style = JewelTheme.typography.small,
+                color = globalColors.text.error,
+                modifier = if (errorTestTag != null) Modifier.testTag(errorTestTag) else Modifier,
+            )
+        } else if (helper != null) {
             Text(
                 text = helper,
                 style = JewelTheme.typography.small,
@@ -570,3 +584,41 @@ internal fun insightsEndpointDraftError(provider: InsightsProviderKind, draft: S
     val valid = runCatching { InsightsConfig.normalizeEndpointUrl(provider, draft) }.isSuccess
     return if (valid) null else "Enter a full URL starting with http:// or https://"
 }
+
+/** Names [message] as the field's error for assistive technology, the way its red outline shows it. */
+private fun Modifier.invalidInput(message: String?): Modifier =
+    if (message == null) this else semantics { error(message) }
+
+/** The Samples field's value when its text is a whole number from 1 to 16, else `null`. */
+internal fun insightsSamplesDraftValue(draft: String): Int? =
+    draft.trim().toIntOrNull()?.takeIf { it in INSIGHTS_SAMPLES_RANGE }
+
+/** Inline error for the Samples field's text, or `null` when it is a whole number from 1 to 16. */
+internal fun insightsSamplesDraftError(draft: String): String? =
+    if (insightsSamplesDraftValue(draft) != null) {
+        null
+    } else {
+        "Enter a whole number from ${INSIGHTS_SAMPLES_RANGE.first} to ${INSIGHTS_SAMPLES_RANGE.last}"
+    }
+
+/**
+ * Inline error for the API key field's text, or `null` when Studio can read it. A blank field, a
+ * literal token and a key file path are accepted here. Only references with a missing part are
+ * flagged: an `op://` reference with no path, a `!` with no command, and an `env:` reference without
+ * a valid variable name. Studio never runs a helper to check the field.
+ */
+internal fun insightsApiKeyDraftError(draft: String): String? {
+    val spec = normalizeInsightsFieldInput(draft)
+    return when {
+        spec.isEmpty() -> null
+        spec.startsWith("op://") && spec.length <= "op://".length ->
+            "Complete the 1Password reference, for example op://Vault/Item/field"
+        spec.startsWith("!") && spec.removePrefix("!").isBlank() -> "Enter a command after !"
+        spec.startsWith("env:", ignoreCase = true) && !INSIGHTS_ENV_VAR_NAME.matches(spec.substring(4).trim()) ->
+            "Enter an environment variable name after env:, for example env:API_KEY"
+        else -> null
+    }
+}
+
+private val INSIGHTS_SAMPLES_RANGE = 1..16
+private val INSIGHTS_ENV_VAR_NAME = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
