@@ -72,6 +72,12 @@ import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
+import dev.sebastiano.ciacola.ui.isLit
+import dev.sebastiano.ciacola.ui.splitterDpText
+import dev.sebastiano.ciacola.ui.studioSplitterSemantics
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.typography
 
@@ -149,7 +155,12 @@ internal fun DrawScope.drawPlayheadWithPentagonCap(
     drawPath(cap, color = color)
 }
 
-/** Hover-highlighted 5 dp vertical splitter for resizing the track header column (`180..420.dp`). */
+/**
+ * Hover-highlighted 5 dp vertical splitter for resizing the track header column (`180..420.dp`). It
+ * never takes focus, as in IntelliJ: with the focus in the timeline, the Resize Panel keys move it,
+ * and it lights while they do (#200). Assistive technology reads it as the "Layer column width"
+ * slider and can set it.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun DocumentLayerColumnSplitter(
@@ -162,9 +173,12 @@ internal fun DocumentLayerColumnSplitter(
     val interactionSource = remember { MutableInteractionSource() }
     val hovered by interactionSource.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
-    val active = hovered || dragging
+    val active = hovered || dragging || viewport.layerColumnKeyCue.isLit()
 
-    Tooltip(tooltip = { Text("Drag to resize layer column (double-click to reset)") }) {
+    ShortcutTooltip(
+        description = "Drag to resize layer column (double-click to reset)",
+        shortcut = StudioKeymap.Default.allShortcutsText(StudioActions.ResizePanelLeft, StudioActions.ResizePanelRight),
+    ) {
         Box(
             modifier = modifier
                 .width(5.dp)
@@ -187,6 +201,13 @@ internal fun DocumentLayerColumnSplitter(
                         viewport.resizeLayerColumnBy(dragAmount / latestDensity.coerceAtLeast(0.5f))
                     }
                 }
+                .studioSplitterSemantics(
+                    name = "Layer column width",
+                    value = { viewport.layerColumnWidthDp },
+                    range = MIN_LAYER_COLUMN_WIDTH_DP..MAX_LAYER_COLUMN_WIDTH_DP,
+                    valueText = ::splitterDpText,
+                    onSetValue = { viewport.resizeLayerColumnBy(it - viewport.layerColumnWidthDp) },
+                )
                 .testTag("ciacola-layer-column-splitter"),
             contentAlignment = Alignment.Center,
         ) {

@@ -32,7 +32,13 @@ class StudioKeymapTest {
                 assertFalse(sequence.first.meta, "${definition.action.title} binds Super on Linux")
             }
         }
-        for (definition in mac.definitions()) {
+        // The one exception: the Resize Panel keys are IntelliJ's Resize Tool Window keys, which are
+        // ⌃⌥ and an arrow on macOS too (#200). Control is not the primary modifier there.
+        val controlOnMac = setOf(
+            StudioActions.ResizePanelLeft, StudioActions.ResizePanelRight, StudioActions.ResizePanelUp,
+            StudioActions.ResizePanelDown, StudioActions.ResizePanelToMinimum, StudioActions.ResizePanelToMaximum,
+        )
+        for (definition in mac.definitions().filterNot { it.action in controlOnMac }) {
             for (sequence in definition.defaultShortcuts) {
                 assertFalse(sequence.first.ctrl, "${definition.action.title} binds Control on macOS")
             }
@@ -123,10 +129,8 @@ class StudioKeymapTest {
         // keys in Studio (edit text, play or pause, nudge, delete): each window enables only one.
         // The focused timeline also binds Space (play or pause), Up / Down (select a track) and Delete /
         // Backspace (delete a build): the timeline panel's binding is the nearer one, so it wins there.
-        // The focused inspector divider also binds Left / Right (move it): its binding is the nearer one
-        // while it has focus, and it is off while presenting, so the arrows always step slides there.
-        // Left / Right also move the playhead in Edit mode where PlayheadKeyScope allows it; a nudge or the
-        // divider wins while it is on.
+        // Left / Right also move the playhead in Edit mode where PlayheadKeyScope allows it; a nudge wins
+        // while it is on. Studio's splitters take no plain arrows: the Resize Panel keys move them (#200).
         fun shared(keymap: StudioKeymap): Map<JewelKeySequence, Set<JewelActionId>> {
             val enterShared = setOf(StudioActions.ClickerStart.id, StudioActions.SaveEdit.id)
             fun nudge(direction: StageNudge.Direction) = StudioActions.Nudges
@@ -144,7 +148,6 @@ class StudioKeymapTest {
                     setOf(
                         StudioActions.Advance.id,
                         nudge(StageNudge.Direction.Right),
-                        StudioActions.InspectorSplitterRight.id,
                         StudioActions.PlayheadNextStep.id,
                     ),
                 plain(Key.DirectionDown) to
@@ -153,7 +156,6 @@ class StudioKeymapTest {
                     setOf(
                         StudioActions.GoBack.id,
                         nudge(StageNudge.Direction.Left),
-                        StudioActions.InspectorSplitterLeft.id,
                         StudioActions.PlayheadPreviousStep.id,
                     ),
                 plain(Key.DirectionUp) to
@@ -381,5 +383,29 @@ class StudioKeymapTest {
             // Ctrl+Alt+letter is taken by Linux desktops, so Linux and Windows keep only the function key.
             assertEquals(listOf(fn), linux.keymap.shortcutsFor(action.id).map { it.first.key }, action.title)
         }
+    }
+
+    @Test
+    fun resizePanelKeysAreIntelliJsResizeToolWindowKeys() {
+        val keys = mapOf(
+            StudioActions.ResizePanelLeft to Key.DirectionLeft,
+            StudioActions.ResizePanelRight to Key.DirectionRight,
+            StudioActions.ResizePanelUp to Key.DirectionUp,
+            StudioActions.ResizePanelDown to Key.DirectionDown,
+            StudioActions.ResizePanelToMinimum to Key.MoveHome,
+            StudioActions.ResizePanelToMaximum to Key.MoveEnd,
+        )
+        for ((action, key) in keys) {
+            // ⌃⌥ and the key on macOS; Ctrl+Alt+Shift and the key on Linux and Windows.
+            assertEquals(listOf(JewelKeyStroke(key, ctrl = true, alt = true)), mac.keymap.shortcutsFor(action.id).map { it.first }, action.title)
+            assertEquals(
+                listOf(JewelKeyStroke(key, ctrl = true, alt = true, shift = true)),
+                linux.keymap.shortcutsFor(action.id).map { it.first },
+                action.title,
+            )
+        }
+        // The old inspector divider actions are the same actions, so existing callers get these keys.
+        assertEquals(StudioActions.ResizePanelLeft, StudioActions.InspectorSplitterLeft)
+        assertEquals(StudioActions.ResizePanelRight, StudioActions.InspectorSplitterRight)
     }
 }

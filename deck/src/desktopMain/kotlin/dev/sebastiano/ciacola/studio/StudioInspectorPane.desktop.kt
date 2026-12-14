@@ -1,12 +1,22 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
 import dev.sebastiano.ciacola.ui.studioDividerColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
+import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
+import dev.sebastiano.ciacola.ui.isLit
+import dev.sebastiano.ciacola.ui.splitterDpText
+import dev.sebastiano.ciacola.ui.studioSplitterSemantics
+import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -43,10 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import kotlin.math.roundToInt
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,7 +100,22 @@ fun StudioUnifiedInspectorPane(
 ) {
     if (workspace.overviewOpen || !workspace.isInspectorVisible) return
 
-    StudioInspectorSplitter(workspace)
+    val splitterCue = remember(workspace) { StudioSplitterKeyCue() }
+    StudioInspectorSplitter(workspace, splitterCue)
+
+    val element = workspace.elementController
+    val notesShown = hasSpeakerNotesLocation(element.store, element.activeSlideId, element.activeBeat)
+    val notesExpanded = workspace.inspectorSections.isExpanded(SpeakerNotesPanelTags.SECTION)
+    // Kept while the notes are collapsed, so expanding them again restores the divider.
+    val splitState = remember(workspace) { SplitLayoutState(workspace.speakerNotesSplitFraction) }
+    var notesSplitHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    // Moves the divider above Speaker Notes by one key step; Jewel's layout keeps both panes' minimums.
+    fun stepNotesSplit(direction: Int) {
+        if (notesSplitHeightPx <= 0) return
+        val stepPx = with(density) { STUDIO_SPLITTER_KEY_STEP_DP.dp.toPx() }
+        splitState.dividerPosition = (splitState.dividerPosition + direction * stepPx / notesSplitHeightPx).coerceIn(0f, 1f)
+    }
 
     // Opened from the keyboard, the inspector takes focus at its tabs, not at the divider (#513).
     val focus = rememberPanelFocusRequester(workspace, StudioPanel.Inspector)
@@ -103,6 +125,17 @@ fun StudioUnifiedInspectorPane(
             .fillMaxHeight()
             .background(JewelTheme.globalColors.panelBackground)
             .panelFocusContainer(focus)
+            // The divider never takes focus, as in IntelliJ: with the focus anywhere in the
+            // inspector, the Resize Panel keys move it (#200). Up and Down move the notes divider.
+            .resizePanelKeys(
+                enabled = !workspace.isAudiencePresenting,
+                onLeft = { workspace.resizeInspectorBy(STUDIO_SPLITTER_KEY_STEP_DP, splitterCue) },
+                onRight = { workspace.resizeInspectorBy(-STUDIO_SPLITTER_KEY_STEP_DP, splitterCue) },
+                onUp = if (notesShown && notesExpanded) ({ stepNotesSplit(-1) }) else null,
+                onDown = if (notesShown && notesExpanded) ({ stepNotesSplit(1) }) else null,
+                onMinimum = { workspace.setInspectorWidth(MIN_STUDIO_INSPECTOR_WIDTH_DP, splitterCue) },
+                onMaximum = { workspace.setInspectorWidth(MAX_STUDIO_INSPECTOR_WIDTH_DP, splitterCue) },
+            )
             .testTag("ciacola-studio-unified-inspector"),
     ) {
         StudioInspectorTabRow(
@@ -153,11 +186,6 @@ fun StudioUnifiedInspectorPane(
                 }
             }
         }
-        val element = workspace.elementController
-        val notesShown = hasSpeakerNotesLocation(element.store, element.activeSlideId, element.activeBeat)
-        val notesExpanded = workspace.inspectorSections.isExpanded(SpeakerNotesPanelTags.SECTION)
-        // Kept while the notes are collapsed, so expanding them again restores the divider.
-        val splitState = remember(workspace) { SplitLayoutState(workspace.speakerNotesSplitFraction) }
         PersistSpeakerNotesSplit(workspace, splitState)
 
         if (notesShown && notesExpanded) {
@@ -173,7 +201,11 @@ fun StudioUnifiedInspectorPane(
                         notesPanel(Modifier.fillMaxSize().padding(top = handleClearance))
                     }
                 },
-                modifier = Modifier.weight(1f).fillMaxWidth().testTag(StudioInspectorPaneTags.NOTES_SPLIT),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .onSizeChanged { notesSplitHeightPx = it.height }
+                    .testTag(StudioInspectorPaneTags.NOTES_SPLIT),
                 draggableWidth = SPEAKER_NOTES_SPLIT_HANDLE_DP.dp,
                 firstPaneMinWidth = SPEAKER_NOTES_SPLIT_TAB_MIN_HEIGHT_DP.dp,
                 secondPaneMinWidth = SPEAKER_NOTES_SPLIT_NOTES_MIN_HEIGHT_DP.dp,
@@ -233,53 +265,58 @@ private fun PersistSpeakerNotesSplit(workspace: StudioWorkspaceController, split
 private fun hasSpeakerNotesLocation(store: DeckDocumentStore, slideId: String, beatIndex: Int): Boolean =
     store.document.slides.firstOrNull { it.id == slideId }?.beats?.indices?.contains(beatIndex) == true
 
-/** How far one arrow key moves the focused inspector divider. */
-internal const val INSPECTOR_SPLITTER_KEY_STEP_DP = 16f
+/** How far one Resize Panel key moves the inspector divider. */
+internal const val INSPECTOR_SPLITTER_KEY_STEP_DP = STUDIO_SPLITTER_KEY_STEP_DP
 
 /**
- * The divider between the stage and the inspector: drag it, double-click it to reset, or focus it and
- * move it with the arrow keys (#200).
+ * Widens the inspector by [deltaDp] (a negative value narrows it), within its limits, and saves the
+ * width like the end of a drag. Lights [cue] when the width changes. The layout is not part of the
+ * deck, so neither a drag nor this records an undo step.
+ */
+internal fun StudioWorkspaceController.resizeInspectorBy(deltaDp: Float, cue: StudioSplitterKeyCue? = null) {
+    setInspectorWidth(inspectorWidthDp + deltaDp, cue)
+}
+
+/** Sets the inspector width to [widthDp], clamped to its limits, and saves it like [resizeInspectorBy]. */
+internal fun StudioWorkspaceController.setInspectorWidth(widthDp: Float, cue: StudioSplitterKeyCue? = null) {
+    cue?.pulse()
+    val next = widthDp.coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
+    if (next == inspectorWidthDp) return
+    inspectorWidthDp = next
+    onInspectorWidthPersisted?.invoke(next)
+}
+
+/**
+ * The divider between the stage and the inspector: drag it, or double-click it to reset. It never
+ * takes focus, as in IntelliJ, so it is not a Tab stop. With the focus in the inspector, the Resize
+ * Panel keys move it, and it lights while they do ([cue]) (#200). Assistive technology reads it as
+ * the "Inspector width" slider and can set it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController) {
+internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController, cue: StudioSplitterKeyCue = remember { StudioSplitterKeyCue() }) {
     val density = LocalDensity.current
     val globalColors = JewelTheme.globalColors
     val splitterHover = remember { MutableInteractionSource() }
     val isSplitterHovered by splitterHover.collectIsHoveredAsState()
-    val isSplitterFocused by splitterHover.collectIsFocusedAsState()
-    val splitterColor = if (isSplitterHovered || isSplitterFocused) globalColors.outlines.focused else studioDividerColor()
-    fun stepBy(deltaDp: Float) {
-        val next = (workspace.inspectorWidthDp + deltaDp).coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
-        if (next == workspace.inspectorWidthDp) return
-        workspace.inspectorWidthDp = next
-        workspace.onInspectorWidthPersisted?.invoke(next)
-    }
+    val isLit = cue.isLit()
+    val splitterColor = if (isSplitterHovered || isLit) globalColors.outlines.focused else studioDividerColor()
 
-    Tooltip(tooltip = { Text("Drag to resize the inspector (double-click to reset, or focus it and use ← →)") }) {
+    ShortcutTooltip(
+        description = "Drag to resize the inspector (double-click to reset)",
+        shortcut = workspace.keymap.allShortcutsText(StudioActions.ResizePanelLeft, StudioActions.ResizePanelRight),
+    ) {
         Box(
             modifier = Modifier
                 .width(5.dp)
                 .fillMaxHeight()
                 .background(splitterColor)
                 .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
-                // Above the clickable, whose focus target is the one the splitter takes focus on.
-                // Only while authoring: in any presenting state the arrows always step slides.
-                .shortcut(StudioActions.InspectorSplitterLeft, enabled = !workspace.isAudiencePresenting) {
-                    stepBy(INSPECTOR_SPLITTER_KEY_STEP_DP)
+                // Hover and double-click only, never focus: IntelliJ's splitters are not Tab stops.
+                .hoverable(splitterHover)
+                .pointerInput(workspace) {
+                    detectTapGestures(onDoubleTap = { workspace.setInspectorWidth(DEFAULT_STUDIO_INSPECTOR_WIDTH_DP) })
                 }
-                .shortcut(StudioActions.InspectorSplitterRight, enabled = !workspace.isAudiencePresenting) {
-                    stepBy(-INSPECTOR_SPLITTER_KEY_STEP_DP)
-                }
-                .combinedClickable(
-                    interactionSource = splitterHover,
-                    indication = null,
-                    onClick = {},
-                    onDoubleClick = {
-                        workspace.inspectorWidthDp = DEFAULT_STUDIO_INSPECTOR_WIDTH_DP
-                        workspace.onInspectorWidthPersisted?.invoke(DEFAULT_STUDIO_INSPECTOR_WIDTH_DP)
-                    },
-                )
                 .pointerInput(density) {
                     detectHorizontalDragGestures(
                         onDragEnd = { workspace.onInspectorWidthPersisted?.invoke(workspace.inspectorWidthDp) },
@@ -291,10 +328,13 @@ internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController) {
                             .coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
                     }
                 }
-                .semantics {
-                    contentDescription = "Inspector width"
-                    stateDescription = "${workspace.inspectorWidthDp.roundToInt()} dp"
-                }
+                .studioSplitterSemantics(
+                    name = "Inspector width",
+                    value = { workspace.inspectorWidthDp },
+                    range = MIN_STUDIO_INSPECTOR_WIDTH_DP..MAX_STUDIO_INSPECTOR_WIDTH_DP,
+                    valueText = ::splitterDpText,
+                    onSetValue = { workspace.setInspectorWidth(it) },
+                )
                 .testTag("ciacola-studio-inspector-splitter"),
         )
     }
