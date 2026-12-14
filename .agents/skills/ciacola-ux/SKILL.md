@@ -164,6 +164,10 @@ keeps its own motion in the deck theme.
 `StudioMotion.Reduced`, where every spec is `snap()`, so a call site never checks Reduce motion itself. Motion that is
 not a spec reads `isReduced`: the reload border sweep shows a still border instead. `HoverIntentMs` is a delay, not
 a motion, so it stays the same. For a program-started scroll of a lazy list, use `LazyListState.studioScrollToItem`.
+For a program-started timeline zoom, Fit or horizontal scroll, wrap the viewport call in
+`TimelineViewportState.animated(surface) { ... }` (#506). A direct change (wheel, pinch, drag, scrub, playback follow)
+stays instant and stops a running move. Tests read the end with `targetDpPerMs` / `targetScrollDp`, and Spectre's
+`settle()` waits for the move to finish.
 
 Reduce motion is the macOS setting, or the app's own Reduce Motion choice (`LocalStudioReducedMotion`, provided at
 the application root). The JVM gets no notification when the macOS setting changes, so each window reads it again

@@ -1188,7 +1188,9 @@ class TimelineScrollZoomAndScrubTest {
             controller.playCurrentSlideOnly = true
             controller.viewport.zoomToRange(0, 600, paddingFraction = 0.2f, surface = TimelineSurface.Docked)
         }
-        mainClock.advanceTimeBy(100)
+        // The slide change reveals the slide with a 200 ms Layout animation; let it finish first.
+        mainClock.advanceTimeBy(300)
+        assertFalse(controller.viewport.isMovingAnywhere)
         val lockedScrollBefore = controller.viewport.scrollX(TimelineSurface.Docked)
         onNodeWithTag("ciacola-doc-timeline-ruler", useUnmergedTree = true).performMouseInput {
             moveTo(Offset(rulerBounds.width * 0.4f, rulerBounds.height / 2f))

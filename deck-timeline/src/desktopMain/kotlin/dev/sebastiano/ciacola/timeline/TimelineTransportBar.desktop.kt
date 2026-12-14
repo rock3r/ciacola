@@ -623,11 +623,11 @@ private fun TransportZoomControls(
     val isLargeDeck = docSnapshot.snapshot.slides.size > 12
     val zoomOut = {
         viewport.markSurfaceActive(surface)
-        viewport.zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface)
+        viewport.animated(surface) { zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface) }
     }
     val zoomIn = {
         viewport.markSurfaceActive(surface)
-        viewport.zoomBy(factor = 1.4f, anchorX = canvasWidthPx / 2f, surface = surface)
+        viewport.animated(surface) { zoomBy(factor = 1.4f, anchorX = canvasWidthPx / 2f, surface = surface) }
     }
     val fit = {
         viewport.markSurfaceActive(surface)
@@ -636,7 +636,7 @@ private fun TransportZoomControls(
     val fitSlide = {
         viewport.markSurfaceActive(surface)
         viewport.noteUserNavigation()
-        controller.activeSlideTimeRange()?.let { (start, end) -> viewport.zoomToRange(start, end, surface = surface) }
+        controller.activeSlideTimeRange()?.let { (start, end) -> viewport.animated(surface) { zoomToRange(start, end, surface = surface) } }
         Unit
     }
     val fitTooltip = if (isSlideScope) "Fit the current slide to the timeline width" else "Fit the whole deck to the timeline width"
