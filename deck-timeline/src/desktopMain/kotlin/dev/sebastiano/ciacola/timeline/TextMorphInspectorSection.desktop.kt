@@ -6,7 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -14,6 +16,8 @@ import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 
 /** How a text node morphs when its text changes: as one block, or piece by piece. */
 internal enum class TextMorphByOption(val label: String, val by: MorphBy?) {
@@ -32,6 +36,10 @@ internal enum class TextMorphByOption(val label: String, val by: MorphBy?) {
 /**
  * Sets how the text node [nodeId] on [slideId] morphs (`text.morph.by`), as one undo step. Whole
  * removes the morph. Another choice keeps the morph's stagger and phases and changes only its unit.
+ *
+ * Morph by is one value for the whole node, so the node's Build Steps stop overriding it: a
+ * `set.text.morph.by` patch is dropped, and a Build Step's own morph takes the new unit. Without
+ * this, an older override (for example one written for a single Build Step) would keep its unit.
  */
 internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: String, option: TextMorphByOption): Boolean {
     val label = if (option.by == null) "Morph text as a whole" else "Morph text by ${option.label.lowercase()}"
@@ -39,9 +47,53 @@ internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: 
         DocumentTimelineMutationSupport.updateNodeOnSlide(doc, slideId, nodeId) { node ->
             val text = node.text ?: return@updateNodeOnSlide node
             val nextMorph = option.by?.let { by -> (text.morph ?: TextMorphSpec()).copy(by = by) }
-            if (nextMorph == text.morph) node else node.copy(text = text.copy(morph = nextMorph))
+            val nextBuilds = node.builds.map { build ->
+                if (build !is Build.Change) return@map build
+                // A Build Step's own morph always names a unit. Whole morphs by the default unit.
+                val buildMorph = build.morph?.copy(by = option.by ?: TextMorphSpec().by)
+                build.copy(set = withoutMorphByOverride(build.set, keepWholeOverride = option.by == null), morph = buildMorph)
+            }
+            val next = node.copy(text = text.copy(morph = nextMorph), builds = nextBuilds)
+            if (next == node) node else next
         }
     }
+}
+
+/**
+ * [set] without its `text.morph.by` override, so the morph unit comes from the node. A `text.morph:
+ * null` override (Whole from that step on) is dropped too, unless [keepWholeOverride].
+ */
+private fun withoutMorphByOverride(set: JsonObject, keepWholeOverride: Boolean): JsonObject {
+    val text = set["text"] as? JsonObject ?: return set
+    val morph = text["morph"] ?: return set
+    val nextText = when {
+        morph is JsonObject && "by" in morph -> {
+            val rest = morph - "by"
+            JsonObject(if (rest.isEmpty()) text - "morph" else text + ("morph" to JsonObject(rest)))
+        }
+        morph is JsonNull && !keepWholeOverride -> JsonObject(text - "morph")
+        else -> return set
+    }
+    if (nextText.isNotEmpty()) return JsonObject(set + ("text" to nextText))
+    val nextSet = JsonObject(set - "text")
+    // Keep a Build Step that only changed the morph as a no-op change rather than an empty one.
+    return nextSet.ifEmpty { JsonObject(mapOf("text" to JsonObject(mapOf("morph" to JsonObject(emptyMap()))))) }
+}
+
+/**
+ * The Morph by choice that takes effect for [node]: the node's own one, unless the text change at
+ * [buildIndex] morphs by another unit (a Build Step override, as the timeline plans it).
+ */
+internal fun effectiveTextMorphOption(node: NodeSpec, buildIndex: Int?): TextMorphByOption {
+    val base = node.text?.morph?.by
+    val index = buildIndex ?: return TextMorphByOption.of(base)
+    val build = node.builds.getOrNull(index) as? Build.Change ?: return TextMorphByOption.of(base)
+    val planned = build.morph
+        ?: JsonMergePatch.resolveNodeAfterBuild(node, index).text?.morph
+        ?: JsonMergePatch.resolveNodeBeforeBuild(node, index).text?.morph
+        ?: TextMorphSpec()
+    // Whole morphs a text change by the default unit, so that unit still reads as Whole.
+    return if (planned.by == (base ?: TextMorphSpec().by)) TextMorphByOption.of(base) else TextMorphByOption.of(planned.by)
 }
 
 /**
@@ -58,7 +110,9 @@ internal fun TextMorphInspectorSection(
 ) {
     val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId) ?: return
     val text = node.text ?: return
-    val current = TextMorphByOption.of(text.morph?.by)
+    val morphRef = textMorphTrackRef(controller, slideId, nodeId, activeTrackRef)
+        ?.takeIf { controller.currentTextMorphSpec(it) != null }
+    val current = effectiveTextMorphOption(node, morphRef?.buildIndex)
     // Line has no button of its own: it shows only on a node that already morphs by line.
     val options = TextMorphByOption.entries.filter { it != TextMorphByOption.Line || it == current }
 
@@ -76,8 +130,6 @@ internal fun TextMorphInspectorSection(
                 segmentedButtonStyle = rememberCompactSegmentedStyle(),
             )
         }
-        val morphRef = textMorphTrackRef(controller, slideId, nodeId, activeTrackRef)
-            ?.takeIf { controller.currentTextMorphSpec(it) != null }
         if (morphRef != null) {
             if (morphRef != activeTrackRef) {
                 val beat = (node.builds.getOrNull(morphRef.buildIndex) as? Build.Change)?.beat

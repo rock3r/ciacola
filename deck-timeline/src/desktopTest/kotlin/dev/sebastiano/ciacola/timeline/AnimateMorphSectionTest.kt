@@ -7,6 +7,11 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -19,6 +24,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -30,13 +36,18 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /** The Animate pane's Morph section for a selected text node (#596). */
 @OptIn(ExperimentalTestApi::class)
 class AnimateMorphSectionTest {
 
-    /** `plain` has no animation. `changing` changes its text on Build 1. */
+    /**
+     * `plain` has no animation. `changing` changes its text on Build 1. `overridden` morphs by
+     * character, but its text change on Build 1 overrides that with `text.morph.by: word`.
+     */
     private fun deck() = DeckDocument(
         id = "morph-section",
         title = "Morph section",
@@ -64,10 +75,37 @@ class AnimateMorphSectionTest {
                             ),
                         ),
                     ),
+                    NodeSpec(
+                        id = "overridden",
+                        frame = FrameSpec(x = 0.0, y = 600.0, w = 900.0, h = 100.0),
+                        text = TextPayload(RichTextValue.Plain("One two three"), morph = TextMorphSpec(by = MorphBy.Character)),
+                        builds = listOf(
+                            Build.Change(
+                                beat = 1,
+                                set = buildJsonObject {
+                                    put(
+                                        "text",
+                                        buildJsonObject {
+                                            put("value", "One two four")
+                                            put("morph", buildJsonObject { put("by", "word") })
+                                        },
+                                    )
+                                },
+                                durationMs = 600,
+                            ),
+                        ),
+                    ),
                 ),
             ),
         ),
     )
+
+    /** The unit the timeline plans the node's text change on Build 1 with. */
+    private fun DocumentTimelineController.plannedMorphBy(nodeId: String): MorphBy {
+        val node = store.document.slides.single().nodes.single { it.id == nodeId }
+        val build = node.builds.single() as Build.Change
+        return (build.morph ?: JsonMergePatch.resolveNodeAfterBuild(node, 0).text?.morph ?: TextMorphSpec()).by
+    }
 
     private fun controller() = DocumentTimelineController(store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded))
 
@@ -147,5 +185,30 @@ class AnimateMorphSectionTest {
             useUnmergedTree = true,
         ).assertExists()
         onNodeWithTag("ciacola-animate-section-text-morph-phases", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `Morph by in the Animate pane replaces a Build Step's morph by override`() = runComposeUiTest {
+        val controller = controller()
+        assertEquals(MorphBy.Word, controller.plannedMorphBy("overridden"))
+        showAnimatePane(controller, "overridden")
+
+        // The control shows the unit that takes effect: the Build Step's Word, not the node's Character.
+        val selectedSegment = { tag: String -> hasAnyDescendant(hasTestTag(tag)) and isSelected() }
+        onNode(selectedSegment("ciacola-animate-text-morph-by-word"), useUnmergedTree = true).assertExists()
+
+        // The section sits below the test window for this node, so run the segment's click action.
+        onNode(hasAnyDescendant(hasTestTag("ciacola-animate-text-morph-by-paragraph")) and hasClickAction(), useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        assertEquals(MorphBy.Paragraph, controller.text("overridden")?.morph?.by)
+        assertEquals(MorphBy.Paragraph, controller.plannedMorphBy("overridden"), "the text change morphs by the new unit")
+        onNode(selectedSegment("ciacola-animate-text-morph-by-paragraph"), useUnmergedTree = true).assertExists()
+        // The Build Step still changes the text.
+        val set = (controller.store.document.slides.single().nodes.single { it.id == "overridden" }.builds.single() as Build.Change).set
+        assertEquals("One two four", set["text"]?.jsonObject?.get("value")?.jsonPrimitive?.content)
+
+        controller.store.undo()
+        assertEquals(MorphBy.Word, controller.plannedMorphBy("overridden"))
     }
 }
