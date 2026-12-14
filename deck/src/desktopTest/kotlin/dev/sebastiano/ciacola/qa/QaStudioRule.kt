@@ -22,17 +22,32 @@ import org.junit.runners.model.Statement
 
 typealias QaDocumentFactory = () -> Pair<DeckDocument, DeckSpecimenRegistry>
 
-/** Builds a focus-safe Spectre [ComposeAutomatorRule] backed by [RobotDriver.synthetic]. */
+/**
+ * Builds a focus-safe Spectre [ComposeAutomatorRule] backed by [RobotDriver.synthetic]. Its
+ * automator sees only the windows that the test creates, not windows left over by earlier tests in
+ * the same JVM.
+ */
 fun qaAutomatorRule(): ComposeAutomatorRule = ComposeAutomatorRule(
-    factory = { ComposeAutomator.inProcess(robotDriver = RobotDriver.synthetic()) },
+    factory = { qaComposeAutomator(QaTestWindowScope.begin(), RobotDriver.synthetic()) },
 )
 
 /**
  * JUnit 4 rule that manages both Spectre's synthetic [ComposeAutomator] and automatic teardown
  * of every [QaStudio] launched during the test.
+ *
+ * The automator sees only the windows that the test creates. At teardown the rule closes every
+ * studio, disposes every window the test created, and waits until none of them is displayable.
  */
 class QaStudioRule : TestRule {
-    private val automatorRule = qaAutomatorRule()
+    @Volatile
+    private var windowScope: QaTestWindowScope? = null
+    private val automatorRule = ComposeAutomatorRule(
+        factory = {
+            val scope = QaTestWindowScope.begin()
+            windowScope = scope
+            qaComposeAutomator(scope, RobotDriver.synthetic())
+        },
+    )
     private val launchedStudios = CopyOnWriteArrayList<QaStudio>()
 
     val automator: ComposeAutomator
@@ -101,14 +116,26 @@ class QaStudioRule : TestRule {
 
     override fun apply(base: Statement, description: Description): Statement {
         val inner = object : Statement() {
-            override fun evaluate() {
-                try {
-                    // The real cursor must not end or bend the test's synthetic gestures.
-                    OsMouseEventFilter.isolate { base.evaluate() }
-                } finally {
-                    val toClose = launchedStudios.toList()
-                    launchedStudios.clear()
-                    toClose.forEach { runCatching { it.close() } }
+            // The real cursor must not end or bend the test's synthetic gestures. The filter stays
+            // installed through the teardown. Swapping the event queue while the studio still
+            // disposes lets two threads dispatch events at once, and that deadlocked Compose.
+            override fun evaluate(): Unit = OsMouseEventFilter.isolate<Unit> {
+                val testFailure = runCatching { base.evaluate() }.exceptionOrNull()
+                val toClose = launchedStudios.toList()
+                launchedStudios.clear()
+                val teardownFailures = toClose.mapNotNull { runCatching { it.close() }.exceptionOrNull() }.toMutableList()
+                windowScope?.let { scope ->
+                    windowScope = null
+                    runCatching { scope.disposeCreatedWindows() }.exceptionOrNull()?.let(teardownFailures::add)
+                }
+                // A teardown failure must not hide the test's own failure.
+                if (testFailure != null) {
+                    teardownFailures.forEach(testFailure::addSuppressed)
+                    throw testFailure
+                }
+                teardownFailures.firstOrNull()?.let { first ->
+                    teardownFailures.drop(1).forEach(first::addSuppressed)
+                    throw first
                 }
             }
         }
