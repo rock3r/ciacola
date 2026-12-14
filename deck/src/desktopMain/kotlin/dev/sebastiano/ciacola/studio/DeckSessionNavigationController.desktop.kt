@@ -66,6 +66,9 @@ internal class DeckSessionNavigationController(
 
     private val pending = AtomicReference<DeckSessionPosition?>(null)
 
+    /** Lets one write at a time run, so [flush] waits for a write that is still running. */
+    private val writeLock = Any()
+
     /**
      * Restores [deckId]'s saved position when [restoreOnEnter] is `true`, then saves every new
      * position until the caller cancels it. [slides] is read again on each change, so an edit that
@@ -95,18 +98,36 @@ internal class DeckSessionNavigationController(
             positions.filterNotNull().distinctUntilChanged().collectLatest { position ->
                 pending.set(position)
                 delay(saveDebounceMs)
-                if (pending.compareAndSet(position, null)) {
-                    withContext(ioDispatcher) { savePosition(position) }
-                }
+                // A due write finishes even when a deck switch or a closed window cancels this.
+                withContext(NonCancellable + ioDispatcher) { saveIfPending(position) }
             }
         } finally {
             withContext(NonCancellable) { flush() }
         }
     }
 
-    /** Writes the position that is still waiting for its debounce, if any, on the calling thread. */
+    /**
+     * Writes the position that is still waiting, if any, on the calling thread. When a write is
+     * already running, it waits for it, so the latest position is on disk when this returns.
+     */
     fun flush() {
-        pending.getAndSet(null)?.let(savePosition)
+        synchronized(writeLock) {
+            val position = pending.get() ?: return
+            savePosition(position)
+            pending.compareAndSet(position, null)
+        }
+    }
+
+    /**
+     * Writes [position] if it is still the one waiting. It stays in [pending] until the write ends, so
+     * [flush] can always find it; a newer position that arrives meanwhile stays waiting.
+     */
+    private fun saveIfPending(position: DeckSessionPosition) {
+        synchronized(writeLock) {
+            if (pending.get() !== position) return
+            savePosition(position)
+            pending.compareAndSet(position, null)
+        }
     }
 }
 

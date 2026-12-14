@@ -12,7 +12,22 @@ import dev.sebastiano.ciacola.document.StudioSessionStore
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.concurrent.thread
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -223,6 +238,72 @@ class DeckSessionNavigationControllerTest {
         job.cancel()
         runCurrent()
         assertEquals(DeckSessionPosition("deck", "outro", 1), session.writes.last(), "A deck switch or closed window saves it")
+    }
+
+    @Test
+    fun aDeckSwitchBeforeTheDueWriteStartsStillSavesItOnce() {
+        // The IO dispatcher only runs what the test lets it run, so the write is due but not started.
+        val queued = ArrayDeque<Runnable>()
+        val held = Executor { queued.addLast(it) }.asCoroutineDispatcher()
+        val writes = mutableListOf<DeckSessionPosition>()
+        val controller = DeckSessionNavigationController(
+            loadSession = { StudioSessionState() },
+            savePosition = { writes += it },
+            ioDispatcher = held,
+            saveDebounceMs = 0,
+        )
+        val position = DeckSessionPosition("deck", "demo", 1)
+        runBlocking {
+            val job = launch { controller.persist(flowOf(position).onCompletion { awaitCancellation() }) }
+            repeat(10) { yield() }
+            assertEquals(1, queued.size, "The write is due and waits for the IO thread")
+
+            job.cancel() // What a deck switch or a closed window does.
+            while (!job.isCompleted) {
+                while (queued.isNotEmpty()) queued.removeFirst().run()
+                yield()
+            }
+        }
+        assertEquals(listOf(position), writes)
+    }
+
+    @Test
+    fun flushWaitsForAWriteThatIsStillRunningAndNeverWritesItTwice() {
+        val writeStarted = CountDownLatch(1)
+        val releaseWrite = CountDownLatch(1)
+        val writes = CopyOnWriteArrayList<DeckSessionPosition>()
+        val controller = DeckSessionNavigationController(
+            loadSession = { StudioSessionState() },
+            savePosition = { position ->
+                writeStarted.countDown()
+                releaseWrite.await()
+                writes += position
+            },
+            ioDispatcher = Dispatchers.IO,
+            saveDebounceMs = 0,
+        )
+        val position = DeckSessionPosition("deck", "demo", 1)
+        runBlocking {
+            val job = launch(Dispatchers.Default) {
+                controller.persist(flowOf(position).onCompletion { awaitCancellation() })
+            }
+            try {
+                assertTrue(writeStarted.await(5, TimeUnit.SECONDS), "The debounced write starts")
+
+                // What the safe exit does before the app quits, while the slow write is still on disk.
+                val flushed = CountDownLatch(1)
+                thread { controller.flush(); flushed.countDown() }
+                assertFalse(flushed.await(200, TimeUnit.MILLISECONDS), "flush must not return before the position is saved")
+
+                releaseWrite.countDown()
+                assertTrue(flushed.await(5, TimeUnit.SECONDS))
+                assertEquals(listOf(position), writes.toList(), "Saved when flush returns")
+            } finally {
+                releaseWrite.countDown()
+                job.cancelAndJoin()
+            }
+        }
+        assertEquals(listOf(position), writes.toList(), "Saved exactly once")
     }
 
     @Test
