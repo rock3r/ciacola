@@ -133,7 +133,7 @@ class StudioEscapeHierarchyTest {
     }
 
     @Test
-    fun `Esc takes the steps in order - sheet, then gesture, then the whole selection`() = runComposeUiTest {
+    fun `Esc takes the steps in order - focused dock, then gesture, then the whole selection`() = runComposeUiTest {
         val workspace = showStudio()
         val element = workspace.elementController
         runOnIdle {
@@ -141,13 +141,14 @@ class StudioEscapeHierarchyTest {
             element.selectNode("s1:prose", additive = true)
             element.beginMultiDrag("s1:eyebrow")
             element.updateMultiDrag(12.0, 8.0)
-            workspace.themeSheetOpen = true
+            workspace.issuesDockOpen = true
+            workspace.issuesDockHasFocus = true
         }
         waitForIdle()
         assertEquals(setOf("s1:eyebrow", "s1:prose"), element.selectedNodeIds.toSet())
 
         press(Key.Escape)
-        assertEquals(false, workspace.themeSheetOpen, "1: the sheet closes first")
+        assertEquals(false, workspace.issuesDockOpen, "1: the focused Issues dock closes first")
         assertTrue(element.dragPreviewNodeId != null, "the drag waits for the next press")
         assertEquals(2, element.selectedNodeIds.size)
 
@@ -284,7 +285,8 @@ class StudioEscapeHierarchyTest {
         val workspace = showStudio()
         runOnIdle {
             workspace.switchMode(StudioMode.Present)
-            workspace.themeSheetOpen = true
+            workspace.issuesDockOpen = true
+            workspace.issuesDockHasFocus = true
         }
         waitForIdle()
         fun escape(type: KeyEventType) {
@@ -294,7 +296,7 @@ class StudioEscapeHierarchyTest {
         }
 
         escape(KeyEventType.KeyDown)
-        assertEquals(false, workspace.themeSheetOpen, "the press closes the sheet")
+        assertEquals(false, workspace.issuesDockOpen, "the press closes the focused dock")
         repeat(3) {
             escape(KeyEventType.KeyDown)
             assertEquals(StudioMode.Present, workspace.mode, "its repeats must not go on to leave Present")

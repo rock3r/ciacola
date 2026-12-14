@@ -8,12 +8,10 @@ import dev.sebastiano.ciacola.ui.isLit
 import dev.sebastiano.ciacola.ui.splitterDpText
 import dev.sebastiano.ciacola.ui.studioSplitterSemantics
 import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
-import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
-import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -24,9 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,14 +42,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Animatic
-import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintPanel
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.timeline.DocumentTransportIconButton
-import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -62,75 +55,9 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 
-private const val THEME_SHEET_WIDTH_DP = 380
 internal const val DEFAULT_ISSUES_DOCK_HEIGHT_DP = 260f
 internal const val MIN_ISSUES_DOCK_HEIGHT_DP = 140f
 internal const val MAX_ISSUES_DOCK_HEIGHT_DP = 560f
-
-/**
- * Deck-level Theme sheet (`F7`): a right-aligned side panel over the workspace with the
- * `Colors / Typography / Motion defaults / Palettes` editor. It never replaces the selection-scoped
- * `Design | Animate` inspector tabs. Close with `×`, `Esc`, or `F7`. It takes the keyboard when it
- * opens, so `Esc` and `Tab` work in it at once (#513).
- */
-@Composable
-fun StudioThemeSheet(
-    workspace: StudioWorkspaceController,
-    onPickDeckFileToCopyThemes: (() -> Path?)?,
-    onPickCodeSchemeFile: (() -> Path?)? = null,
-    modifier: Modifier = Modifier,
-) {
-    val focus = rememberPanelFocusRequester(workspace, StudioPanel.DeckTheme, always = true)
-    StudioSideSheetFrame(
-        width = THEME_SHEET_WIDTH_DP.dp,
-        modifier = modifier
-            .panelFocusContainer(focus)
-            .testTag("ciacola-theme-sheet"),
-    ) {
-        PanelHeader(
-            title = "Deck Theme",
-            subtitle = "Applies to every slide",
-            closeTooltip = "Close deck theme",
-            closeShortcut = listOfNotNull(
-                plainShortcutText(Key.Escape),
-                StudioKeymap.Default.shortcutText(StudioActions.DeckTheme),
-            ).joinToString(" / "),
-            closeTestTag = "ciacola-theme-sheet-close",
-            onClose = { workspace.themeSheetOpen = false },
-        )
-        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            DocumentThemeInspectorUi(
-                controller = workspace.themeController,
-                onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes,
-                onPickCodeSchemeFile = onPickCodeSchemeFile,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/**
- * The frame of the Deck Theme and Insights side sheets. The sheet is a docked panel, as in IntelliJ:
- * it fills the workspace height with no inset, and one Jewel [Divider] separates it from the stage.
- * It has no drop shadow and no rounded corners, so it never looks like a floating popup (#217).
- */
-@Composable
-internal fun StudioSideSheetFrame(
-    width: Dp,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Row(
-        modifier = modifier
-            .width(width)
-            .fillMaxHeight()
-            .background(JewelTheme.globalColors.panelBackground),
-    ) {
-        Divider(Orientation.Vertical, Modifier.fillMaxHeight())
-        Column(modifier = Modifier.weight(1f).fillMaxHeight(), content = content)
-    }
-}
 
 /**
  * The `Timeline | Issues` tabs in the leading slot of the docked bottom split

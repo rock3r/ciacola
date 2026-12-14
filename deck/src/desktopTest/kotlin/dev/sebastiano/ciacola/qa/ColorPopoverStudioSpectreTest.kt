@@ -11,6 +11,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
+import dev.sebastiano.ciacola.studio.DECK_THEME_DIALOG_TITLE
+import dev.sebastiano.ciacola.studio.StudioSettingsDialogTags
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.Rectangle
@@ -29,7 +31,7 @@ import org.junit.Rule
 
 /**
  * The colour popovers in the full Studio window (not a standalone inspector host), in both themes:
- * the element colour popover (Text ▸ Color) and the theme colour picker in the Theme sheet open in
+ * the element colour popover (Text ▸ Color) and the theme colour picker in the Deck Theme dialog open in
  * a native popup window with rounded corners, never opaque black ones, and the element popover's
  * theme colour list opens scrolled to the selected colour (Danger, below the list's first screen).
  *
@@ -91,10 +93,25 @@ class ColorPopoverStudioSpectreTest {
             restOnBeat(sceneIndex = 0, frameIndex = 0)
             onUi { studioWorkspace.themeSheetOpen = true }
             settle()
-            val opener = scrollIntoView("ciacola-doc-theme-color-swatch-accent", paneTag = "ciacola-theme-sheet")
+            // The Deck Theme dialog is a window of its own (#193): scroll inside it.
+            var dialog: java.awt.Window? = null
+            automator.waitUntil(description = "the Deck Theme dialog is shown", timeout = 10.seconds) {
+                dialog = java.awt.Window.getWindows().firstOrNull {
+                    it is java.awt.Dialog && it.title == DECK_THEME_DIALOG_TITLE && it.isShowing
+                }
+                dialog != null
+            }
+            settle()
+            val opener = scrollIntoView(
+                "ciacola-doc-theme-color-swatch-accent",
+                paneTag = StudioSettingsDialogTags.DECK_THEME,
+                target = checkNotNull(dialog),
+                bottomMargin = 80,
+            )
             println("COLOR_POPOVER opener=${opener.boundsOnScreen}")
             automator.click(opener)
-            moveOffTheOpener()
+            // The modal dialog blocks the Studio window: move within the dialog, over its footer.
+            moveOffTheOpener(checkNotNull(dialog))
             val popup = awaitPopupWindow("design-color-accent-popover")
             checkCorners(popup, "theme-color-$theme")
             pressEscape()
@@ -127,17 +144,22 @@ class ColorPopoverStudioSpectreTest {
     )
 
     /**
-     * Scrolls the pane tagged [paneTag] until the node tagged [tag] is fully on screen, above the
-     * Speaker Notes at the bottom of the inspector.
+     * Scrolls the pane tagged [paneTag] in [target] until the node tagged [tag] is fully on screen,
+     * [bottomMargin] above the bottom of the window (in the Studio window, above the Speaker Notes).
      */
-    private suspend fun QaStudio.scrollIntoView(tag: String, paneTag: String): dev.sebastiano.spectre.core.AutomatorNode {
+    private suspend fun QaStudio.scrollIntoView(
+        tag: String,
+        paneTag: String,
+        target: java.awt.Window = window,
+        bottomMargin: Int = 280,
+    ): dev.sebastiano.spectre.core.AutomatorNode {
         automator.waitForNode(tag = tag, timeout = 10.seconds)
         val pane = checkNotNull(automator.waitForNode(tag = paneTag, timeout = 10.seconds).boundsOnScreen)
-        val content = window.contentPane.let { Rectangle(it.locationOnScreen, it.size) }
-        val wheel = inputFor(window)
+        val content = (target as javax.swing.RootPaneContainer).contentPane.let { Rectangle(it.locationOnScreen, it.size) }
+        val wheel = inputFor(target)
         repeat(40) {
             val box = automator.findOneByTestTag(tag)?.boundsOnScreen
-            if (box != null && box.height > 4 && box.y > content.y + 80 && box.y + box.height < content.y + content.height - 280) {
+            if (box != null && box.height > 4 && box.y > content.y + 80 && box.y + box.height < content.y + content.height - bottomMargin) {
                 return checkNotNull(automator.findOneByTestTag(tag))
             }
             wheel.mouseMove(pane.x + pane.width / 2, pane.y + 120)
@@ -149,8 +171,8 @@ class ColorPopoverStudioSpectreTest {
     }
 
     /** Moves the pointer off the opener, so its tooltip does not cover the popover. */
-    private suspend fun QaStudio.moveOffTheOpener() {
-        input.mouseMove(window.x + 40, window.y + window.height - 40)
+    private suspend fun QaStudio.moveOffTheOpener(target: java.awt.Window = window) {
+        inputFor(target).mouseMove(target.x + 40, target.y + target.height - 40)
         delay(100)
     }
 

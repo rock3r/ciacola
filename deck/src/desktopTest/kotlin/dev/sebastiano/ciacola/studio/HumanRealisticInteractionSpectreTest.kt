@@ -11,6 +11,9 @@ import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.qa.SyntheticInput
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import androidx.compose.ui.input.key.nativeKeyCode
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
 import dev.sebastiano.ciacola.timeline.TimelineSurface
 import dev.sebastiano.spectre.core.AutomatorNode
@@ -465,13 +468,23 @@ class HumanRealisticInteractionSpectreTest {
                 val storyIn = inputFor(window)
                 val initialStoryboard = animatic.storyboard
 
-                // 1. Switch to Theme -> Typography, select "body" role (60 sp), and drag Size slider over 25 steps + release.
+                // 1. Open the Deck Theme dialog -> Typography, select "body" role (60 sp), and drag Size slider over 25 steps + release.
                 onUi { studioWorkspace.toggleDesignSystemEditor() }
                 settle()
                 assertTrue(studioWorkspace.themeSheetOpen)
+                // The Deck Theme dialog is a modal window of its own (#193): input goes to it.
+                var dialog: java.awt.Window? = null
+                automator.waitUntil(description = "the Deck Theme dialog is shown", timeout = 10.seconds) {
+                    dialog = java.awt.Window.getWindows().firstOrNull {
+                        it is java.awt.Dialog && it.title == DECK_THEME_DIALOG_TITLE && it.isShowing
+                    }
+                    dialog != null
+                }
+                settle()
+                val dialogIn = inputFor(checkNotNull(dialog))
 
                 val typoSubTab = automator.waitForNode(tag = "ciacola-doc-theme-tab-typography", timeout = 5.seconds)
-                humanClick(storyIn, typoSubTab.centerOnScreen)
+                humanClick(dialogIn, typoSubTab.centerOnScreen)
                 settle()
 
                 onUi { themeController.selectedTypographyRole = "body" }
@@ -484,7 +497,7 @@ class HumanRealisticInteractionSpectreTest {
 
                 val observedSizes = mutableListOf<Double>()
                 humanContinuousDrag(
-                    input = storyIn,
+                    input = dialogIn,
                     start = sizeStart,
                     segments = listOf(DragLeg(to = sizeEnd, steps = 25, stepDelayMs = 16L)),
                 ) {
@@ -499,28 +512,30 @@ class HumanRealisticInteractionSpectreTest {
                 )
                 assertTrue(store.canUndo, "Expected Typography Size drag to record undo state")
 
-                // Verify the entire 25-step drag coalesced into ONE single undo entry, then Redo it via real App Bar clicks.
-                val themeUndoBtn = automator.waitForNode(tag = "ciacola-app-bar-undo", timeout = 5.seconds)
-                humanClick(storyIn, themeUndoBtn.centerOnScreen)
+                // Verify the entire 25-step drag coalesced into ONE single undo entry, then Redo it, with
+                // the Undo and Redo keys in the dialog (the App Bar is behind the modal dialog).
+                pressAction(dialogIn, StudioActions.Undo)
                 settle()
                 assertEquals(
                     60.0,
                     themeController.currentThemeSpec().typography["body"]?.size ?: 60.0,
                     0.5,
-                    "Single Undo click must revert the entire 25-step Typography Size drag",
+                    "Single Undo must revert the entire 25-step Typography Size drag",
                 )
                 assertFalse(store.canUndo, "Expected single undo entry for the 25-step Typography Size drag")
 
-                val themeRedoBtn = automator.waitForNode(tag = "ciacola-app-bar-redo", timeout = 5.seconds)
-                humanClick(storyIn, themeRedoBtn.centerOnScreen)
+                pressAction(dialogIn, StudioActions.Redo)
                 settle()
                 assertEquals(appliedSize, themeController.currentThemeSpec().typography["body"]?.size ?: 60.0, 0.5)
 
-                // Revert back to clean baseline and close Theme sheet so we can verify single-undo on Animate Duration scrub too!
-                humanClick(storyIn, themeUndoBtn.centerOnScreen)
+                // Revert back to clean baseline and close the dialog with Esc so we can verify single-undo on Animate Duration scrub too!
+                pressAction(dialogIn, StudioActions.Undo)
                 settle()
                 assertFalse(store.canUndo)
-                onUi { studioWorkspace.themeSheetOpen = false }
+                dialogIn.tap(KeyEvent.VK_ESCAPE)
+                automator.waitUntil(description = "the Deck Theme dialog closes", timeout = 5.seconds) {
+                    !studioWorkspace.themeSheetOpen && dialog?.isShowing != true
+                }
                 settle()
 
                 // 2. Switch to Animate tab, select Slide 1 prose build track, scrub Duration label for 15 steps,
@@ -638,6 +653,24 @@ class HumanRealisticInteractionSpectreTest {
 
     private fun lerpInt(from: Int, to: Int, step: Int, totalSteps: Int): Int =
         from + ((to - from) * step.toDouble() / totalSteps.toDouble()).roundToInt()
+
+    /** Presses [action]'s key from the app's keymap, with its modifiers, through [input]. */
+    private suspend fun pressAction(input: SyntheticInput, action: org.jetbrains.jewel.foundation.shortcut.JewelAction) {
+        val stroke = checkNotNull(StudioKeymap.Default.strokeFor(action)) { "${action.id} has a key" }
+        val modifiers = buildList {
+            if (stroke.ctrl) add(KeyEvent.VK_CONTROL)
+            if (stroke.meta) add(KeyEvent.VK_META)
+            if (stroke.alt) add(KeyEvent.VK_ALT)
+            if (stroke.shift) add(KeyEvent.VK_SHIFT)
+        }
+        modifiers.forEach(input::keyPress)
+        try {
+            input.tap(stroke.key.nativeKeyCode)
+        } finally {
+            modifiers.reversed().forEach(input::keyRelease)
+        }
+        delay(60)
+    }
 
     private suspend fun humanClick(input: SyntheticInput, target: Point) {
         input.mouseMove(target.x, target.y)

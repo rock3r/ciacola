@@ -77,7 +77,7 @@ import dev.sebastiano.ciacola.studio.StudioHotReload
 import dev.sebastiano.ciacola.studio.rememberHotReloadProblemWindow
 import dev.sebastiano.ciacola.studio.StudioIssuesDock
 import dev.sebastiano.ciacola.studio.StudioMenuActions
-import dev.sebastiano.ciacola.studio.StudioThemeSheet
+import dev.sebastiano.ciacola.studio.StudioDeckThemeDialog
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
@@ -956,10 +956,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
             }
         },
         themeSheet = {
-            StudioThemeSheet(studioWorkspace, ::pickDeckFileForCopyThemes, ::pickCodeSchemeFile)
+            StudioDeckThemeDialog(studioWorkspace, ::pickDeckFileForCopyThemes, ::pickCodeSchemeFile)
         },
         insightsSheet = {
-            dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(
+            dev.sebastiano.ciacola.studio.StudioInsightsSettingsDialog(
                 insightsController, appScope, { studioWorkspace.closeInsightsSettings() },
                 currentSlideIndexProvider = {
                     animatic.presentedDocumentSlideIndex(store.document, activeNonSkipped) ?: animatic.presentedIndex.sceneIndex.coerceAtLeast(0)

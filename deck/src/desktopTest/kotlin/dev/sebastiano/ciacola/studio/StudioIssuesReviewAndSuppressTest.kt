@@ -247,7 +247,7 @@ class StudioIssuesReviewAndSuppressTest {
                                     }
                                 }
                                 if (workspace.insightsSettingsOpen) {
-                                    StudioInsightsSettingsSheet(
+                                    StudioInsightsSettingsDialog(
                                         controller = insightsController,
                                         scope = scope,
                                         onClose = { workspace.closeInsightsSettings() },

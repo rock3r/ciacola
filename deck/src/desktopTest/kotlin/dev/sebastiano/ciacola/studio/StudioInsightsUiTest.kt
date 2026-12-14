@@ -366,14 +366,18 @@ class StudioInsightsUiTest {
                     },
                     themeSheet = {},
                     insightsSheet = {
-                        StudioInsightsSettingsSheet(
+                        StudioInsightsSettingsDialog(
                             controller = controller,
                             scope = scope,
                             onClose = { workspace.closeInsightsSettings() },
                         )
                     },
                 )
-                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                CompositionLocalProvider(
+                    LocalOverviewOpen provides false,
+                    LocalPresentingFullscreen provides false,
+                    LocalStudioSettingsDialogsDrawInline provides true,
+                ) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1200.dp, 720.dp)) {
                             shell.decorator.decorateInTheme(isDark = true) {
@@ -456,7 +460,7 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
             onNodeWithTag("stage").assertIsFocused()
 
-            // Reopen and click inline Configure… -> opens Insights Settings sheet.
+            // Reopen and click inline Configure… -> opens the Insights Settings dialog, which takes focus.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-level-all", useUnmergedTree = true).performClick()
@@ -464,16 +468,26 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-hector-inline-configure").performClick()
             waitForIdle()
             assertTrue(workspace.insightsSettingsOpen)
-            onNodeWithTag("ciacola-insights-settings-sheet").assertIsDisplayed()
+            onNodeWithTag(StudioSettingsDialogTags.INSIGHTS).assertIsDisplayed()
             onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
-
-            // Pressing Esc outside a focused text field closes Insights Settings sheet cleanly.
-            onNodeWithTag("stage").requestFocus()
+            mainClock.advanceTimeBy(500)
             waitForIdle()
-            onNodeWithTag("stage").performKeyInput { pressKey(Key.Escape) }
+            onNode(isFocused() and hasAnyAncestor(hasTestTag(StudioSettingsDialogTags.INSIGHTS)), useUnmergedTree = true)
+                .assertExists("a control in the dialog takes focus")
+
+            // Esc outside a focused text field closes the Insights Settings dialog cleanly.
+            onNodeWithTag(StudioSettingsDialogTags.INSIGHTS).performKeyInput { pressKey(Key.Escape) }
             waitForIdle()
             assertFalse(workspace.insightsSettingsOpen)
-            onNodeWithTag("ciacola-insights-settings-sheet").assertDoesNotExist()
+            onNodeWithTag(StudioSettingsDialogTags.INSIGHTS).assertDoesNotExist()
+
+            // So does its Close button.
+            runOnIdle { workspace.openInsightsSettings() }
+            waitForIdle()
+            onNodeWithTag(StudioSettingsDialogTags.INSIGHTS_CLOSE).performClick()
+            waitForIdle()
+            assertFalse(workspace.insightsSettingsOpen)
+            onNodeWithTag(StudioSettingsDialogTags.INSIGHTS).assertDoesNotExist()
 
             controller.close()
             lint.close()
@@ -699,10 +713,14 @@ class StudioInsightsUiTest {
                     },
                     themeSheet = {},
                     insightsSheet = {
-                        StudioInsightsSettingsSheet(controller, appScope, onClose = { workspace.closeInsightsSettings() })
+                        StudioInsightsSettingsDialog(controller, appScope, onClose = { workspace.closeInsightsSettings() })
                     },
                 )
-                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                CompositionLocalProvider(
+                    LocalOverviewOpen provides false,
+                    LocalPresentingFullscreen provides false,
+                    LocalStudioSettingsDialogsDrawInline provides true,
+                ) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1100.dp, 680.dp)) {
                             shell.decorator.decorateInTheme(isDark = true) {
@@ -836,7 +854,7 @@ class StudioInsightsUiTest {
                     },
                     themeSheet = {},
                     insightsSheet = {
-                        StudioInsightsSettingsSheet(
+                        StudioInsightsSettingsDialog(
                             controller = controller,
                             scope = scope,
                             onClose = { workspace.closeInsightsSettings() },
@@ -855,7 +873,11 @@ class StudioInsightsUiTest {
                         )
                     },
                 )
-                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                CompositionLocalProvider(
+                    LocalOverviewOpen provides false,
+                    LocalPresentingFullscreen provides false,
+                    LocalStudioSettingsDialogsDrawInline provides true,
+                ) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1100.dp, 720.dp)) {
                             shell.decorator.decorateInTheme(isDark = true) {
@@ -892,7 +914,7 @@ class StudioInsightsUiTest {
             onNodeWithTag("ciacola-hector-error-configure", useUnmergedTree = true).performClick()
             waitForIdle()
             assertTrue(workspace.insightsSettingsOpen)
-            onNodeWithTag("ciacola-insights-settings-sheet").assertIsDisplayed()
+            onNodeWithTag(StudioSettingsDialogTags.INSIGHTS).assertIsDisplayed()
 
             controller.close()
             lint.close()
@@ -987,7 +1009,11 @@ class StudioInsightsUiTest {
                         )
                     },
                 )
-                CompositionLocalProvider(LocalOverviewOpen provides false, LocalPresentingFullscreen provides false) {
+                CompositionLocalProvider(
+                    LocalOverviewOpen provides false,
+                    LocalPresentingFullscreen provides false,
+                    LocalStudioSettingsDialogsDrawInline provides true,
+                ) {
                     CiacolaJewelTheme(isDark = true) {
                         Box(Modifier.size(1100.dp, 720.dp)) {
                             shell.decorator.decorateInTheme(isDark = true) {

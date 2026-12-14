@@ -47,8 +47,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -92,40 +90,6 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.ui.component.DefaultButton
-
-/**
- * Right-aligned Studio side sheet hosting the single-column Jewel **Insights** Settings page
- * (`Configure…`). It shares [StudioSideSheetFrame] and the `Esc` dismissal rules with [StudioThemeSheet].
- */
-@Composable
-fun StudioInsightsSettingsSheet(
-    controller: StudioInsightsController,
-    scope: CoroutineScope,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-    currentSlideIndexProvider: (() -> Int)? = null,
-) {
-    StudioSideSheetFrame(
-        width = INSIGHTS_SETTINGS_SHEET_WIDTH_DP,
-        modifier = modifier.testTag("ciacola-insights-settings-sheet"),
-    ) {
-        PanelHeader(
-            title = "Insights",
-            subtitle = "Decision model & checks",
-            closeTooltip = "Close Insights settings",
-            closeShortcut = StudioKeymap.Default.shortcutText(StudioActions.Cancel),
-            closeTestTag = "ciacola-insights-settings-close",
-            onClose = onClose,
-        )
-        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-        InsightsSettingsPage(
-            controller = controller,
-            scope = scope,
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            currentSlideIndexProvider = currentSlideIndexProvider,
-        )
-    }
-}
 
 /**
  * Single-column JetBrains Jewel Settings page for configuring Insights backend settings

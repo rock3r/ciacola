@@ -31,6 +31,10 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -92,8 +96,8 @@ class StudioEscTabFocusRulesTest {
     private class Studio(val workspace: StudioWorkspaceController)
 
     /**
-     * The Story window with a docked timeline whose tracks are collapsed, a Theme sheet and an Issues
-     * dock. With [dockedIssues], Issues opens as the docked tab under the stage (with its header tab
+     * The Story window with a docked timeline whose tracks are collapsed, a Deck Theme dialog (drawn
+     * inline, as there is no window to own it) and an Issues dock. With [dockedIssues], Issues opens as the docked tab under the stage (with its header tab
      * strip and Collapse button), as in Edit mode, instead of the standalone dock.
      */
     private fun ComposeUiTest.showStudio(dockedIssues: Boolean = false): Studio {
@@ -147,19 +151,20 @@ class StudioEscTabFocusRulesTest {
                     null
                 },
             )
-            // As in the app: the timeline's focus recovery leaves Studio chrome (sheets, docks) alone.
+            // As in the app: the timeline's focus recovery leaves Studio chrome (the App Bar, docks) alone.
             timelineWindow.suppressFocusRecoveryProvider = { workspace.chromeHasFocus }
             workspace.timelineWindow = timelineWindow
             CompositionLocalProvider(
                 LocalStudioFocusRegionTracker provides workspace.focusRegions,
                 LocalAuthoringTextInputTracker provides remember { AuthoringTextInputFocusTracker() },
+                LocalStudioSettingsDialogsDrawInline provides true,
             ) {
                 CiacolaJewelTheme(isDark = true) {
                     Box(Modifier.size(1_400.dp, 900.dp).studioKeyTestHost(workspace)) {
                         StudioShell(
                             workspace = workspace,
                             appBar = {},
-                            themeSheet = { StudioThemeSheet(workspace, onPickDeckFileToCopyThemes = null) },
+                            themeSheet = { StudioDeckThemeDialog(workspace, onPickDeckFileToCopyThemes = null) },
                             issuesDock = if (dockedIssues) null else ({ StudioIssuesDock(workspace, animatic, scope) }),
                         ) {
                             timelineWindow.decorator.decorate {
@@ -264,11 +269,11 @@ class StudioEscTabFocusRulesTest {
         }
 
     @Test
-    fun `the Deck Theme sheet takes focus when it opens, and Esc gives the stage the keyboard back`() = runComposeUiTest {
+    fun `the Deck Theme dialog takes focus when it opens, and Esc gives the stage the keyboard back`() = runComposeUiTest {
         val workspace = showStudio().workspace
         press(workspace, StudioActions.DeckTheme)
         assertTrue(workspace.themeSheetOpen)
-        assertTrue("ciacola-theme-sheet" in focusedTags(), "the sheet takes focus: ${focusedTags()}")
+        assertTrue(StudioSettingsDialogTags.DECK_THEME in focusedTags(), "the dialog takes focus: ${focusedTags()}")
         press { pressKey(Key.Escape) }
         assertFalse(workspace.themeSheetOpen)
         assertEquals(stage, focusedTags().firstOrNull())
@@ -277,8 +282,64 @@ class StudioEscTabFocusRulesTest {
         runOnIdle { workspace.themeSheetOpen = true }
         mainClock.advanceTimeBy(500)
         waitForIdle()
-        assertTrue("ciacola-theme-sheet" in focusedTags(), "the sheet takes focus: ${focusedTags()}")
+        assertTrue(StudioSettingsDialogTags.DECK_THEME in focusedTags(), "the dialog takes focus: ${focusedTags()}")
     }
+
+    @Test
+    fun `the Deck Theme dialog closes with its Close button and its own key, and gives the stage the keyboard back`() =
+        runComposeUiTest {
+            val workspace = showStudio().workspace
+            press(workspace, StudioActions.DeckTheme)
+            // The button's click action, so no pointer stays over the window to show a tooltip.
+            onNodeWithTag(StudioSettingsDialogTags.DECK_THEME_CLOSE).performSemanticsAction(SemanticsActions.OnClick)
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+            assertFalse(workspace.themeSheetOpen, "the Close button closes the dialog")
+            assertEquals(stage, focusedTags().firstOrNull(), "the stage gets the keyboard back")
+
+            press(workspace, StudioActions.DeckTheme)
+            assertTrue(workspace.themeSheetOpen)
+            press(workspace, StudioActions.DeckTheme)
+            assertFalse(workspace.themeSheetOpen, "the Deck Theme key closes the dialog it opened")
+            assertEquals(stage, focusedTags().firstOrNull())
+        }
+
+    @Test
+    fun `Esc still works in the Story window after the Deck Theme dialog closes`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        press(workspace, StudioActions.DeckTheme)
+        press { pressKey(Key.Escape) }
+        assertFalse(workspace.themeSheetOpen)
+
+        press(workspace, StudioActions.Issues)
+        assertTrue("ciacola-issues-dock" in focusedTags(), "the Issues dock takes focus: ${focusedTags()}")
+        press { pressKey(Key.Escape) }
+        assertFalse(workspace.issuesDockOpen, "the next Esc reaches the Story window and closes the focused dock")
+        assertEquals(stage, focusedTags().firstOrNull())
+    }
+
+    @Test
+    fun `an edit in the Deck Theme dialog lands in the deck as one undo step, and Undo in the dialog reverts it`() =
+        runComposeUiTest {
+            val workspace = showStudio().workspace
+            val store = workspace.store
+            val before = runOnIdle { store.undoHistoryLabels() }
+            press(workspace, StudioActions.DeckTheme)
+            onNodeWithTag("ciacola-doc-theme-tab-typography").performClick()
+            waitForIdle()
+            val italicBefore = runOnIdle { workspace.themeController.currentThemeSpec().typography }
+            onNodeWithText("Italic").performScrollTo().performClick()
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+            val after = runOnIdle { store.undoHistoryLabels() }
+            assertEquals(before.size + 1, after.size, "one edit is one undo step: $before -> $after")
+            assertTrue(runOnIdle { workspace.themeController.currentThemeSpec().typography } != italicBefore, "the edit lands in the deck")
+
+            press(workspace, StudioActions.Undo)
+            assertTrue(workspace.themeSheetOpen, "Undo keeps the dialog open")
+            assertEquals(before, runOnIdle { store.undoHistoryLabels() }, "Undo in the dialog reverts the one step")
+            assertEquals(italicBefore, runOnIdle { workspace.themeController.currentThemeSpec().typography })
+        }
 
     @Test
     fun `the Inspector opened with its key takes focus past its divider, and closing it focuses the stage`() =
@@ -471,64 +532,19 @@ class StudioEscTabFocusRulesTest {
         waitForIdle()
     }
 
-    /** Opens [first] then [second] with their keys: the Deck Theme sheet and the Issues dock. */
-    private fun ComposeUiTest.openInOrder(workspace: StudioWorkspaceController, first: JewelAction, second: JewelAction) {
-        press(workspace, first)
-        press(workspace, second)
+    @Test
+    fun `Esc in the Deck Theme dialog closes only the dialog, and the Issues dock below stays open`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        press(workspace, StudioActions.Issues)
+        press(workspace, StudioActions.DeckTheme)
         assertTrue(workspace.themeSheetOpen && workspace.issuesDockOpen, "precondition: both surfaces are open")
-    }
+        assertTrue(StudioSettingsDialogTags.DECK_THEME in focusedTags(), "the dialog has focus: ${focusedTags()}")
 
-    @Test
-    fun `Esc closes the Issues dock opened after the Theme sheet first, then the sheet`() = runComposeUiTest {
-        val workspace = showStudio().workspace
-        openInOrder(workspace, StudioActions.DeckTheme, StudioActions.Issues)
-        assertTrue("ciacola-issues-dock" in focusedTags(), "the newer Issues dock has focus: ${focusedTags()}")
-
-        press { pressKey(Key.Escape) }
-        assertFalse(workspace.issuesDockOpen, "the first Esc closes the newest surface, the Issues dock")
-        assertTrue(workspace.themeSheetOpen, "and leaves the older sheet open")
-        assertTrue("ciacola-theme-sheet" in focusedTags(), "which gets the keyboard back: ${focusedTags()}")
-
-        press { pressKey(Key.Escape) }
-        assertFalse(workspace.themeSheetOpen, "the second Esc closes the sheet")
-        assertEquals(stage, focusedTags().firstOrNull(), "and the stage gets the keyboard")
-    }
-
-    @Test
-    fun `Esc closes the Theme sheet opened after the Issues dock first, then the dock`() = runComposeUiTest {
-        val workspace = showStudio().workspace
-        openInOrder(workspace, StudioActions.Issues, StudioActions.DeckTheme)
-        assertTrue("ciacola-theme-sheet" in focusedTags(), "the newer sheet has focus: ${focusedTags()}")
-
-        press { pressKey(Key.Escape) }
-        assertFalse(workspace.themeSheetOpen, "the first Esc closes the newest surface, the sheet")
-        assertTrue(workspace.issuesDockOpen, "and leaves the older Issues dock open")
-        assertTrue("ciacola-issues-dock" in focusedTags(), "which gets the keyboard back: ${focusedTags()}")
-
-        press { pressKey(Key.Escape) }
-        assertFalse(workspace.issuesDockOpen, "the second Esc closes the Issues dock")
-        assertEquals(stage, focusedTags().firstOrNull(), "and the stage gets the keyboard")
-    }
-
-    @Test
-    fun `a held Esc closes one surface per press, in either order`() = runComposeUiTest {
-        val workspace = showStudio().workspace
-        for ((first, second) in listOf(
-            StudioActions.DeckTheme to StudioActions.Issues,
-            StudioActions.Issues to StudioActions.DeckTheme,
-        )) {
-            runOnIdle { workspace.onRestoreStageFocus?.invoke() }
-            waitForIdle()
-            openInOrder(workspace, first, second)
-            // One physical press: the key-down, the auto-repeats while it is held, then the key-up.
-            escape(KeyEventType.KeyDown)
-            repeat(3) { escape(KeyEventType.KeyDown) }
-            escape(KeyEventType.KeyUp)
-            val open = listOf(workspace.themeSheetOpen, workspace.issuesDockOpen).count { it }
-            assertEquals(1, open, "a held Esc after ${first.id} then ${second.id} closes one surface only")
-
-            press { pressKey(Key.Escape) }
-            assertFalse(workspace.themeSheetOpen || workspace.issuesDockOpen, "the next press closes the other")
-        }
+        // One physical press, held: the key-down, the auto-repeats, then the key-up.
+        escape(KeyEventType.KeyDown)
+        repeat(3) { escape(KeyEventType.KeyDown) }
+        escape(KeyEventType.KeyUp)
+        assertFalse(workspace.themeSheetOpen, "Esc closes the dialog")
+        assertTrue(workspace.issuesDockOpen, "a held Esc closes the dialog only, never the dock below it")
     }
 }
