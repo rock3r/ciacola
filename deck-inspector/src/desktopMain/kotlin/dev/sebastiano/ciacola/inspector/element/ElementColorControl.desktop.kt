@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.studioSwatchOutlineColor
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -103,7 +104,7 @@ internal fun colorValueDisplayName(value: String?): String = when {
 internal fun ColorSwatch(color: Color?, size: androidx.compose.ui.unit.Dp, tag: String? = null) {
     val colors = JewelTheme.globalColors
     val shape = RoundedCornerShape(InspectorTokens.Corner)
-    val swatchBorder = if (JewelTheme.isDark) Color(0x4DFFFFFF) else Color(0x3D000000)
+    val swatchBorder = studioSwatchOutlineColor(JewelTheme.isDark)
     Box(
         modifier = Modifier
             .size(size)

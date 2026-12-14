@@ -543,7 +543,7 @@ internal fun TimelineHeaderBand(
                         }
                     }
                     val borderCol = when {
-                        isSel -> if (isDark) Color.White else Color(0xFF2B145C)
+                        isSel -> timelineSelectedTransitionOutline(isDark)
                         else -> transitionAccent.copy(alpha = 0.72f + 0.28f * hoverBoost)
                     }
                     drawRoundRect(
@@ -605,7 +605,7 @@ internal fun TimelineHeaderBand(
             // then draw slide labels above the hairline and the collapsed-bar cap at the very top.
             val playX = viewport.xForTime(controller.playheadMs.toFloat(), surface)
             if (playX in -2f..(size.width + 2f)) {
-                drawLine(Color(0xFFFF6B57), Offset(playX, 0f), Offset(playX, segPx), strokeWidth = 1.5f * density.density)
+                drawLine(TimelinePlayheadColor, Offset(playX, 0f), Offset(playX, segPx), strokeWidth = 1.5f * density.density)
             }
 
             for (slide in slides) {
@@ -672,7 +672,7 @@ internal fun TimelineHeaderBand(
                     lineTo(playX - capHalfW, capShoulderY)
                     close()
                 }
-                drawPath(cap, color = Color(0xFFFF6B57))
+                drawPath(cap, color = TimelinePlayheadColor)
             }
         }
         }

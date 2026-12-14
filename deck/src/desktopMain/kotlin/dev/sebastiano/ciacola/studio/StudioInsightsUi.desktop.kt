@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.studioLinkTextColor
+import dev.sebastiano.ciacola.ui.studioErrorTextColor
+import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,14 +58,11 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 private val HECTOR_POPUP_WIDTH_DP = 240.dp
 internal val INSIGHTS_SETTINGS_SHEET_WIDTH_DP = 396.dp
 
-internal fun insightsSecondaryTextColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
+internal fun insightsSecondaryTextColor(isDark: Boolean): Color = studioSecondaryTextColor(isDark)
 
-internal fun insightsErrorTextColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFF28B82) else Color(0xFFC62828)
+internal fun insightsErrorTextColor(isDark: Boolean): Color = studioErrorTextColor(isDark)
 
-internal fun insightsLinkTextColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFF7CB4FF) else Color(0xFF1D4ED8)
+internal fun insightsLinkTextColor(isDark: Boolean): Color = studioLinkTextColor(isDark)
 
 /** Maps [InsightsLevel] to its neutral IntelliJ Hector status icon. */
 fun hectorIconFor(level: InsightsLevel): IconKey = when (level) {

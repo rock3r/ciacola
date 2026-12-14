@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -63,8 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.sebastiano.ciacola.theme.contrastRatio
-import dev.sebastiano.ciacola.theme.relativeLuminance
 import java.awt.Cursor
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -191,11 +190,11 @@ internal fun DocumentLayerColumnSplitter(
                 .testTag("ciacola-layer-column-splitter"),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(if (active) 2.dp else 1.dp)
-                    .fillMaxHeight()
-                    .background(if (active) globalColors.outlines.focused else globalColors.borders.normal),
+            Divider(
+                orientation = Orientation.Vertical,
+                modifier = Modifier.fillMaxHeight(),
+                color = if (active) globalColors.outlines.focused else Color.Unspecified,
+                thickness = if (active) 2.dp else 1.dp,
             )
         }
     }
@@ -226,7 +225,7 @@ internal fun DocumentLoopSubCompTimelineView(
             borderNormal = globalColors.borders.normal,
             textPrimary = globalColors.text.normal,
             focusedOutline = globalColors.outlines.focused,
-            playhead = palette.redOrNull(if (isDark) 6 else 5) ?: Color(0xFFE5534B),
+            playhead = palette.redOrNull(if (isDark) 6 else 5) ?: globalColors.outlines.error,
         )
     }
 
@@ -559,113 +558,5 @@ internal fun DocumentLoopSubCompTimelineView(
                 drawPlayheadWithPentagonCap(x = px, height = size.height, color = colors.playhead)
             }
         }
-    }
-}
-
-data class TimelineCanvasPalette(
-    val bg: Color,
-    val headerBg: Color,
-    val gridLine: Color,
-    val beatLine: Color,
-    val injectedBeatLine: Color,
-    val boundaryLine: Color,
-    val playhead: Color,
-    val textPrimary: Color,
-    val textSecondary: Color,
-    val selectedBorder: Color,
-    val selectedBarOuterRing: Color,
-    val selectedBarInnerRing: Color,
-    val sharedBar: Color,
-    val magicTextBar: Color,
-    val warpBar: Color,
-    val staggerBar: Color,
-    val buildBar: Color,
-    val lineDrawBar: Color,
-    val loopBar: Color,
-    val slideColors: List<Color>,
-) {
-    fun colorForCategory(category: TrackCategory): Color = when (category) {
-        TrackCategory.SharedElement -> sharedBar
-        TrackCategory.MagicText -> magicTextBar
-        TrackCategory.WarpCode -> warpBar
-        TrackCategory.StaggerGroup, TrackCategory.StaggerItem -> staggerBar
-        TrackCategory.Build -> buildBar
-        TrackCategory.LineDraw -> lineDrawBar
-        TrackCategory.LoopSubComp -> loopBar
-    }
-}
-
-fun studioSecondaryTextColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
-
-fun buildStudioCanvasPaletteForTheme(
-    isDark: Boolean,
-    panelBg: Color = if (isDark) Color(0xFF2B2D30) else Color(0xFFF7F8FA),
-    borderNormal: Color = if (isDark) Color(0xFF393B40) else Color(0xFFD3D5DB),
-    textPrimary: Color = if (isDark) Color(0xFFDFE1E5) else Color(0xFF1E1F22),
-    focusedOutline: Color = if (isDark) Color(0xFF3574F0) else Color(0xFF2563EB),
-    injectedBeatLine: Color = Color(0xFFE0A82E),
-    boundaryLine: Color = Color(0xFF2FA896),
-    playhead: Color = Color(0xFFE5534B),
-): TimelineCanvasPalette = TimelineCanvasPalette(
-    bg = panelBg,
-    headerBg = if (isDark) Color(0xFF1A1E27) else Color(0xFFEBEEF4),
-    gridLine = borderNormal.copy(alpha = 0.45f),
-    beatLine = if (isDark) Color(0xFF94A0B8) else Color(0xFF5A6578),
-    injectedBeatLine = injectedBeatLine,
-    boundaryLine = boundaryLine,
-    playhead = playhead,
-    textPrimary = textPrimary,
-    textSecondary = studioSecondaryTextColor(isDark),
-    selectedBorder = focusedOutline,
-    selectedBarOuterRing = if (isDark) Color.White else Color(0xFF1B3A7A),
-    selectedBarInnerRing = if (isDark) Color(0xFF141820) else Color.White,
-    sharedBar = if (isDark) Color(0xFF6D44B8) else Color(0xFF5B21B6),
-    magicTextBar = if (isDark) Color(0xFF2356C2) else Color(0xFF1D4ED8),
-    warpBar = if (isDark) Color(0xFF45C4BA) else Color(0xFF52C7BE),
-    staggerBar = if (isDark) Color(0xFF1F7A4C) else Color(0xFF6BD19A),
-    buildBar = if (isDark) Color(0xFFEB8A44) else Color(0xFFF59E56),
-    lineDrawBar = if (isDark) Color(0xFFE5B546) else Color(0xFFF4C552),
-    loopBar = if (isDark) Color(0xFF1B746B) else Color(0xFF68C9BF),
-    slideColors = if (isDark) {
-        listOf(
-            Color(0xFF334466),
-            Color(0xFF4A3861),
-            Color(0xFF2B5450),
-            Color(0xFF5A3F37),
-            Color(0xFF3B4F3B),
-        )
-    } else {
-        listOf(
-            Color(0xFFD4E1F5),
-            Color(0xFFE4D8F2),
-            Color(0xFFCDE9E5),
-            Color(0xFFF2DDD4),
-            Color(0xFFD8EAD9),
-        )
-    },
-)
-
-fun wcagRelativeLuminance(color: Color): Float = relativeLuminance(color)
-
-fun wcagContrastRatio(fg: Color, bg: Color): Float = contrastRatio(fg, bg)
-
-fun compositeColorOver(fg: Color, bg: Color): Color {
-    val a = fg.alpha.coerceIn(0f, 1f)
-    return Color(
-        red = fg.red * a + bg.red * (1f - a),
-        green = fg.green * a + bg.green * (1f - a),
-        blue = fg.blue * a + bg.blue * (1f - a),
-        alpha = 1f,
-    )
-}
-
-fun barLabelInkForFill(compositedBarFill: Color): Color {
-    val darkInk = Color(0xFF101318)
-    val lightInk = Color.White
-    return if (wcagContrastRatio(darkInk, compositedBarFill) >= wcagContrastRatio(lightInk, compositedBarFill)) {
-        darkInk
-    } else {
-        lightInk
     }
 }

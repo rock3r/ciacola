@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.studioTrackFill
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -379,7 +380,7 @@ private fun PresenterPreviewColumn(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .height(2.dp)
-                            .background(globalColors.borders.normal.copy(alpha = 0.4f)),
+                            .background(studioTrackFill()),
                     ) {
                         Box(
                             modifier = Modifier

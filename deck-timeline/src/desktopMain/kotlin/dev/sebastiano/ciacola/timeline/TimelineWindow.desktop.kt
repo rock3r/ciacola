@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
 import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
@@ -442,7 +443,7 @@ class DocumentTimelineWindow(
         }
         val splitHoverSource = remember { MutableInteractionSource() }
         val splitHovered by splitHoverSource.collectIsHoveredAsState()
-        val splitBg = if (splitHovered) JewelTheme.globalColors.outlines.focused else JewelTheme.globalColors.borders.normal
+        val splitBg = if (splitHovered) JewelTheme.globalColors.outlines.focused else studioDividerColor()
         Tooltip(tooltip = { Text("Drag to resize the stage and timeline (double-click to reset)") }) {
             Box(
                 modifier = Modifier

@@ -480,6 +480,7 @@ object DeckLintRules {
         if (contrastRatio(fgOpaque, bgOpaque) >= targetRatio) return fgOpaque
 
         val bgLum = relativeLuminance(bgOpaque)
+        // jewel-exception: a contrast target for slide text, which is slide content
         val darkTarget = Color(0xFF0B0D12)
         val lightTarget = Color.White
 

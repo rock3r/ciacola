@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
+import dev.sebastiano.ciacola.ui.studioInsetFill
 import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.InspectorHeaderHost
@@ -502,7 +504,7 @@ fun DocumentTimelineStudioPanel(
                             // Read while drawing: a scrub or playback redraws the ruler, never recomposes the panel (#229).
                             val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
                             if (playheadX in -6f..(size.width + 6f)) {
-                                drawPlayheadWithPentagonCap(playheadX, size.height, Color(0xFFFF6B57))
+                                drawPlayheadWithPentagonCap(playheadX, size.height, TimelinePlayheadColor)
                             }
                         }
                     }
@@ -785,7 +787,7 @@ private fun TimelineSlideGroupHeader(label: String, sceneIndex: Int) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(colors.borders.normal.copy(alpha = 0.12f))
+                .background(studioInsetFill())
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }

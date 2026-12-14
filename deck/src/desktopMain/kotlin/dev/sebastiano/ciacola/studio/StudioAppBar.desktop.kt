@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.bnorm.storyboard.easel.isEnterKey
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
@@ -747,7 +748,7 @@ private fun ModeSegment(
     val shape = RoundedCornerShape(4.dp)
     val bg = when {
         selected -> globalColors.outlines.focused.copy(alpha = 0.18f)
-        hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
+        hovered -> studioHoverFill()
         else -> Color.Transparent
     }
     ShortcutTooltip(mode.tooltip, StudioKeymap.Default.shortcutText(StudioActions.Modes[mode.ordinal])) {
@@ -808,7 +809,7 @@ internal fun AppBarButton(
     val shape = RoundedCornerShape(4.dp)
     val bg = when {
         toggled -> globalColors.outlines.focused.copy(alpha = 0.16f)
-        hovered && enabled -> globalColors.borders.normal.copy(alpha = 0.35f)
+        hovered && enabled -> studioHoverFill()
         else -> Color.Transparent
     }
     val content: @Composable () -> Unit = {

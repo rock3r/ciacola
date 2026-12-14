@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.studioDividerColor
+import dev.sebastiano.ciacola.ui.studioHoverFill
 import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -186,7 +188,7 @@ private fun BottomDockTabChip(
     val shape = RoundedCornerShape(4.dp)
     val bg = when {
         selected -> globalColors.outlines.focused.copy(alpha = 0.16f)
-        hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
+        hovered -> studioHoverFill()
         else -> Color.Transparent
     }
     val border = if (selected) globalColors.outlines.focused else globalColors.borders.normal
@@ -389,7 +391,7 @@ private fun IssuesDockSplitter(onDrag: (Float) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .height(5.dp)
-            .background(if (hovered) globalColors.outlines.focused else globalColors.borders.normal)
+            .background(if (hovered) globalColors.outlines.focused else studioDividerColor())
             .hoverable(hover)
             .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR)))
             .pointerInput(density) {

@@ -44,6 +44,7 @@ import dev.sebastiano.ciacola.inspector.visibleAlphaOf
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 
 /** Dark-navy fill for stage selection label chips (>= 15:1 WCAG contrast with white text on both themes). */
+// jewel-exception: the chip sits on the slide and must read the same in every Studio theme
 val STAGE_SELECTION_CHIP_FILL = Color(0xFF0F223D)
 val STAGE_SELECTION_CHIP_TEXT = Color.White
 
@@ -147,6 +148,7 @@ fun DocumentTimelineStageOverlay(
     val drawObserver = LocalTimelineOverlayDrawObserver.current
     val stageBg = LocalDeckTheme.current.colors.background
     val isLightStage = wcagRelativeLuminance(stageBg) > 0.35f
+    // jewel-exception: the accent contrasts with the slide background, not with the Studio theme
     val accent = if (isLightStage) Color(0xFF0D5BD9) else Color(0xFF4CA8FF)
     val motionPathColor = LocalDeckTheme.current.colors.motionPathPreview
     val textMeasurer = rememberTextMeasurer()
@@ -225,6 +227,7 @@ fun DocumentTimelineStageOverlay(
                 color = motionPathColor,
                 style = Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)),
             )
+            // jewel-exception: the ring contrasts with the slide background, not with the Studio theme
             val dotRing = if (isLightStage) Color.White else Color(0xFF0B0D12)
             drawCircle(color = dotRing, radius = 8f, center = s)
             drawCircle(color = motionPathColor, radius = 6f, center = s)

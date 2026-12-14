@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.studioInsetFill
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -400,7 +401,7 @@ internal fun InteractivePhaseBarsEditor(
                                 .fillMaxWidth()
                                 .height(16.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(globalColors.borders.normal.copy(alpha = 0.16f))
+                                .background(studioInsetFill())
                                 .border(
                                     width = if (phase == selectedPhase) 2.dp else 1.dp,
                                     color = if (phase == selectedPhase) accent else globalColors.borders.normal.copy(alpha = 0.7f),

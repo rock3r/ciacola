@@ -11,7 +11,11 @@ data class BannedApi(
     val replacement: String,
     val kind: Kind = Kind.Symbol,
 ) {
-    enum class Kind { Symbol, Package }
+    /**
+     * [Symbol] and [Package] match imports and qualified uses. [Literal] matches a source pattern in
+     * code (never in strings or comments), such as a hex colour literal.
+     */
+    enum class Kind { Symbol, Package, Literal }
 
     val simpleName: String get() = fqName.substringAfterLast('.')
     val packageName: String get() = fqName.substringBeforeLast('.')
@@ -20,6 +24,7 @@ data class BannedApi(
     fun matchesImport(importedFqName: String): Boolean = when (kind) {
         Kind.Symbol -> importedFqName == fqName
         Kind.Package -> importedFqName == fqName || importedFqName.startsWith("$fqName.")
+        Kind.Literal -> false
     }
 }
 
@@ -36,6 +41,27 @@ object JewelFirstRules {
     const val RULES_PATH = "deck-core/src/desktopTest/kotlin/dev/sebastiano/ciacola/jewelfirst/JewelFirstRules.kt"
 
     private const val JEWEL = "org.jetbrains.jewel.ui.component"
+
+    /**
+     * A hex colour literal such as `Color(0xFF2B2D30)`. Studio chrome reads its colours from
+     * `JewelTheme`, or from a named role in one of the [colorPaletteFiles].
+     */
+    val hexColorLiteral = BannedApi(
+        "Color(0x…)",
+        "a JewelTheme token (globalColors, colorPalette, a component style), or a named role in " +
+            "dev.sebastiano.ciacola.ui.StudioColors (deck-core) or the timeline data palette",
+        BannedApi.Kind.Literal,
+    )
+
+    /**
+     * The only Studio chrome files that may write a [hexColorLiteral]: Studio's named semantic
+     * colours, the Jewel theme setup, and the timeline's data palette.
+     */
+    val colorPaletteFiles: List<String> = listOf(
+        "deck-core/src/desktopMain/kotlin/dev/sebastiano/ciacola/ui/StudioColors.desktop.kt",
+        "deck-core/src/desktopMain/kotlin/dev/sebastiano/ciacola/ui/CiacolaJewelTheme.desktop.kt",
+        "deck-timeline/src/desktopMain/kotlin/dev/sebastiano/ciacola/timeline/TimelinePalette.desktop.kt",
+    )
 
     val bannedApis: List<BannedApi> = listOf(
         BannedApi(
@@ -83,6 +109,7 @@ object JewelFirstRules {
             "the Jewel components in $JEWEL, with AllIconsKeys / IconKey for icons",
             BannedApi.Kind.Package,
         ),
+        hexColorLiteral,
     )
 
     /** Studio chrome: the main source sets of the Studio UI modules. */

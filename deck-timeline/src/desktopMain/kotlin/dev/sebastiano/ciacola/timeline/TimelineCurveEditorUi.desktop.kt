@@ -230,7 +230,7 @@ private fun SpringCurveCanvasPreview(curve: Curve.Spring) {
     val globalColors = JewelTheme.globalColors
     val palette = JewelTheme.colorPalette
     val isDark = JewelTheme.isDark
-    val lineColor = palette.tealOrNull(if (isDark) 6 else 5) ?: Color(0xFF35B5AC)
+    val lineColor = palette.tealOrNull(if (isDark) 6 else 5) ?: JewelTheme.globalColors.outlines.focused
 
     Box(
         modifier = Modifier
@@ -356,8 +356,8 @@ private fun DocumentBezierCurveCanvas(
     val palette = JewelTheme.colorPalette
     val isDark = JewelTheme.isDark
     // Grey handles on a read-only deck: they cannot be dragged there.
-    val p1Color = if (editable) palette.tealOrNull(if (isDark) 6 else 5) ?: Color(0xFF35B5AC) else globalColors.text.disabled
-    val p2Color = if (editable) palette.orangeOrNull(if (isDark) 6 else 5) ?: Color(0xFFE57C4E) else globalColors.text.disabled
+    val p1Color = if (editable) palette.tealOrNull(if (isDark) 6 else 5) ?: JewelTheme.globalColors.outlines.focused else globalColors.text.disabled
+    val p2Color = if (editable) palette.orangeOrNull(if (isDark) 6 else 5) ?: JewelTheme.globalColors.outlines.warning else globalColors.text.disabled
 
     val latestBezier by rememberUpdatedState(bezier)
     val latestOnBegin by rememberUpdatedState(onBeginGesture)

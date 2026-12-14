@@ -77,8 +77,7 @@ object InspectorTokens {
 fun inspectorAccent(): Color = JewelTheme.globalColors.outlines.focused
 
 /** WCAG AA secondary chrome label colour (≥ 4.5:1 on both dark and light inspector panels). */
-fun inspectorSecondaryTextColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
+fun inspectorSecondaryTextColor(isDark: Boolean): Color = studioSecondaryTextColor(isDark)
 
 @Composable
 fun inspectorSecondaryTextColor(): Color =

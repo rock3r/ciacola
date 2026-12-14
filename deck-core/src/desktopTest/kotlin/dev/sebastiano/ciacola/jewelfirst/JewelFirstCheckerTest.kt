@@ -66,6 +66,37 @@ class JewelFirstCheckerTest {
     }
 
     @Test
+    fun `a hex colour literal fails in Studio chrome`() {
+        val report = check(
+            """
+            val panel = Color(0xFF2B2D30)
+            val qualified = androidx.compose.ui.graphics.Color(0x33F5A623)
+            val named = Color.White
+            val custom = SomeColor(0xFF000000)
+            val text = "Color(0xFF000000)"
+            // A comment may say Color(0xFF000000).
+            """,
+        )
+        assertEquals(listOf(1, 2), report.violations.map { it.line })
+        assertEquals(JewelFirstRules.hexColorLiteral, report.violations.first().api)
+        assertContains(JewelFirstChecker.format(report), "StudioColors")
+    }
+
+    @Test
+    fun `a hex colour literal passes in a palette file or with a reason`() {
+        val palette = check("val playhead = Color(0xFFFF6B57)", path = JewelFirstRules.colorPaletteFiles.last())
+        assertTrue(palette.passed, JewelFirstChecker.format(palette))
+
+        val marked = check(
+            """
+            // jewel-exception: drawn over slide content, not over the Studio panel
+            val scrim = Color(0x99000000)
+            """,
+        )
+        assertTrue(marked.passed, JewelFirstChecker.format(marked))
+    }
+
+    @Test
     fun `any Material import fails`() {
         val report = check(
             """
