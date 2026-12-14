@@ -13,10 +13,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticlesPayload
@@ -36,9 +38,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * A number typed in a Design section field and saved only after the selection moves goes to the node
- * it was typed for, never to the newly selected one (#504 review). One test per field kind that the
- * number style change made a field: repeat, particles, loupe and specimen parameters.
+ * A number typed in a Design section field and saved only after the selection or the build changes
+ * goes where it was typed: to the nodes selected then, on the build shown then (#504 review). The
+ * tests cover each field kind that the number style change made a field: repeat, particles, loupe
+ * and specimen parameters.
  */
 @OptIn(ExperimentalTestApi::class)
 class NumberEditTargetTest {
@@ -50,9 +53,9 @@ class NumberEditTargetTest {
         }
     }
 
-    private fun setup(a: NodeSpec, b: NodeSpec): Pair<DeckDocumentStore, DocumentElementInspectorController> {
-        val doc = DeckDocument(id = "targets", slides = listOf(SlideSpec(id = "s1", nodes = listOf(a, b))))
-        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+    private fun setup(vararg nodes: NodeSpec, beats: Int = 1): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+        val slide = SlideSpec(id = "s1", nodes = nodes.toList(), beats = List(beats) { BeatSpec() })
+        val store = DeckDocumentStore(DeckDocument(id = "targets", slides = listOf(slide)), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store, specimens = specimens)
         controller.selectLocation("s1", 0)
         controller.selectNode("a")
@@ -74,8 +77,14 @@ class NumberEditTargetTest {
 
     private fun DeckDocumentStore.node(id: String) = document.slides.single().nodes.first { it.id == id }
 
-    /** Types [text] into the field [tag] of node `a`, selects `b` without saving, then presses nothing more. */
-    private fun ComposeUiTest.typeThenSelectOther(controller: DocumentElementInspectorController, tag: String, text: String) {
+    /** Types [text] into the field [tag], runs [change] without saving, then presses [leaveWith] in the field. */
+    private fun ComposeUiTest.typeThen(
+        controller: DocumentElementInspectorController,
+        tag: String,
+        text: String,
+        leaveWith: Key = Key.Escape,
+        change: () -> Unit,
+    ) {
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = controller, onCopyText = { true }) }
@@ -86,11 +95,24 @@ class NumberEditTargetTest {
         field.performClick()
         field.performTextReplacement(text)
         waitForIdle()
-        runOnIdle { controller.selectNode("b") }
+        runOnIdle { change() }
         waitForIdle()
-        // Whatever the field holds now belongs to `b`; leaving it must not write `a`'s edit again.
-        onNodeWithTag("ciacola-scrub-input-$tag", useUnmergedTree = true).performKeyInput { pressKey(Key.Escape) }
+        // Whatever the field holds now belongs to the new selection or build; leaving it must not write the edit again.
+        onNodeWithTag("ciacola-scrub-input-$tag", useUnmergedTree = true).performKeyInput { pressKey(leaveWith) }
         waitForIdle()
+    }
+
+    /** Types [text] into the field [tag] of node `a`, then selects `b` without saving. */
+    private fun ComposeUiTest.typeThenSelectOther(controller: DocumentElementInspectorController, tag: String, text: String) =
+        typeThen(controller, tag, text) { controller.selectNode("b") }
+
+    /** Starts on build 1 with `This build`, types [text] into [tag], then moves to build 0 without saving. */
+    private fun ComposeUiTest.typeOnBuildOneThenLeave(controller: DocumentElementInspectorController, tag: String, text: String) {
+        runOnIdle {
+            controller.selectLocation("s1", 1)
+            controller.editAllBuilds = false
+        }
+        typeThen(controller, tag, text) { controller.selectLocation("s1", 0) }
     }
 
     @Test
@@ -148,5 +170,45 @@ class NumberEditTargetTest {
         fun intensity(id: String) = store.node(id).specimen?.params?.get("intensity")?.jsonPrimitive?.content?.toDouble() ?: Double.NaN
         assertEquals(0.8, intensity("a"), 1e-6)
         assertEquals(0.5, intensity("b"), 1e-6, "The newly selected node is unchanged")
+    }
+
+    @Test
+    fun `a loupe edit goes to every selected loupe`() = runComposeUiTest {
+        val (store, c) = setup(node("a") { copy(loupe = lens("a")) }, node("b") { copy(loupe = lens("b")) }, node("c") { copy(loupe = lens("c")) })
+        runOnIdle { c.selectNodes(setOf("a", "b", "c"), primaryId = "a") }
+        typeThen(c, "ciacola-loupe-zoom", "3", leaveWith = Key.Enter) {}
+        listOf("a", "b", "c").forEach { assertEquals(3.0, store.node(it).loupe?.zoom, "Loupe $it changes") }
+    }
+
+    @Test
+    fun `a loupe edit goes to the loupes selected when it was typed`() = runComposeUiTest {
+        val (store, c) = setup(node("a") { copy(loupe = lens("a")) }, node("b") { copy(loupe = lens("b")) }, node("c") { copy(loupe = lens("c")) })
+        runOnIdle { c.selectNodes(setOf("a", "b"), primaryId = "a") }
+        typeThen(c, "ciacola-loupe-zoom", "3") { c.selectNode("c") }
+        assertEquals(3.0, store.node("a").loupe?.zoom)
+        assertEquals(3.0, store.node("b").loupe?.zoom)
+        assertEquals(2.0, store.node("c").loupe?.zoom, "The newly selected loupe is unchanged")
+    }
+
+    @Test
+    fun `a loupe edit goes to the build it was typed on`() = runComposeUiTest {
+        val (store, c) = setup(node("a") { copy(loupe = lens("a")) }, node("b") { copy(loupe = lens("b")) }, beats = 2)
+        typeOnBuildOneThenLeave(c, "ciacola-loupe-zoom", "3")
+        assertEquals(2.0, store.node("a").loupe?.zoom, "Build 0 is unchanged")
+        assertEquals(3.0, JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).loupe?.zoom, "Build 1 has the edit")
+    }
+
+    @Test
+    fun `a specimen parameter edit goes to the build it was typed on`() = runComposeUiTest {
+        val params = mapOf("intensity" to JsonPrimitive(0.5))
+        val (store, c) = setup(
+            node("a") { copy(specimen = SpecimenPayload(ref = "demo.shader", params = params)) },
+            node("b") { copy(specimen = SpecimenPayload(ref = "demo.shader", params = params)) },
+            beats = 2,
+        )
+        typeOnBuildOneThenLeave(c, "specimen-param-intensity", "0.8")
+        fun intensity(node: NodeSpec) = node.specimen?.params?.get("intensity")?.jsonPrimitive?.content?.toDouble() ?: Double.NaN
+        assertEquals(0.5, intensity(store.node("a")), 1e-6, "Build 0 is unchanged")
+        assertEquals(0.8, intensity(JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1)), 1e-6, "Build 1 has the edit")
     }
 }

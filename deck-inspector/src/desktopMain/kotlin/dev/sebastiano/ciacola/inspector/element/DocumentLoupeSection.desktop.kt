@@ -68,9 +68,8 @@ internal fun DocumentElementInspectorController.setLoupeField(
 ): Boolean = applyPatchAtCurrentBeat(
     label = "Edit loupe.$field",
     patch = JsonMergePatch.nestedPatch(listOf("loupe", field), value ?: JsonNull),
-    nodeId = target?.nodeId,
     useActiveGesture = useActiveGesture,
-    onSlide = target?.slideId,
+    at = target,
 )
 
 internal fun DocumentElementInspectorController.resetLoupeField(field: String): Boolean =
@@ -121,8 +120,9 @@ internal fun LoupePayload.overridesLift(field: String): Boolean = isGlass && lif
 internal fun DocumentLoupeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val loupe = node.loupe ?: return
     val base = controller.selectedBaseNode()
-    // The number fields write here, not to whatever is selected when a typed edit is saved.
-    val target = controller.nodeEditTarget(node)
+    // The number fields write to the loupes selected now (the same nodes the choice rows and reset
+    // edit), on this build, not to whatever is selected when a typed edit is saved.
+    val target = controller.nodeEditTarget(controller.targetsFor(null))
     val beat = controller.activeBeat
     fun modified(field: String): Boolean = when {
         base == null -> false

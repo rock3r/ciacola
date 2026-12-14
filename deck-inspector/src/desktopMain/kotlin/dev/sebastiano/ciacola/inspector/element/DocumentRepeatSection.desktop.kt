@@ -49,9 +49,12 @@ internal fun DocumentElementInspectorController.editRepeat(
     transform: (RepeatSpec?) -> RepeatSpec?,
 ): Boolean {
     val slideId = target?.slideId ?: activeSlide()?.id ?: return false
-    val nodeId = target?.nodeId ?: selectedNodeId ?: return false
+    val nodeIds = target?.nodeIds ?: listOfNotNull(selectedNodeId)
+    if (nodeIds.isEmpty()) return false
     return applyMutation(label, useActiveGesture) { doc ->
-        DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { node -> node.copy(repeat = transform(node.repeat)) }
+        nodeIds.fold(doc) { acc, id ->
+            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node -> node.copy(repeat = transform(node.repeat)) }
+        }
     }
 }
 
@@ -64,7 +67,8 @@ internal fun DocumentElementInspectorController.editRepeat(
 internal fun DocumentRepeatSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val repeat = node.repeat
     // The number fields write here, not to whatever is selected when a typed edit is saved.
-    val target = controller.nodeEditTarget(node)
+    // Only this node: the section shows one node's repeat. The build does not matter (base node).
+    val target = controller.nodeEditTarget(listOf(node.id))
 
     /**
      * One number row. A [format] of [InspectorNumberFormat.Percent] shows a 0..1 factor (scale,

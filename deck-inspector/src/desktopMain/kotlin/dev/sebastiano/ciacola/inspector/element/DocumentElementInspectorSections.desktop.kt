@@ -616,18 +616,17 @@ internal fun DocumentSpecimenParamsSection(
         beat > 0 -> isKeyPatchedAtBeat(base, beat, listOf("specimen", "params", name))
         else -> base.specimen?.params?.containsKey(name) == true
     }
-    // The specimens and slide this editor writes to, read now: a typed edit saved after the selection
-    // moves still goes to the specimens it was typed for.
-    val peers = controller.specimenPeerIds()
-    val slideId = controller.activeSlide()?.id
-    val editor = remember(controller, base, beat, peers, slideId) {
+    // The specimens, slide and build this editor writes to, read now: a typed edit saved after the
+    // selection or the build changes still goes where it was typed.
+    val target = controller.nodeEditTarget(controller.specimenPeerIds())
+    val editor = remember(controller, base, target) {
         object : ParamRowEditor {
             override fun isModified(name: String) = modifiedAt(name)
             override fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean) {
-                controller.setSpecimenFloatParam(spec, value, useActiveGesture = inGesture, ids = peers, onSlide = slideId)
+                controller.setSpecimenFloatParam(spec, value, useActiveGesture = inGesture, at = target)
             }
             override fun setInt(spec: ParamSpec.IntParam, value: Int, inGesture: Boolean) {
-                controller.setSpecimenIntParam(spec, value, useActiveGesture = inGesture, ids = peers, onSlide = slideId)
+                controller.setSpecimenIntParam(spec, value, useActiveGesture = inGesture, at = target)
             }
             override fun setBoolean(spec: ParamSpec.BooleanParam, value: Boolean) {
                 controller.setSpecimenBooleanParam(spec, value)
@@ -715,7 +714,7 @@ internal fun DocumentNumberControl(
         onBeginGesture = { controller.beginGesture("Adjust $label") },
         onCommitGesture = { controller.commitGesture() },
         onFocusChanged = { controller.textInputHasFocus = it },
-        // A typed edit is saved to the node it was typed for when the selection moves (see [NodeEditTarget]).
+        // A typed edit is saved where it was typed when the selection or the build changes (see [NodeEditTarget]).
         editTarget = editTarget,
         maxDigits = wholeDigitsFor(range),
     )

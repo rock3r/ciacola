@@ -53,11 +53,14 @@ internal fun DocumentElementInspectorController.editParticles(
     transform: (ParticlesPayload) -> ParticlesPayload,
 ): Boolean {
     val slideId = target?.slideId ?: activeSlide()?.id ?: return false
-    val nodeId = target?.nodeId ?: selectedNodeId ?: return false
+    val nodeIds = target?.nodeIds ?: listOfNotNull(selectedNodeId)
+    if (nodeIds.isEmpty()) return false
     return applyMutation(label, useActiveGesture) { doc ->
-        DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { node ->
-            val particles = node.particles ?: return@updateNodeInSlide node
-            node.copy(particles = transform(particles))
+        nodeIds.fold(doc) { acc, id ->
+            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
+                val particles = node.particles ?: return@updateNodeInSlide node
+                node.copy(particles = transform(particles))
+            }
         }
     }
 }
@@ -80,7 +83,8 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
     val particles = node.particles ?: return
     val defaults = ParticlesPayload()
     // The number fields write here, not to whatever is selected when a typed edit is saved.
-    val target = controller.nodeEditTarget(node)
+    // Only this node: the section shows one system. The build does not matter (base node).
+    val target = controller.nodeEditTarget(listOf(node.id))
 
     @Composable
     fun number(
