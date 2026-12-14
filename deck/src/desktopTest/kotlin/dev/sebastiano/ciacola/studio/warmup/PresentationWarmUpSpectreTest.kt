@@ -154,7 +154,7 @@ class PresentationWarmUpSpectreTest {
             assertTrue(stageInspectionRegistry.nodes.containsKey(eyebrowId), "the live stage still owns its nodes")
             val boundsBefore = checkNotNull(stageInspectionRegistry.liveStageBoundsOf(eyebrowId))
 
-            automator.click(checkNotNull(automator.findOneByTestTag("ciacola-studio-tab-design")))
+            automator.click(automator.waitForNode(tag = "ciacola-studio-tab-design", timeout = 5.seconds))
             settle()
             val eyebrow = stageText("FOUNDATION / PROVISIONAL", exact = true)
             automator.click(eyebrow)
@@ -203,6 +203,8 @@ class PresentationWarmUpSpectreTest {
                 warmUpController.surfaceHidden && !warmUpController.canRun
             }
             assertTrue(warmUpStatusText(warmUpController).contains("Studio is not visible"))
+            // A unit that was mid-way when the window was minimised may still finish; after that, nothing moves.
+            delay(500)
             val hiddenAt = completedUnits()
             val etaHidden = warmUpController.progress?.etaMillis
             delay(HIDDEN_MILLIS)

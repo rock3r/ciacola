@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
 import dev.sebastiano.ciacola.theme.DeckThemePreset
@@ -70,6 +71,7 @@ class StudioDogfoodCaptureSpectreTest {
                 windowSize = DpSize(1440.dp, 810.dp),
                 windowPosition = WindowPosition(40.dp, 40.dp),
                 timelineDocked = true,
+                timelineExpanded = true,
                 deckId = "foundation",
                 decksDir = writableDecks,
                 useDeckDefaultTheme = true,
@@ -145,17 +147,18 @@ class StudioDogfoodCaptureSpectreTest {
                         driver.clickNode("ciacola-studio-tab-element", postDelayMs = 220L)
                         settle()
                     }
-                    val sizeSlider = driver.scrollIntoView(
+                    // Size is a number field: dragging its label scrubs the value (0.25 per dp).
+                    val sizeLabel = driver.scrollIntoView(
                         scrollContainerTag = "ciacola-doc-element-inspector",
-                        targetTag = "ciacola-doc-text-size-slider",
+                        targetTag = "ciacola-scrub-label-ciacola-doc-text-size",
                     )
-                    val sizeBounds = checkNotNull(sizeSlider.boundsOnScreen)
+                    val sizeFrom = sizeLabel.centerOnScreen
                     driver.drag(
-                        from = driver.sliderPointForValue(sizeBounds, 60f, 10f, 200f),
-                        to = driver.sliderPointForValue(sizeBounds, 92f, 10f, 200f),
+                        from = sizeFrom,
+                        to = Point(sizeFrom.x + 128, sizeFrom.y),
                         durationMs = 520L,
                         midPauseMs = 150L,
-                        thenTo = driver.sliderPointForValue(sizeBounds, 74f, 10f, 200f),
+                        thenTo = Point(sizeFrom.x + 56, sizeFrom.y),
                         thenDurationMs = 380L,
                         curved = false,
                         postDelayMs = 240L,
@@ -165,8 +168,7 @@ class StudioDogfoodCaptureSpectreTest {
                     // 3. Double-click text directly on stage to inline-edit `s1:eyebrow`
                     cueLog.cue("Double-click s1:eyebrow on stage to open inline text editor")
                     val eyebrowNode = driver.waitForNode("ciacola-doc-stage-node-s1:eyebrow")
-                    val eyebrowBounds = checkNotNull(eyebrowNode.boundsOnScreen)
-                    val eyebrowTarget = Point(eyebrowBounds.x + 120, eyebrowBounds.y + eyebrowBounds.height / 2)
+                    val eyebrowTarget = eyebrowNode.centerOnScreen
                     driver.doubleClick(eyebrowTarget, postDelayMs = 280L)
                     driver.waitForNode("ciacola-doc-inline-text-popover", timeout = 5.seconds)
                     settle()
@@ -182,24 +184,22 @@ class StudioDogfoodCaptureSpectreTest {
                     settle()
                     driver.clickNode("ciacola-doc-timeline-fit-all", postDelayMs = 200L)
                     settle()
-                    val transChip = driver.scrollHorizontallyIntoView(
-                        scrollContainerTag = "ciacola-doc-timeline-headers-strip",
-                        targetTag = "ciacola-transition-header-beats-shared-move",
-                    )
-                    driver.click(transChip.centerOnScreen, postDelayMs = 260L)
+                    // Transitions are hatched joins in the timeline header band; Fit keeps them all in view.
+                    driver.clickNode("ciacola-header-transition-beats-shared-move", postDelayMs = 260L)
                     driver.waitForNode("ciacola-motion-stagger-inspector", timeout = 5.seconds)
                     settle()
 
                     // Adjust Stagger (ms) slider
-                    cueLog.cue("Adjust transition Stagger (ms) slider (0 -> 95ms)")
-                    val staggerSlider = driver.scrollIntoView(
+                    // Stagger is a number field: dragging its label scrubs the value.
+                    cueLog.cue("Scrub transition Stagger (ms) by dragging its label")
+                    val staggerLabel = driver.scrollIntoView(
                         scrollContainerTag = "ciacola-doc-timeline-inspector",
-                        targetTag = "ciacola-transition-stagger-slider",
+                        targetTag = "ciacola-scrub-label-transition-stagger",
                     )
-                    val staggerBounds = checkNotNull(staggerSlider.boundsOnScreen)
+                    val staggerFrom = staggerLabel.centerOnScreen
                     driver.drag(
-                        from = driver.sliderPointForValue(staggerBounds, 0f, 0f, 300f),
-                        to = driver.sliderPointForValue(staggerBounds, 95f, 0f, 300f),
+                        from = staggerFrom,
+                        to = Point(staggerFrom.x + 76, staggerFrom.y),
                         durationMs = 560L,
                         midPauseMs = 120L,
                         curved = false,
@@ -318,7 +318,7 @@ class StudioDogfoodCaptureSpectreTest {
                     // 6. Select text morph track bar to expand PieceSchedule fragment ticks and drag individual word ticks
                     cueLog.cue("Select text morph track bar to expand word PieceSchedule fragment ticks")
                     val wordMorphRef = controller.snapshot.trackRefsByTrackId.values.firstOrNull { ref ->
-                        controller.fragmentSlotsFor(ref).size >= 2
+                        controller.fragmentSlotsFor(ref).count { it.address != Slot.SIZE_ADDRESS } >= 2
                     }
                     assertNotNull(wordMorphRef, "Expected text morph track with >=2 PieceSchedule slots on Foundation")
                     val wordTrackRow = driver.scrollIntoView(
@@ -329,29 +329,13 @@ class StudioDogfoodCaptureSpectreTest {
                     driver.click(Point(wordRowBounds.x + 88, wordRowBounds.y + wordRowBounds.height / 2), postDelayMs = 260L)
                     settle()
 
-                    val slots = controller.fragmentSlotsFor(wordMorphRef)
+                    val slots = controller.fragmentSlotsFor(wordMorphRef).filter { it.address != Slot.SIZE_ADDRESS }
                     assertTrue(slots.size >= 2, "Expected >=2 word fragment slots, got ${slots.size}")
-                    driver.scrollIntoView(
-                        scrollContainerTag = "ciacola-doc-timeline-inspector",
-                        targetTag = "ciacola-intra-text-stagger-editor",
-                    )
-                    cueLog.cue("Drag individual word PieceSchedule fragment ticks (${slots[0].address}, ${slots[1].address})")
+                    // The fragment bars live under the track on the timeline; Animate's toggle shows them all.
+                    showFragmentSubRows(driver, wordMorphRef)
+                    cueLog.cue("Drag individual word fragment bars (${slots[0].address}, ${slots[1].address})")
                     for ((slot, dragDx) in listOf(slots[0] to 46, slots[1] to 62)) {
-                        val tick = driver.scrollIntoView(
-                            scrollContainerTag = "ciacola-doc-timeline-inspector",
-                            targetTag = "ciacola-fragment-tick-${slot.address}",
-                        )
-                        val tb = checkNotNull(tick.boundsOnScreen)
-                        val tickFrom = Point(tb.x + tb.width / 2, tb.y + tb.height / 2)
-                        driver.drag(
-                            from = tickFrom,
-                            to = Point(tickFrom.x + dragDx, tickFrom.y),
-                            durationMs = 460L,
-                            midPauseMs = 120L,
-                            curved = false,
-                            postDelayMs = 240L,
-                        )
-                        settle()
+                        dragFragmentSubRow(driver, wordMorphRef, slot, dragDx)
                     }
 
                     // 7. Scrub back and forth across the staggered Magic Move along the timeline ruler
@@ -413,7 +397,7 @@ class StudioDogfoodCaptureSpectreTest {
                     val charMorphRef = controller.snapshot.trackRefsByTrackId.values.firstOrNull { ref ->
                         ref is DocumentTimelineTrackRef.SlideBuildTrack &&
                             ref.slideId == "s01" &&
-                            controller.fragmentSlotsFor(ref).size >= 3
+                            controller.fragmentSlotsFor(ref).count { it.address != Slot.SIZE_ADDRESS } >= 3
                     }
                     if (charMorphRef != null) {
                         cueLog.cue("Select S01 'awesome' character-dissolve track & drag character PieceSchedule tick")
@@ -424,23 +408,10 @@ class StudioDogfoodCaptureSpectreTest {
                         val crb = checkNotNull(charRow.boundsOnScreen)
                         driver.click(Point(crb.x + 92, crb.y + crb.height / 2), postDelayMs = 260L)
                         settle()
-                        val charSlots = controller.fragmentSlotsFor(charMorphRef)
+                        val charSlots = controller.fragmentSlotsFor(charMorphRef).filter { it.address != Slot.SIZE_ADDRESS }
                         val pickSlot = charSlots[minOf(2, charSlots.lastIndex)]
-                        val charTick = driver.scrollIntoView(
-                            scrollContainerTag = "ciacola-doc-timeline-inspector",
-                            targetTag = "ciacola-fragment-tick-${pickSlot.address}",
-                        )
-                        val ctb = checkNotNull(charTick.boundsOnScreen)
-                        val ctFrom = Point(ctb.x + ctb.width / 2, ctb.y + ctb.height / 2)
-                        driver.drag(
-                            from = ctFrom,
-                            to = Point(ctFrom.x + 54, ctFrom.y),
-                            durationMs = 480L,
-                            midPauseMs = 120L,
-                            curved = false,
-                            postDelayMs = 240L,
-                        )
-                        settle()
+                        showFragmentSubRows(driver, charMorphRef)
+                        dragFragmentSubRow(driver, charMorphRef, pickSlot, 54)
                     }
 
                     // Navigate to Slide 5 (`s05` Trippy Kaleidoscope live SkSL shader), select specimen & drag Folds uniform slider!
@@ -522,6 +493,7 @@ class StudioDogfoodCaptureSpectreTest {
                 presenterWindowSize = DpSize(1440.dp, 810.dp),
                 presenterWindowPosition = WindowPosition(40.dp, 40.dp),
                 timelineDocked = true,
+                timelineExpanded = true,
                 deckId = "foundation",
                 decksDir = writableDecks,
                 useDeckDefaultTheme = true,
@@ -539,7 +511,7 @@ class StudioDogfoodCaptureSpectreTest {
                     cursor = storyCursor,
                 )
 
-                // PART A: Story Studio window across all 4 decks -> Fit -> Minimap -> track scroll -> Esc Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
+                // PART A: Story Studio window across all 4 decks -> Fit -> header band scrub -> track scroll -> Esc Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
                 val partADurationSec = recordWindowMp4Cfr(
                     window = window,
                     outputMp4 = partAMp4,
@@ -576,9 +548,9 @@ class StudioDogfoodCaptureSpectreTest {
                     storyDriver.clickNode("ciacola-doc-timeline-fit-all", postDelayMs = 340L)
                     settle()
 
-                    cueLog.cue("Jewel Talk 2024: Drag & click across 75-slide Slide Minimap strip")
-                    val jewelMinimap = storyDriver.waitForNode("ciacola-doc-timeline-minimap", timeout = 6.seconds)
-                    val jmb = checkNotNull(jewelMinimap.boundsOnScreen)
+                    cueLog.cue("Jewel Talk 2024: Drag & click across the 75-slide timeline header band")
+                    val jewelHeaderBand = storyDriver.waitForNode("ciacola-timeline-header-segments", timeout = 6.seconds)
+                    val jmb = checkNotNull(jewelHeaderBand.boundsOnScreen)
                     storyDriver.drag(
                         from = Point(jmb.x + (jmb.width * 0.08).roundToInt(), jmb.y + jmb.height / 2),
                         to = Point(jmb.x + (jmb.width * 0.56).roundToInt(), jmb.y + jmb.height / 2),
@@ -611,9 +583,9 @@ class StudioDogfoodCaptureSpectreTest {
                     storyDriver.clickNode("ciacola-doc-timeline-fit-all", postDelayMs = 360L)
                     settle()
 
-                    cueLog.cue("Not Just Plain Text 2024: Scrub & click across 136-slide Slide Minimap strip")
-                    val njptMinimap = storyDriver.waitForNode("ciacola-doc-timeline-minimap", timeout = 6.seconds)
-                    val nmb = checkNotNull(njptMinimap.boundsOnScreen)
+                    cueLog.cue("Not Just Plain Text 2024: Scrub & click across the 136-slide timeline header band")
+                    val njptHeaderBand = storyDriver.waitForNode("ciacola-timeline-header-segments", timeout = 6.seconds)
+                    val nmb = checkNotNull(njptHeaderBand.boundsOnScreen)
                     storyDriver.drag(
                         from = Point(nmb.x + (nmb.width * 0.06).roundToInt(), nmb.y + nmb.height / 2),
                         to = Point(nmb.x + (nmb.width * 0.62).roundToInt(), nmb.y + nmb.height / 2),
@@ -649,7 +621,7 @@ class StudioDogfoodCaptureSpectreTest {
                     settle()
 
                     // Open Overview via Esc -> Toggle 2D Compact Grid -> ⌘K Quick Jump to Slide 125 (`njpt.jewelMarkdownSplitDemo`)
-                    cueLog.cue("Focus stage viewport & press Esc for 136-slide Overview")
+                    cueLog.cue("Focus stage viewport & open the 136-slide Overview from the App Bar")
                     if (studioWorkspace.activeTab != StudioInspectorTab.Motion) {
                         storyDriver.clickNode("ciacola-studio-tab-motion", postDelayMs = 180L)
                     }
@@ -657,8 +629,10 @@ class StudioDogfoodCaptureSpectreTest {
                     val svb = checkNotNull(stageViewport.boundsOnScreen)
                     storyDriver.click(Point(svb.x + svb.width / 2, svb.y + svb.height / 2), postDelayMs = 200L)
                     settle()
-                    storyDriver.pressShortcut("Esc Overview", KeyEvent.VK_ESCAPE, postDelayMs = 480L)
-                    storyDriver.waitForNode("easel-overview-grid", timeout = 6.seconds)
+                    // Esc no longer opens the Overview outside full screen: the App Bar button does.
+                    storyDriver.clickNode("ciacola-app-bar-overview", postDelayMs = 480L)
+                    // The chrome bar shows in both Strip and Grid mode; the Overview may reopen in either.
+                    storyDriver.waitForNode("easel-overview-grid-toggle", timeout = 6.seconds)
                     settle()
 
                     cueLog.cue("Exercise [ ▤ Strip | ⊞ Grid ] segmented toggle in 136-slide Overview")
@@ -788,5 +762,50 @@ class StudioDogfoodCaptureSpectreTest {
             runCatching { Files.deleteIfExists(partBMp4) }
             runCatching { writableDecks.toFile().deleteRecursively() }
         }
+    }
+
+    /** Shows every fragment bar of [ref] under its track, through the Animate pane's toggle. */
+    private suspend fun QaStudio.showFragmentSubRows(driver: HumanPhysicsDriver, ref: DocumentTimelineTrackRef) {
+        if (controller.expandedTextTrackId == ref.trackId) return
+        driver.scrollIntoView(
+            scrollContainerTag = "ciacola-doc-timeline-inspector",
+            targetTag = "ciacola-fragment-toggle-subrows",
+        )
+        driver.clickNode("ciacola-fragment-toggle-subrows", postDelayMs = 240L)
+        settle()
+    }
+
+    /** Drags the timeline bar of one text fragment [dxPx] to the right, which places it by hand. */
+    private suspend fun QaStudio.dragFragmentSubRow(
+        driver: HumanPhysicsDriver,
+        ref: DocumentTimelineTrackRef,
+        slot: Slot,
+        dxPx: Int,
+    ) {
+        val row = driver.scrollIntoView(
+            scrollContainerTag = "ciacola-doc-timeline-track-list",
+            targetTag = "ciacola-timeline-fragment-subrow-${slot.address}",
+        )
+        val rowBounds = checkNotNull(row.boundsOnScreen)
+        val trackStartMs = controller.snapshot.snapshot.tracks
+            .flatMap { it.blocks }
+            .first { it.trackId == ref.trackId }
+            .startMs
+        val ruler = driver.waitForNode("ciacola-doc-timeline-ruler")
+        val barX = rulerPoint(ruler, trackStartMs + slot.startMs + slot.durationMs / 2, window, TimelineSurface.Docked).x
+        val from = Point(barX, rowBounds.y + rowBounds.height / 2)
+        driver.drag(
+            from = from,
+            to = Point(from.x + dxPx, from.y),
+            durationMs = 460L,
+            midPauseMs = 120L,
+            curved = false,
+            postDelayMs = 240L,
+        )
+        settle()
+        assertTrue(
+            slot.address in controller.currentFragmentManualDelays(ref),
+            "Dragging fragment bar ${slot.address} should place it by hand",
+        )
     }
 }
