@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
@@ -29,6 +30,7 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonMetrics
 import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
+import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlStyle
 
@@ -53,6 +55,9 @@ import org.jetbrains.jewel.ui.theme.segmentedControlStyle
  * tree. [tagSegmentsForWindowTests] set to `true` puts each segment's tag on an empty marker over its
  * text instead. The marker is its own semantics node, so the tag is also in the merged tree, where
  * window-level automation looks for it. The segment still reads its label.
+ *
+ * [icon], when it gives a key for an option, shows that icon in the option's segment instead of its
+ * label, with [description] as its accessible name. The dropdown always shows the label text.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -74,26 +79,29 @@ fun <T> InspectorChoiceControl(
     segmentedButtonStyle: SegmentedControlButtonStyle = JewelTheme.segmentedControlButtonStyle,
     tooltip: (T) -> String? = { null },
     tagSegmentsForWindowTests: Boolean = false,
+    icon: (T) -> IconKey? = { null },
 ) {
     fun Modifier.optionTag(option: T): Modifier = tag(option)?.let { testTag(it) } ?: this
 
     @Composable
     fun SegmentLabel(option: T, probe: Boolean, tagged: Boolean) {
-        Text(
-            label(option),
-            maxLines = 1,
-            softWrap = false,
-            // Jewel segments cannot be disabled one by one (and impose their own text colour):
-            // an unavailable one is faded and inert.
-            modifier = if (probe) {
-                Modifier
-            } else {
-                Modifier
-                    .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
-                    .semantics { contentDescription = description(option) }
-                    .then(if (tagged) Modifier.optionTag(option) else Modifier)
-            },
-        )
+        // Jewel segments cannot be disabled one by one (and impose their own text colour):
+        // an unavailable one is faded and inert.
+        val labelModifier = if (probe) {
+            Modifier
+        } else {
+            Modifier
+                .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
+                .semantics { contentDescription = description(option) }
+                .then(if (tagged) Modifier.optionTag(option) else Modifier)
+        }
+        val key = icon(option)
+        if (key != null) {
+            // The semantics above name the icon: it adds no description of its own.
+            Icon(key = key, contentDescription = null, modifier = labelModifier)
+        } else {
+            Text(label(option), maxLines = 1, softWrap = false, modifier = labelModifier)
+        }
     }
 
     @Composable

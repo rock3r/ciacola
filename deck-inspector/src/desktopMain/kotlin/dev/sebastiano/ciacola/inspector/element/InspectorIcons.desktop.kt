@@ -15,7 +15,7 @@ import org.jetbrains.jewel.ui.icon.PathIconKey
 
 /**
  * Inspector icons that Jewel's `AllIconsKeys` does not have (#201): align, distribute, text
- * alignment and rotation. They are 16×16 SVGs in `resources/icons/inspector`, drawn on the IntelliJ
+ * alignment, rotation, and the Layers tree's rectangle, ellipse, line and other layers. They are 16×16 SVGs in `resources/icons/inspector`, drawn on the IntelliJ
  * new UI grid with its icon colours, and each has a `_dark` file that Jewel picks in a dark theme.
  */
 internal object InspectorIcons {
@@ -31,6 +31,10 @@ internal object InspectorIcons {
     val TextAlignCenter: IconKey = key("textAlignCenter")
     val TextAlignRight: IconKey = key("textAlignRight")
     val Rotate: IconKey = key("rotate")
+    val LayerRectangle: IconKey = key("layerRectangle")
+    val LayerEllipse: IconKey = key("layerEllipse")
+    val LayerLine: IconKey = key("layerLine")
+    val LayerOther: IconKey = key("layerOther")
 
     private fun key(name: String): IconKey = PathIconKey("icons/inspector/$name.svg", InspectorIcons::class.java)
 }

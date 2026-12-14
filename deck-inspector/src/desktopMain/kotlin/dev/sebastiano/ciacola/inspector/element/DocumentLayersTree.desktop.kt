@@ -118,9 +118,11 @@ import org.jetbrains.jewel.ui.component.rememberSpeedSearchState
 import org.jetbrains.jewel.ui.component.search.highlightSpeedSearchMatches
 import org.jetbrains.jewel.ui.component.search.highlightTextSearch
 import org.jetbrains.jewel.ui.component.styling.SearchMatchStyle
+import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 private const val LAYER_ROW_HEIGHT_DP = 22
+private const val LAYER_ICON_SIZE_DP = 16
 private const val LAYERS_MAX_HEIGHT_DP = 176
 
 /** Layers list height: whole rows only, capped at [LAYERS_MAX_HEIGHT_DP] (8 rows). */
@@ -145,7 +147,7 @@ internal data class LayerRow(
     val typeLabel: String,
 ) {
     /** What the row's composable reads of this row: no [NodeSpec], so an edit of the node leaves it equal. */
-    val display: LayerRowDisplay = LayerRowDisplay(node.id, depth, hasChildren, firstBeat, typeLabel, layerGlyph(node))
+    val display: LayerRowDisplay = LayerRowDisplay(node.id, depth, hasChildren, firstBeat, typeLabel, layerIcon(node))
 }
 
 /**
@@ -160,7 +162,7 @@ internal data class LayerRowDisplay(
     val hasChildren: Boolean,
     val firstBeat: Int,
     val typeLabel: String,
-    val glyph: InspectorGlyph,
+    val icon: IconKey,
 )
 
 /** How a Layers row is selected: picked per row, so a selection change recomposes only the rows it changes. */
@@ -248,18 +250,22 @@ internal class LayerBeatStatesCache {
 
 internal fun buildLabel(beat: Int): String = if (beat <= 0) "Base" else "Build $beat"
 
-internal fun layerGlyph(node: NodeSpec): InspectorGlyph = when (node.kind) {
-    NodeKind.Text -> InspectorGlyph.LayerText
-    NodeKind.Code -> InspectorGlyph.LayerCode
+/**
+ * The icon of [node]'s Layers row (#201): a stock IntelliJ icon where one fits the kind, else one of
+ * [InspectorIcons]' shape icons. The row's accessible name already says the kind, so the icon has none.
+ */
+internal fun layerIcon(node: NodeSpec): IconKey = when (node.kind) {
+    NodeKind.Text -> AllIconsKeys.Nodes.TextArea
+    NodeKind.Code -> AllIconsKeys.Nodes.Tag
     NodeKind.Shape -> when (node.shape?.geometry) {
-        ShapeGeometry.Ellipse -> InspectorGlyph.LayerEllipse
-        ShapeGeometry.Line -> InspectorGlyph.LayerLine
-        else -> InspectorGlyph.LayerRect
+        ShapeGeometry.Ellipse -> InspectorIcons.LayerEllipse
+        ShapeGeometry.Line -> InspectorIcons.LayerLine
+        else -> InspectorIcons.LayerRectangle
     }
-    NodeKind.Image -> InspectorGlyph.LayerImage
-    NodeKind.Specimen -> InspectorGlyph.LayerSpecimen
-    NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe -> InspectorGlyph.LayerContainer
-    else -> InspectorGlyph.LayerOther
+    NodeKind.Image -> AllIconsKeys.FileTypes.Image
+    NodeKind.Specimen -> AllIconsKeys.FileTypes.UiForm
+    NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe -> AllIconsKeys.Debugger.RestoreLayout
+    else -> InspectorIcons.LayerOther
 }
 
 /**
@@ -522,7 +528,6 @@ private fun LayerTreeRow(
     clickFocus: LayersClickFocus,
     actions: LayerRowActions,
 ) {
-    val colors = JewelTheme.globalColors
     // A keyed row can move (a container above it collapses): the click handler reads the current index.
     val currentIndex by rememberUpdatedState(index)
     StudioCompositionProbe.composed(StudioCompositionProbe.LayersTreeRow)
@@ -679,7 +684,11 @@ private fun LayerTreeRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    InspectorGlyphIcon(row.glyph, tint = colors.text.info, size = 13.dp)
+                    Icon(
+                        key = row.icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(LAYER_ICON_SIZE_DP.dp).testTag("ciacola-doc-node-icon-${row.id}"),
+                    )
                     val renameSlide = actions.rename.slideId
                     if (renaming.value && renameSlide != null) {
                         LayerRenameField(
