@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.focus.FocusRequester
@@ -31,6 +32,9 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -158,6 +162,57 @@ class StudioShellChromeTest {
             // Unselected modes stay enabled: they never look or read as disabled.
             assertFalse(node.config.contains(SemanticsProperties.Disabled))
         }
+    }
+
+    /**
+     * In the Studio window, `←` / `→` also step the playhead. A focused strip or mode control keeps
+     * them ([keepsPlayheadArrows]), so the arrows move the selection and never step the playhead.
+     */
+    @Test
+    fun theStripsAndTheModeSwitchKeepTheArrowsFromTheWindowPlayheadBinding() = runComposeUiTest {
+        var tab by mutableStateOf(StudioInspectorTab.Design)
+        var issues by mutableStateOf(false)
+        var mode by mutableStateOf(StudioMode.Edit)
+        var playheadSteps = 0
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Column(
+                    Modifier.size(600.dp, 200.dp)
+                        .shortcutTestHost()
+                        .shortcut(StudioActions.PlayheadNextStep) { playheadSteps++ }
+                        .shortcut(StudioActions.PlayheadPreviousStep) { playheadSteps++ },
+                ) {
+                    StudioInspectorTabRow(activeTab = tab, onSelectTab = { tab = it })
+                    StudioBottomDockTabStrip(
+                        issuesActive = issues,
+                        errorCount = 0,
+                        warningCount = 0,
+                        onSelectTimeline = { issues = false },
+                        onSelectIssues = { issues = true },
+                    )
+                    StudioModeSegmentedControl(mode = mode, onSelectMode = { mode = it })
+                }
+            }
+        }
+        onNodeWithTag("ciacola-studio-tab-row").requestFocus()
+        waitForIdle()
+        onNodeWithTag("ciacola-studio-tab-row").performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(StudioInspectorTab.Animate, tab)
+
+        onNodeWithTag("ciacola-bottom-dock-tabs").requestFocus()
+        waitForIdle()
+        onNodeWithTag("ciacola-bottom-dock-tabs").performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertTrue(issues)
+
+        // One Tab from the dock strip reaches the mode switch: the arrows change the mode there too.
+        onRoot().performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        onRoot().performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(StudioMode.Review, mode)
+        assertEquals(0, playheadSteps, "a focused strip or mode switch keeps the arrows from the playhead")
     }
 
     @Test

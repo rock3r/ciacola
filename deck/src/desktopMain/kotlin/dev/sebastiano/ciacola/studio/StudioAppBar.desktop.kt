@@ -71,6 +71,7 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -726,15 +727,18 @@ fun StudioModeSegmentedControl(
             onSelect = { if (entry != mode) onSelectMode(entry) },
         )
     }
-    SegmentedControl(
-        buttons = buttons,
-        modifier = modifier
-            .onKeyEvent { event ->
-                event.type == KeyEventType.KeyDown && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
-            }
-            .semantics { contentDescription = "Studio mode" }
-            .testTag("ciacola-app-bar-mode"),
-    )
+    // The wrapper keeps ← / → from the window's playhead binding, so the arrows change the mode.
+    Box(modifier.keepsPlayheadArrows(), propagateMinConstraints = true) {
+        SegmentedControl(
+            buttons = buttons,
+            modifier = Modifier
+                .onKeyEvent { event ->
+                    event.type == KeyEventType.KeyDown && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
+                }
+                .semantics { contentDescription = "Studio mode" }
+                .testTag("ciacola-app-bar-mode"),
+        )
+    }
 }
 
 /** Jewel's own horizontal padding inside a segment, taken off [StudioModeSegmentedControl]'s segment width. */

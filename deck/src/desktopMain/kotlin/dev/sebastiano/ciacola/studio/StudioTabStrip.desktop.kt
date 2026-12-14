@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
+import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.SimpleTabContent
 import org.jetbrains.jewel.ui.component.TabData
@@ -81,18 +82,21 @@ internal fun StudioTabStrip(
             },
         )
     }
-    TabStrip(
-        tabs = data,
-        style = style,
-        interactionSource = interaction,
-        modifier = modifier
-            .focusOutline(showOutline = focused, outlineShape = RoundedCornerShape(4.dp))
-            .semantics {
-                this.contentDescription = contentDescription
-                tabs.getOrNull(selectedIndex)?.let { stateDescription = "${it.label}, ${selectedIndex + 1} of ${tabs.size}" }
-            }
-            .testTag(testTag),
-    )
+    // The wrapper keeps ← / → from the window's playhead binding, so the strip itself moves with them.
+    Box(modifier.keepsPlayheadArrows(), propagateMinConstraints = true) {
+        TabStrip(
+            tabs = data,
+            style = style,
+            interactionSource = interaction,
+            modifier = Modifier
+                .focusOutline(showOutline = focused, outlineShape = RoundedCornerShape(4.dp))
+                .semantics {
+                    this.contentDescription = contentDescription
+                    tabs.getOrNull(selectedIndex)?.let { stateDescription = "${it.label}, ${selectedIndex + 1} of ${tabs.size}" }
+                }
+                .testTag(testTag),
+        )
+    }
 }
 
 /** [this] style with tabs [height] tall: Jewel's default tab is 40dp, taller than Studio's panel headers. */
