@@ -53,7 +53,8 @@ import kotlin.test.assertTrue
 class TimelineTabStopsToInspectorTest {
 
     private val stage = "fake-stage"
-    private val designTab = "ciacola-studio-tab-design"
+    // The Design | Animate tab strip is one Tab stop (#152).
+    private val designTab = "ciacola-studio-tab-row"
 
     private fun ComposeUiTest.showStudio(document: DeckDocument) {
         val store = createLoadedTestDeckStore(document)

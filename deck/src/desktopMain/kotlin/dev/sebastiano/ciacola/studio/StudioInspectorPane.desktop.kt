@@ -16,25 +16,17 @@ import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -42,28 +34,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.timeline.DocumentTimelineMotionInspector
 import dev.sebastiano.ciacola.ui.LocalInspectorSectionState
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.nio.file.Path
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import kotlin.math.abs
@@ -74,10 +56,7 @@ import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.SplitLayoutState
 import org.jetbrains.jewel.ui.component.VerticalSplitLayout
-import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.theme.dividerStyle
-import org.jetbrains.jewel.ui.typography
 
 /**
  * Resizable right-hand Studio inspector with two equal-width tabs, `Design | Animate`, that both
@@ -340,8 +319,8 @@ internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController, cue: 
 }
 
 /**
- * Two equal-width `Design | Animate` tabs. The `weight(1f)` sits on the direct `Row` child (the
- * tooltip host), never inside `Tooltip { }`, so each tab genuinely spans half the panel.
+ * The `Design | Animate` tabs: Jewel's stock [org.jetbrains.jewel.ui.component.TabStrip] (#152).
+ * The strip is one Tab stop, and `←` / `→` switch the tab.
  */
 @Composable
 internal fun StudioInspectorTabRow(
@@ -349,87 +328,25 @@ internal fun StudioInspectorTabRow(
     onSelectTab: (StudioInspectorTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(36.dp)
-            .selectableGroup()
-            .padding(horizontal = 8.dp, vertical = 5.dp)
-            .testTag("ciacola-studio-tab-row"),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (tab in StudioInspectorTab.entries) {
-            StudioInspectorTabPill(
-                tab = tab,
-                selected = activeTab == tab,
-                focusRingColor = focusRingColor,
-                onClick = { onSelectTab(tab) },
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun RowScope.StudioInspectorTabPill(
-    tab: StudioInspectorTab,
-    selected: Boolean,
-    focusRingColor: Color,
-    onClick: () -> Unit,
-) {
-    val globalColors = JewelTheme.globalColors
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(5.dp)
-    val bg = if (selected) globalColors.outlines.focused.copy(alpha = 0.16f) else Color.Transparent
-    val border = if (selected) globalColors.outlines.focused else Color.Transparent
-
     Box(
-        modifier = Modifier
-            .weight(1f)
-            .fillMaxHeight()
-            .testTag("ciacola-studio-tab-slot-${tab.name.lowercase()}"),
+        // Room for the strip's focus outline, which Jewel draws outside the strip.
+        modifier = modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
-        // Unmerged sibling alias so automation addressing the pre-overhaul tab names
-        // (`element` / `motion`) resolves in merged semantics too (`.clickable` merges descendants).
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .testTag("ciacola-studio-tab-${tab.legacyTagSuffix()}"),
-        )
-        // Hidden after a click until the pointer leaves the tab, so it never lingers over the pane
-        // header the click just opened (#199).
-        ShortcutTooltip(tab.tooltip, shortcut = null, hideAfterClick = true) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape)
-                    .background(bg, shape)
-                    .border(1.dp, border, shape)
-                    .accessibleFocusRing(focused, focusRingColor, cornerRadius = 5.dp)
-                    .clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = onClick,
-                    )
-                    .semantics { this.selected = selected }
-                    .testTag("ciacola-studio-tab-${tab.name.lowercase()}"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = tab.label,
-                    style = JewelTheme.typography.regular.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                    color = if (selected) globalColors.text.normal else globalColors.text.info,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        StudioTabStrip(
+            tabs = StudioInspectorTab.entries.map { tab ->
+                StudioTab(
+                    label = tab.label,
+                    selected = activeTab == tab,
+                    tooltip = tab.tooltip,
+                    testTag = "ciacola-studio-tab-${tab.name.lowercase()}",
+                    aliasTags = listOf("ciacola-studio-tab-${tab.legacyTagSuffix()}", "ciacola-studio-tab-slot-${tab.name.lowercase()}"),
+                    onClick = { onSelectTab(tab) },
                 )
-            }
-        }
+            },
+            contentDescription = "Inspector tabs",
+            testTag = "ciacola-studio-tab-row",
+            tabHeight = 32.dp,
+        )
     }
 }
 

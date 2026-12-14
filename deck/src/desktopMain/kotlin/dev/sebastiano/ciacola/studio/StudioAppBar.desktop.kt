@@ -7,9 +7,7 @@ import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -23,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -44,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -53,12 +51,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
@@ -76,11 +71,14 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.PopupMenu
+import org.jetbrains.jewel.ui.component.SegmentedControl
+import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.separator
@@ -236,7 +234,7 @@ fun formatIssuesBadge(
  * Single 36dp full-width Studio application bar:
  * - **Left:** deck switcher, Overview button and the breadcrumb (a Quick Jump button).
  * - **Center:** `Edit | Review | Present` segmented mode control (truly centered, 12dp clear each side).
- * - **Right:** save state, Undo / Redo, Theme (`F7`), Hector, Issues badge (`F8`), Timeline (`F9`),
+ * - **Right:** save state, Undo / Redo, Theme (`F7`), the Issues entry (`F8`, with its Insights options), Timeline (`F9`),
  *   Presenter View (`F2`), the inspector toggle and a pinned `⋯`. [AppBarOverflowRow] measures them:
  *   labels go first, then actions move into `⋯` in [AppBarSlot.collapseRank] order, so nothing clips.
  */
@@ -422,21 +420,11 @@ private fun AppBarSlotContent(
                 onExpandedChange = { insertExpanded = it },
             )
         }
-        AppBarSlot.Hector -> HectorAppBarButton(
+        AppBarSlot.Issues -> IssuesAppBarEntry(
             model = model,
             actions = actions,
-            onRestoreStageFocus = actions.onRestoreStageFocus,
-        )
-        AppBarSlot.Issues -> IssuesBadgeButton(
-            errorCount = model.errorCount,
-            warningCount = model.warningCount,
-            insightCount = if (model.issuesAudited && model.insightsLevel != InsightsLevel.Off) model.insightCount else null,
-            audited = model.issuesAudited,
-            copyInsightsError = if (model.insightsLevel == InsightsLevel.All) model.copyInsightsError else null,
-            toggled = model.issuesOpen,
             compact = narrow,
             onRestoreStageFocus = actions.onRestoreStageFocus,
-            onClick = actions.onToggleIssues,
         )
         AppBarSlot.Timeline -> AppBarButton(
             icon = AllIconsKeys.General.Layout,
@@ -705,7 +693,12 @@ private fun AppBarOverflowMenuButton(
     }
 }
 
-/** `Edit | Review | Present` segmented control. Selection is a tint plus an accent border. */
+/**
+ * `Edit | Review | Present`: Jewel's stock [SegmentedControl] (#152). It is one Tab stop, and `←` / `→`
+ * switch the mode. Each segment's name is its mode; the current mode is in its semantics. Jewel
+ * reacts to the arrows on key-up, so the key-down is consumed here and never reaches the stage's
+ * slide keys.
+ */
 @Composable
 fun StudioModeSegmentedControl(
     mode: StudioMode,
@@ -713,82 +706,43 @@ fun StudioModeSegmentedControl(
     modifier: Modifier = Modifier,
     segmentWidth: Dp = 64.dp,
 ) {
-    val globalColors = JewelTheme.globalColors
-    val shape = RoundedCornerShape(6.dp)
-    Row(
-        modifier = modifier
-            .height(26.dp)
-            .clip(shape)
-            .border(1.dp, globalColors.borders.normal, shape)
-            .padding(2.dp)
-            .selectableGroup()
-            .focusGroup()
-            .testTag("ciacola-app-bar-mode"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        for (entry in StudioMode.entries) {
-            ModeSegment(
-                mode = entry,
-                selected = entry == mode,
-                segmentWidth = segmentWidth,
-                onClick = { onSelectMode(entry) },
-            )
-        }
+    val keymap = StudioKeymap.Default
+    val buttons = StudioMode.entries.map { entry ->
+        SegmentedControlButtonData(
+            selected = entry == mode,
+            content = {
+                ShortcutTooltip(entry.tooltip, keymap.shortcutText(StudioActions.Modes[entry.ordinal])) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = entry.label,
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.widthIn(min = segmentWidth - ModeSegmentHorizontalPadding),
+                        )
+                        Box(Modifier.matchParentSize().automationHandle("ciacola-app-bar-mode-${entry.name.lowercase()}", entry == mode))
+                    }
+                }
+            },
+            onSelect = { if (entry != mode) onSelectMode(entry) },
+        )
+    }
+    // The wrapper keeps ← / → from the window's playhead binding, so the arrows change the mode.
+    Box(modifier.keepsPlayheadArrows(), propagateMinConstraints = true) {
+        SegmentedControl(
+            buttons = buttons,
+            modifier = Modifier
+                .onKeyEvent { event ->
+                    event.type == KeyEventType.KeyDown && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
+                }
+                .semantics { contentDescription = "Studio mode" }
+                .testTag("ciacola-app-bar-mode"),
+        )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ModeSegment(
-    mode: StudioMode,
-    selected: Boolean,
-    segmentWidth: Dp,
-    onClick: () -> Unit,
-) {
-    val globalColors = JewelTheme.globalColors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    val shape = RoundedCornerShape(4.dp)
-    val bg = when {
-        selected -> globalColors.outlines.focused.copy(alpha = 0.18f)
-        hovered -> studioHoverFill()
-        else -> Color.Transparent
-    }
-    ShortcutTooltip(mode.tooltip, StudioKeymap.Default.shortcutText(StudioActions.Modes[mode.ordinal])) {
-        Box(
-            modifier = Modifier
-                .width(segmentWidth)
-                .fillMaxHeight()
-                .clip(shape)
-                .background(bg, shape)
-                .border(
-                    1.dp,
-                    if (selected) globalColors.outlines.focused.copy(alpha = 0.45f) else Color.Transparent,
-                    shape,
-                )
-                .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-                .semantics {
-                    this.selected = selected
-                    contentDescription = "${mode.label} mode — ${mode.tooltip}"
-                }
-                .testTag("ciacola-app-bar-mode-${mode.name.lowercase()}"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = mode.label,
-                style = JewelTheme.typography.regular.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                color = if (selected) globalColors.text.normal else globalColors.text.info,
-                maxLines = 1,
-            )
-        }
-    }
-}
+/** Jewel's own horizontal padding inside a segment, taken off [StudioModeSegmentedControl]'s segment width. */
+private val ModeSegmentHorizontalPadding: Dp = 24.dp
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

@@ -162,27 +162,6 @@ class StudioAppBarAndShellTest {
         assertTrue(presenter.left >= narrowMode.right, "Right group must not overlap the mode control at 1100dp")
     }
 
-    @Test
-    fun designAndAnimateTabsSplitThePanelEvenly() = runComposeUiTest {
-        var tab by mutableStateOf(StudioInspectorTab.Design)
-        setContent {
-            CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(388.dp, 80.dp)) {
-                    StudioInspectorTabRow(activeTab = tab, onSelectTab = { tab = it })
-                }
-            }
-        }
-        waitForIdle()
-        val design = onNodeWithTag("ciacola-studio-tab-slot-design", useUnmergedTree = true).getBoundsInRoot()
-        val animate = onNodeWithTag("ciacola-studio-tab-slot-animate", useUnmergedTree = true).getBoundsInRoot()
-        val designWidth = (design.right - design.left).value
-        val animateWidth = (animate.right - animate.left).value
-        assertTrue(abs(designWidth - animateWidth) < 1f, "Tabs must be equal width ($designWidth vs $animateWidth)")
-        assertTrue(designWidth > 170f, "Each tab must span about half of the 388dp panel ($designWidth)")
-        onNodeWithTag("ciacola-studio-tab-animate").performClick()
-        assertEquals(StudioInspectorTab.Animate, tab)
-    }
-
     private class Harness(
         val store: DeckDocumentStore,
         val workspace: StudioWorkspaceController,
@@ -470,7 +449,7 @@ class StudioAppBarAndShellTest {
         val presenter = onNodeWithTag("ciacola-app-bar-presenter").getBoundsInRoot()
         val overflow = onNodeWithTag("ciacola-app-bar-overflow").getBoundsInRoot()
 
-        onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertTextEquals("Check")
+        onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertTextEquals("Issues")
         assertTrue(overflow.right <= bar.right, "Overflow button must not clip at 640dp ($overflow vs $bar)")
         assertTrue(issues.left >= mode.right, "Right controls must not overlap mode segmented control ($issues vs $mode)")
         assertTrue(timeline.left >= issues.right)
@@ -569,8 +548,8 @@ class StudioAppBarAndShellTest {
         }
         waitForIdle()
 
-        val editNode = onNodeWithTag("ciacola-app-bar-mode-edit", useUnmergedTree = true).fetchSemanticsNode()
-        val reviewNode = onNodeWithTag("ciacola-app-bar-mode-review", useUnmergedTree = true).fetchSemanticsNode()
+        val editNode = onNodeWithTag("ciacola-app-bar-mode-edit").fetchSemanticsNode()
+        val reviewNode = onNodeWithTag("ciacola-app-bar-mode-review").fetchSemanticsNode()
         val issuesNode = onNodeWithTag("ciacola-app-bar-issues", useUnmergedTree = true).fetchSemanticsNode()
         assertEquals(true, editNode.config.getOrNull(SemanticsProperties.Selected))
         assertEquals(null, editNode.config.getOrNull(SemanticsProperties.StateDescription))

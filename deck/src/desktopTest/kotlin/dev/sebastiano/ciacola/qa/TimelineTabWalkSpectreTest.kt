@@ -24,8 +24,9 @@ import org.junit.Rule
 /**
  * Tab from the stage to the inspector in a real Studio window, with the 5-slide sample deck and the
  * timeline expanded (#510). Each press logs the node that holds the keyboard, as the issue measured.
- * The timeline's header band and its track list must be one stop each, so the inspector's Design and
- * Animate tabs come after a small, fixed number of presses.
+ * The timeline's header band and its track list must be one stop each, so the inspector's tab strip
+ * comes after a small, fixed number of presses. The strip is a Jewel `TabStrip`: it is one Tab stop,
+ * and the arrow keys move between Design and Animate inside it (#152).
  *
  * The walk goes to `TAB_WALK_LOG` in the QA evidence directory. Crops of the focused header band
  * and track list go there too; each path is printed as `TAB_WALK_EVIDENCE`.
@@ -36,7 +37,7 @@ class TimelineTabWalkSpectreTest {
     val qa = QaStudioRule()
 
     @Test
-    fun tabFromTheStageReachesTheInspectorTabsPastOneHeaderStopAndOneTrackStop(): Unit = runSpectreTest(timeout = 180.seconds) {
+    fun tabFromTheStageReachesTheInspectorTabStripPastOneHeaderStopAndOneTrackStop(): Unit = runSpectreTest(timeout = 180.seconds) {
         with(qa.launchStudio(worker = "tab-walk", timelineExpanded = true)) {
             onUi { studioWorkspace.activeTab = StudioInspectorTab.Design }
             settle()
@@ -45,8 +46,7 @@ class TimelineTabWalkSpectreTest {
             settle()
 
             val walk = mutableListOf<String>()
-            var designAt = -1
-            var animateAt = -1
+            var stripAt = -1
             var bandCaptured = false
             var tracksCaptured = false
             for (press in 1..MAX_PRESSES) {
@@ -66,24 +66,52 @@ class TimelineTabWalkSpectreTest {
                     tracksCaptured = true
                     saveCrop("tab-walk-track-list.png", checkNotNull(boundsOf(TRACKS)), padding = 6)
                 }
-                if (tag == "ciacola-studio-tab-design" && designAt < 0) designAt = press
-                if (tag == "ciacola-studio-tab-animate") {
-                    animateAt = press
+                if (tag == STRIP) {
+                    stripAt = press
                     break
                 }
             }
+            check(stripAt > 0) { "Tab reaches the inspector tab strip within $MAX_PRESSES presses: $walk" }
+
+            // Inside the strip, the arrows move the selection and the keyboard stays on the strip.
+            val startTab = onUi { studioWorkspace.activeTab }
+            automator.pressKey(KeyEvent.VK_RIGHT)
+            settle()
+            val afterRight = onUi { studioWorkspace.activeTab }
+            val focusAfterRight = focusedNode()?.config?.getOrNull(SemanticsProperties.TestTag)
+            walk += "→ ${focusedNode().describe()}"
+            automator.pressKey(KeyEvent.VK_LEFT)
+            settle()
+            val afterLeft = onUi { studioWorkspace.activeTab }
+            val focusAfterLeft = focusedNode()?.config?.getOrNull(SemanticsProperties.TestTag)
+            walk += "← ${focusedNode().describe()}"
+
+            // The next Tab leaves the strip: Design and Animate are not separate stops.
+            automator.pressKey(KeyEvent.VK_TAB)
+            settle()
+            val next = focusedNode()
+            val nextTag = next?.config?.getOrNull(SemanticsProperties.TestTag)
+            walk += "${stripAt + 1} ${next.describe()}"
             val log = File(evidenceDir, "tab-walk.txt").also { it.parentFile.mkdirs() }
             log.writeText(walk.joinToString("\n", postfix = "\n"))
             println("TAB_WALK_LOG ${log.absolutePath}")
             walk.forEach { println("TAB_WALK $it") }
-            println("TAB_WALK design=$designAt animate=$animateAt")
+            println("TAB_WALK strip=$stripAt start=$startTab right=$afterRight left=$afterLeft next=$nextTag")
 
-            assertTrue(designAt > 0 && animateAt > 0, "Tab reaches the Design and Animate tabs within $MAX_PRESSES presses")
+            assertEquals(StudioInspectorTab.Design, startTab, "the walk starts on the Design tab")
+            assertEquals(StudioInspectorTab.Animate, afterRight, "→ in the strip selects Animate")
+            assertEquals(StudioInspectorTab.Design, afterLeft, "← in the strip selects Design again")
+            assertEquals(STRIP, focusAfterRight, "the strip keeps the keyboard after →")
+            assertEquals(STRIP, focusAfterLeft, "the strip keeps the keyboard after ←")
+            assertTrue(
+                nextTag != STRIP && nextTag?.startsWith("ciacola-studio-tab-") != true,
+                "the next Tab leaves the strip, so the tabs are one stop: $nextTag",
+            )
             assertEquals(1, walk.count { it.contains(" $BAND") }, "the header band is one Tab stop")
             assertEquals(1, walk.count { it.contains(" $TRACKS") }, "the track list is one Tab stop")
             val items = walk.filter { it.contains(" ciacola-header-") || it.contains(" ciacola-doc-track-row-") || it.contains("insert-beat") }
             assertTrue(items.isEmpty(), "no header item or track row is a Tab stop of its own: $items")
-            assertTrue(animateAt <= MAX_STOPS_TO_ANIMATE, "the Animate tab is $animateAt presses from the stage")
+            assertTrue(stripAt <= MAX_STOPS_TO_STRIP, "the inspector tab strip is $stripAt presses from the stage")
         }
     }
 
@@ -130,11 +158,12 @@ class TimelineTabWalkSpectreTest {
     private companion object {
         const val BAND = "ciacola-timeline-header-band"
         const val TRACKS = "ciacola-doc-timeline-track-list"
+        const val STRIP = "ciacola-studio-tab-row"
 
         /** As many presses as the issue's measurement. */
         const val MAX_PRESSES = 60
 
-        /** The stops between the stage and the Animate tab that do not depend on the deck, with room to spare. */
-        const val MAX_STOPS_TO_ANIMATE = 25
+        /** The stops between the stage and the inspector tab strip that do not depend on the deck, with room to spare. */
+        const val MAX_STOPS_TO_STRIP = 25
     }
 }
