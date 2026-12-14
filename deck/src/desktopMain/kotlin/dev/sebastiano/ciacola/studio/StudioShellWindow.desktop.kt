@@ -15,7 +15,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -51,6 +51,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -237,7 +238,7 @@ internal fun StudioShell(
         LocalAudiencePresenting provides (presenting || fullscreen),
     ) {
         val chromeBackground = studioChromeBackground()
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 // Opaque shell paint: the panel colour behind authoring chrome, black behind the stage
@@ -266,12 +267,9 @@ internal fun StudioShell(
                         workspace.userFocusMoveCount++
                     }
                 }
-                .testTag("ciacola-studio-shell"),
+                .testTag("ciacola-studio-shell")
+                .measureShellWidth(workspace),
         ) {
-            val widthDp = maxWidth.value
-            SideEffect {
-                if (workspace.shellWidthDp != widthDp) workspace.shellWidthDp = widthDp
-            }
             Column(modifier = Modifier.fillMaxSize()) {
                 if (chromeVisible) {
                     Box(Modifier.onFocusChanged { appBarFocused = it.hasFocus }.studioFocusRegion(StudioFocusRegion.AppBar)) { appBar() }
@@ -369,6 +367,19 @@ internal fun StudioShell(
             }
         }
     }
+}
+
+/**
+ * Writes the shell's incoming max width to [StudioWorkspaceController.shellWidthDp] in the layout
+ * pass (#236), instead of a `BoxWithConstraints` subcomposition. A window resize does not recompose
+ * the shell. The readers of the inspector's width rules see the new width one frame later, as before.
+ */
+private fun Modifier.measureShellWidth(workspace: StudioWorkspaceController): Modifier = layout { measurable, constraints ->
+    val widthDp = if (constraints.hasBoundedWidth) constraints.maxWidth.toDp().value else Float.POSITIVE_INFINITY
+    // Compare without a read, so this write does not schedule a second measure of the shell.
+    if (Snapshot.withoutReadObservation { workspace.shellWidthDp } != widthDp) workspace.shellWidthDp = widthDp
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
 /** Shell background: the chrome panel colour while authoring, black while presenting. */
