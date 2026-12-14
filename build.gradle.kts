@@ -8,6 +8,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.gradle.api.tasks.Internal
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.testing.TestDescriptor
@@ -70,19 +71,29 @@ class CiacolaWatchdogJvmArgProvider(
 /**
  * Dumps stacks and kills hung test worker JVMs matching [marker].
  * Ciacola's test tasks run with default `maxParallelForks = 1` (single worker JVM per token).
+ *
+ * The test workers are child processes of the Gradle daemon that runs this code, so it looks at
+ * the daemon's own descendants first. A process can always see and signal its own children, even
+ * when the daemon runs in a restricted environment. Other processes and `ps` are the fallback.
  */
 fun dumpAndKillWorkerProcesses(marker: String, toolchainHome: File?) {
     val selfPid = ProcessHandle.current().pid()
     val handles = LinkedHashMap<Long, ProcessHandle>()
+    fun matches(ph: ProcessHandle): Boolean {
+        val info = ph.info()
+        val cmdLineMatches = info.commandLine().map { it.contains(marker) }.orElse(false)
+        val argsMatch = info.arguments().map { args -> args.any { it.contains(marker) } }.orElse(false)
+        return cmdLineMatches || argsMatch
+    }
     runCatching {
+        ProcessHandle.current().descendants().forEach { ph ->
+            if (ph.isAlive && matches(ph)) handles[ph.pid()] = ph
+        }
+    }
+    if (handles.isEmpty()) runCatching {
         ProcessHandle.allProcesses().forEach { ph ->
             if (ph.pid() == selfPid || !ph.isAlive) return@forEach
-            val info = ph.info()
-            val cmdLineMatches = info.commandLine().map { it.contains(marker) }.orElse(false)
-            val argsMatch = info.arguments().map { args -> args.any { it.contains(marker) } }.orElse(false)
-            if (cmdLineMatches || argsMatch) {
-                handles[ph.pid()] = ph
-            }
+            if (matches(ph)) handles[ph.pid()] = ph
         }
     }
     if (handles.isEmpty()) {
@@ -118,10 +129,13 @@ fun dumpAndKillWorkerProcesses(marker: String, toolchainHome: File?) {
         ?: "jstack"
 
     for ((pid, ph) in handles) {
+        // The worker's own java binary has jstack next to it.
+        val workerJstack = ph.info().command().map { File(it).resolveSibling("jstack") }.orElse(null)
+            ?.takeIf { it.canExecute() }?.absolutePath
         runCatching {
             val stackFile = File.createTempFile("ciacola-watchdog-jstack-$pid-", ".txt")
             try {
-                val jstackProc = ProcessBuilder(jstackBin, pid.toString())
+                val jstackProc = ProcessBuilder(workerJstack ?: jstackBin, pid.toString())
                     .redirectErrorStream(true)
                     .redirectOutput(stackFile)
                     .start()
@@ -137,6 +151,11 @@ fun dumpAndKillWorkerProcesses(marker: String, toolchainHome: File?) {
             }
         }
         runCatching { ph.destroyForcibly() }
+        val exited = runCatching { ph.onExit().get(10, TimeUnit.SECONDS); true }.getOrDefault(!ph.isAlive)
+        System.err.println("[TEST-TIMEOUT] killed worker PID $pid: ${if (exited) "it exited" else "it is STILL ALIVE"}")
+    }
+    if (handles.isEmpty()) {
+        System.err.println("[TEST-TIMEOUT] found no worker process with marker $marker to kill")
     }
 }
 
@@ -276,12 +295,16 @@ allprojects {
         }
         val hasExplicitTestTimeout = parsedTestTimeout != null
         if (!sckRecording && !isManualVideoExport && (isDeckModule || hasExplicitTestTimeout)) {
-            val defaultTimeoutSeconds = if (name == "spectreTest") 120L else 60L
+            // Each Spectre test has its own runSpectreTest timeout, up to 600 s. This kill is only the
+            // backstop for a test whose own timeout cannot fire, so it must be longer than all of them.
+            // Some rendering tests take more than 70 s on a busy machine, so the other limit is 180 s.
+            val defaultTimeoutSeconds = if (name == "spectreTest") 660L else 180L
             val timeoutSeconds = parsedTestTimeout ?: defaultTimeoutSeconds
             val defaultTaskTimeoutMinutes = if (timeoutSeconds <= 0L) {
                 0L
             } else if (name == "spectreTest") {
-                maxOf(12L, (timeoutSeconds * 12L) / 60L)
+                // The whole real-window suite runs in one JVM and takes more than 25 minutes.
+                90L
             } else {
                 maxOf(10L, (timeoutSeconds * 10L) / 60L)
             }
@@ -299,6 +322,9 @@ allprojects {
                 jvmArgumentProviders.add(CiacolaWatchdogJvmArgProvider(watchdogToken))
                 val taskPath = path
                 val launcherProvider = javaLauncher
+                // Resolved on a Gradle thread in beforeSuite. Reading the provider from the watchdog
+                // thread failed, and that error silently skipped the kill.
+                val toolchainHomeRef = AtomicReference<File?>(null)
 
                 addTestListener(object : TestListener {
                     @Volatile
@@ -307,6 +333,9 @@ allprojects {
 
                     override fun beforeSuite(suite: TestDescriptor) {
                         if (suite.parent == null) {
+                            toolchainHomeRef.set(
+                                runCatching { launcherProvider.orNull?.metadata?.installationPath?.asFile }.getOrNull(),
+                            )
                             scheduler?.shutdownNow()
                             activeTests.clear()
                             scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
@@ -336,10 +365,13 @@ allprojects {
                             System.err.println(
                                 "[TEST-TIMEOUT] $fqName exceeded ${timeoutSeconds}s — dumping stack & killing hung worker"
                             )
-                            dumpAndKillWorkerProcesses(
-                                marker = watchdogMarker,
-                                toolchainHome = launcherProvider.orNull?.metadata?.installationPath?.asFile,
-                            )
+                            // A scheduled task's exception is kept in its future and never printed.
+                            try {
+                                dumpAndKillWorkerProcesses(marker = watchdogMarker, toolchainHome = toolchainHomeRef.get())
+                            } catch (failure: Throwable) {
+                                System.err.println("[TEST-TIMEOUT] could not kill the hung worker: $failure")
+                                failure.printStackTrace()
+                            }
                         }, timeoutSeconds, TimeUnit.SECONDS)
                         activeTests.put(testDescriptor, future)?.cancel(false)
                     }

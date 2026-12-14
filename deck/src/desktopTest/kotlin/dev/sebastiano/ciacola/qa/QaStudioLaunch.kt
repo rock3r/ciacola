@@ -124,11 +124,17 @@ fun launchStudio(
         }
     }
 
-    check(refs.readyLatch.await(15, TimeUnit.SECONDS)) { "Timed out waiting for Ciacola Story ComposeWindow" }
-    if (timelineDetached) {
-        check(refs.detachedReadyLatch.await(10, TimeUnit.SECONDS)) {
-            "Timed out waiting for detached Timeline ComposeWindow"
+    try {
+        awaitStartup(refs.readyLatch, hostThread, what = "the Ciacola Story window")
+        if (timelineDetached) {
+            awaitStartup(refs.detachedReadyLatch, hostThread, what = "the detached Timeline window")
         }
+    } catch (failure: Throwable) {
+        // Close what did start, so a slow start does not leave windows for the next test.
+        val started = listOfNotNull(refs.detachedTimelineWindowRef.get(), refs.storyWindowRef.get())
+        runCatching { closeQaWindowsSafely(started, refs.exitAppRef.getAndSet(null), hostThread) }
+            .exceptionOrNull()?.let(failure::addSuppressed)
+        throw failure
     }
 
     return QaStudio(
@@ -236,3 +242,24 @@ internal class QaStudioHostRefs(preset: DeckThemePreset, initialDeck: DeckEntry,
     val activeDeckHolder = AtomicReference(initialDeck)
     val deckSwitcherRef = AtomicReference<((DeckEntry) -> Unit)?>(null)
 }
+
+/**
+ * Polls [latch] until the QA application opens [what]. It fails early when the host thread ends,
+ * and fails with a clear message after [STARTUP_TIMEOUT_SECONDS] seconds. A loaded Mac can take
+ * much longer than usual to open the first window, so the limit is generous.
+ */
+private fun awaitStartup(latch: CountDownLatch, hostThread: Thread, what: String) {
+    val startedAt = System.nanoTime()
+    val deadline = startedAt + TimeUnit.SECONDS.toNanos(STARTUP_TIMEOUT_SECONDS)
+    while (!latch.await(STARTUP_POLL_MS, TimeUnit.MILLISECONDS)) {
+        val waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+        check(hostThread.isAlive) { "The QA Studio host thread ended after $waitedMs ms, before $what opened" }
+        check(System.nanoTime() < deadline) {
+            "Startup timeout: $what did not open within $STARTUP_TIMEOUT_SECONDS s " +
+                "(host thread state ${hostThread.state}). The machine may be under heavy load."
+        }
+    }
+}
+
+private const val STARTUP_TIMEOUT_SECONDS = 45L
+private const val STARTUP_POLL_MS = 100L
