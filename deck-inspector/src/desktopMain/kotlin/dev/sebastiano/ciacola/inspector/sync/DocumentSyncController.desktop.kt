@@ -121,6 +121,10 @@ class DocumentSyncController(
         isBusy = busy
     }
 
+    internal fun showCloseGuardForTest(state: CloseGuardState.Confirming) {
+        closeGuard = state
+    }
+
     /**
      * Resolves an active conflict with **Keep Studio Version**.
      */

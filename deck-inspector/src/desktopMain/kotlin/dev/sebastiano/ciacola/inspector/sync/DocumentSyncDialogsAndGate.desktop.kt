@@ -371,6 +371,28 @@ fun DocumentCloseGuardDialog(
                 }
             }
         },
+        footer = {
+            OutlinedButton(
+                onClick = { controller.cancelCloseGuard() },
+                enabled = !controller.isBusy,
+                modifier = Modifier
+                    .focusRequester(cancelFocusRequester)
+                    .testTag(SyncUiTestTags.BTN_CANCEL_CLOSE),
+            ) {
+                Text("Cancel", style = buttonTextStyle)
+            }
+            DefaultButton(
+                onClick = {
+                    scope.launch { controller.saveRecoveryCopyAndClose(onAllowClose) }
+                },
+                enabled = !controller.isBusy,
+                modifier = Modifier
+                    .focusRequester(saveAndCloseFocusRequester)
+                    .testTag(SyncUiTestTags.BTN_SAVE_RECOVERY_AND_CLOSE),
+            ) {
+                Text("Save Recovery Copy and Close", style = buttonTextStyle)
+            }
+        },
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -399,7 +421,7 @@ fun DocumentCloseGuardDialog(
         )
         if (guard.errorMessage != null) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
@@ -415,32 +437,6 @@ fun DocumentCloseGuardDialog(
                         color = palette.textNormal,
                     ),
                 )
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(
-                onClick = { controller.cancelCloseGuard() },
-                enabled = !controller.isBusy,
-                modifier = Modifier
-                    .focusRequester(cancelFocusRequester)
-                    .testTag(SyncUiTestTags.BTN_CANCEL_CLOSE),
-            ) {
-                Text("Cancel", style = buttonTextStyle)
-            }
-            DefaultButton(
-                onClick = {
-                    scope.launch { controller.saveRecoveryCopyAndClose(onAllowClose) }
-                },
-                enabled = !controller.isBusy,
-                modifier = Modifier
-                    .focusRequester(saveAndCloseFocusRequester)
-                    .testTag(SyncUiTestTags.BTN_SAVE_RECOVERY_AND_CLOSE),
-            ) {
-                Text("Save Recovery Copy and Close", style = buttonTextStyle)
             }
         }
     }
@@ -732,7 +728,8 @@ const val RECOVERY_PICKER_TITLE = "Open Recovery Copy"
 const val CLOSE_GUARD_TITLE = "Unsaved Changes"
 
 private val RecoveryPickerDialogSize = DpSize(640.dp, 480.dp)
-private val CloseGuardDialogSize = DpSize(520.dp, 180.dp)
+// The close guard fits its height to its text, up to this height. Longer text scrolls.
+private val CloseGuardDialogSize = DpSize(520.dp, 420.dp)
 
 private fun formatMillis(epochMs: Long): String =
     if (epochMs > 0L) RecoveryTimeFormatter.format(Instant.ofEpochMilli(epochMs)) else "unknown time"

@@ -110,6 +110,12 @@ class SyncDialogSpectreTest {
                 val alone = awaitDialog(CLOSE_GUARD_TITLE)
                 assertOwnedModal(alone, owner = window)
                 awaitFocused(SyncUiTestTags.BTN_CANCEL_CLOSE)
+                // The close guard fits its height to its short text: it opens at its maximum height
+                // and then shrinks.
+                automator.waitUntil(description = "the close guard fits its text", timeout = 5.seconds) {
+                    alone.contentPane.height in 80 until 300
+                }
+                settle()
                 capture(alone, "close-guard-$theme")
                 SyntheticInput(alone).tap(KeyEvent.VK_ESCAPE)
                 awaitClosed(alone, CLOSE_GUARD_TITLE)
