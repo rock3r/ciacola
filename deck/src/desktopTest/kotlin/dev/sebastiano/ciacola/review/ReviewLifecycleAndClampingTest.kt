@@ -13,6 +13,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.dragAndDrop
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -367,7 +369,11 @@ class ReviewLifecycleAndClampingTest {
         onNodeWithTag("ciacola-review-trash-restore-banner", useUnmergedTree = true).assertIsDisplayed()
 
         // Undo restores the comment intact!
-        onNodeWithTag("ciacola-review-restore-trash-button", useUnmergedTree = true).performClick()
+        // The notice is a stock Jewel inline banner; Undo is its link action (#214).
+        onNode(
+            hasText("Undo") and hasAnyAncestor(hasTestTag("ciacola-review-trash-restore-banner")),
+            useUnmergedTree = true,
+        ).performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 }
         waitForIdle()
         assertEquals("Never silently drop me", store.comments.toList().single().note)

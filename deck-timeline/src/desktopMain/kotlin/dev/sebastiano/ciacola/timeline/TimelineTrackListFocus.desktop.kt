@@ -1,16 +1,17 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import dev.bnorm.storyboard.easel.isEnterKey
-import dev.sebastiano.ciacola.ui.LocalStudioMotion
-import dev.sebastiano.ciacola.ui.studioScrollToItem
 import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import kotlinx.coroutines.flow.first
 
 /**
  * A click on a track row, or `Enter` on the highlighted row of the track list: select the row (a loop
@@ -74,19 +75,48 @@ internal fun Modifier.trackListFocusGroup(
 /**
  * Scrolls the highlighted row fully into view while the track list holds focus: when Tab brings focus
  * back after the list was scrolled away, and on each arrow move. Focus belongs to the list, not to the
- * row, so Compose does not bring the row into view by itself.
+ * row, so Compose does not bring the row into view by itself. The scroll is instant, as in a desktop
+ * list (#214).
  */
 @Composable
 internal fun RevealRovingTrackRow(roving: RovingFocusState, listState: LazyListState) {
-    val motion = LocalStudioMotion.current
     LaunchedEffect(roving.current, roving.hasFocus) {
         if (!roving.hasFocus) return@LaunchedEffect
-        val index = roving.current
-        val info = listState.layoutInfo
-        if (index !in 0 until info.totalItemsCount) return@LaunchedEffect
-        val item = info.visibleItemsInfo.firstOrNull { it.index == index }
-        val fullyVisible = item != null &&
-            item.offset >= info.viewportStartOffset && item.offset + item.size <= info.viewportEndOffset
-        if (!fullyVisible) listState.studioScrollToItem(index, motion)
+        listState.revealItemInstantly(roving.current)
     }
+}
+
+/**
+ * Brings item [index] fully into view at once, and scrolls only as far as it must: a row below the
+ * viewport ends at its bottom edge, a row above it starts at its top edge, and a row already in full
+ * view does not move. Keyboard and selection moves in the track list use this, so the row the user
+ * moved to is on screen in the same frame (#214). Scrolls that follow playback keep their own path.
+ */
+internal suspend fun LazyListState.revealItemInstantly(index: Int) {
+    if (index < 0) return
+    // A list that was just composed has no layout yet, so its item count reads 0. Wait for the first
+    // layout instead of dropping the reveal: a panel that opens with a selection reveals its row.
+    if (layoutInfo.totalItemsCount == 0) snapshotFlow { layoutInfo.totalItemsCount }.first { it > 0 }
+    val info = layoutInfo
+    if (index !in 0 until info.totalItemsCount) return
+    val viewportStart = info.viewportStartOffset
+    val viewportEnd = info.viewportEndOffset
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index }
+    if (item != null) {
+        val start = item.offset
+        val end = item.offset + item.size
+        when {
+            start < viewportStart || end - start > viewportEnd - viewportStart -> scrollBy((start - viewportStart).toFloat())
+            end > viewportEnd -> scrollBy((end - viewportEnd).toFloat())
+        }
+        return
+    }
+    val firstVisible = info.visibleItemsInfo.firstOrNull()?.index ?: 0
+    scrollToItem(index)
+    if (index < firstVisible) return
+    // The row was below the viewport. It is now at the top edge, or lower when the list ends soon
+    // after it, so move it down until its end meets the bottom edge.
+    val placed = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val gap = layoutInfo.viewportEndOffset - (placed.offset + placed.size)
+    if (gap > 0 && placed.size <= layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset) scrollBy(-gap.toFloat())
 }

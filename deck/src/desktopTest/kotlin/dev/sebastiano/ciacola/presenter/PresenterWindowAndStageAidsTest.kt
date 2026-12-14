@@ -195,10 +195,10 @@ class PresenterWindowAndStageAidsTest {
         onNodeWithText("NEXT BUILD", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithTag("ciacola-presenter-notes-content").assertIsDisplayed()
 
-        // Readiness banner is visible with Close Tools button and disappears once Studio/Inspect are closed.
+        // The readiness banner is a stock Jewel warning banner with a Close Tools link (#214). The link
+        // closes Studio and Inspect, and the banner goes away.
         onNodeWithTag("ciacola-presenter-readiness-banner").assertIsDisplayed()
-        onNodeWithText("Close Tools", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithTag("ciacola-presenter-clean-show-button").performClick()
+        onNodeWithText("Close Tools", useUnmergedTree = true).assertIsDisplayed().performClick()
         waitForIdle()
         assertFalse(studioOpen, "Enter Clean Show Mode must close Studio")
         assertFalse(inspectOpen, "Enter Clean Show Mode must disable Inspect")

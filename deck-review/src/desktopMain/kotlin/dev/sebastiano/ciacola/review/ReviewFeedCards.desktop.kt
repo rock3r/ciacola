@@ -66,9 +66,9 @@ import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconActionButton
-import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.InlineErrorBanner
+import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
@@ -315,43 +315,24 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
 
         val lastTrashed = store.trashedComments.lastOrNull()
         if (lastTrashed != null) {
-            Row(
+            // A stock Jewel inline banner (#214). Its actions read the store when clicked, because
+            // Jewel 0.42 remembers banner actions from the first composition only.
+            val discardedText = "Discarded (${store.trashedComments.size}): “${lastTrashed.note}”"
+            InlineInformationBanner(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 6.dp)
-                    .border(1.dp, globalColors.borders.normal, RoundedCornerShape(InspectorTokens.Corner))
-                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
                     .testTag("ciacola-review-trash-restore-banner"),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                linkActions = { action(TRASH_UNDO_LABEL) { store.restoreLastDeleted() } },
+                iconActions = {
+                    iconAction(AllIconsKeys.General.Close, TRASH_DISMISS_LABEL, TRASH_DISMISS_LABEL) {
+                        store.trashedComments.lastOrNull()?.let { store.dismissTrashItem(it.id) }
+                    }
+                },
+                textStyle = inspectorBodyStyle(),
             ) {
-                Text(
-                    text = "Discarded (${store.trashedComments.size}): “${lastTrashed.note}”",
-                    style = inspectorBodyStyle(),
-                    color = globalColors.text.normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Tooltip(tooltip = { Text("Restore the most recently discarded comment") }) {
-                    OutlinedButton(
-                        onClick = { store.restoreLastDeleted() },
-                        modifier = Modifier.testTag("ciacola-review-restore-trash-button"),
-                    ) {
-                        Text("Undo", style = inspectorBodyStyle())
-                    }
-                }
-                Tooltip(tooltip = { Text("Dismiss undo notice") }) {
-                    IconButton(
-                        onClick = { store.dismissTrashItem(lastTrashed.id) },
-                        modifier = Modifier.size(20.dp),
-                    ) {
-                        Icon(
-                            key = AllIconsKeys.General.Close,
-                            contentDescription = "Dismiss undo notice",
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
+                Tooltip(tooltip = { Text("$discardedText\n$TRASH_UNDO_DETAIL") }) {
+                    Text(text = discardedText, style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -811,3 +792,7 @@ private fun ReviewCommentRowCard(
         }
     }
 }
+
+internal const val TRASH_UNDO_LABEL = "Undo"
+internal const val TRASH_DISMISS_LABEL = "Dismiss undo notice"
+private const val TRASH_UNDO_DETAIL = "Undo restores the most recently discarded comment."
