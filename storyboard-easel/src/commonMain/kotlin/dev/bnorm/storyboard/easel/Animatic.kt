@@ -227,9 +227,15 @@ class Animatic internal constructor(
         private set(value) {
             // Unfreezing means the frame the animatic now rests on has not reached the screen yet.
             if (settlingState && !value) liveFramePresented = false
+            // The stage keeps the frame it showed when it froze, so it keeps that frame's position too.
+            if (!settlingState && value) frozenPosition = livePresentedPosition()
+            if (settlingState && !value) frozenPosition = null
             settlingState = value
         }
     private var settlingState by mutableStateOf(false)
+
+    /** The [presentedPosition] of the frame [Easel] keeps showing while [scrubSettling]. */
+    private var frozenPosition by mutableStateOf<PresentedPosition?>(null)
 
     /**
      * Whether [Easel] has recorded a live (non-settling) frame since the presented frame was last
@@ -766,11 +772,29 @@ class Animatic internal constructor(
     val targetIndex: Storyboard.Index get() = targetState.index
 
     /**
+     * The position of the frame visibly presented on stage. While [scrubSettling], [Easel] keeps
+     * showing the frame from before the settle, so this keeps that frame's position: the settle
+     * frames move the transition to the new segment before [currentIndex] and [targetIndex] follow,
+     * and reading them then would report the previous build step for a few frames.
+     */
+    val presentedPosition: PresentedPosition
+        get() = frozenPosition ?: livePresentedPosition()
+
+    private fun livePresentedPosition(): PresentedPosition {
+        val fraction = activeFraction
+        return PresentedPosition(
+            fromStateIndex = activeFromStateIndex,
+            fraction = fraction,
+            index = if (fraction <= 0f) currentIndex else targetIndex,
+        )
+    }
+
+    /**
      * Storyboard index visibly presented on stage: [currentIndex] when resting at the start of a
-     * segment (`activeFraction <= 0f`), otherwise [targetIndex].
+     * segment (`activeFraction <= 0f`), otherwise [targetIndex]. See [presentedPosition].
      */
     val presentedIndex: Storyboard.Index
-        get() = if (activeFraction <= 0f) currentIndex else targetIndex
+        get() = presentedPosition.index
 
     /** Effective duration of the active transition segment in nanoseconds (0 when resting). */
     val activeSegmentDurationNanos: Long
