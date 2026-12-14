@@ -88,6 +88,8 @@ import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
+import dev.sebastiano.ciacola.ui.StudioScrollGutter
+import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
@@ -107,7 +109,6 @@ import org.jetbrains.jewel.ui.component.ProvideSearchMatchState
 import org.jetbrains.jewel.ui.component.SpeedSearchArea
 import org.jetbrains.jewel.ui.component.SpeedSearchState
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.component.rememberSpeedSearchState
 import org.jetbrains.jewel.ui.component.search.highlightSpeedSearchMatches
 import org.jetbrains.jewel.ui.component.search.highlightTextSearch
@@ -378,7 +379,7 @@ internal fun DocumentLayersTree(
                         itemLabel = { names.getOrElse(it) { "" } },
                     ) { index, event -> controller.selectNode(rows[index].node.id, additive = event.isShiftPressed) }
                     .testTag("ciacola-doc-layers-list")
-                    .padding(end = 10.dp),
+                    .padding(end = StudioScrollGutter.ContentEnd),
             ) {
                 itemsIndexed(rows, key = { _, row -> row.node.id }, contentType = { _, _ -> LayerRowContentType }) { index, row ->
                     LayerTreeItem(
@@ -388,10 +389,7 @@ internal fun DocumentLayersTree(
                 }
             }
             if (rows.size * LAYER_ROW_HEIGHT_DP > LAYERS_MAX_HEIGHT_DP) {
-                VerticalScrollbar(
-                    scrollState = listState,
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                )
+                StudioVerticalScrollbar(listState, Modifier.testTag("ciacola-doc-layers-scrollbar"))
             }
         }
     }

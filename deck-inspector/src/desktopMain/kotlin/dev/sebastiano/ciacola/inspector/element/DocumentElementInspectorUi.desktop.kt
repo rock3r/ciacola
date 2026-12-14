@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +48,8 @@ import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
+import dev.sebastiano.ciacola.ui.StudioScrollGutter
+import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
@@ -62,7 +63,6 @@ import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.InlineWarningBanner
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /** Copies [text] to the system clipboard; returns `false` when no clipboard is available (headless). */
@@ -137,7 +137,7 @@ private fun ElementInspectorContent(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scroll)
-                    .padding(bottom = 32.dp, end = 8.dp),
+                    .padding(bottom = 32.dp, end = StudioScrollGutter.ContentEnd),
             ) {
                 RemapNoticeBanner(controller)
                 DocumentLayersTree(controller)
@@ -231,13 +231,7 @@ private fun ElementInspectorContent(
                         .testTag("ciacola-doc-inspector-bottom-fade"),
                 )
             }
-            VerticalScrollbar(
-                scrollState = scroll,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp, horizontal = 2.dp),
-            )
+            StudioVerticalScrollbar(scroll, Modifier.testTag("ciacola-doc-element-inspector-scrollbar"))
         }
     }
 }
