@@ -13,6 +13,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -36,6 +37,7 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
+import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -49,15 +51,24 @@ class SlideReviewWindow(
     initialAnimatic: Animatic,
     val store: ReviewCommentStore,
     val stageCoordinator: ReviewStageCoordinator,
-    var currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
-    var timelineDockedProvider: () -> Boolean = { false },
-    var onToggleTimeline: (() -> Unit)? = null,
-    var deckIdProvider: () -> String? = { null },
-    var deckFilePathProvider: () -> String? = { null },
-    var slideIdProvider: ((sceneIndex: Int) -> String?)? = null,
+    currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
+    timelineDockedProvider: () -> Boolean = { false },
+    onToggleTimeline: (() -> Unit)? = null,
+    deckIdProvider: () -> String? = { null },
+    deckFilePathProvider: () -> String? = { null },
+    slideIdProvider: ((sceneIndex: Int) -> String?)? = null,
 ) : EaselWindow {
     var animatic: Animatic by mutableStateOf(initialAnimatic)
         internal set
+
+    // Snapshot state, so the overlay and the panel follow a change that [rememberSlideReviewWindow]
+    // makes once the frame is applied (#228). They compare by identity: a lambda has no other equality.
+    var currentPresetProvider: () -> DeckThemePreset by mutableStateOf(currentPresetProvider, referentialEqualityPolicy())
+    var timelineDockedProvider: () -> Boolean by mutableStateOf(timelineDockedProvider, referentialEqualityPolicy())
+    var onToggleTimeline: (() -> Unit)? by mutableStateOf(onToggleTimeline, referentialEqualityPolicy())
+    var deckIdProvider: () -> String? by mutableStateOf(deckIdProvider, referentialEqualityPolicy())
+    var deckFilePathProvider: () -> String? by mutableStateOf(deckFilePathProvider, referentialEqualityPolicy())
+    var slideIdProvider: ((sceneIndex: Int) -> String?)? by mutableStateOf(slideIdProvider, referentialEqualityPolicy())
 
     override val name: String = "Review"
 
@@ -159,26 +170,31 @@ fun rememberSlideReviewWindow(
     deckIdProvider: () -> String? = { null },
     deckFilePathProvider: () -> String? = { null },
     slideIdProvider: ((sceneIndex: Int) -> String?)? = null,
-): SlideReviewWindow = remember(store, stageCoordinator) {
-    SlideReviewWindow(
-        initialAnimatic = animatic,
-        store = store,
-        stageCoordinator = stageCoordinator,
-        currentPresetProvider = currentPresetProvider,
-        timelineDockedProvider = timelineDockedProvider,
-        onToggleTimeline = onToggleTimeline,
-        deckIdProvider = deckIdProvider,
-        deckFilePathProvider = deckFilePathProvider,
-        slideIdProvider = slideIdProvider,
-    )
-}.also {
-    it.animatic = animatic
-    it.currentPresetProvider = currentPresetProvider
-    it.timelineDockedProvider = timelineDockedProvider
-    it.onToggleTimeline = onToggleTimeline
-    it.deckIdProvider = deckIdProvider
-    it.deckFilePathProvider = deckFilePathProvider
-    it.slideIdProvider = slideIdProvider
+): SlideReviewWindow {
+    val window = remember(store, stageCoordinator) {
+        SlideReviewWindow(
+            initialAnimatic = animatic,
+            store = store,
+            stageCoordinator = stageCoordinator,
+            currentPresetProvider = currentPresetProvider,
+            timelineDockedProvider = timelineDockedProvider,
+            onToggleTimeline = onToggleTimeline,
+            deckIdProvider = deckIdProvider,
+            deckFilePathProvider = deckFilePathProvider,
+            slideIdProvider = slideIdProvider,
+        )
+    }
+    // The fields change once the frame is applied, never while composing (#228).
+    ApplyChangedArguments(store, stageCoordinator) {
+        write(animatic) { window.animatic = it }
+        write(currentPresetProvider) { window.currentPresetProvider = it }
+        write(timelineDockedProvider) { window.timelineDockedProvider = it }
+        write(onToggleTimeline) { window.onToggleTimeline = it }
+        write(deckIdProvider) { window.deckIdProvider = it }
+        write(deckFilePathProvider) { window.deckFilePathProvider = it }
+        write(slideIdProvider) { window.slideIdProvider = it }
+    }
+    return window
 }
 
 @OptIn(ExperimentalFoundationApi::class)

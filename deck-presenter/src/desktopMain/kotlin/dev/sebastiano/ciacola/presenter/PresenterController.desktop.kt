@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import dev.bnorm.storyboard.AdvanceDirection
@@ -175,34 +176,51 @@ class PresenterTimerState(
 @Stable
 class PresenterController(
     initialAnimatic: Animatic,
-    internal var speakerNotesProvider: (Storyboard) -> DeckSpeakerNotes? = {
+    speakerNotesProvider: (Storyboard) -> DeckSpeakerNotes? = {
         StoryboardSpeakerNotesRegistry.forStoryboard(it)
     },
-    internal var isStudioOpenProvider: () -> Boolean = { false },
-    internal var isStageAuthoringChromeOpenProvider: (() -> Boolean)? = null,
-    internal var isInspectOpenProvider: () -> Boolean = { false },
-    internal var openAuthoringToolsProvider: () -> List<String> = { emptyList() },
-    internal var onEnterCleanShowModeAction: () -> Unit = {},
-    internal var isExternalTextInputActiveProvider: () -> Boolean = { false },
-    internal var onRestoreStageFocus: () -> Unit = {},
-    internal var previewStoryboardProvider: (() -> Storyboard)? = null,
-    internal var nextPreviewStoryboardProvider: (() -> Storyboard)? = null,
-    internal var documentProvider: (() -> DeckDocument?)? = null,
+    isStudioOpenProvider: () -> Boolean = { false },
+    isStageAuthoringChromeOpenProvider: (() -> Boolean)? = null,
+    isInspectOpenProvider: () -> Boolean = { false },
+    openAuthoringToolsProvider: () -> List<String> = { emptyList() },
+    onEnterCleanShowModeAction: () -> Unit = {},
+    isExternalTextInputActiveProvider: () -> Boolean = { false },
+    onRestoreStageFocus: () -> Unit = {},
+    previewStoryboardProvider: (() -> Storyboard)? = null,
+    nextPreviewStoryboardProvider: (() -> Storyboard)? = null,
+    documentProvider: (() -> DeckDocument?)? = null,
     /**
      * Persists an inline speaker-notes edit into `beats[beatIndex].notes` of slide `slideId`
      * (`null` clears the note). When `null`, notes are read-only in Presenter View.
      */
-    internal var onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? = null,
+    onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? = null,
     /** `true` while notes editing is temporarily unavailable (e.g. a deck switch/quit is in flight). */
-    internal var notesEditingBlockedProvider: () -> Boolean = { false },
+    notesEditingBlockedProvider: () -> Boolean = { false },
     initialNotesFontSizeSp: Float = DEFAULT_NOTES_FONT_SP,
-    internal var onNotesFontSizeChanged: ((Float) -> Unit)? = null,
+    onNotesFontSizeChanged: ((Float) -> Unit)? = null,
     private val displayRouter: DisplayRoutingAdapter = AwtDisplayRouter(),
     timerClockMillis: () -> Long = System::currentTimeMillis,
     private val wallClockProvider: () -> String = { LocalTime.now().format(WALL_CLOCK_FORMATTER) },
 ) {
     var animatic: Animatic by mutableStateOf(initialAnimatic)
         internal set
+
+    // Snapshot state, so composition follows a change that [rememberPresenterWindow] makes once the
+    // frame is applied (#228). They compare by identity: a lambda has no other equality.
+    internal var speakerNotesProvider: (Storyboard) -> DeckSpeakerNotes? by mutableStateOf(speakerNotesProvider, referentialEqualityPolicy())
+    internal var isStudioOpenProvider: () -> Boolean by mutableStateOf(isStudioOpenProvider, referentialEqualityPolicy())
+    internal var isStageAuthoringChromeOpenProvider: (() -> Boolean)? by mutableStateOf(isStageAuthoringChromeOpenProvider, referentialEqualityPolicy())
+    internal var isInspectOpenProvider: () -> Boolean by mutableStateOf(isInspectOpenProvider, referentialEqualityPolicy())
+    internal var openAuthoringToolsProvider: () -> List<String> by mutableStateOf(openAuthoringToolsProvider, referentialEqualityPolicy())
+    internal var onEnterCleanShowModeAction: () -> Unit by mutableStateOf(onEnterCleanShowModeAction, referentialEqualityPolicy())
+    internal var isExternalTextInputActiveProvider: () -> Boolean by mutableStateOf(isExternalTextInputActiveProvider, referentialEqualityPolicy())
+    internal var onRestoreStageFocus: () -> Unit by mutableStateOf(onRestoreStageFocus, referentialEqualityPolicy())
+    internal var previewStoryboardProvider: (() -> Storyboard)? by mutableStateOf(previewStoryboardProvider, referentialEqualityPolicy())
+    internal var nextPreviewStoryboardProvider: (() -> Storyboard)? by mutableStateOf(nextPreviewStoryboardProvider, referentialEqualityPolicy())
+    internal var documentProvider: (() -> DeckDocument?)? by mutableStateOf(documentProvider, referentialEqualityPolicy())
+    internal var onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? by mutableStateOf(onSaveSpeakerNote, referentialEqualityPolicy())
+    internal var notesEditingBlockedProvider: () -> Boolean by mutableStateOf(notesEditingBlockedProvider, referentialEqualityPolicy())
+    internal var onNotesFontSizeChanged: ((Float) -> Unit)? by mutableStateOf(onNotesFontSizeChanged, referentialEqualityPolicy())
 
     val timer = PresenterTimerState(timerClockMillis)
 

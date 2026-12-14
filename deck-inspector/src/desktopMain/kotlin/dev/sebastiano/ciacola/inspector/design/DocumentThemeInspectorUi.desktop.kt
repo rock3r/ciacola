@@ -29,6 +29,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -81,6 +82,7 @@ import dev.sebastiano.ciacola.syntax.SyntaxTokenKind
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
+import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -928,18 +930,35 @@ private fun ThemePalettesEditorSection(
  * (document theme selector + reduced motion & ambient loop controls).
  */
 class DocumentThemeInspectorWindow(
-    var controller: DocumentThemeInspectorController,
-    var isDarkProvider: () -> Boolean = { true },
-    var currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
-    var systemReducedMotionProvider: () -> Boolean = { false },
-    var ambientLoopsPausedProvider: () -> Boolean = { false },
-    var onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
-    var onToggleAmbientLoopsPaused: (Boolean) -> Unit = {},
-    var isEditorShownProvider: () -> Boolean = { false },
-    var onToggleEditor: () -> Unit = {},
-    var onPickDeckFileToCopyThemes: (() -> Path?)? = null,
-    var onPickCodeSchemeFile: (() -> Path?)? = null,
+    controller: DocumentThemeInspectorController,
+    isDarkProvider: () -> Boolean = { true },
+    currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
+    systemReducedMotionProvider: () -> Boolean = { false },
+    ambientLoopsPausedProvider: () -> Boolean = { false },
+    onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
+    onToggleAmbientLoopsPaused: (Boolean) -> Unit = {},
+    isEditorShownProvider: () -> Boolean = { false },
+    onToggleEditor: () -> Unit = {},
+    onPickDeckFileToCopyThemes: (() -> Path?)? = null,
+    onPickCodeSchemeFile: (() -> Path?)? = null,
 ) : EaselWindow {
+    // Snapshot state, so the menu and the content follow a change that
+    // [rememberDocumentThemeInspectorWindow] makes once the frame is applied (#228). They compare by
+    // identity: a lambda has no other equality.
+    var controller: DocumentThemeInspectorController by mutableStateOf(controller, referentialEqualityPolicy())
+    var isDarkProvider: () -> Boolean by mutableStateOf(isDarkProvider, referentialEqualityPolicy())
+    var currentMotionModeProvider: () -> ReducedMotionMode by
+        mutableStateOf(currentMotionModeProvider, referentialEqualityPolicy())
+    var systemReducedMotionProvider: () -> Boolean by mutableStateOf(systemReducedMotionProvider, referentialEqualityPolicy())
+    var ambientLoopsPausedProvider: () -> Boolean by mutableStateOf(ambientLoopsPausedProvider, referentialEqualityPolicy())
+    var onSelectMotionMode: (ReducedMotionMode) -> Unit by mutableStateOf(onSelectMotionMode, referentialEqualityPolicy())
+    var onToggleAmbientLoopsPaused: (Boolean) -> Unit by
+        mutableStateOf(onToggleAmbientLoopsPaused, referentialEqualityPolicy())
+    var isEditorShownProvider: () -> Boolean by mutableStateOf(isEditorShownProvider, referentialEqualityPolicy())
+    var onToggleEditor: () -> Unit by mutableStateOf(onToggleEditor, referentialEqualityPolicy())
+    var onPickDeckFileToCopyThemes: (() -> Path?)? by mutableStateOf(onPickDeckFileToCopyThemes, referentialEqualityPolicy())
+    var onPickCodeSchemeFile: (() -> Path?)? by mutableStateOf(onPickCodeSchemeFile, referentialEqualityPolicy())
+
     override val name: String = "Theme"
     override val initialSize: DpSize = DpSize(440.dp, 680.dp)
     override val minimumSize: DpSize = DpSize(360.dp, 460.dp)
@@ -1010,32 +1029,37 @@ fun rememberDocumentThemeInspectorWindow(
     onToggleEditor: () -> Unit = {},
     onPickDeckFileToCopyThemes: (() -> Path?)? = null,
     onPickCodeSchemeFile: (() -> Path?)? = null,
-): DocumentThemeInspectorWindow = remember {
-    DocumentThemeInspectorWindow(
-        controller = controller,
-        isDarkProvider = isDarkProvider,
-        currentMotionModeProvider = currentMotionModeProvider,
-        systemReducedMotionProvider = systemReducedMotionProvider,
-        ambientLoopsPausedProvider = ambientLoopsPausedProvider,
-        onSelectMotionMode = onSelectMotionMode,
-        onToggleAmbientLoopsPaused = onToggleAmbientLoopsPaused,
-        isEditorShownProvider = isEditorShownProvider,
-        onToggleEditor = onToggleEditor,
-        onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes,
-        onPickCodeSchemeFile = onPickCodeSchemeFile,
-    )
-}.also {
-    it.controller = controller
-    it.isDarkProvider = isDarkProvider
-    it.currentMotionModeProvider = currentMotionModeProvider
-    it.systemReducedMotionProvider = systemReducedMotionProvider
-    it.ambientLoopsPausedProvider = ambientLoopsPausedProvider
-    it.onSelectMotionMode = onSelectMotionMode
-    it.onToggleAmbientLoopsPaused = onToggleAmbientLoopsPaused
-    it.isEditorShownProvider = isEditorShownProvider
-    it.onToggleEditor = onToggleEditor
-    it.onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes
-    it.onPickCodeSchemeFile = onPickCodeSchemeFile
+): DocumentThemeInspectorWindow {
+    val window = remember {
+        DocumentThemeInspectorWindow(
+            controller = controller,
+            isDarkProvider = isDarkProvider,
+            currentMotionModeProvider = currentMotionModeProvider,
+            systemReducedMotionProvider = systemReducedMotionProvider,
+            ambientLoopsPausedProvider = ambientLoopsPausedProvider,
+            onSelectMotionMode = onSelectMotionMode,
+            onToggleAmbientLoopsPaused = onToggleAmbientLoopsPaused,
+            isEditorShownProvider = isEditorShownProvider,
+            onToggleEditor = onToggleEditor,
+            onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes,
+            onPickCodeSchemeFile = onPickCodeSchemeFile,
+        )
+    }
+    // The fields change once the frame is applied, never while composing (#228).
+    ApplyChangedArguments {
+        write(controller) { window.controller = it }
+        write(isDarkProvider) { window.isDarkProvider = it }
+        write(currentMotionModeProvider) { window.currentMotionModeProvider = it }
+        write(systemReducedMotionProvider) { window.systemReducedMotionProvider = it }
+        write(ambientLoopsPausedProvider) { window.ambientLoopsPausedProvider = it }
+        write(onSelectMotionMode) { window.onSelectMotionMode = it }
+        write(onToggleAmbientLoopsPaused) { window.onToggleAmbientLoopsPaused = it }
+        write(isEditorShownProvider) { window.isEditorShownProvider = it }
+        write(onToggleEditor) { window.onToggleEditor = it }
+        write(onPickDeckFileToCopyThemes) { window.onPickDeckFileToCopyThemes = it }
+        write(onPickCodeSchemeFile) { window.onPickCodeSchemeFile = it }
+    }
+    return window
 }
 
 /** Which header controls the Theme sheet shows for the deck's theme set. */

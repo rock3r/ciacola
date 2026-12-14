@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -24,6 +25,7 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -38,15 +40,22 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  */
 class PresenterWindow(
     val controller: PresenterController,
-    var currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
-    var onRestoreStageFocus: () -> Boolean = { false },
+    currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
+    onRestoreStageFocus: () -> Boolean = { false },
+    commandBindings: Modifier? = null,
+) : EaselWindow {
+    // Snapshot state, so the window follows a change that [rememberPresenterWindow] makes once the
+    // frame is applied (#228). They compare by identity: a lambda has no other equality.
+    var currentPresetProvider: () -> DeckThemePreset by mutableStateOf(currentPresetProvider, referentialEqualityPolicy())
+    var onRestoreStageFocus: () -> Boolean by mutableStateOf(onRestoreStageFocus, referentialEqualityPolicy())
+
     /**
      * Window-global commands (Studio's mode, panel and undo keys) bound in this window too, or
      * `null` when the app has none. When set, `F2` reaches the window through them, so the menu
      * item carries no accelerator of its own.
      */
-    var commandBindings: Modifier? = null,
-) : EaselWindow {
+    var commandBindings: Modifier? by mutableStateOf(commandBindings, referentialEqualityPolicy())
+
     /**
      * Wraps this window's own content. The app uses it to run work that needs this window's frame
      * clock, such as ticking the ambient loop clock that the slide previews read.
@@ -76,7 +85,7 @@ class PresenterWindow(
     override val decorator: ContentDecorator = ContentDecorator { content ->
         PresenterStageDecorator(
             controller = controller,
-            onRestoreStageFocus = onRestoreStageFocus,
+            onRestoreStageFocus = this@PresenterWindow.onRestoreStageFocus,
             content = content,
         )
     }
@@ -231,36 +240,42 @@ fun rememberPresenterWindow(
             initialNotesFontSizeSp = initialNotesFontSizeSp,
             onNotesFontSizeChanged = onNotesFontSizeChanged,
             displayRouter = displayRouter,
-        )
-    }.also {
-        it.animatic = animatic
-        it.speakerNotesProvider = speakerNotesProvider
-        it.isStudioOpenProvider = isStudioOpenProvider
-        it.isStageAuthoringChromeOpenProvider = isStageAuthoringChromeOpenProvider
-        it.isInspectOpenProvider = isInspectOpenProvider
-        it.openAuthoringToolsProvider = openAuthoringToolsProvider
-        it.onEnterCleanShowModeAction = onEnterCleanShowMode
-        it.isExternalTextInputActiveProvider = isExternalTextInputActiveProvider
-        it.onRestoreStageFocus = { onRestoreStageFocus() }
-        it.previewStoryboardProvider = previewStoryboardProvider
-        it.nextPreviewStoryboardProvider = nextPreviewStoryboardProvider
-        it.documentProvider = documentProvider
-        it.onSaveSpeakerNote = onSaveSpeakerNote
-        it.notesEditingBlockedProvider = notesEditingBlockedProvider
-        it.onNotesFontSizeChanged = onNotesFontSizeChanged
-        if (presentScreenMemory != null) it.presentScreenMemory = presentScreenMemory
+        ).apply {
+            if (presentScreenMemory != null) this.presentScreenMemory = presentScreenMemory
+        }
     }
-
-    return remember(controller) {
+    val window = remember(controller) {
         PresenterWindow(
             controller = controller,
             currentPresetProvider = currentPresetProvider,
             onRestoreStageFocus = onRestoreStageFocus,
             commandBindings = commandBindings,
         )
-    }.also {
-        it.currentPresetProvider = currentPresetProvider
-        it.onRestoreStageFocus = onRestoreStageFocus
-        it.commandBindings = commandBindings
     }
+    // The controller and the window change once the frame is applied, never while composing (#228).
+    // Their fields are snapshot state, so the Presenter view and the stage overlays follow the change.
+    ApplyChangedArguments {
+        write(animatic) { controller.animatic = it }
+        write(speakerNotesProvider) { controller.speakerNotesProvider = it }
+        write(isStudioOpenProvider) { controller.isStudioOpenProvider = it }
+        write(isStageAuthoringChromeOpenProvider) { controller.isStageAuthoringChromeOpenProvider = it }
+        write(isInspectOpenProvider) { controller.isInspectOpenProvider = it }
+        write(openAuthoringToolsProvider) { controller.openAuthoringToolsProvider = it }
+        write(onEnterCleanShowMode) { controller.onEnterCleanShowModeAction = it }
+        write(isExternalTextInputActiveProvider) { controller.isExternalTextInputActiveProvider = it }
+        write(onRestoreStageFocus) { restore -> controller.onRestoreStageFocus = { restore() } }
+        write(previewStoryboardProvider) { controller.previewStoryboardProvider = it }
+        write(nextPreviewStoryboardProvider) { controller.nextPreviewStoryboardProvider = it }
+        write(documentProvider) { controller.documentProvider = it }
+        write(onSaveSpeakerNote) { controller.onSaveSpeakerNote = it }
+        write(notesEditingBlockedProvider) { controller.notesEditingBlockedProvider = it }
+        write(onNotesFontSizeChanged) { controller.onNotesFontSizeChanged = it }
+        write(presentScreenMemory) { if (it != null) controller.presentScreenMemory = it }
+    }
+    ApplyChangedArguments(controller) {
+        write(currentPresetProvider) { window.currentPresetProvider = it }
+        write(onRestoreStageFocus) { window.onRestoreStageFocus = it }
+        write(commandBindings) { window.commandBindings = it }
+    }
+    return window
 }
