@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegionTracker
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -223,7 +224,7 @@ class StudioWorkspaceController(
     /** Whether the Keyboard Shortcuts reference dialog (Help ▸ Keyboard Shortcuts…, `F1`) is open. */
     var shortcutsDialogOpen: Boolean by mutableStateOf(false)
 
-    /** Studio shell width measured by the App Bar shell (`NaN` until first layout). */
+    /** The Studio shell's width, written in the shell's layout pass (`NaN` until its first measure). */
     var shellWidthDp: Float by mutableFloatStateOf(Float.NaN)
 
     /** Explicit user override for showing/hiding the right inspector (`null` = auto at `< 900dp`). */
@@ -550,13 +551,17 @@ class StudioWorkspaceController(
     val hasExpandedAuthoringTools: Boolean
         get() = isTimelineTracksOpen || isDesignEditorVisible || insightsSettingsOpen || isLinterVisible
 
+    // Derived, so a window resize recomposes their readers only when a breakpoint is crossed (#236).
+    private val effectiveInspectorWidthState = derivedStateOf { effectiveInspectorWidthFor(inspectorWidthDp, shellWidthDp) }
+    private val inspectorVisibleState = derivedStateOf { !isInspectorCollapsedForWidth(shellWidthDp, inspectorCollapsedOverride) }
+
     /** Inspector width after the narrow-window clamp (`< 1200dp` → at most `320dp`). */
     val effectiveInspectorWidthDp: Float
-        get() = effectiveInspectorWidthFor(inspectorWidthDp, shellWidthDp)
+        get() = effectiveInspectorWidthState.value
 
     /** Whether the right-hand inspector pane is currently shown (`auto-collapsed` below 900dp unless toggled open). */
     val isInspectorVisible: Boolean
-        get() = !isInspectorCollapsedForWidth(shellWidthDp, inspectorCollapsedOverride)
+        get() = inspectorVisibleState.value
 
     fun toggleInspector() {
         val nextVisible = !isInspectorVisible
