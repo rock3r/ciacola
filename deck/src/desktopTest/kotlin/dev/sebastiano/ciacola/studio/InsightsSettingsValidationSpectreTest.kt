@@ -102,6 +102,6 @@ class InsightsSettingsValidationSpectreTest {
         val controller = remember(workspace) {
             StudioInsightsController(lintController = workspace.lintController, appPaths = paths).also(onController)
         }
-        StudioInsightsSettingsSheet(controller, scope, onClose = { workspace.closeInsightsSettings() })
+        StudioInsightsSettingsDialog(controller, scope, onClose = { workspace.closeInsightsSettings() })
     }
 }

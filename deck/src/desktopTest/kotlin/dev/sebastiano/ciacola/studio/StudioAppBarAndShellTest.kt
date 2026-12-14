@@ -226,13 +226,14 @@ class StudioAppBarAndShellTest {
         assertEquals(320f, h.workspace.effectiveInspectorWidthDp)
         assertEquals(StudioMode.Edit, h.workspace.mode)
 
-        // Theme sheet (F7) opens as an overlay without touching the inspector tabs.
+        // The Deck Theme dialog (F7) opens without touching the inspector tabs.
         runOnIdle { h.workspace.toggleDesignSystemEditor() }
         waitForIdle()
         onNodeWithTag("fake-theme-sheet").assertExists()
         assertEquals(StudioInspectorTab.Design, h.workspace.activeTab)
-        val sheet = onNodeWithTag("fake-theme-sheet").getBoundsInRoot()
-        assertEquals(1000f, sheet.right.value, 0.5f, "Theme sheet must be right-aligned")
+        runOnIdle { h.workspace.closeDeckThemeDialog() }
+        waitForIdle()
+        onNodeWithTag("fake-theme-sheet").assertDoesNotExist()
 
         // Issues badge opens the bottom dock; jumping to an issue keeps the dock open and selects in Design.
         runOnIdle { h.workspace.toggleDeckLinter() }
@@ -277,11 +278,11 @@ class StudioAppBarAndShellTest {
         assertTrue(h.timelineWindow.dockedInStoryWindow)
         onNodeWithTag("fake-app-bar").assertExists()
 
-        // Esc closes the Deck Theme sheet even when focus sits on the App Bar / stage.
+        // The Deck Theme key opens the dialog again after a mode round trip; its own Esc is in StudioEscTabFocusRulesTest.
         runOnIdle { h.workspace.toggleDesignSystemEditor() }
         waitForIdle()
         assertTrue(h.workspace.themeSheetOpen)
-        onNodeWithTag("fake-stage").performKeyInput { pressKey(Key.Escape) }
+        runOnIdle { h.workspace.toggleDesignSystemEditor() }
         waitForIdle()
         assertFalse(h.workspace.themeSheetOpen)
 
@@ -871,7 +872,7 @@ class StudioAppBarAndShellTest {
         waitForIdle()
         assertEquals(null, elementController.inlineEditingNodeId)
 
-        // When Deck Theme sheet is open over Studio, Enter does not open inline edit even if stageFocused is true.
+        // When the Deck Theme dialog is open over Studio, Enter does not open inline edit even if stageFocused is true.
         allowStageAuthoring = true
         runOnIdle { workspace.themeSheetOpen = true }
         waitForIdle()

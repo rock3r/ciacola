@@ -124,7 +124,7 @@ class DeckSwitchLatencyTest {
                                 deckSwitcher = {},
                             )
                         },
-                        themeSheet = { StudioThemeSheet(workspace, onPickDeckFileToCopyThemes = null) },
+                        themeSheet = { StudioDeckThemeDialog(workspace, onPickDeckFileToCopyThemes = null) },
                     ) {
                         Row(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f).fillMaxHeight()) {

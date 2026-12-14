@@ -91,15 +91,16 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /**
  * Story-window shell decorator hosting the Studio App Bar above the stage and right inspector,
- * the deck-level Theme sheet overlay, and the bottom Issues dock.
+ * the bottom Issues dock, and the Deck Theme ([themeSheet]) and Insights settings ([insightsSheet])
+ * dialogs. The two dialogs are modal windows of their own, owned by the Story window.
  *
  * Placed directly outside the timeline decorator in the window list so the App Bar spans the full
  * width above both the stage and the inspector. Every piece of chrome hides while presenting
  * (`Present` mode or fullscreen) and while the Esc Overview is open.
  *
  * Integration hook: once the timeline window exposes `topBarContent` /
- * `bottomAlternateTabContent` / `fullWindowOverlayContent` / `showChrome`, hand [appBar],
- * [issuesDock] and [themeSheet] to those slots and keep this decorator for the Present-mode
+ * `bottomAlternateTabContent` / `showChrome`, hand [appBar] and [issuesDock] to those slots and
+ * keep this decorator for the Present-mode
  * Esc / hover reveal and the review HUD hand-off.
  */
 @Stable
@@ -144,7 +145,7 @@ class StudioShellWindow(
         InspectorTabItems()
     }
 
-    /** Opens or closes the Insights settings sheet. */
+    /** Opens or closes the Insights settings dialog. */
     @Composable
     fun MenuScope.InsightsSettingsItem() {
         val ws = workspace
@@ -218,10 +219,9 @@ internal fun StudioShell(
     val escapeLatch = remember { EscapeHoldLatch() }
     var revealBar by remember { mutableStateOf(false) }
     var appBarFocused by remember { mutableStateOf(false) }
-    var themeSheetFocused by remember { mutableStateOf(false) }
-    var insightsSheetFocused by remember { mutableStateOf(false) }
     var issuesDockFocused by remember { mutableStateOf(false) }
-    val chromeFocused = appBarFocused || themeSheetFocused || insightsSheetFocused || issuesDockFocused
+    var dialogFocused by remember { mutableStateOf(false) }
+    val chromeFocused = appBarFocused || issuesDockFocused || dialogFocused
     SideEffect {
         // The timeline's focus recovery must never yank focus off Studio chrome back to the stage.
         if (workspace.chromeHasFocus != chromeFocused) workspace.chromeHasFocus = chromeFocused
@@ -331,25 +331,19 @@ internal fun StudioShell(
                             stageBoundsInWindow = { workspace.timelineWindow?.stageViewportBoundsInWindow },
                         )
                     }
-                    if (chromeVisible && workspace.themeSheetOpen) {
-                        Box(
-                            modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { themeSheetFocused = it.hasFocus }
-                                .studioFocusRegion(StudioFocusRegion.SidePanel),
-                        ) {
-                            themeSheet()
-                        }
-                    }
-                    if (chromeVisible && workspace.insightsSettingsOpen && insightsSheet != null) {
-                        Box(
-                            modifier = Modifier.align(Alignment.TopEnd).onFocusChanged { insightsSheetFocused = it.hasFocus }
-                                .studioFocusRegion(StudioFocusRegion.SidePanel),
-                        ) {
-                            insightsSheet()
-                        }
-                    }
                 }
                 if (chromeVisible && workspace.issuesDockOpen && issuesDock != null) {
                     Box(Modifier.onFocusChanged { issuesDockFocused = it.hasFocus }.studioFocusRegion(StudioFocusRegion.SidePanel)) { issuesDock() }
+                }
+            }
+
+            // The Deck Theme and Insights settings dialogs are modal windows of their own (#193, #217).
+            // Where no window can own them (a UI test), they draw centred over the shell instead, and
+            // count as Studio chrome while they hold the keyboard.
+            if (chromeVisible && (workspace.themeSheetOpen || workspace.insightsSettingsOpen)) {
+                Box(Modifier.matchParentSize().onFocusChanged { dialogFocused = it.hasFocus }) {
+                    if (workspace.themeSheetOpen) themeSheet()
+                    if (workspace.insightsSettingsOpen) insightsSheet?.invoke()
                 }
             }
 

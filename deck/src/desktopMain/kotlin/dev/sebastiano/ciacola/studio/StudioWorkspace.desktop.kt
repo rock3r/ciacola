@@ -128,7 +128,7 @@ enum class StudioSaveState(val label: String) {
 
 /**
  * Coordinates the document-backed Studio shell: App Bar mode (`Edit | Review | Present`), the
- * `Design | Animate` inspector, the deck-level Theme sheet (`F7`), the bottom Issues dock (`F8`),
+ * `Design | Animate` inspector, the deck-level Deck Theme dialog (`F7`), the bottom Issues dock (`F8`),
  * `F2`/`F5`/`F6`/`F9` routing, `⌘⌥1..9` deck switching, and unified `⌘Z` / `⇧⌘Z`
  * (`DeckDocumentStore.undo()` / `redo()`) with text-input focus protection.
  */
@@ -182,35 +182,26 @@ class StudioWorkspaceController(
         private set
     private var themeSheetOpenState: Boolean by mutableStateOf(false)
     private var insightsSettingsOpenState: Boolean by mutableStateOf(false)
-    private var issuesDockOpenState: Boolean by mutableStateOf(false)
-    private var surfacesOpened = 0
 
-    /** When the open Deck Theme or Insights sheet opened, in [surfacesOpened] order, so Esc closes the newest surface. */
-    internal var sheetOpenedOrder: Int by mutableIntStateOf(0)
-        private set
+    /** Whether the stage held the keyboard when the open settings dialog opened; it gets it back on close. */
+    private var stageHadFocusBeforeDialog = false
 
-    /** When the Issues dock opened, in the same order as [sheetOpenedOrder]. */
-    internal var issuesDockOpenedOrder: Int by mutableIntStateOf(0)
-        private set
-
+    /** Whether the Deck Theme dialog is open. It is a modal window of its own ([StudioDeckThemeDialog]). */
     var themeSheetOpen: Boolean
         get() = themeSheetOpenState
         set(value) {
-            if (value && !themeSheetOpenState) sheetOpenedOrder = ++surfacesOpened
+            if (value && !themeSheetOpenState && !insightsSettingsOpenState) stageHadFocusBeforeDialog = isStageFocusedProvider()
             themeSheetOpenState = value
         }
+
+    /** Whether the Insights settings dialog is open. It is a modal window of its own ([StudioInsightsSettingsDialog]). */
     var insightsSettingsOpen: Boolean
         get() = insightsSettingsOpenState
         set(value) {
-            if (value && !insightsSettingsOpenState) sheetOpenedOrder = ++surfacesOpened
+            if (value && !insightsSettingsOpenState && !themeSheetOpenState) stageHadFocusBeforeDialog = isStageFocusedProvider()
             insightsSettingsOpenState = value
         }
-    var issuesDockOpen: Boolean
-        get() = issuesDockOpenState
-        set(value) {
-            if (value && !issuesDockOpenState) issuesDockOpenedOrder = ++surfacesOpened
-            issuesDockOpenState = value
-        }
+    var issuesDockOpen: Boolean by mutableStateOf(false)
 
     /** Whether the Issues dock (docked or standalone) holds keyboard focus, so Esc closes it ([StudioEscapeChain]). */
     var issuesDockHasFocus: Boolean by mutableStateOf(false)
@@ -240,7 +231,7 @@ class StudioWorkspaceController(
      */
     val overview: OverviewVisibility = OverviewVisibility().also { it.opensOnEscape = false }
 
-    /** `true` while focus sits on Studio chrome (App Bar, Theme sheet, Issues dock) outside the timeline. */
+    /** `true` while focus sits on Studio chrome (App Bar, Issues dock) outside the timeline. */
     var chromeHasFocus: Boolean by mutableStateOf(false)
 
     /** Which parts of the Story window hold keyboard focus, for the playhead keys' scope ([PlayheadKeyScope]). */
@@ -682,9 +673,12 @@ class StudioWorkspaceController(
     fun toggleDesignSystemEditor() {
         if (mode != StudioMode.Present) {
             setDesignSidecarVisible(false)
-            val next = !themeSheetOpen
-            if (next) insightsSettingsOpen = false
-            themeSheetOpen = next
+            if (themeSheetOpen) {
+                closeDeckThemeDialog()
+            } else {
+                insightsSettingsOpen = false
+                themeSheetOpen = true
+            }
         } else {
             setDesignSidecarVisible(!designSidecarVisibleProvider())
         }
@@ -699,7 +693,26 @@ class StudioWorkspaceController(
     }
 
     fun closeInsightsSettings() {
+        if (!insightsSettingsOpen) return
         insightsSettingsOpen = false
+        returnFocusAfterDialog()
+    }
+
+    /** Closes the Deck Theme dialog: `Esc`, `F7`, its Close button or its window's close button. */
+    fun closeDeckThemeDialog() {
+        if (!themeSheetOpen) return
+        themeSheetOpen = false
+        returnFocusAfterDialog()
+    }
+
+    /**
+     * Gives the keyboard back where it was when a settings dialog opened. The Studio window keeps its
+     * focused control while a modal dialog is open, so this only asks the stage again when the stage
+     * had the keyboard: a dialog drawn inline (in a UI test) takes the focus away from it.
+     */
+    private fun returnFocusAfterDialog() {
+        if (stageHadFocusBeforeDialog) restoreStageFocusSettled()
+        stageHadFocusBeforeDialog = false
     }
 
     fun showIssuesDock() {

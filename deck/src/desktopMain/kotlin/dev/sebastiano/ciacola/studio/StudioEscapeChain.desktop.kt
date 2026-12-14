@@ -18,58 +18,38 @@ import dev.sebastiano.ciacola.ui.NumberFieldScrubs
  * The one Esc and focus rule of the Story window (#513), as written in the `ciacola-ux` skill. Each
  * Esc press takes the first step that has something to do, and only that step:
  * 1. A focused text field or editor keeps Esc for itself (it reverts, cancels or leaves).
- * 2. Close the newest temporary surface: a popup or dialog (each handles Esc in its own window),
- *    the Deck Theme or Insights sheet, or the Issues dock while it has focus or when it opened after
- *    the open sheet. The surface below, or else the stage, gets the keyboard ([closeNewestTemporarySurface]).
+ * 2. Close the newest temporary surface: a popup or dialog (each handles Esc in its own window,
+ *    the Deck Theme and Insights settings dialogs included), or the Issues dock while it has focus.
+ *    The stage then gets the keyboard ([closeNewestTemporarySurface]).
  * 3. Cancel a gesture: a drag on the stage, in the timeline or in the inspector ([cancelGestureForEscape]).
  * 4. Clear the whole selection in one press: every selected element and timeline row ([clearWholeSelection]).
  * 5. Leave Present or Review for Edit, or close the Overview. Edit stops at step 4.
  *
  * [studioStageBindings] binds steps 2 to 5 as [dev.sebastiano.ciacola.ui.shortcut.StudioActions.Cancel],
- * and the shell's own key handler runs step 2 before any nearer binding, so a sheet closes before the
- * timeline clears its rows.
+ * and the shell's own key handler runs step 2 before any nearer binding.
  */
 internal object StudioEscapeChain
 
 /** The side panels that take the keyboard when opened with the keyboard (see [togglePanelByKeyboard]). */
 internal enum class StudioPanel { DeckTheme, Issues, Inspector }
 
-/** Whether Esc step 2 has a temporary surface to close. */
+/**
+ * Whether Esc step 2 has a temporary surface to close in the Story window: the Issues dock while it
+ * has focus. The Deck Theme and Insights settings dialogs are modal windows that handle Esc in their
+ * own window, so the Story window never sees that Esc.
+ */
 internal val StudioWorkspaceController.hasTemporarySurfaceToClose: Boolean
-    get() = isSheetOpen || (issuesDockOpen && issuesDockHasFocus)
-
-private val StudioWorkspaceController.isSheetOpen: Boolean
-    get() = themeSheetOpen || insightsSettingsOpen
+    get() = issuesDockOpen && issuesDockHasFocus
 
 /**
- * Esc step 2: closes the newest temporary surface. The Theme and Insights sheets replace each
- * other, so at most one is open, and a sheet closes wherever the focus is. The Issues dock is a
- * dock: on its own it closes only while it has focus, so Esc on the stage never closes it from
- * afar. When it opened after the open sheet, it is the newest surface and closes first.
- *
- * The keyboard then goes to the surface below, if one is still open, or else to the stage. So
- * each Esc closes one surface, newest first, and the Issues dock keeps the focus that lets Esc
- * close it next.
+ * Esc step 2: closes the Issues dock while it has focus. On its own and without focus it stays open,
+ * so Esc on the stage never closes it from afar. The stage then gets the keyboard.
  */
 internal fun StudioWorkspaceController.closeNewestTemporarySurface(): Boolean {
-    val issuesIsNewest = issuesDockOpen && (!isSheetOpen || issuesDockOpenedOrder > sheetOpenedOrder)
-    when {
-        issuesIsNewest && (issuesDockHasFocus || isSheetOpen) -> closeIssuesDock()
-        isSheetOpen -> {
-            themeSheetOpen = false
-            insightsSettingsOpen = false
-        }
-        else -> return false
-    }
-    when {
-        issuesDockOpen -> pendingPanelFocus = StudioPanel.Issues
-        themeSheetOpen -> pendingPanelFocus = StudioPanel.DeckTheme
-        else -> {
-            // The Insights sheet has no panel focus of its own, and closes on Esc from the stage.
-            pendingPanelFocus = null
-            restoreStageFocusSettled()
-        }
-    }
+    if (!hasTemporarySurfaceToClose) return false
+    closeIssuesDock()
+    pendingPanelFocus = null
+    restoreStageFocusSettled()
     return true
 }
 
@@ -123,6 +103,8 @@ internal fun StudioWorkspaceController.togglePanelByKeyboard(panel: StudioPanel,
     val open = isPanelOpen(panel)
     when {
         open == wasOpen -> Unit
+        // The Deck Theme dialog is a window of its own and takes the keyboard itself.
+        open && panel == StudioPanel.DeckTheme -> Unit
         open -> pendingPanelFocus = panel
         else -> {
             pendingPanelFocus = null

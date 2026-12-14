@@ -57,7 +57,6 @@ import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 private val HECTOR_POPUP_WIDTH_DP = 240.dp
-internal val INSIGHTS_SETTINGS_SHEET_WIDTH_DP = 396.dp
 
 internal fun insightsSecondaryTextColor(isDark: Boolean): Color = studioSecondaryTextColor(isDark)
 
