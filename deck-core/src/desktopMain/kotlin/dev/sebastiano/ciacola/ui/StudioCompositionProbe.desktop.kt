@@ -34,6 +34,9 @@ object StudioCompositionProbe {
     /** One item of the Timeline track list, each time it composes or recomposes. */
     const val TimelineTrackListItem: String = "timeline-track-list-item"
 
+    /** The Studio app root in `Main.kt`, each time it composes or recomposes. */
+    const val StudioAppRoot: String = "studio-app-root"
+
     /** One inspector slider row (`CompactSliderRow`), each time it composes or recomposes. */
     const val CompactSliderRow: String = "compact-slider-row"
 

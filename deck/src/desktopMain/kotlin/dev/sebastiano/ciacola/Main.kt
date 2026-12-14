@@ -106,6 +106,7 @@ import dev.sebastiano.ciacola.studio.preOpenDeckSession
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
 import dev.sebastiano.ciacola.studio.presentedDocumentSlideIndex
 import dev.sebastiano.ciacola.studio.presentedLocation
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.studio.PresentedLocationScope
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
@@ -250,6 +251,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     textInputTracker: AuthoringTextInputFocusTracker,
     onExitApplication: () -> Unit,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.StudioAppRoot)
     val appScope = rememberCoroutineScope()
     val workspaceRoot = launch.workspaceRoot
     val rootStoryboardDir = launch.rootStoryboardDir
