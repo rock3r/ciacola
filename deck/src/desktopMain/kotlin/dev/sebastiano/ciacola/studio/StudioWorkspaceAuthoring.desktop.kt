@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import dev.sebastiano.ciacola.ui.NumberFieldScrubs
 
 internal fun StudioWorkspaceController.pickImageAssetForInsertImpl(): String? {
     imageImportError = null
@@ -226,7 +227,9 @@ internal fun StudioWorkspaceController.addBuildStepImpl(): Boolean {
 internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
     // The stage text editor's preview is saved, not rolled back: only its own Esc or Cancel discards.
     elementController.saveInlineTextEdit()
-    var cancelled = false
+    // A numeric field's label scrub stops first, so the rest of its drag cannot edit again outside
+    // the gesture that rolls back below.
+    var cancelled = NumberFieldScrubs.cancel()
     if (timelineController.hasActiveGesture) {
         cancelled = timelineController.cancelActiveGesture() || cancelled
     }

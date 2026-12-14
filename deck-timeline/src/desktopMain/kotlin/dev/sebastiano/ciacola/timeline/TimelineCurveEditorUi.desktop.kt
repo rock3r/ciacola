@@ -564,6 +564,8 @@ private fun DocumentBezierNumericInputsRow(
         val value = when (index) { 0 -> bezier.x1; 1 -> bezier.y1; 2 -> bezier.x2; else -> bezier.y2 }
         InspectorNumberField(
             label = name,
+            // `x1` reads as a letter and a digit; say which control point and which axis.
+            accessibleName = "Control point ${index / 2 + 1} ${if (index % 2 == 0) "X" else "Y"}",
             labelWidth = InspectorFieldGridDefaults.ShortLabelWidth,
             value = value,
             onValueChange = { next, inGesture ->

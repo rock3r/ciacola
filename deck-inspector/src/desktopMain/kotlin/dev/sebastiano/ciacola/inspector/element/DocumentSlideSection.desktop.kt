@@ -233,6 +233,8 @@ private fun GradientRows(
             onValueChange = { v, inGesture -> onChange(withStop(stop.copy(at = v / 100.0)), inGesture) },
             tag = "ciacola-doc-slide-gradient-at-$index",
             label = "At",
+            // Every stop has an `At` row, so the name says which stop it moves.
+            accessibleName = "Stop ${index + 1} position",
             step = 1.0,
             range = 0.0..100.0,
             suffix = "%",

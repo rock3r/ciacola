@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import dev.sebastiano.ciacola.ui.NumberFieldScrubs
 
 /**
  * The one Esc and focus rule of the Story window (#513), as written in the `ciacola-ux` skill. Each
@@ -80,13 +81,17 @@ private fun StudioWorkspaceController.closeIssuesDock() {
 
 /** Whether Esc step 3 has a gesture to cancel: a drag anywhere, or the stage's drag preview. */
 internal val StudioWorkspaceController.hasGestureToCancel: Boolean
-    get() = store.hasOpenTransaction ||
+    get() = NumberFieldScrubs.isScrubbing ||
+        store.hasOpenTransaction ||
         timelineController.hasActiveGesture ||
         elementController.hasActiveTransaction ||
         themeController.hasActiveTransaction ||
         elementController.dragPreviewNodeId != null
 
-/** Esc step 3: cancels every active gesture and the stage's drag preview. */
+/**
+ * Esc step 3: cancels every active gesture and the stage's drag preview. A numeric field's label
+ * scrub also stops, so the rest of its drag changes nothing ([cancelAnyActiveGestureImpl]).
+ */
 internal fun StudioWorkspaceController.cancelGestureForEscape() {
     elementController.cancelStageDragPreview()
     cancelAnyActiveGesture()

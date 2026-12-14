@@ -87,6 +87,8 @@ private fun jsonPathValue(obj: JsonObject, keyPath: List<String>): JsonElement? 
 internal class GridProperty(
     val label: String,
     val tag: String,
+    /** What a screen reader says for the field. Give a word when [label] is a short letter or a glyph. */
+    val accessibleName: String = label,
     val undoLabel: String,
     val keyPath: List<String>,
     val labelWidth: Dp = 18.dp,
@@ -138,7 +140,7 @@ private fun bounds(c: DocumentElementInspectorController, t: EditTarget): Rect? 
 }
 
 internal val LayoutXProperty = GridProperty(
-    label = "X", tag = "ciacola-doc-frame-x", undoLabel = "Edit X", keyPath = listOf("frame", "x"), resetAtBase = false,
+    label = "X", accessibleName = "X position", tag = "ciacola-doc-frame-x", undoLabel = "Edit X", keyPath = listOf("frame", "x"), resetAtBase = false,
     tooltip = "Horizontal position (stage units). Drag to scrub: Shift ×10, Alt ×0.1",
     read = { c, t -> bounds(c, t)?.left?.toDouble() },
     write = { framePatch("x", it) },
@@ -146,7 +148,7 @@ internal val LayoutXProperty = GridProperty(
     writeBatch = { c, values -> DocumentElementArrangeOps.stagePositionPatches(c, stageXById = values) },
 )
 internal val LayoutYProperty = GridProperty(
-    label = "Y", tag = "ciacola-doc-frame-y", undoLabel = "Edit Y", keyPath = listOf("frame", "y"), resetAtBase = false,
+    label = "Y", accessibleName = "Y position", tag = "ciacola-doc-frame-y", undoLabel = "Edit Y", keyPath = listOf("frame", "y"), resetAtBase = false,
     tooltip = "Vertical position (stage units). Drag to scrub: Shift ×10, Alt ×0.1",
     read = { c, t -> bounds(c, t)?.top?.toDouble() },
     write = { framePatch("y", it) },
@@ -154,22 +156,22 @@ internal val LayoutYProperty = GridProperty(
     writeBatch = { c, values -> DocumentElementArrangeOps.stagePositionPatches(c, stageYById = values) },
 )
 internal val LayoutWProperty = GridProperty(
-    label = "W", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"), resetAtBase = false,
+    label = "W", accessibleName = "Width", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"), resetAtBase = false,
     tooltip = "Width (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.width?.toDouble() }, write = { framePatch("w", it, minimum = 1.0) },
 )
 internal val LayoutHProperty = GridProperty(
-    label = "H", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"), resetAtBase = false,
+    label = "H", accessibleName = "Height", tag = "ciacola-doc-frame-h", undoLabel = "Edit height", keyPath = listOf("frame", "h"), resetAtBase = false,
     tooltip = "Height (stage units)", range = 1.0..1e6,
     read = { c, t -> bounds(c, t)?.height?.toDouble() }, write = { framePatch("h", it, minimum = 1.0) },
 )
 internal val LayoutRotationProperty = GridProperty(
-    label = "↻", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
+    label = "↻", accessibleName = "Rotation", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
     tooltip = "Rotation in degrees", defaultValue = 0.0, suffix = "°",
     read = { _, t -> t.resolved.rotation }, write = { v -> buildJsonObject { put("rotation", snapHalfUnit(v)) } },
 )
 internal val LayoutScaleProperty = GridProperty(
-    label = "⤢", tag = "ciacola-doc-scale", undoLabel = "Edit scale", keyPath = listOf("scale"),
+    label = "⤢", accessibleName = "Scale", tag = "ciacola-doc-scale", undoLabel = "Edit scale", keyPath = listOf("scale"),
     tooltip = "Uniform scale in percent", defaultValue = 100.0, decimals = 0, suffix = "%", range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).scaleX * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },
@@ -270,7 +272,7 @@ internal fun GridPropertyField(
     val onReset: (() -> Unit)? = if (canReset) editor::reset else null
     InspectorNumberField(
         label = property.label,
-        accessibleName = property.label.ifBlank { property.tag },
+        accessibleName = property.accessibleName.ifBlank { property.tag },
         value = shared ?: 0.0,
         mixed = shared == null,
         placeholder = editor.placeholder(),
@@ -458,6 +460,7 @@ internal fun scaleModePatch(target: EditTarget, separate: Boolean): JsonObject {
 
 private fun nonUniformScaleProperty(isX: Boolean) = GridProperty(
     label = if (isX) "SX" else "SY",
+    accessibleName = if (isX) "Horizontal scale" else "Vertical scale",
     tag = if (isX) "ciacola-doc-scale-x" else "ciacola-doc-scale-y",
     undoLabel = "Edit scale",
     keyPath = listOf("scale"),
