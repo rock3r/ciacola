@@ -99,6 +99,15 @@ class StudioKeymapTest {
     }
 
     @Test
+    fun shiftF6RenamesTheLayerAndBareF6StillOpensTheDetachedTimeline() {
+        for (keymap in listOf(linux, mac)) {
+            val shiftF6 = JewelKeySequence(JewelKeyStroke(Key.F6, shift = true))
+            assertEquals(listOf(StudioActions.RenameLayer.id), keymap.keymap.actionIdsFor(shiftF6))
+            assertEquals(listOf(StudioActions.DetachedTimeline.id), keymap.keymap.actionIdsFor(JewelKeySequence(JewelKeyStroke(Key.F6))))
+        }
+    }
+
+    @Test
     fun ctrlYRedoIsLinuxAndWindowsOnly() {
         val ctrlY = JewelKeySequence(JewelKeyStroke(Key.Y, ctrl = true))
         assertEquals(listOf(StudioActions.Redo.id), linux.keymap.actionIdsFor(ctrlY))

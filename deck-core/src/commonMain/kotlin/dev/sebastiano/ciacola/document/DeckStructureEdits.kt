@@ -469,6 +469,21 @@ object DeckStructureEdits {
         title: String? = null,
     ): Pair<DeckDocument, String> = DeckStructureAuthoringEdits.insertSlide(document, afterSlideId, title)
 
+    /**
+     * Gives [nodeId] on [slideId] the author's [name] (see [NodeSpec.name]), trimmed. A blank or
+     * `null` name removes it, so Studio names the element from its content again. Returns
+     * [document] itself when nothing changes, or when the slide or the node does not exist.
+     */
+    fun setNodeName(document: DeckDocument, slideId: String, nodeId: String, name: String?): DeckDocument {
+        val wanted = name?.trim()?.takeIf { it.isNotEmpty() }
+        val slide = document.slides.firstOrNull { it.id == slideId } ?: return document
+        val node = findNode(slide.nodes, nodeId) ?: return document
+        if (node.name == wanted) return document
+        return updateSlide(document, slideId) { s ->
+            s.copy(nodes = s.nodes.map { root -> rewriteNodeTree(root) { if (it.id == nodeId) it.copy(name = wanted) else it } })
+        }
+    }
+
     /** Brings [nodeId] one step forward (higher z-order / later in list) in its parent node list. */
     fun bringNodeForward(document: DeckDocument, slideId: String, nodeId: String): DeckDocument =
         bringNodesForward(document, slideId, setOf(nodeId))

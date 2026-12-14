@@ -118,6 +118,8 @@ In Studio, the inspector's Zoom section edits a zoom node's Target, Shows (first
 
 Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, `chart`, or `mark`).
 
+A node may also carry `name: String?`, the author's name for the element (`"name": "Key line"`). Studio shows it in the Layers tree, and wherever else it names the element, instead of the name it makes from the content. A blank or missing `name` falls back to that content name. Studio writes it with the Layers tree's **Rename** (`Shift+F6`). It is not an id: it need not be unique, and nothing refers to a node by its name.
+
 Common layout/transform properties on `NodeSpec`:
 - `frame`: `{ "x": 128, "y": 240, "w": 1664, "h": 420 }` (any field nullable for flow sizing inside `row`/`column`/`stack`)
 - `align`: alignment inside a parent `stack`/`row`/`column` (`"topStart"`, `"topCenter"`, `"topEnd"`, `"centerStart"`, `"center"`, `"centerEnd"`, `"bottomStart"`, `"bottomCenter"`, `"bottomEnd"`)

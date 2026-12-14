@@ -541,6 +541,11 @@ enum class NodeKind(val payloadKey: String) {
 data class NodeSpec(
     val id: String,
     /**
+     * The author's name for this element, shown in the Layers tree and wherever Studio names the
+     * element. When it is `null` or blank, Studio makes a name from the content (see `nodeDisplayName`).
+     */
+    val name: String? = null,
+    /**
      * Magic Move pairing key: pairs with the node holding the same key on the neighbouring slide,
      * whatever their ids. A keyed node never pairs by id (like PowerPoint Morph's `!!` names).
      */

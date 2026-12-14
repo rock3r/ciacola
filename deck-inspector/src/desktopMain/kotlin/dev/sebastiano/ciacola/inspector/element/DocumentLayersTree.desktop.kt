@@ -60,6 +60,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -80,6 +82,8 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.contentDisplayName
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -100,6 +104,7 @@ import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -257,8 +262,11 @@ internal fun layerGlyph(node: NodeSpec): InspectorGlyph = when (node.kind) {
     else -> InspectorGlyph.LayerOther
 }
 
-/** Click handler that reports whether `Shift` was held (multi-select), yielding secondary clicks. */
-internal fun Modifier.clickWithShift(key: Any, onClick: (shift: Boolean) -> Unit): Modifier =
+/**
+ * Click handler that reports whether `Shift` (range) or the primary modifier (`⌘` on macOS, `Ctrl`
+ * elsewhere: toggle) was held, yielding secondary clicks.
+ */
+internal fun Modifier.clickWithModifiers(key: Any, onClick: (shift: Boolean, toggle: Boolean) -> Unit): Modifier =
     pointerInput(key) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -266,15 +274,16 @@ internal fun Modifier.clickWithShift(key: Any, onClick: (shift: Boolean) -> Unit
             val up = waitForUpOrCancellation()
             if (up != null) {
                 up.consume()
-                onClick(currentEvent.keyboardModifiers.isShiftPressed)
+                val mods = currentEvent.keyboardModifiers
+                onClick(mods.isShiftPressed, DocumentElementArrangeOps.isPrimaryCommandDown(mods.isCtrlPressed, mods.isMetaPressed))
             }
         }
     }
 
 /**
  * Hierarchical, collapsible Layers tree (max 176dp with its own scrollbar): type glyphs, plain
- * display names, `Shift+Click` multi-select, and dimmed rows with a `Go to Build N` action for nodes
- * absent on the current beat.
+ * display names, multi-select (`Shift+Click` selects a range, `⌘`/`Ctrl+Click` toggles a layer),
+ * in-place rename, and dimmed rows with a `Go to Build N` action for nodes absent on the current beat.
  *
  * A compact lazy list rather than Jewel's `LazyTree`, whose rows are taller and select on any click
  * (the earned exception in the `ciacola-ux` skill). It behaves like an IntelliJ tree: one Tab stop,
@@ -352,6 +361,10 @@ internal fun DocumentLayersTree(
             val rowKeys = remember(rows) { rows.map { it.node.id } }
             val escapeLatch = remember { EscapeHoldLatch() }
             val clickFocus = remember { LayersClickFocus() }
+            val rename = remember { LayersRename(escapeLatch) }
+            val anchor = remember { LayersSelectionAnchor() }
+            val readOnly = controller.store.isReadOnly
+            val rowActions = remember(rename, anchor, rowsState) { LayerRowActions(rename, anchor, rowsState) }
             LayersSpeedSearchSync(speedSearch, names, roving)
             RevealHighlightedLayer(roving, listState, rowPx, motion)
             RevealSelectedLayer(controller, rowsState, collapsed, roving, listState, rowPx, motion)
@@ -362,7 +375,17 @@ internal fun DocumentLayersTree(
                     .fillMaxSize()
                     .focusRequester(clickFocus.requester)
                     .onFocusChanged { controller.layersTreeHasFocus = it.hasFocus }
-                    .shortcut(StudioActions.ShowContextMenu, enabled = rows.isNotEmpty()) {
+                    .shortcut(StudioActions.RenameLayer, enabled = rows.isNotEmpty() && !readOnly && !rename.isActive) {
+                        val row = rows.getOrNull(roving.current) ?: return@shortcut
+                        val slideId = controller.activeSlide()?.id ?: return@shortcut
+                        if (row.node.id !in controller.selectedNodeIds) anchor.select(row.node.id, controller)
+                        val index = roving.current
+                        menuScope.launch {
+                            listState.revealRow(index, rowPx, motion)
+                            rename.start(slideId, row.node.id)
+                        }
+                    }
+                    .shortcut(StudioActions.ShowContextMenu, enabled = rows.isNotEmpty() && !rename.isActive) {
                         val row = rows.getOrNull(roving.current) ?: return@shortcut
                         if (row.node.id !in controller.selectedNodeIds) controller.selectNode(row.node.id)
                         val index = roving.current
@@ -373,7 +396,7 @@ internal fun DocumentLayersTree(
                             menuRequest.value = row.node.id
                         }
                     }
-                    .layersSpeedSearchKeys(this@SpeedSearchArea, escapeLatch)
+                    .layersSpeedSearchKeys(this@SpeedSearchArea, escapeLatch) { !rename.isActive }
                     .rovingFocusGroup(
                         state = roving,
                         count = rows.size,
@@ -384,6 +407,16 @@ internal fun DocumentLayersTree(
                         },
                         onOtherKey = { event ->
                             when {
+                                event.isShiftPressed && (event.key == Key.DirectionUp || event.key == Key.DirectionDown) -> {
+                                    // Shift+arrows grow or shrink the range from the anchor, as in an IntelliJ tree.
+                                    speedSearch.hideSearch()
+                                    val target = roving.current + if (event.key == Key.DirectionUp) -1 else 1
+                                    if (target in rows.indices) {
+                                        roving.current = target
+                                        anchor.selectRange(rows, target, controller)
+                                    }
+                                    true
+                                }
                                 speedSearch.moveToMatch(event.key, roving) -> true
                                 event.key == Key.DirectionLeft || event.key == Key.DirectionRight -> {
                                     speedSearch.hideSearch()
@@ -396,9 +429,14 @@ internal fun DocumentLayersTree(
                                 }
                             }
                         },
+                        // While a layer's name is edited in place, the field takes every key.
+                        leavesKey = { rename.isActive },
                         itemKeys = rowKeys,
                         itemLabel = { names.getOrElse(it) { "" } },
-                    ) { index, event -> controller.selectNode(rows[index].node.id, additive = event.isShiftPressed) }
+                    ) { index, event ->
+                        val id = rows[index].node.id
+                        if (event.isShiftPressed) anchor.toggle(id, controller) else anchor.select(id, controller)
+                    }
                     .testTag("ciacola-doc-layers-list")
                     .padding(end = StudioScrollGutter.ContentEnd),
             ) {
@@ -406,6 +444,7 @@ internal fun DocumentLayersTree(
                     LayerTreeItem(
                         controller, row.display, index, beatStates, speedSearch, searchMatchStyle,
                         roving, collapsed, accent, ring, menuRequest, clickFocus,
+                        rowActions,
                     )
                 }
             }
@@ -417,6 +456,14 @@ internal fun DocumentLayersTree(
 }
 
 private const val LayerRowContentType = "layer"
+
+/** What a Layers row needs to rename its layer and to select a range of rows from it. */
+@Immutable
+private class LayerRowActions(
+    val rename: LayersRename,
+    val anchor: LayersSelectionAnchor,
+    val rows: State<List<LayerRow>>,
+)
 
 /** A stand-in for a row with no [LayerBeatState]. Every row has one, so the tree never shows this. */
 private val UnresolvedLayerBeatState = LayerBeatState(name = "", presentOnBeat = true, offersGoToBuild = false)
@@ -440,6 +487,7 @@ private fun LayerTreeItem(
     ring: Color,
     menuRequest: MutableState<String?>,
     clickFocus: LayersClickFocus,
+    actions: LayerRowActions,
 ) {
     val id = row.id
     val beat = remember(beatStates, id) {
@@ -448,7 +496,7 @@ private fun LayerTreeItem(
     // The name rarely changes with the build step; the dimming does, and only the row reads that.
     val name by remember(beat) { derivedStateOf { beat.value.name } }
     ProvideSearchMatchState(speedSearch, name, searchMatchStyle) {
-        LayerTreeRow(controller, row, name, beat, index, roving, collapsed, accent, ring, menuRequest, clickFocus)
+        LayerTreeRow(controller, row, name, beat, index, roving, collapsed, accent, ring, menuRequest, clickFocus, actions)
     }
 }
 
@@ -472,6 +520,7 @@ private fun LayerTreeRow(
     ring: Color,
     menuRequest: MutableState<String?>,
     clickFocus: LayersClickFocus,
+    actions: LayerRowActions,
 ) {
     val colors = JewelTheme.globalColors
     // A keyed row can move (a container above it collapses): the click handler reads the current index.
@@ -489,6 +538,8 @@ private fun LayerTreeRow(
     }
     // Derived per row, as the selection: a move of the ring recomposes the two rows it moves between.
     val ringed = remember(roving, index) { derivedStateOf { roving.hasFocus && roving.current == index } }
+    // Derived per row, as the selection: starting or ending a rename recomposes only the renamed row.
+    val renaming = remember(actions.rename, row.id) { derivedStateOf { actions.rename.nodeId == row.id } }
     val typeLabel = row.typeLabel
     val rowInteraction = remember(row.id) { MutableInteractionSource() }
     val rowHovered by rowInteraction.collectIsHoveredAsState()
@@ -514,6 +565,7 @@ private fun LayerTreeRow(
             joinContextMenuSections(
                 listOf(
                     goToBuildMenuEntries(controller, row, beat.value),
+                    renameMenuEntries(controller, row, targetIds, actions.rename),
                     DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds),
                 ),
             )
@@ -531,7 +583,9 @@ private fun LayerTreeRow(
                     .fillMaxWidth()
                     .height(LAYER_ROW_HEIGHT_DP.dp)
                     .clip(RoundedCornerShape(InspectorTokens.Corner))
-                    .rovingFocusItem(ringed.value, ring, cornerRadius = InspectorTokens.Corner)
+                    // A row is never a focus target, and that reaches its children, except the rename
+                    // field: while it shows, the row (out of the tree's focus, so with no ring) lets it focus.
+                    .then(if (renaming.value) Modifier else Modifier.rovingFocusItem(ringed.value, ring, cornerRadius = InspectorTokens.Corner))
                     .then(
                         when {
                             isPrimary -> Modifier.background(accent.copy(alpha = 0.20f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner))
@@ -590,12 +644,23 @@ private fun LayerTreeRow(
                         .weight(1f)
                         .fillMaxHeight()
                         .hoverable(rowInteraction)
-                        .clickWithShift(row.id) { shift ->
-                            controller.selectNode(row.id, additive = shift)
-                            // As in an IntelliJ tree, the clicked row takes the keyboard: the arrows
-                            // then move through the rows (#167). A stage click gives it back to the stage.
-                            clickFocus.focusRow(currentIndex, roving)
-                        }
+                        .then(
+                            // A click in the rename field places the caret: it does not select the row.
+                            if (renaming.value) {
+                                Modifier
+                            } else {
+                                Modifier.clickWithModifiers(row.id) { shift, toggle ->
+                                    when {
+                                        shift -> actions.anchor.selectRange(actions.rows.value, currentIndex, controller)
+                                        toggle -> actions.anchor.toggle(row.id, controller)
+                                        else -> actions.anchor.select(row.id, controller)
+                                    }
+                                    // As in an IntelliJ tree, the clicked row takes the keyboard: the arrows
+                                    // then move through the rows (#167). A stage click gives it back to the stage.
+                                    clickFocus.focusRow(currentIndex, roving)
+                                }
+                            },
+                        )
                         .semantics {
                             role = Role.Button
                             selected = isSelected
@@ -615,10 +680,26 @@ private fun LayerTreeRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     InspectorGlyphIcon(row.glyph, tint = colors.text.info, size = 13.dp)
-                    LayerRowName(name, isPrimary)
+                    val renameSlide = actions.rename.slideId
+                    if (renaming.value && renameSlide != null) {
+                        LayerRenameField(
+                            controller = controller,
+                            slideId = renameSlide,
+                            nodeId = row.id,
+                            name = name,
+                            contentName = contentLayerName(controller, row.id),
+                            onDone = { backToTree ->
+                                actions.rename.end()
+                                if (backToTree) clickFocus.focusRow(currentIndex, roving)
+                            },
+                            onEscape = actions.rename::cancelByEscape,
+                        )
+                    } else {
+                        LayerRowName(name, isPrimary)
+                    }
                 }
                 // Dimming already says "absent"; the link only appears on hover or selection.
-                if (onBeat.offersGoToBuild && (rowHovered || isSelected)) {
+                if (onBeat.offersGoToBuild && (rowHovered || isSelected) && !renaming.value) {
                     GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${row.id}")
                 }
             }
@@ -644,6 +725,31 @@ private fun LayerRowName(name: String, isPrimary: Boolean) {
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** `Rename` for a row whose menu acts on its layer alone, on a deck that can be edited. */
+private fun renameMenuEntries(
+    controller: DocumentElementInspectorController,
+    row: LayerRowDisplay,
+    targetIds: Set<String>,
+    rename: LayersRename,
+): List<CiacolaContextMenuEntry> {
+    if (controller.store.isReadOnly || targetIds != setOf(row.id)) return emptyList()
+    val slideId = controller.activeSlide()?.id ?: return emptyList()
+    return listOf(
+        CiacolaContextMenuEntry.Action(
+            label = "Rename",
+            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.RenameLayer),
+            testTag = "ciacola-doc-node-menu-rename-${row.id}",
+        ) { rename.start(slideId, row.id) },
+    )
+}
+
+/** The name the layer [nodeId] has from its content alone, shown in an empty rename field. */
+private fun contentLayerName(controller: DocumentElementInspectorController, nodeId: String): String {
+    val node = controller.activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) } ?: return ""
+    val resolved = JsonMergePatch.resolveNodeAtBeat(node, controller.activeBeat)
+    return contentDisplayName(resolved, specimenLabel = resolved.specimen?.ref?.let { controller.specimens.find(it)?.label })
 }
 
 /** `Go to Build N` for a row whose layer is absent on the current build step, as its link offers. */

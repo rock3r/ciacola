@@ -120,10 +120,17 @@ fun nodeTypeLabel(node: NodeSpec): String = when {
 }
 
 /**
- * Formats a human-readable name for [node] without exposing raw JSON `node.id` strings. A text
- * node is named by its whole text (up to [NODE_NAME_MAX_CHARS]); the UI cuts it to fit.
+ * Formats a human-readable name for [node] without exposing raw JSON `node.id` strings. The
+ * author's [NodeSpec.name] comes first. Without one, a text node is named by its whole text (up to
+ * [NODE_NAME_MAX_CHARS]); the UI cuts it to fit.
  */
 fun nodeDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
+    node.name?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    return contentDisplayName(node, specimenLabel)
+}
+
+/** The name Studio makes for [node] from its content, ignoring the author's [NodeSpec.name]. */
+fun contentDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
     node.text?.let { textPayload ->
         val excerpt = excerptText(textPayload.value.plainText, NODE_NAME_MAX_CHARS)
         return excerpt ?: "Text"
