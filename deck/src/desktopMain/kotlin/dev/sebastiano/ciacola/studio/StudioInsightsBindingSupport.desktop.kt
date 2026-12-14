@@ -14,6 +14,10 @@ import dev.sebastiano.ciacola.inspector.visual.SlideStillCaptureCoordinator
 import dev.sebastiano.ciacola.inspector.visual.VisualCaptureStore
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CoroutineScope
 import java.nio.file.Path
 
 /**
@@ -57,19 +61,41 @@ fun rememberStudioInsightsController(
     return controller
 }
 
-/** Wires [DocumentDeckLintWindow] audit, cancel, and copy-error feedback callbacks to Insights. */
-fun bindLintWindowInsights(
-    lintWindow: DocumentDeckLintWindow,
+/**
+ * Remembers the Issues window with its audit, cancel and copy-error feedback wired to Insights, and
+ * its shown state and toggle wired to [workspace]. The window takes them as arguments, so Studio's
+ * root does not set them on the window while composing (#228).
+ */
+@Composable
+fun rememberStudioDeckLintWindow(
+    controller: DocumentDeckLintController,
     insightsController: StudioInsightsController,
     workspace: StudioWorkspaceController,
-) {
-    lintWindow.onExternalCheckDeck = { scope -> insightsController.checkDeck(scope) }
-    lintWindow.onExternalCheckSlide = { scope, slideIndex -> insightsController.checkSlide(scope, slideIndex) }
-    lintWindow.onExternalCancelChecks = { insightsController.cancelActiveChecks() }
-    lintWindow.isCheckingCopyInsightsProvider = { insightsController.isRunningCopyInsights }
-    lintWindow.copyInsightsErrorProvider = { insightsController.copyInsightsError }
-    lintWindow.onOpenInsightsSettings = { workspace.openInsightsSettings() }
-}
+    isDarkProvider: () -> Boolean,
+    currentSlideIndexProvider: () -> Int,
+    onJumpToIssue: (DocumentLintIssue) -> Unit,
+    commandBindings: Modifier,
+    auditScope: CoroutineScope,
+    onSendToReview: (DocumentLintIssue, Boolean) -> Unit,
+    onRestoreStageFocus: () -> Unit,
+): DocumentDeckLintWindow = rememberDocumentDeckLintWindow(
+    controller = controller,
+    isDarkProvider = isDarkProvider,
+    currentSlideIndexProvider = currentSlideIndexProvider,
+    onJumpToIssue = onJumpToIssue,
+    isLinterShownProvider = { workspace.isLinterVisible },
+    onToggleLinter = { workspace.toggleDeckLinter() },
+    commandBindings = commandBindings,
+    auditScope = auditScope,
+    onExternalCheckDeck = { scope -> insightsController.checkDeck(scope) },
+    onExternalCheckSlide = { scope, slideIndex -> insightsController.checkSlide(scope, slideIndex) },
+    onExternalCancelChecks = { insightsController.cancelActiveChecks() },
+    isCheckingCopyInsightsProvider = { insightsController.isRunningCopyInsights },
+    copyInsightsErrorProvider = { insightsController.copyInsightsError },
+    onOpenInsightsSettings = { workspace.openInsightsSettings() },
+    onSendToReview = onSendToReview,
+    onRestoreStageFocus = onRestoreStageFocus,
+)
 
 /**
  * Remembers the open deck's [StudioVisualCritiqueController] and attaches it to [insights] so
@@ -101,7 +127,8 @@ fun rememberStudioVisualCritique(
             themeNameProvider = { latestThemeName },
         )
     }
-    insights.visualCritique = controller
+    // Attached once the frame is applied, never while composing (#228).
+    SideEffect { insights.visualCritique = controller }
     DisposableEffect(controller) {
         onDispose {
             if (insights.visualCritique === controller) insights.visualCritique = null

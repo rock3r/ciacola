@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -359,9 +360,13 @@ fun rememberStudioPlaybackPerformanceTracker(
     return tracker
 }
 
-/** Mutable holder bridging the live [Animatic] created below `liveStoryboard` into its stage decorator. */
+/**
+ * Holder bridging the live [Animatic] created below `liveStoryboard` into its stage decorator. Studio's
+ * root sets it once each frame is applied (#228); it is snapshot state, so the decorator follows.
+ */
+@Stable
 class PlaybackAnimaticBox {
-    var animatic: Animatic? = null
+    var animatic: Animatic? by mutableStateOf(null, referentialEqualityPolicy())
 }
 
 /**

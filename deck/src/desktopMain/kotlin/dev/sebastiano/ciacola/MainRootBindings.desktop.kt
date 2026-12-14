@@ -1,0 +1,80 @@
+package dev.sebastiano.ciacola
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import dev.bnorm.storyboard.easel.EaselWindow
+import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
+import dev.sebastiano.ciacola.presenter.PresenterWindow
+import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.review.SlideReviewWindow
+import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.wireReviewAndWorkspaceCallbacks
+import kotlinx.coroutines.CoroutineScope
+
+/**
+ * Returns one lambda, the same in every composition, that calls the latest [provider].
+ *
+ * Give it to a plain field that a `SideEffect` sets. The field then never keeps an old lambda, and
+ * a reader in composition still sees each new [provider] through [rememberUpdatedState] (#228).
+ */
+@Composable
+internal fun <T> rememberLatestProvider(provider: () -> T): () -> T {
+    val latest by rememberUpdatedState(provider)
+    return remember { { latest() } }
+}
+
+/**
+ * Wires the Studio root's callbacks and providers into [studioWorkspace] and the Review stage.
+ *
+ * The fields it sets are plain fields, so it sets them once each frame is applied, never while
+ * composing (#228). [isAnyTextInputActive] should come from [rememberLatestProvider], so that a
+ * reader in composition never keeps an old one.
+ */
+@Composable
+internal fun BindStudioRootCallbacks(
+    studioWorkspace: StudioWorkspaceController,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    stageInspectionRegistry: StageInspectionRegistry,
+    reviewWindowRef: CommittedWindowRef<SlideReviewWindow>,
+    themeWindow: EaselWindow,
+    lintWindow: DocumentDeckLintWindow,
+    presenterWindowProvider: () -> PresenterWindow?,
+    isAnyTextInputActive: () -> Boolean,
+    documentRevision: () -> Long,
+    onSelectDeckByIndex: (Int) -> Unit,
+    closeAuthoringChrome: () -> Unit,
+    restoreStageFocus: () -> Unit,
+    appScope: CoroutineScope,
+) {
+    val revision = rememberLatestProvider(documentRevision)
+    SideEffect {
+        studioWorkspace.isTextInputActiveProvider = isAnyTextInputActive
+        studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
+        studioWorkspace.inlineEditBlockedProvider = {
+            studioWorkspace.themeSheetOpen || studioWorkspace.insightsSettingsOpen || reviewStageCoordinator.inspectModeEnabled ||
+                reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
+        }
+        studioWorkspace.onTogglePresenter = { presenterWindowProvider()?.let { it.visible = !it.visible } }
+        studioWorkspace.isPresenterOpenProvider = { presenterWindowProvider()?.visible == true }
+        studioWorkspace.onSelectDeckByIndex = onSelectDeckByIndex
+        studioWorkspace.designSidecarVisibleProvider = { themeWindow.visible }
+        studioWorkspace.setDesignSidecarVisible = { themeWindow.visible = it }
+        studioWorkspace.lintSidecarVisibleProvider = { lintWindow.visible }
+        studioWorkspace.setLintSidecarVisible = { lintWindow.visible = it }
+        wireReviewAndWorkspaceCallbacks(
+            reviewStageCoordinator = reviewStageCoordinator,
+            stageInspectionRegistry = stageInspectionRegistry,
+            studioWorkspace = studioWorkspace,
+            reviewWindowHolderProvider = { reviewWindowRef.current },
+            appScope = appScope,
+            isAnyTextInputActive = isAnyTextInputActive,
+            documentRevision = revision,
+            closeAuthoringChrome = closeAuthoringChrome,
+            restoreStageFocus = restoreStageFocus,
+        )
+    }
+}

@@ -29,6 +29,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -101,12 +102,20 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
  */
 @Stable
 class StudioShellWindow(
-    var workspace: StudioWorkspaceController,
-    var appBar: @Composable () -> Unit,
-    var themeSheet: @Composable () -> Unit,
-    var insightsSheet: (@Composable () -> Unit)? = null,
-    var issuesDock: (@Composable () -> Unit)? = null,
+    workspace: StudioWorkspaceController,
+    appBar: @Composable () -> Unit,
+    themeSheet: @Composable () -> Unit,
+    insightsSheet: (@Composable () -> Unit)? = null,
+    issuesDock: (@Composable () -> Unit)? = null,
 ) : EaselWindow {
+    // Snapshot state, so the decorator recomposes when [rememberStudioShellWindow] swaps a slot after
+    // a frame is applied (#228). Slots compare by identity: a lambda has no other equality.
+    var workspace: StudioWorkspaceController by mutableStateOf(workspace, referentialEqualityPolicy())
+    var appBar: @Composable () -> Unit by mutableStateOf(appBar, referentialEqualityPolicy())
+    var themeSheet: @Composable () -> Unit by mutableStateOf(themeSheet, referentialEqualityPolicy())
+    var insightsSheet: (@Composable () -> Unit)? by mutableStateOf(insightsSheet, referentialEqualityPolicy())
+    var issuesDock: (@Composable () -> Unit)? by mutableStateOf(issuesDock, referentialEqualityPolicy())
+
     override val name: String = "Studio"
     override var visible: Boolean = false
 
@@ -166,14 +175,17 @@ fun rememberStudioShellWindow(
     themeSheet: @Composable () -> Unit,
     insightsSheet: (@Composable () -> Unit)? = null,
     issuesDock: (@Composable () -> Unit)? = null,
-): StudioShellWindow = remember {
-    StudioShellWindow(workspace, appBar, themeSheet, insightsSheet, issuesDock)
-}.also {
-    it.workspace = workspace
-    it.appBar = appBar
-    it.themeSheet = themeSheet
-    it.insightsSheet = insightsSheet
-    it.issuesDock = issuesDock
+): StudioShellWindow {
+    val window = remember { StudioShellWindow(workspace, appBar, themeSheet, insightsSheet, issuesDock) }
+    // The slots change once the frame is applied, never while composing (#228).
+    SideEffect {
+        window.workspace = workspace
+        window.appBar = appBar
+        window.themeSheet = themeSheet
+        window.insightsSheet = insightsSheet
+        window.issuesDock = issuesDock
+    }
+    return window
 }
 
 /** Whether the App Bar and Studio chrome are shown (pure for tests). */
