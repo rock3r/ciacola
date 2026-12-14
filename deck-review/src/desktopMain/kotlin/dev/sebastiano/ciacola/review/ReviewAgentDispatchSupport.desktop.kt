@@ -6,8 +6,6 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -451,12 +449,6 @@ fun encodeAnnotatedStagePng(
 
 private fun SkiaRect.withRadii(radius: Float): org.jetbrains.skia.RRect =
     org.jetbrains.skia.RRect.makeLTRB(left, top, right, bottom, radius)
-
-internal fun writeTextToSystemClipboard(text: String) {
-    runCatching {
-        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
-    }
-}
 
 /**
  * Whether a dispatch failed only because the configured agent command is not installed.

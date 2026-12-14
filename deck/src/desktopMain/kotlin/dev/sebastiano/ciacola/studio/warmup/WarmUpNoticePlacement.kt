@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio.warmup
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,7 +19,6 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.dp
-import java.awt.Cursor
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.Stroke
 import org.jetbrains.jewel.foundation.modifier.border
@@ -202,7 +201,7 @@ fun PresentationWarmUpNoticeLayer(
     val latestCommit by rememberUpdatedState(onPositionCommit)
     val dragHandle = remember(geometry) {
         Modifier
-            .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)))
+            .pointerHoverIcon(StudioPointerIcons.Move)
             .pointerInput(geometry) {
                 detectTapGestures(onDoubleTap = { latestCommit(WarmUpNoticePosition.Default) })
             }

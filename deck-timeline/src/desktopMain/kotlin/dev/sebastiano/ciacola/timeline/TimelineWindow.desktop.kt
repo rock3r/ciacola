@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import dev.sebastiano.ciacola.ui.studioDividerColor
@@ -68,7 +69,6 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -86,7 +86,6 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import java.awt.Cursor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -550,7 +549,7 @@ class DocumentTimelineWindow(
                     .fillMaxWidth()
                     .height(5.dp)
                     .background(splitBg)
-                    .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR)))
+                    .pointerHoverIcon(StudioPointerIcons.VerticalResize)
                     // Hover and double-click only, never focus: IntelliJ's splitters are not Tab stops.
                     // The Resize Panel keys move it from the bottom dock instead (#200).
                     .hoverable(splitHoverSource)

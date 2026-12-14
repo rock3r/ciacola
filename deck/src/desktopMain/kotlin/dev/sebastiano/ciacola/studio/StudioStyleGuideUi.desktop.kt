@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,8 +19,6 @@ import dev.sebastiano.ciacola.inspector.insights.StyleGuideKind
 import dev.sebastiano.ciacola.inspector.insights.StyleGuideNotice
 import java.awt.FileDialog
 import java.awt.Frame
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 import java.nio.file.Path
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
@@ -157,16 +156,11 @@ internal fun pickStyleGuideFile(): Path? {
     return if (dir != null && file != null) Path.of(dir, file) else null
 }
 
-/** Puts [text] on the system clipboard; `false` when there is no clipboard (headless). */
-internal fun copyToSystemClipboard(text: String): Boolean = runCatching {
-    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
-}.isSuccess
-
 /** Builds the picker callbacks for [styleGuides]. */
 internal fun styleGuidePickerActions(
     styleGuides: StudioStyleGuides,
     pickFile: () -> Path? = ::pickStyleGuideFile,
-    copyText: (String) -> Boolean = ::copyToSystemClipboard,
+    copyText: (String) -> Boolean = DesktopClipboard::copyText,
 ): StyleGuidePickerActions = StyleGuidePickerActions(
     onSelect = styleGuides::select,
     onShown = styleGuides::refresh,

@@ -345,7 +345,7 @@ internal fun GridPropertyField(
 
 /** `This build | All builds` toggle shown in the Layout section header on beats > 0. */
 @Composable
-internal fun ApplyScopeToggle(controller: DocumentElementInspectorController) {
+internal fun ApplyScopeToggle(controller: DocumentElementInspectorController, modifier: Modifier = Modifier) {
     if (controller.activeBeat <= 0) return
     InspectorSegmented(
         options = listOf(false, true),
@@ -356,7 +356,7 @@ internal fun ApplyScopeToggle(controller: DocumentElementInspectorController) {
             if (it) "Edits change the value on every build of this slide" else "Edits only change Build ${controller.activeBeat}"
         },
         onSelect = { controller.editAllBuilds = it },
-        modifier = Modifier.width(150.dp),
+        modifier = modifier.width(150.dp),
     )
 }
 
@@ -368,6 +368,7 @@ internal fun ApplyScopeToggle(controller: DocumentElementInspectorController) {
 internal fun DocumentLayoutSection(
     controller: DocumentElementInspectorController,
     targets: List<EditTarget>,
+    modifier: Modifier = Modifier,
 ) {
     if (targets.isEmpty()) return
     // Uniform vs non-uniform is decided across the WHOLE selection, not just the primary node.
@@ -377,6 +378,7 @@ internal fun DocumentLayoutSection(
     InspectorSection(
         title = "Layout",
         testTag = "ciacola-doc-inspector-frame-section",
+        modifier = modifier,
         trailing = { ApplyScopeToggle(controller) },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,7 +535,11 @@ internal val NonUniformScaleYProperty = nonUniformScaleProperty(isX = false)
 
 /** Align (6) and Distribute (2) icon toolbar with clear tooltips. */
 @Composable
-internal fun AlignDistributeToolbar(controller: DocumentElementInspectorController, positionedCount: Int) {
+internal fun AlignDistributeToolbar(
+    controller: DocumentElementInspectorController,
+    positionedCount: Int,
+    modifier: Modifier = Modifier,
+) {
     val colors = JewelTheme.globalColors
     val toSlide = positionedCount == 1
     val editable = !controller.store.isReadOnly
@@ -547,7 +553,7 @@ internal fun AlignDistributeToolbar(controller: DocumentElementInspectorControll
     val roving = rememberRovingFocusState()
     val ring = rememberAccessibleFocusRingColor()
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(InspectorTokens.RowHeight)
             .rovingFocusGroup(
@@ -606,9 +612,9 @@ internal fun ToolbarGlyphButton(
     tooltip: String,
     tag: String,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     selected: Boolean = false,
     isToggle: Boolean = false,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = JewelTheme.globalColors

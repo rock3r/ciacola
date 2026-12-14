@@ -162,9 +162,9 @@ internal fun themeCurveLabel(curve: Curve?): String = when {
 @Composable
 fun DocumentThemeInspectorUi(
     controller: DocumentThemeInspectorController,
+    modifier: Modifier = Modifier,
     onPickDeckFileToCopyThemes: (() -> Path?)? = null,
     onPickCodeSchemeFile: (() -> Path?)? = null,
-    modifier: Modifier = Modifier,
     showHeaderUndoRedo: Boolean = false,
 ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.ThemeInspectorRoot)

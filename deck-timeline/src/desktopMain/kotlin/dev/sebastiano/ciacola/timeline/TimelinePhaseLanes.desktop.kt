@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +22,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.SlotPhase
-import java.awt.Cursor
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.ui.component.Text
@@ -97,7 +96,7 @@ internal fun TextMorphPhaseLanes(
     val selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == ref.trackId }?.second
     val dragSlopPx = with(density) { 3.dp.toPx() }
     val handlePx = with(density) { 6.dp.toPx() }
-    val resizeCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
+    val resizeCursor = StudioPointerIcons.HorizontalResize
 
     Column(modifier = modifier.fillMaxWidth()) {
         for (phase in SlotPhase.entries) {

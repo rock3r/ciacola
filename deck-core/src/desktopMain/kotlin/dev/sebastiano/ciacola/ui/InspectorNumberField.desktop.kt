@@ -39,7 +39,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -68,7 +67,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.awt.Cursor
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
@@ -420,7 +418,7 @@ fun InspectorNumberField(
                 tooltip = tooltip,
                 modifier = Modifier
                     .width(labelWidth)
-                    .then(if (isEnabled) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
+                    .then(if (isEnabled) Modifier.pointerHoverIcon(StudioPointerIcons.HorizontalResize) else Modifier)
                     .scrub(key = tag) { scrubber }
                     .testTag("ciacola-scrub-label-$tag"),
             )
@@ -622,8 +620,6 @@ private val SuffixGap: Dp = InspectorNumberDefaults.UnitGap
 /** Room for the caret after the last digit. */
 private val CaretRoom: Dp = 2.dp
 
-private val ScrubCursor = PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR))
-
 /**
  * Connects an [InspectorNumberField] to a label its host draws, such as an [InspectorRow] label: pass
  * the link to the field's `scrubLink` and put [numberScrubLabel] on the label, and dragging the label
@@ -646,7 +642,7 @@ fun rememberNumberScrubLink(): NumberScrubLink = remember { NumberScrubLink() }
 fun Modifier.numberScrubLabel(link: NumberScrubLink): Modifier {
     val active = link.scrubber?.enabled == true
     return this
-        .then(if (active) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
+        .then(if (active) Modifier.pointerHoverIcon(StudioPointerIcons.HorizontalResize) else Modifier)
         .then(ScrubElement(key = link, scrubber = link::scrubber))
 }
 

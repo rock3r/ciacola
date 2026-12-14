@@ -111,6 +111,7 @@ internal fun AnchorGrid(
     originY: Double?,
     tag: String,
     onPick: (Double, Double) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
@@ -127,7 +128,7 @@ internal fun AnchorGrid(
         return if (col < 0 || row < 0) 4 else row * 3 + col
     }
     androidx.compose.foundation.layout.Column(
-        modifier = Modifier
+        modifier = modifier
             .size(48.dp)
             .clip(shape)
             .border(1.dp, if (editable) colors.borders.normal else colors.borders.disabled, shape)
