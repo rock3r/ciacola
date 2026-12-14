@@ -1095,6 +1095,67 @@ class TimelineScrollZoomAndScrubTest {
         assertEquals(dpSaved * exp(3f * 0.15f), vp.dpPerMs, dpSaved * 0.01f)
     }
 
+    /**
+     * #506: a scrub that starts while Fit is still animating stops the move where it is drawn, so
+     * the time under a held pointer does not change and the playhead stays under the pointer.
+     */
+    @Test
+    fun aScrubPressedDuringAFitAnimationStopsTheMoveAndKeepsThePlayheadUnderThePointer() = runComposeUiTest {
+        mainClock.autoAdvance = false
+        val surface = TimelineSurface.Docked
+        val store = DeckDocumentStore(multiEdgeCaseDocument(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
+        setKeymapContent {
+            IntUiTheme {
+                Box(Modifier.size(900.dp, 360.dp)) {
+                    DocumentTimelineStudioPanel(controller = controller, surface = surface, showInlineInspector = false)
+                }
+            }
+        }
+        mainClock.advanceTimeBy(200)
+        runOnIdle {
+            controller.viewport.setZoomDpPerMs(0.6f, anchorX = 0f, surface = surface)
+            controller.viewport.scrollHorizontallyTo(0f, surface)
+        }
+        mainClock.advanceTimeBy(100)
+        val ruler = onNodeWithTag("ciacola-doc-timeline-ruler", useUnmergedTree = true)
+        val rulerBounds = ruler.fetchSemanticsNode().boundsInRoot
+        val pointerX = rulerBounds.width * 0.5f
+
+        runOnIdle { controller.fitCurrentScope(surface) }
+        mainClock.advanceTimeBy(64)
+        assertTrue(controller.viewport.isMoving(surface), "Fit must still be animating when the scrub starts")
+        val fitDp = controller.viewport.targetDpPerMs(surface)
+
+        ruler.performMouseInput {
+            moveTo(Offset(pointerX, rulerBounds.height / 2f))
+            press()
+        }
+        mainClock.advanceTimeByFrame()
+        assertFalse(controller.viewport.isMoving(surface), "A scrub press must stop the running move")
+        val heldDp = controller.viewport.dpPerMs
+        val heldScroll = controller.viewport.scrollDp(surface)
+        assertTrue(heldDp > fitDp * 1.01f, "The move stopped mid-way, not at the Fit zoom ($heldDp vs $fitDp)")
+
+        // Hold the pointer still for longer than the Layout animation.
+        mainClock.advanceTimeBy(400)
+        assertEquals(heldDp, controller.viewport.dpPerMs, 1e-7f, "The zoom kept moving under a held scrub")
+        assertEquals(heldScroll, controller.viewport.scrollDp(surface), 1e-3f, "The scroll kept moving under a held scrub")
+        val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
+        assertEquals(pointerX, playheadX, 2f, "The playhead drifted away from the held pointer")
+        val heldPlayheadMs = controller.playheadMs
+
+        // Releasing must not re-apply the stopped Fit (sticky Fit, a frame or a reveal).
+        ruler.performMouseInput { release() }
+        mainClock.advanceTimeBy(400)
+        assertFalse(controller.viewport.isMoving(surface), "Nothing may start moving after the release")
+        assertFalse(controller.viewport.isFitLocked, "A Fit stopped part way must not stay sticky")
+        assertEquals(heldDp, controller.viewport.dpPerMs, 1e-7f, "The zoom changed after the release")
+        assertEquals(heldScroll, controller.viewport.scrollDp(surface), 1e-3f, "The scroll changed after the release")
+        assertEquals(heldPlayheadMs, controller.playheadMs, "The playhead moved after the release")
+    }
+
     @Test
     fun frameClockEdgeAutoPanStreamsInHotZoneCancelsOnReleaseAndClampsUnderThisSlideLock() = runComposeUiTest {
         mainClock.autoAdvance = false
@@ -1188,7 +1249,9 @@ class TimelineScrollZoomAndScrubTest {
             controller.playCurrentSlideOnly = true
             controller.viewport.zoomToRange(0, 600, paddingFraction = 0.2f, surface = TimelineSurface.Docked)
         }
-        mainClock.advanceTimeBy(100)
+        // The slide change reveals the slide with a 200 ms Layout animation; let it finish first.
+        mainClock.advanceTimeBy(300)
+        assertFalse(controller.viewport.isMovingAnywhere)
         val lockedScrollBefore = controller.viewport.scrollX(TimelineSurface.Docked)
         onNodeWithTag("ciacola-doc-timeline-ruler", useUnmergedTree = true).performMouseInput {
             moveTo(Offset(rulerBounds.width * 0.4f, rulerBounds.height / 2f))

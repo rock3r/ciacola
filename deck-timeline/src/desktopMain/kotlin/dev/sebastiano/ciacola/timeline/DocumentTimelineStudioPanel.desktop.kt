@@ -133,6 +133,7 @@ fun DocumentTimelineStudioPanel(
     val textCache = remember(textMeasurer) { TimelineTextLayoutCache() }
 
     val density = LocalDensity.current
+    TimelineViewportMotionEffect(controller.viewport, surface)
     LaunchedEffect(
         model.totalDurationMs,
         canvasWidthPx,
@@ -192,13 +193,13 @@ fun DocumentTimelineStudioPanel(
         when (controller.trackFilterMode) {
             TimelineTrackFilterMode.CurrentSlide -> {
                 if (filteredTracks.isNotEmpty()) listState.scrollToItem(0)
-                if (!skipAutoFrameFromScrub) frameActiveSlide(controller, surface, keepZoom = slideChanged)
+                if (!skipAutoFrameFromScrub) frameActiveSlide(controller, surface, keepZoom = slideChanged, animate = previous != null)
             }
             TimelineTrackFilterMode.AllSlides -> {
                 if (!skipAutoFrameFromScrub) {
                     val firstRowIdx = if (activeGroupRow >= 0) activeGroupRow else noTracksBeforeRow
                     if (firstRowIdx >= 0) listState.scrollToItem(firstRowIdx)
-                    controller.viewport.ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface)
+                    controller.viewport.syncMove(surface, animate = previous != null) { ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface) }
                 }
             }
         }
@@ -257,11 +258,11 @@ fun DocumentTimelineStudioPanel(
                 spaceEnabled = panelFocused,
                 zoomIn = {
                     controller.viewport.markSurfaceActive(surface)
-                    controller.viewport.zoomBy(factor = 1.4f, anchorX = canvasWidthPx / 2f, surface = surface)
+                    controller.viewport.animated(surface) { zoomBy(factor = 1.4f, anchorX = canvasWidthPx / 2f, surface = surface) }
                 },
                 zoomOut = {
                     controller.viewport.markSurfaceActive(surface)
-                    controller.viewport.zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface)
+                    controller.viewport.animated(surface) { zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface) }
                 },
                 fit = {
                     controller.viewport.markSurfaceActive(surface)
@@ -635,6 +636,7 @@ fun DocumentTimelineCollapsedBar(
     StudioCompositionProbe.composed(StudioCompositionProbe.TimelineCollapsedBarRoot)
     LaunchedEffect(controller) { controller.keepSnapshotInSync() }
     val density = LocalDensity.current
+    TimelineViewportMotionEffect(controller.viewport, surface)
     var bandWidthPx by remember { mutableIntStateOf(0) }
     // Only the length: a re-plan that keeps it does not recompose the bar (#229).
     val totalMs by remember(controller) { derivedStateOf { controller.snapshot.snapshot.totalDurationMs } }
@@ -663,9 +665,9 @@ fun DocumentTimelineCollapsedBar(
 
         if (controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
             val slideChanged = previous != null && previous.first != syncKey.first && previous.second == syncKey.second
-            frameActiveSlide(controller, surface, keepZoom = slideChanged)
+            frameActiveSlide(controller, surface, keepZoom = slideChanged, animate = previous != null)
         } else {
-            controller.viewport.ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface)
+            controller.viewport.syncMove(surface, animate = previous != null) { ensureTimeVisible(controller.playheadMs.toFloat(), surface = surface) }
         }
     }
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
@@ -706,16 +708,28 @@ fun DocumentTimelineCollapsedBar(
 /**
  * Frames the active slide in the `Slide` scope. When the active slide changes ([keepZoom]), only the
  * horizontal scroll moves, so the ruler scale stays the same while stepping across slides. The first
- * sync and a scope switch fit the slide, and so does the Fit command.
+ * sync and a scope switch fit the slide, and so does the Fit command. The move animates when
+ * [animate] is set; the first sync is part of opening the panel, so it snaps.
  */
-internal fun frameActiveSlide(controller: DocumentTimelineController, surface: TimelineSurface, keepZoom: Boolean) {
+internal fun frameActiveSlide(
+    controller: DocumentTimelineController,
+    surface: TimelineSurface,
+    keepZoom: Boolean,
+    animate: Boolean = true,
+) {
     val (startMs, endMs) = controller.activeSlideTimeRange() ?: return
-    if (keepZoom) {
-        val focusMs = controller.playheadMs.toFloat()
-        controller.viewport.revealRangeKeepingZoom(startMs.toFloat(), endMs.toFloat(), focusMs, surface)
-    } else {
-        controller.viewport.zoomToRange(startMs, endMs, paddingFraction = 0.08f, surface = surface)
+    controller.viewport.syncMove(surface, animate) {
+        if (keepZoom) {
+            revealRangeKeepingZoom(startMs.toFloat(), endMs.toFloat(), controller.playheadMs.toFloat(), surface)
+        } else {
+            zoomToRange(startMs, endMs, paddingFraction = 0.08f, surface = surface)
+        }
     }
+}
+
+/** A move after the first sync animates ([TimelineViewportState.animated]); the first sync snaps. */
+private fun TimelineViewportState.syncMove(surface: TimelineSurface, animate: Boolean, block: TimelineViewportState.() -> Unit) {
+    if (animate) animated(surface, block) else block()
 }
 
 @Composable
@@ -834,7 +848,7 @@ private suspend fun revealSelection(
         val selectedBar = (controller.selection as? DocumentTimelineSelection.Track)
             ?.let { sel -> rows[rowIdx].blocks.firstOrNull { it.trackId == sel.trackId } }
         (selectedBar?.let { it.startMs to it.startMs + it.durationMs } ?: rows[rowIdx].timeRange())?.let { (start, end) ->
-            controller.viewport.ensureRangeVisible(start.toFloat(), end.toFloat(), surface = surface)
+            controller.viewport.animated(surface) { ensureRangeVisible(start.toFloat(), end.toFloat(), surface = surface) }
         }
     }
 }

@@ -975,7 +975,7 @@ private fun ViewportScrubber(
  * screen, and only as far as needed. When the block is wider than the viewport, its start stays in view.
  */
 internal fun TimelineViewportState.revealHeaderRange(startMs: Int, endMs: Int, surface: TimelineSurface) {
-    revealRangeKeepingZoom(startMs.toFloat(), endMs.toFloat(), focusMs = startMs.toFloat(), surface = surface)
+    animated(surface) { revealRangeKeepingZoom(startMs.toFloat(), endMs.toFloat(), focusMs = startMs.toFloat(), surface = surface) }
 }
 
 /**

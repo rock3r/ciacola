@@ -386,6 +386,20 @@ class QaStudio internal constructor(
         automator.waitForIdle()
         delay(120)
         automator.waitForIdle()
+        waitForTimelineMotion()
+    }
+
+    /**
+     * Waits for a timeline zoom or scroll that Studio started to finish its Layout animation (#506),
+     * so a test reads the zoom the user sees at rest. It does not shorten or skip the animation.
+     */
+    suspend fun waitForTimelineMotion(timeout: Duration = 2.seconds) {
+        val deadline = System.nanoTime() + timeout.inWholeNanoseconds
+        while (onUi { controllerRef.get()?.viewport?.isMovingAnywhere == true }) {
+            check(System.nanoTime() < deadline) { "The timeline was still moving after $timeout" }
+            delay(16)
+        }
+        automator.waitForIdle()
     }
 
     suspend fun waitForWindowVisualIdle(

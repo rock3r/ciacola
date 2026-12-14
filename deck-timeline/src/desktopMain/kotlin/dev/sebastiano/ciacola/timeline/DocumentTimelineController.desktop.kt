@@ -460,14 +460,10 @@ class DocumentTimelineController(
     /** Fits the active slide in `CurrentSlide` mode, or the entire deck in `AllSlides` mode. */
     fun fitCurrentScope(surface: TimelineSurface? = viewport.activeSurface) {
         viewport.noteUserNavigation()
-        if (trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
-            val range = activeSlideTimeRange()
-            if (range != null) {
-                viewport.zoomToRange(range.first, range.second, surface = surface)
-                return
-            }
+        val range = if (trackFilterMode == TimelineTrackFilterMode.CurrentSlide) activeSlideTimeRange() else null
+        viewport.animated(surface) {
+            if (range != null) zoomToRange(range.first, range.second, surface = surface) else zoomToFit(surface)
         }
-        viewport.zoomToFit(surface)
     }
 
     private fun syncSelectionIfStaleForSlide(slideId: String?, beatIndex: Int) {
@@ -684,7 +680,7 @@ class DocumentTimelineController(
         expandedTextTrackId = null
         selectedFragmentAddress = null
         highlightedNodeId = null
-        snapshot.beatHeader(slideId, beatIndex)?.let { viewport.ensureTimeVisible(it.startMs.toFloat()) }
+        snapshot.beatHeader(slideId, beatIndex)?.let { viewport.animated { ensureTimeVisible(it.startMs.toFloat()) } }
         // Header / cleared timeline selections clear the stage element selection too (no drift).
         onSelectedNodeChanged?.invoke(null)
     }
@@ -696,7 +692,7 @@ class DocumentTimelineController(
         expandedTextTrackId = null
         selectedFragmentAddress = null
         highlightedNodeId = null
-        snapshot.transitionHeader(fromSlideId, toSlideId)?.let { viewport.ensureTimeVisible(it.startMs.toFloat()) }
+        snapshot.transitionHeader(fromSlideId, toSlideId)?.let { viewport.animated { ensureTimeVisible(it.startMs.toFloat()) } }
         // Header / cleared timeline selections clear the stage element selection too (no drift).
         onSelectedNodeChanged?.invoke(null)
     }

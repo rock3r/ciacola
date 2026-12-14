@@ -521,7 +521,7 @@ class DocumentTimelineWindow(
             extraMenu()
             Separator()
         }
-        Item(text = "Zoom Timeline to Fit", onClick = { controller.viewport.zoomToFit() })
+        Item(text = "Zoom Timeline to Fit", onClick = { controller.viewport.animated { zoomToFit() } })
     }
 
     @Composable

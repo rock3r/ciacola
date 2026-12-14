@@ -112,7 +112,7 @@ internal fun Modifier.timelineRootTransportBindings(
     val viewport = controller.viewport
     fun zoom(factor: Float) {
         viewport.markSurfaceActive(surface)
-        viewport.zoomBy(factor = factor, anchorX = viewport.viewportWidthPx(surface) / 2f, surface = surface)
+        viewport.animated(surface) { zoomBy(factor = factor, anchorX = viewportWidthPx(surface) / 2f, surface = surface) }
     }
     return timelineTransportBindings(
         controller = controller,

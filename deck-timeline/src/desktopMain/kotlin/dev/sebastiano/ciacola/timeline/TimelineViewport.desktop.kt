@@ -101,6 +101,105 @@ class TimelineViewportState {
 
     private val transportBarWidths = HashMap<TimelineSurface, TransportBarWidth>()
 
+    /** The animation driver of each composed surface; see [animated]. */
+    private val motions = HashMap<TimelineSurface, TimelineViewportMotion>()
+
+    /** Above zero while [animated] runs its block, so the moves inside it do not stop the animation. */
+    private var programMoveDepth = 0
+
+    internal fun attachMotion(surface: TimelineSurface, motion: TimelineViewportMotion) {
+        motions.put(surface, motion)?.finishNow()
+    }
+
+    internal fun detachMotion(surface: TimelineSurface, motion: TimelineViewportMotion) {
+        if (motions[surface] !== motion) return
+        motion.finishNow()
+        motions.remove(surface)
+    }
+
+    /** Whether a move that Studio started is still animating on [surface]. */
+    fun isMoving(surface: TimelineSurface? = activeSurface): Boolean =
+        surface != null && motions[surface]?.isRunning == true
+
+    /** Whether a move that Studio started is still animating on any surface. */
+    val isMovingAnywhere: Boolean get() = motions.values.any { it.isRunning }
+
+    /** The zoom that the running move on [surface] ends at, or the current zoom when nothing moves. */
+    fun targetDpPerMs(surface: TimelineSurface? = activeSurface): Float =
+        surface?.let { motions[it]?.target?.dpPerMs } ?: dpPerMs
+
+    /** The scroll that the running move on [surface] ends at, or the current scroll when nothing moves. */
+    fun targetScrollDp(surface: TimelineSurface? = activeSurface): Float =
+        surface?.let { motions[it]?.target?.scrollDp } ?: scrollDp(surface)
+
+    /**
+     * Runs [block], a zoom or scroll that Studio starts (Fit, a zoom button, a reveal), and animates
+     * the change with the surface's [TimelineViewportMotion]. The block always computes from where a
+     * running move ends, so a second move retargets the first and never queues behind it. With no
+     * composed surface, or with Reduce motion on, the change applies at once.
+     *
+     * The values the canvas draws and hit-tests with ([dpPerMs], [scrollDp], [xForTime]) are the
+     * displayed ones. [targetDpPerMs] and [targetScrollDp] give the end of the move.
+     */
+    fun animated(surface: TimelineSurface? = activeSurface, block: TimelineViewportState.() -> Unit) {
+        val s = surface ?: activeSurface
+        val motion = s?.let { motions[it] }
+        if (s == null || motion == null || programMoveDepth > 0) {
+            if (programMoveDepth == 0) interruptMotion()
+            block()
+            return
+        }
+        val fromDp = dpPerMs
+        val fromScroll = scrollDp(s)
+        val previousTarget = motion.target
+        previousTarget?.let { applyFrame(s, it.dpPerMs, it.scrollDp) }
+        programMoveDepth++
+        try {
+            block()
+        } finally {
+            programMoveDepth--
+        }
+        val to = TimelineViewportFrame(dpPerMs, scrollDp(s))
+        if (!motion.animates || (to.dpPerMs == fromDp && to.scrollDp == fromScroll)) {
+            motion.stop()
+            return
+        }
+        applyFrame(s, fromDp, fromScroll)
+        // The same end again (a sticky Fit re-applied mid-move) keeps the running animation.
+        if (motion.isRunning && previousTarget == to) return
+        motion.start(s, TimelineViewportFrame(fromDp, fromScroll), to)
+    }
+
+    /** Writes one displayed frame of a move. */
+    internal fun applyFrame(surface: TimelineSurface, newDpPerMs: Float, newScrollDp: Float) {
+        dpPerMs = newDpPerMs
+        setScrollDp(newScrollDp, surface)
+    }
+
+    /**
+     * A direct change (a wheel, pinch, drag, scrub, playback follow) stops a running move where it
+     * is drawn now, so the change starts from what the user sees and nothing queues.
+     */
+    private fun interruptMotion() {
+        if (programMoveDepth > 0) return
+        var stoppedMidMove = false
+        for (motion in motions.values) {
+            if (motion.isRunning) stoppedMidMove = true
+            motion.stop()
+        }
+        // A move stopped part way leaves nothing that applies its end later. The only such state
+        // is the sticky-Fit lock: a Fit sets it when it starts, so a Fit stopped before it lands
+        // must clear it, or the next resize or gesture end would snap the view to Fit.
+        if (stoppedMidMove) isFitLocked = false
+    }
+
+    /**
+     * Stops a running move where it is drawn now. Every pointer press on the timeline calls it
+     * before the gesture reads the time under the pointer, so a scrub, a drag or a marquee that
+     * starts mid-move works on what is on screen, and the view does not keep moving under it.
+     */
+    fun stopMotion() = interruptMotion()
+
     /**
      * The transport bar's width on [surface]. It outlives the bar, which is rebuilt when the tracks
      * open or close, so the first frame of a new bar uses the last measured width (#236).
@@ -198,6 +297,7 @@ class TimelineViewportState {
 
     /** Scrolls horizontally by [deltaPx] (positive = later in time); returns the consumed delta. */
     fun scrollHorizontallyBy(deltaPx: Float, surface: TimelineSurface? = activeSurface): Float {
+        interruptMotion()
         val d = densityFor(surface)
         val beforePx = scrollX(surface)
         setScrollDp((beforePx + deltaPx) / d, surface)
@@ -213,6 +313,7 @@ class TimelineViewportState {
     /** Scrolls to [px]. Only user gestures call it, so it counts as user navigation. */
     fun scrollHorizontallyTo(px: Float, surface: TimelineSurface? = activeSurface) {
         noteUserNavigation()
+        interruptMotion()
         val d = densityFor(surface)
         setScrollDp(px / d, surface)
     }
@@ -229,6 +330,7 @@ class TimelineViewportState {
      */
     fun setZoomDpPerMs(newDpPerMs: Float, anchorX: Float, surface: TimelineSurface? = activeSurface) {
         noteUserNavigation()
+        interruptMotion()
         val s = surface ?: activeSurface
         val d = densityFor(s)
         val anchorTime = timeForX(anchorX, s)
@@ -242,6 +344,7 @@ class TimelineViewportState {
     /** Fits the whole content. Only user commands call it, so it counts as user navigation. */
     fun zoomToFit(surface: TimelineSurface? = activeSurface) {
         noteUserNavigation()
+        interruptMotion()
         val s = surface ?: activeSurface
         dpPerMs = fitDpPerMs(s)
         setScrollDp(0f, s)
@@ -260,6 +363,7 @@ class TimelineViewportState {
         minSpanMs: Int = 200,
         surface: TimelineSurface? = activeSurface,
     ) {
+        interruptMotion()
         val s = surface ?: activeSurface
         val safeStart = startMs.coerceAtLeast(0)
         val safeEnd = endMs.coerceAtLeast(safeStart)
@@ -284,6 +388,15 @@ class TimelineViewportState {
         val s = surface ?: activeSurface
         if (!isFitLocked) return
         if (viewportWidthDp(s) <= 0f || contentDurationMs <= 0) return
+        if (isMoving(s)) {
+            // A Fit that is still animating: aim it at the new fit instead of jumping there.
+            animated(s) {
+                dpPerMs = fitDpPerMs(s)
+                setScrollDp(0f, s)
+            }
+            return
+        }
+        interruptMotion()
         dpPerMs = fitDpPerMs(s)
         setScrollDp(0f, s)
     }
@@ -399,7 +512,7 @@ class TimelineViewportState {
 
     /** Snapshot of zoom + horizontal scroll so a scope can restore exactly where the user left it. */
     fun captureZoom(surface: TimelineSurface? = activeSurface): TimelineZoomMemento =
-        TimelineZoomMemento(dpPerMs = dpPerMs, scrollDp = scrollDp(surface), fitLocked = isFitLocked)
+        TimelineZoomMemento(dpPerMs = targetDpPerMs(surface), scrollDp = targetScrollDp(surface), fitLocked = isFitLocked)
 
     fun restoreZoom(memento: TimelineZoomMemento, surface: TimelineSurface? = activeSurface) {
         val s = surface ?: activeSurface
@@ -407,6 +520,7 @@ class TimelineViewportState {
             zoomToFit(s)
             return
         }
+        interruptMotion()
         dpPerMs = memento.dpPerMs.coerceIn(minZoomDpPerMs(s), MAX_DP_PER_MS)
         isFitLocked = false
         setScrollDp(memento.scrollDp, s)
