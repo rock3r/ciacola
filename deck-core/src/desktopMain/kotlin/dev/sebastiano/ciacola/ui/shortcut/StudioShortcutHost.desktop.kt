@@ -5,20 +5,27 @@ package dev.sebastiano.ciacola.ui.shortcut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.InternalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelShortcutHostState
 import org.jetbrains.jewel.foundation.shortcut.ProvideJewelShortcutHost
+import org.jetbrains.jewel.foundation.shortcut.ShortcutClaimNode
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
-import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -126,17 +133,111 @@ fun Modifier.holdKeyAfterUnseenPress(
     holding: Boolean,
     timeoutMillis: Long = UNSEEN_PRESS_HOLD_MILLIS,
     onHoldEnd: () -> Unit,
-): Modifier = composed {
-    val currentOnHoldEnd by rememberUpdatedState(onHoldEnd)
-    LaunchedEffect(holding) {
-        if (holding) {
+): Modifier {
+    // Two-stroke claims never match a single key-down; fail like claimShortcut does.
+    require(sequence.second == null) { "holdKeyAfterUnseenPress only supports one-stroke sequences" }
+    return this then HoldKeyAfterUnseenPressElement(sequence, holding, timeoutMillis, onHoldEnd)
+}
+
+private class HoldKeyAfterUnseenPressElement(
+    private val sequence: JewelKeySequence,
+    private val holding: Boolean,
+    private val timeoutMillis: Long,
+    private val onHoldEnd: () -> Unit,
+) : ModifierNodeElement<HoldKeyAfterUnseenPressNode>() {
+    override fun create() = HoldKeyAfterUnseenPressNode(sequence, holding, timeoutMillis, onHoldEnd)
+
+    override fun update(node: HoldKeyAfterUnseenPressNode) = node.update(sequence, holding, timeoutMillis, onHoldEnd)
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "holdKeyAfterUnseenPress"
+        properties["sequence"] = sequence.displayText()
+        properties["holding"] = holding
+        properties["timeoutMillis"] = timeoutMillis
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is HoldKeyAfterUnseenPressElement &&
+            other.sequence == sequence &&
+            other.holding == holding &&
+            other.timeoutMillis == timeoutMillis &&
+            other.onHoldEnd === onHoldEnd
+
+    override fun hashCode(): Int {
+        var result = sequence.hashCode()
+        result = 31 * result + holding.hashCode()
+        result = 31 * result + timeoutMillis.hashCode()
+        result = 31 * result + onHoldEnd.hashCode()
+        return result
+    }
+}
+
+/**
+ * A once-until-release claim of the held sequence, enabled while [holding], and a timer that ends the
+ * hold. The timer starts when [holding] turns on (or the node attaches holding) and stops when it
+ * turns off, like a `LaunchedEffect(holding)`. A new [timeoutMillis] applies from the next hold.
+ */
+@OptIn(InternalJewelApi::class)
+private class HoldKeyAfterUnseenPressNode(
+    sequence: JewelKeySequence,
+    private var holding: Boolean,
+    private var timeoutMillis: Long,
+    private var onHoldEnd: () -> Unit,
+) : DelegatingNode(), FocusEventModifierNode, SemanticsModifierNode {
+    private val claim = delegate(
+        ShortcutClaimNode(
+            sequence = sequence,
+            enabled = holding,
+            blocksOuterClaims = false,
+            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+            onInvoke = { endHold() },
+        ),
+    )
+    private var timer: Job? = null
+
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    init {
+        ObservedShortcutNodes.onCreated()
+    }
+
+    override fun onAttach() {
+        if (holding) startTimer()
+    }
+
+    // The claim registers with the shortcut root when its subtree gains focus.
+    override fun onFocusEvent(focusState: FocusState) = claim.onFocusEvent(focusState)
+
+    // Publishes the claimed sequence like Modifier.claimShortcut does, for UI tests and tooling.
+    override fun SemanticsPropertyReceiver.applySemantics() = with(claim) { applySemantics() }
+
+    override fun onDetach() {
+        timer = null
+    }
+
+    fun update(sequence: JewelKeySequence, holding: Boolean, timeoutMillis: Long, onHoldEnd: () -> Unit) {
+        val sequenceChanged = claim.sequence != sequence
+        claim.sequence = sequence
+        if (sequenceChanged) invalidateSemantics()
+        this.timeoutMillis = timeoutMillis
+        this.onHoldEnd = onHoldEnd
+        if (holding == this.holding) return
+        this.holding = holding
+        claim.enabled = holding
+        timer?.cancel()
+        timer = null
+        if (holding && isAttached) startTimer()
+    }
+
+    private fun startTimer() {
+        timer = coroutineScope.launch {
             delay(timeoutMillis)
-            currentOnHoldEnd()
+            endHold()
         }
     }
-    claimShortcut(sequence, enabled = holding, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
-        currentOnHoldEnd()
-    }
+
+    // Reads the field when the hold ends, so the latest callback runs.
+    private fun endHold() = onHoldEnd()
 }
 
 /** Longer than the usual key-repeat delay, shorter than a deliberate second press. */

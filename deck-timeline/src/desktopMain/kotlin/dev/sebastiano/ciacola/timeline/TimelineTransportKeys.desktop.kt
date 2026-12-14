@@ -2,17 +2,16 @@
 
 package dev.sebastiano.ciacola.timeline
 
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.composed
+import androidx.compose.ui.node.currentValueOf
+import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
 import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyScope
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.observedShortcuts
 import dev.sebastiano.ciacola.ui.shortcut.showsPopupWindow
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
@@ -40,32 +39,52 @@ internal fun Modifier.timelineTransportBindings(
     fit: () -> Unit,
     allowDelete: Boolean = true,
     blockOuterSpace: Boolean = true,
-): Modifier = composed {
-    val loop = controller.activeSubCompLoopRef()
-    val master = keysEnabled && loop == null
-    // Derived: the check reads the plan and the store's save state, and a composed modifier's reads
-    // recompose the composable that hosts it (the whole Timeline panel), on every edit and save (#229).
-    val canDelete by remember(controller) { derivedStateOf { canDeleteSelectedBuildOrBeat(controller) } }
-    this
-        .shortcut(StudioActions.TimelinePlayPause, enabled = keysEnabled) { controller.togglePlayback() }
-        // A focused control keeps Space: the disabled binding also hides the window's Space behind it.
-        .shortcut(
-            StudioActions.PlayPause,
-            enabled = keysEnabled && spaceEnabled,
-            blocksOuterBindings = blockOuterSpace,
-        ) { controller.togglePlayback() }
-        .shortcut(StudioActions.TimelinePreviousStep, enabled = master) { controller.stepBeat(-1) }
-        .shortcut(StudioActions.TimelineNextStep, enabled = master) { controller.stepBeat(+1) }
-        .shortcut(StudioActions.TimelineGoToStart, enabled = keysEnabled) { controller.goToTimelineEdge(atStart = true) }
-        .shortcut(StudioActions.TimelineGoToEnd, enabled = keysEnabled) { controller.goToTimelineEdge(atStart = false) }
-        .shortcut(StudioActions.TimelineZoomIn, enabled = master, onInvoke = zoomIn)
-        .shortcut(StudioActions.TimelineZoomOut, enabled = master, onInvoke = zoomOut)
-        .shortcut(StudioActions.TimelineFit, enabled = master, onInvoke = fit)
-        .shortcut(
-            StudioActions.TimelineDelete,
-            enabled = keysEnabled && allowDelete && canDelete,
-        ) { deleteSelectedBuildOrBeat(controller) }
+): Modifier = observedShortcuts(
+    TransportBindings,
+    TimelineTransportKeys(controller, keysEnabled, spaceEnabled, zoomIn, zoomOut, fit, allowDelete, blockOuterSpace),
+)
+
+/**
+ * The inputs of [timelineTransportBindings]. The bindings read the open loop and the selection
+ * themselves, in their nodes, so an edit or a save does not recompose the Timeline panel (#229).
+ */
+private data class TimelineTransportKeys(
+    val controller: DocumentTimelineController,
+    val keysEnabled: Boolean,
+    val spaceEnabled: Boolean,
+    val zoomIn: () -> Unit,
+    val zoomOut: () -> Unit,
+    val fit: () -> Unit,
+    val allowDelete: Boolean,
+    val blockOuterSpace: Boolean,
+) {
+    val master: Boolean get() = keysEnabled && controller.activeSubCompLoopRef() == null
 }
+
+private val TransportBindings: List<ObservedShortcut<TimelineTransportKeys>> = listOf(
+    ObservedShortcut(StudioActions.TimelinePlayPause, enabled = { it.keysEnabled }) { it.controller.togglePlayback() },
+    // A focused control keeps Space: the disabled binding also hides the window's Space behind it.
+    ObservedShortcut(
+        StudioActions.PlayPause,
+        blocksOuterBindings = { it.blockOuterSpace },
+        enabled = { it.keysEnabled && it.spaceEnabled },
+    ) { it.controller.togglePlayback() },
+    ObservedShortcut(StudioActions.TimelinePreviousStep, enabled = { it.master }) { it.controller.stepBeat(-1) },
+    ObservedShortcut(StudioActions.TimelineNextStep, enabled = { it.master }) { it.controller.stepBeat(+1) },
+    ObservedShortcut(StudioActions.TimelineGoToStart, enabled = { it.keysEnabled }) {
+        it.controller.goToTimelineEdge(atStart = true)
+    },
+    ObservedShortcut(StudioActions.TimelineGoToEnd, enabled = { it.keysEnabled }) {
+        it.controller.goToTimelineEdge(atStart = false)
+    },
+    ObservedShortcut(StudioActions.TimelineZoomIn, enabled = { it.master }) { it.zoomIn() },
+    ObservedShortcut(StudioActions.TimelineZoomOut, enabled = { it.master }) { it.zoomOut() },
+    ObservedShortcut(StudioActions.TimelineFit, enabled = { it.master }) { it.fit() },
+    ObservedShortcut(
+        StudioActions.TimelineDelete,
+        enabled = { it.keysEnabled && it.allowDelete && canDeleteSelectedBuildOrBeat(it.controller) },
+    ) { deleteSelectedBuildOrBeat(it.controller) },
+)
 
 /** Whether the selection is a build track or beat that [deleteSelectedBuildOrBeat] can remove. */
 private fun canDeleteSelectedBuildOrBeat(controller: DocumentTimelineController): Boolean {
@@ -156,29 +175,67 @@ fun Modifier.playheadKeyBindings(
     controller: DocumentTimelineController,
     focus: PlayheadKeyFocus,
     enabled: Boolean,
-): Modifier = composed {
-    val window = LocalAwtWindow.current
-    val master = controller.activeSubCompLoopRef() == null
-    fun on(action: JewelAction) = enabled && PlayheadKeyScope.allows(action, focus)
-    fun Modifier.bind(action: JewelAction, available: Boolean = true, run: () -> Unit) =
-        shortcut(action, enabled = on(action) && available) {
-            // A native popup does not always take the keyboard as it opens, so its keys can still
-            // arrive here. Then the binding takes the key and does nothing: neither the playhead nor
-            // the stage's own slide stepping moves under an open menu.
-            val now = focus.copy(popupOpen = window?.showsPopupWindow() == true)
-            if (PlayheadKeyScope.allows(action, now)) run()
-        }
-    fun togglePlayback() = controller.togglePlayback()
-    this
-        .bind(StudioActions.PlayheadPreviousStep, available = master) { controller.stepBeat(-1) }
-        .bind(StudioActions.PlayheadNextStep, available = master) { controller.stepBeat(+1) }
-        .bind(StudioActions.TimelinePreviousStep, available = master) { controller.stepBeat(-1) }
-        .bind(StudioActions.TimelineNextStep, available = master) { controller.stepBeat(+1) }
-        .bind(StudioActions.TimelineGoToStart) { controller.goToTimelineEdge(atStart = true) }
-        .bind(StudioActions.TimelineGoToEnd) { controller.goToTimelineEdge(atStart = false) }
-        .bind(StudioActions.PlayPause, run = ::togglePlayback)
-        .bind(StudioActions.TimelinePlayPause, run = ::togglePlayback)
+): Modifier = playheadKeyBindings(FixedPlayheadKeys(controller, focus, enabled))
+
+/**
+ * [playheadKeyBindings] for a window whose focus and enablement come from state: each binding reads
+ * [PlayheadKeySource.focus] and [PlayheadKeySource.enabled] in its node, so a change updates the
+ * binding without recomposing the window. [source] should compare by value, so a recomposition with
+ * an equal source keeps the nodes as they are.
+ */
+fun Modifier.playheadKeyBindings(source: PlayheadKeySource): Modifier = observedShortcuts(PlayheadBindings, source)
+
+/** Where the playhead keys of [playheadKeyBindings] act, and whether they are on. */
+interface PlayheadKeySource {
+    /** The timeline the keys move. */
+    val controller: DocumentTimelineController
+
+    /** Where the keyboard is now. Read from Compose state. */
+    fun focus(): PlayheadKeyFocus
+
+    /** Whether the keys are on now (the window is in Edit mode, with no Overview open). */
+    fun enabled(): Boolean
 }
+
+private data class FixedPlayheadKeys(
+    override val controller: DocumentTimelineController,
+    private val focus: PlayheadKeyFocus,
+    private val enabled: Boolean,
+) : PlayheadKeySource {
+    override fun focus(): PlayheadKeyFocus = focus
+
+    override fun enabled(): Boolean = enabled
+}
+
+private fun playheadBinding(
+    action: JewelAction,
+    needsMaster: Boolean = false,
+    run: (DocumentTimelineController) -> Unit,
+) = ObservedShortcut<PlayheadKeySource>(
+    action,
+    enabled = { source ->
+        source.enabled() && PlayheadKeyScope.allows(action, source.focus()) &&
+            (!needsMaster || source.controller.activeSubCompLoopRef() == null)
+    },
+) { source ->
+    // A native popup does not always take the keyboard as it opens, so its keys can still
+    // arrive here. Then the binding takes the key and does nothing: neither the playhead nor
+    // the stage's own slide stepping moves under an open menu.
+    val window = currentValueOf(LocalAwtWindow)
+    val now = source.focus().copy(popupOpen = window?.showsPopupWindow() == true)
+    if (PlayheadKeyScope.allows(action, now)) run(source.controller)
+}
+
+private val PlayheadBindings: List<ObservedShortcut<PlayheadKeySource>> = listOf(
+    playheadBinding(StudioActions.PlayheadPreviousStep, needsMaster = true) { it.stepBeat(-1) },
+    playheadBinding(StudioActions.PlayheadNextStep, needsMaster = true) { it.stepBeat(+1) },
+    playheadBinding(StudioActions.TimelinePreviousStep, needsMaster = true) { it.stepBeat(-1) },
+    playheadBinding(StudioActions.TimelineNextStep, needsMaster = true) { it.stepBeat(+1) },
+    playheadBinding(StudioActions.TimelineGoToStart) { it.goToTimelineEdge(atStart = true) },
+    playheadBinding(StudioActions.TimelineGoToEnd) { it.goToTimelineEdge(atStart = false) },
+    playheadBinding(StudioActions.PlayPause) { it.togglePlayback() },
+    playheadBinding(StudioActions.TimelinePlayPause) { it.togglePlayback() },
+)
 
 /**
  * Timeline commands that work anywhere in the timeline panel: Animation Painter's copy and paste of
