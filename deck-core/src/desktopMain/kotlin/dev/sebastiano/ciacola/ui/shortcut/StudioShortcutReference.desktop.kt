@@ -217,13 +217,6 @@ object StudioShortcutReference {
                 "Close the focused sheet or dock, cancel a drag, then clear the whole selection",
                 ShortcutKeys.Bound(StudioActions.Cancel),
             ),
-            // StudioActions.InspectorSplitterLeft / Right while the divider has focus.
-            entry(
-                "Inspector",
-                "Move the focused divider left / right",
-                ShortcutKeys.Bound(StudioActions.InspectorSplitterLeft),
-                ShortcutKeys.Bound(StudioActions.InspectorSplitterRight),
-            ),
             // StudioActions.PlayPause / TimelinePlayPause: Edit mode, with the tracks open or collapsed.
             entry(
                 "Stage editing",

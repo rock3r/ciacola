@@ -2,6 +2,12 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.studioHoverFill
+import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
+import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
+import dev.sebastiano.ciacola.ui.isLit
+import dev.sebastiano.ciacola.ui.splitterDpText
+import dev.sebastiano.ciacola.ui.studioSplitterSemantics
+import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
 import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -70,9 +76,9 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 
 private const val THEME_SHEET_WIDTH_DP = 380
-private const val DEFAULT_ISSUES_DOCK_HEIGHT_DP = 260f
-private const val MIN_ISSUES_DOCK_HEIGHT_DP = 140f
-private const val MAX_ISSUES_DOCK_HEIGHT_DP = 560f
+internal const val DEFAULT_ISSUES_DOCK_HEIGHT_DP = 260f
+internal const val MIN_ISSUES_DOCK_HEIGHT_DP = 140f
+internal const val MAX_ISSUES_DOCK_HEIGHT_DP = 560f
 
 /**
  * Deck-level Theme sheet (`F7`): a right-aligned elevated overlay over the workspace with the
@@ -330,17 +336,36 @@ fun StudioIssuesDock(
     var heightDp by rememberSaveable { mutableFloatStateOf(DEFAULT_ISSUES_DOCK_HEIGHT_DP) }
     val globalColors = JewelTheme.globalColors
     val focus = rememberPanelFocusRequester(workspace, StudioPanel.Issues)
+    val splitterCue = remember { StudioSplitterKeyCue() }
+    fun setHeight(valueDp: Float) {
+        heightDp = valueDp.coerceIn(MIN_ISSUES_DOCK_HEIGHT_DP, MAX_ISSUES_DOCK_HEIGHT_DP)
+    }
+    fun keyResize(valueDp: Float) {
+        splitterCue.pulse()
+        setHeight(valueDp)
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp)
             .background(globalColors.panelBackground)
             .issuesDockFocus(workspace, focus)
+            // The divider never takes focus, as in IntelliJ: the Resize Panel keys move it (#200).
+            .resizePanelKeys(
+                enabled = !workspace.isAudiencePresenting,
+                onUp = { keyResize(heightDp + STUDIO_SPLITTER_KEY_STEP_DP) },
+                onDown = { keyResize(heightDp - STUDIO_SPLITTER_KEY_STEP_DP) },
+                onMinimum = { keyResize(MIN_ISSUES_DOCK_HEIGHT_DP) },
+                onMaximum = { keyResize(MAX_ISSUES_DOCK_HEIGHT_DP) },
+            )
             .testTag("ciacola-issues-dock"),
     ) {
-        IssuesDockSplitter(onDrag = { deltaDp ->
-            heightDp = (heightDp - deltaDp).coerceIn(MIN_ISSUES_DOCK_HEIGHT_DP, MAX_ISSUES_DOCK_HEIGHT_DP)
-        })
+        IssuesDockSplitter(
+            heightDp = { heightDp },
+            cue = splitterCue,
+            onDrag = { deltaDp -> setHeight(heightDp - deltaDp) },
+            onSetHeight = ::setHeight,
+        )
         PanelHeader(
             title = "Issues",
             closeTooltip = "Close issues",
@@ -382,16 +407,22 @@ fun StudioIssuesDock(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun IssuesDockSplitter(onDrag: (Float) -> Unit) {
+private fun IssuesDockSplitter(
+    heightDp: () -> Float,
+    cue: StudioSplitterKeyCue,
+    onDrag: (Float) -> Unit,
+    onSetHeight: (Float) -> Unit,
+) {
     val density = LocalDensity.current
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
+    val lit = cue.isLit()
     val globalColors = JewelTheme.globalColors
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(5.dp)
-            .background(if (hovered) globalColors.outlines.focused else studioDividerColor())
+            .background(if (hovered || lit) globalColors.outlines.focused else studioDividerColor())
             .hoverable(hover)
             .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR)))
             .pointerInput(density) {
@@ -400,6 +431,13 @@ private fun IssuesDockSplitter(onDrag: (Float) -> Unit) {
                     onDrag(with(density) { dragAmount.toDp().value })
                 }
             }
+            .studioSplitterSemantics(
+                name = "Issues height",
+                value = heightDp,
+                range = MIN_ISSUES_DOCK_HEIGHT_DP..MAX_ISSUES_DOCK_HEIGHT_DP,
+                valueText = ::splitterDpText,
+                onSetValue = onSetHeight,
+            )
             .testTag("ciacola-issues-dock-splitter"),
     )
 }

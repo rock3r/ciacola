@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
 import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
@@ -10,9 +12,16 @@ import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadSpace
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
+import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
+import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
+import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
+import dev.sebastiano.ciacola.ui.isLit
+import dev.sebastiano.ciacola.ui.splitterPercentText
+import dev.sebastiano.ciacola.ui.studioSplitterSemantics
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -247,6 +256,18 @@ class DocumentTimelineWindow(
         onSplitFractionChanged?.invoke(clamped)
     }
 
+    /** Lights the splitter between the stage and the bottom dock while a Resize Panel key moves it (#200). */
+    internal val dockSplitterKeyCue = StudioSplitterKeyCue()
+
+    /**
+     * Moves the splitter between the stage and the bottom dock to the stage share [fraction], within
+     * its limits, for a Resize Panel key. It saves the share like a drag does and lights the splitter.
+     */
+    internal fun keyResizeDockSplit(fraction: Float) {
+        dockSplitterKeyCue.pulse()
+        updateSplitFraction(fraction)
+    }
+
     override var visible: Boolean
         get() = detachedWindowVisible
         set(value) {
@@ -443,26 +464,41 @@ class DocumentTimelineWindow(
         }
         val splitHoverSource = remember { MutableInteractionSource() }
         val splitHovered by splitHoverSource.collectIsHoveredAsState()
-        val splitBg = if (splitHovered) JewelTheme.globalColors.outlines.focused else studioDividerColor()
-        Tooltip(tooltip = { Text("Drag to resize the stage and timeline (double-click to reset)") }) {
+        val splitLit = dockSplitterKeyCue.isLit()
+        val splitBg = if (splitHovered || splitLit) JewelTheme.globalColors.outlines.focused else studioDividerColor()
+        val density = LocalDensity.current
+        // One Resize Panel key step as a share of the docked column's height.
+        fun keyStepFraction() = with(density) { STUDIO_SPLITTER_KEY_STEP_DP.dp.toPx() } / totalHeightPxForDrag
+        ShortcutTooltip(
+            description = "Drag to resize the stage and timeline (double-click to reset)",
+            shortcut = StudioKeymap.Default.allShortcutsText(StudioActions.ResizePanelUp, StudioActions.ResizePanelDown),
+        ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(5.dp)
                     .background(splitBg)
                     .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR)))
-                    .combinedClickable(
-                        interactionSource = splitHoverSource,
-                        indication = null,
-                        onClick = {},
-                        onDoubleClick = { updateSplitFraction(DEFAULT_TIMELINE_SPLIT_FRACTION) },
-                    )
+                    // Hover and double-click only, never focus: IntelliJ's splitters are not Tab stops.
+                    // The Resize Panel keys move it from the bottom dock instead (#200).
+                    .hoverable(splitHoverSource)
+                    .pointerInput(Unit) {
+                        detectTapGestures(onDoubleTap = { updateSplitFraction(DEFAULT_TIMELINE_SPLIT_FRACTION) })
+                    }
                     .pointerInput(Unit) {
                         detectVerticalDragGestures { change, dragAmount ->
                             change.consume()
                             updateSplitFraction(splitFraction + dragAmount / totalHeightPxForDrag)
                         }
                     }
+                    // Assistive technology reads the bottom dock's share of the height, and can set it.
+                    .studioSplitterSemantics(
+                        name = if (alternate != null) "Bottom panel height" else "Timeline height",
+                        value = { 1f - splitFraction },
+                        range = (1f - MAX_SPLIT_FRACTION)..(1f - MIN_SPLIT_FRACTION),
+                        valueText = ::splitterPercentText,
+                        onSetValue = { updateSplitFraction(1f - it) },
+                    )
                     .testTag("ciacola-studio-horizontal-splitter"),
             )
         }
@@ -472,6 +508,15 @@ class DocumentTimelineWindow(
                 .weight((1f - splitFraction).coerceIn(1f - MAX_SPLIT_FRACTION, 1f - MIN_SPLIT_FRACTION))
                 .studioFocusRegion(if (alternate != null) StudioFocusRegion.SidePanel else StudioFocusRegion.Timeline)
                 .timelineFocusHairline(enabled = alternate == null)
+                // With the focus in the bottom dock, the Resize Panel keys move the splitter above it
+                // (#200). Up makes the dock taller; the smallest dock gives the stage its largest share.
+                .resizePanelKeys(
+                    enabled = !suppressShortcutsProvider(),
+                    onUp = { keyResizeDockSplit(splitFraction - keyStepFraction()) },
+                    onDown = { keyResizeDockSplit(splitFraction + keyStepFraction()) },
+                    onMinimum = { keyResizeDockSplit(MAX_SPLIT_FRACTION) },
+                    onMaximum = { keyResizeDockSplit(MIN_SPLIT_FRACTION) },
+                )
                 .testTag(if (alternate != null) "ciacola-bottom-dock-alternate" else "ciacola-timeline-studio"),
         ) {
             if (alternate != null) {

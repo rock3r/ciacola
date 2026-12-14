@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
+import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import dev.sebastiano.ciacola.ui.studioInsetFill
 import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
@@ -237,6 +239,11 @@ fun DocumentTimelineStudioPanel(
                 overrideDescendants = activeDragCursor != null,
             )
             .timelineCancelBinding(controller, keysEnabled = !textInputHasFocus, previewPlaysOnce = previewPlaysOnce)
+            // Left / Right move the layer column splitter (#200); the dock outside takes Up, Down, Home and End.
+            .resizePanelKeys(
+                onLeft = { controller.viewport.keyResizeLayerColumnTo(controller.viewport.layerColumnWidthDp - STUDIO_SPLITTER_KEY_STEP_DP) },
+                onRight = { controller.viewport.keyResizeLayerColumnTo(controller.viewport.layerColumnWidthDp + STUDIO_SPLITTER_KEY_STEP_DP) },
+            )
             .timelinePanelCommandBindings(controller, textInputHasFocus, onFindTrack = filterFocusRequest::request)
             // Up/Down walk the master rows, never in a loop sub-composition, which shows a single row.
             .shortcut(StudioActions.TimelineNextTrack, enabled = traversalEnabled) {

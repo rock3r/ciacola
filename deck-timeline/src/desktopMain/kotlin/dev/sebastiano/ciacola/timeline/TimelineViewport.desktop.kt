@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -81,6 +82,15 @@ class TimelineViewportState {
 
     fun resetLayerColumnWidth() {
         layerColumnWidthDp = DEFAULT_LAYER_COLUMN_WIDTH_DP
+    }
+
+    /** Lights the layer column splitter while a Resize Panel key moves it (#200). */
+    val layerColumnKeyCue = StudioSplitterKeyCue()
+
+    /** Sets the layer column width to [widthDp], within its limits, and lights its splitter. */
+    fun keyResizeLayerColumnTo(widthDp: Float) {
+        layerColumnKeyCue.pulse()
+        resizeLayerColumnBy(widthDp - layerColumnWidthDp)
     }
 
     /**

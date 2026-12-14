@@ -245,11 +245,33 @@ object StudioActions {
      */
     val ReviewQueueComment: JewelAction = command("review.queueComment", "Queue the Comment", "Review")
 
-    /** Moves the focused inspector divider left, widening the inspector (`←`). */
-    val InspectorSplitterLeft: JewelAction = command("inspector.splitterLeft", "Move the Inspector Divider Left", "Inspector")
+    // Resize Panel keys (#200). Studio splitters never take focus, as in IntelliJ, whose splitters are
+    // not focusable. These keys are IntelliJ's Resize Tool Window keys: each one moves a splitter of the
+    // panel that has focus (the inspector, the timeline dock or the Issues dock).
 
-    /** Moves the focused inspector divider right, narrowing the inspector (`→`). */
-    val InspectorSplitterRight: JewelAction = command("inspector.splitterRight", "Move the Inspector Divider Right", "Inspector")
+    /** Moves the left / right splitter of the focused panel left (`⌃⌥←` / `Ctrl+Alt+Shift+←`). */
+    val ResizePanelLeft: JewelAction = command("panel.resizeLeft", "Resize Panel Left", "Panels")
+
+    /** Moves the left / right splitter of the focused panel right (`⌃⌥→` / `Ctrl+Alt+Shift+→`). */
+    val ResizePanelRight: JewelAction = command("panel.resizeRight", "Resize Panel Right", "Panels")
+
+    /** Moves the top / bottom splitter of the focused panel up (`⌃⌥↑` / `Ctrl+Alt+Shift+↑`). */
+    val ResizePanelUp: JewelAction = command("panel.resizeUp", "Resize Panel Up", "Panels")
+
+    /** Moves the top / bottom splitter of the focused panel down (`⌃⌥↓` / `Ctrl+Alt+Shift+↓`). */
+    val ResizePanelDown: JewelAction = command("panel.resizeDown", "Resize Panel Down", "Panels")
+
+    /** Makes the focused panel as small as its splitter allows (`⌃⌥Home` / `Ctrl+Alt+Shift+Home`). */
+    val ResizePanelToMinimum: JewelAction = command("panel.resizeToMinimum", "Make Panel Smallest", "Panels")
+
+    /** Makes the focused panel as large as its splitter allows (`⌃⌥End` / `Ctrl+Alt+Shift+End`). */
+    val ResizePanelToMaximum: JewelAction = command("panel.resizeToMaximum", "Make Panel Largest", "Panels")
+
+    /** The inspector divider's Left key: the same action as [ResizePanelLeft], kept for existing callers. */
+    val InspectorSplitterLeft: JewelAction = ResizePanelLeft
+
+    /** The inspector divider's Right key: the same action as [ResizePanelRight], kept for existing callers. */
+    val InspectorSplitterRight: JewelAction = ResizePanelRight
 
     /** The timeline keys, listed by hand in the shortcut sheet with the rest of the timeline's keys. */
     val TimelineKeys: List<JewelAction> = listOf(
@@ -346,11 +368,11 @@ object StudioActions {
     /**
      * Keys the shortcut sheet lists by hand with the editors and panes they belong to, so it does not
      * show them twice: the presenting keys, [SaveEdit], [Cancel], the stage authoring keys, the
-     * playhead and inspector divider arrows, and the [PanelKeys].
+     * playhead arrows, and the [PanelKeys]. The Resize Panel keys are listed from the registry.
      */
     val ListedByHand: List<JewelAction>
         get() = Presenting + SaveEdit + Cancel + StageAuthoring + PanelKeys +
-            listOf(PlayheadPreviousStep, PlayheadNextStep, InspectorSplitterLeft, InspectorSplitterRight)
+            listOf(PlayheadPreviousStep, PlayheadNextStep)
 
     /**
      * Keys bound by Studio panels (the timeline and Review's composer) for their own focus scopes.
@@ -621,9 +643,6 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.TimelineZoomOut, stroke(Key.Minus)),
                 define(StudioActions.TimelineFit, stroke(Key.Zero)),
                 define(StudioActions.TimelineDelete, stroke(Key.Delete), stroke(Key.Backspace)),
-                // The focused inspector divider's arrows; its binding is the nearer one, so it wins there.
-                define(StudioActions.InspectorSplitterLeft, stroke(Key.DirectionLeft)),
-                define(StudioActions.InspectorSplitterRight, stroke(Key.DirectionRight)),
                 define(StudioActions.TimelineNextTrack, stroke(Key.DirectionDown)),
                 define(StudioActions.TimelinePreviousTrack, stroke(Key.DirectionUp)),
                 define(StudioActions.TimelineSelectAll, stroke(Key.A, primary = true)),
@@ -643,7 +662,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 )
             } + StudioActions.SwitchToDeck.mapIndexed { index, action ->
                 define(action, stroke(digits[index], primary = true, alt = true))
-            }
+            } + resizePanelDefinitions(isMac)
         }
     }
 }

@@ -178,6 +178,12 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Navigate | Previous Slide | `⌘↑` | `Ctrl+Up` |
 | Navigate | Switch to deck 1–9 | `⌥⌘1 … ⌥⌘9` | `Ctrl+Alt+1 … Ctrl+Alt+9` |
 | Help | Keyboard Shortcuts | `F1` / `⌘/` | `F1` / `Ctrl+/` |
+| Panels | Resize Panel Left | `⌃⌥←` | `Ctrl+Alt+Shift+Left` |
+| Panels | Resize Panel Right | `⌃⌥→` | `Ctrl+Alt+Shift+Right` |
+| Panels | Resize Panel Up | `⌃⌥↑` | `Ctrl+Alt+Shift+Up` |
+| Panels | Resize Panel Down | `⌃⌥↓` | `Ctrl+Alt+Shift+Down` |
+| Panels | Make Panel Smallest | `⌃⌥Home` | `Ctrl+Alt+Shift+Home` |
+| Panels | Make Panel Largest | `⌃⌥End` | `Ctrl+Alt+Shift+End` |
 | Present | Start or Stop Presenting (Clicker) | `F5` / `⇧F5` / `⌘⏎` | `F5` / `Shift+F5` / `Ctrl+Enter` |
 | Review | Review Panel | `⌥⇧⌘C` / `F4` | `F4` |
 | Slides | Next build step or slide | `→` / `↓` / `Page Down` / `⏎` | `Right` / `Down` / `Page Down` / `Enter` |
@@ -205,7 +211,6 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Highlight the selected text, or the characters selected while editing it | `⌥⇧⌘H` | `Ctrl+Alt+Shift+H` |
 | Stage editing | Underline the selected text, or the characters selected while editing it | `⌥⇧⌘U` | `Ctrl+Alt+Shift+U` |
 | Stage editing | Close the focused sheet or dock, cancel a drag, then clear the whole selection | `⎋` | `Escape` |
-| Inspector | Move the focused divider left / right | `←` / `→` | `Left` / `Right` |
 | Stage editing | Play or pause the timeline (Edit mode) | `Space` / `K` | `Space` / `K` |
 | Text fields | Move to the next / previous control | `⇥` / `⇧⇥` | `Tab` / `Shift+Tab` |
 | Speaker notes | Save and go back to the stage | `⎋` | `Escape` |
@@ -270,6 +275,8 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Review | Pin a comment at a point | `⌃-Click` | `Ctrl+Click` |
 | Review | Send the comment / queue it | `⌘⏎` / `⇧⌘⏎` | `Ctrl+Enter` / `Ctrl+Shift+Enter` |
 <!-- shortcuts:end -->
+
+Studio's splitters never take focus, as in IntelliJ. To resize a panel from the keyboard, put the focus anywhere in it and use the Resize Panel keys. Left and Right resize the inspector, or the Timeline layer column when the focus is in the Timeline. Up and Down resize the Timeline dock, the Issues dock, or the Speaker Notes pane. Make Panel Smallest and Make Panel Largest move the splitter to its limit. The splitter lights while it moves. Screen readers report each splitter as a slider with a name, such as "Inspector width", and its current value.
 
 ---
 
