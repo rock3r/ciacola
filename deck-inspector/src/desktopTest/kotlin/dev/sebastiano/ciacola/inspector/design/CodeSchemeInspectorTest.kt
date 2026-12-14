@@ -592,7 +592,7 @@ class CodeSchemeInspectorTest {
         val rawDir = System.getProperty("ciacola.screenshots.dir")
             ?: System.getenv("CIACOLA_SCREENSHOTS_DIR")
         assumeTrue(
-            "Set -Dciacola.screenshots.dir or CIACOLA_SCREENSHOTS_DIR to render theme sheet screenshots",
+            "Set -Dciacola.screenshots.dir or CIACOLA_SCREENSHOTS_DIR to render Deck Theme dialog screenshots",
             rawDir != null,
         )
         val outDir = File(rawDir!!)

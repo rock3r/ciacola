@@ -138,7 +138,7 @@ fun DocumentStageDirectEditOverlay(
     modifier: Modifier = Modifier,
     /** `true` while an `interactive = "keyboard"` specimen owns the keyboard (arrows, `⌘A`). */
     keyboardCapturedProvider: () -> Boolean = { false },
-    /** `true` when window chrome (such as the Theme sheet or Review inspect/pinning) should suppress inline editing. */
+    /** `true` when window chrome (such as the Deck Theme dialog or Review inspect/pinning) should suppress inline editing. */
     inlineEditBlockedProvider: () -> Boolean = { false },
     /** Invoked after inline text editing closes (commit or cancel) to return focus to the stage. */
     onRestoreStageFocus: (() -> Unit)? = null,

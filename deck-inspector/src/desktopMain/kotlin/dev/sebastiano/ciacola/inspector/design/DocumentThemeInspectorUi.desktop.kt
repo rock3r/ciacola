@@ -74,6 +74,8 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.element.ColorSwatch
 import dev.sebastiano.ciacola.inspector.element.FontAxisSliders
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.syntax.SyntaxHighlighter
@@ -158,7 +160,9 @@ internal fun themeCurveLabel(curve: Curve?): String = when {
  * Flat collapsible sections, readable token names (`Elevated Surface`) and curve names
  * (`Standard`, `Ease in-out`). Undo/Redo live in the App Bar; pass [showHeaderUndoRedo] only for
  * standalone hosting. The `Dark | Light` base row only appears when the theme selector cannot
- * already switch between several themes.
+ * already switch between several themes. A deck with one dark and one light theme gets the
+ * `Theme [Dark | Light]` switch instead, which also flips the stage preview. A modified dot marks
+ * only values that differ from the base preset.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -182,6 +186,7 @@ fun DocumentThemeInspectorUi(
     val showBottomFade by remember(scroll) { derivedStateOf { scroll.canScrollForward } }
     var activeTab by remember { mutableStateOf(ThemeInspectorSectionTab.Colors) }
     val writable by remember(controller) { derivedStateOf { !controller.store.isReadOnly } }
+    val previewPair by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.themePreviewPair() } }
 
     Column(
         modifier = modifier
@@ -195,7 +200,7 @@ fun DocumentThemeInspectorUi(
                 .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val visibility = themeHeaderVisibility(themeNames, controller.activeThemeName)
+            val visibility = themeHeaderVisibility(themeNames, controller.activeThemeName, hasPreviewPair = previewPair != null)
             if (visibility.showSelector || showHeaderUndoRedo) {
                 Row(
                     modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight),
@@ -232,6 +237,11 @@ fun DocumentThemeInspectorUi(
                         ) { Text("Redo", style = inspectorBodyStyle()) }
                     }
                 }
+            }
+
+            val pair = previewPair
+            if (visibility.showPreviewSwitch && pair != null) {
+                ThemePreviewSwitch(controller, light = controller.activeThemeName == pair.light)
             }
 
             if (visibility.showBasePreset) {
@@ -283,9 +293,9 @@ fun DocumentThemeInspectorUi(
                 when (activeTab) {
                     ThemeInspectorSectionTab.Colors -> {
                         CodeSchemeEditorSection(controller, onPickCodeSchemeFile)
-                        ThemeColorsEditorSection(controller, themeSpec.colors, resolvedColors)
+                        ThemeColorsEditorSection(controller, themeSpec, resolvedColors)
                     }
-                    ThemeInspectorSectionTab.Typography -> ThemeTypographyEditorSection(controller)
+                    ThemeInspectorSectionTab.Typography -> ThemeTypographyEditorSection(controller, themeSpec)
                     ThemeInspectorSectionTab.Motion -> ThemeMotionEditorSection(controller)
                     ThemeInspectorSectionTab.Palettes -> ThemePalettesEditorSection(controller, paletteNames)
                 }
@@ -417,12 +427,12 @@ private fun HexField(
 private const val CODE_SCHEME_PREVIEW_SNIPPET =
     "@Composable\nfun greet(name: String = \"hi\") {\n    // preview\n    val n = 42\n}"
 
-/** The preview snippet never changes, so it is lexed once, not each time the Theme sheet opens. */
+/** The preview snippet never changes, so it is lexed once, not each time the Deck Theme dialog opens. */
 private val CODE_SCHEME_PREVIEW_TOKENS by lazy { SyntaxHighlighter.lex(CODE_SCHEME_PREVIEW_SNIPPET, SyntaxLanguage.Kotlin) }
 
 /**
  * Loads and runs the Kotlin lexer for the code scheme preview ahead of time. Call it off the UI
- * thread; the first Theme sheet frame then only reads the cached tokens.
+ * thread; the first Deck Theme dialog frame then only reads the cached tokens.
  */
 fun prewarmThemeInspector() {
     CODE_SCHEME_PREVIEW_TOKENS
@@ -602,9 +612,13 @@ private val CONTRAST_PAIRED_THEME_COLORS = setOf("foreground", "muted", "accent"
 @Composable
 private fun ThemeColorsEditorSection(
     controller: DocumentThemeInspectorController,
-    overriddenMap: Map<String, String>,
+    themeSpec: DeckThemeSpec,
     resolvedColors: Map<String, Color>,
 ) {
+    val overriddenMap = themeSpec.colors
+    // Only colours that differ from the base preset carry a dot: a deck that writes out every preset
+    // colour shows none.
+    val modifiedKeys = remember(themeSpec) { modifiedThemeColorKeys(themeSpec) }
     // The picker offers the theme's own colours as presets, and rates text colours against Background.
     val presetSwatches = remember(resolvedColors) {
         DOCUMENT_THEME_COLOR_KEYS.mapNotNull { resolvedColors[it] }.distinctBy { it.toArgbLong() }
@@ -620,10 +634,10 @@ private fun ThemeColorsEditorSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ModifiedDot(
-                    modified = token in overriddenMap,
+                    modified = token in modifiedKeys,
                     label = humanizeTokenKey(token),
                     tag = "ciacola-doc-theme-color-reset-$token",
-                    onReset = { controller.resetThemeColor(token) },
+                    onReset = if (controller.store.isReadOnly) null else ({ controller.resetThemeColor(token) }),
                 )
                 ThemeColorSwatchPicker(
                     tokenId = token,
@@ -651,117 +665,6 @@ private fun ThemeColorsEditorSection(
                 )
             }
         }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ThemeTypographyEditorSection(controller: DocumentThemeInspectorController) {
-    val themeSpec by rememberThemeSpec(controller)
-    val fonts by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.store.document.fonts } }
-    val role = controller.selectedTypographyRole
-    val resolved = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
-    val colors = JewelTheme.globalColors
-
-    InspectorSection(
-        title = "Type role",
-        testTag = "ciacola-doc-theme-typography-section",
-        trailing = {
-            if (role in themeSpec.typography) {
-                IconActionButton(
-                    key = AllIconsKeys.General.Reset,
-                    contentDescription = "Reset role",
-                    onClick = { controller.resetTypographyRole(role) },
-                    enabled = !controller.store.isReadOnly,
-                    modifier = Modifier.testTag("ciacola-doc-theme-typo-reset"),
-                    tooltip = { Text("Reset this role to the theme's defaults") },
-                )
-            }
-        },
-    ) {
-        Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
-            Text("Role", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
-            InspectorMenuComboBox(
-                labelContent = { Text(humanizeTokenKey(role), style = inspectorBodyStyle()) },
-                modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-role-dropdown"),
-                content = {
-                    for (r in DOCUMENT_TYPOGRAPHY_ROLES) {
-                        selectableItem(selected = role == r, onClick = { controller.selectedTypographyRole = r }) {
-                            Text(humanizeTokenKey(r), style = inspectorBodyStyle())
-                        }
-                    }
-                },
-            )
-        }
-        // Compare against the CURRENT resolved size (no stale dedupe state across undo or theme switches).
-        val latestSize by rememberUpdatedState(resolved.size)
-        CompactSliderRow(
-            label = "Size",
-            value = resolved.size.toFloat().coerceIn(10f, 140f),
-            valueRange = 10f..140f,
-            valueText = String.format(java.util.Locale.US, "%.1f", resolved.size),
-            tagPrefix = "doc-theme-typo-size",
-            modified = themeSpec.typography[role]?.size != null,
-            onReset = null,
-            onGestureStart = { controller.beginGesture("Adjust typography $role size") },
-            onChange = { raw ->
-                val snapped = ((raw * 2f).roundToInt() / 2.0).coerceIn(10.0, 140.0)
-                if (snapped != latestSize) {
-                    controller.updateTypographyRole(role, useActiveGesture = true) { it.copy(size = snapped) }
-                }
-            },
-            onGestureEnd = { controller.commitGesture() },
-        )
-        val roleOverride = themeSpec.typography[role]
-        val roleFamily = roleOverride?.font
-        val roleAxes = remember(roleFamily, resolved.italic, fonts) {
-            controller.fontAxisCatalog.axesFor(roleFamily, resolved.italic)
-        }
-        // A face with a variable `wght` axis gets the Weight axis slider instead of the picker.
-        if (FontAxes.editableAxes(roleAxes).none { it.tag == "wght" }) {
-            val weights = remember { listOf(300, 400, 500, 600, 700, 800, 900) }
-            Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
-                Text("Weight", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
-                InspectorMenuComboBox(
-                    labelContent = { Text("${resolved.weight}", style = inspectorBodyStyle()) },
-                    modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-weight"),
-                    content = {
-                        for (w in weights) {
-                            selectableItem(selected = resolved.weight == w, onClick = { controller.updateTypographyRole(role) { it.copy(weight = w) } }) {
-                                Text("$w", style = inspectorBodyStyle())
-                            }
-                        }
-                    },
-                )
-            }
-        }
-        Row(
-            modifier = Modifier.testTag("ciacola-doc-theme-typo-italic"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            CheckboxRow(
-                text = "Italic",
-                checked = resolved.italic,
-                onCheckedChange = { checked -> controller.updateTypographyRole(role) { it.copy(italic = checked) } },
-                textStyle = inspectorBodyStyle(),
-            )
-        }
-        // Only the axes the role's face declares in `fvar`; static fonts show none.
-        val ownAxes = roleOverride?.axes.orEmpty()
-        FontAxisSliders(
-            axes = roleAxes,
-            // Without an explicit `wght`, the weight picks the instance, so show that.
-            values = mapOf("wght" to resolved.weight.toDouble()) + ownAxes,
-            modifiedTags = ownAxes.keys,
-            tagPrefix = "doc-theme-typo",
-            onGestureStart = { _, label -> controller.beginGesture("Adjust typography $role $label") },
-            onChange = { tag, value ->
-                controller.updateTypographyRole(role, useActiveGesture = true) { it.copy(axes = it.axes + (tag to value)) }
-            },
-            onGestureEnd = { controller.commitGesture() },
-            onReset = { tag -> controller.updateTypographyRole(role) { it.copy(axes = it.axes - tag) } },
-        )
     }
 }
 
@@ -1062,16 +965,69 @@ fun rememberDocumentThemeInspectorWindow(
     return window
 }
 
-/** Which header controls the Theme sheet shows for the deck's theme set. */
-internal data class ThemeHeaderVisibility(val showSelector: Boolean, val showBasePreset: Boolean)
+/** Which header controls the Deck Theme dialog shows for the deck's theme set. */
+internal data class ThemeHeaderVisibility(
+    val showSelector: Boolean,
+    val showBasePreset: Boolean,
+    val showPreviewSwitch: Boolean = false,
+)
 
 /**
  * A one-option `Theme` dropdown is noise, so it only appears with 2+ themes. The `Base [Dark | Light]`
  * preset row appears for single-theme decks and for custom-named themes (the `dark` / `light` pair
  * already encodes its base in the selector).
+ *
+ * A deck with one dark and one light theme ([hasPreviewPair]) gets the `Theme [Dark | Light]` switch
+ * instead of both: it picks the theme to edit and flips the stage preview with it.
  */
-internal fun themeHeaderVisibility(themeNames: List<String>, activeThemeName: String): ThemeHeaderVisibility =
-    ThemeHeaderVisibility(
-        showSelector = themeNames.size > 1,
-        showBasePreset = themeNames.size <= 1 || activeThemeName.lowercase() !in setOf("dark", "light"),
-    )
+internal fun themeHeaderVisibility(
+    themeNames: List<String>,
+    activeThemeName: String,
+    hasPreviewPair: Boolean = false,
+): ThemeHeaderVisibility =
+    if (hasPreviewPair) {
+        ThemeHeaderVisibility(showSelector = false, showBasePreset = false, showPreviewSwitch = true)
+    } else {
+        ThemeHeaderVisibility(
+            showSelector = themeNames.size > 1,
+            showBasePreset = themeNames.size <= 1 || activeThemeName.lowercase() !in setOf("dark", "light"),
+        )
+    }
+
+/** The two choices of the Light/Dark preview switch. */
+internal enum class ThemePreviewMode(val label: String) {
+    Dark("Dark"),
+    Light("Light"),
+}
+
+/**
+ * `Theme [Dark | Light]`: a Jewel segmented control that picks which of the deck's two themes the
+ * dialog edits. The stage shows the active theme, so the switch also flips the stage preview, and
+ * neither theme is edited blind.
+ */
+@Composable
+private fun ThemePreviewSwitch(controller: DocumentThemeInspectorController, light: Boolean) {
+    Row(
+        modifier = Modifier.height(InspectorTokens.RowHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("Theme", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
+        InspectorChoiceControl(
+            options = ThemePreviewMode.entries,
+            selected = if (light) ThemePreviewMode.Light else ThemePreviewMode.Dark,
+            label = { it.label },
+            onSelect = { controller.selectPreview(light = it == ThemePreviewMode.Light) },
+            // Switching the previewed theme is not an edit, so it works in a read-only deck too.
+            enabled = true,
+            controlTag = "ciacola-doc-theme-preview",
+            tag = { "ciacola-doc-theme-preview-${it.name.lowercase()}" },
+            tooltip = { "Edit the ${it.label} theme and show it on the stage" },
+            tagSegmentsForWindowTests = true,
+            // Sized for the 24dp row, so the labels are not cut.
+            segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+            textStyle = inspectorBodyStyle(),
+            modifier = Modifier.width(160.dp),
+        )
+    }
+}

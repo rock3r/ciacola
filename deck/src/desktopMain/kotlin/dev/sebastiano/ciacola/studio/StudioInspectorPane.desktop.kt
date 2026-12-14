@@ -60,7 +60,7 @@ import org.jetbrains.jewel.ui.theme.dividerStyle
 
 /**
  * Resizable right-hand Studio inspector with two equal-width tabs, `Design | Animate`, that both
- * follow the current selection. Deck-level theme editing lives in the App Bar Theme sheet and lint
+ * follow the current selection. Deck-level theme editing lives in the Deck Theme dialog and lint
  * findings live in the bottom Issues dock, so neither hijacks these tabs.
  *
  * Renders nothing while the Overview is open so the Overview takes the full window.
@@ -72,7 +72,7 @@ fun StudioUnifiedInspectorPane(
     workspace: StudioWorkspaceController,
     animatic: Animatic,
     scope: CoroutineScope,
-    // Kept for source compatibility; the deck-level Theme sheet owns theme file import now.
+    // Kept for source compatibility; the Deck Theme dialog owns theme file import now.
     onPickDeckFileToCopyThemes: (() -> Path?)? = null,
     modifier: Modifier = Modifier,
 ) {

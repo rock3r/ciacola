@@ -20,6 +20,8 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.toCodeSchemeSpec
+import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
+import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
@@ -41,6 +43,45 @@ data class CodeSchemeStatus(
     val message: String,
     val isError: Boolean,
 )
+
+/** A deck's one dark theme and one light theme, by name. */
+@Immutable
+data class ThemePreviewPair(val dark: String, val light: String)
+
+/** The [ThemePreviewPair] of [themes]: exactly two themes, one on a dark preset and one on a light preset. */
+internal fun themePreviewPair(themes: Map<String, DeckThemeSpec>): ThemePreviewPair? {
+    if (themes.size != 2) return null
+    val (light, dark) = themes.entries.partition { isLightThemePreset(it.value.preset) }
+    if (light.size != 1 || dark.size != 1) return null
+    return ThemePreviewPair(dark = dark.single().key, light = light.single().key)
+}
+
+/**
+ * The theme colours in [DOCUMENT_THEME_COLOR_KEYS] whose value differs from the theme's base preset.
+ * A deck that writes out every preset colour has none, so only real changes show a modified dot.
+ */
+internal fun modifiedThemeColorKeys(theme: DeckThemeSpec): Set<String> {
+    if (theme.colors.isEmpty()) return emptySet()
+    val resolved = DocumentThemeResolver.resolveThemeColorMap(theme)
+    val base = DocumentThemeResolver.resolveThemeColorMap(theme.copy(colors = emptyMap()))
+    return DOCUMENT_THEME_COLOR_KEYS.filterTo(LinkedHashSet()) { it in theme.colors && resolved[it] != base[it] }
+}
+
+/**
+ * The typography roles whose style differs from the base preset's style for that role.
+ *
+ * The resolved style has no variable-font axes, but the renderer applies a role's axes. Presets set
+ * no axes, so a role that sets any axis also counts as modified.
+ */
+internal fun modifiedTypographyRoles(theme: DeckThemeSpec): Set<String> {
+    if (theme.typography.isEmpty()) return emptySet()
+    val base = theme.copy(typography = emptyMap())
+    return DOCUMENT_TYPOGRAPHY_ROLES.filterTo(LinkedHashSet()) { role ->
+        val override = theme.typography[role] ?: return@filterTo false
+        override.axes.isNotEmpty() ||
+            DocumentThemeResolver.resolveTypographyRole(role, theme) != DocumentThemeResolver.resolveTypographyRole(role, base)
+    }
+}
 
 /**
  * Document-backed Theme & Palette Inspector controller bound directly to [DeckDocumentStore].
@@ -375,6 +416,38 @@ class DocumentThemeInspectorController(
             val next = LinkedHashMap(theme.typography).apply { remove(role) }
             theme.copy(typography = next)
         }
+
+    /**
+     * Sets the font family of [role]. `null` clears the role's own family, so it uses the theme's
+     * default family again.
+     */
+    fun setTypographyFamily(role: String, family: String?): Boolean {
+        val current = currentThemeSpec().typography[role]?.font
+        if (current == family) return false
+        return mutateActiveTheme("Change typography $role font") { theme ->
+            val existing = theme.typography[role] ?: TextStyleOverride()
+            val next = LinkedHashMap(theme.typography)
+            next[role] = existing.copy(font = family)
+            theme.copy(typography = next)
+        }
+    }
+
+    // ── Light / Dark preview ─────────────────────────────────────────────────────────────────────
+
+    /** The deck's dark and light themes, when it has exactly one of each; `null` otherwise. */
+    fun themePreviewPair(): ThemePreviewPair? = themePreviewPair(store.document.themes)
+
+    /**
+     * Shows and edits the deck's light theme ([light] `true`) or its dark theme. The stage follows
+     * the active theme, so this flips the stage preview too. Does nothing without a [themePreviewPair].
+     */
+    fun selectPreview(light: Boolean): Boolean {
+        val pair = themePreviewPair() ?: return false
+        val name = if (light) pair.light else pair.dark
+        if (name == activeThemeName) return false
+        selectTheme(name)
+        return true
+    }
 
     // ── Motion Defaults ──────────────────────────────────────────────────────────────────────────
 

@@ -32,7 +32,7 @@ import kotlinx.coroutines.runBlocking
  *
  * `focusProperties` applies to the nearest focus target below it, also across layout nodes. The
  * gate once set `canFocus = true` there, so a focus group in the content with no other focus target
- * above it (the Deck Theme sheet) took focus itself instead of its first control.
+ * above it (the Deck Theme dialog) took focus itself instead of its first control.
  */
 @OptIn(ExperimentalTestApi::class)
 class DocumentLoadStateGateFocusTest {
