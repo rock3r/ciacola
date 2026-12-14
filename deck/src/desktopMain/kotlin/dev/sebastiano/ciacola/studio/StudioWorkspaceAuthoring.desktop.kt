@@ -597,9 +597,9 @@ private const val STAGE_FOCUS_SETTLE_MS = 2_000L
 
 /**
  * Whether Studio may take the keyboard back for the stage: no text field, popup, Studio chrome,
- * authoring control or overview holds it, and the user has not clicked or pressed Tab since the
+ * stage HUD, authoring control or overview holds it, and the user has not clicked or pressed Tab since the
  * count was [movesBefore].
  */
 private fun StudioWorkspaceController.mayReturnFocusToStage(movesBefore: Int): Boolean =
-    !isTextInputActiveProvider() && !chromeHasFocus && !overviewOpen &&
+    !isTextInputActiveProvider() && !chromeHasFocus && !isStageOverlayFocusedProvider() && !overviewOpen &&
         timelineWindow?.focusOnAuthoringControl != true && userFocusMoveCount == movesBefore

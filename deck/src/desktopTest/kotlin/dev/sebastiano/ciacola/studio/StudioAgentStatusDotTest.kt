@@ -3,7 +3,15 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
@@ -55,5 +63,27 @@ class StudioAgentStatusDotTest {
     fun theTooltipDetailNamesTheAskAgentKey() {
         val detail = agentTooltipDetail("Connected.", needsConnecting = false, askAgentShortcut = "⌥⌘M")
         assertTrue(detail.endsWith("Click for agent options. Press ⌥⌘M to ask the agent."), detail)
+    }
+
+    @Test
+    fun theDotIsAStockButtonThatTheKeyboardOpens() {
+        val snapshot = ReviewAgentSnapshot(status = ReviewAgentStatus.Listening(now), checkedAt = now, requests = ReviewRequestCounts())
+        for (dark in listOf(true, false)) {
+            for (key in listOf(Key.Spacebar, Key.Enter)) runComposeUiTest {
+                setContent {
+                    CiacolaJewelTheme(isDark = dark) {
+                        AgentStatusAppBarButton(snapshot, StudioMode.Edit, "agent-dot", AgentStatusActions(onOpenReviewPanel = {}))
+                    }
+                }
+                val button = onNodeWithTag("agent-dot")
+                assertEquals(Role.Button, button.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Role), "the tag is on the button")
+                button.requestFocus()
+                waitForIdle()
+                assertEquals(true, button.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused))
+                button.performKeyInput { pressKey(key) }
+                waitForIdle()
+                assertEquals(1, onAllNodes(hasTestTag("ciacola-agent-status-explanation")).fetchSemanticsNodes().size, "$key opens the menu, dark=$dark")
+            }
+        }
     }
 }

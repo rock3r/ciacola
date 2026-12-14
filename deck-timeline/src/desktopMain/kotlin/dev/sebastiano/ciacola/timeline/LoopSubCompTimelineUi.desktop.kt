@@ -341,14 +341,17 @@ internal fun DocumentLoopSubCompTimelineView(
                         .padding(horizontal = 12.dp),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(
-                        text = "⟳ ${ref.label}",
-                        style = studioLabelStyle(),
-                        color = globalColors.text.normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("ciacola-subcomp-track-label"),
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TimelineLoopIcon()
+                        Text(
+                            text = ref.label,
+                            style = studioLabelStyle(),
+                            color = globalColors.text.normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("ciacola-subcomp-track-label"),
+                        )
+                    }
                     // The loop's only statement of its timing: it wraps rather than hiding the repeat
                     // behind an ellipsis, and the tooltip and accessibility text always carry it whole.
                     Tooltip(tooltip = { Text(cycleDetail) }) {

@@ -232,7 +232,7 @@ fun DocumentMotionStaggerInspector(
                                 enabled = LocalInspectorEnabled.current,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .studioActivatableFocus(focusRingColor)
+                                    .studioActivatableControl()
                                     .testTag("ciacola-transition-direction-dropdown"),
                                 content = {
                                     for ((value, label) in directionOptions) {
@@ -246,13 +246,13 @@ fun DocumentMotionStaggerInspector(
                         }
                     }
                     if (transition.type == TransitionType.Wipe) {
-                        WipeShapeControls(controller, selection.fromSlideId, transition, focusRingColor)
+                        WipeShapeControls(controller, selection.fromSlideId, transition)
                     }
                     if (transition.type == TransitionType.Zoom) {
-                        ZoomTransitionControls(controller, selection.fromSlideId, selection.toSlideId, transition, focusRingColor)
+                        ZoomTransitionControls(controller, selection.fromSlideId, selection.toSlideId, transition)
                     }
                     if (transition.type == TransitionType.FadeThroughColor) {
-                        TransitionColorRow(controller, selection.fromSlideId, transition.color, focusRingColor)
+                        TransitionColorRow(controller, selection.fromSlideId, transition.color)
                     }
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
                         val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
@@ -311,10 +311,10 @@ fun DocumentMotionStaggerInspector(
                             modifier = Modifier.testTag("ciacola-transition-fade-unmatched"),
                         )
                         if (transition.fadeUnmatched) {
-                            UnmatchedEffectRow("Exit with", transition.unmatchedExit, "ciacola-transition-unmatched-exit", focusRingColor) { id ->
+                            UnmatchedEffectRow("Exit with", transition.unmatchedExit, "ciacola-transition-unmatched-exit") { id ->
                                 controller.updateTransitionUnmatchedEffects(selection.fromSlideId, exit = id, enter = transition.unmatchedEnter)
                             }
-                            UnmatchedEffectRow("Enter with", transition.unmatchedEnter, "ciacola-transition-unmatched-enter", focusRingColor) { id ->
+                            UnmatchedEffectRow("Enter with", transition.unmatchedEnter, "ciacola-transition-unmatched-enter") { id ->
                                 controller.updateTransitionUnmatchedEffects(selection.fromSlideId, exit = transition.unmatchedExit, enter = id)
                             }
                         }
@@ -681,14 +681,13 @@ private fun WipeShapeControls(
     controller: DocumentTimelineController,
     fromSlideId: String,
     transition: TransitionSpec,
-    focusRingColor: Color,
 ) {
     val shape = transition.shape ?: WipeShape.Edge
     InspectorRow("Shape", labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
             labelContent = { Text(TimelineDisplayNames.humanizeId(shape.name), style = studioLabelStyle()) },
             enabled = LocalInspectorEnabled.current,
-            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-wipe-shape"),
+            modifier = Modifier.weight(1f).studioActivatableControl().testTag("ciacola-transition-wipe-shape"),
             content = {
                 for (option in WipeShape.entries) {
                     selectableItem(
@@ -743,12 +742,12 @@ internal val UNMATCHED_EFFECT_IDS: List<String> by lazy {
 
 /** Dropdown picking an unmatched object's build effect; `Fade` clears it. */
 @Composable
-private fun UnmatchedEffectRow(label: String, current: String?, tag: String, focusRingColor: Color, onPick: (String?) -> Unit) {
+private fun UnmatchedEffectRow(label: String, current: String?, tag: String, onPick: (String?) -> Unit) {
     InspectorRow(label, labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
             labelContent = { Text(current?.let(TimelineDisplayNames::humanizeId) ?: "Fade", style = studioLabelStyle()) },
             enabled = LocalInspectorEnabled.current,
-            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag(tag),
+            modifier = Modifier.weight(1f).studioActivatableControl().testTag(tag),
             content = {
                 selectableItem(selected = current == null, onClick = { onPick(null) }) { Text("Fade", style = studioLabelStyle()) }
                 for (id in UNMATCHED_EFFECT_IDS) {
@@ -805,7 +804,7 @@ private fun ColorSwatch(color: Color) {
 
 /** The Colour row of a `fadeThroughColor` transition. */
 @Composable
-private fun TransitionColorRow(controller: DocumentTimelineController, fromSlideId: String, current: String?, focusRingColor: Color) {
+private fun TransitionColorRow(controller: DocumentTimelineController, fromSlideId: String, current: String?) {
     val label = TRANSITION_COLOR_CHOICES.firstOrNull { it.first == current }?.second ?: current.orEmpty()
     val swatch = transitionColorSwatch(current)
     InspectorRow("Color", labelStyle = studioLabelStyle()) {
@@ -817,7 +816,7 @@ private fun TransitionColorRow(controller: DocumentTimelineController, fromSlide
             }
             },
             enabled = LocalInspectorEnabled.current,
-            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-color"),
+            modifier = Modifier.weight(1f).studioActivatableControl().testTag("ciacola-transition-color"),
             content = {
                 for ((value, name) in TRANSITION_COLOR_CHOICES) {
                     selectableItem(selected = current == value, onClick = { controller.updateTransitionColor(fromSlideId, value) }) {

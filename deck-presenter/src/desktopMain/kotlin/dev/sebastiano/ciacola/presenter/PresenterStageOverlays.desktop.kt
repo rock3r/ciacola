@@ -56,7 +56,6 @@ data class PresenterStatusPalette(
     val warningBannerBg: Color,
     val warningBannerBorder: Color,
     val warningBannerInk: Color,
-    val curtainActiveBg: Color,
     val curtainActiveBorder: Color,
     val curtainActiveInk: Color,
 )
@@ -88,7 +87,6 @@ fun rememberPresenterStatusPalette(): PresenterStatusPalette {
             warningBannerBg = inks.warningSurface,
             warningBannerBorder = tight,
             warningBannerInk = inks.warning,
-            curtainActiveBg = inks.dangerSurface,
             curtainActiveBorder = over,
             curtainActiveInk = inks.onDangerSurface,
         )

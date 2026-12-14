@@ -36,6 +36,7 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.typography
 
@@ -78,8 +79,9 @@ internal fun AgentStatusAppBarButton(
     val needsConnecting = agentNeedsConnecting(status)
     var expanded by remember { mutableStateOf(false) }
     Box {
-        ActionButton(
-            onClick = { expanded = !expanded },
+        // The tooltip wraps the button, so the name and tag sit on the stock Jewel button itself:
+        // Jewel draws its hover, press and focus, and Space or Enter opens the menu.
+        Tooltip(
             tooltip = {
                 ShortcutTooltipContent(
                     description = label,
@@ -91,12 +93,16 @@ internal fun AgentStatusAppBarButton(
                     ),
                 )
             },
-            modifier = Modifier
-                .semantics { contentDescription = "Agent status: $label" }
-                .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
         ) {
-            Box(Modifier.padding(2.dp), contentAlignment = Alignment.Center) {
-                AgentStatusDot(status, needsAttention = agent.requests.needsAttention > 0)
+            ActionButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier
+                    .semantics { contentDescription = "Agent status: $label" }
+                    .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
+            ) {
+                Box(Modifier.padding(2.dp), contentAlignment = Alignment.Center) {
+                    AgentStatusDot(status, needsAttention = agent.requests.needsAttention > 0)
+                }
             }
         }
         if (expanded) {

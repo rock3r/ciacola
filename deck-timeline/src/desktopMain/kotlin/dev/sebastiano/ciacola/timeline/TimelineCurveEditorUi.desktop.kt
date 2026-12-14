@@ -61,7 +61,6 @@ import dev.sebastiano.ciacola.ui.InspectorFieldGrid
 import dev.sebastiano.ciacola.ui.InspectorFieldGridDefaults
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -114,7 +113,6 @@ fun DocumentTimelineCurveEditor(
         onPresetPicked()
     }
     val globalColors = JewelTheme.globalColors
-    val focusRingColor = rememberAccessibleFocusRingColor()
 
     Column(
         modifier = modifier
@@ -163,7 +161,7 @@ fun DocumentTimelineCurveEditor(
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier
                     .weight(1f)
-                    .studioActivatableFocus(focusRingColor)
+                    .studioActivatableControl()
                     .testTag("ciacola-inspector-curve-preset-dropdown"),
                 content = { curvePresetItems(curve) { picked -> pickPreset(picked) } },
             )

@@ -11,6 +11,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -95,6 +99,15 @@ class TimelineReadoutTest {
         readout.performClick()
         waitForIdle()
         assertEquals(1, opened, "clicking the readout opens Go to Slide")
+
+        // A stock Jewel button: Space and Enter on the focused readout open Go to Slide too.
+        readout.requestFocus()
+        readout.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertEquals(2, opened, "Space on the focused readout opens Go to Slide")
+        readout.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(3, opened, "Enter on the focused readout opens Go to Slide")
 
         // Hovering shows the same words in a tooltip.
         readout.performMouseInput { moveTo(center) }

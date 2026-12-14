@@ -425,6 +425,12 @@ class StudioWorkspaceController(
      */
     var isStageFocusedProvider: () -> Boolean = { false }
 
+    /**
+     * Reports whether a control drawn over the stage (the Review HUD) holds keyboard focus. Studio
+     * never takes the keyboard back for the stage from it.
+     */
+    var isStageOverlayFocusedProvider: () -> Boolean = { false }
+
     /** Reports whether stage chrome or Review inspect/pin state blocks Enter-to-edit. */
     var inlineEditBlockedProvider: () -> Boolean = { false }
 

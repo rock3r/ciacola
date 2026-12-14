@@ -3,22 +3,14 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
-import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -67,7 +59,6 @@ import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.WindowRelativeWidth
 import dev.sebastiano.ciacola.ui.measureWindowInset
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberWindowWidthClass
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -80,6 +71,7 @@ import kotlin.math.exp
 import kotlin.math.ln
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
+import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconButton
@@ -200,15 +192,15 @@ fun DocumentTransportIconButton(
     disabledReason: String? = null,
     onClick: () -> Unit,
 ) {
-    val focusRingColor = rememberAccessibleFocusRingColor()
     val enabled = disabledReason == null
     ShortcutTooltip(contentDescription, shortcut, detail = disabledReason) {
+        // Jewel draws the focus; the registration only keeps Space and Enter on the button.
         IconButton(
             onClick = onClick,
             enabled = enabled,
             modifier = Modifier
                 .size(STUDIO_CONTROL_HEIGHT)
-                .studioActivatableFocus(focusRingColor)
+                .studioActivatableControl()
                 .testTag(testTag),
         ) {
             // One monochrome tint for every transport icon, dimmed when disabled, so a disabled
@@ -815,16 +807,21 @@ private fun TransportPlayheadReadout(
 
 /**
  * The playhead readout: plain toolbar text (time and place) with a tooltip saying where the playhead
- * is in words. With [onGoToSlide] it is also a button that opens Go to Slide.
+ * is in words. With [onGoToSlide] it is also a stock Jewel toolbar button that opens Go to Slide, so
+ * Jewel draws its hover, press and focus.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() -> Unit)?) {
-    val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
-    val focused by interaction.collectIsFocusedAsState()
-    val focusRingColor = rememberAccessibleFocusRingColor()
     val colors = JewelTheme.globalColors
+    val readoutText: @Composable () -> Unit = {
+        Text(
+            text = text,
+            style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
+            color = colors.text.normal,
+            maxLines = 1,
+        )
+    }
     Tooltip(
         tooltip = {
             Column {
@@ -833,29 +830,25 @@ private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() 
             }
         },
     ) {
-        Box(
-            modifier = Modifier
-                .height(STUDIO_CONTROL_HEIGHT)
-                .then(
-                    if (onGoToSlide != null) {
-                        Modifier
-                            .background(if (hovered) studioHoverFill() else Color.Transparent, STUDIO_CONTROL_SHAPE)
-                            .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onGoToSlide)
-                    } else {
-                        Modifier.hoverable(interaction)
-                    },
-                )
-                .padding(horizontal = 4.dp)
-                .semantics(mergeDescendants = true) { contentDescription = description }
-                .testTag("ciacola-doc-timeline-playhead-readout"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
-                color = colors.text.normal,
-                maxLines = 1,
+        if (onGoToSlide != null) {
+            ActionButton(
+                onClick = onGoToSlide,
+                modifier = Modifier
+                    .height(STUDIO_CONTROL_HEIGHT)
+                    .studioActivatableControl()
+                    .semantics(mergeDescendants = true) { contentDescription = description }
+                    .testTag("ciacola-doc-timeline-playhead-readout"),
+                content = readoutText,
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .height(STUDIO_CONTROL_HEIGHT)
+                    .padding(horizontal = 4.dp)
+                    .semantics(mergeDescendants = true) { contentDescription = description }
+                    .testTag("ciacola-doc-timeline-playhead-readout"),
+                contentAlignment = Alignment.Center,
+                content = { readoutText() },
             )
         }
     }

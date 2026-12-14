@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -138,7 +137,6 @@ internal fun ZoomTransitionControls(
     fromSlideId: String,
     toSlideId: String,
     transition: TransitionSpec,
-    focusRingColor: Color,
 ) {
     val doc = controller.store.document
     val outward = transition.direction?.trim().equals("out", ignoreCase = true)
@@ -147,7 +145,7 @@ internal fun ZoomTransitionControls(
     InspectorRow("Through", labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
             labelContent = { Text(transition.via?.let(TimelineDisplayNames::humanizeId) ?: "Choose a zoom node", style = studioLabelStyle()) },
-            modifier = Modifier.weight(1f).studioActivatableFocus(focusRingColor).testTag("ciacola-transition-zoom-via"),
+            modifier = Modifier.weight(1f).studioActivatableControl().testTag("ciacola-transition-zoom-via"),
             content = {
                 for (node in nodes) {
                     selectableItem(selected = transition.via == node.id, onClick = { controller.setTransitionVia(fromSlideId, node.id) }) {

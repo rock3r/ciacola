@@ -54,6 +54,7 @@ internal fun BindStudioRootCallbacks(
     SideEffect {
         studioWorkspace.isTextInputActiveProvider = isAnyTextInputActive
         studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
+        studioWorkspace.isStageOverlayFocusedProvider = { reviewStageCoordinator.stageOverlayHasFocus }
         studioWorkspace.inlineEditBlockedProvider = {
             studioWorkspace.themeSheetOpen || studioWorkspace.insightsSettingsOpen || reviewStageCoordinator.inspectModeEnabled ||
                 reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null

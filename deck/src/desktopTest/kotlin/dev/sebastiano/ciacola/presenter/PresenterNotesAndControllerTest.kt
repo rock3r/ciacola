@@ -154,8 +154,9 @@ class PresenterNotesAndControllerTest {
 
             val readyBg = compositeOver(palette.ready.copy(alpha = 0.14f), panelBg)
             val transBg = compositeOver(palette.transitioning.copy(alpha = 0.14f), panelBg)
-            val tightBg = compositeOver(palette.tight.copy(alpha = 0.14f), panelBg)
-            val overBg = compositeOver(palette.over.copy(alpha = 0.14f), panelBg)
+            // The pace status is plain text on the bar (#152), not a tinted pill.
+            val tightBg = panelBg
+            val overBg = panelBg
 
             assertTrue(
                 contrast(palette.readyInk, readyBg) >= 4.5f,
@@ -178,8 +179,13 @@ class PresenterNotesAndControllerTest {
                 "isDark=$isDark warning banner contrast ${contrast(palette.warningBannerInk, palette.warningBannerBg)} < 4.5",
             )
             assertTrue(
-                contrast(palette.curtainActiveInk, palette.curtainActiveBg) >= 4.5f,
-                "isDark=$isDark curtain badge contrast ${contrast(palette.curtainActiveInk, palette.curtainActiveBg)} < 4.5",
+                contrast(palette.onPaceInk, panelBg) >= 4.5f,
+                "isDark=$isDark onPaceInk contrast ${contrast(palette.onPaceInk, panelBg)} < 4.5",
+            )
+            // The curtain is a stock toolbar button now; its ink only labels the dashboard preview.
+            assertTrue(
+                contrast(palette.curtainActiveInk, panelBg) >= 4.5f,
+                "isDark=$isDark curtain label contrast ${contrast(palette.curtainActiveInk, panelBg)} < 4.5",
             )
         }
     }

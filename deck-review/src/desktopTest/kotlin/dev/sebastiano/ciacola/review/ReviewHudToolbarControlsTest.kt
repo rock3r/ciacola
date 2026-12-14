@@ -93,4 +93,43 @@ class ReviewHudToolbarControlsTest {
             assertEquals(1, panelOpened)
         }
     }
+
+    @Test
+    fun theReviewModeHudTogglesInspectAndOpensThePanelFromTheKeyboard() {
+        for (dark in listOf(true, false)) runComposeUiTest {
+            var inspect by mutableStateOf(true)
+            var panelOpened = 0
+            setContent {
+                CiacolaJewelTheme(isDark = dark) {
+                    Box(Modifier.size(900.dp, 200.dp)) {
+                        StudioReviewModeHud(
+                            inspectOn = inspect,
+                            slideHasComments = false,
+                            onHudBoundsChanged = {},
+                            onToggleInspect = { inspect = !inspect },
+                            onOpenReviewPanel = { panelOpened++ },
+                        )
+                    }
+                }
+            }
+            val toggle = "ciacola-review-mode-inspect"
+            assertEquals(Role.Checkbox, role(toggle))
+            assertEquals("Inspect", onNodeWithTag(toggle).fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single())
+            assertEquals(ToggleableState.On, toggleState(toggle))
+            onNodeWithTag(toggle).requestFocus()
+            onNodeWithTag(toggle).performKeyInput { pressKey(Key.Spacebar) }
+            waitForIdle()
+            assertEquals(ToggleableState.Off, toggleState(toggle), "Space turns Inspect off, dark=$dark")
+            onNodeWithTag(toggle).performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+            assertEquals(ToggleableState.On, toggleState(toggle), "Enter turns Inspect on, dark=$dark")
+            assertTrue(onAllNodesWithText("●", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+
+            val open = "ciacola-review-mode-open-panel"
+            onNodeWithTag(open).requestFocus()
+            onNodeWithTag(open).performKeyInput { pressKey(Key.Enter) }
+            waitForIdle()
+            assertEquals(1, panelOpened, "Enter on Open panel opens the Review panel, dark=$dark")
+        }
+    }
 }
