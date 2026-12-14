@@ -154,6 +154,45 @@ class TimelineViewportMotionTest {
     }
 
     @Test
+    fun aFitThatFinishesStaysStickyAcrossAResize() = runComposeUiTest {
+        val vp = viewport()
+        composeMotion(vp)
+        runOnUiThread { vp.zoomToRange(20_000, 22_000, surface = surface) }
+        runOnUiThread { vp.animated(surface) { zoomToFit(surface) } }
+        mainClock.advanceTimeBy(300)
+        assertFalse(vp.isMoving(surface))
+        assertTrue(vp.isFitLocked)
+
+        runOnUiThread {
+            vp.updateSurfaceMetrics(surface, 1_500f, 1f)
+            vp.applyStickyFitIfNeeded(surface)
+        }
+        assertEquals(vp.fitDpPerMs(surface), vp.dpPerMs, 1e-7f)
+        assertEquals(0f, vp.scrollDp(surface))
+    }
+
+    @Test
+    fun aFitStoppedPartWayIsNotStickyAndAResizeKeepsTheView() = runComposeUiTest {
+        val vp = viewport()
+        composeMotion(vp)
+        runOnUiThread { vp.zoomToRange(20_000, 22_000, surface = surface) }
+        runOnUiThread { vp.animated(surface) { zoomToFit(surface) } }
+        mainClock.advanceTimeBy(80)
+        runOnUiThread { vp.stopMotion() }
+        val heldDp = vp.dpPerMs
+        val heldScroll = vp.scrollDp(surface)
+        assertFalse(vp.isFitLocked)
+
+        runOnUiThread {
+            vp.updateSurfaceMetrics(surface, 1_500f, 1f)
+            vp.applyStickyFitIfNeeded(surface)
+        }
+        mainClock.advanceTimeBy(300)
+        assertEquals(heldDp, vp.dpPerMs, 1e-7f)
+        assertEquals(heldScroll, vp.scrollDp(surface), 1e-3f)
+    }
+
+    @Test
     fun reduceMotionMakesEveryMoveSnap() = runComposeUiTest {
         val vp = viewport()
         composeMotion(vp, reduced = true)

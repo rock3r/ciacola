@@ -1144,9 +1144,16 @@ class TimelineScrollZoomAndScrubTest {
         assertEquals(heldScroll, controller.viewport.scrollDp(surface), 1e-3f, "The scroll kept moving under a held scrub")
         val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
         assertEquals(pointerX, playheadX, 2f, "The playhead drifted away from the held pointer")
+        val heldPlayheadMs = controller.playheadMs
 
+        // Releasing must not re-apply the stopped Fit (sticky Fit, a frame or a reveal).
         ruler.performMouseInput { release() }
-        mainClock.advanceTimeBy(100)
+        mainClock.advanceTimeBy(400)
+        assertFalse(controller.viewport.isMoving(surface), "Nothing may start moving after the release")
+        assertFalse(controller.viewport.isFitLocked, "A Fit stopped part way must not stay sticky")
+        assertEquals(heldDp, controller.viewport.dpPerMs, 1e-7f, "The zoom changed after the release")
+        assertEquals(heldScroll, controller.viewport.scrollDp(surface), 1e-3f, "The scroll changed after the release")
+        assertEquals(heldPlayheadMs, controller.playheadMs, "The playhead moved after the release")
     }
 
     @Test

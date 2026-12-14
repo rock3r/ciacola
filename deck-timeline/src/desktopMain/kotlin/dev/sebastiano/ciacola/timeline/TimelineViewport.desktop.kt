@@ -182,7 +182,15 @@ class TimelineViewportState {
      */
     private fun interruptMotion() {
         if (programMoveDepth > 0) return
-        for (motion in motions.values) motion.stop()
+        var stoppedMidMove = false
+        for (motion in motions.values) {
+            if (motion.isRunning) stoppedMidMove = true
+            motion.stop()
+        }
+        // A move stopped part way leaves nothing that applies its end later. The only such state
+        // is the sticky-Fit lock: a Fit sets it when it starts, so a Fit stopped before it lands
+        // must clear it, or the next resize or gesture end would snap the view to Fit.
+        if (stoppedMidMove) isFitLocked = false
     }
 
     /**
