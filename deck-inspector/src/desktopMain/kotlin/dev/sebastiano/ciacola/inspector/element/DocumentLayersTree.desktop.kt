@@ -138,7 +138,28 @@ internal data class LayerRow(
     val hasChildren: Boolean,
     val firstBeat: Int,
     val typeLabel: String,
+) {
+    /** What the row's composable reads of this row: no [NodeSpec], so an edit of the node leaves it equal. */
+    val display: LayerRowDisplay = LayerRowDisplay(node.id, depth, hasChildren, firstBeat, typeLabel, layerGlyph(node))
+}
+
+/**
+ * The part of a [LayerRow] that its row shows. A nudge or a property edit changes the [NodeSpec] of
+ * the edited row and of every container above it, but not this, so none of those rows recompose.
+ * What a row shows that an edit can change (its name) comes from its [LayerBeatState].
+ */
+@Immutable
+internal data class LayerRowDisplay(
+    val id: String,
+    val depth: Int,
+    val hasChildren: Boolean,
+    val firstBeat: Int,
+    val typeLabel: String,
+    val glyph: InspectorGlyph,
 )
+
+/** How a Layers row is selected: picked per row, so a selection change recomposes only the rows it changes. */
+private enum class LayerRowSelection { None, Selected, Primary }
 
 /** What one Layers row shows on one build step. */
 @Immutable
@@ -383,7 +404,7 @@ internal fun DocumentLayersTree(
             ) {
                 itemsIndexed(rows, key = { _, row -> row.node.id }, contentType = { _, _ -> LayerRowContentType }) { index, row ->
                     LayerTreeItem(
-                        controller, row, index, beatStates, speedSearch, searchMatchStyle,
+                        controller, row.display, index, beatStates, speedSearch, searchMatchStyle,
                         roving, collapsed, accent, ring, menuRequest, clickFocus,
                     )
                 }
@@ -408,7 +429,7 @@ private val UnresolvedLayerBeatState = LayerBeatState(name = "", presentOnBeat =
 @Composable
 private fun LayerTreeItem(
     controller: DocumentElementInspectorController,
-    row: LayerRow,
+    row: LayerRowDisplay,
     index: Int,
     beatStates: State<Map<String, LayerBeatState>>,
     speedSearch: SpeedSearchState,
@@ -420,7 +441,7 @@ private fun LayerTreeItem(
     menuRequest: MutableState<String?>,
     clickFocus: LayersClickFocus,
 ) {
-    val id = row.node.id
+    val id = row.id
     val beat = remember(beatStates, id) {
         derivedStateOf(structuralEqualityPolicy()) { beatStates.value[id] ?: UnresolvedLayerBeatState }
     }
@@ -433,14 +454,15 @@ private fun LayerTreeItem(
 
 /**
  * One Layers row. Its own scope: hovering, selecting or moving the ring recomposes rows, not the tree.
- * Its body does not read the build step: only the part inside the tooltip that dims the row and
- * offers `Go to Build N` reads [beat], so the context menu area and the tooltip skip on a scrub.
+ * Its body reads neither the build step, the selection nor the ring: only the part inside the tooltip
+ * does, through state picked for this row. So a scrub, a selection change or a move of the ring
+ * recomposes only the content of the rows it changes, and their context menu area and tooltip skip.
  */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
 private fun LayerTreeRow(
     controller: DocumentElementInspectorController,
-    row: LayerRow,
+    row: LayerRowDisplay,
     name: String,
     beat: State<LayerBeatState>,
     index: Int,
@@ -455,18 +477,27 @@ private fun LayerTreeRow(
     // A keyed row can move (a container above it collapses): the click handler reads the current index.
     val currentIndex by rememberUpdatedState(index)
     StudioCompositionProbe.composed(StudioCompositionProbe.LayersTreeRow)
-    val node = row.node
-    val isSelected = node.id in controller.selectedNodeIds
-    val isPrimary = node.id == controller.selectedNodeId
+    // Derived per row: a selection change recomposes the rows it selects or leaves, not every row.
+    val selection = remember(controller, row.id) {
+        derivedStateOf {
+            when {
+                row.id == controller.selectedNodeId -> LayerRowSelection.Primary
+                row.id in controller.selectedNodeIds -> LayerRowSelection.Selected
+                else -> LayerRowSelection.None
+            }
+        }
+    }
+    // Derived per row, as the selection: a move of the ring recomposes the two rows it moves between.
+    val ringed = remember(roving, index) { derivedStateOf { roving.hasFocus && roving.current == index } }
     val typeLabel = row.typeLabel
-    val rowInteraction = remember(node.id) { MutableInteractionSource() }
+    val rowInteraction = remember(row.id) { MutableInteractionSource() }
     val rowHovered by rowInteraction.collectIsHoveredAsState()
-    val menuState = remember(node.id) { ContextMenuState() }
+    val menuState = remember(row.id) { ContextMenuState() }
     val density = LocalDensity.current
     // Shift+F10: open this row's menu under its name, where a right-click on the name would.
-    LaunchedEffect(node.id, menuRequest) {
+    LaunchedEffect(row.id, menuRequest) {
         snapshotFlow { menuRequest.value }.collect { requested ->
-            if (requested != node.id) return@collect
+            if (requested != row.id) return@collect
             menuRequest.value = null
             val anchor = with(density) { Offset((24 + row.depth * 12).dp.toPx(), LAYER_ROW_HEIGHT_DP.dp.toPx()) }
             menuState.status = ContextMenuState.Status.Open(Rect(anchor, Size.Zero))
@@ -475,10 +506,10 @@ private fun LayerTreeRow(
     // Built when the menu opens, from the selection and the build step at that moment.
     val menuEntries = remember(controller, row, beat) {
         {
-            val targetIds = if (node.id in controller.selectedNodeIds) {
+            val targetIds = if (row.id in controller.selectedNodeIds) {
                 controller.selectedNodeIds
             } else {
-                setOf(node.id)
+                setOf(row.id)
             }
             joinContextMenuSections(
                 listOf(
@@ -490,14 +521,17 @@ private fun LayerTreeRow(
     }
     CiacolaContextMenuArea(state = menuState, entries = menuEntries) {
         InspectorTooltip("$name · $typeLabel") {
+            StudioCompositionProbe.composed(StudioCompositionProbe.LayersTreeRowContent)
             // Read here, not in the row's body: a build step change recomposes only this content.
             val onBeat = beat.value
+            val isPrimary = selection.value == LayerRowSelection.Primary
+            val isSelected = selection.value != LayerRowSelection.None
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(LAYER_ROW_HEIGHT_DP.dp)
                     .clip(RoundedCornerShape(InspectorTokens.Corner))
-                    .rovingFocusItem(roving, index, ring, cornerRadius = InspectorTokens.Corner)
+                    .rovingFocusItem(ringed.value, ring, cornerRadius = InspectorTokens.Corner)
                     .then(
                         when {
                             isPrimary -> Modifier.background(accent.copy(alpha = 0.20f)).border(1.dp, accent, RoundedCornerShape(InspectorTokens.Corner))
@@ -505,15 +539,15 @@ private fun LayerTreeRow(
                             else -> Modifier
                         },
                     )
-                    .pointerInput(node.id) {
+                    .pointerInput(row.id) {
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
                                 if (event.type == PointerEventType.Press &&
                                     event.buttons.isSecondaryPressed &&
-                                    node.id !in controller.selectedNodeIds
+                                    row.id !in controller.selectedNodeIds
                                 ) {
-                                    controller.selectNode(node.id)
+                                    controller.selectNode(row.id)
                                 }
                             }
                         }
@@ -523,7 +557,7 @@ private fun LayerTreeRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (row.hasChildren) {
-                    val isCollapsed = collapsed[node.id] == true
+                    val isCollapsed = collapsed[row.id] == true
                     Box(
                         modifier = Modifier
                             .size(16.dp)
@@ -533,13 +567,13 @@ private fun LayerTreeRow(
                                 indication = null,
                                 interactionSource = null,
                                 role = Role.Button,
-                                onClick = { collapsed[node.id] = !isCollapsed },
+                                onClick = { collapsed[row.id] = !isCollapsed },
                             )
                             .semantics {
                                 contentDescription = if (isCollapsed) "Expand $name" else "Collapse $name"
                                 stateDescription = if (isCollapsed) "Collapsed" else "Expanded"
                             }
-                            .testTag("ciacola-doc-node-toggle-${node.id}"),
+                            .testTag("ciacola-doc-node-toggle-${row.id}"),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -556,8 +590,8 @@ private fun LayerTreeRow(
                         .weight(1f)
                         .fillMaxHeight()
                         .hoverable(rowInteraction)
-                        .clickWithShift(node.id) { shift ->
-                            controller.selectNode(node.id, additive = shift)
+                        .clickWithShift(row.id) { shift ->
+                            controller.selectNode(row.id, additive = shift)
                             // As in an IntelliJ tree, the clicked row takes the keyboard: the arrows
                             // then move through the rows (#167). A stage click gives it back to the stage.
                             clickFocus.focusRow(currentIndex, roving)
@@ -568,45 +602,54 @@ private fun LayerTreeRow(
                             contentDescription = "$name, $typeLabel"
                             val rowState = buildList {
                                 if (!onBeat.presentOnBeat) add("hidden on current build step")
-                                if (row.hasChildren) add(if (collapsed[node.id] == true) "collapsed" else "expanded")
+                                if (row.hasChildren) add(if (collapsed[row.id] == true) "collapsed" else "expanded")
                             }.joinToString(", ")
                             if (rowState.isNotEmpty()) {
                                 stateDescription = rowState
                             }
-                            onClick { controller.selectNode(node.id); true }
+                            onClick { controller.selectNode(row.id); true }
                         }
                         .alpha(if (onBeat.presentOnBeat) 1f else 0.45f)
-                        .testTag("ciacola-doc-node-item-${node.id}"),
+                        .testTag("ciacola-doc-node-item-${row.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    InspectorGlyphIcon(layerGlyph(node), tint = colors.text.info, size = 13.dp)
-                    var nameLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
-                    Text(
-                        text = name.highlightTextSearch(),
-                        modifier = Modifier.highlightSpeedSearchMatches(nameLayout),
-                        onTextLayout = { nameLayout = it },
-                        style = inspectorBodyStyle(),
-                        fontWeight = if (isPrimary) FontWeight.Medium else FontWeight.Normal,
-                        color = colors.text.normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    InspectorGlyphIcon(row.glyph, tint = colors.text.info, size = 13.dp)
+                    LayerRowName(name, isPrimary)
                 }
                 // Dimming already says "absent"; the link only appears on hover or selection.
                 if (onBeat.offersGoToBuild && (rowHovered || isSelected)) {
-                    GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${node.id}")
+                    GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${row.id}")
                 }
             }
         }
     }
 }
 
+/**
+ * The name of a Layers row, with its speed search matches. Its own scope: a new text layout (a row
+ * that gains weight or a link) recomposes this name to draw the matches, not the whole row.
+ */
+@OptIn(ExperimentalJewelApi::class)
+@Composable
+private fun LayerRowName(name: String, isPrimary: Boolean) {
+    var nameLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    Text(
+        text = name.highlightTextSearch(),
+        modifier = Modifier.highlightSpeedSearchMatches(nameLayout),
+        onTextLayout = { nameLayout = it },
+        style = inspectorBodyStyle(),
+        fontWeight = if (isPrimary) FontWeight.Medium else FontWeight.Normal,
+        color = JewelTheme.globalColors.text.normal,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
 
 /** `Go to Build N` for a row whose layer is absent on the current build step, as its link offers. */
 private fun goToBuildMenuEntries(
     controller: DocumentElementInspectorController,
-    row: LayerRow,
+    row: LayerRowDisplay,
     onBeat: LayerBeatState,
 ): List<CiacolaContextMenuEntry> {
     val navigate = controller.onNavigateToBeat ?: return emptyList()
@@ -614,7 +657,7 @@ private fun goToBuildMenuEntries(
     return listOf(
         CiacolaContextMenuEntry.Action(
             label = "Go to ${buildLabel(row.firstBeat)}",
-            testTag = "ciacola-doc-node-menu-go-to-build-${row.node.id}",
+            testTag = "ciacola-doc-node-menu-go-to-build-${row.id}",
         ) { navigate(row.firstBeat) },
     )
 }

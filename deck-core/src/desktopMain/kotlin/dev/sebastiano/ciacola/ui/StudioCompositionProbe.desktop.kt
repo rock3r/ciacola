@@ -28,6 +28,9 @@ object StudioCompositionProbe {
     /** One row of the Layers tree, each time it composes or recomposes. */
     const val LayersTreeRow: String = "layers-tree-row"
 
+    /** The content of one Layers row (its highlight, name and dimming), each time it composes or recomposes. */
+    const val LayersTreeRowContent: String = "layers-tree-row-content"
+
     /** The Timeline transport bar (Play, the readout's neighbours, zoom), each time it composes or recomposes. */
     const val TimelineTransportBar: String = "timeline-transport-bar"
 
