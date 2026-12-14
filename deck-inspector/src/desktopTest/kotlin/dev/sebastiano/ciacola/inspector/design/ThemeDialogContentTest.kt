@@ -8,7 +8,11 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.CanonicalJson
@@ -211,6 +215,49 @@ class ThemeDialogContentTest {
         waitForIdle()
         assertNull(store.document.themes.getValue("dark").typography["heading"]?.font)
         onNodeWithTag("ciacola-doc-theme-typo-family-label", useUnmergedTree = true).assertTextContains("Inter")
+    }
+
+    @Test
+    fun familyPickerOffersOnlyDeclaredFontsAsExplicitChoices() {
+        // Only Fraunces declared, and the body role keeps its implicit Inter: Inter is not an explicit
+        // choice, because writing it out would name a font the deck does not declare.
+        assertEquals(listOf("Fraunces"), typeFamilyChoices(listOf("Fraunces"), roleFamily = null))
+        assertEquals(listOf("Fraunces"), typeFamilyChoices(listOf("Fraunces", "Fraunces"), roleFamily = "Fraunces"))
+        // A role that already names an undeclared family keeps it listed, so the picker shows the value.
+        assertEquals(listOf("Fraunces", "Inter"), typeFamilyChoices(listOf("Fraunces"), roleFamily = "Inter"))
+        assertEquals(emptyList(), typeFamilyChoices(emptyList(), roleFamily = null))
+    }
+
+    @Test
+    fun upAndDownMoveTheSelectedRoleAndLeftAndRightDoNot() = runComposeUiTest {
+        val store = store(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark"))))
+        val controller = DocumentThemeInspectorController(store).apply { selectedTypographyRole = "body" }
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(440.dp, 1600.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-tab-typography", useUnmergedTree = true).performClick()
+        waitForIdle()
+        val list = onNodeWithTag("ciacola-doc-theme-type-roles", useUnmergedTree = true)
+        list.requestFocus()
+        waitForIdle()
+        val body = DOCUMENT_TYPOGRAPHY_ROLES.indexOf("body")
+
+        list.performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        assertEquals(DOCUMENT_TYPOGRAPHY_ROLES[body + 1], controller.selectedTypographyRole, "Down selects the next row")
+        list.performKeyInput { pressKey(Key.DirectionUp) }
+        waitForIdle()
+        assertEquals("body", controller.selectedTypographyRole, "Up selects the row above")
+
+        list.performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals("body", controller.selectedTypographyRole, "Right does not move in a one-column list")
+        list.performKeyInput { pressKey(Key.DirectionLeft) }
+        waitForIdle()
+        assertEquals("body", controller.selectedTypographyRole, "Left does not move in a one-column list")
     }
 
     @Test

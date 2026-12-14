@@ -60,6 +60,17 @@ private val TypeLabelWidth = 81.dp
 /** Weights offered by the Type role editor when the role's face has no variable `wght` axis. */
 private val TYPE_WEIGHT_CHOICES = listOf(300, 400, 500, 600, 700, 800, 900)
 
+/**
+ * The explicit choices of the Family picker: the deck's declared font families, plus the role's own
+ * family when the deck does not declare it, so the current value stays listed. The role's implicit
+ * default family is never an explicit choice: the `(default)` entry covers it, and writing it out
+ * would name a font the deck may not declare.
+ */
+internal fun typeFamilyChoices(declaredFamilies: List<String>, roleFamily: String?): List<String> = buildList {
+    addAll(declaredFamilies.distinct())
+    if (roleFamily != null && roleFamily !in this) add(roleFamily)
+}
+
 /** A role's family, size and weight in one short line, such as `Inter · 60 · 600`. */
 internal fun typeRoleSummary(style: ResolvedTypographyStyle): String {
     val size = if (style.size % 1.0 == 0.0) style.size.toInt().toString() else String.format(java.util.Locale.US, "%.1f", style.size)
@@ -111,6 +122,8 @@ private fun ThemeTypeRoleList(
                 .rovingFocusGroup(
                     state = roving,
                     count = roles.size,
+                    // One role per row: Up and Down move through the list, Left and Right do nothing.
+                    columns = 1,
                     name = "Type roles",
                     startIndex = { roles.indexOf(controller.selectedTypographyRole) },
                     itemLabel = { humanizeTokenKey(roles[it]) },
@@ -198,12 +211,8 @@ private fun ThemeTypeRoleEditor(
             }
         },
     ) {
-        // The deck's own fonts (the renderer resolves only these), plus the role's family if it is not one of them.
-        val familyOptions = remember(fonts, resolved.font) {
-            buildList {
-                addAll(fonts.map { it.family }.distinct())
-                if (resolved.font !in this) add(resolved.font)
-            }
+        val familyOptions = remember(fonts, roleOverride?.font) {
+            typeFamilyChoices(fonts.map { it.family }, roleOverride?.font)
         }
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
             ModifiedDot(
