@@ -8,7 +8,6 @@ import dev.sebastiano.ciacola.ui.studioTrackFill
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -69,7 +68,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.EaselWindow
-import dev.sebastiano.ciacola.inspector.design.designActivatableFocus
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
@@ -80,7 +78,6 @@ import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -93,6 +90,11 @@ import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.ui.component.DefaultButton
+import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
+import org.jetbrains.jewel.ui.component.styling.ButtonStyle
+import org.jetbrains.jewel.ui.component.styling.ButtonMetrics
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.PaddingValues
 
 /** Human-readable severity filter label (never raw enum names like `ErrorsOnly`). */
 fun humanLintFilterLabel(
@@ -920,7 +922,10 @@ private const val HiddenRowAlpha = 0.5f
 private val LintRowButtonHeight = 24.dp
 private val LintFixSlotWidth = 40.dp
 
-/** Compact 24dp row action (`Show`, `Fix`). */
+/**
+ * Compact 24dp row action (`Show`, `Fix`): a Jewel [OutlinedButton] with less padding, so it fits
+ * an Issues row (#152). Jewel draws its border, focus ring and pressed state.
+ */
 @Composable
 private fun LintRowButton(
     label: String,
@@ -928,21 +933,29 @@ private fun LintRowButton(
     onFocusedChanged: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
-    val colors = JewelTheme.globalColors
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    val shape = RoundedCornerShape(InspectorTokens.Corner)
-    Box(
+    val base = JewelTheme.outlinedButtonStyle
+    val style = remember(base) {
+        ButtonStyle(
+            colors = base.colors,
+            metrics = ButtonMetrics(
+                cornerSize = base.metrics.cornerSize,
+                padding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                minSize = DpSize(LintFixSlotWidth, LintRowButtonHeight),
+                borderWidth = base.metrics.borderWidth,
+                focusOutlineExpand = base.metrics.focusOutlineExpand,
+            ),
+            focusOutlineAlignment = base.focusOutlineAlignment,
+        )
+    }
+    OutlinedButton(
+        onClick = onClick,
+        style = style,
+        textStyle = inspectorBodyStyle(),
         modifier = Modifier
             .height(LintRowButtonHeight)
-            .widthIn(min = LintFixSlotWidth)
-            .clip(shape)
-            .border(1.dp, colors.borders.normal, shape)
-            .designActivatableFocus(focusRingColor, onFocusedChanged = onFocusedChanged)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp)
+            .onFocusChanged { onFocusedChanged(it.isFocused) }
             .testTag(testTag),
-        contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = inspectorBodyStyle(), maxLines = 1)
+        Text(label, maxLines = 1)
     }
 }

@@ -49,6 +49,7 @@ import dev.sebastiano.ciacola.ui.ParamSpecRows
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.icon.IconKey
 
 /**
  * `Effect` section of the Animate pane for an enter, emphasis or exit build (#147): the effect,
@@ -89,9 +90,10 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                         options = directions,
                         selected = BuildEffectEdits.directionOf(build),
                         label = BuildEffectEdits::directionLabel,
-                        description = TimelineDisplayNames::humanizeId,
+                        description = BuildEffectEdits::directionLabel,
                         tag = { "ciacola-track-direction-$it" },
                         controlTag = "ciacola-track-direction",
+                        icon = ::directionIcon,
                     ) { dir -> edit("Set direction to ${TimelineDisplayNames.humanizeId(dir)}") { BuildEffectEdits.withDirection(it, dir) } }
                 }
             }
@@ -281,8 +283,8 @@ private fun EffectPickerField(
 }
 
 /**
- * The row's choice: segments for up to [MAX_SEGMENTS] options (or any number of one-glyph ones) when
- * they fit the inspector's width, else a dropdown ([InspectorChoiceControl]).
+ * The row's choice: segments for up to [MAX_SEGMENTS] options (or any number of options that all have
+ * an [icon]) when they fit the inspector's width, else a dropdown ([InspectorChoiceControl]).
  */
 @Composable
 private fun <T> ChoiceRow(
@@ -293,6 +295,7 @@ private fun <T> ChoiceRow(
     tag: (T) -> String,
     controlTag: String,
     isAvailable: (T) -> Boolean = { true },
+    icon: (T) -> IconKey? = { null },
     onSelect: (T) -> Unit,
 ) {
     InspectorChoiceControl(
@@ -301,13 +304,14 @@ private fun <T> ChoiceRow(
         label = label,
         onSelect = onSelect,
         modifier = Modifier.fillMaxWidth(),
-        preferSegments = options.size <= MAX_SEGMENTS || options.all { label(it).length == 1 },
+        preferSegments = options.size <= MAX_SEGMENTS || options.all { icon(it) != null },
         controlTag = controlTag,
         description = description,
         tag = tag,
         isAvailable = isAvailable,
         textStyle = studioLabelStyle(),
         segmentedButtonStyle = rememberCompactSegmentedStyle(),
+        icon = icon,
     )
 }
 
@@ -509,7 +513,8 @@ internal object BuildEffectEdits {
     fun orderedDirections(decl: BuildEffectDeclaration?): List<String> =
         decl?.supportedDirections.orEmpty().sortedBy { DIRECTION_ORDER.indexOf(it).takeIf { i -> i >= 0 } ?: Int.MAX_VALUE }
 
-    fun directionLabel(direction: String): String = DIRECTION_GLYPHS[direction] ?: TimelineDisplayNames.humanizeId(direction)
+    /** The name of [direction], as the Direction row's menu and screen readers say it: `upLeft` is "Up left". */
+    fun directionLabel(direction: String): String = TimelineDisplayNames.humanizeId(direction)
 
     /** `whole`, then the piece units [PieceDelivery] allows for [decl] on [node]. */
     fun deliveryUnits(decl: BuildEffectDeclaration?, node: NodeSpec, isEmphasis: Boolean): List<DeliveryBy> =
@@ -601,10 +606,5 @@ internal object BuildEffectEdits {
     private val DIRECTION_ORDER = listOf(
         "left", "up", "right", "down", "upLeft", "upRight", "downLeft", "downRight",
         "in", "out", "startToEnd", "endToStart", "fromCenter", "clockwise", "counterClockwise", "forward", "backward",
-    )
-
-    private val DIRECTION_GLYPHS = mapOf(
-        "left" to "←", "up" to "↑", "right" to "→", "down" to "↓",
-        "upLeft" to "↖", "upRight" to "↗", "downLeft" to "↙", "downRight" to "↘",
     )
 }
