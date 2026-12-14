@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
+import dev.sebastiano.ciacola.ui.StudioScrollGutter
 import dev.sebastiano.ciacola.ui.studioTrackFill
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -90,7 +92,6 @@ import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
-import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -327,7 +328,7 @@ private fun IssuesPanelRoot(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(end = 10.dp).testTag("ciacola-doc-lint-list"),
+                    modifier = Modifier.fillMaxSize().padding(end = StudioScrollGutter.ContentEnd).testTag("ciacola-doc-lint-list"),
                 ) {
                     for (groupModel in groups) {
                         val group = groupModel.group
@@ -366,10 +367,7 @@ private fun IssuesPanelRoot(
                         }
                     }
                 }
-                VerticalScrollbar(
-                    scrollState = listState,
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                )
+                StudioVerticalScrollbar(listState)
             }
         }
     }

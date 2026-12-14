@@ -3,6 +3,8 @@
 package dev.sebastiano.ciacola.presenter
 
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.StudioScrollGutter
+import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -12,11 +14,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -40,9 +42,12 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -54,7 +59,6 @@ import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.Tooltip
-import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -108,36 +112,42 @@ internal fun PresenterSpeakerNotesPane(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "Speaker Notes",
-                style = JewelTheme.typography.h4TextStyle,
-                color = globalColors.text.normal,
-                maxLines = 1,
-            )
-            if (resolved.isVirtualHoldBeat) {
+            // The title and its small chips share one baseline; the group stays centred on the buttons (#220).
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Hold Build Step",
-                    style = JewelTheme.typography.small,
-                    color = globalColors.text.info,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp),
-                )
-            }
-            val zoomLine = remember(document, controller.currentSceneIndex) { controller.currentZoomLine() }
-            if (zoomLine != null) {
-                Text(
-                    text = zoomLine,
-                    style = JewelTheme.typography.small,
-                    color = globalColors.text.info,
+                    text = "Speaker Notes",
+                    style = JewelTheme.typography.h4TextStyle,
+                    color = globalColors.text.normal,
                     maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                        .testTag("ciacola-presenter-notes-zoom"),
+                    modifier = Modifier.alignByBaseline().testTag("ciacola-presenter-notes-title"),
                 )
+                if (resolved.isVirtualHoldBeat) {
+                    Text(
+                        text = "Hold Build Step",
+                        style = JewelTheme.typography.small,
+                        color = globalColors.text.info,
+                        modifier = Modifier
+                            .alignByBaseline()
+                            .clip(RoundedCornerShape(4.dp))
+                            .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+                val zoomLine = remember(document, controller.currentSceneIndex) { controller.currentZoomLine() }
+                if (zoomLine != null) {
+                    Text(
+                        text = zoomLine,
+                        style = JewelTheme.typography.small,
+                        color = globalColors.text.info,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .alignByBaseline()
+                            .clip(RoundedCornerShape(4.dp))
+                            .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                            .testTag("ciacola-presenter-notes-zoom"),
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
             if (resolved.hasNotes && !controller.isEditingNotes && controller.canEditNotes) {
@@ -249,67 +259,80 @@ private fun NotesContent(
     scrollState: androidx.compose.foundation.ScrollState,
 ) {
     val globalColors = JewelTheme.globalColors
+    val proseMaxWidth = with(LocalDensity.current) { speakerNotesProseMaxWidth(controller.notesFontSizeSp) }
     Box(modifier = Modifier.fillMaxSize()) {
+        // The whole pane scrolls, but the prose stops at a readable line length (#220).
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scrollState)
-                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 22.dp)
+                .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = StudioScrollGutter.ContentEnd)
                 .testTag("ciacola-presenter-notes-content"),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            val noteFontSize = controller.notesFontSizeSp.sp
-            val noteLineHeight = (controller.notesFontSizeSp * 1.45f).sp
-            val beatNote = resolved.beatNote
-            if (!beatNote.isNullOrBlank()) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Build ${resolved.beatIndex + 1}",
-                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                        color = globalColors.text.info,
-                    )
-                    Text(
-                        text = beatNote,
-                        style = JewelTheme.typography.regular.copy(
-                            fontSize = noteFontSize,
-                            lineHeight = noteLineHeight,
-                        ),
-                        color = globalColors.text.normal,
-                    )
-                }
-            }
-
-            if (resolved.slideNotes.isNotBlank() && resolved.slideNotes != beatNote) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = proseMaxWidth)
+                    .fillMaxWidth()
+                    .testTag("ciacola-presenter-notes-prose"),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                val noteFontSize = controller.notesFontSizeSp.sp
+                val noteLineHeight = (controller.notesFontSizeSp * 1.45f).sp
+                val beatNote = resolved.beatNote
                 if (!beatNote.isNullOrBlank()) {
-                    Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Build ${resolved.beatIndex + 1}",
+                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                            color = globalColors.text.info,
+                        )
+                        Text(
+                            text = beatNote,
+                            style = JewelTheme.typography.regular.copy(
+                                fontSize = noteFontSize,
+                                lineHeight = noteLineHeight,
+                            ),
+                            color = globalColors.text.normal,
+                        )
+                    }
                 }
-                val contextSize = (controller.notesFontSizeSp * 0.85f).coerceAtLeast(14f)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Slide context",
-                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                        color = globalColors.text.info,
-                    )
-                    Text(
-                        text = resolved.slideNotes,
-                        style = JewelTheme.typography.regular.copy(
-                            fontSize = contextSize.sp,
-                            lineHeight = (contextSize * 1.42f).sp,
-                        ),
-                        color = if (beatNote.isNullOrBlank()) globalColors.text.normal else globalColors.text.info,
-                    )
+
+                if (resolved.slideNotes.isNotBlank() && resolved.slideNotes != beatNote) {
+                    if (!beatNote.isNullOrBlank()) {
+                        Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
+                    }
+                    val contextSize = (controller.notesFontSizeSp * 0.85f).coerceAtLeast(14f)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Slide context",
+                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                            color = globalColors.text.info,
+                        )
+                        Text(
+                            text = resolved.slideNotes,
+                            style = JewelTheme.typography.regular.copy(
+                                fontSize = contextSize.sp,
+                                lineHeight = (contextSize * 1.42f).sp,
+                            ),
+                            color = if (beatNote.isNullOrBlank()) globalColors.text.normal else globalColors.text.info,
+                        )
+                    }
                 }
             }
         }
-        VerticalScrollbar(
-            scrollState = scrollState,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .padding(vertical = 4.dp, horizontal = 2.dp),
-        )
+        StudioVerticalScrollbar(scrollState)
     }
 }
+
+/**
+ * The widest the speaker notes prose may grow: [SPEAKER_NOTES_MEASURE_EM] times the notes font
+ * size, so a line holds about 65 to 75 characters at every font size. At the default 20 pt this
+ * is 640dp.
+ */
+internal fun Density.speakerNotesProseMaxWidth(notesFontSizeSp: Float): Dp =
+    (notesFontSizeSp * SPEAKER_NOTES_MEASURE_EM).sp.toDp()
+
+internal const val SPEAKER_NOTES_MEASURE_EM = 32f
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
