@@ -127,8 +127,11 @@ internal class GridProperty(
     val write: (Double) -> JsonObject,
     /** Per-target patch (preserving each node's other values); falls back to [write] when `null`. */
     val writeFor: ((DocumentElementInspectorController, Double, EditTarget) -> JsonObject)? = null,
-    /** Whole-selection patch builder when targets can share ancestor/descendant coordinate frames. */
-    val writeBatch: ((DocumentElementInspectorController, Map<String, Double>) -> Map<String, JsonObject>)? = null,
+    /**
+     * Whole-selection patch builder when targets can share ancestor/descendant coordinate frames. It
+     * gets the slide and build the values are for, or `null` for the active ones.
+     */
+    val writeBatch: ((DocumentElementInspectorController, Map<String, Double>, NodeEditTarget?) -> Map<String, JsonObject>)? = null,
     /**
      * Applies the values by node id (label, values, useActiveGesture, and the slide and build to
      * write to, or `null` for the active ones) in place of the patches, for a property that can't be
@@ -165,7 +168,7 @@ internal val LayoutXProperty = GridProperty(
     read = { c, t -> bounds(c, t)?.left?.toDouble() },
     write = { framePatch("x", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageX = v) },
-    writeBatch = { c, values -> DocumentElementArrangeOps.stagePositionPatches(c, stageXById = values) },
+    writeBatch = { c, values, at -> DocumentElementArrangeOps.stagePositionPatches(c, stageXById = values, at = at) },
 )
 internal val LayoutYProperty = GridProperty(
     label = "Y", accessibleName = "Y position", tag = "ciacola-doc-frame-y", undoLabel = "Edit Y", keyPath = listOf("frame", "y"), resetAtBase = false,
@@ -173,7 +176,7 @@ internal val LayoutYProperty = GridProperty(
     read = { c, t -> bounds(c, t)?.top?.toDouble() },
     write = { framePatch("y", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageY = v) },
-    writeBatch = { c, values -> DocumentElementArrangeOps.stagePositionPatches(c, stageYById = values) },
+    writeBatch = { c, values, at -> DocumentElementArrangeOps.stagePositionPatches(c, stageYById = values, at = at) },
 )
 internal val LayoutWProperty = GridProperty(
     label = "W", accessibleName = "Width", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"), resetAtBase = false,
@@ -212,8 +215,12 @@ internal class GridPropertyEditor(
     private fun current(): Map<String, Double> =
         targets.mapNotNull { t -> property.read(controller, t)?.let { t.id to it } }.toMap()
 
-    private fun patchesFor(desired: Map<String, Double>, from: List<EditTarget> = targets): Map<String, JsonObject> {
-        property.writeBatch?.let { return it(controller, desired) }
+    private fun patchesFor(
+        desired: Map<String, Double>,
+        from: List<EditTarget> = targets,
+        at: NodeEditTarget? = null,
+    ): Map<String, JsonObject> {
+        property.writeBatch?.let { return it(controller, desired, at) }
         return desired.mapNotNull { (id, v) ->
             from.firstOrNull { it.id == id }?.let { id to property.patchFor(controller, v, it) }
         }.toMap()
@@ -226,7 +233,7 @@ internal class GridPropertyEditor(
         at: NodeEditTarget? = null,
     ) {
         property.apply?.let { it(controller, property.undoLabel, values, useActiveGesture, at); return }
-        controller.applyPatchesToNodes(property.undoLabel, patchesFor(values, from), useActiveGesture, at)
+        controller.applyPatchesToNodes(property.undoLabel, patchesFor(values, from, at), useActiveGesture, at)
     }
 
     /**

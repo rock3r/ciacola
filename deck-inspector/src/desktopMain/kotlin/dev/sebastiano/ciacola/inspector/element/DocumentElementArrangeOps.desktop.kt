@@ -211,14 +211,16 @@ object DocumentElementArrangeOps {
         nodeId: String,
         document: DeckDocument = controller.store.document,
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
+        slide: SlideSpec? = controller.slideIn(document),
+        beat: Int = controller.activeBeat,
     ): ResolvedArrangeNode? {
-        val slide = controller.slideIn(document) ?: return null
+        if (slide == null) return null
         val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
-        val frame = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat).frame
+        val frame = JsonMergePatch.resolveNodeAtBeat(chain.last(), beat).frame
         val inspected = stageBoundsProvider?.invoke(nodeId)
         val hasExplicitFrame = frame != null && (frame.x != null || frame.y != null || frame.w != null || frame.h != null)
         if (!hasExplicitFrame && inspected == null) return null
-        val parentOrigin = parentContentStageOrigin(chain, controller.activeBeat, stageBoundsProvider)
+        val parentOrigin = parentContentStageOrigin(chain, beat, stageBoundsProvider)
         val flowChild = isFlowChild(chain)
         val frameX = if (flowChild) null else frame?.x
         val frameY = if (flowChild) null else frame?.y
@@ -448,11 +450,15 @@ object DocumentElementArrangeOps {
      * Converts a batch of stage-coordinate [stageXById] / [stageYById] targets into parent-local
      * `frame` patches, subtracting the translation of any selected ancestor so descendants are
      * never moved twice when both a container and its children are selected.
+     *
+     * [at] names the slide and build to compute the patches for, when a typed edit is saved after
+     * the active slide or build changed; `null` uses the active ones.
      */
     fun stagePositionPatches(
         controller: DocumentElementInspectorController,
         stageXById: Map<String, Double> = emptyMap(),
         stageYById: Map<String, Double> = emptyMap(),
+        at: NodeEditTarget? = null,
     ): Map<String, JsonObject> {
         val ids = LinkedHashSet<String>().apply {
             addAll(stageXById.keys)
@@ -460,10 +466,16 @@ object DocumentElementArrangeOps {
         }
         if (ids.isEmpty()) return emptyMap()
         val baseDocument = controller.activeGestureStartDocument() ?: controller.store.document
-        val slide = controller.slideIn(baseDocument) ?: return emptyMap()
+        val activeSlide = controller.slideIn(baseDocument)
+        val slide = (if (at != null) baseDocument.slides.firstOrNull { it.id == at.slideId } else activeSlide) ?: return emptyMap()
+        val beat = at?.beat ?: controller.activeBeat
+        // The stage measures the active slide and build only, so its bounds do not fit another one.
+        val provider = controller.stageBoundsProvider.takeIf { slide.id == activeSlide?.id && beat == controller.activeBeat }
 
         val chains = ids.associateWith { findAncestorChain(slide.nodes, it) }
-        val resolvedById = ids.associateWith { resolveArrangeNode(controller, it, document = baseDocument) }
+        val resolvedById = ids.associateWith {
+            resolveArrangeNode(controller, it, document = baseDocument, stageBoundsProvider = provider, slide = slide, beat = beat)
+        }
         val orderedIds = ids.sortedBy { chains[it]?.size ?: 0 }
 
         val stageShiftX = HashMap<String, Double>()
@@ -474,9 +486,7 @@ object DocumentElementArrangeOps {
             val chain = chains[id]
             if (chain != null && isFlowChild(chain)) continue
             val resolved = resolvedById[id]
-            val preParentOrigin = resolved?.parentOrigin ?: chain?.let {
-                parentContentStageOrigin(it, controller.activeBeat, controller.stageBoundsProvider)
-            } ?: Offset.Zero
+            val preParentOrigin = resolved?.parentOrigin ?: chain?.let { parentContentStageOrigin(it, beat, provider) } ?: Offset.Zero
             val ancestorShiftX = chain?.let { nearestAncestorAxisShift(it, stageShiftX) } ?: 0.0
             val ancestorShiftY = chain?.let { nearestAncestorAxisShift(it, stageShiftY) } ?: 0.0
             val postParentX = preParentOrigin.x + ancestorShiftX

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -33,11 +34,14 @@ import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.deckSpecimens
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * A number typed in a Design section field and saved only after the selection or the build changes
@@ -265,5 +269,52 @@ class NumberEditTargetTest {
         typeOnBuildOneThenLeave(c, "ciacola-doc-shape-stroke-width", "6", leaveWith = Key.Enter)
         assertEquals(stroke, store.node("a").shape?.stroke, "Build 0 is unchanged")
         assertEquals(6.0, JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).shape?.stroke?.width, "Build 1 has the edit")
+    }
+
+    /**
+     * A container `p` at stage X 100 on build 0 and X 200 on build 1, holding the shape `a` at local
+     * X 20, so `a` is at stage X 120 on build 0 and 220 on build 1.
+     */
+    private fun movingParent(): NodeSpec {
+        val parent = NodeSpec(
+            id = "p",
+            frame = FrameSpec(x = 100.0, y = 100.0, w = 600.0, h = 400.0),
+            stack = ContainerPayload(children = listOf(NodeSpec(id = "a", frame = FrameSpec(x = 20.0, y = 20.0, w = 100.0, h = 50.0), shape = rect))),
+        )
+        return JsonMergePatch.applyEditAtBeat(parent, 1, buildJsonObject { put("frame", buildJsonObject { put("x", 200.0) }) }, emptySet())
+    }
+
+    /** The local X of `a` inside `p` on [beat] of [slide]. */
+    private fun DeckDocumentStore.childX(beat: Int, slide: Int = 0): Double? {
+        val child = DocumentThemeResolver.findNode(document.slides[slide].nodes, "a") ?: return null
+        return JsonMergePatch.resolveNodeAtBeat(child, beat).frame?.x
+    }
+
+    @Test
+    fun `a stage X edit is placed against the parent on the build it was typed on`() = runComposeUiTest {
+        val (store, c) = setup(movingParent(), beats = 2)
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter)
+        // The parent is at 200 on build 1, so stage X 250 is local X 50 there.
+        assertEquals(50.0, store.childX(beat = 1), "Build 1 puts the child at stage X 250")
+        assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
+    }
+
+    @Test
+    fun `a stage X edit is placed against the parent on the slide it was typed on`() = runComposeUiTest {
+        val parent = movingParent()
+        val first = SlideSpec(id = "s1", nodes = listOf(parent), beats = List(2) { BeatSpec() })
+        val second = SlideSpec(id = "s2", nodes = listOf(node("b") { copy(shape = rect) }), beats = List(2) { BeatSpec() })
+        val store = DeckDocumentStore(DeckDocument(id = "targets", slides = listOf(first, second)), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store, specimens = specimens)
+        c.selectLocation("s1", 1)
+        c.selectNode("a")
+        c.editAllBuilds = false
+        typeThen(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter) {
+            c.selectLocation("s2", 0)
+            c.selectNode("b")
+        }
+        assertEquals(50.0, store.childX(beat = 1), "The child is at stage X 250 on the slide and build it was typed on")
+        assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
+        assertEquals(second, store.document.slides[1], "The other slide is unchanged")
     }
 }
