@@ -1,19 +1,23 @@
 package dev.sebastiano.ciacola.inspector
 
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.observeReads
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.DpOffset
 
 /**
@@ -107,37 +111,101 @@ val LocalStageInteractiveRegistry = staticCompositionLocalOf<StageInteractiveReg
  * Marks a live interactive `@Composable` region on the slide stage so Studio overlays display
  * interactive affordances and support container selection.
  */
-fun Modifier.stageInteractive(id: String, label: String = id): Modifier = composed {
-    val registry = LocalStageInteractiveRegistry.current
-    val stageRootHolder = LocalStageRootCoordinates.current
-    val parentElementId = LocalStageParentElementId.current?.takeIf { it != id }
-    if (registry == null) {
-        this
-    } else {
-        val ownerToken = remember { Any() }
-        DisposableEffect(registry, id) {
-            onDispose { registry.unregister(id, ownerToken) }
+fun Modifier.stageInteractive(id: String, label: String = id): Modifier = this then StageInteractiveElement(id, label)
+
+private data class StageInteractiveElement(
+    private val id: String,
+    private val label: String,
+) : ModifierNodeElement<StageInteractiveNode>() {
+    override fun create() = StageInteractiveNode(id, label)
+
+    override fun update(node: StageInteractiveNode) {
+        node.update(id, label)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "stageInteractive"
+        properties["id"] = id
+        properties["label"] = label
+    }
+}
+
+/**
+ * Registers its stage bounds with the [LocalStageInteractiveRegistry] in scope on every placement,
+ * with the node itself as the owner token. A new registry takes the entry over, and a new label or
+ * parent element (watched) is registered without waiting for a move.
+ */
+private class StageInteractiveNode(
+    private var id: String,
+    private var label: String,
+) : Modifier.Node(),
+    CompositionLocalConsumerModifierNode,
+    ObserverModifierNode,
+    LayoutAwareModifierNode {
+    private var registry: StageInteractiveRegistry? = null
+    private var parentElementId: String? = null
+    private var placed: LayoutCoordinates? = null
+
+    override fun onAttach() {
+        observeParent()
+    }
+
+    override fun onObservedReadsChanged() {
+        observeParent()
+        placed?.let(::register)
+    }
+
+    private fun observeParent() {
+        observeReads { parentElementId = currentValueOf(LocalStageParentElementId) }
+    }
+
+    fun update(id: String, label: String) {
+        if (id != this.id) {
+            registry?.unregister(this.id, this)
+            this.id = id
         }
-        this.onPlaced { coords ->
-            if (!coords.isAttached) return@onPlaced
-            val root = stageRootHolder?.coordinates
-            val rect = if (root != null && root.isAttached) {
-                runCatching { root.localBoundingBoxOf(coords, clipBounds = false) }.getOrNull()
-            } else if (stageRootHolder == null) {
-                runCatching { coords.boundsInRoot() }.getOrNull()
-            } else {
-                null
-            }
-            if (rect != null && rect.width > 0f && rect.height > 0f) {
-                registry.register(
-                    id = id,
-                    label = label,
-                    stageBounds = rect,
-                    parentElementId = parentElementId,
-                    owner = ownerToken,
-                )
-            }
+        this.label = label
+        placed?.let(::register)
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        placed = coordinates
+        register(coordinates)
+    }
+
+    private fun register(coords: LayoutCoordinates) {
+        if (!isAttached || !coords.isAttached) return
+        // The registry local is static: a new one replaces this node's locals and places it again.
+        val registry = currentValueOf(LocalStageInteractiveRegistry)
+        if (registry !== this.registry) {
+            this.registry?.unregister(id, this)
+            this.registry = registry
         }
+        if (registry == null) return
+        val stageRootHolder = currentValueOf(LocalStageRootCoordinates)
+        val root = stageRootHolder?.coordinates
+        val rect = if (root != null && root.isAttached) {
+            runCatching { root.localBoundingBoxOf(coords, clipBounds = false) }.getOrNull()
+        } else if (stageRootHolder == null) {
+            runCatching { coords.boundsInRoot() }.getOrNull()
+        } else {
+            null
+        }
+        if (rect != null && rect.width > 0f && rect.height > 0f) {
+            registry.register(
+                id = id,
+                label = label,
+                stageBounds = rect,
+                parentElementId = parentElementId?.takeIf { it != id },
+                owner = this,
+            )
+        }
+    }
+
+    override fun onDetach() {
+        registry?.unregister(id, this)
+        registry = null
+        placed = null
     }
 }
 

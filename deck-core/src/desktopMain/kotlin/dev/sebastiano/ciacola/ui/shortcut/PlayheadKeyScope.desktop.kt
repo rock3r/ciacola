@@ -2,14 +2,16 @@
 
 package dev.sebastiano.ciacola.ui.shortcut
 
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
 import java.awt.Window
 import javax.swing.JDialog
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -59,11 +61,52 @@ class StudioFocusRegionTracker {
 val LocalStudioFocusRegionTracker = staticCompositionLocalOf<StudioFocusRegionTracker?> { null }
 
 /** Registers this node's focus subtree as [region] with [LocalStudioFocusRegionTracker]. */
-fun Modifier.studioFocusRegion(region: StudioFocusRegion): Modifier = composed {
-    val tracker = LocalStudioFocusRegionTracker.current ?: return@composed this
-    val key = remember { Any() }
-    DisposableEffect(tracker, key) { onDispose { tracker.update(key, region, hasFocus = false) } }
-    onFocusChanged { tracker.update(key, region, it.hasFocus) }
+fun Modifier.studioFocusRegion(region: StudioFocusRegion): Modifier = this then StudioFocusRegionElement(region)
+
+private data class StudioFocusRegionElement(private val region: StudioFocusRegion) :
+    ModifierNodeElement<StudioFocusRegionNode>() {
+    override fun create() = StudioFocusRegionNode(region)
+
+    override fun update(node: StudioFocusRegionNode) {
+        node.region = region
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "studioFocusRegion"
+        properties["region"] = region
+    }
+}
+
+/**
+ * Reports each change of its subtree's focus to the [LocalStudioFocusRegionTracker] in scope, keyed
+ * by the node itself, and leaves the tracker when it leaves the tree. A new [region] applies from
+ * the next focus change, as with `onFocusChanged`.
+ */
+private class StudioFocusRegionNode(var region: StudioFocusRegion) :
+    Modifier.Node(),
+    FocusEventModifierNode,
+    CompositionLocalConsumerModifierNode {
+    private var lastState: FocusState? = null
+    private var tracker: StudioFocusRegionTracker? = null
+
+    override fun onFocusEvent(focusState: FocusState) {
+        // Same de-duplication as onFocusChanged: act only when the state really changes.
+        if (lastState == focusState) return
+        lastState = focusState
+        if (!isAttached) return
+        val next = currentValueOf(LocalStudioFocusRegionTracker)
+        if (next !== tracker) {
+            tracker?.update(this, region, hasFocus = false)
+            tracker = next
+        }
+        next?.update(this, region, focusState.hasFocus)
+    }
+
+    override fun onDetach() {
+        tracker?.update(this, region, hasFocus = false)
+        tracker = null
+        lastState = null
+    }
 }
 
 /**

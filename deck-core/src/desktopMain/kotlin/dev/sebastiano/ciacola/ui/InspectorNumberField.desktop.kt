@@ -30,7 +30,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -46,7 +45,12 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -638,11 +642,12 @@ fun rememberNumberScrubLink(): NumberScrubLink = remember { NumberScrubLink() }
  * Makes this label scrub the field [link] is passed to: a horizontal drag changes the value (one
  * gesture, one undo step), with a horizontal resize cursor on hover while the field is enabled.
  */
-fun Modifier.numberScrubLabel(link: NumberScrubLink): Modifier = composed {
+@Composable
+fun Modifier.numberScrubLabel(link: NumberScrubLink): Modifier {
     val active = link.scrubber?.enabled == true
-    this
+    return this
         .then(if (active) Modifier.pointerHoverIcon(ScrubCursor) else Modifier)
-        .scrub(key = link) { link.scrubber }
+        .then(ScrubElement(key = link, scrubber = link::scrubber))
 }
 
 /** The target of a typed edit, taken when the edit starts: the value change, and the value it started from. */
@@ -758,12 +763,49 @@ object NumberFieldScrubs {
  * handler follows a field that is enabled or disabled after it was first composed, and a disabled
  * field (or a link with no field yet) does not scrub.
  */
-private fun Modifier.scrub(key: Any, scrubber: () -> NumberScrubber?): Modifier = composed {
-    val latestScrubber by rememberUpdatedState(scrubber)
-    pointerInput(key) {
+private fun Modifier.scrub(key: Any, scrubber: () -> NumberScrubber?): Modifier = this then ScrubElement(key, scrubber)
+
+/** Element of [scrub]: a new [key] restarts the gesture handler, as `pointerInput(key)` did. */
+private class ScrubElement(
+    private val key: Any,
+    private val scrubber: () -> NumberScrubber?,
+) : ModifierNodeElement<ScrubNode>() {
+    override fun create() = ScrubNode(key, scrubber)
+
+    override fun update(node: ScrubNode) {
+        node.update(key, scrubber)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "numberScrub"
+        properties["key"] = key
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is ScrubElement && other.key == key && other.scrubber == scrubber
+
+    override fun hashCode(): Int = 31 * key.hashCode() + scrubber.hashCode()
+}
+
+/** Runs the scrub gestures in one pointer input node, which reads the latest supplier at each press. */
+private class ScrubNode(
+    private var key: Any,
+    private var supplier: () -> NumberScrubber?,
+) : DelegatingNode() {
+    private val input = delegate(SuspendingPointerInputModifierNode { scrubGestures() })
+
+    fun update(key: Any, scrubber: () -> NumberScrubber?) {
+        this.supplier = scrubber
+        if (key != this.key) {
+            this.key = key
+            input.resetPointerInputHandler()
+        }
+    }
+
+    private suspend fun PointerInputScope.scrubGestures() {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val scrubber = latestScrubber()?.takeIf { it.enabled } ?: return@awaitEachGesture
+            val scrubber = supplier()?.takeIf { it.enabled } ?: return@awaitEachGesture
             if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
             var session: NumberFieldScrubs.ScrubSession? = null
