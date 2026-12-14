@@ -13,11 +13,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performMultiModalInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -353,6 +356,46 @@ class LayersTreeKeyboardTest {
         runOnIdle { controller.selectNode(null) }
         waitForIdle()
         assertNull(controller.selectedNodeId)
+    }
+
+    /** As in IntelliJ's Project tree, a clicked row takes the keyboard, and the arrows then walk the tree. */
+    @Test
+    fun `a clicked row takes the keyboard, and Down then moves to the next row`() = runComposeUiTest {
+        val controller = show(groupDoc())
+        onNodeWithTag("ciacola-doc-node-item-c1", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("c1", controller.selectedNodeId)
+        list().assertIsFocused()
+        assertTrue(controller.layersTreeHasFocus, "the clicked row's tree holds the keyboard")
+        assertEquals("First child, 3 of 6", highlighted())
+
+        press(Key.DirectionDown.keyCode)
+        assertEquals("Second child, 4 of 6", highlighted())
+        press(Key.Enter.keyCode)
+        assertEquals("c2", controller.selectedNodeId)
+
+        // A click on another row while the tree holds the keyboard moves the ring there.
+        onNodeWithTag("ciacola-doc-node-item-title", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("title", controller.selectedNodeId)
+        assertEquals("Title, 1 of 6", highlighted())
+    }
+
+    /** A Shift-click that removes a row keeps the ring on that row, not on the primary selection that is left. */
+    @Test
+    fun `a Shift-click focuses the clicked row even when it leaves the selection`() = runComposeUiTest {
+        val controller = show(groupDoc())
+        runOnIdle { controller.selectNodes(setOf("title", "footer"), primaryId = "footer") }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-node-item-footer", useUnmergedTree = true).performMultiModalInput {
+            key { keyDown(Key.ShiftLeft) }
+            mouse { click() }
+            key { keyUp(Key.ShiftLeft) }
+        }
+        waitForIdle()
+        assertEquals(setOf("title"), controller.selectedNodeIds)
+        list().assertIsFocused()
+        assertTrue(highlighted().startsWith("Footer"), highlighted())
     }
 
     @Test
