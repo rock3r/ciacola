@@ -2,8 +2,11 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -52,29 +55,36 @@ internal fun timelineDelayLine(anchorPx: Float, barLeftPx: Float, dotRadiusPx: F
  * dot at the end of the animation it follows. The dots use the muted info colour and the joint the
  * normal text colour, so both read in light and dark themes. It draws in one canvas and takes no
  * input, so the bar keeps its drags.
+ *
+ * [anchorPx] and [barLeftPx] are read in the layout and draw phases, so a scroll or a zoom moves the
+ * line without recomposing it. Only a change in whether a line shows at all recomposes (#226).
  */
 @Composable
-internal fun TimelineLeadLine(anchorPx: Float, barLeftPx: Float, chained: Boolean, modifier: Modifier = Modifier, testTag: String? = null) {
+internal fun TimelineLeadLine(anchorPx: () -> Float, barLeftPx: () -> Float, chained: Boolean, modifier: Modifier = Modifier, testTag: String? = null) {
     val dotColor = JewelTheme.globalColors.text.info
     val jointColor = JewelTheme.globalColors.text.normal
     val density = LocalDensity.current
     val jointRadiusPx = with(density) { TIMELINE_JOINT_DOT_RADIUS_DP.toPx() }
     val dotRadiusPx = with(density) { TIMELINE_DELAY_DOT_RADIUS_DP.toPx() }
     val spacingPx = with(density) { TIMELINE_DELAY_DOT_SPACING_DP.toPx() }
-    val line = timelineDelayLine(anchorPx, barLeftPx, dotRadiusPx, spacingPx, leadInPx = if (chained) jointRadiusPx * 2f else 0f)
-    if (line == null && !chained) return
+    val leadInPx = if (chained) jointRadiusPx * 2f else 0f
+    val latestAnchorPx by rememberUpdatedState(anchorPx)
+    val latestBarLeftPx by rememberUpdatedState(barLeftPx)
+    fun line(): TimelineDelayLine? = timelineDelayLine(latestAnchorPx(), latestBarLeftPx(), dotRadiusPx, spacingPx, leadInPx = leadInPx)
+    val hasLine by remember(dotRadiusPx, spacingPx, leadInPx) { derivedStateOf { line() != null } }
+    if (!hasLine && !chained) return
     val strokePx = with(density) { 1.dp.toPx() }
-    val leftPx = anchorPx - jointRadiusPx
-    val widthPx = (barLeftPx - leftPx).coerceAtLeast(jointRadiusPx * 2f)
+    fun leftPx(): Float = latestAnchorPx() - jointRadiusPx
     Canvas(
         modifier = modifier
-            .offset { IntOffset(leftPx.roundToInt(), 0) }
-            .width(with(density) { widthPx.toDp() })
+            .offset { IntOffset(leftPx().roundToInt(), 0) }
+            .timelineWidthPx { (latestBarLeftPx() - leftPx()).coerceAtLeast(jointRadiusPx * 2f) }
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
     ) {
+        val leftPx = leftPx()
         val y = size.height / 2f
         val stroke = Stroke(width = strokePx)
-        line?.dotCentersPx?.forEach { x ->
+        line()?.dotCentersPx?.forEach { x ->
             drawCircle(dotColor, radius = dotRadiusPx - strokePx / 2f, center = Offset(x - leftPx, y), style = stroke)
         }
         if (chained) drawCircle(jointColor, radius = jointRadiusPx, center = Offset(jointRadiusPx, y))

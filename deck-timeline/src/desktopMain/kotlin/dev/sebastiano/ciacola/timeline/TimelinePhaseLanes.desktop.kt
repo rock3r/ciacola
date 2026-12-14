@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -85,14 +84,22 @@ internal fun TextMorphPhaseLanes(
     ref: DocumentTimelineTrackRef,
     trackAbsStartMs: Int,
     surface: TimelineSurface,
-    /** The lane x position where [modifier] places this block of lanes (the morph bar's left edge). */
-    originPx: Float,
+    /**
+     * The lane x position where [modifier] places this block of lanes (the morph bar's left edge).
+     * It is read in the layout phase and in gestures only, so a scroll or a zoom does not recompose the lanes (#226).
+     */
+    originPx: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
     val slots = ref.phaseSlots()
     val phases = controller.resolvedTextMorphPhases(ref)
-    val pxPerMs = controller.viewport.pxPerMs(surface)
+    val viewport = controller.viewport
+    val latestOriginPx by rememberUpdatedState(originPx)
+    val latestTrackAbsStartMs by rememberUpdatedState(trackAbsStartMs)
+    fun phaseLeftPx(delayMs: Int): Float =
+        viewport.xForTime((latestTrackAbsStartMs + delayMs).toFloat(), surface) - latestOriginPx()
+    fun phaseWidthPx(durationMs: Int): Float = (durationMs * viewport.pxPerMs(surface)).coerceAtLeast(10f)
     val selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == ref.trackId }?.second
     val dragSlopPx = with(density) { 3.dp.toPx() }
     val handlePx = with(density) { 6.dp.toPx() }
@@ -113,12 +120,8 @@ internal fun TextMorphPhaseLanes(
             val delayMs = timing.delayMs ?: 0
             val durationMs = effectiveTimingDurationMs(timing)
             val resizable = timing.curve !is Curve.Spring
-            val leftPx = controller.viewport.xForTime((trackAbsStartMs + delayMs).toFloat(), surface) - originPx
-            val widthPx = (durationMs * pxPerMs).coerceAtLeast(10f)
             val isSelected = phase == selectedPhase
             val accent = phaseAccentColor(phase)
-            val latestLeftPx by rememberUpdatedState(leftPx)
-            val latestWidthPx by rememberUpdatedState(widthPx)
             val latestDelayMs by rememberUpdatedState(delayMs)
             val latestDurationMs by rememberUpdatedState(durationMs)
             val latestResizable by rememberUpdatedState(resizable)
@@ -132,8 +135,8 @@ internal fun TextMorphPhaseLanes(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (currentEvent.keyboardModifiers.isMultiSelectClick()) return@awaitEachGesture
-                            val left = latestLeftPx
-                            val right = left + latestWidthPx
+                            val left = phaseLeftPx(latestDelayMs)
+                            val right = left + phaseWidthPx(latestDurationMs)
                             if (down.position.x !in (left - 3f)..(right + 3f)) return@awaitEachGesture
                             down.consume()
                             val resize = latestResizable && down.position.x >= right - handlePx
@@ -213,8 +216,8 @@ internal fun TextMorphPhaseLanes(
                 Tooltip(
                     tooltip = { Text("${phase.name} · starts +$delayMs ms · $durationMs ms") },
                     modifier = Modifier
-                        .offset { IntOffset(leftPx.roundToInt(), 0) }
-                        .width(with(density) { widthPx.roundToInt().toDp() })
+                        .offset { IntOffset(phaseLeftPx(delayMs).roundToInt(), 0) }
+                        .timelineWidthPx { phaseWidthPx(durationMs).roundToInt().toFloat() }
                         .fillMaxHeight(),
                 ) {
                     Box(
@@ -236,7 +239,7 @@ internal fun TextMorphPhaseLanes(
                             Box(
                                 modifier = Modifier
                                     .align(androidx.compose.ui.Alignment.CenterEnd)
-                                    .width(with(density) { handlePx.coerceAtMost(widthPx * 0.35f).toDp() })
+                                    .timelineWidthPx { handlePx.coerceAtMost(phaseWidthPx(durationMs) * 0.35f) }
                                     .fillMaxHeight()
                                     .pointerHoverIcon(resizeCursor, overrideDescendants = true),
                             )

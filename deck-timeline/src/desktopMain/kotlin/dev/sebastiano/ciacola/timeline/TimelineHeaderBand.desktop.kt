@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -38,6 +39,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -75,6 +77,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.MeasuredMaxWidth
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.measureMaxWidth
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -117,6 +120,7 @@ internal fun TimelineHeaderBand(
     showPlayheadCap: Boolean = false,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.TimelineHeaderBand)
     val docSnapshot = controller.snapshot
     val document = controller.store.document
     val entries = remember(docSnapshot, document) {
@@ -343,15 +347,22 @@ internal fun TimelineHeaderBand(
         // while shorter presses pass straight through to click-to-jump / context menus.
         val activeSlide = slides.firstOrNull { it.sceneIndex == activeScene }
         val activeBtnPx = with(density) { ADD_BEAT_SIZE.toPx() }
-        val activeAddButtonLeft = if (activeSlide != null && !hasSelectedTransition && !controller.store.isReadOnly && controller.activeSubCompLoopId == null) {
-            val activeSpan = slideVisualSpan(activeSlide, settledRightSeam = true)
-            addBeatButtonLeft(activeSpan.leftX, activeSpan.rightX, widthPx, activeBtnPx, minSlackPx = 8f * density.density)
-        } else {
-            null
+        val addButtonAllowed = activeSlide != null && !hasSelectedTransition && !controller.store.isReadOnly &&
+            controller.activeSubCompLoopId == null
+        // The `+` moves with the seam spring beside it. Its place is read in the layout and draw phases,
+        // and composition reads only whether it fits, so the spring does not recompose the band (#226).
+        val activeAddButtonLeft by rememberUpdatedState {
+            if (activeSlide != null && addButtonAllowed) {
+                val activeSpan = slideVisualSpan(activeSlide, settledRightSeam = true)
+                addBeatButtonLeft(activeSpan.leftX, activeSpan.rightX, widthPx, activeBtnPx, minSlackPx = 8f * density.density)
+            } else {
+                null
+            }
         }
-        addButtonPlaced[0] = activeAddButtonLeft != null
+        val addButtonShown by remember { derivedStateOf { activeAddButtonLeft() != null } }
+        addButtonPlaced[0] = addButtonShown
         // A menu opened from the keyboard closes when its `+` goes away (another slide or a transition is selected).
-        LaunchedEffect(activeAddButtonLeft == null) { if (activeAddButtonLeft == null) addMenuOpen = false }
+        LaunchedEffect(addButtonShown) { if (!addButtonShown) addMenuOpen = false }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -627,7 +638,7 @@ internal fun TimelineHeaderBand(
                 val reservedRight = slideLabelReservedRightPx(
                     spanRightX = rest.rightX,
                     canvasWidthPx = size.width,
-                    addBeatLeftPx = if (isSlideSelected) activeAddButtonLeft else null,
+                    addBeatLeftPx = if (isSlideSelected) activeAddButtonLeft() else null,
                     addBeatPx = activeBtnPx,
                     density = density.density,
                 )
@@ -700,10 +711,13 @@ internal fun TimelineHeaderBand(
             // `inTr.endMs` and narrow-zoom `minHitWidth`-clamped pills), hide the bottom tick bar
             // while keeping the tick's hit target, tooltip, and context menu mounted.
             val seamInTr = if (info.beatIndex == 0) transitionsByToScene[info.sceneIndex] else null
-            val coveredByPoppedSquircle = seamInTr != null &&
-                !seamInTr.hasActiveTransition() &&
-                seamInTr.startMs == beat.startMs &&
-                emptyPopProgress(seamInTr.key) > 0.02f
+            // Read when the tick draws, so the spring does not recompose the band (#226).
+            val coveredByPoppedSquircle = {
+                seamInTr != null &&
+                    !seamInTr.hasActiveTransition() &&
+                    seamInTr.startMs == beat.startMs &&
+                    emptyPopProgress(seamInTr.key) > 0.02f
+            }
             val tickVisualHalfPx = with(density) { (if (isSel) 1.5.dp else 1.dp).toPx() }
             fun overlapsActiveTransition(tr: HeaderBandEntry.Transition?): Boolean {
                 val (pillLeft, pillRight) = activeTransitionPillSpan(tr) ?: return false
@@ -745,9 +759,10 @@ internal fun TimelineHeaderBand(
                     ) {
                         // Ruler-style tick in the lower part of the band so it never strikes through labels;
                         // the selected beat gets a taller accent marker.
-                        if (!coveredByPoppedSquircle && !coveredByActiveTransition) {
+                        if (!coveredByActiveTransition) {
                             Box(
                                 Modifier
+                                    .drawWithContent { if (!coveredByPoppedSquircle()) drawContent() }
                                     .width(if (isSel) 3.dp else 2.dp)
                                     .height(if (isSel) 10.dp else 6.dp)
                                     .background(if (isSel) accent else colors.text.info.copy(alpha = 0.9f)),
@@ -823,10 +838,14 @@ internal fun TimelineHeaderBand(
             val midX = viewport.xForTime(midMs, surface)
             val x0 = viewport.xForTime(t.startMs.toFloat(), surface)
             val x1 = viewport.xForTime(t.endMs.toFloat(), surface)
-            val poppedW = if (!hasTr && emptyPopProgress(t.key) > 0.05f) addSquirclePx else minHitPx
-            val w = (x1 - x0).coerceAtLeast(maxOf(minHitPx, poppedW))
-            val left = midX - w / 2f
-            if (left + w < 0f || left > widthPx) continue
+            // The popped `+` widens an empty seam's hit area. The spring is read in the layout phase only,
+            // so it does not recompose the band; the cull allows for the widest the area can get (#226).
+            fun hitWidthPx(): Float {
+                val poppedW = if (!hasTr && emptyPopProgress(t.key) > 0.05f) addSquirclePx else minHitPx
+                return (x1 - x0).coerceAtLeast(maxOf(minHitPx, poppedW))
+            }
+            val widestW = (x1 - x0).coerceAtLeast(maxOf(minHitPx, if (!hasTr) addSquirclePx else minHitPx))
+            if (midX + widestW / 2f < 0f || midX - widestW / 2f > widthPx) continue
             val tooltipText = headerTransitionLabel(t)
             DisposableEffect(t.key) {
                 onDispose {
@@ -838,8 +857,8 @@ internal fun TimelineHeaderBand(
             val pillTooltip = rememberMenuTooltipGate(t.key)
             Box(
                 Modifier
-                    .offset { IntOffset(left.roundToInt(), 0) }
-                    .width(with(density) { w.toDp() })
+                    .offset { IntOffset((midX - hitWidthPx() / 2f).roundToInt(), 0) }
+                    .timelineWidthPx { hitWidthPx() }
                     .height(segmentsHeight)
                     .onPlaced { pillCoords[0] = it },
             ) {
@@ -880,10 +899,13 @@ internal fun TimelineHeaderBand(
 
         // 4. `+` at the end of the active slide segment: a menu to add a Build Step or an animation for the
         // stage selection (hidden while a transition seam is selected).
-        if (activeSlide != null && activeAddButtonLeft != null) {
+        if (activeSlide != null && addButtonShown) {
             Box(
                 modifier = Modifier
-                    .offset { IntOffset(activeAddButtonLeft.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0)) },
+                    .offset {
+                        val left = activeAddButtonLeft() ?: 0f
+                        IntOffset(left.roundToInt(), ((segPx - activeBtnPx) / 2f).roundToInt().coerceAtLeast(0))
+                    },
             ) {
                 AddToSlideButton(
                     controller = controller,
@@ -984,103 +1006,6 @@ private fun ViewportScrubber(
  */
 internal fun TimelineViewportState.revealHeaderRange(startMs: Int, endMs: Int, surface: TimelineSurface) {
     animated(surface) { revealRangeKeepingZoom(startMs.toFloat(), endMs.toFloat(), focusMs = startMs.toFloat(), surface = surface) }
-}
-
-/**
- * Visual horizontal bounds and title shift for one slide clip in [TimelineHeaderBand],
- * accounting for adjacent empty-seam hover springs that squeeze neighbors apart to make room
- * for the `+` squircle.
- */
-internal data class SlideHeaderVisualSpan(
-    val leftX: Float,
-    val rightX: Float,
-    /** Additional title nudge relative to `leftX` (negative nudges left neighbor's title away from a popping right seam). */
-    val leftTitleNudgePx: Float,
-)
-
-internal fun computeSlideHeaderVisualSpan(
-    baseLeftX: Float,
-    baseRightX: Float,
-    leftSeamPop: Float,
-    rightSeamPop: Float,
-    halfGapPx: Float,
-    leftNeighborTitleBumpPx: Float,
-    leftFixedReservePx: Float = 0f,
-    rightFixedReservePx: Float = 0f,
-): SlideHeaderVisualSpan {
-    val leftSqueeze = leftFixedReservePx.coerceAtLeast(0f) + (halfGapPx * leftSeamPop).coerceAtLeast(0f)
-    val rightSqueeze = rightFixedReservePx.coerceAtLeast(0f) + (halfGapPx * rightSeamPop).coerceAtLeast(0f)
-    val rawWidth = (baseRightX - baseLeftX).coerceAtLeast(2f)
-    val maxSqueezeTotal = (rawWidth - 4f).coerceAtLeast(0f)
-    val totalRequested = leftSqueeze + rightSqueeze
-    val scale = if (totalRequested > maxSqueezeTotal && totalRequested > 0f) {
-        maxSqueezeTotal / totalRequested
-    } else {
-        1f
-    }
-    val effLeft = leftSqueeze * scale
-    val effRight = rightSqueeze * scale
-    val leftTitleNudge = if (rightSeamPop <= 0f || scale <= 0f) 0f else -(leftNeighborTitleBumpPx * rightSeamPop * scale)
-    return SlideHeaderVisualSpan(
-        leftX = baseLeftX + effLeft,
-        rightX = (baseRightX - effRight).coerceAtLeast(baseLeftX + effLeft + 2f),
-        leftTitleNudgePx = leftTitleNudge,
-    )
-}
-
-/**
- * Left edge of the inline `+` (add build) button inside the visible part of the active slide
- * segment `[startX, endX]`, or `null` when that visible part is narrower than the button plus
- * [minSlackPx]. The result is clamped to `[visibleStart + 2, visibleEnd - btnPx - 2]`.
- */
-internal fun addBeatButtonLeft(startX: Float, endX: Float, widthPx: Float, btnPx: Float, minSlackPx: Float): Float? {
-    val visibleStart = startX.coerceAtLeast(0f)
-    val visibleEnd = endX.coerceAtMost(widthPx)
-    if (visibleEnd - visibleStart < btnPx + minSlackPx) return null
-    val minLeft = visibleStart + 2f
-    val maxLeft = visibleEnd - btnPx - 2f
-    return (endX - btnPx - 3f).coerceIn(minLeft, maxLeft.coerceAtLeast(minLeft))
-}
-
-/**
- * Room a slide label leaves at its right edge: 4dp, or up to 4dp short of the Add Beat button at
- * [addBeatLeftPx] when it shows. The button sits at its settled place, clear of the seam beside it,
- * which can be further in than the span's own right edge.
- */
-internal fun slideLabelReservedRightPx(
-    spanRightX: Float,
-    canvasWidthPx: Float,
-    addBeatLeftPx: Float?,
-    addBeatPx: Float,
-    density: Float,
-): Float {
-    val gap = 4f * density
-    if (addBeatLeftPx == null) return gap
-    return (minOf(spanRightX, canvasWidthPx) - addBeatLeftPx + gap).coerceAtLeast(addBeatPx + gap)
-}
-
-internal fun slideLabelBoundsPx(
-    spanLeftX: Float,
-    spanRightX: Float,
-    inPillHalfPx: Float,
-    outPillHalfPx: Float,
-    canvasWidthPx: Float,
-    leftTitleNudgePx: Float,
-    reservedRightPx: Float,
-    density: Float,
-): Pair<Float, Int>? {
-    val padLeft = 6f * density
-    val defaultLeft = (spanLeftX.coerceAtLeast(0f) + padLeft + leftTitleNudgePx).coerceAtLeast(spanLeftX + 3f * density)
-    val pillClearedLeft = if (inPillHalfPx > 0f) {
-        (spanLeftX + inPillHalfPx + 4f * density).coerceAtLeast(4f * density)
-    } else {
-        Float.NEGATIVE_INFINITY
-    }
-    val labelLeft = maxOf(defaultLeft, pillClearedLeft)
-    val rightEdge = minOf(spanRightX - outPillHalfPx, canvasWidthPx)
-    val labelMax = (rightEdge - labelLeft - reservedRightPx).toInt()
-    // Room for at least a one-digit slide number (#515); [slideChipLabel] picks what fits.
-    return if (labelMax >= 6 * density) labelLeft to labelMax else null
 }
 
 /** The last seam keys a header band composed with, kept so a spring can animate back from them. */
