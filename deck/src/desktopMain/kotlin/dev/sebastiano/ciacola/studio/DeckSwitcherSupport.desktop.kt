@@ -29,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -435,13 +434,14 @@ fun DeckSessionAnimaticPersistenceEffect(
  * `Page Up` and `Esc`), and to the Overview, which navigates on its own. Apply this at or above
  * the window's fallback focus target, before its `focusable()`.
  */
+@Composable
 fun Modifier.storyNavigationBindings(
     animaticProvider: () -> Animatic,
     isTextInputActive: () -> Boolean,
     isStudioOpen: () -> Boolean,
     keyboardController: DocumentKeyboardCaptureController? = null,
     onBeforeNavigate: () -> Unit = {},
-): Modifier = composed {
+): Modifier {
     val scope = rememberCoroutineScope()
     val overviewOpen = LocalOverviewOpen.current
 
@@ -472,7 +472,7 @@ fun Modifier.storyNavigationBindings(
         kb.enterInteractive(slideId, nodeId)
     }
 
-    this
+    return this
         .shortcut(StudioActions.NextStep, enabled = clickerKeys) { clickerStep(AdvanceDirection.Forward) }
         .shortcut(StudioActions.PreviousStep, enabled = clickerKeys) { clickerStep(AdvanceDirection.Backward) }
         .shortcut(StudioActions.Advance, enabled = presentingKeys) { dispatchAdvance(AdvanceDirection.Forward) }

@@ -52,11 +52,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -87,25 +93,67 @@ import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /**
- * A 1dp line inside this node's bounds, in the focus colour, while focus is anywhere inside it: the
- * same quiet cue as the stage's hairline. Drawn over the content, so nothing moves.
+ * A 1dp line inside this node's bounds, in [color] (the focus colour), while focus is anywhere
+ * inside it: the same quiet cue as the stage's hairline. Drawn over the content, so nothing moves.
  */
-private fun Modifier.timelineFocusHairline(enabled: Boolean): Modifier = composed {
-    var focused by remember { mutableStateOf(false) }
-    val color = rememberAccessibleFocusRingColor()
-    onFocusChanged { focused = it.hasFocus }
-        .drawWithContent {
-            drawContent()
-            if (enabled && focused) {
-                val strokePx = 1.dp.toPx()
-                drawRect(
-                    color = color,
-                    topLeft = Offset(strokePx / 2f, strokePx / 2f),
-                    size = Size(size.width - strokePx, size.height - strokePx),
-                    style = Stroke(width = strokePx),
-                )
-            }
+internal fun Modifier.timelineFocusHairline(enabled: Boolean, color: Color): Modifier =
+    this then TimelineFocusHairlineElement(enabled, color)
+
+private data class TimelineFocusHairlineElement(
+    private val enabled: Boolean,
+    private val color: Color,
+) : ModifierNodeElement<TimelineFocusHairlineNode>() {
+    override fun create() = TimelineFocusHairlineNode(enabled, color)
+
+    override fun update(node: TimelineFocusHairlineNode) {
+        node.update(enabled, color)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "timelineFocusHairline"
+        properties["enabled"] = enabled
+        properties["color"] = color
+    }
+}
+
+/** Keeps the focused flag itself and redraws only when the line appears, goes, or changes colour. */
+private class TimelineFocusHairlineNode(
+    private var enabled: Boolean,
+    private var color: Color,
+) : Modifier.Node(), FocusEventModifierNode, DrawModifierNode {
+    private var focused = false
+
+    override val shouldAutoInvalidate: Boolean get() = false
+
+    fun update(enabled: Boolean, color: Color) {
+        if (enabled == this.enabled && color == this.color) return
+        this.enabled = enabled
+        this.color = color
+        invalidateDraw()
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        if (focusState.hasFocus == focused) return
+        focused = focusState.hasFocus
+        if (isAttached) invalidateDraw()
+    }
+
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (enabled && focused) {
+            val strokePx = 1.dp.toPx()
+            drawRect(
+                color = color,
+                topLeft = Offset(strokePx / 2f, strokePx / 2f),
+                size = Size(size.width - strokePx, size.height - strokePx),
+                style = Stroke(width = strokePx),
+            )
         }
+    }
+
+    override fun onReset() {
+        focused = false
+    }
 }
 
 /** Inset around the docked stage preview in Edit mode. */
@@ -439,6 +487,7 @@ class DocumentTimelineWindow(
         val showSplit = alternate != null || timelineExpanded
         // One stage box at one place in the composition for both layouts, so opening the tracks or
         // the Issues tab only resizes the stage and never builds the slide again.
+        val focusRingColor = rememberAccessibleFocusRingColor()
         val stageWeight = if (showSplit) splitFraction.coerceIn(MIN_SPLIT_FRACTION, MAX_SPLIT_FRACTION) else 1f
         Box(Modifier.fillMaxWidth().weight(stageWeight).testTag("ciacola-preview-viewport")) { EditStageInset(content) }
         if (!showSplit) {
@@ -446,7 +495,7 @@ class DocumentTimelineWindow(
             Box(
                 Modifier.fillMaxWidth()
                     .studioFocusRegion(StudioFocusRegion.Timeline)
-                    .timelineFocusHairline(enabled = true)
+                    .timelineFocusHairline(enabled = true, color = focusRingColor)
                     // Every focus target in the collapsed bar is a button or a menu: it keeps Space.
                     .keepsPlayheadSpace()
                     .testTag("ciacola-timeline-studio"),
@@ -507,7 +556,7 @@ class DocumentTimelineWindow(
                 .fillMaxWidth()
                 .weight((1f - splitFraction).coerceIn(1f - MAX_SPLIT_FRACTION, 1f - MIN_SPLIT_FRACTION))
                 .studioFocusRegion(if (alternate != null) StudioFocusRegion.SidePanel else StudioFocusRegion.Timeline)
-                .timelineFocusHairline(enabled = alternate == null)
+                .timelineFocusHairline(enabled = alternate == null, color = focusRingColor)
                 // With the focus in the bottom dock, the Resize Panel keys move the splitter above it
                 // (#200). Up makes the dock taller; the smallest dock gives the stage its largest share.
                 .resizePanelKeys(

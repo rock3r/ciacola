@@ -4,7 +4,6 @@ package dev.sebastiano.ciacola.ui
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -15,8 +14,13 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -42,21 +46,46 @@ fun Modifier.multiLineTextFieldTabKeys(
     state: TextFieldState,
     enabled: Boolean = true,
     next: FocusRequester? = null,
-): Modifier = composed {
-    val focusManager = LocalFocusManager.current
-    this
-        .onPreviewKeyEvent { event ->
-            val plainTab = event.key == Key.Tab && !event.isAltPressed && !event.isCtrlPressed &&
-                !event.isMetaPressed && !event.isShiftPressed
-            if (!enabled || !plainTab) return@onPreviewKeyEvent false
-            if (event.type == KeyEventType.KeyDown) {
-                // The default direction (Enter) also works on a focus group. Next does not: Compose
-                // throws for it there, and Tab then went to the window under a popup (#513).
-                if (next != null) next.requestFocus() else focusManager.moveFocus(FocusDirection.Next)
-            }
-            true
+): Modifier = this
+    .then(MultiLineTabKeysElement(enabled, next))
+    .shortcut(StudioActions.InsertTabCharacter, enabled = enabled) { state.insertTabCharacter() }
+
+private data class MultiLineTabKeysElement(
+    private val enabled: Boolean,
+    private val next: FocusRequester?,
+) : ModifierNodeElement<MultiLineTabKeysNode>() {
+    override fun create() = MultiLineTabKeysNode(enabled, next)
+
+    override fun update(node: MultiLineTabKeysNode) {
+        node.enabled = enabled
+        node.next = next
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "multiLineTextFieldTabKeys"
+        properties["enabled"] = enabled
+    }
+}
+
+/** Moves focus on a plain `Tab` before the field sees it; the focus manager is read when the key arrives. */
+private class MultiLineTabKeysNode(
+    var enabled: Boolean,
+    var next: FocusRequester?,
+) : Modifier.Node(), KeyInputModifierNode, CompositionLocalConsumerModifierNode {
+    override fun onPreKeyEvent(event: KeyEvent): Boolean {
+        val plainTab = event.key == Key.Tab && !event.isAltPressed && !event.isCtrlPressed &&
+            !event.isMetaPressed && !event.isShiftPressed
+        if (!enabled || !plainTab) return false
+        if (event.type == KeyEventType.KeyDown) {
+            // The default direction (Enter) also works on a focus group. Next does not: Compose
+            // throws for it there, and Tab then went to the window under a popup (#513).
+            val target = next
+            if (target != null) target.requestFocus() else currentValueOf(LocalFocusManager).moveFocus(FocusDirection.Next)
         }
-        .shortcut(StudioActions.InsertTabCharacter, enabled = enabled) { state.insertTabCharacter() }
+        return true
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = false
 }
 
 /** Replaces the selection of this field with one tab character and puts the caret after it. */
