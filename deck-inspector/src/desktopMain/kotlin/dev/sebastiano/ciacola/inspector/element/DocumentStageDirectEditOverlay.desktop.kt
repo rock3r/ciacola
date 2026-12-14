@@ -783,12 +783,11 @@ private fun StageSelectionChrome(
 
     val slide = controller.activeSlide()
     val inspectionRegistry = LocalStageInspectionRegistry.current
+
     // Drawn rects place the outline, handles and hit boxes; layout rects (the authored frame) feed
-    // the W × H readout and the resize math.
-    val displayRects = LinkedHashMap<String, Rect>()
-    val layoutRects = LinkedHashMap<String, Rect>()
-    for (node in resolvedNodes) {
-        var r = nodeRect(node) ?: continue
+    // the W × H readout and the resize math. Each is (drawn, layout), or `null` before the node is placed.
+    fun chromeRectsOf(node: NodeSpec): Pair<Rect, Rect>? {
+        var r = nodeRect(node) ?: return null
         var layout = layoutRect(node) ?: r
         if (node.id == controller.resizePreviewNodeId) {
             controller.resizePreviewFrame?.let { f ->
@@ -798,25 +797,38 @@ private fun StageSelectionChrome(
                 r = drawnRect(node, layout) ?: layout
             }
         }
-        if (DocumentElementArrangeOps.hasSelfOrAncestorIn(slide, node.id, movingIds)) {
-            r = r.translate(dx, dy)
-            layout = layout.translate(dx, dy)
+        if (DocumentElementArrangeOps.hasSelfOrAncestorIn(controller.activeSlide(), node.id, controller.dragPreviewNodeIds)) {
+            val moveX = controller.dragPreviewDeltaX.toFloat()
+            val moveY = controller.dragPreviewDeltaY.toFloat()
+            r = r.translate(moveX, moveY)
+            layout = layout.translate(moveX, moveY)
         }
-        displayRects[node.id] = r
-        layoutRects[node.id] = layout
+        return r to layout
     }
 
-    // Per-node hit/test boxes (no chrome) keep stable test tags for automation.
-    for ((id, r) in displayRects) {
-        val px = r.scaled(safeScale)
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(px.left.roundToInt(), px.top.roundToInt()) }
-                .size(with(density) { px.width.coerceAtLeast(16f).toDp() }, with(density) { px.height.coerceAtLeast(16f).toDp() })
-                .then(if (id in selectedIds) Modifier.testTag("ciacola-doc-stage-handles-$id") else Modifier)
-                .testTag("ciacola-doc-stage-node-$id"),
-        )
+    // Every node's rects are read only when the selection or a readout needs them. A read of one
+    // node's bounds observes them all, so a stage with nothing selected does not recompose this
+    // chrome when a scrub or playback moves the nodes.
+    val allRects by lazy {
+        val drawn = LinkedHashMap<String, Rect>()
+        val layouts = LinkedHashMap<String, Rect>()
+        for (node in resolvedNodes) {
+            val (r, layout) = chromeRectsOf(node) ?: continue
+            drawn[node.id] = r
+            layouts[node.id] = layout
+        }
+        drawn to layouts
     }
+    val displayRects: Map<String, Rect> by lazy { allRects.first }
+    val layoutRects: Map<String, Rect> by lazy { allRects.second }
+
+    // Per-node hit/test boxes (no chrome) keep stable test tags for automation.
+    StageNodeTestBoxes(
+        nodes = resolvedNodes,
+        selectedIds = selectedIds,
+        scale = safeScale,
+        chromeRect = { node -> chromeRectsOf(node)?.first },
+    )
 
     // A single selected node that draws turned shows a turned frame with turned handles, as in Keynote.
     val single = selectedIds.singleOrNull()
