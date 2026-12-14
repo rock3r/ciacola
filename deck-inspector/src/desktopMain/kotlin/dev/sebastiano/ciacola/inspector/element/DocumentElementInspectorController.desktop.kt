@@ -165,6 +165,8 @@ class DocumentElementInspectorController(
     var inlineOriginalText: String by mutableStateOf("")
         private set
     var swallowNextEnterKeyUp: Boolean by mutableStateOf(false)
+    /** Set by the in-place text editor: writes its last keystroke to the live preview before a save. */
+    internal var inlineEditFlush: (() -> Unit)? = null
 
     /** Notices emitted when manual fragment delays are pruned after a text edit. */
     var remapNotices: List<ManualDelayRemapNotice> by mutableStateOf(emptyList())

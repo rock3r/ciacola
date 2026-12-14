@@ -785,7 +785,7 @@ internal fun DocumentNodeItem(
                 } else {
                     null
                 }
-                ProvideTextGlyphSink(rawNode.id, ctx.slide) {
+                ProvideTextGlyphSink(rawNode.id, ctx.slide, reportLayoutForEditing = true) {
                 CompositionLocalProvider(LocalLookaheadTextMetricsHolder provides textMetricsHolder) {
                     DocumentTextPayloadView(
                         renderState = renderStateLambda,

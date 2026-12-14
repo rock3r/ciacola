@@ -39,6 +39,8 @@ import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.StageAnchorRegistry
 import dev.sebastiano.ciacola.effects.v2.PathTrimState
+import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -47,22 +49,28 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * Where a text renderer reports its laid-out text, for the marks anchored to it. Only text nodes
- * that a mark on the slide anchors get a sink, so slides without marks render as before.
+ * Where a text renderer reports its laid-out text: for the marks anchored to it, and in Studio for
+ * the in-place text editor, which reads it through [StageInspectionRegistry.textLayoutOf]. A text
+ * node gets a sink only when a mark on the slide anchors it or when a Studio inspection registry is
+ * present, so slides in Present render as before.
  */
 class TextGlyphSink internal constructor(
     private val nodeIds: List<String>,
-    private val registry: StageAnchorRegistry,
+    private val registry: StageAnchorRegistry?,
     private val owner: Any,
+    private val inspection: StageInspectionRegistry? = null,
+    private val inspectionId: String? = null,
 ) {
     /** Called by the renderer after it measures: the layout it draws, in its own coordinates. */
     fun onLayout(layout: TextLayoutResult?) {
-        for (id in nodeIds) registry.recordGlyphLayout(id, layout, owner)
+        if (registry != null) for (id in nodeIds) registry.recordGlyphLayout(id, layout, owner)
+        if (inspection != null && inspectionId != null) inspection.recordTextLayout(inspectionId, layout, owner)
     }
 
     /** Called when the renderer's layout is placed: the origin [onLayout]'s coordinates start at. */
     fun onPlaced(coords: LayoutCoordinates) {
-        for (id in nodeIds) registry.recordGlyphCoords(id, coords, owner)
+        if (registry != null) for (id in nodeIds) registry.recordGlyphCoords(id, coords, owner)
+        if (inspection != null && inspectionId != null) inspection.recordTextCoordinates(inspectionId, coords, owner)
     }
 }
 
@@ -100,6 +108,7 @@ internal fun ProvideTextGlyphSink(
     slide: SlideSpec?,
     outgoing: SlideSpec? = null,
     outgoingId: String = nodeId,
+    reportLayoutForEditing: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val ids = remember(slide, outgoing, nodeId, outgoingId) {
@@ -108,15 +117,20 @@ internal fun ProvideTextGlyphSink(
             if (outgoing != null && outgoingId !in this && outgoingId in markAnchorIds(outgoing)) add(outgoingId)
         }
     }
-    val registry = LocalStageAnchorRegistry.current
-    if (registry == null || ids.isEmpty()) {
+    val registry = LocalStageAnchorRegistry.current?.takeIf { ids.isNotEmpty() }
+    // Studio's in-place text editor draws its caret from the layout of the node at rest.
+    val inspection = if (reportLayoutForEditing) LocalStageInspectionRegistry.current else null
+    if (registry == null && inspection == null) {
         content()
         return
     }
     val owner = remember(nodeId) { Any() }
-    val sink = remember(ids, registry, owner) { TextGlyphSink(ids, registry, owner) }
-    DisposableEffect(registry, ids, owner) {
-        onDispose { for (id in ids) registry.removeGlyphs(id, owner) }
+    val sink = remember(ids, registry, owner, inspection, nodeId) { TextGlyphSink(ids, registry, owner, inspection, nodeId) }
+    DisposableEffect(registry, ids, owner, inspection, nodeId) {
+        onDispose {
+            if (registry != null) for (id in ids) registry.removeGlyphs(id, owner)
+            inspection?.removeTextLayout(nodeId, owner)
+        }
     }
     CompositionLocalProvider(LocalTextGlyphSink provides sink, content = content)
 }

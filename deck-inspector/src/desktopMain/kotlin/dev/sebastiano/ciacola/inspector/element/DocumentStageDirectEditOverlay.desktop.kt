@@ -125,7 +125,8 @@ internal fun selectionHaloFor(slideBackground: Color): Color =
  * - Selection chrome: 1.5dp accent outline with a halo, clipped to the slide, a unified bounding box for multi-selections,
  *   8dp resize handles 4dp outside the frame, and a dimension pill only while dragging or resizing. A single
  *   node that draws turned gets a turned outline and turned handles, as in Keynote.
- * - The inline text editor keeps local `⌘Z` and records real UTF-16 range provenance.
+ * - Double-click a text node, or press Enter on it, to edit its text in place (see
+ *   [DocumentStageInPlaceTextEditor]).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -185,6 +186,9 @@ fun DocumentStageDirectEditOverlay(
     var stageHasFocus by remember { mutableStateOf(false) }
     var lastContextMenuStagePt by remember { mutableStateOf<Offset?>(null) }
     var lastContextMenuHitNodeId by remember { mutableStateOf<String?>(null) }
+    var inPlaceEditStart by remember { mutableStateOf<InPlaceEditStart?>(null) }
+    // A blur that ended the session left the keyboard where the user put it.
+    var blurEndedEdit by remember { mutableStateOf(false) }
 
     val latestSafeScale by rememberUpdatedState(safeScale)
     val latestResolvedNodes by rememberUpdatedState(resolvedNodes)
@@ -212,7 +216,12 @@ fun DocumentStageDirectEditOverlay(
         }
     }
     LaunchedEffect(controller, isInlineEditing) {
-        if (!isInlineEditing && wasInlineEditing && textInputTracker?.hasFocusedTextInput != true && !controller.textInputHasFocus) {
+        val keepFocusWhereItWent = blurEndedEdit
+        if (!isInlineEditing) {
+            inPlaceEditStart = null
+            blurEndedEdit = false
+        }
+        if (!isInlineEditing && wasInlineEditing && !keepFocusWhereItWent && textInputTracker?.hasFocusedTextInput != true && !controller.textInputHasFocus) {
             withFrameNanos { }
             if (controller.inlineEditingNodeId == null && textInputTracker?.hasFocusedTextInput != true && !controller.textInputHasFocus) {
                 latestRestoreStageFocus?.invoke()
@@ -467,9 +476,10 @@ fun DocumentStageDirectEditOverlay(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
                     if (down.isConsumed || currentEvent.buttons.isSecondaryPressed) return@awaitEachGesture
-                    if (controller.inlineEditingNodeId != null || controller.resizePreviewNodeId != null) {
-                        return@awaitEachGesture
-                    }
+                    if (controller.resizePreviewNodeId != null) return@awaitEachGesture
+                    // The in-place editor consumes presses on its own text. Any other press ends the
+                    // session with its text kept, then selects as usual.
+                    if (controller.inlineEditingNodeId != null) controller.saveInlineTextEdit()
                     val mods = currentEvent.keyboardModifiers
                     // The primary modifier (⌘ on macOS, Ctrl elsewhere) adds to the selection like Shift.
                     // Any other Ctrl or ⌘ press (for example ⌃-click on macOS) stays a context gesture.
@@ -620,7 +630,10 @@ fun DocumentStageDirectEditOverlay(
                             }
                             when {
                                 shift -> controller.selectNode(hitNode.id, additive = true)
-                                isDoubleTap && hitNode.text != null -> controller.startInlineTextEdit(hitNode.id)
+                                isDoubleTap && hitNode.text != null -> {
+                                    inPlaceEditStart = InPlaceEditStart(hitNode.id, down.position)
+                                    controller.startInlineTextEdit(hitNode.id)
+                                }
                                 else -> controller.selectNode(hitNode.id)
                             }
                         }
@@ -666,16 +679,14 @@ fun DocumentStageDirectEditOverlay(
             val targetStage = targetNode?.let { nodeStageRect(it, safeScale) }
                 ?: inspectionRegistry?.nodes?.get(editingNodeId)?.stageBounds
                 ?: Rect(40f, 40f, 280f, 104f)
-            DocumentInlineTextEditorPopover(
+            DocumentStageInPlaceTextEditor(
                 controller = controller,
                 editingNodeId = editingNodeId,
-                displayName = targetNode?.let { InspectorDisplayNames.nodeDisplayName(it) } ?: editingNodeId,
-                targetRectPx = targetStage.scaled(safeScale),
-                siblingTextRectsPx = resolvedNodes.mapNotNull { sibling ->
-                    if (sibling.id == editingNodeId || sibling.text == null) null else nodeStageRect(sibling, safeScale)?.scaled(safeScale)
-                },
-                overlaySizePx = overlaySizePx,
+                registry = inspectionRegistry,
+                fallbackBoundsPx = targetStage.scaled(safeScale),
+                start = inPlaceEditStart,
                 onRestoreStageFocus = { latestRestoreStageFocus?.invoke() },
+                onBlurSave = { blurEndedEdit = true },
             )
         }
 

@@ -794,12 +794,12 @@ class StudioAppBarAndShellTest {
         onNodeWithTag("inspector-host").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(editableTextNode.id, elementController.inlineEditingNodeId)
-        onNodeWithTag("ciacola-doc-inline-text-popover").assertExists()
+        onNodeWithTag("ciacola-doc-inline-text-editor").assertExists()
 
         // Modeling F3 pressed inside the Review sidecar cancels the open inline editor when overlay disables.
         runOnIdle { coordinator.inspectModeEnabled = true }
         waitForIdle()
-        onNodeWithTag("ciacola-doc-inline-text-popover").assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-inline-text-editor").assertDoesNotExist()
         assertEquals(null, elementController.inlineEditingNodeId)
 
         // Stage shortcuts (including F3) must stay responsive.
