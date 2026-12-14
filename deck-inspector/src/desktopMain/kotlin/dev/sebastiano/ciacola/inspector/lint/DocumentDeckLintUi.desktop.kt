@@ -80,7 +80,6 @@ import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -146,8 +145,7 @@ fun compactLintFilterLabel(
  * the toolbar's `Show Hidden` toggle brings hidden Insights back as dimmed rows with an `Unhide` action.
  *
  * `Check deck` and `Check slide` run in the [controller]'s own scope, so a check keeps running when this
- * panel leaves composition. [auditScope] is not used for them any more. It stays only so that existing
- * callers still compile.
+ * panel leaves composition.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -159,7 +157,6 @@ fun DocumentDeckLintPanel(
     onJumpToIssue: ((DocumentLintIssue) -> Unit)? = null,
     autoAuditCurrentSlide: Boolean = true,
     compactHorizontal: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") auditScope: CoroutineScope? = null,
     onExternalCheckDeck: (() -> Unit)? = null,
     onExternalCheckSlide: ((Int) -> Unit)? = null,
     onExternalCancelChecks: (() -> Unit)? = null,

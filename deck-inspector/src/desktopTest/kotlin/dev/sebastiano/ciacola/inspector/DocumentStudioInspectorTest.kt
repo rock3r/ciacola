@@ -76,6 +76,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
@@ -340,7 +341,8 @@ class DocumentStudioInspectorTest {
             writeDeckToFile(deckFile, sampleDeck("Theirs UI").copy(title = "Theirs UI"))
             sync.flushNow()
         }
-        val controller = DocumentSyncController(store, sync)
+        // The banner actions run in the controller's scope; this test has no Swing main dispatcher.
+        val controller = DocumentSyncController(store, sync, ownerContext = Dispatchers.Default)
         var closeAllowed = false
 
         try {

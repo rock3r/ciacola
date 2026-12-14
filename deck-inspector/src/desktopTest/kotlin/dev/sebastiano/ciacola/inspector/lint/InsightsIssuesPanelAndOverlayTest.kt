@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -147,14 +146,12 @@ class InsightsIssuesPanelAndOverlayTest {
             val jumped = mutableListOf<String>()
 
             setKeymapContent {
-                val scope = rememberCoroutineScope()
                 CiacolaJewelTheme(isDark = true) {
                     Box(Modifier.size(1100.dp, 360.dp)) {
                         DocumentDeckLintPanel(
                             controller = controller,
                             currentSlideIndex = 0,
                             autoAuditCurrentSlide = false,
-                            auditScope = scope,
                             onJumpToIssue = { jumped += it.id },
                             onSendToReview = { issue, editBeforeSending ->
                                 reviewCalls += issue.id to editBeforeSending

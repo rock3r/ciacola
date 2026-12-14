@@ -1,14 +1,19 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
+import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -87,4 +92,29 @@ internal fun ActiveDeckFileSyncEffect(fileSync: DeckFileSync?) {
     LaunchedEffect(fileSync) {
         fileSync?.startBackgroundSync(this)
     }
+}
+
+/**
+ * Remembers the [DocumentSyncController] of the active deck, or `null` when the deck has no file sync.
+ *
+ * The controller runs the sync banner's actions in its own scope. Leaving composition, or a new
+ * controller for a new deck, closes the old controller and cancels the actions it still runs.
+ */
+@Composable
+internal fun rememberDocumentSyncController(
+    store: DeckDocumentStore,
+    fileSync: DeckFileSync?,
+    activeDeck: DeckEntry,
+): DocumentSyncController? {
+    val controller = remember(store, fileSync, activeDeck.id) {
+        fileSync?.let { sync ->
+            DocumentSyncController(
+                store = store,
+                fileSync = sync,
+                onOpenRecoveryFile = { recoveryPath -> openRecoveryCopyIntoStore(recoveryPath, activeDeck, store) },
+            )
+        }
+    }
+    DisposableEffect(controller) { onDispose { controller?.close() } }
+    return controller
 }

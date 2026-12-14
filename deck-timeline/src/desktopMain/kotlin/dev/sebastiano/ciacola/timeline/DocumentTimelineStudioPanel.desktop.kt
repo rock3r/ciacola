@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.StudioScrollGutter
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
@@ -45,11 +46,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
-import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.focus.focusRequester
@@ -74,6 +75,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -225,7 +228,7 @@ fun DocumentTimelineStudioPanel(
     val traversalEnabled = openLoopRef == null && !textInputHasFocus && panelFocused
     val previewPlaysOnce by rememberPlayOncePreviewPlaying(controller)
     var activeDragCursor by remember { mutableStateOf<PointerIcon?>(null) }
-    val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
+    val onActiveDragCursorChange: (PointerIcon?) -> Unit = remember { { activeDragCursor = it } }
 
     Column(
         modifier = modifier
@@ -374,243 +377,33 @@ fun DocumentTimelineStudioPanel(
                 }
 
                 // Master time ruler.
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(RULER_HEIGHT).background(globalColors.panelBackground),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(controller.viewport.layerColumnWidthDp.dp)
-                            .fillMaxHeight()
-                            .padding(horizontal = 8.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        val scopeLabel = if (controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
-                            "Slide tracks · ${filteredTracks.size} of ${model.trackCount}"
-                        } else {
-                            "All tracks · ${filteredTracks.size}"
-                        }
-                        Text(
-                            text = scopeLabel,
-                            style = studioCaptionStyle(),
-                            color = globalColors.text.normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    DocumentLayerColumnSplitter(controller.viewport)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clipToBounds()
-                                .pointerInput(surface, controller, controller.viewport) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) {
-                                            return@awaitEachGesture
-                                        }
-                                        down.consume()
-                                        controller.viewport.markSurfaceActive(surface)
-                                        controller.isScrubbingRuler = true
-                                        activeDragCursor = scrubCursor
-                                        var latestPointerX = down.position.x
-                                        val panGate = EdgeAutoPanGate(
-                                            downX = down.position.x,
-                                            dragSlopPx = 3.dp.toPx(),
-                                            hotZonePx = EDGE_AUTO_PAN_HOT_ZONE_DP.toPx(),
-                                            widthPx = size.width.toFloat(),
-                                        )
-                                        var edgePanJob: Job? = null
-                                        fun refreshEdgePan() {
-                                            panGate.update(latestPointerX, size.width.toFloat())
-                                            edgePanJob = updateEdgeAutoPanJob(
-                                                existingJob = edgePanJob,
-                                                scope = scope,
-                                                controller = controller,
-                                                surface = surface,
-                                                density = density,
-                                                pointerX = { latestPointerX },
-                                                canvasWidthPx = { size.width.toFloat() },
-                                                gate = panGate,
-                                            )
-                                        }
-                                        try {
-                                            seekAtClampedPointerX(controller, surface, latestPointerX, size.width.toFloat())
-                                            refreshEdgePan()
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                    ?: event.changes.firstOrNull()
-                                                    ?: break
-                                                if (!change.pressed) break
-                                                change.consume()
-                                                latestPointerX = change.position.x
-                                                seekAtClampedPointerX(controller, surface, latestPointerX, size.width.toFloat())
-                                                refreshEdgePan()
-                                            }
-                                        } finally {
-                                            edgePanJob?.cancel()
-                                            activeDragCursor = null
-                                            controller.isScrubbingRuler = false
-                                        }
-                                    }
-                                }
-                            .testTag("ciacola-doc-timeline-ruler"),
-                    ) {
-                        val totalDurationMs = model.totalDurationMs
-                        val borderCol = globalColors.borders.normal
-                        val tickTextColor = studioSecondaryTextColor(isDark)
-                        val lockAccent = studioAccentColor()
-                        Canvas(Modifier.fillMaxSize()) {
-                            // Read while drawing too: the range comes from the plan, which every edit replaces.
-                            val lockedRange = if (controller.playCurrentSlideOnly) controller.activeSlideOwnTimeRange() else null
-                            if (lockedRange != null) {
-                                val lx0 = controller.viewport.xForTime(lockedRange.first.toFloat(), surface).coerceIn(0f, size.width)
-                                val lx1 = controller.viewport.xForTime((lockedRange.second + 1).toFloat(), surface).coerceIn(lx0, size.width)
-                                if (lx1 > lx0) {
-                                    drawRect(
-                                        color = lockAccent.copy(alpha = 0.12f),
-                                        topLeft = Offset(lx0, 0f),
-                                        size = androidx.compose.ui.geometry.Size(lx1 - lx0, size.height),
-                                    )
-                                    val topLineStroke = 2.dp.toPx()
-                                    drawLine(
-                                        color = lockAccent.copy(alpha = 0.75f),
-                                        start = Offset(lx0, topLineStroke / 2f),
-                                        end = Offset(lx1, topLineStroke / 2f),
-                                        strokeWidth = topLineStroke,
-                                    )
-                                }
-                            }
-                            val stepMs = chooseMasterRulerTickStepMs(controller.viewport.dpPerMs)
-                            val maxMs = totalDurationMs.coerceAtLeast(stepMs)
-                            val visStartMs = (floor(controller.viewport.timeForX(0f, surface) / stepMs).toInt() * stepMs)
-                                .coerceAtLeast(0)
-                            val visEndMs = (controller.viewport.timeForX(size.width, surface).roundToInt() + stepMs)
-                                .coerceAtMost(maxMs)
-                            val tickStyle = TextStyle(fontSize = 10.sp, color = tickTextColor, fontFeatureSettings = "tnum")
-                            var lastLabelRight = Float.NEGATIVE_INFINITY
-                            var t = visStartMs
-                            while (t <= visEndMs) {
-                                val tx = controller.viewport.xForTime(t.toFloat(), surface)
-                                if (tx in -2f..(size.width + 2f)) {
-                                    drawLine(borderCol, Offset(tx, size.height * 0.58f), Offset(tx, size.height), strokeWidth = 1f)
-                                    val measured = textCache.measure(textMeasurer, formatTimelineRulerLabel(t, stepMs, maxVisibleMs = maxMs), tickStyle, this.density)
-                                    val labelX = tx + 3f
-                                    if (labelX >= lastLabelRight + 6f && labelX + measured.size.width <= size.width) {
-                                        drawText(measured, topLeft = Offset(labelX, 2f))
-                                        lastLabelRight = labelX + measured.size.width
-                                    }
-                                }
-                                t += stepMs
-                            }
-                            // Read while drawing: a scrub or playback redraws the ruler, never recomposes the panel (#229).
-                            val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
-                            if (playheadX in -6f..(size.width + 6f)) {
-                                drawPlayheadWithPentagonCap(playheadX, size.height, TimelinePlayheadColor)
-                            }
-                        }
-                    }
-                }
+                TimelineMasterRulerRow(
+                    controller = controller,
+                    surface = surface,
+                    rowCount = filteredTracks.size,
+                    trackCount = model.trackCount,
+                    totalDurationMs = model.totalDurationMs,
+                    scope = scope,
+                    textMeasurer = textMeasurer,
+                    textCache = textCache,
+                    onActiveDragCursorChange = onActiveDragCursorChange,
+                )
                 Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
 
                 if (filteredTracks.isEmpty()) {
                     TimelineEmptyState(controller, model.trackCount, Modifier.weight(1f).fillMaxWidth())
                 } else {
-                    // The track list is one Tab stop; its highlighted row follows the selection (#510).
-                    val trackRoving = rememberRovingFocusState()
-                    val trackRing = rememberAccessibleFocusRingColor()
-                    RevealRovingTrackRow(trackRoving, listState)
-                    fun selectTrackRowFromKeyboard(delta: Int) {
-                        val curIdx = filteredTracks.indexOfSelectedRow(controller.selection, controller.snapshot.trackRefsByTrackId)
-                        val nextIdx = when {
-                            curIdx < 0 -> 0
-                            else -> (curIdx + delta).coerceIn(0, filteredTracks.lastIndex)
-                        }
-                        val targetRow = filteredTracks[nextIdx]
-                        val targetRef = controller.snapshot.trackRefsByTrackId[targetRow.trackId]
-                        if (targetRef is DocumentTimelineTrackRef.LoopTrackBar) {
-                            controller.selectLoop(targetRef.loopId)
-                        } else {
-                            controller.selectTrack(targetRow.trackId, targetRow.blocks.firstOrNull()?.id)
-                        }
-                        trackRoving.current = nextIdx
-                        scope.launch { listState.revealItemInstantly(nextIdx) }
-                    }
-                    val listItems = model.listItems
-                    val noTracksNote = model.noTracksNote
-                    val onActiveDragCursorChange: (PointerIcon?) -> Unit = remember { { activeDragCursor = it } }
-                    val orderedRows: () -> List<TimelineTrackRow> = remember(filteredTracks) { { filteredTracks } }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .timelineBoundaryGuides(
-                                guides = { boundaryGuides },
-                                viewport = controller.viewport,
-                                surface = surface,
-                                laneStartDp = { controller.viewport.layerColumnWidthDp.dp + 5.dp },
-                                colors = guideColors,
-                            )
-                            // Up/Down from a focused row step through the rows and scroll the list.
-                            .shortcut(StudioActions.TimelineNextTrack, enabled = !textInputHasFocus) {
-                                selectTrackRowFromKeyboard(+1)
-                            }
-                            .shortcut(StudioActions.TimelinePreviousTrack, enabled = !textInputHasFocus) {
-                                selectTrackRowFromKeyboard(-1)
-                            }
-                            .trackListFocusGroup(controller, trackRoving, filteredTracks, model.trackRefsByTrackId, model.rowKeys)
-                            .testTag("ciacola-doc-timeline-track-list"),
-                    ) {
-                        // Each item only reads its precomputed model: nothing is filtered or looked up per row (#235).
-                        itemsIndexed(
-                            items = listItems,
-                            key = { _, item -> item.key },
-                            contentType = { _, item -> item.contentType },
-                        ) { idx, item ->
-                            val row = item.row
-                            StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackListItem)
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                // `All` scope: a labelled slide group header opens each slide's tracks
-                                // (inside the row's item so list indices still match `filteredTracks`).
-                                if (item.noTracksNoteBefore && noTracksNote != null) {
-                                    TimelineNoTracksGroup(noTracksNote, controller)
-                                }
-                                if (item.groupHeaderScene != null && item.groupHeaderLabel != null) {
-                                    TimelineSlideGroupHeader(label = item.groupHeaderLabel, sceneIndex = item.groupHeaderScene)
-                                }
-                                DocumentTrackRowItem(
-                                    controller = controller,
-                                    row = row,
-                                    ref = item.ref,
-                                    surface = surface,
-                                    onActiveDragCursorChange = onActiveDragCursorChange,
-                                    orderedRows = orderedRows,
-                                    focusItem = Modifier.rovingFocusItem(trackRoving, idx, trackRing, cornerRadius = 0.dp, strokeWidth = 1.dp),
-                                )
-                                // Per-word rows: the words placed by hand, or every word while the
-                                // Animate pane shows the fragment bars.
-                                for (expandable in item.expandableBlocks) {
-                                    TextFragmentSubRows(
-                                        controller = controller,
-                                        ref = expandable.ref,
-                                        trackAbsStartMs = expandable.block.startMs,
-                                        showAll = controller.expandedTextTrackId == expandable.block.trackId,
-                                        surface = surface,
-                                        onActiveDragCursorChange = onActiveDragCursorChange,
-                                    )
-                                }
-                            }
-                        }
-                        // The active slide lists no rows and no later slide does either: say so at the end.
-                        if (noTracksNote != null && noTracksNote.atEnd) {
-                            item(key = "no-tracks", contentType = "no-tracks") {
-                                TimelineNoTracksGroup(noTracksNote, controller)
-                            }
-                        }
-                    }
+                    TimelineTrackList(
+                        controller = controller,
+                        surface = surface,
+                        model = model,
+                        listState = listState,
+                        scope = scope,
+                        textInputHasFocus = textInputHasFocus,
+                        guideColors = guideColors,
+                        onActiveDragCursorChange = onActiveDragCursorChange,
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
                 }
             }
 
@@ -620,6 +413,282 @@ fun DocumentTimelineStudioPanel(
                     controller = controller,
                     modifier = Modifier.width(DOC_INSPECTOR_WIDTH_DP).fillMaxHeight(),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The master time ruler under the header band: the scope caption, the layer column splitter, and the
+ * scrubbable tick canvas with the playhead.
+ *
+ * Not restartable, so it reads state in the panel's recomposition scope, as it did when it was inline.
+ */
+@NonRestartableComposable
+@Composable
+private fun TimelineMasterRulerRow(
+    controller: DocumentTimelineController,
+    surface: TimelineSurface,
+    rowCount: Int,
+    trackCount: Int,
+    totalDurationMs: Int,
+    scope: CoroutineScope,
+    textMeasurer: TextMeasurer,
+    textCache: TimelineTextLayoutCache,
+    onActiveDragCursorChange: (PointerIcon?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val globalColors = JewelTheme.globalColors
+    val isDark = JewelTheme.isDark
+    val density = LocalDensity.current
+    val scrubCursor = StudioPointerIcons.HorizontalResize
+    Row(
+        modifier = modifier.fillMaxWidth().height(RULER_HEIGHT).background(globalColors.panelBackground),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(controller.viewport.layerColumnWidthDp.dp)
+                .fillMaxHeight()
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val scopeLabel = if (controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide) {
+                "Slide tracks · $rowCount of $trackCount"
+            } else {
+                "All tracks · $rowCount"
+            }
+            Text(
+                text = scopeLabel,
+                style = studioCaptionStyle(),
+                color = globalColors.text.normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        DocumentLayerColumnSplitter(controller.viewport)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .clipToBounds()
+                .pointerInput(surface, controller, controller.viewport) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) {
+                            return@awaitEachGesture
+                        }
+                        down.consume()
+                        controller.viewport.markSurfaceActive(surface)
+                        controller.isScrubbingRuler = true
+                        onActiveDragCursorChange(scrubCursor)
+                        var latestPointerX = down.position.x
+                        val panGate = EdgeAutoPanGate(
+                            downX = down.position.x,
+                            dragSlopPx = 3.dp.toPx(),
+                            hotZonePx = EDGE_AUTO_PAN_HOT_ZONE_DP.toPx(),
+                            widthPx = size.width.toFloat(),
+                        )
+                        var edgePanJob: Job? = null
+                        fun refreshEdgePan() {
+                            panGate.update(latestPointerX, size.width.toFloat())
+                            edgePanJob = updateEdgeAutoPanJob(
+                                existingJob = edgePanJob,
+                                scope = scope,
+                                controller = controller,
+                                surface = surface,
+                                density = density,
+                                pointerX = { latestPointerX },
+                                canvasWidthPx = { size.width.toFloat() },
+                                gate = panGate,
+                            )
+                        }
+                        try {
+                            seekAtClampedPointerX(controller, surface, latestPointerX, size.width.toFloat())
+                            refreshEdgePan()
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                    ?: break
+                                if (!change.pressed) break
+                                change.consume()
+                                latestPointerX = change.position.x
+                                seekAtClampedPointerX(controller, surface, latestPointerX, size.width.toFloat())
+                                refreshEdgePan()
+                            }
+                        } finally {
+                            edgePanJob?.cancel()
+                            onActiveDragCursorChange(null)
+                            controller.isScrubbingRuler = false
+                        }
+                    }
+                }
+                .testTag("ciacola-doc-timeline-ruler"),
+        ) {
+            val borderCol = globalColors.borders.normal
+            val tickTextColor = studioSecondaryTextColor(isDark)
+            val lockAccent = studioAccentColor()
+            Canvas(Modifier.fillMaxSize()) {
+                // Read while drawing too: the range comes from the plan, which every edit replaces.
+                val lockedRange = if (controller.playCurrentSlideOnly) controller.activeSlideOwnTimeRange() else null
+                if (lockedRange != null) {
+                    val lx0 = controller.viewport.xForTime(lockedRange.first.toFloat(), surface).coerceIn(0f, size.width)
+                    val lx1 = controller.viewport.xForTime((lockedRange.second + 1).toFloat(), surface).coerceIn(lx0, size.width)
+                    if (lx1 > lx0) {
+                        drawRect(
+                            color = lockAccent.copy(alpha = 0.12f),
+                            topLeft = Offset(lx0, 0f),
+                            size = androidx.compose.ui.geometry.Size(lx1 - lx0, size.height),
+                        )
+                        val topLineStroke = 2.dp.toPx()
+                        drawLine(
+                            color = lockAccent.copy(alpha = 0.75f),
+                            start = Offset(lx0, topLineStroke / 2f),
+                            end = Offset(lx1, topLineStroke / 2f),
+                            strokeWidth = topLineStroke,
+                        )
+                    }
+                }
+                val stepMs = chooseMasterRulerTickStepMs(controller.viewport.dpPerMs)
+                val maxMs = totalDurationMs.coerceAtLeast(stepMs)
+                val visStartMs = (floor(controller.viewport.timeForX(0f, surface) / stepMs).toInt() * stepMs)
+                    .coerceAtLeast(0)
+                val visEndMs = (controller.viewport.timeForX(size.width, surface).roundToInt() + stepMs)
+                    .coerceAtMost(maxMs)
+                val tickStyle = TextStyle(fontSize = 10.sp, color = tickTextColor, fontFeatureSettings = "tnum")
+                var lastLabelRight = Float.NEGATIVE_INFINITY
+                var t = visStartMs
+                while (t <= visEndMs) {
+                    val tx = controller.viewport.xForTime(t.toFloat(), surface)
+                    if (tx in -2f..(size.width + 2f)) {
+                        drawLine(borderCol, Offset(tx, size.height * 0.58f), Offset(tx, size.height), strokeWidth = 1f)
+                        val measured = textCache.measure(textMeasurer, formatTimelineRulerLabel(t, stepMs, maxVisibleMs = maxMs), tickStyle, this.density)
+                        val labelX = tx + 3f
+                        if (labelX >= lastLabelRight + 6f && labelX + measured.size.width <= size.width) {
+                            drawText(measured, topLeft = Offset(labelX, 2f))
+                            lastLabelRight = labelX + measured.size.width
+                        }
+                    }
+                    t += stepMs
+                }
+                // Read while drawing: a scrub or playback redraws the ruler, never recomposes the panel (#229).
+                val playheadX = controller.viewport.xForTime(controller.playheadMs.toFloat(), surface)
+                if (playheadX in -6f..(size.width + 6f)) {
+                    drawPlayheadWithPentagonCap(playheadX, size.height, TimelinePlayheadColor)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The virtualized track rows of the panel. The list is one Tab stop; Up and Down from a focused row
+ * step through the rows.
+ *
+ * Not restartable, so it reads state in the panel's recomposition scope, as it did when it was inline.
+ */
+@NonRestartableComposable
+@Composable
+private fun TimelineTrackList(
+    controller: DocumentTimelineController,
+    surface: TimelineSurface,
+    model: TimelinePanelModel,
+    listState: LazyListState,
+    scope: CoroutineScope,
+    textInputHasFocus: Boolean,
+    guideColors: TimelineGuideColors,
+    onActiveDragCursorChange: (PointerIcon?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val filteredTracks = model.rows
+    // The track list is one Tab stop; its highlighted row follows the selection (#510).
+    val trackRoving = rememberRovingFocusState()
+    val trackRing = rememberAccessibleFocusRingColor()
+    RevealRovingTrackRow(trackRoving, listState)
+    fun selectTrackRowFromKeyboard(delta: Int) {
+        val curIdx = filteredTracks.indexOfSelectedRow(controller.selection, controller.snapshot.trackRefsByTrackId)
+        val nextIdx = when {
+            curIdx < 0 -> 0
+            else -> (curIdx + delta).coerceIn(0, filteredTracks.lastIndex)
+        }
+        val targetRow = filteredTracks[nextIdx]
+        val targetRef = controller.snapshot.trackRefsByTrackId[targetRow.trackId]
+        if (targetRef is DocumentTimelineTrackRef.LoopTrackBar) {
+            controller.selectLoop(targetRef.loopId)
+        } else {
+            controller.selectTrack(targetRow.trackId, targetRow.blocks.firstOrNull()?.id)
+        }
+        trackRoving.current = nextIdx
+        scope.launch { listState.revealItemInstantly(nextIdx) }
+    }
+    val listItems = model.listItems
+    val noTracksNote = model.noTracksNote
+    val orderedRows: () -> List<TimelineTrackRow> = remember(filteredTracks) { { filteredTracks } }
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .timelineBoundaryGuides(
+                guides = { model.boundaryGuides },
+                viewport = controller.viewport,
+                surface = surface,
+                laneStartDp = { controller.viewport.layerColumnWidthDp.dp + 5.dp },
+                colors = guideColors,
+            )
+            // Up/Down from a focused row step through the rows and scroll the list.
+            .shortcut(StudioActions.TimelineNextTrack, enabled = !textInputHasFocus) {
+                selectTrackRowFromKeyboard(+1)
+            }
+            .shortcut(StudioActions.TimelinePreviousTrack, enabled = !textInputHasFocus) {
+                selectTrackRowFromKeyboard(-1)
+            }
+            .trackListFocusGroup(controller, trackRoving, filteredTracks, model.trackRefsByTrackId, model.rowKeys)
+            .testTag("ciacola-doc-timeline-track-list"),
+    ) {
+        // Each item only reads its precomputed model: nothing is filtered or looked up per row (#235).
+        itemsIndexed(
+            items = listItems,
+            key = { _, item -> item.key },
+            contentType = { _, item -> item.contentType },
+        ) { idx, item ->
+            val row = item.row
+            StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackListItem)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // `All` scope: a labelled slide group header opens each slide's tracks
+                // (inside the row's item so list indices still match `filteredTracks`).
+                if (item.noTracksNoteBefore && noTracksNote != null) {
+                    TimelineNoTracksGroup(noTracksNote, controller)
+                }
+                if (item.groupHeaderScene != null && item.groupHeaderLabel != null) {
+                    TimelineSlideGroupHeader(label = item.groupHeaderLabel, sceneIndex = item.groupHeaderScene)
+                }
+                DocumentTrackRowItem(
+                    controller = controller,
+                    row = row,
+                    ref = item.ref,
+                    surface = surface,
+                    onActiveDragCursorChange = onActiveDragCursorChange,
+                    orderedRows = orderedRows,
+                    focusItem = Modifier.rovingFocusItem(trackRoving, idx, trackRing, cornerRadius = 0.dp, strokeWidth = 1.dp),
+                )
+                // Per-word rows: the words placed by hand, or every word while the
+                // Animate pane shows the fragment bars.
+                for (expandable in item.expandableBlocks) {
+                    TextFragmentSubRows(
+                        controller = controller,
+                        ref = expandable.ref,
+                        trackAbsStartMs = expandable.block.startMs,
+                        showAll = controller.expandedTextTrackId == expandable.block.trackId,
+                        surface = surface,
+                        onActiveDragCursorChange = onActiveDragCursorChange,
+                    )
+                }
+            }
+        }
+        // The active slide lists no rows and no later slide does either: say so at the end.
+        if (noTracksNote != null && noTracksNote.atEnd) {
+            item(key = "no-tracks", contentType = "no-tracks") {
+                TimelineNoTracksGroup(noTracksNote, controller)
             }
         }
     }

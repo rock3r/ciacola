@@ -33,7 +33,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.DeckDisplayNames
-import java.awt.Cursor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -76,6 +75,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.MeasuredMaxWidth
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.measureMaxWidth
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
@@ -143,7 +143,7 @@ internal fun TimelineHeaderBand(
     val scope = rememberCoroutineScope()
     val viewport = controller.viewport
     val latestOnActiveDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
-    val scrubCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
+    val scrubCursor = StudioPointerIcons.HorizontalResize
     val totalMs = docSnapshot.snapshot.totalDurationMs.coerceAtLeast(1)
     val activeScene = controller.currentPresentedSceneIndex
     val selection = controller.selection
