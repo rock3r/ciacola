@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -316,5 +317,51 @@ class NumberEditTargetTest {
         assertEquals(50.0, store.childX(beat = 1), "The child is at stage X 250 on the slide and build it was typed on")
         assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
         assertEquals(second, store.document.slides[1], "The other slide is unchanged")
+    }
+
+    /**
+     * Stands in for the stage: [byBeat] gives each node's measured stage bounds on each build, as
+     * the stage reports them for the build it shows.
+     */
+    private fun DocumentElementInspectorController.measureOnStage(byBeat: Map<Int, Map<String, Rect>>) {
+        stageBoundsProvider = { id -> byBeat[activeBeat]?.get(id) }
+    }
+
+    @Test
+    fun `a stage X edit keeps the measured Y of a node with no position on the build it was typed on`() = runComposeUiTest {
+        // `a` has no x or y: the stage places it, at (300, 150) on build 1 and (10, 10) on build 0.
+        val (store, c) = setup(NodeSpec(id = "a", frame = FrameSpec(w = 100.0, h = 50.0), shape = rect), beats = 2)
+        c.measureOnStage(
+            mapOf(
+                0 to mapOf("a" to Rect(10f, 10f, 110f, 60f)),
+                1 to mapOf("a" to Rect(300f, 150f, 400f, 200f)),
+            ),
+        )
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter)
+        val onBuildOne = JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).frame
+        assertEquals(250.0, onBuildOne?.x)
+        assertEquals(150.0, onBuildOne?.y, "Y stays where the stage showed it on build 1")
+        assertEquals(FrameSpec(w = 100.0, h = 50.0), store.node("a").frame, "Build 0 is unchanged")
+    }
+
+    @Test
+    fun `a stage X edit is placed against a parent with no position on the build it was typed on`() = runComposeUiTest {
+        // `p` has no x or y: the stage places it at X 200 on build 1 and X 0 on build 0.
+        val parent = NodeSpec(
+            id = "p",
+            frame = FrameSpec(w = 600.0, h = 400.0),
+            stack = ContainerPayload(children = listOf(NodeSpec(id = "a", frame = FrameSpec(x = 20.0, y = 20.0, w = 100.0, h = 50.0), shape = rect))),
+        )
+        val (store, c) = setup(parent, beats = 2)
+        c.measureOnStage(
+            mapOf(
+                0 to mapOf("p" to Rect(0f, 100f, 600f, 500f), "a" to Rect(20f, 120f, 120f, 170f)),
+                1 to mapOf("p" to Rect(200f, 100f, 800f, 500f), "a" to Rect(220f, 120f, 320f, 170f)),
+            ),
+        )
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter)
+        // The parent is at 200 on build 1, so stage X 250 is local X 50 there.
+        assertEquals(50.0, store.childX(beat = 1), "Build 1 puts the child at stage X 250")
+        assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
     }
 }

@@ -452,13 +452,16 @@ object DocumentElementArrangeOps {
      * never moved twice when both a container and its children are selected.
      *
      * [at] names the slide and build to compute the patches for, when a typed edit is saved after
-     * the active slide or build changed; `null` uses the active ones.
+     * the active slide or build changed; `null` uses the active ones. [measured] holds the stage's
+     * bounds of the nodes and their ancestors on that slide and build (see [measuredStageBounds]),
+     * used when the stage no longer shows them.
      */
     fun stagePositionPatches(
         controller: DocumentElementInspectorController,
         stageXById: Map<String, Double> = emptyMap(),
         stageYById: Map<String, Double> = emptyMap(),
         at: NodeEditTarget? = null,
+        measured: Map<String, Rect>? = null,
     ): Map<String, JsonObject> {
         val ids = LinkedHashSet<String>().apply {
             addAll(stageXById.keys)
@@ -469,8 +472,12 @@ object DocumentElementArrangeOps {
         val activeSlide = controller.slideIn(baseDocument)
         val slide = (if (at != null) baseDocument.slides.firstOrNull { it.id == at.slideId } else activeSlide) ?: return emptyMap()
         val beat = at?.beat ?: controller.activeBeat
-        // The stage measures the active slide and build only, so its bounds do not fit another one.
-        val provider = controller.stageBoundsProvider.takeIf { slide.id == activeSlide?.id && beat == controller.activeBeat }
+        // The stage measures the active slide and build only. For another one, use what it measured there.
+        val provider = if (slide.id == activeSlide?.id && beat == controller.activeBeat) {
+            controller.stageBoundsProvider
+        } else {
+            measured?.let { bounds -> { id: String -> bounds[id] } }
+        }
 
         val chains = ids.associateWith { findAncestorChain(slide.nodes, it) }
         val resolvedById = ids.associateWith {
@@ -522,6 +529,22 @@ object DocumentElementArrangeOps {
             }
         }
         return patches
+    }
+
+    /**
+     * The stage's measured bounds of [nodeIds] and their ancestors on the active slide and build:
+     * what [stagePositionPatches] reads for a node or ancestor with no explicit position.
+     */
+    fun measuredStageBounds(controller: DocumentElementInspectorController, nodeIds: Collection<String>): Map<String, Rect> {
+        val provider = controller.stageBoundsProvider ?: return emptyMap()
+        val slide = controller.activeSlide() ?: return emptyMap()
+        val bounds = LinkedHashMap<String, Rect>()
+        for (id in nodeIds) {
+            findAncestorChain(slide.nodes, id)?.forEach { node ->
+                if (node.id !in bounds) provider(node.id)?.let { bounds[node.id] = it }
+            }
+        }
+        return bounds
     }
 
     /** Moves each node by its stage delta (compensating for selected moving ancestors) in ONE undo step. */
