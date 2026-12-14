@@ -615,7 +615,10 @@ fun DocumentLoadStateGate(
                         runCatching { backgroundFocusRequester.saveFocusedChild() }
                     }
                 }
-                .focusProperties { canFocus = !anyModalOpen },
+                // These properties reach the nearest focus target below, in the loaded content. Only
+                // block it while a modal is open: `canFocus = true` would also make a focus group
+                // there focusable, so it took focus itself instead of its first control (#513).
+                .focusProperties { if (anyModalOpen) canFocus = false },
         ) {
             when (val load = store.load) {
                 DeckLoadState.Loading -> {

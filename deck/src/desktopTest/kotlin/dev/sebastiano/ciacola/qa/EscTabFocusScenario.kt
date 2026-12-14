@@ -82,6 +82,7 @@ private class EscTabFocusRun(private val theme: String) {
         selectAllThenOneEsc()
         issuesDock()
         deckThemeSheet()
+        themeSheetAndIssuesDockEscOrder()
         firstTabAfterPanelToggle()
         speakerNotes()
         askAgentComposer()
@@ -191,19 +192,98 @@ private class EscTabFocusRun(private val theme: String) {
         check("toggle-close-returns-focus-to-stage", stageHasFocus(), focusName())
     }
 
-    /** F7 opens the Deck Theme sheet with focus in it, and Esc closes it. */
+    /**
+     * The Deck Theme sheet takes focus however it opens (F7 or its App Bar button): a control in the
+     * sheet has focus, and Tab moves on inside it. Esc closes it and gives the stage the keyboard.
+     */
     private suspend fun deckThemeSheet() {
         focusStage()
         press(StudioActions.DeckTheme)
-        val sheet = waitForTag("ciacola-theme-sheet", timeoutMs = 4_000)
-        delay(600)
-        check("theme-sheet-takes-focus", sheet != null && focusInside(sheet.boundsOnScreen), focusName())
-        capture("theme-sheet-open")
+        themeSheetTakesFocus("key")
         press(StudioActions.Cancel)
-        val closed = waitFor { node("ciacola-theme-sheet") == null }
+        val closed = waitFor { node(THEME_SHEET) == null }
         check("esc-closes-theme-sheet", closed)
         check("theme-sheet-esc-returns-focus-to-stage", closed && stageHasFocus(), focusName())
         if (!closed) press(StudioActions.DeckTheme)
+        delay(400)
+
+        focusStage()
+        val button = node("ciacola-app-bar-theme")
+        if (button == null) {
+            check("theme-sheet-app-bar-button", false, "no Theme button on the App Bar")
+            return
+        }
+        click(button.centerOnScreen.x, button.centerOnScreen.y)
+        themeSheetTakesFocus("app-bar-button")
+        press(StudioActions.Cancel)
+        check("esc-closes-theme-sheet-opened-from-app-bar", waitFor { node(THEME_SHEET) == null })
+        delay(400)
+    }
+
+    private suspend fun themeSheetTakesFocus(openedWith: String) {
+        val sheet = waitForTag(THEME_SHEET, timeoutMs = 4_000)?.boundsOnScreen
+        // The focus settles within a few frames; a failure shows as no focused node at all.
+        val focused = sheet != null && waitFor(timeoutMs = 2_000) { focusInside(sheet) }
+        check("theme-sheet-takes-focus-$openedWith", focused, focusName())
+        capture("theme-sheet-open-$openedWith")
+        val before = focusName()
+        tab()
+        delay(300)
+        val moved = sheet != null && focusInside(sheet) && focusName() != before
+        check("tab-moves-inside-theme-sheet-$openedWith", moved, "$before -> ${focusName()}")
+    }
+
+    /**
+     * Esc closes the newest of the Deck Theme sheet and the Issues dock first, in both orders, and the
+     * one below gets the keyboard back (#556).
+     */
+    private suspend fun themeSheetAndIssuesDockEscOrder() {
+        focusStage()
+        press(StudioActions.DeckTheme)
+        waitForTag(THEME_SHEET, timeoutMs = 4_000)
+        delay(400)
+        press(StudioActions.Issues)
+        val dock = waitForTag(ISSUES_DOCK, timeoutMs = 4_000)
+        delay(500)
+        capture("theme-then-issues")
+        press(StudioActions.Cancel)
+        delay(500)
+        val sheet = node(THEME_SHEET)
+        check(
+            "theme-then-issues-esc-closes-issues-first",
+            dock != null && node(ISSUES_DOCK) == null && sheet != null && focusInside(sheet.boundsOnScreen),
+            "dock=${node(ISSUES_DOCK) != null} sheet=${sheet != null} focus=${focusName()}",
+        )
+        press(StudioActions.Cancel)
+        delay(500)
+        check("theme-then-issues-second-esc-closes-sheet", node(THEME_SHEET) == null && stageHasFocus(), focusName())
+        closeLeftovers()
+
+        focusStage()
+        press(StudioActions.Issues)
+        waitForTag(ISSUES_DOCK, timeoutMs = 4_000)
+        delay(400)
+        press(StudioActions.DeckTheme)
+        val sheetOpened = waitForTag(THEME_SHEET, timeoutMs = 4_000)
+        delay(500)
+        capture("issues-then-theme")
+        press(StudioActions.Cancel)
+        delay(500)
+        val issues = node(ISSUES_DOCK)
+        check(
+            "issues-then-theme-esc-closes-sheet-first",
+            sheetOpened != null && node(THEME_SHEET) == null && issues != null && focusInside(issues.boundsOnScreen),
+            "sheet=${node(THEME_SHEET) != null} dock=${issues != null} focus=${focusName()}",
+        )
+        press(StudioActions.Cancel)
+        delay(500)
+        check("issues-then-theme-second-esc-closes-dock", node(ISSUES_DOCK) == null && stageHasFocus(), focusName())
+        closeLeftovers()
+    }
+
+    private suspend fun closeLeftovers() {
+        if (node(THEME_SHEET) != null) press(StudioActions.DeckTheme)
+        if (node(ISSUES_DOCK) != null) press(StudioActions.Issues)
         delay(400)
     }
 
@@ -463,5 +543,10 @@ private class EscTabFocusRun(private val theme: String) {
         val shown = Rectangle(window.locationOnScreen, window.size)
             .intersection(GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds)
         ImageIO.write(robot.createScreenCapture(shown), "png", File(dir, "esc-tab-focus-$theme-$name.png"))
+    }
+
+    private companion object {
+        const val THEME_SHEET = "ciacola-theme-sheet"
+        const val ISSUES_DOCK = "ciacola-issues-dock"
     }
 }
