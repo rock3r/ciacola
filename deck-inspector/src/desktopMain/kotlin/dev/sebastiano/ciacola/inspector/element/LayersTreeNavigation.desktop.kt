@@ -22,12 +22,14 @@ import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.utf16CodePoint
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.StudioMotionValues
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -114,15 +116,28 @@ private val SearchEditKeys = setOf(Key.Backspace, Key.Delete, Key.Escape)
  * Gives typed characters to [scope]'s speed search while the Layers tree holds focus. They come
  * before the keymap, so a typed `K` finds a layer instead of playing the timeline. `Backspace`,
  * `Delete` and `Esc` belong to the search only while it shows: the first `Esc` clears it, the next
- * one reaches the Studio Esc chain. The arrows, `Home`, `End`, `Enter` and `Space` stay with the
- * tree's own keys.
+ * one reaches the Studio Esc chain. A held `Esc` is one press (#513): [escapeLatch] keeps its
+ * auto-repeats from the Esc chain until the key-up, like the keymap's `OnceUntilRelease`. The arrows,
+ * `Home`, `End`, `Enter` and `Space` stay with the tree's own keys.
  */
-internal fun Modifier.layersSpeedSearchKeys(scope: SpeedSearchScope): Modifier = claimKeyEvent(
-    matcher = { event ->
-        event.typesSearchCharacter() ||
-            (event.type == KeyEventType.KeyDown && scope.speedSearchState.isVisible && event.key in SearchEditKeys)
-    },
-) { event -> scope.processKeyEvent(event) }
+internal fun Modifier.layersSpeedSearchKeys(scope: SpeedSearchScope, escapeLatch: EscapeHoldLatch): Modifier =
+    // Key claims see only key-downs: the key-up that ends a held Esc comes through Compose.
+    onPreviewKeyEvent { event ->
+        if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) escapeLatch.isHeldRepeat(event) else false
+    }.claimKeyEvent(
+        matcher = { event ->
+            event.typesSearchCharacter() ||
+                (event.type == KeyEventType.KeyDown && event.key == Key.Escape && escapeLatch.isLatched) ||
+                (event.type == KeyEventType.KeyDown && scope.speedSearchState.isVisible && event.key in SearchEditKeys)
+        },
+    ) { event ->
+        if (event.key != Key.Escape) {
+            scope.processKeyEvent(event)
+        } else if (!escapeLatch.isHeldRepeat(event)) {
+            scope.processKeyEvent(event)
+            escapeLatch.latch()
+        }
+    }
 
 /**
  * Feeds the row names to [speedSearch] and moves the tree's highlight to a matching row as the search
@@ -173,13 +188,20 @@ internal fun RevealSelectedLayer(
     rowPx: Int,
     motion: StudioMotionValues,
 ) {
+    // The tree makes new rows and a new collapsed set for each slide but keeps this effect, so it
+    // reads the current slide's state, not the state of the slide it started on.
     val currentMotion by rememberUpdatedState(motion)
+    val currentRows by rememberUpdatedState(rows)
+    val currentCollapsed by rememberUpdatedState(collapsed)
+    val currentRoving by rememberUpdatedState(roving)
     LaunchedEffect(controller, listState) {
         snapshotFlow { controller.selectedNodeId }.collect { id ->
+            val roving = currentRoving
             if (id == null || roving.hasFocus) return@collect
             val nodes = controller.activeSlide()?.nodes ?: return@collect
+            val collapsed = currentCollapsed
             layerAncestorIds(nodes, id)?.forEach { ancestor -> if (collapsed[ancestor] == true) collapsed[ancestor] = false }
-            val index = rows.value.indexOfFirst { it.node.id == id }
+            val index = currentRows.value.indexOfFirst { it.node.id == id }
             if (index < 0) return@collect
             roving.current = index
             // The list lays the new rows out on the next frame.

@@ -3,7 +3,9 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
@@ -54,6 +56,8 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
 @OptIn(ExperimentalTestApi::class)
 class LayersTreeKeyboardTest {
 
+    private var focusManager: FocusManager? = null
+
     @AfterTest
     fun removeListener() {
         StudioCompositionProbe.listener = null
@@ -83,6 +87,30 @@ class LayersTreeKeyboardTest {
         )
     }
 
+    /** Two slides with a group each; the second slide's group comes after [filler] rectangles. */
+    private fun twoSlideDoc(filler: Int): DeckDocument {
+        fun group(id: String, child: String, y: Double) = NodeSpec(
+            id = id,
+            frame = FrameSpec(x = 100.0, y = y, w = 400.0, h = 100.0),
+            stack = ContainerPayload(children = listOf(text(child, "Child of $id"))),
+        )
+        val rects = (0 until filler).map { i ->
+            NodeSpec(
+                id = "r$i",
+                frame = FrameSpec(x = i * 10.0, y = 0.0, w = 10.0, h = 10.0),
+                shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#38BDF8")),
+            )
+        }
+        return DeckDocument(
+            id = "two",
+            title = "two",
+            slides = listOf(
+                SlideSpec(id = "s1", nodes = listOf(text("title", "Title"), group("g1", "k1", 200.0))),
+                SlideSpec(id = "s2", nodes = rects + group("g2", "k2", 600.0)),
+            ),
+        )
+    }
+
     private fun bigDoc(count: Int): DeckDocument = DeckDocument(
         id = "big",
         title = "big",
@@ -100,12 +128,24 @@ class LayersTreeKeyboardTest {
         ),
     )
 
+    /**
+     * Shows [doc]'s Layers tree. With [outerCancels], an outer `Esc` binding stands in for the Studio
+     * Esc chain: it counts each run and, like the chain, clears the selection.
+     */
     private fun ComposeUiTest.show(doc: DeckDocument, outerCancels: AtomicInteger? = null): DocumentElementInspectorController {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store).apply { selectLocation("s1", 0) }
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                val outer = if (outerCancels != null) Modifier.shortcut(StudioActions.Cancel) { outerCancels.incrementAndGet() } else Modifier
+                focusManager = LocalFocusManager.current
+                val outer = if (outerCancels != null) {
+                    Modifier.shortcut(StudioActions.Cancel) {
+                        outerCancels.incrementAndGet()
+                        controller.selectNode(null)
+                    }
+                } else {
+                    Modifier
+                }
                 Box(outer.size(320.dp, 600.dp)) { DocumentLayersTree(controller = controller) }
             }
         }
@@ -184,6 +224,55 @@ class LayersTreeKeyboardTest {
         press(Key.Enter.keyCode)
         assertEquals("footer", controller.selectedNodeId)
         onNodeWithTag("SpeedSearchArea.Input", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a held Esc clears the search and keeps the selection until the key-up`() = runComposeUiTest {
+        val cancels = AtomicInteger()
+        val controller = show(groupDoc(), outerCancels = cancels)
+        runOnIdle { controller.selectNode("footer") }
+        waitForIdle()
+        focusList()
+        press(Key.C.keyCode, Key.H.keyCode)
+        onNodeWithTag("SpeedSearchArea.Input", useUnmergedTree = true).assertExists()
+
+        // Hold Esc long enough for several auto-repeats, then let go.
+        list().performKeyInput {
+            keyDown(Key.Escape)
+            advanceEventTime(800)
+            keyUp(Key.Escape)
+        }
+        waitForIdle()
+        onNodeWithTag("SpeedSearchArea.Input", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(0, cancels.get(), "the repeats of the held Esc do not reach the Esc chain")
+        assertEquals("footer", controller.selectedNodeId, "the held Esc keeps the selection")
+
+        // The next press is a new step of the Esc chain.
+        press(Key.Escape.keyCode)
+        assertEquals(1, cancels.get())
+        assertNull(controller.selectedNodeId)
+    }
+
+    @Test
+    fun `after a slide switch a stage selection opens the new slide's group and shows its row`() = runComposeUiTest {
+        val controller = show(twoSlideDoc(filler = 30))
+        runOnIdle { controller.selectLocation("s2", 0) }
+        waitForIdle()
+        // Collapse the second slide's group: End goes to its child, the last row, Left to the group,
+        // and the next Left collapses it.
+        focusList()
+        press(Key.MoveEnd.keyCode, Key.DirectionLeft.keyCode, Key.DirectionLeft.keyCode)
+        onNodeWithTag("ciacola-doc-node-item-k2", useUnmergedTree = true).assertDoesNotExist()
+        press(Key.MoveHome.keyCode)
+        onNodeWithTag("ciacola-doc-node-item-r0", useUnmergedTree = true).assertIsDisplayed()
+        // Give the keyboard back to the stage, as a stage click does.
+        runOnIdle { checkNotNull(focusManager).clearFocus(force = true) }
+        waitForIdle()
+
+        runOnIdle { controller.selectNode("k2") }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-node-item-k2", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-doc-node-item-r0", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

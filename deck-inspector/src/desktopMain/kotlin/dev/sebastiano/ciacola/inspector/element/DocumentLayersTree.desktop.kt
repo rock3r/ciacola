@@ -92,6 +92,7 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rovingFocusItem
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -268,6 +269,7 @@ internal fun DocumentLayersTree(
             // The row whose menu Shift+F10 asked for; that row opens its menu and clears it.
             val menuRequest = remember { mutableStateOf<String?>(null) }
             val rowKeys = remember(rows) { rows.map { it.node.id } }
+            val escapeLatch = remember { EscapeHoldLatch() }
             LayersSpeedSearchSync(speedSearch, rows, roving)
             RevealHighlightedLayer(roving, listState, rowPx, motion)
             RevealSelectedLayer(controller, rowsState, collapsed, roving, listState, rowPx, motion)
@@ -282,7 +284,7 @@ internal fun DocumentLayersTree(
                         if (row.node.id !in controller.selectedNodeIds) controller.selectNode(row.node.id)
                         menuRequest.value = row.node.id
                     }
-                    .layersSpeedSearchKeys(this@SpeedSearchArea)
+                    .layersSpeedSearchKeys(this@SpeedSearchArea, escapeLatch)
                     .rovingFocusGroup(
                         state = roving,
                         count = rows.size,
