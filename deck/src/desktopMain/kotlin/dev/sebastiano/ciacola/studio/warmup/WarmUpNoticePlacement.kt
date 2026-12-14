@@ -8,23 +8,30 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.dp
 import java.awt.Cursor
 import kotlin.math.roundToInt
@@ -39,7 +46,7 @@ import org.jetbrains.jewel.ui.component.styling.PopupContainerStyle
 internal val WARM_UP_NOTICE_MARGIN: Dp = 12.dp
 
 /**
- * Where the warm-up notice sits over the stage, as fractions of the free space around it: [x] is the
+ * Where the warm-up notice sits over the stage viewport, as fractions of the free space around it: [x] is the
  * share of the free width to its left, [y] the share of the free height above it. `(0, 0)` is the
  * top-left corner and `(1, 1)`, the default, is the bottom-right corner. Fractions keep the notice in
  * the same relative place when the window changes size, and always inside it.
@@ -90,6 +97,33 @@ internal object WarmUpNoticePlacement {
         ).clamped()
     }
 
+    /**
+     * The part of a layer of size [layer] that a notice [noticeHeight] pixels high may sit in, in layer
+     * pixels: the [stage] viewport, where Studio shows the slide. The stage never includes the
+     * inspector on its right, so the notice never covers Speaker Notes there. When the stage is too
+     * short for the notice and its margins, the area reaches down to the bottom of the layer, over the
+     * timeline under the stage, but still never to the right of the stage. With no [stage] (not laid
+     * out yet), the area is the whole layer.
+     */
+    fun areaIn(layer: IntSize, stage: IntRect?, noticeHeight: Int, marginPx: Int): IntRect {
+        val whole = IntRect(IntOffset.Zero, layer)
+        val inside = stage?.intersect(whole)?.takeIf { it.width > 0 && it.height > 0 } ?: return whole
+        val bottom = if (inside.height < noticeHeight + 2 * marginPx) whole.bottom else inside.bottom
+        return IntRect(inside.left, inside.top, inside.right, bottom)
+    }
+
+    /**
+     * The size the layer places a notice by: the largest size it had since it appeared ([previous]),
+     * or its [measured] size if that is larger. Placing a notice that shrinks (from the full panel to
+     * the "Presentation ready" row) by its earlier size keeps its top-left corner where it was, so
+     * nothing jumps under the pointer. [max] is the most room the layer has now, so a window that
+     * shrinks still keeps the notice inside it.
+     */
+    fun anchorSize(previous: IntSize, measured: IntSize, max: IntSize): IntSize = IntSize(
+        width = maxOf(previous.width, measured.width).coerceAtMost(maxOf(max.width, measured.width)),
+        height = maxOf(previous.height, measured.height).coerceAtMost(maxOf(max.height, measured.height)),
+    )
+
     private fun freeSpace(area: Int, notice: Int, marginPx: Int): Int = (area - notice - 2 * marginPx).coerceAtLeast(0)
 }
 
@@ -116,21 +150,36 @@ internal fun Modifier.warmUpNoticeFrame(style: PopupContainerStyle): Modifier {
 
 /** The sizes the last layout of [PresentationWarmUpNoticeLayer] measured, for the drag handle. */
 private class WarmUpNoticeGeometry {
-    var area: IntSize = IntSize.Zero
+    /** Where the notice may sit, in layer pixels. */
+    var area: IntRect = IntRect.Zero
+
+    /** The size the notice is placed by: see [WarmUpNoticePlacement.anchorSize]. */
     var notice: IntSize = IntSize.Zero
     var marginPx: Int = 0
 
+    /** The layer's top-left corner in the window, to read the stage bounds in layer pixels. */
+    var originInWindow: Offset by mutableStateOf(Offset.Zero)
+
     fun offsetOf(position: WarmUpNoticePosition): IntOffset =
-        WarmUpNoticePlacement.offsetOf(position, area, notice, marginPx)
+        area.topLeft + WarmUpNoticePlacement.offsetOf(position, area.size, notice, marginPx)
 
     fun positionAt(topLeft: Offset, fallback: WarmUpNoticePosition): WarmUpNoticePosition =
-        WarmUpNoticePlacement.positionAt(topLeft, area, notice, marginPx, fallback)
+        WarmUpNoticePlacement.positionAt(
+            topLeft - Offset(area.left.toFloat(), area.top.toFloat()),
+            area.size,
+            notice,
+            marginPx,
+            fallback,
+        )
 }
 
 /**
- * Lays out the [PresentationWarmUpNotice] over the area this layer fills, at [position], and lets the
- * user move it by its title. A drag reports each new position to [onPositionChange] and the last one
- * to [onPositionCommit]; a double-click on the title commits [WarmUpNoticePosition.Default].
+ * Lays out the [PresentationWarmUpNotice] over the stage, at [position], and lets the user move it
+ * by its title. [stageBoundsInWindow] gives the stage viewport in window pixels: the notice stays
+ * inside it (see [WarmUpNoticePlacement.areaIn]), so it never covers the inspector and its Speaker
+ * Notes. With no bounds, the notice may sit anywhere in the area this layer fills. A drag reports
+ * each new position to [onPositionChange] and the last one to [onPositionCommit]; a double-click on
+ * the title commits [WarmUpNoticePosition.Default].
  *
  * The layer has no pointer input of its own, so clicks outside the notice reach the stage under it.
  * The title takes no focus, so a drag never moves focus away from the stage. [position] is read only
@@ -144,8 +193,10 @@ fun PresentationWarmUpNoticeLayer(
     onPositionCommit: (WarmUpNoticePosition) -> Unit,
     onPresentNow: () -> Unit,
     modifier: Modifier = Modifier,
+    stageBoundsInWindow: () -> Rect? = { null },
 ) {
     val geometry = remember { WarmUpNoticeGeometry() }
+    val latestStageBounds by rememberUpdatedState(stageBoundsInWindow)
     val latestPosition by rememberUpdatedState(position)
     val latestChange by rememberUpdatedState(onPositionChange)
     val latestCommit by rememberUpdatedState(onPositionCommit)
@@ -174,22 +225,35 @@ fun PresentationWarmUpNoticeLayer(
     }
     Layout(
         content = { PresentationWarmUpNotice(warmUp, onPresentNow = onPresentNow, dragHandle = dragHandle) },
-        modifier = modifier,
+        modifier = modifier.onPlaced { geometry.originInWindow = it.positionInWindow() },
     ) { measurables, constraints ->
-        // Measure inside the margins, so a notice taller or wider than the area never spills past it.
         val marginPx = WARM_UP_NOTICE_MARGIN.roundToPx()
-        val placeable = measurables.firstOrNull()?.measure(
-            Constraints(
-                maxWidth = (constraints.maxWidth - 2 * marginPx).coerceAtLeast(0),
-                maxHeight = (constraints.maxHeight - 2 * marginPx).coerceAtLeast(0),
-            ),
+        val layer = IntSize(constraints.maxWidth, constraints.maxHeight)
+        // Read in the layout pass only: a stage resize or move places the notice again, never recomposes it.
+        val stage = latestStageBounds()?.translate(-geometry.originInWindow)?.roundToIntRect()
+        val widthArea = WarmUpNoticePlacement.areaIn(layer, stage, noticeHeight = 0, marginPx = marginPx)
+        // Measure inside the margins, so a notice taller or wider than the area never spills past it.
+        val max = IntSize(
+            width = (widthArea.width - 2 * marginPx).coerceAtLeast(0),
+            height = (layer.height - 2 * marginPx).coerceAtLeast(0),
         )
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            if (placeable == null) return@layout
-            geometry.area = IntSize(constraints.maxWidth, constraints.maxHeight)
-            geometry.notice = IntSize(placeable.width, placeable.height)
+        val placeable = measurables.firstOrNull()?.measure(Constraints(maxWidth = max.width, maxHeight = max.height))
+        layout(layer.width, layer.height) {
+            if (placeable == null) {
+                // Gone: the next notice is placed by its own size.
+                geometry.notice = IntSize.Zero
+                return@layout
+            }
+            val measured = IntSize(placeable.width, placeable.height)
+            geometry.notice = WarmUpNoticePlacement.anchorSize(geometry.notice, measured, max)
+            geometry.area = WarmUpNoticePlacement.areaIn(layer, stage, geometry.notice.height, marginPx)
             geometry.marginPx = marginPx
-            placeable.place(geometry.offsetOf(latestPosition()))
+            val offset = geometry.offsetOf(latestPosition())
+            // Whatever the area, the notice stays inside the layer's margins.
+            placeable.place(
+                x = offset.x.coerceAtMost(layer.width - marginPx - measured.width).coerceAtLeast(marginPx),
+                y = offset.y.coerceAtMost(layer.height - marginPx - measured.height).coerceAtLeast(marginPx),
+            )
         }
     }
 }

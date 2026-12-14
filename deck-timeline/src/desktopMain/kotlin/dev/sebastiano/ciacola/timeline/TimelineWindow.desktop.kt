@@ -53,6 +53,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -70,6 +71,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -231,6 +234,18 @@ class DocumentTimelineWindow(
         DisposableEffect(slot) { onDispose { storySlotsWithFocus.remove(slot) } }
         return onFocusChanged { storySlotsWithFocus[slot] = it.hasFocus }.studioFocusRegion(StudioFocusRegion.Stage)
     }
+
+    /**
+     * Where the stage viewport is in the Story window, in window pixels, or `null` before it is laid
+     * out. Studio keeps floating notices inside it, off the inspector and the timeline. Only layout
+     * passes should read it: it changes whenever the stage moves or resizes.
+     */
+    var stageViewportBoundsInWindow: Rect? by mutableStateOf(null)
+        private set
+
+    /** Records the stage viewport's bounds. Writes only on a change, so a still stage invalidates nothing. */
+    private fun Modifier.reportStageViewportBounds(): Modifier =
+        onGloballyPositioned { stageViewportBoundsInWindow = it.boundsInWindow() }
 
     /** Snapshot-backed so a deck switch (new controller / pane) always recomposes the window. */
     var controller: DocumentTimelineController by mutableStateOf(controller)
@@ -455,10 +470,16 @@ class DocumentTimelineWindow(
                                 Row(modifier = Modifier.fillMaxHeight().studioFocusRegion(StudioFocusRegion.Inspector)) { hoistedPane() }
                             }
                         } else if (detachedWindowVisible && hoistedPane != null) {
-                            Box(Modifier.weight(1f).fillMaxHeight().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
+                            Box(
+                                Modifier.weight(1f).fillMaxHeight().reportStageViewportBounds().trackStoryFocus()
+                                    .testTag("ciacola-preview-viewport"),
+                            ) { content() }
                             Row(modifier = Modifier.fillMaxHeight().studioFocusRegion(StudioFocusRegion.Inspector)) { hoistedPane() }
                         } else {
-                            Box(Modifier.fillMaxSize().trackStoryFocus().testTag("ciacola-preview-viewport")) { content() }
+                            Box(
+                                Modifier.fillMaxSize().reportStageViewportBounds().trackStoryFocus()
+                                    .testTag("ciacola-preview-viewport"),
+                            ) { content() }
                         }
                     }
                 }
@@ -489,7 +510,9 @@ class DocumentTimelineWindow(
         // the Issues tab only resizes the stage and never builds the slide again.
         val focusRingColor = rememberAccessibleFocusRingColor()
         val stageWeight = if (showSplit) splitFraction.coerceIn(MIN_SPLIT_FRACTION, MAX_SPLIT_FRACTION) else 1f
-        Box(Modifier.fillMaxWidth().weight(stageWeight).testTag("ciacola-preview-viewport")) { EditStageInset(content) }
+        Box(
+            Modifier.fillMaxWidth().weight(stageWeight).reportStageViewportBounds().testTag("ciacola-preview-viewport"),
+        ) { EditStageInset(content) }
         if (!showSplit) {
             Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
             Box(

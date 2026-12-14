@@ -521,7 +521,7 @@ class HumanPhysicsDriver(
 
     /**
      * Dispatches a synthetic keyboard shortcut while briefly displaying a crisp keycap badge
-     * (suppressed automatically on `⌘Z`/`⇧⌘Z` where Studio already renders its top-center Undo/Redo toast).
+     * (off by default for `⌘Z`/`⇧⌘Z`: Studio shows no toast for them, and Edit ▸ Undo and Redo name the change).
      */
     suspend fun pressShortcut(
         label: String,
