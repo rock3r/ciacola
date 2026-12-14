@@ -184,6 +184,8 @@ class StudioAppBarActions(
     val onInsertSlide: (() -> Unit)? = null,
     /** The agent status menu's actions; see [AgentStatusAppBarButton]. */
     val agentActions: AgentStatusActions = AgentStatusActions(),
+    /** The `⋯ ▸ Developer` submenu; `null` hides it. */
+    val developerActions: StudioDeveloperActions? = null,
 )
 
 /**
@@ -693,6 +695,10 @@ private fun AppBarOverflowMenuButton(
                         style = JewelTheme.typography.regular,
                         modifier = Modifier.testTag("ciacola-overflow-pause-loops"),
                     )
+                }
+                actions.developerActions?.let { developer ->
+                    separator()
+                    developerSubmenu(developer, onDone = { expanded = false })
                 }
             }
         }

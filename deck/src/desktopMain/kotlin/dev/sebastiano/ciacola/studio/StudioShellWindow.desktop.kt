@@ -67,6 +67,7 @@ import dev.bnorm.storyboard.easel.LocalStageViewportHairlineColor
 import dev.bnorm.storyboard.easel.overview.OverviewChromeStyle
 import dev.sebastiano.ciacola.inspector.design.prewarmThemeInspector
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.inspector.element.selectedElementReference
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrend
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
@@ -630,6 +631,7 @@ fun StudioAppBarHost(
                 onCopySetupPrompt = reviewStore?.let { review -> { review.copyAgentSetupPrompt() } },
                 onOpenReviewPanel = onOpenReviewPanel,
             ),
+            developerActions = StudioDeveloperActions(elementReference = { workspace.elementController.selectedElementReference() }),
         )
     }
     StudioAppBar(model = model, actions = actions, deckSwitcher = deckSwitcher, hotReloadStatus = hotReloadStatus)

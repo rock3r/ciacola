@@ -67,6 +67,15 @@ class DocumentTimelineZoomNavigationTest {
     }
 
     @Test
+    fun `the zoom node picker names the target slide, never its id`() {
+        val doc = deck().let { d -> d.copy(slides = d.slides.map { if (it.id == "a1") it.copy(title = "Shaders") else it }) }
+        val hub = doc.slides.first()
+        val labels = ZoomNavigationEdits.zoomNodes(doc, hub).map { ZoomNavigationEdits.zoomNodeLabel(doc, it) }
+        // A titled target shows its position and title; an untitled one its position (#180).
+        assertEquals(listOf("To a → 2 · Shaders", "To b → Slide 4"), labels)
+    }
+
+    @Test
     fun `turning return off removes the reprise and the zoom out`() {
         val on = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
         val off = ZoomNavigationEdits.setReturnToHub(on, "hub", on = false)

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -428,4 +429,39 @@ internal fun MenuScope.hiddenSlotItems(
         }
     }
     separator()
+}
+
+/**
+ * Sources for the `⋯ ▸ Developer` submenu: tools for people who drive Studio with an agent or work
+ * on it, kept out of the author's panels (#180). The Design tab shows no raw ids.
+ */
+class StudioDeveloperActions(
+    /** The selected element's `slideId/nodeId` reference, or `null` when no element is selected. Read when the menu opens. */
+    val elementReference: () -> String?,
+    val copyText: (String) -> Unit = { DesktopClipboard.copyText(it) },
+)
+
+/** The `Developer` submenu at the end of `⋯`. [onDone] closes the menu before an entry runs. */
+internal fun MenuScope.developerSubmenu(actions: StudioDeveloperActions, onDone: () -> Unit) {
+    val reference = actions.elementReference()
+    submenu(
+        submenu = {
+            selectableItem(
+                selected = false,
+                enabled = reference != null,
+                onClick = {
+                    onDone()
+                    reference?.let(actions.copyText)
+                },
+            ) {
+                Text(
+                    "Copy Element Reference",
+                    style = JewelTheme.typography.regular,
+                    modifier = Modifier.testTag("ciacola-overflow-developer-copy-element-reference"),
+                )
+            }
+        },
+    ) {
+        Text("Developer", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-developer"))
+    }
 }

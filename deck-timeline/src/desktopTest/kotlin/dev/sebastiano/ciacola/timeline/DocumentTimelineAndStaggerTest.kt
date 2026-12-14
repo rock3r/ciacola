@@ -311,8 +311,13 @@ class DocumentTimelineAndStaggerTest {
         )
         assertTrue(updatedRef.trackPlan.endMs >= updatedRef.trackPlan.startMs + functionSlotAfter.endMs)
 
+        // Outside a gesture the undo label names the action, never the raw fragment address (#180).
+        assertTrue(controller.setFragmentManualDelay(updatedRef, "function#0", 600, useActiveGesture = false))
+        assertEquals("Set fragment delay", store.undoLabel)
+
         // Reset removes manual entry.
-        assertTrue(controller.resetFragmentManualDelay(updatedRef, "function#0"))
+        assertTrue(controller.resetFragmentManualDelay(controller.snapshot.trackRefsByTrackId[morphRef.trackId] as DocumentTimelineTrackRef.SlideBuildTrack, "function#0"))
+        assertEquals("Reset fragment delay", store.undoLabel)
         val resetBuild = store.document.slides[0].nodes.first { it.id == "headline" }.builds[0] as Build.Change
         assertNull(resetBuild.morph?.stagger?.manual?.get("function#0"))
 

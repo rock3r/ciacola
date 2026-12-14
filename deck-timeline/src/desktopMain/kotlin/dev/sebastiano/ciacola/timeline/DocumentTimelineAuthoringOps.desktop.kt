@@ -202,7 +202,8 @@ internal fun DocumentTimelineController.setFragmentManualDelayImpl(
     val clamped = delayMs.coerceAtLeast(0)
     return mutateTextTrackStaggerImpl(
         ref = ref,
-        label = "Set fragment delay $fragmentAddress",
+        // The fragment address is a document key, not author vocabulary (#180).
+        label = "Set fragment delay",
         useActiveGesture = useActiveGesture,
     ) { prev ->
         val nextManual = LinkedHashMap(prev.manual)
@@ -216,7 +217,7 @@ internal fun DocumentTimelineController.resetFragmentManualDelayImpl(
     fragmentAddress: String,
 ): Boolean = mutateTextTrackStaggerImpl(
     ref = ref,
-    label = "Reset fragment delay $fragmentAddress",
+    label = "Reset fragment delay",
     useActiveGesture = false,
 ) { prev ->
     if (fragmentAddress !in prev.manual) return@mutateTextTrackStaggerImpl prev

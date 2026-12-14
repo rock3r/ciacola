@@ -30,6 +30,22 @@ internal object ZoomNavigationEdits {
     /** The hub a slide zooms from: itself, or the slide it reprises. */
     fun hubIdOf(slide: SlideSpec): String = slide.reprise ?: slide.id
 
+    /**
+     * The zoom node picker row: `Zoom card → 3 · Details`. The target slide shows by its name and
+     * position, never by its raw id (#180).
+     */
+    fun zoomNodeLabel(doc: DeckDocument, node: NodeSpec): String {
+        val target = node.zoom?.target
+        val index = doc.slides.indexOfFirst { it.id == target }
+        val slideLabel = when {
+            index >= 0 -> TimelineDisplayNames.slideSegmentLabel(doc.slides[index], index)
+            target != null -> TimelineDisplayNames.humanizeId(target)
+            else -> null
+        }
+        val name = TimelineDisplayNames.humanizeId(node.id)
+        return if (slideLabel != null) "$name → $slideLabel" else name
+    }
+
     /** Top-level zoom nodes on [slide] (reprises resolved). */
     fun zoomNodes(doc: DeckDocument, slide: SlideSpec): List<NodeSpec> {
         val resolved = ZoomNavigation.resolveReprise(slide, doc.slides.associateBy { it.id })
@@ -135,7 +151,7 @@ internal fun ZoomTransitionControls(
             content = {
                 for (node in nodes) {
                     selectableItem(selected = transition.via == node.id, onClick = { controller.setTransitionVia(fromSlideId, node.id) }) {
-                        Text("${TimelineDisplayNames.humanizeId(node.id)} → ${node.zoom!!.target}", style = studioLabelStyle())
+                        Text(ZoomNavigationEdits.zoomNodeLabel(doc, node), style = studioLabelStyle())
                     }
                 }
             },

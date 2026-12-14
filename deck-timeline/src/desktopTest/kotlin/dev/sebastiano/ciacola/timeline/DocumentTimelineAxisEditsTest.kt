@@ -138,4 +138,11 @@ class DocumentTimelineAxisEditsTest {
         val edited = DocumentTimelineAxisEdits.setEffectArg(doc(listOf(pulse)), "s1", "t", 0, "color", JsonPrimitive("#22C55E"))
         assertEquals(JsonPrimitive("#22C55E"), (node(edited).builds.single() as Build.Emphasis).args["color"])
     }
+
+    @Test
+    fun `axis slider tooltips describe the range without the OpenType tag`() {
+        // The row label already names the axis; the raw tag (`wght`) is not author vocabulary (#180).
+        assertEquals("From 100 to 900, default 400", axisSliderTooltip(null, "100", "900", "400"))
+        assertEquals("How bold the letters are. From 100 to 900, default 400", axisSliderTooltip("How bold the letters are", "100", "900", "400"))
+    }
 }
