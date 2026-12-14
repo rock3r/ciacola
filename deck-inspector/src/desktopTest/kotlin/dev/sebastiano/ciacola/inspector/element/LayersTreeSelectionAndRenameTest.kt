@@ -80,7 +80,10 @@ class LayersTreeSelectionAndRenameTest {
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 val outer = if (outerCancels != null) {
-                    Modifier.shortcut(StudioActions.Cancel) { outerCancels.incrementAndGet() }
+                    Modifier.shortcut(StudioActions.Cancel) {
+                        outerCancels.incrementAndGet()
+                        controller.selectNode(null)
+                    }
                 } else {
                     Modifier
                 }
@@ -216,6 +219,29 @@ class LayersTreeSelectionAndRenameTest {
         assertEquals(0, cancels.get(), "the field keeps the Esc")
         assertEquals("title", controller.selectedNodeId)
         list().assertIsFocused()
+    }
+
+    @Test
+    fun `a held Esc in the rename field closes it once and its repeats keep the selection`() = runComposeUiTest {
+        val cancels = AtomicInteger()
+        val controller = show(outerCancels = cancels)
+        list().requestFocus()
+        waitForIdle()
+        list().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F6) } } // Title
+        waitForIdle()
+        field().assertIsFocused()
+
+        // Hold Esc long enough for several auto-repeats, then let go.
+        field().performKeyInput {
+            keyDown(Key.Escape)
+            advanceEventTime(800)
+            keyUp(Key.Escape)
+        }
+        waitForIdle()
+        field().assertDoesNotExist()
+        assertNull(controller.node("title").name)
+        assertEquals(0, cancels.get(), "the repeats of the held Esc do not reach the Esc chain")
+        assertEquals("title", controller.selectedNodeId, "the held Esc keeps the selection")
     }
 
     @Test

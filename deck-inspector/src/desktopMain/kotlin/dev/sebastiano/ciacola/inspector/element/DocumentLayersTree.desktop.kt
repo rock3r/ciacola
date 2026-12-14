@@ -361,7 +361,7 @@ internal fun DocumentLayersTree(
             val rowKeys = remember(rows) { rows.map { it.node.id } }
             val escapeLatch = remember { EscapeHoldLatch() }
             val clickFocus = remember { LayersClickFocus() }
-            val rename = remember { LayersRename() }
+            val rename = remember { LayersRename(escapeLatch) }
             val anchor = remember { LayersSelectionAnchor() }
             val readOnly = controller.store.isReadOnly
             val rowActions = remember(rename, anchor, rowsState) { LayerRowActions(rename, anchor, rowsState) }
@@ -692,6 +692,7 @@ private fun LayerTreeRow(
                                 actions.rename.end()
                                 if (backToTree) clickFocus.focusRow(currentIndex, roving)
                             },
+                            onEscape = actions.rename::cancelByEscape,
                         )
                     } else {
                         LayerRowName(name, isPrimary)

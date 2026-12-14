@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -46,7 +48,7 @@ fun DocumentElementInspectorController.renameLayer(slideId: String, nodeId: Stri
 
 /** The layer whose name the Layers tree edits in place, if any (#167). */
 @Stable
-internal class LayersRename {
+internal class LayersRename(private val escapeLatch: EscapeHoldLatch = EscapeHoldLatch()) {
     var nodeId: String? by mutableStateOf(null)
         private set
 
@@ -64,6 +66,15 @@ internal class LayersRename {
     fun end() {
         nodeId = null
         slideId = null
+    }
+
+    /**
+     * Ends the rename for an `Esc` press. The field closes on the key-down, so the tree's latch holds
+     * the press: its auto-repeats and key-up stop at the tree and never reach the Studio Esc chain.
+     */
+    fun cancelByEscape() {
+        escapeLatch.latch()
+        end()
     }
 }
 
@@ -124,6 +135,7 @@ internal fun LayerRenameField(
     name: String,
     contentName: String,
     onDone: (backToTree: Boolean) -> Unit,
+    onEscape: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     key(slideId, nodeId) {
@@ -154,8 +166,11 @@ internal fun LayerRenameField(
                     edit.commit()
                     onDone(true)
                 }
-                .shortcut(StudioActions.Cancel) {
+                // A held Esc is one press (#513). The field closes on the key-down, so onEscape
+                // latches the press at the tree: its repeats never reach the Studio Esc chain.
+                .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
                     edit.revert()
+                    onEscape()
                     onDone(true)
                 }
                 .semantics { contentDescription = "Layer name" }
