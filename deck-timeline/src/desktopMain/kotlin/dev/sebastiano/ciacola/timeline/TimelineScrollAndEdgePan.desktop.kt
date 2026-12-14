@@ -345,7 +345,8 @@ internal fun handleTimelineScrollDelta(
 /**
  * Handles horizontal scroll (trackpad/wheel `delta.x` and `Shift + scroll`) and pointer-anchored
  * time zoom (`Alt + scroll` / `Ctrl + scroll`) once per timeline surface hierarchy on the `Initial`
- * pass, leaving plain vertical scroll untouched for track list `LazyColumn` scrolling.
+ * pass, leaving plain vertical scroll untouched for track list `LazyColumn` scrolling. A press stops
+ * a running Studio-started move ([TimelineViewportState.stopMotion]) without consuming the press.
  */
 internal fun Modifier.timelineScrollAndZoom(
     controller: DocumentTimelineController,
@@ -360,6 +361,13 @@ internal fun Modifier.timelineScrollAndZoom(
     awaitPointerEventScope {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Initial)
+            // A press starts a direct gesture (a scrub, a clip or marker drag, a marquee). On the
+            // Initial pass it stops a running zoom, Fit or reveal before the gesture reads the time
+            // under the pointer, so that time stays put while the pointer is held (#506).
+            if (event.type == PointerEventType.Press) {
+                controller.viewport.stopMotion()
+                continue
+            }
             if (event.type != PointerEventType.Scroll) continue
             val change = event.changes.firstOrNull() ?: continue
             if (change.isConsumed) continue

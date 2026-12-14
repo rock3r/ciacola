@@ -186,6 +186,13 @@ class TimelineViewportState {
     }
 
     /**
+     * Stops a running move where it is drawn now. Every pointer press on the timeline calls it
+     * before the gesture reads the time under the pointer, so a scrub, a drag or a marquee that
+     * starts mid-move works on what is on screen, and the view does not keep moving under it.
+     */
+    fun stopMotion() = interruptMotion()
+
+    /**
      * The transport bar's width on [surface]. It outlives the bar, which is rebuilt when the tracks
      * open or close, so the first frame of a new bar uses the last measured width (#236).
      */
