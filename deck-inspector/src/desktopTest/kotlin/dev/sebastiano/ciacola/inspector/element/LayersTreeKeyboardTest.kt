@@ -381,16 +381,18 @@ class LayersTreeKeyboardTest {
         assertEquals("Title, 1 of 6", highlighted())
     }
 
-    /** A Shift-click that removes a row keeps the ring on that row, not on the primary selection that is left. */
+    /** A toggling click that removes a row keeps the ring on that row, not on the primary selection that is left. */
     @Test
-    fun `a Shift-click focuses the clicked row even when it leaves the selection`() = runComposeUiTest {
+    fun `a toggling click focuses the clicked row even when it leaves the selection`() = runComposeUiTest {
         val controller = show(groupDoc())
         runOnIdle { controller.selectNodes(setOf("title", "footer"), primaryId = "footer") }
         waitForIdle()
+        // ⌘ on macOS, Ctrl elsewhere: Shift-click selects a range (LayersTreeSelectionAndRenameTest).
+        val toggleKey = if (System.getProperty("os.name").orEmpty().lowercase().contains("mac")) Key.MetaLeft else Key.CtrlLeft
         onNodeWithTag("ciacola-doc-node-item-footer", useUnmergedTree = true).performMultiModalInput {
-            key { keyDown(Key.ShiftLeft) }
+            key { keyDown(toggleKey) }
             mouse { click() }
-            key { keyUp(Key.ShiftLeft) }
+            key { keyUp(toggleKey) }
         }
         waitForIdle()
         assertEquals(setOf("title"), controller.selectedNodeIds)

@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
@@ -30,9 +31,10 @@ import org.junit.Rule
 /**
  * Real-window check of the Layers tree (#167, #235) on a slide of a sample deck with 44 layers in 9
  * groups, in the dark and the light Studio theme: a stage selection opens its group and scrolls its
- * row into view, the arrows move the ring, typing finds a layer, Enter selects it, and `Shift+F10`
- * and a right-click open the row's menu. Each step saves a crop of the Layers section, printed as
- * `LAYERS_EVIDENCE`.
+ * row into view, the arrows move the ring, typing finds a layer, Enter selects it, `Shift+F10`
+ * and a right-click open the row's menu, `Shift+Click` selects a range, a `⌘`/`Ctrl+Click` toggles a
+ * row, and `Shift+F6` renames a layer in place. Each step saves a crop of the Layers section, printed
+ * as `LAYERS_EVIDENCE`, and a few save the whole Studio window.
  */
 class LayersTreeSpectreTest {
 
@@ -118,8 +120,53 @@ class LayersTreeSpectreTest {
             assertEquals("image-label", elementController.selectedNodeId, "a right-click selects the row's layer")
             delay(250)
             saveLayersCrop("layers-$theme-5-menu-from-right-click.png", extraHeight = MENU_HEIGHT)
+            saveScreenshot("layers-$theme-5-window-menu.png")
+            assertTrue(automator.findOneByText("Rename") != null, "the row's menu offers Rename")
             automator.pressKey(KeyEvent.VK_ESCAPE)
             settle()
+
+            // Shift-click selects every row from the last clicked one; ⌘-click (Ctrl elsewhere) toggles one.
+            awtClick(automator.waitForNode(tag = "ciacola-doc-node-item-blockquote-label", timeout = 5.seconds).centerOnScreen)
+            settle()
+            awtClick(
+                automator.waitForNode(tag = "ciacola-doc-node-item-image-label", timeout = 5.seconds).centerOnScreen,
+                modifierKeys = listOf(KeyEvent.VK_SHIFT),
+            )
+            settle()
+            assertEquals(setOf("blockquote-label", "image", "image-label"), elementController.selectedNodeIds, "Shift-click selects the range")
+            delay(250)
+            saveScreenshot("layers-$theme-6-window-shift-click-range.png")
+            val toggleKey = if (System.getProperty("os.name").orEmpty().lowercase().contains("mac")) KeyEvent.VK_META else KeyEvent.VK_CONTROL
+            awtClick(
+                automator.waitForNode(tag = "ciacola-doc-node-item-image", timeout = 5.seconds).centerOnScreen,
+                modifierKeys = listOf(toggleKey),
+            )
+            settle()
+            assertEquals(setOf("blockquote-label", "image-label"), elementController.selectedNodeIds, "a primary-key click toggles one row")
+
+            // Shift+F6 renames the highlighted layer in place; Enter saves it.
+            awtClick(automator.waitForNode(tag = "ciacola-doc-node-item-image-label", timeout = 5.seconds).centerOnScreen)
+            settle()
+            automator.pressKey(KeyEvent.VK_F6, InputEvent.SHIFT_DOWN_MASK)
+            settle()
+            automator.waitForNode(tag = "ciacola-doc-layer-rename-field", timeout = 5.seconds)
+            automator.typeText("Caption")
+            settle()
+            delay(250)
+            saveLayersCrop("layers-$theme-7-rename-field.png")
+            saveScreenshot("layers-$theme-7-window-rename-field.png")
+            automator.pressKey(KeyEvent.VK_ENTER)
+            settle()
+            automator.waitUntil(description = "Enter saves the name", timeout = 5.seconds) {
+                automator.findOneByTestTag("ciacola-doc-layer-rename-field") == null
+            }
+            fun find(nodes: List<NodeSpec>): NodeSpec? = nodes.firstNotNullOfOrNull { if (it.id == "image-label") it else find(it.children) }
+            assertEquals("Caption", find(store.document.slides[SLIDE_INDEX].nodes)?.name, "the typed name is saved")
+            automator.waitUntil(description = "Enter gives the keyboard back to the tree", timeout = 5.seconds) {
+                elementController.layersTreeHasFocus
+            }
+            delay(250)
+            saveLayersCrop("layers-$theme-8-renamed.png")
         }
     }
 

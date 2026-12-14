@@ -146,17 +146,22 @@ private val SearchEditKeys = setOf(Key.Backspace, Key.Delete, Key.Escape)
  * `Delete` and `Esc` belong to the search only while it shows: the first `Esc` clears it, the next
  * one reaches the Studio Esc chain. A held `Esc` is one press (#513): [escapeLatch] keeps its
  * auto-repeats from the Esc chain until the key-up, like the keymap's `OnceUntilRelease`. The arrows,
- * `Home`, `End`, `Enter` and `Space` stay with the tree's own keys.
+ * `Home`, `End`, `Enter` and `Space` stay with the tree's own keys. While [enabled] is `false` (a
+ * layer's name is being edited in place), every key goes to the focused field.
  */
-internal fun Modifier.layersSpeedSearchKeys(scope: SpeedSearchScope, escapeLatch: EscapeHoldLatch): Modifier =
+internal fun Modifier.layersSpeedSearchKeys(
+    scope: SpeedSearchScope,
+    escapeLatch: EscapeHoldLatch,
+    enabled: () -> Boolean = { true },
+): Modifier =
     // Key claims see only key-downs: the key-up that ends a held Esc comes through Compose.
     onPreviewKeyEvent { event ->
-        if (event.type == KeyEventType.KeyUp && event.key == Key.Escape) escapeLatch.isHeldRepeat(event) else false
+        if (enabled() && event.type == KeyEventType.KeyUp && event.key == Key.Escape) escapeLatch.isHeldRepeat(event) else false
     }.claimKeyEvent(
         matcher = { event ->
-            event.typesSearchCharacter() ||
+            enabled() && (event.typesSearchCharacter() ||
                 (event.type == KeyEventType.KeyDown && event.key == Key.Escape && escapeLatch.isLatched) ||
-                (event.type == KeyEventType.KeyDown && scope.speedSearchState.isVisible && event.key in SearchEditKeys)
+                (event.type == KeyEventType.KeyDown && scope.speedSearchState.isVisible && event.key in SearchEditKeys))
         },
     ) { event ->
         if (event.key != Key.Escape) {

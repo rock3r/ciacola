@@ -305,6 +305,9 @@ object StudioActions {
      */
     val ShowContextMenu: JewelAction = command("edit.showContextMenu", "Show Context Menu", "Edit")
 
+    /** Renames the highlighted layer in place (`Shift+F6`, as IntelliJ's Rename). The Layers tree binds it. */
+    val RenameLayer: JewelAction = command("layers.rename", "Rename", "Layers")
+
     // Stage authoring: the Story window's stage keys in Edit mode (and Review pinning).
 
     /** Edits the selected text element in place (`Enter`). */
@@ -589,6 +592,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.EditNotes, stroke(Key.N)),
                 define(StudioActions.Cancel, stroke(Key.Escape)),
                 define(StudioActions.ShowContextMenu, stroke(Key.F10, shift = true)),
+                define(StudioActions.RenameLayer, stroke(Key.F6, shift = true)),
                 // Stage authoring. Enter, Space, the arrows and Backspace also step slides while
                 // presenting; the stage binds these only in Studio, where presenting keys are off.
                 define(StudioActions.EditText, stroke(Key.Enter)),

@@ -241,6 +241,8 @@ object StudioShortcutReference {
             entry("Layers", "Collapse a group, then go to the parent group", key(Key.DirectionLeft)),
             entry("Layers", "Select the layer", key(Key.Enter), key(Key.Spacebar)),
             entry("Layers", "Add the layer to the selection", key(Key.Enter, shift = true), key(Key.Spacebar, shift = true)),
+            entry("Layers", "Select a range of layers", key(Key.DirectionUp, shift = true), key(Key.DirectionDown, shift = true)),
+            entry("Layers", "Rename the layer", ShortcutKeys.Bound(StudioActions.RenameLayer)),
             entry("Layers", "Find a layer by name", ShortcutKeys.Label("Type")),
             entry("Layers", "Go to the next / previous match", key(Key.DirectionDown), key(Key.DirectionUp)),
             entry("Layers", "Clear the search", key(Key.Escape)),
