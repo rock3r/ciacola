@@ -45,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,6 +85,7 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -173,19 +175,19 @@ internal const val MAX_SPLIT_FRACTION: Float = 0.82f
 @Stable
 class DocumentTimelineWindow(
     controller: DocumentTimelineController,
-    var currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
-    var suppressShortcutsProvider: () -> Boolean = { false },
-    var onReturnFocusToStage: (() -> Unit)? = null,
+    currentPresetProvider: () -> DeckThemePreset = { DeckThemePreset.StageDark },
+    suppressShortcutsProvider: () -> Boolean = { false },
+    onReturnFocusToStage: (() -> Unit)? = null,
     /** Opens the host's Go to Slide command from the playhead readout; `null` leaves the readout inert. */
-    var onGoToSlide: (() -> Unit)? = null,
+    onGoToSlide: (() -> Unit)? = null,
     trailingPane: (@Composable () -> Unit)? = null,
-    var leadingToolbarContent: (@Composable () -> Unit)? = null,
+    leadingToolbarContent: (@Composable () -> Unit)? = null,
     /**
      * Window-global commands (Studio's mode, panel and undo keys) bound in the detached timeline
      * window. In the Story window the host binds them at its own focus root.
      */
-    var commandBindings: Modifier = Modifier,
-    var extraMenuContent: (@Composable MenuScope.() -> Unit)? = null,
+    commandBindings: Modifier = Modifier,
+    extraMenuContent: (@Composable MenuScope.() -> Unit)? = null,
     initialDocked: Boolean = false,
     initialDetachedVisible: Boolean = false,
     initialExpanded: Boolean = false,
@@ -204,6 +206,16 @@ class DocumentTimelineWindow(
     /** Called whenever the user drags or resets the stage/timeline split (persist it per deck). */
     onSplitFractionChanged: ((Float) -> Unit)? = null,
 ) : EaselWindow {
+    // Snapshot state, so the window follows a change that [rememberDocumentTimelineWindow] makes once
+    // the frame is applied (#228). They compare by identity: a lambda has no other equality.
+    var currentPresetProvider: () -> DeckThemePreset by mutableStateOf(currentPresetProvider, referentialEqualityPolicy())
+    var suppressShortcutsProvider: () -> Boolean by mutableStateOf(suppressShortcutsProvider, referentialEqualityPolicy())
+    var onReturnFocusToStage: (() -> Unit)? by mutableStateOf(onReturnFocusToStage, referentialEqualityPolicy())
+    var onGoToSlide: (() -> Unit)? by mutableStateOf(onGoToSlide, referentialEqualityPolicy())
+    var leadingToolbarContent: (@Composable () -> Unit)? by mutableStateOf(leadingToolbarContent, referentialEqualityPolicy())
+    var commandBindings: Modifier by mutableStateOf(commandBindings, referentialEqualityPolicy())
+    var extraMenuContent: (@Composable MenuScope.() -> Unit)? by mutableStateOf(extraMenuContent, referentialEqualityPolicy())
+
     /**
      * When `true`, the window never pulls focus back to the stage (text input, or focus on Studio
      * chrome rendered outside this decorator: App Bar, Theme sheet, Issues dock).
@@ -275,7 +287,7 @@ class DocumentTimelineWindow(
     var showStudioChrome: Boolean by mutableStateOf(showStudioChrome)
 
     /** Called whenever the user drags or resets the stage/timeline split (persist it per deck). */
-    var onSplitFractionChanged: ((Float) -> Unit)? = onSplitFractionChanged
+    var onSplitFractionChanged: ((Float) -> Unit)? by mutableStateOf(onSplitFractionChanged, referentialEqualityPolicy())
 
     var dockedInStoryWindow: Boolean by mutableStateOf(initialDocked)
     var detachedWindowVisible: Boolean by mutableStateOf(initialDetachedVisible)
@@ -743,37 +755,50 @@ fun rememberDocumentTimelineWindow(
     fullWindowOverlayContent: (@Composable () -> Unit)? = null,
     showStudioChrome: Boolean = true,
     onSplitFractionChanged: ((Float) -> Unit)? = null,
-): DocumentTimelineWindow = remember {
-    DocumentTimelineWindow(
-        controller = controller,
-        currentPresetProvider = currentPresetProvider,
-        suppressShortcutsProvider = suppressShortcutsProvider,
-        onReturnFocusToStage = onReturnFocusToStage,
-        onGoToSlide = onGoToSlide,
-        trailingPane = trailingPane,
-        leadingToolbarContent = leadingToolbarContent,
-        commandBindings = commandBindings,
-        extraMenuContent = extraMenuContent,
-        initialDocked = initialDocked,
-        initialExpanded = initialExpanded,
-    )
-}.also {
-    it.topBarContent = topBarContent
-    it.bottomDockHeaderLeading = bottomDockHeaderLeading
-    it.bottomDockHeaderTrailing = bottomDockHeaderTrailing
-    it.alternateBottomContent = alternateBottomContent
-    it.fullWindowOverlayContent = fullWindowOverlayContent
-    it.showStudioChrome = showStudioChrome
-    it.onSplitFractionChanged = onSplitFractionChanged
-    it.controller = controller
-    it.currentPresetProvider = currentPresetProvider
-    it.suppressShortcutsProvider = suppressShortcutsProvider
-    it.onReturnFocusToStage = onReturnFocusToStage
-    it.onGoToSlide = onGoToSlide
-    it.trailingPane = trailingPane
-    it.leadingToolbarContent = leadingToolbarContent
-    it.commandBindings = commandBindings
-    it.extraMenuContent = extraMenuContent
+): DocumentTimelineWindow {
+    val window = remember {
+        DocumentTimelineWindow(
+            controller = controller,
+            currentPresetProvider = currentPresetProvider,
+            suppressShortcutsProvider = suppressShortcutsProvider,
+            onReturnFocusToStage = onReturnFocusToStage,
+            onGoToSlide = onGoToSlide,
+            trailingPane = trailingPane,
+            leadingToolbarContent = leadingToolbarContent,
+            commandBindings = commandBindings,
+            extraMenuContent = extraMenuContent,
+            initialDocked = initialDocked,
+            initialExpanded = initialExpanded,
+            topBarContent = topBarContent,
+            bottomDockHeaderLeading = bottomDockHeaderLeading,
+            bottomDockHeaderTrailing = bottomDockHeaderTrailing,
+            alternateBottomContent = alternateBottomContent,
+            fullWindowOverlayContent = fullWindowOverlayContent,
+            showStudioChrome = showStudioChrome,
+            onSplitFractionChanged = onSplitFractionChanged,
+        )
+    }
+    // The fields change once the frame is applied, never while composing (#228). A field changes only
+    // when its argument does, so a host that sets one after this call keeps its value.
+    ApplyChangedArguments {
+        write(topBarContent) { window.topBarContent = it }
+        write(bottomDockHeaderLeading) { window.bottomDockHeaderLeading = it }
+        write(bottomDockHeaderTrailing) { window.bottomDockHeaderTrailing = it }
+        write(alternateBottomContent) { window.alternateBottomContent = it }
+        write(fullWindowOverlayContent) { window.fullWindowOverlayContent = it }
+        write(showStudioChrome) { window.showStudioChrome = it }
+        write(onSplitFractionChanged) { window.onSplitFractionChanged = it }
+        write(controller) { window.controller = it }
+        write(currentPresetProvider) { window.currentPresetProvider = it }
+        write(suppressShortcutsProvider) { window.suppressShortcutsProvider = it }
+        write(onReturnFocusToStage) { window.onReturnFocusToStage = it }
+        write(onGoToSlide) { window.onGoToSlide = it }
+        write(trailingPane) { window.trailingPane = it }
+        write(leadingToolbarContent) { window.leadingToolbarContent = it }
+        write(commandBindings) { window.commandBindings = it }
+        write(extraMenuContent) { window.extraMenuContent = it }
+    }
+    return window
 }
 
 /** The detached timeline's way back: docks it in the main window, like `F6` and the menu. */

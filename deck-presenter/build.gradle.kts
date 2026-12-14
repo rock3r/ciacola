@@ -12,5 +12,9 @@ kotlin {
             api(project(":storyboard"))
             api(project(":storyboard-easel"))
         }
+        getByName("desktopTest").dependencies {
+            @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
+            implementation(compose.uiTest)
+        }
     }
 }
