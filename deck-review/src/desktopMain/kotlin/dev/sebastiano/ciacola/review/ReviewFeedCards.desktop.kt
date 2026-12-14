@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -73,7 +74,6 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import org.jetbrains.jewel.ui.component.Tooltip
-import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -441,10 +441,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                         )
                     }
                 }
-                VerticalScrollbar(
-                    scrollState = listState,
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                )
+                StudioVerticalScrollbar(listState)
             }
             Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
             Text(

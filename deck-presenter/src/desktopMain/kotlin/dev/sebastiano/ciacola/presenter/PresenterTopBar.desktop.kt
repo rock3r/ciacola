@@ -33,6 +33,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -163,88 +165,98 @@ internal fun PresenterTopControlBar(
                         )
 
                         val deckTitle = controller.animatic.storyboard.title.ifBlank { "Untitled Deck" }
-                        // Weighted, so the stage status is measured first and never cut. Inside, the
-                        // slide label shows in full, the deck chip keeps a readable minimum before the
-                        // scene title shrinks, and hides when even that minimum does not fit.
-                        PresenterTitleSlots(modifier = Modifier.weight(1f, fill = false)) {
-                            Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                ) {
+                        // The titles, the stage status and the curtain chip mix three text sizes. They
+                        // share one baseline, and the group stays centred on the icon buttons (#220).
+                        Row(
+                            modifier = Modifier.weight(1f, fill = false),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            // Weighted, so the stage status is measured first and never cut. Inside, the
+                            // slide label shows in full, the deck chip keeps a readable minimum before the
+                            // scene title shrinks, and hides when even that minimum does not fit.
+                            PresenterTitleSlots(modifier = Modifier.weight(1f, fill = false).alignByBaseline()) {
+                                Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = deckTitle,
+                                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                            color = globalColors.text.normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .widthAtMostBarFraction(barWidth, windowInfo, DECK_TITLE_MAX_WIDTH_FRACTION)
+                                                .testTag("ciacola-presenter-deck-title"),
+                                        )
+                                    }
+                                }
+
+                                // The deck title is always reachable here, also when its chip is hidden.
+                                Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
                                     Text(
-                                        text = deckTitle,
-                                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                        text = slideLabel,
+                                        style = JewelTheme.typography.medium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFeatureSettings = "tnum",
+                                        ),
                                         color = globalColors.text.normal,
                                         maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.testTag("ciacola-presenter-slide-beat"),
+                                    )
+                                }
+
+                                Tooltip(tooltip = { Text(sceneTitle) }) {
+                                    Text(
+                                        text = "· $sceneTitle",
+                                        style = JewelTheme.typography.medium,
+                                        color = globalColors.text.info,
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .widthAtMostBarFraction(barWidth, windowInfo, DECK_TITLE_MAX_WIDTH_FRACTION)
-                                            .testTag("ciacola-presenter-deck-title"),
+                                        modifier = Modifier.testTag("ciacola-presenter-scene-title"),
                                     )
                                 }
                             }
 
-                            // The deck title is always reachable here, also when its chip is hidden.
-                            Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
-                                Text(
-                                    text = slideLabel,
-                                    style = JewelTheme.typography.medium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = globalColors.text.normal,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.testTag("ciacola-presenter-slide-beat"),
-                                )
-                            }
+                            StageStatusIndicator(
+                                isTransitioning = isTransitioning,
+                                compact = compactStatus,
+                                palette = palette,
+                                // The compact dot has no text, so it centres on the titles instead.
+                                modifier = if (compactStatus) Modifier.align(Alignment.CenterVertically) else Modifier.alignByBaseline(),
+                            )
 
-                            Tooltip(tooltip = { Text(sceneTitle) }) {
-                                Text(
-                                    text = "· $sceneTitle",
-                                    style = JewelTheme.typography.medium,
-                                    color = globalColors.text.info,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("ciacola-presenter-scene-title"),
-                                )
-                            }
-                        }
-
-                        StageStatusIndicator(
-                            isTransitioning = isTransitioning,
-                            compact = compactStatus,
-                            palette = palette,
-                        )
-
-                        if (controller.curtain != StageCurtain.None) {
-                            val curtainLabel = when (controller.curtain) {
-                                StageCurtain.Blackout -> "Blackout"
-                                StageCurtain.Whiteout -> "Whiteout"
-                                StageCurtain.None -> ""
-                            }
-                            Tooltip(
-                                tooltip = {
-                                    ShortcutTooltipContent("Click to resume the live stage", keymap.shortcutText(StudioActions.Cancel))
-                                },
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(palette.curtainActiveBg)
-                                        .border(1.dp, palette.curtainActiveBorder, RoundedCornerShape(4.dp))
-                                        .clickable { controller.clearCurtain() }
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                        .testTag("ciacola-presenter-curtain-pill"),
+                            if (controller.curtain != StageCurtain.None) {
+                                val curtainLabel = when (controller.curtain) {
+                                    StageCurtain.Blackout -> "Blackout"
+                                    StageCurtain.Whiteout -> "Whiteout"
+                                    StageCurtain.None -> ""
+                                }
+                                Tooltip(
+                                    tooltip = {
+                                        ShortcutTooltipContent("Click to resume the live stage", keymap.shortcutText(StudioActions.Cancel))
+                                    },
+                                    modifier = Modifier.alignByBaseline(),
                                 ) {
-                                    Text(
-                                        text = curtainLabel,
-                                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                                        color = palette.curtainActiveInk,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(palette.curtainActiveBg)
+                                            .border(1.dp, palette.curtainActiveBorder, RoundedCornerShape(4.dp))
+                                            .clickable { controller.clearCurtain() }
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                            .testTag("ciacola-presenter-curtain-pill"),
+                                    ) {
+                                        Text(
+                                            text = curtainLabel,
+                                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                            color = palette.curtainActiveInk,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -319,17 +331,26 @@ internal fun PresenterTopControlBar(
             // Row 2: Glanceable Wall Clock, Elapsed Timer (T/R), Target Duration (-5m/+5m), Remaining & Pace.
             // On a narrow window the Target group moves below the timer instead of crowding it.
             TimerRowLayout(modifier = Modifier.fillMaxWidth().testTag("ciacola-presenter-timer-row")) {
+                // Text items share one baseline (#220); the divider and icon buttons stay centred.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    LabeledReadout(label = "Clock", labelTestTag = "ciacola-presenter-wall-clock-label") {
+                    LabeledReadout(
+                        label = "Clock",
+                        labelTestTag = "ciacola-presenter-wall-clock-label",
+                        modifier = Modifier.alignByBaseline(),
+                    ) {
                         PresenterWallClockText(clock)
                     }
 
                     Divider(Orientation.Vertical, Modifier.height(18.dp))
 
-                    LabeledReadout(label = "Elapsed", labelTestTag = "ciacola-presenter-elapsed-label") {
+                    LabeledReadout(
+                        label = "Elapsed",
+                        labelTestTag = "ciacola-presenter-elapsed-label",
+                        modifier = Modifier.alignByBaseline(),
+                    ) {
                         PresenterElapsedText(clock)
                     }
 
@@ -345,7 +366,10 @@ internal fun PresenterTopControlBar(
                             tooltip = { ShortcutTooltipContent(timerToggleLabel, timerToggleShortcut) },
                         )
                     } else {
-                        Tooltip(tooltip = { ShortcutTooltipContent(timerToggleLabel, timerToggleShortcut) }) {
+                        Tooltip(
+                            tooltip = { ShortcutTooltipContent(timerToggleLabel, timerToggleShortcut) },
+                            modifier = Modifier.alignByBaseline(),
+                        ) {
                             OutlinedButton(
                                 onClick = { controller.timer.togglePlayPause() },
                                 modifier = Modifier.testTag("ciacola-presenter-timer-play-pause"),
@@ -364,15 +388,13 @@ internal fun PresenterTopControlBar(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+                // Every item here carries text, so the whole group shares one baseline (#220).
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Target",
                         style = JewelTheme.typography.small,
                         color = studioSecondaryTextColor(JewelTheme.isDark),
-                        modifier = Modifier.testTag("ciacola-presenter-target-label"),
+                        modifier = Modifier.alignByBaseline().testTag("ciacola-presenter-target-label"),
                     )
 
                     PresenterToolbarButton(
@@ -380,6 +402,7 @@ internal fun PresenterTopControlBar(
                         tooltip = "Decrease target duration by 5 minutes",
                         testTag = "ciacola-presenter-target-dec",
                         enabled = controller.timer.targetDurationMinutes > PresenterTimerState.MIN_TARGET_MINUTES,
+                        modifier = Modifier.alignByBaseline(),
                         onClick = { controller.timer.adjustTargetMinutes(-PresenterTimerState.TARGET_STEP_MINUTES) },
                     )
 
@@ -390,7 +413,7 @@ internal fun PresenterTopControlBar(
                             fontWeight = FontWeight.SemiBold,
                         ),
                         color = globalColors.text.normal,
-                        modifier = Modifier.testTag("ciacola-presenter-target-duration"),
+                        modifier = Modifier.alignByBaseline().testTag("ciacola-presenter-target-duration"),
                     )
 
                     PresenterToolbarButton(
@@ -398,10 +421,16 @@ internal fun PresenterTopControlBar(
                         tooltip = "Increase target duration by 5 minutes",
                         testTag = "ciacola-presenter-target-inc",
                         enabled = controller.timer.targetDurationMinutes < PresenterTimerState.MAX_TARGET_MINUTES,
+                        modifier = Modifier.alignByBaseline(),
                         onClick = { controller.timer.adjustTargetMinutes(PresenterTimerState.TARGET_STEP_MINUTES) },
                     )
 
-                    PresenterPaceReadout(controller = controller, clock = clock, palette = palette)
+                    PresenterPaceReadout(
+                        controller = controller,
+                        clock = clock,
+                        palette = palette,
+                        modifier = Modifier.alignByBaseline(),
+                    )
                 }
             }
         }
@@ -444,6 +473,7 @@ private fun PresenterPaceReadout(
     controller: PresenterController,
     clock: PresenterClock,
     palette: PresenterStatusPalette,
+    modifier: Modifier = Modifier,
 ) {
     val elapsedSeconds = clock.elapsedSeconds.value
     val pace = controller.timer.paceStatus(
@@ -458,6 +488,7 @@ private fun PresenterPaceReadout(
         ),
         pace = pace,
         palette = palette,
+        modifier = modifier,
     )
 }
 
@@ -489,10 +520,20 @@ private fun PresenterTitleSlots(modifier: Modifier = Modifier, content: @Composa
         val height = listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).maxOf { it.height }
         val width = listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).sumOf { it.width } +
             gap * (listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable).size - 1)
-        layout(width, height) {
+        // The chip, the label and the scene title use three text sizes: they share one baseline (#220).
+        val placed = listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable)
+        val baselines = placed.map { it[FirstBaseline].takeIf { line -> line != AlignmentLine.Unspecified } }
+        val tops = if (baselines.all { it != null }) {
+            val shared = baselines.maxOf { it!! }
+            baselines.map { shared - it!! }
+        } else {
+            placed.map { (height - it.height) / 2 }
+        }
+        val alignedHeight = placed.indices.maxOf { tops[it] + placed[it].height }
+        layout(width, alignedHeight) {
             var x = 0
-            for (placeable in listOfNotNull(chipPlaceable, labelPlaceable, scenePlaceable)) {
-                placeable.placeRelative(x, (height - placeable.height) / 2)
+            placed.forEachIndexed { index, placeable ->
+                placeable.placeRelative(x, tops[index])
                 x += placeable.width + gap
             }
         }
@@ -515,9 +556,23 @@ private fun TimerRowLayout(modifier: Modifier = Modifier, content: @Composable (
         val width = constraints.maxWidth
         val oneLine = timer.width + TimerRowMinGap.roundToPx() + target.width <= width
         val lineGap = TimerRowLineGap.roundToPx()
-        val height = if (oneLine) maxOf(timer.height, target.height) else timer.height + lineGap + target.height
+        // On one line the two groups share the timer's baseline (#220).
+        val timerBaseline = timer[FirstBaseline]
+        val targetBaseline = target[FirstBaseline]
+        val baselinesKnown = timerBaseline != AlignmentLine.Unspecified && targetBaseline != AlignmentLine.Unspecified
+        val shared = if (baselinesKnown) maxOf(timerBaseline, targetBaseline) else 0
+        val timerTop = if (baselinesKnown) shared - timerBaseline else 0
+        val targetTop = if (baselinesKnown) shared - targetBaseline else 0
+        val height = when {
+            !oneLine -> timer.height + lineGap + target.height
+            baselinesKnown -> maxOf(timerTop + timer.height, targetTop + target.height)
+            else -> maxOf(timer.height, target.height)
+        }
         layout(width, height) {
-            if (oneLine) {
+            if (oneLine && baselinesKnown) {
+                timer.placeRelative(0, timerTop)
+                target.placeRelative(width - target.width, targetTop)
+            } else if (oneLine) {
                 timer.placeRelative(0, (height - timer.height) / 2)
                 target.placeRelative(width - target.width, (height - target.height) / 2)
             } else {
@@ -538,6 +593,7 @@ private fun StageStatusIndicator(
     isTransitioning: Boolean,
     compact: Boolean,
     palette: PresenterStatusPalette,
+    modifier: Modifier = Modifier,
 ) {
     val dotColor = if (isTransitioning) palette.transitioning else palette.ready
     val textColor = if (isTransitioning) palette.transitioningInk else palette.readyInk
@@ -568,7 +624,11 @@ private fun StageStatusIndicator(
             }
         }
     }
-    if (compact) Tooltip(tooltip = { Text(label) }) { indicator() } else indicator()
+    if (compact) {
+        Tooltip(tooltip = { Text(label) }, modifier = modifier) { indicator() }
+    } else {
+        Box(modifier) { indicator() }
+    }
 }
 
 @Composable
@@ -576,6 +636,7 @@ private fun PaceStatusPill(
     remainingText: String,
     pace: PaceStatus,
     palette: PresenterStatusPalette,
+    modifier: Modifier = Modifier,
 ) {
     val (accent, ink) = when (pace) {
         PaceStatus.OnPace -> palette.onPace to palette.onPaceInk
@@ -584,7 +645,7 @@ private fun PaceStatusPill(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(4.dp))
             .background(accent.copy(alpha = 0.14f))
             .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
@@ -685,19 +746,21 @@ internal fun presenterStageStatusCompact(barWidth: Dp): Boolean = barWidth < Pre
 private fun LabeledReadout(
     label: String,
     labelTestTag: String,
+    modifier: Modifier = Modifier,
     readout: @Composable () -> Unit,
 ) {
+    // The small label sits on the larger readout's baseline, not on its centre line (#220).
     Row(
-        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
             text = label,
             style = JewelTheme.typography.small,
             color = studioSecondaryTextColor(JewelTheme.isDark),
-            modifier = Modifier.testTag(labelTestTag),
+            modifier = Modifier.alignByBaseline().testTag(labelTestTag),
         )
-        readout()
+        Box(Modifier.alignByBaseline()) { readout() }
     }
 }
 
@@ -717,6 +780,7 @@ internal fun PresenterToolbarButton(
     showTooltip: Boolean = true,
     palette: PresenterStatusPalette? = null,
     trailingIcon: IconKey? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val globalColors = JewelTheme.globalColors
@@ -762,7 +826,7 @@ internal fun PresenterToolbarButton(
             }
         }
     }
-    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }, enabled = showTooltip) { buttonContent() }
+    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }, modifier = modifier, enabled = showTooltip) { buttonContent() }
 }
 
 /** Stock Jewel menu routing the audience stage to a display, or swapping the two screens. */

@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
+import dev.sebastiano.ciacola.ui.StudioScrollGutter
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
 import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
@@ -89,7 +91,6 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.VerticalScrollbar
 
 internal val DOC_TRACK_ROW_HEIGHT_DP = 30.dp
 internal val DOC_SUB_ROW_HEIGHT_DP = 24.dp
@@ -895,7 +896,7 @@ fun DocumentTimelineMotionInspector(
                 modifier = Modifier
                     .fillMaxSize()
                     .verticalScroll(scroll)
-                    .padding(end = 8.dp, bottom = 32.dp)
+                    .padding(end = StudioScrollGutter.ContentEnd, bottom = 32.dp)
                     .testTag("ciacola-doc-timeline-inspector"),
             ) {
                 DocumentTimelineRightInspector(controller = controller)
@@ -920,10 +921,7 @@ fun DocumentTimelineMotionInspector(
                         .testTag("ciacola-doc-animate-bottom-fade"),
                 )
             }
-            VerticalScrollbar(
-                scrollState = scroll,
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp, horizontal = 2.dp),
-            )
+            StudioVerticalScrollbar(scroll)
         }
     }
 }
