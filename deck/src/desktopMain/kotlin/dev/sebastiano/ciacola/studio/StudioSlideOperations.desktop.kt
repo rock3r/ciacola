@@ -37,8 +37,9 @@ internal const val LAST_PLAYING_SLIDE_MESSAGE: String = "A deck needs at least o
 
 private fun DeckDocument.slide(id: String): SlideSpec? = slides.firstOrNull { it.id == id }
 
-private fun slideName(slide: SlideSpec?, fallback: String): String =
-    slide?.title?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "“$fallback”"
+/** The slide's title in quotes, or `slide N` by its place in the deck: never its raw id (#180). */
+private fun DeckDocument.slideName(slide: SlideSpec): String =
+    slide.title?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "slide ${slides.indexOf(slide) + 1}"
 
 /**
  * Presents [slideId] on its first build step, with nothing selected (as after Insert Slide).
@@ -198,7 +199,7 @@ private fun skippedSlidesAfter(document: DeckDocument, slideId: String): List<Sl
  */
 internal fun StudioWorkspaceController.skippedSlideMenuItems(): List<Pair<String, () -> Unit>> =
     store.document.slides.withIndex().filter { it.value.skipped }.map { (index, slide) ->
-        "${index + 1}. ${slideName(slide, slide.id).removeSurrounding("“", "”")}" to { setSlideSkipped(false, slide.id); Unit }
+        "${index + 1}. ${slide.title?.takeIf { it.isNotBlank() } ?: "Slide ${index + 1}"}" to { setSlideSkipped(false, slide.id); Unit }
     }
 
 /**
@@ -227,7 +228,7 @@ internal fun StudioWorkspaceController.slideMenuEntries(slideId: String): List<C
             listOf(entry(StudioActions.SkipSlide, enabled = DeckSlideEdits.canSkipSlide(doc, slideId)) { setSlideSkipped(true, slideId) }) +
                 skippedSlidesAfter(doc, slideId).map { skipped ->
                     CiacolaContextMenuEntry.Action(
-                        label = "Unskip ${slideName(skipped, skipped.id)}",
+                        label = "Unskip ${doc.slideName(skipped)}",
                         testTag = "ciacola-slide-menu-unskip-${skipped.id}",
                     ) { setSlideSkipped(false, skipped.id) }
                 },

@@ -80,7 +80,7 @@ internal fun fontAxisSliderModels(
     FontAxisSliderModel(
         axis = axis,
         label = FontAxes.displayName(axis),
-        tooltip = "Axis '${axis.tag.trimEnd()}': ${fmt(axis.minValue)} to ${fmt(axis.maxValue)}, default ${fmt(axis.defaultValue)}",
+        tooltip = "${fmt(axis.minValue)} to ${fmt(axis.maxValue)}, default ${fmt(axis.defaultValue)}",
         value = (values[axis.tag] ?: axis.defaultValue.toDouble()).coerceIn(lo, hi),
         modified = axis.tag in modifiedTags,
         decimals = decimals,
@@ -89,7 +89,8 @@ internal fun fontAxisSliderModels(
 
 /**
  * Font-driven axis sliders: one row per axis the selected face exposes, labelled for humans with
- * the raw tag in a tooltip. Renders nothing for static fonts. Each drag runs inside one gesture
+ * the range and default in a tooltip (never the OpenType tag, #180). Renders nothing for static
+ * fonts. Each drag runs inside one gesture
  * ([onGestureStart] / [onGestureEnd]) so it commits as a single undo step.
  */
 @Composable

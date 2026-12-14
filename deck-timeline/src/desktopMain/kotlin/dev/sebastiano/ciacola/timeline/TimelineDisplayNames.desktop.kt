@@ -76,12 +76,14 @@ internal object TimelineDisplayNames {
     }
 
     /**
-     * Readable node name: the whole text for text nodes (up to [NODE_NAME_MAX_CHARS]; rows cut it
-     * by their width, #515), specimen label for specimens, and a
-     * humanized kind or id for everything else (`Rectangle`, `Image`, `Arrow`).
+     * Readable node name: the author's name when it has one, else the whole text for text nodes
+     * (up to [NODE_NAME_MAX_CHARS]; rows cut it by their width, #515), the specimen label for
+     * specimens, and a humanized kind or id for everything else (`Rectangle`, `Image`, `Arrow`).
      */
     fun nodeName(node: NodeSpec?, nodeId: String, specimens: DeckSpecimenRegistry = DeckSpecimenRegistry.Empty): String {
         if (node == null) return humanizeId(nodeId)
+        // The author's own name wins, as in the Design tab and Layers (#180).
+        node.name?.trim()?.takeIf { it.isNotEmpty() }?.let { return excerpt(it, maxChars = NODE_NAME_MAX_CHARS) }
         node.text?.value?.plainText?.let(::stripMarkdownPunctuation)?.takeIf { it.isNotBlank() }
             ?.let { return excerpt(it, maxChars = NODE_NAME_MAX_CHARS) }
         if (node.code != null) return "Code · ${humanizeId(nodeId)}"

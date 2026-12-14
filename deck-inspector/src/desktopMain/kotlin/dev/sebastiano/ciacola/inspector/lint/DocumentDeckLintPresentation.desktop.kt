@@ -166,9 +166,23 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
             } else {
                 issue.detail.substringAfter(": ", issue.detail).trim()
             }
-            body.replaceFirstChar { it.uppercaseChar() }
+            namesForQuotedNodeIds(body, document, issue.slideId)
+                .replaceFirstChar { it.uppercaseChar() }
                 .let { if (it.endsWith('.')) it else "$it." }
         }
+    }
+}
+
+/**
+ * Replaces each quoted node id in a lint [detail] (`'hero-title'`, `'s1/hero-title'`) with the
+ * element's display name in curly quotes, so the Issues panel never shows a raw id (#180). Quoted
+ * text that names no element on the slide stays as it is.
+ */
+internal fun namesForQuotedNodeIds(detail: String, document: DeckDocument?, slideId: String): String {
+    val slide = document?.slides?.firstOrNull { it.id == slideId } ?: return detail
+    return QUOTED_IDS.replace(detail) { match ->
+        val node = DocumentThemeResolver.findNode(slide.nodes, match.groupValues[1].substringAfterLast('/'))
+        if (node != null) quoted(InspectorDisplayNames.nodeDisplayName(node)) else match.value
     }
 }
 

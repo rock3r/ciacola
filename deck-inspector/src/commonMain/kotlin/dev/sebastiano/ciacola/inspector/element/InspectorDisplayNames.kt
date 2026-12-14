@@ -7,8 +7,8 @@ import dev.sebastiano.ciacola.document.NodeSpec
 /**
  * Plain display names for nodes shown in the Design inspector (Layers tree, headers, issues).
  *
- * Raw document IDs never appear in primary labels; they live in tooltips and the copyable
- * `slideId/nodeId` row instead.
+ * Raw document IDs never appear in labels, tooltips or undo names. Only the App Bar's
+ * `⋯ ▸ Developer` submenu copies the `slideId/nodeId` reference (#180).
  */
 object InspectorDisplayNames {
 
@@ -40,4 +40,7 @@ object InspectorDisplayNames {
 
     /** `elevatedSurface` / `on-accent` / `chip_background` → `Elevated Surface` / `On Accent` / `Chip Background`. */
     fun humanizeIdentifier(raw: String): String = DeckDisplayNames.tokenDisplayName(raw)
+
+    /** A document key as lower-case words for an undo name: `strokeWidth` → `stroke width` (#180). */
+    fun fieldWords(key: String): String = humanizeIdentifier(key).lowercase()
 }

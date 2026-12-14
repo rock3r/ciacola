@@ -34,21 +34,31 @@ import org.jetbrains.jewel.ui.component.Tooltip
 
 // ── Controller edits ─────────────────────────────────────────────────────────────────────────────
 
+/** Sets or resets the target of axis [tag]; the undo label names it by [axisName], never by its OpenType tag (#180). */
 internal fun DocumentTimelineController.setChangeAxisTarget(
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
     tag: String,
+    axisName: String,
     value: Double?,
     useActiveGesture: Boolean = false,
-): Boolean = applyDocumentMutation(if (value == null) "Reset axis $tag target" else "Set axis $tag target", useActiveGesture) { doc ->
+): Boolean = applyDocumentMutation(
+    if (value == null) "Reset ${axisName.lowercase(Locale.US)} target" else "Set ${axisName.lowercase(Locale.US)} target",
+    useActiveGesture,
+) { doc ->
     DocumentTimelineAxisEdits.setChangeAxisTarget(doc, ref.slideId, ref.nodeId, ref.buildIndex, tag, value)
 }
 
+/** Sets or resets effect argument [name]; the undo label uses [label], the name the inspector shows. */
 internal fun DocumentTimelineController.setAxisPresetArg(
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
     name: String,
     value: JsonPrimitive?,
     useActiveGesture: Boolean = false,
-): Boolean = applyDocumentMutation(if (value == null) "Reset $name" else "Set $name", useActiveGesture) { doc ->
+    label: String = TimelineDisplayNames.humanizeId(name),
+): Boolean = applyDocumentMutation(
+    if (value == null) "Reset ${label.lowercase(Locale.US)}" else "Set ${label.lowercase(Locale.US)}",
+    useActiveGesture,
+) { doc ->
     DocumentTimelineAxisEdits.setEffectArg(doc, ref.slideId, ref.nodeId, ref.buildIndex, name, value)
 }
 
@@ -92,9 +102,9 @@ internal fun BuildAxesInspectorSection(
                     enabled = !readOnly,
                     tag = "track-axis-${axis.tag.trimEnd()}",
                     onBegin = { controller.beginGesture("Animate ${FontAxes.displayName(axis)}") },
-                    onChange = { v -> controller.setChangeAxisTarget(ref, axis.tag, v, useActiveGesture = true) },
+                    onChange = { v -> controller.setChangeAxisTarget(ref, axis.tag, FontAxes.displayName(axis), v, useActiveGesture = true) },
                     onCommit = { controller.commitActiveGesture() },
-                    onReset = { controller.setChangeAxisTarget(ref, axis.tag, null) },
+                    onReset = { controller.setChangeAxisTarget(ref, axis.tag, FontAxes.displayName(axis), null) },
                 )
             }
             Text(
@@ -150,10 +160,12 @@ internal fun BuildAxesInspectorSection(
                     modified = raw != null,
                     enabled = !readOnly,
                     tag = "track-axis-arg-$name",
-                    onBegin = { controller.beginGesture("Adjust ${spec?.label ?: name}") },
-                    onChange = { v -> controller.setAxisPresetArg(ref, name, JsonPrimitive(v), useActiveGesture = true) },
+                    onBegin = { controller.beginGesture("Adjust ${spec?.label ?: DocumentTimelineAxisEdits.axisUnitArgLabel(name).lowercase(Locale.US)}") },
+                    onChange = { v ->
+                        controller.setAxisPresetArg(ref, name, JsonPrimitive(v), useActiveGesture = true, label = DocumentTimelineAxisEdits.axisUnitArgLabel(name))
+                    },
                     onCommit = { controller.commitActiveGesture() },
-                    onReset = { controller.setAxisPresetArg(ref, name, null) },
+                    onReset = { controller.setAxisPresetArg(ref, name, null, label = DocumentTimelineAxisEdits.axisUnitArgLabel(name)) },
                 )
             }
         }

@@ -429,7 +429,10 @@ internal fun DocumentTextSection(
                 controller.setTextProperty("axes", buildJsonObject { put(tag, value) }, useActiveGesture = true)
             },
             onGestureEnd = { controller.commitGesture() },
-            onReset = { tag -> controller.resetPropertyAtCurrentBeat("Reset text axis $tag", listOf("text", "axes", tag)) },
+            onReset = { tag ->
+                val name = nodeAxes.firstOrNull { it.tag == tag }?.let(FontAxes::displayName) ?: "axis"
+                controller.resetPropertyAtCurrentBeat("Reset text $name", listOf("text", "axes", tag))
+            },
         )
     }
 }

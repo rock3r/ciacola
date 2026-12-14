@@ -91,8 +91,8 @@ internal fun BuildTintInspectorSection(
                 placeholder = "accent",
                 enabled = !readOnly,
                 tag = "track-tint-${spec.name}",
-                onCommit = { v -> controller.setAxisPresetArg(ref, spec.name, JsonPrimitive(v)) },
-                onReset = { controller.setAxisPresetArg(ref, spec.name, null) },
+                onCommit = { v -> controller.setAxisPresetArg(ref, spec.name, JsonPrimitive(v), label = spec.label) },
+                onReset = { controller.setAxisPresetArg(ref, spec.name, null, label = spec.label) },
             )
         }
         Text(

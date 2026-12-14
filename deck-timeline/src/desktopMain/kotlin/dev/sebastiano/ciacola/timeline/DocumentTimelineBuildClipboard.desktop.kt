@@ -231,7 +231,7 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
             enabled = canPaste,
         )
     }
-    val caption = report ?: copied?.let { "Holding ${it.builds.size} animations from ${TimelineDisplayNames.humanizeId(it.sourceNodeId)} (${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)." }
+    val caption = report ?: copied?.let { "Holding ${it.builds.size} animations from ${stageNodeName(controller, it.sourceSlideId, it.sourceNodeId)} (${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)." }
     if (caption != null) {
         Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
     }
