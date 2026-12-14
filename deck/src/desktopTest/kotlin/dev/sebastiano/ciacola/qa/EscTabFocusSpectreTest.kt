@@ -20,9 +20,9 @@ import org.junit.Assume.assumeTrue
  * back; Space and K play and pause with the timeline tracks collapsed.
  *
  * The test runs [EscTabFocusScenario] in a separate JVM, on a copy of the `jewel-talk-2024` deck, once
- * with Studio in its dark theme and once in its light theme. The scenario starts the real application
- * (`main`) and drives it with real keyboard and mouse input from `java.awt.Robot`, reading Studio's
- * keys from the app's keymap. See [SlideCommandsShowTheirSlideSpectreTest] for why it needs its own JVM.
+ * with Studio in its dark theme and Reduce motion on, and once in its light theme and Reduce motion
+ * off. The scenario starts the real application (`main`) and drives it with real keyboard and mouse
+ * input from `java.awt.Robot`, reading Studio's keys from the app's keymap. See [SlideCommandsShowTheirSlideSpectreTest] for why it needs its own JVM.
  *
  * Real input needs a real, focusable app window, so the test runs only with
  * `-Pciacola.sckRecording=true`, and it takes over the screen while it runs:
@@ -53,6 +53,7 @@ class EscTabFocusSpectreTest {
             .directory(root)
             .redirectErrorStream(true)
             .redirectOutput(output)
+            .apply { environment()["CIACOLA_REDUCE_MOTION"] = if (light) "off" else "on" }
             .start()
         try {
             val finished = process.waitFor(SCENARIO_WAIT_SECONDS, TimeUnit.SECONDS)
