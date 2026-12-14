@@ -42,7 +42,7 @@ import org.jetbrains.jewel.ui.typography
 
 /**
  * The App Bar's issues button: error, warning and (with Insights) insight counts, each after its
- * icon, or `Check` before the deck has been checked.
+ * icon, or `Issues` before the deck has been checked. Its copy comes from [issuesBadgeCopy].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -70,24 +70,12 @@ internal fun IssuesBadgeButton(
         else -> Color.Transparent
     }
     val hasCopyError = copyInsightsError != null
-    val description = if (audited) {
-        if (insightCount != null) {
-            if (hasCopyError) {
-                "$errorCount errors, $warningCount warnings, $insightCount insights — copy check failed: $copyInsightsError"
-            } else {
-                "$errorCount errors, $warningCount warnings, $insightCount insights"
-            }
-        } else {
-            "$errorCount errors, $warningCount warnings"
-        }
-    } else {
-        "Not yet checked — open Issues and click Check deck"
-    }
-    val tooltipText = "Issues: $description"
+    val copy = issuesBadgeCopy(errorCount, warningCount, insightCount, audited, copyInsightsError, toggled)
     ShortcutTooltip(
-        description = if (toggled) "Hide issues" else "Show issues",
-        shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
-        detail = tooltipText,
+        description = copy.tooltipTitle,
+        // The shortcut only shows or hides the dock, so it is shown only where the click does the same.
+        shortcut = if (audited) StudioKeymap.Default.shortcutText(StudioActions.Issues) else null,
+        detail = copy.tooltipDetail,
     ) {
         Row(
             modifier = Modifier
@@ -103,7 +91,7 @@ internal fun IssuesBadgeButton(
                     onClick = { activation.run(onClick, onRestoreStageFocus, restoreBefore = false) },
                 )
                 .semantics {
-                    contentDescription = tooltipText
+                    contentDescription = copy.accessibleName
                     stateDescription = if (toggled) "Open" else "Closed"
                 }
                 .padding(horizontal = if (compact) 5.dp else 7.dp)
@@ -144,7 +132,7 @@ internal fun IssuesBadgeButton(
             } else {
                 Icon(key = AllIconsKeys.General.InspectionsEye, contentDescription = null, modifier = Modifier.size(14.dp))
                 Text(
-                    text = "Check",
+                    text = ISSUES_BADGE_LABEL,
                     style = JewelTheme.typography.regular,
                     color = globalColors.text.normal,
                     modifier = Modifier.testTag("ciacola-app-bar-issues-unchecked"),
@@ -177,3 +165,43 @@ private fun IssueCountIcon(key: IconKey, count: Int, tag: String) {
  * yellow fill becomes grey, like the neutral icons around it.
  */
 private val NeutralIconColorFilter by lazy { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
+
+/** The badge's label before the deck has been checked: the same noun as the dock it opens (#190). */
+internal const val ISSUES_BADGE_LABEL = "Issues"
+
+/** The Issues badge's tooltip and accessible name. */
+internal data class IssuesBadgeCopy(val tooltipTitle: String, val tooltipDetail: String, val accessibleName: String)
+
+/**
+ * The Issues badge's copy (#190). Before the first check, a click checks the deck and opens Issues,
+ * and the tooltip says so. After a check, the tooltip spells out what each number counts.
+ */
+internal fun issuesBadgeCopy(
+    errorCount: Int,
+    warningCount: Int,
+    insightCount: Int?,
+    audited: Boolean,
+    copyInsightsError: String?,
+    open: Boolean,
+): IssuesBadgeCopy {
+    if (!audited) {
+        return IssuesBadgeCopy(
+            tooltipTitle = "Check deck",
+            tooltipDetail = "Not checked yet. Click to check the whole deck and show the issues.",
+            accessibleName = "Issues: not checked yet. Check deck",
+        )
+    }
+    val counts = buildList {
+        add(countOf(errorCount, "error"))
+        add(countOf(warningCount, "warning"))
+        if (insightCount != null) add(countOf(insightCount, "insight"))
+    }.joinToString(", ")
+    val detail = if (insightCount != null && copyInsightsError != null) "$counts. Copy check failed: $copyInsightsError" else counts
+    return IssuesBadgeCopy(
+        tooltipTitle = if (open) "Hide issues" else "Show issues",
+        tooltipDetail = detail,
+        accessibleName = "Issues: $detail",
+    )
+}
+
+private fun countOf(count: Int, noun: String): String = if (count == 1) "1 $noun" else "$count ${noun}s"

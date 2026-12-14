@@ -39,7 +39,7 @@ import org.jetbrains.jewel.ui.typography
 /**
  * The App Bar's right-hand actions, in display order. When the bar runs out of room they move into
  * `⋯` in [collapseRank] order (0 first). Presenter is the last to go; the inspector toggle goes before
- * Hector, Issues and Timeline because `⋯` always lists Show / Hide Inspector anyway. Save state never
+ * Issues and Timeline because `⋯` always lists Show / Hide Inspector anyway. Save state never
  * moves into `⋯`: a pinned slot (see `AppBarOverflowRow`'s `isPinned`) only loses its label, and an
  * unpinned save state simply leaves the bar. The agent status is always pinned: whether anybody is
  * listening must stay visible, so at worst it shrinks to its status dot.
@@ -50,7 +50,6 @@ internal enum class AppBarSlot(val collapseRank: Int) {
     Redo(2),
     Theme(1),
     Insert(5),
-    Hector(6),
     Issues(8),
     Agent(1),
     Timeline(7),
@@ -397,21 +396,45 @@ internal fun MenuScope.hiddenSlotItems(
                     )
                 }
             }
-            AppBarSlot.Hector -> {
-                item(slot, "Check Deck Insights", enabled = actions.onCheckDeckInsights != null && model.insightsLevel != InsightsLevel.Off) {
-                    actions.onCheckDeckInsights?.invoke()
+            AppBarSlot.Issues -> {
+                item(
+                    slot,
+                    if (model.issuesOpen) "Hide Issues" else "Show Issues",
+                    shortcut = keymap.shortcutText(StudioActions.Issues),
+                    onClick = actions.onToggleIssues,
+                )
+                // The Issues entry's Insights options, so they stay reachable when the entry is in `⋯`.
+                submenu(
+                    enabled = actions.onSelectInsightsLevel != null,
+                    submenu = {
+                        for (level in InsightsLevel.entries) {
+                            selectableItem(
+                                selected = model.insightsLevel == level,
+                                onClick = {
+                                    onDone()
+                                    actions.onSelectInsightsLevel?.invoke(level)
+                                },
+                            ) {
+                                Text(
+                                    insightsLevelLabel(level),
+                                    style = JewelTheme.typography.regular,
+                                    modifier = Modifier.testTag("ciacola-overflow-insights-level-${level.name.lowercase()}"),
+                                )
+                            }
+                        }
+                    },
+                ) {
+                    Text("Insights Level", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insights-level"))
                 }
+                selectableItem(selected = false, enabled = actions.onCheckDeckInsights != null && !model.isCheckingInsights, onClick = {
+                    onDone()
+                    actions.onCheckDeckInsights?.invoke()
+                }) { Text("Check Deck", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-check-deck")) }
                 selectableItem(selected = false, enabled = actions.onOpenInsightsSettings != null, onClick = {
                     onDone()
                     actions.onOpenInsightsSettings?.invoke()
-                }) { Text("Insights Settings…", style = JewelTheme.typography.regular) }
+                }) { Text("Insights Settings…", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insights-settings")) }
             }
-            AppBarSlot.Issues -> item(
-                slot,
-                if (model.issuesOpen) "Hide Issues" else "Show Issues",
-                shortcut = keymap.shortcutText(StudioActions.Issues),
-                onClick = actions.onToggleIssues,
-            )
             AppBarSlot.Timeline -> item(
                 slot,
                 if (model.timelineOpen) "Collapse Timeline Tracks" else "Expand Timeline Tracks",

@@ -2,7 +2,6 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioDividerColor
-import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
 import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
 import dev.sebastiano.ciacola.ui.isLit
@@ -10,7 +9,6 @@ import dev.sebastiano.ciacola.ui.splitterDpText
 import dev.sebastiano.ciacola.ui.studioSplitterSemantics
 import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
 import androidx.compose.ui.input.key.Key
-import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -18,12 +16,9 @@ import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.plainShortcutText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,8 +31,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -46,16 +39,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,8 +52,6 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorUi
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintPanel
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.timeline.DocumentTransportIconButton
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -146,11 +132,11 @@ internal fun StudioSideSheetFrame(
 }
 
 /**
- * Compact `Timeline | Issues` tab switcher rendered in the leading slot of the docked bottom split
- * (`DocumentTimelineWindow.bottomDockHeaderLeading`) so Timeline tracks and Issues share one split
- * pane instead of stacking two bottom panels.
+ * The `Timeline | Issues` tabs in the leading slot of the docked bottom split
+ * (`DocumentTimelineWindow.bottomDockHeaderLeading`), so Timeline tracks and Issues share one split
+ * pane instead of stacking two bottom panels. Jewel's stock
+ * [org.jetbrains.jewel.ui.component.TabStrip] (#152): one Tab stop, `←` / `→` switch the tab.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StudioBottomDockTabStrip(
     issuesActive: Boolean,
@@ -160,89 +146,32 @@ fun StudioBottomDockTabStrip(
     onSelectIssues: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val focusRingColor = rememberAccessibleFocusRingColor()
+    val keymap = StudioKeymap.Default
     // Counts live in the App Bar badge and the Issues filter pills; the tab is just `Issues`.
-    val issuesLabel = "Issues"
-    Row(
-        modifier = modifier
-            .selectableGroup()
-            .testTag("ciacola-bottom-dock-tabs"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        BottomDockTabChip(
-            label = "Timeline",
-            tooltip = if (issuesActive) "Show the timeline" else "Showing the timeline",
-            shortcut = StudioKeymap.Default.shortcutText(StudioActions.Timeline),
-            selected = !issuesActive,
-            focusRingColor = focusRingColor,
-            testTag = "ciacola-bottom-dock-tab-timeline",
-            onClick = onSelectTimeline,
-        )
-        BottomDockTabChip(
-            label = issuesLabel,
-            tooltip = if (issuesActive) "Showing issues" else "Show issues",
-            shortcut = StudioKeymap.Default.shortcutText(StudioActions.Issues),
-            selected = issuesActive,
-            focusRingColor = focusRingColor,
-            testTag = "ciacola-bottom-dock-tab-issues",
-            onClick = onSelectIssues,
-        )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun BottomDockTabChip(
-    label: String,
-    tooltip: String,
-    shortcut: String?,
-    selected: Boolean,
-    focusRingColor: Color,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    val globalColors = JewelTheme.globalColors
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(4.dp)
-    val bg = when {
-        selected -> globalColors.outlines.focused.copy(alpha = 0.16f)
-        hovered -> studioHoverFill()
-        else -> Color.Transparent
-    }
-    val border = if (selected) globalColors.outlines.focused else globalColors.borders.normal
-    ShortcutTooltip(tooltip, shortcut) {
-        Box(
-            modifier = Modifier
-                .height(24.dp)
-                .clip(shape)
-                .background(bg, shape)
-                .border(1.dp, border, shape)
-                .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Tab,
-                    onClick = onClick,
-                )
-                .semantics { this.selected = selected }
-                .padding(horizontal = 8.dp)
-                .testTag(testTag),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                style = JewelTheme.typography.regular.copy(
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    fontFeatureSettings = "tnum",
-                ),
-                color = if (selected) globalColors.text.normal else globalColors.text.info,
-                maxLines = 1,
-            )
-        }
-    }
+    StudioTabStrip(
+        tabs = listOf(
+            StudioTab(
+                label = "Timeline",
+                selected = !issuesActive,
+                tooltip = if (issuesActive) "Show the timeline" else "Showing the timeline",
+                shortcut = keymap.shortcutText(StudioActions.Timeline),
+                testTag = "ciacola-bottom-dock-tab-timeline",
+                onClick = onSelectTimeline,
+            ),
+            StudioTab(
+                label = "Issues",
+                selected = issuesActive,
+                tooltip = if (issuesActive) "Showing issues" else "Show issues",
+                shortcut = keymap.shortcutText(StudioActions.Issues),
+                testTag = "ciacola-bottom-dock-tab-issues",
+                onClick = onSelectIssues,
+            ),
+        ),
+        contentDescription = "Bottom panel tabs",
+        testTag = "ciacola-bottom-dock-tabs",
+        modifier = modifier.padding(horizontal = 2.dp),
+        tabHeight = 26.dp,
+    )
 }
 
 /**

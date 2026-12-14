@@ -445,7 +445,7 @@ class StudioEscTabFocusRulesTest {
     @Test
     fun `Esc closes the docked Issues tab from its header, the Issues tab or the Collapse button`() = runComposeUiTest {
         val workspace = showStudio(dockedIssues = true).workspace
-        for (header in listOf("ciacola-bottom-dock-tab-issues", "ciacola-issues-dock-close")) {
+        for (header in listOf("ciacola-bottom-dock-tabs", "ciacola-issues-dock-close")) {
             runOnIdle { workspace.issuesDockOpen = true }
             waitForIdle()
             onNodeWithTag(header, useUnmergedTree = true).requestFocus()

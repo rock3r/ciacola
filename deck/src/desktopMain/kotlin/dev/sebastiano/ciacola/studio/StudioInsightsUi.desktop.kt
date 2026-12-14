@@ -41,10 +41,11 @@ import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
-import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.OutlinedSplitButton
 import org.jetbrains.jewel.ui.component.PopupContainer
@@ -79,89 +80,116 @@ fun insightsLevelLabel(level: InsightsLevel): String = when (level) {
 }
 
 /**
- * Icon-only Hector App Bar button beside [IssuesBadgeButton] opening the compact Insights popup.
- * Neutral Jewel styling throughout; returns focus to the stage only when dismissing with pointer
- * or triggering immediate stage actions, preserving keyboard focus when opened via keyboard.
+ * The App Bar's one Issues entry (#190): the [IssuesBadgeButton], then a Jewel [IconActionButton]
+ * chevron that opens the Insights options popup (level, Check Deck / Check This Slide, visual
+ * critique, style guide and Configure…). There is no separate Hector button.
+ *
+ * Before the deck has been checked, a click on the badge checks the deck and opens the Issues dock.
+ * After that, it shows or hides the dock, as `F8` does.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun HectorAppBarButton(
+internal fun IssuesAppBarEntry(
     model: StudioAppBarModel,
     actions: StudioAppBarActions,
+    compact: Boolean,
     onRestoreStageFocus: () -> Unit,
 ) {
     var popupExpanded by remember { mutableStateOf(false) }
     val level = model.insightsLevel
-    val icon = hectorIconFor(level)
-    val levelName = insightsLevelLabel(level)
-    val tooltip = "Insights ($levelName)"
-
-    Box {
-        AppBarButton(
-            icon = icon,
-            label = null,
-            tooltip = tooltip,
-            toggled = popupExpanded,
-            showTooltip = !popupExpanded,
-            testTag = "ciacola-app-bar-hector",
-            onRestoreStageFocus = {},
-            onClick = { popupExpanded = !popupExpanded },
+    Row(
+        modifier = Modifier.testTag("ciacola-app-bar-issues-entry"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IssuesBadgeButton(
+            errorCount = model.errorCount,
+            warningCount = model.warningCount,
+            insightCount = if (model.issuesAudited && level != InsightsLevel.Off) model.insightCount else null,
+            audited = model.issuesAudited,
+            copyInsightsError = if (level == InsightsLevel.All) model.copyInsightsError else null,
+            toggled = model.issuesOpen,
+            compact = compact,
+            onRestoreStageFocus = onRestoreStageFocus,
+            onClick = { issuesBadgeClick(model, actions) },
         )
-        if (popupExpanded) {
-            HectorInsightsPopup(
-                level = level,
-                modelConfigured = model.insightsModelConfigured,
-                isChecking = model.isCheckingInsights,
-                copyInsightsError = model.copyInsightsError,
-                onSelectLevel = { chosen ->
-                    actions.onSelectInsightsLevel?.invoke(chosen)
-                },
-                onCheckDeck = {
-                    popupExpanded = false
-                    actions.onCheckDeckInsights?.invoke()
-                    onRestoreStageFocus()
-                },
-                onCheckSlide = {
-                    popupExpanded = false
-                    actions.onCheckSlideInsights?.invoke()
-                    onRestoreStageFocus()
-                },
-                onShowInIssues = {
-                    popupExpanded = false
-                    actions.onShowInsightsInIssues?.invoke()
-                },
-                onConfigure = {
-                    popupExpanded = false
-                    actions.onOpenInsightsSettings?.invoke()
-                },
-                onDismiss = { fromEscape ->
-                    popupExpanded = false
-                    if (fromEscape) onRestoreStageFocus()
-                },
-                visualCritiqueState = model.visualCritiqueState,
-                visualCritiqueAvailable = model.visualCritiqueAvailable,
-                onStartVisualCritique = { actions.onStartVisualCritique?.invoke() },
-                onCancelVisualCritique = { actions.onCancelVisualCritique?.invoke() },
-                trendSummary = model.insightsTrendSummary,
-                styleGuidePicker = model.styleGuidePicker,
-                styleGuideActions = actions.styleGuideActions?.let { picker ->
-                    StyleGuidePickerActions(
-                        onSelect = picker.onSelect,
-                        onImport = {
-                            popupExpanded = false
-                            picker.onImport()
-                        },
-                        onCreate = picker.onCreate,
-                        onShown = picker.onShown,
-                    )
-                },
+        Box {
+            val description = "Insights options"
+            IconActionButton(
+                key = AllIconsKeys.General.ChevronDown,
+                contentDescription = description,
+                onClick = { popupExpanded = !popupExpanded },
+                modifier = Modifier.testTag("ciacola-app-bar-insights-menu"),
+                tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
             )
+            if (popupExpanded) {
+                HectorInsightsPopup(
+                    level = level,
+                    modelConfigured = model.insightsModelConfigured,
+                    isChecking = model.isCheckingInsights,
+                    copyInsightsError = model.copyInsightsError,
+                    onSelectLevel = { chosen -> actions.onSelectInsightsLevel?.invoke(chosen) },
+                    onCheckDeck = {
+                        popupExpanded = false
+                        actions.onCheckDeckInsights?.invoke()
+                        onRestoreStageFocus()
+                    },
+                    onCheckSlide = {
+                        popupExpanded = false
+                        actions.onCheckSlideInsights?.invoke()
+                        onRestoreStageFocus()
+                    },
+                    onShowInIssues = {
+                        popupExpanded = false
+                        actions.onShowInsightsInIssues?.invoke()
+                    },
+                    onConfigure = {
+                        popupExpanded = false
+                        actions.onOpenInsightsSettings?.invoke()
+                    },
+                    onDismiss = { fromEscape ->
+                        popupExpanded = false
+                        if (fromEscape) onRestoreStageFocus()
+                    },
+                    visualCritiqueState = model.visualCritiqueState,
+                    visualCritiqueAvailable = model.visualCritiqueAvailable,
+                    onStartVisualCritique = { actions.onStartVisualCritique?.invoke() },
+                    onCancelVisualCritique = { actions.onCancelVisualCritique?.invoke() },
+                    trendSummary = model.insightsTrendSummary,
+                    styleGuidePicker = model.styleGuidePicker,
+                    styleGuideActions = actions.styleGuideActions?.let { picker ->
+                        StyleGuidePickerActions(
+                            onSelect = picker.onSelect,
+                            onImport = {
+                                popupExpanded = false
+                                picker.onImport()
+                            },
+                            onCreate = picker.onCreate,
+                            onShown = picker.onShown,
+                        )
+                    },
+                )
+            }
         }
     }
 }
 
 /**
+ * What a click on the Issues badge does. Before the first check it checks the deck and opens the
+ * dock, so the first click does what the badge says. After that it shows or hides the dock.
+ */
+internal fun issuesBadgeClick(model: StudioAppBarModel, actions: StudioAppBarActions) {
+    val checkDeck = actions.onCheckDeckInsights
+    if (model.issuesAudited || checkDeck == null) {
+        actions.onToggleIssues()
+        return
+    }
+    if (!model.isCheckingInsights) checkDeck()
+    if (!model.issuesOpen) actions.onShowInsightsInIssues?.invoke() ?: actions.onToggleIssues()
+}
+
+/**
  * Compact (~240 dp) IntelliJ-style Hector popup, built only from stock Jewel controls:
- * 1. Header (`Insights` + active Hector icon)
+ * 1. Header (`Insights`; the level shows in the control below, so no second icon)
  * 2. Jewel [SegmentedControl] for the level (`Off` | `Structure` | `All`); ←/→ change it
  * 3. Quiet inline row (`No model configured` + `Configure…` link) ONLY when `All` + unconfigured,
  *    or a concise plain-English error row when the latest copy check failed
@@ -238,22 +266,11 @@ fun HectorInsightsPopup(
                 .padding(vertical = HECTOR_POPUP_INSET),
             verticalArrangement = Arrangement.spacedBy(HECTOR_POPUP_GAP),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = HECTOR_POPUP_INSET),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(text = "Insights", fontWeight = FontWeight.SemiBold)
-                Icon(
-                    key = hectorIconFor(level),
-                    contentDescription = "Insights level: ${insightsLevelLabel(level)}",
-                    modifier = Modifier
-                        .size(16.dp)
-                        .testTag("ciacola-hector-popup-icon"),
-                )
-            }
+            Text(
+                text = "Insights",
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = HECTOR_POPUP_INSET),
+            )
 
             HectorLevelSegmentedControl(
                 selected = level,

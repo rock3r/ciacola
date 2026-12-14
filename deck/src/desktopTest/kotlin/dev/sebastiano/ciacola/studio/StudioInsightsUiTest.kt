@@ -24,6 +24,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
@@ -218,18 +219,18 @@ class StudioInsightsUiTest {
         waitForIdle()
 
         // HectorOff -> Insights segment hidden in Issues badge even when insightCount > 0 and audited.
-        onNodeWithTag("ciacola-app-bar-hector").assertIsDisplayed()
+        onNodeWithTag("ciacola-app-bar-insights-menu").assertIsDisplayed()
         onNodeWithTag("ciacola-app-bar-issues-errors", useUnmergedTree = true).assertTextEquals("2")
         onNodeWithTag("ciacola-app-bar-issues-warnings", useUnmergedTree = true).assertTextEquals("3")
         onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
 
-        // Unchecked -> Issues shows Check and hides Insights even when Structure is selected.
+        // Unchecked -> the badge shows the noun `Issues` and hides Insights even when Structure is selected.
         runOnIdle {
             level = InsightsLevel.Structure
             audited = false
         }
         waitForIdle()
-        onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertTextEquals("Check")
+        onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertTextEquals("Issues")
         onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
 
         // Active + checked -> shows `· ⓘ 4` cleanly; stays inside 1200dp and 640dp narrow widths.
@@ -237,9 +238,9 @@ class StudioInsightsUiTest {
         waitForIdle()
         onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertTextEquals("4")
         val bar = onNodeWithTag("ciacola-studio-app-bar").getBoundsInRoot()
-        val hector = onNodeWithTag("ciacola-app-bar-hector").getBoundsInRoot()
+        val hector = onNodeWithTag("ciacola-app-bar-insights-menu").getBoundsInRoot()
         val issues = onNodeWithTag("ciacola-app-bar-issues").getBoundsInRoot()
-        assertTrue(hector.right <= issues.left + 1.dp, "Hector sits directly before Issues ($hector vs $issues)")
+        assertTrue(issues.right <= hector.left + 1.dp, "the Insights options sit directly after the Issues badge ($hector vs $issues)")
         assertTrue(issues.right <= bar.right)
     }
 
@@ -274,13 +275,16 @@ class StudioInsightsUiTest {
         waitForIdle()
         val bar = onNodeWithTag("ciacola-studio-app-bar").getBoundsInRoot()
         val mode = onNodeWithTag("ciacola-app-bar-mode").getBoundsInRoot()
-        val hector = onNodeWithTag("ciacola-app-bar-hector").getBoundsInRoot()
+        val hector = onNodeWithTag("ciacola-app-bar-insights-menu").getBoundsInRoot()
         val issues = onNodeWithTag("ciacola-app-bar-issues").getBoundsInRoot()
-        val timeline = onNodeWithTag("ciacola-app-bar-timeline").getBoundsInRoot()
+        // At 640dp Timeline may move into `⋯`; when it stays on the bar it sits after the Issues entry.
+        val timeline = if (onAllNodesWithTag("ciacola-app-bar-timeline").fetchSemanticsNodes().isEmpty()) null
+        else onNodeWithTag("ciacola-app-bar-timeline").getBoundsInRoot()
         val overflow = onNodeWithTag("ciacola-app-bar-overflow").getBoundsInRoot()
         assertTrue(hector.left >= mode.right, "Hector must not collide with mode control ($hector vs $mode)")
-        assertTrue(issues.left >= hector.right - 1.dp, "Issues badge must sit to the right of Hector")
-        assertTrue(timeline.left >= issues.right - 1.dp)
+        assertTrue(issues.left >= mode.right, "Issues badge must not collide with mode control ($issues vs $mode)")
+        assertTrue(hector.left >= issues.right - 1.dp, "the Insights options sit to the right of the Issues badge")
+        if (timeline != null) assertTrue(timeline.left >= hector.right - 1.dp)
         assertTrue(overflow.right <= bar.right, "Overflow must remain unclipped at 640dp ($overflow vs $bar)")
         onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertTextEquals("4")
     }
@@ -319,7 +323,7 @@ class StudioInsightsUiTest {
             waitForIdle()
             val bar = onNodeWithTag("ciacola-studio-app-bar").getBoundsInRoot()
             val mode = onNodeWithTag("ciacola-app-bar-mode").getBoundsInRoot()
-            val hector = onNodeWithTag("ciacola-app-bar-hector").getBoundsInRoot()
+            val hector = onNodeWithTag("ciacola-app-bar-insights-menu").getBoundsInRoot()
             val presenter = onNodeWithTag("ciacola-app-bar-presenter").getBoundsInRoot()
             assertTrue(hector.left >= mode.right, "Hector overlaps mode at ${w}dp ($hector vs $mode)")
             assertTrue(presenter.right <= bar.right, "Presenter clipped at ${w}dp ($presenter vs $bar)")
@@ -384,7 +388,7 @@ class StudioInsightsUiTest {
             waitForIdle()
 
             // Open Hector popup from keyboard and switch Off -> Structure -> All.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertIsDisplayed()
             // A pointer-opened popup owns keyboard focus straight away, so its first Esc closes it.
@@ -411,7 +415,7 @@ class StudioInsightsUiTest {
             onNodeWithTag("stage").assertIsFocused()
 
             // Reopen and click Show in Issues.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-show-issues").performClick()
             waitForIdle()
@@ -420,9 +424,9 @@ class StudioInsightsUiTest {
 
             // Keyboard: Tab reaches the Jewel segmented control, ←/← steps All -> Structure -> Off,
             // and Esc returns focus to stage cleanly.
-            onNodeWithTag("ciacola-app-bar-hector").requestFocus()
+            onNodeWithTag("ciacola-app-bar-insights-menu").requestFocus()
             waitForIdle()
-            onNodeWithTag("ciacola-app-bar-hector").performKeyInput { pressKey(Key.Enter) }
+            onNodeWithTag("ciacola-app-bar-insights-menu").performKeyInput { pressKey(Key.Enter) }
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertIsDisplayed()
             onNodeWithTag("ciacola-hector-popup").assertIsFocused()
@@ -443,7 +447,7 @@ class StudioInsightsUiTest {
             onNodeWithTag("stage").assertIsFocused()
 
             // Verify Check this slide via split button dropdown triggers check action.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("Jewel.SplitButton.SecondaryAction", useUnmergedTree = true).performClick()
             waitForIdle()
@@ -453,7 +457,7 @@ class StudioInsightsUiTest {
             onNodeWithTag("stage").assertIsFocused()
 
             // Reopen and click inline Configure… -> opens Insights Settings sheet.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-level-all", useUnmergedTree = true).performClick()
             waitForIdle()
@@ -711,7 +715,7 @@ class StudioInsightsUiTest {
             waitForIdle()
 
             // Start Check deck from Hector popup -> copy check waits on gate.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-check-deck").performClick()
             waitForIdle()
@@ -864,7 +868,7 @@ class StudioInsightsUiTest {
             waitForIdle()
 
             // Trigger Check deck from Hector popup -> copy check fails with HTTP 401.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-check-deck").performClick()
             waitUntil(timeoutMillis = 5_000L) {
@@ -882,7 +886,7 @@ class StudioInsightsUiTest {
                 .assertTextEquals("Copy check did not complete")
 
             // Reopening Hector popup surfaces the concise error row with a working Configure… link.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-copy-error-row", useUnmergedTree = true).assertIsDisplayed()
             onNodeWithTag("ciacola-hector-error-configure", useUnmergedTree = true).performClick()
@@ -996,7 +1000,7 @@ class StudioInsightsUiTest {
             waitForIdle()
 
             // Start combined check from Hector popup -> copy check waits on gate.
-            onNodeWithTag("ciacola-app-bar-hector").performClick()
+            onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
             waitForIdle()
             onNodeWithTag("ciacola-hector-check-deck").performClick()
             waitUntil(timeoutMillis = 5_000L) { controller.isRunningCopyInsights }
