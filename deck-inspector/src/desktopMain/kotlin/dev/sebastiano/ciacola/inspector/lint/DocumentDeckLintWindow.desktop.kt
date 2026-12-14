@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.EaselWindow
-import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.design.designActivatableFocus
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreDecodeResult

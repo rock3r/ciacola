@@ -14,21 +14,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Crisp vector glyphs drawn in a 16-unit grid for inspector toolbars and the Layers tree. */
+/**
+ * Vector glyphs drawn in a 16-unit grid for the Layers tree's node kinds. The inspector toolbars use
+ * Jewel icon buttons with [InspectorIcons] instead (#201).
+ */
 internal enum class InspectorGlyph {
-    AlignLeft, AlignCenterH, AlignRight, AlignTop, AlignCenterV, AlignBottom,
-    DistributeH, DistributeV,
-    TextLeft, TextCenter, TextRight,
     LayerText, LayerRect, LayerEllipse, LayerLine, LayerImage, LayerContainer, LayerSpecimen, LayerCode, LayerOther,
-}
-
-internal fun NodeAlignment.glyph(): InspectorGlyph = when (this) {
-    NodeAlignment.Left -> InspectorGlyph.AlignLeft
-    NodeAlignment.CenterH -> InspectorGlyph.AlignCenterH
-    NodeAlignment.Right -> InspectorGlyph.AlignRight
-    NodeAlignment.Top -> InspectorGlyph.AlignTop
-    NodeAlignment.CenterV -> InspectorGlyph.AlignCenterV
-    NodeAlignment.Bottom -> InspectorGlyph.AlignBottom
 }
 
 @Composable
@@ -53,17 +44,6 @@ private fun DrawScope.box(tint: Color, u: Float, x: Float, y: Float, w: Float, h
 
 private fun DrawScope.drawGlyph(glyph: InspectorGlyph, tint: Color, u: Float) {
     when (glyph) {
-        InspectorGlyph.AlignLeft -> { line(tint, u, 2f, 1.5f, 2f, 14.5f); box(tint, u, 4f, 3.5f, 9f, 3.5f); box(tint, u, 4f, 9f, 6f, 3.5f) }
-        InspectorGlyph.AlignCenterH -> { line(tint, u, 8f, 1.5f, 8f, 14.5f); box(tint, u, 3f, 3.5f, 10f, 3.5f); box(tint, u, 5f, 9f, 6f, 3.5f) }
-        InspectorGlyph.AlignRight -> { line(tint, u, 14f, 1.5f, 14f, 14.5f); box(tint, u, 3f, 3.5f, 9f, 3.5f); box(tint, u, 6f, 9f, 6f, 3.5f) }
-        InspectorGlyph.AlignTop -> { line(tint, u, 1.5f, 2f, 14.5f, 2f); box(tint, u, 3.5f, 4f, 3.5f, 9f); box(tint, u, 9f, 4f, 3.5f, 6f) }
-        InspectorGlyph.AlignCenterV -> { line(tint, u, 1.5f, 8f, 14.5f, 8f); box(tint, u, 3.5f, 3f, 3.5f, 10f); box(tint, u, 9f, 5f, 3.5f, 6f) }
-        InspectorGlyph.AlignBottom -> { line(tint, u, 1.5f, 14f, 14.5f, 14f); box(tint, u, 3.5f, 3f, 3.5f, 9f); box(tint, u, 9f, 6f, 3.5f, 6f) }
-        InspectorGlyph.DistributeH -> { line(tint, u, 1.5f, 2f, 1.5f, 14f); line(tint, u, 14.5f, 2f, 14.5f, 14f); box(tint, u, 6.25f, 4f, 3.5f, 8f) }
-        InspectorGlyph.DistributeV -> { line(tint, u, 2f, 1.5f, 14f, 1.5f); line(tint, u, 2f, 14.5f, 14f, 14.5f); box(tint, u, 4f, 6.25f, 8f, 3.5f) }
-        InspectorGlyph.TextLeft -> { line(tint, u, 2f, 4f, 14f, 4f); line(tint, u, 2f, 8f, 10f, 8f); line(tint, u, 2f, 12f, 12f, 12f) }
-        InspectorGlyph.TextCenter -> { line(tint, u, 2f, 4f, 14f, 4f); line(tint, u, 4f, 8f, 12f, 8f); line(tint, u, 3f, 12f, 13f, 12f) }
-        InspectorGlyph.TextRight -> { line(tint, u, 2f, 4f, 14f, 4f); line(tint, u, 6f, 8f, 14f, 8f); line(tint, u, 4f, 12f, 14f, 12f) }
         InspectorGlyph.LayerText -> { line(tint, u, 3f, 3.5f, 13f, 3.5f, 1.6f); line(tint, u, 8f, 3.5f, 8f, 13f, 1.6f) }
         InspectorGlyph.LayerRect -> box(tint, u, 2.5f, 3.5f, 11f, 9f, filled = false)
         InspectorGlyph.LayerEllipse -> drawCircle(tint, radius = 5.5f * u, center = Offset(8f * u, 8f * u), style = Stroke(1.2f * u))

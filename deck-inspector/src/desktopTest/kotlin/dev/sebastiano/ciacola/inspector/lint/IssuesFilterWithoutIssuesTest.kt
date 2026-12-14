@@ -4,6 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
@@ -25,6 +35,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.io.File
 import javax.imageio.ImageIO
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 
@@ -82,6 +93,42 @@ class IssuesFilterWithoutIssuesTest {
         waitForIdle()
         assertTrue(controller.issues.isNotEmpty())
         for (tag in filterTags) onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** The severity filter is a Jewel segmented control (#152): one stop, arrows pick, the choice reads as selected. */
+    @Test
+    fun `the severity filter moves with the arrow keys`() = runComposeUiTest {
+        val store = DeckDocumentStore(deck(withProblem = true), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.size(1_100.dp, 320.dp)) {
+                    DocumentDeckLintPanel(controller = controller, autoAuditCurrentSlide = false)
+                }
+            }
+        }
+        runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+        waitForIdle()
+        val group = onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup) and hasAnyDescendant(hasTestTag(filterTags.first())),
+            useUnmergedTree = true,
+        )
+        fun segment(filter: LintSeverityFilter) = onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected) and
+                hasAnyDescendant(hasTestTag("ciacola-doc-lint-filter-${filter.name.lowercase()}")),
+            useUnmergedTree = true,
+        )
+        segment(LintSeverityFilter.All).assertIsSelected()
+        group.requestFocus()
+        waitForIdle()
+        group.performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(LintSeverityFilter.ErrorsOnly, controller.severityFilter)
+        segment(LintSeverityFilter.ErrorsOnly).assertIsSelected()
+        segment(LintSeverityFilter.All).assertIsNotSelected()
+        group.performKeyInput { pressKey(Key.DirectionLeft) }
+        waitForIdle()
+        assertEquals(LintSeverityFilter.All, controller.severityFilter)
     }
 
     /** Saves the empty Issues panel when `CIACOLA_SHOTS_DIR` is set (#517 evidence). */

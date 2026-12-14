@@ -1,5 +1,9 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.ui.icon.IconKey
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import androidx.compose.foundation.layout.padding
@@ -20,9 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
@@ -30,7 +32,6 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.Vec2
-import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -42,10 +43,8 @@ import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rovingFocusItem
-import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
-import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import kotlin.math.roundToInt
@@ -57,7 +56,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
-import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.Text
 
 /** A node being edited by the Design inspector: its base spec and its resolved spec at the active beat. */
@@ -109,6 +107,8 @@ internal class GridProperty(
     val undoLabel: String,
     val keyPath: List<String>,
     val labelWidth: Dp = 18.dp,
+    /** Drawn in place of the [label] text when set (#201); the [label] still names the property. */
+    val labelIcon: IconKey? = null,
     val step: Double = 1.0,
     val tooltip: String? = null,
     /**
@@ -192,12 +192,12 @@ internal val LayoutHProperty = GridProperty(
     read = { c, t -> bounds(c, t)?.height?.toDouble() }, write = { framePatch("h", it, minimum = 1.0) },
 )
 internal val LayoutRotationProperty = GridProperty(
-    label = "↻", accessibleName = "Rotation", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
+    label = "Rotation", labelIcon = InspectorIcons.Rotate, accessibleName = "Rotation", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
     tooltip = "Rotation in degrees", defaultValue = 0.0, format = InspectorNumberFormat.Angle,
     read = { _, t -> t.resolved.rotation }, write = { v -> buildJsonObject { put("rotation", snapHalfUnit(v)) } },
 )
 internal val LayoutScaleProperty = GridProperty(
-    label = "⤢", accessibleName = "Scale", tag = "ciacola-doc-scale", undoLabel = "Edit scale", keyPath = listOf("scale"),
+    label = "Scale", labelIcon = AllIconsKeys.General.ExpandComponent, accessibleName = "Scale", tag = "ciacola-doc-scale", undoLabel = "Edit scale", keyPath = listOf("scale"),
     tooltip = "Uniform scale in percent", defaultValue = 100.0, format = InspectorNumberFormat.Percent, range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).scaleX * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },
@@ -332,6 +332,7 @@ internal fun GridPropertyField(
         editTarget = at ?: targets.map { it.id },
         modifier = modifier,
         labelWidth = property.labelWidth,
+        labelIcon = property.labelIcon,
         step = property.step,
         range = property.range,
         format = property.format,
@@ -347,16 +348,23 @@ internal fun GridPropertyField(
 @Composable
 internal fun ApplyScopeToggle(controller: DocumentElementInspectorController, modifier: Modifier = Modifier) {
     if (controller.activeBeat <= 0) return
-    InspectorSegmented(
+    val scopeTooltip: (Boolean) -> String = {
+        if (it) "Edits change the value on every build of this slide" else "Edits only change Build ${controller.activeBeat}"
+    }
+    InspectorChoiceControl(
         options = listOf(false, true),
         selected = controller.editAllBuilds,
         label = { if (it) "All builds" else "This build" },
-        testTag = { if (it) "ciacola-doc-apply-scope-all" else "ciacola-doc-apply-scope-this" },
-        tooltip = {
-            if (it) "Edits change the value on every build of this slide" else "Edits only change Build ${controller.activeBeat}"
-        },
         onSelect = { controller.editAllBuilds = it },
-        modifier = modifier.width(150.dp),
+        modifier = modifier,
+        // Natural width in the section header, so the two labels never fall back to a dropdown.
+        fillWidth = false,
+        controlTag = "ciacola-doc-apply-scope",
+        description = scopeTooltip,
+        tag = { if (it) "ciacola-doc-apply-scope-all" else "ciacola-doc-apply-scope-this" },
+        textStyle = inspectorBodyStyle(),
+        segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+        tooltip = scopeTooltip,
     )
 }
 
@@ -569,8 +577,8 @@ internal fun AlignDistributeToolbar(
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         alignments.forEachIndexed { index, alignment ->
-            ToolbarGlyphButton(
-                glyph = alignment.glyph(),
+            InspectorToolbarIconButton(
+                key = alignment.icon(),
                 tooltip = alignment.label + if (toSlide) " to the slide" else " of the selection",
                 tag = "ciacola-doc-align-${alignment.name.lowercase()}",
                 enabled = isEnabled(index),
@@ -587,8 +595,8 @@ internal fun AlignDistributeToolbar(
         axes.forEachIndexed { i, axis ->
             val index = alignments.size + i
             val enabled = isEnabled(index)
-            ToolbarGlyphButton(
-                glyph = if (axis == DistributeAxis.Horizontal) InspectorGlyph.DistributeH else InspectorGlyph.DistributeV,
+            InspectorToolbarIconButton(
+                key = axis.icon(),
                 tooltip = if (enabled) axis.label else "${axis.label} (select 3 or more elements)",
                 tag = "ciacola-doc-distribute-${axis.name.lowercase()}",
                 enabled = enabled,
@@ -602,42 +610,6 @@ internal fun AlignDistributeToolbar(
         Spacer(Modifier.weight(1f))
         if (positionedCount > 1) {
             Text("$positionedCount selected", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
-        }
-    }
-}
-
-@Composable
-internal fun ToolbarGlyphButton(
-    glyph: InspectorGlyph,
-    tooltip: String,
-    tag: String,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    selected: Boolean = false,
-    isToggle: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val colors = JewelTheme.globalColors
-    InspectorTooltip(tooltip) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = modifier
-                .size(InspectorTokens.RowHeight)
-                .semantics {
-                    contentDescription = tooltip
-                    if (isToggle) this.selected = selected
-                }
-                .testTag(tag),
-        ) {
-            InspectorGlyphIcon(
-                glyph = glyph,
-                tint = when {
-                    !enabled -> colors.text.disabled
-                    selected -> inspectorAccent()
-                    else -> colors.text.normal
-                },
-            )
         }
     }
 }

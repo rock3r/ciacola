@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.syntax.SyntaxLanguage
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -147,15 +148,18 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
             )
         }
         InspectorLabeledRow("Fit") {
-            InspectorSegmented(
+            InspectorChoiceControl(
                 options = CodeFits.map { it.first },
                 selected = code.fit ?: "default",
                 label = { key -> CodeFits.first { it.first == key }.second },
-                testTag = { "ciacola-doc-code-fit-${it.lowercase()}" },
                 onSelect = { key ->
                     controller.setCodeField("fit", if (key == "default") JsonNull else JsonPrimitive(key), "Edit code fit")
                 },
                 modifier = Modifier.weight(1f),
+                controlTag = "ciacola-doc-code-fit",
+                tag = { "ciacola-doc-code-fit-${it.lowercase()}" },
+                textStyle = inspectorBodyStyle(),
+                segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
             )
         }
         InlineInformationBanner(

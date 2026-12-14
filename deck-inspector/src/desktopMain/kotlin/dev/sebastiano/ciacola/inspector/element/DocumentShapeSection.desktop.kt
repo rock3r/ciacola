@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,7 +19,6 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.document.withGeometry
-import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -221,14 +222,16 @@ private fun changedStrokeFields(current: StrokeSpec, want: StrokeSpec): JsonObje
 @Composable
 internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, stroke: StrokeSpec) {
     InspectorLabeledRow("Cap") {
-        InspectorSegmented(
+        InspectorChoiceControl(
             options = StrokeCaps,
             selected = stroke.cap?.lowercase()?.takeIf { it in StrokeCaps } ?: "round",
             label = { it.replaceFirstChar(Char::uppercaseChar) },
-            testTag = { "ciacola-doc-shape-stroke-cap-$it" },
             onSelect = { controller.setShapeStrokeCap(it) },
             modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-stroke-cap"),
-            name = "Cap",
+            controlTag = "ciacola-doc-shape-stroke-cap",
+            tag = { "ciacola-doc-shape-stroke-cap-$it" },
+            textStyle = inspectorBodyStyle(),
+            segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
         )
     }
 }
@@ -250,14 +253,16 @@ internal fun DocumentShapeSection(controller: DocumentElementInspectorController
     val geometry = shape.geometry
     InspectorSection(title = "Shape", testTag = "ciacola-doc-inspector-shape-section") {
         InspectorLabeledRow("Geometry") {
-            InspectorSegmented(
+            InspectorChoiceControl(
                 options = EditableGeometries,
                 selected = geometry.takeIf { it in EditableGeometries },
                 label = { it.label() },
-                testTag = { "ciacola-doc-shape-geometry-${it.key()}" },
                 onSelect = { controller.setShapeGeometry(it) },
                 modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-geometry"),
-                name = "Geometry",
+                controlTag = "ciacola-doc-shape-geometry",
+                tag = { "ciacola-doc-shape-geometry-${it.key()}" },
+                textStyle = inspectorBodyStyle(),
+                segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
             )
         }
         if (geometry is ShapeGeometry.Path) {

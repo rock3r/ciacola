@@ -17,6 +17,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The segments' tooltips, and the option tags that window-level automation can find (#152). */
 @OptIn(ExperimentalTestApi::class)
@@ -49,6 +50,31 @@ class InspectorChoiceControlTagsTest {
 
         val segment = onNode(hasText("From Top") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Role)).fetchSemanticsNode()
         assertEquals(Role.RadioButton, segment.config[SemanticsProperties.Role])
+    }
+
+    @Test
+    fun `without fillWidth the segments keep their natural width`() = runComposeUiTest {
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Column(Modifier.width(400.dp)) {
+                    for ((fill, tag) in listOf(true to "stretched", false to "natural")) {
+                        InspectorChoiceControl(
+                            options = listOf("This build", "All builds"),
+                            selected = "This build",
+                            label = { it },
+                            onSelect = {},
+                            modifier = Modifier.fillMaxWidth(),
+                            fillWidth = fill,
+                            controlTag = tag,
+                        )
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        val stretched = onNodeWithTag("stretched-segments", useUnmergedTree = true).fetchSemanticsNode().size.width
+        val natural = onNodeWithTag("natural-segments", useUnmergedTree = true).fetchSemanticsNode().size.width
+        assertTrue(natural < stretched, "natural $natural should be narrower than stretched $stretched")
     }
 
     @Test

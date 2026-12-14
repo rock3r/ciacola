@@ -1,0 +1,5 @@
+<!-- Ciacola inspector icon, drawn on the IntelliJ new UI 16x16 grid. Apache License 2.0. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M2.5 1.5H13.5M2.5 14.5H13.5" stroke="#6C707E" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="4.5" y="6.5" width="7" height="3" rx="1" stroke="#6C707E"/>
+</svg>

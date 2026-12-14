@@ -23,7 +23,8 @@ import kotlin.test.assertTrue
 
 /**
  * Every number field in the Design inspector has an accessible name a screen reader can say (#504).
- * The Layout grid shows short labels and glyphs (`X`, `W`, `↻`, `⤢`); its fields are named in words.
+ * The Layout grid shows short labels and icons (`X`, `W`, and icons for Rotation and Scale); its fields
+ * are named in words.
  *
  * With `CIACOLA_A11Y_RECORD` set to a file path, the test writes the Layout section's semantics there.
  */

@@ -8,6 +8,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.isFocused
@@ -153,7 +156,11 @@ class InspectorTabStopsTest {
     fun aSegmentedControlIsOneStopAndSpacePicksTheSegmentTheArrowsReached() = runComposeUiTest {
         val (store, c) = setup(3, select = "box1")
         show(c)
-        val geometry = onNodeWithTag("ciacola-doc-shape-geometry", useUnmergedTree = true)
+        // Jewel's segmented control: the focusable selectable group around the segments.
+        val geometry = onNode(
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup) and hasAnyDescendant(hasTestTag("ciacola-doc-shape-geometry-rect")),
+            useUnmergedTree = true,
+        )
         geometry.requestFocus()
         waitForIdle()
         geometry.performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.Spacebar) }
