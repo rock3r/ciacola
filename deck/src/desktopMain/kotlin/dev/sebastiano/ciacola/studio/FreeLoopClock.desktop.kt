@@ -3,10 +3,12 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -104,9 +106,14 @@ internal fun FreeLoopClockTicker(clock: FreeLoopClock, animate: Boolean) {
 }
 
 /** Wraps a window's content so that the window ticks [clock] while [animate] is `true`. */
-internal class FreeLoopClockDecorator : ContentDecorator {
-    var clock: FreeLoopClock? by mutableStateOf(null)
-    var animate: Boolean by mutableStateOf(false)
+internal class FreeLoopClockDecorator(
+    clock: FreeLoopClock? = null,
+    animate: Boolean = false,
+) : ContentDecorator {
+    // Snapshot state, so the decorator follows a change that [rememberFreeLoopClockDecorator] and
+    // [rememberFreeLoopClockWindow] make once the frame is applied (#228). They compare by identity.
+    var clock: FreeLoopClock? by mutableStateOf(clock, referentialEqualityPolicy())
+    var animate: Boolean by mutableStateOf(animate, referentialEqualityPolicy())
 
     @Composable
     override fun decorate(content: @Composable () -> Unit) {
@@ -119,11 +126,11 @@ internal class FreeLoopClockDecorator : ContentDecorator {
  * A window with no menu and no content of its own. Its decorator ticks the ambient loop clock
  * inside the Story window, once per displayed frame.
  */
-internal class FreeLoopClockWindow : EaselWindow {
+internal class FreeLoopClockWindow(clock: FreeLoopClock? = null, animate: Boolean = false) : EaselWindow {
     override val name: String = "FreeLoopClock"
     override var visible: Boolean = false
 
-    val ticker = FreeLoopClockDecorator()
+    val ticker = FreeLoopClockDecorator(clock, animate)
 
     override val decorator: ContentDecorator = ticker
 
@@ -134,18 +141,34 @@ internal class FreeLoopClockWindow : EaselWindow {
     override fun Content() = Unit
 }
 
-/** A [FreeLoopClockWindow] that ticks [clock] while [animate] is `true`. */
+/**
+ * A [FreeLoopClockWindow] that ticks [clock] while [animate] is `true`.
+ *
+ * The window takes the arguments of its first composition in its constructor. Later arguments reach
+ * it once the frame is applied, never while composing (#228).
+ */
 @Composable
-internal fun rememberFreeLoopClockWindow(clock: FreeLoopClock, animate: Boolean): FreeLoopClockWindow =
-    remember { FreeLoopClockWindow() }.also {
-        it.ticker.clock = clock
-        it.ticker.animate = animate
-    }
+internal fun rememberFreeLoopClockWindow(clock: FreeLoopClock, animate: Boolean): FreeLoopClockWindow {
+    val window = remember { FreeLoopClockWindow(clock, animate) }
+    SideEffect { window.ticker.applyArguments(clock, animate) }
+    return window
+}
 
-/** A [FreeLoopClockDecorator] for another window that shows ambient loops, such as the Presenter. */
+/**
+ * A [FreeLoopClockDecorator] for another window that shows ambient loops, such as the Presenter.
+ *
+ * The decorator takes the arguments of its first composition in its constructor. Later arguments
+ * reach it once the frame is applied, never while composing (#228).
+ */
 @Composable
-internal fun rememberFreeLoopClockDecorator(clock: FreeLoopClock, animate: Boolean): FreeLoopClockDecorator =
-    remember { FreeLoopClockDecorator() }.also {
-        it.clock = clock
-        it.animate = animate
-    }
+internal fun rememberFreeLoopClockDecorator(clock: FreeLoopClock, animate: Boolean): FreeLoopClockDecorator {
+    val decorator = remember { FreeLoopClockDecorator(clock, animate) }
+    SideEffect { decorator.applyArguments(clock, animate) }
+    return decorator
+}
+
+/** Copies the arguments of a `rememberX` call to the fields. The snapshot policy skips unchanged values. */
+private fun FreeLoopClockDecorator.applyArguments(clock: FreeLoopClock, animate: Boolean) {
+    this.clock = clock
+    this.animate = animate
+}

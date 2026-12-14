@@ -150,6 +150,10 @@ class FreeLoopClockTest {
         mainClock.advanceTimeByFrame()
         runOnIdle { animate = false }
         mainClock.advanceTimeByFrame()
+        // The tickers take the new argument once the frame is applied (#228). Here they share the
+        // caller's composition, so they stop one frame later. In the app each ticker runs in its own
+        // window's composition, which sees the change at the same time as before.
+        mainClock.advanceTimeByFrame()
         val paused = sessions.live.loopMillis(loopId, periodMs)
         mainClock.advanceTimeBy(500L)
         mainClock.advanceTimeByFrame()
