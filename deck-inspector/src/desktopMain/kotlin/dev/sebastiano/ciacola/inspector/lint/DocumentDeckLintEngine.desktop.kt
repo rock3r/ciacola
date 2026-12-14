@@ -694,6 +694,7 @@ class DocumentDeckLintEngine(
 
         var restingLaidOut: List<LaidOutNode> = emptyList()
         val restingBeatIndex = (beatCount - 1).coerceAtLeast(0)
+        val textOverflow = DocumentTextOverflowLint(document, slide, slideIndex, themeName, deckDir)
 
         for (beat in 0 until beatCount) {
             currentCoroutineContext().ensureActive()
@@ -719,6 +720,7 @@ class DocumentDeckLintEngine(
                     checkBounds(slide, slideIndex, beat, entry, stageW, stageH, issues)
                 }
 
+                textOverflow.check(entry, beat)?.let { issues += it }
                 // 2. Code node natural size exceeding fixed box.
                 if (n.code != null && n.frame?.w != null && n.frame?.h != null) {
                     val (natW, natH) = DocumentDeckLintLayout.estimateCodeNaturalSize(n, themeSpec)

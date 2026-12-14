@@ -155,6 +155,7 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
             else "$name is too small to read from the room."
         }
         "CODE_NATURAL_SIZE_EXCEEDS_BOX" -> "The code in $name doesn\u2019t fit inside its box."
+        DocumentTextOverflowLint.CODE -> "The text in $name doesn\u2019t fit inside its frame."
         "TODO_VIDEO" -> "$name is still a video placeholder; replace it with a live specimen."
         else -> {
             val isDirectInsight = issue.source == DocumentLintSource.StructuralInsight ||
