@@ -98,6 +98,32 @@ class ThemeDialogContentTest {
     }
 
     @Test
+    fun axisOnlyRoleChangeShowsTheDotAndResetRoleClearsIt() = runComposeUiTest {
+        // The family is the preset's own, so only the `wght` axis differs from the preset.
+        val axisOnly = TextStyleOverride(font = "Inter", axes = mapOf("wght" to 650.0))
+        val themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to axisOnly)))
+        assertEquals(setOf("body"), modifiedTypographyRoles(themes.getValue("dark")))
+        val fonts = listOf(DeckFontDeclaration(family = "Inter", src = "fonts/Inter.ttf"))
+        val store = store(doc(themes, fonts))
+        val controller = DocumentThemeInspectorController(store).apply { selectedTypographyRole = "body" }
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(440.dp, 1600.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-tab-typography", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-type-role-reset-body-modified-dot", useUnmergedTree = true).assertExists()
+
+        onNodeWithTag("ciacola-doc-theme-typo-reset", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertNull(store.document.themes.getValue("dark").typography["body"], "Reset role clears the axis override")
+        onNodeWithTag("ciacola-doc-theme-type-role-reset-body-modified-dot", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-doc-theme-typo-reset", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun modifiedDotsAppearOnlyOnChangedColorsAndClearOnReset() = runComposeUiTest {
         val themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = stageDarkColors + ("accent" to "#00FF00")))
         val store = store(doc(themes))

@@ -67,12 +67,18 @@ internal fun modifiedThemeColorKeys(theme: DeckThemeSpec): Set<String> {
     return DOCUMENT_THEME_COLOR_KEYS.filterTo(LinkedHashSet()) { it in theme.colors && resolved[it] != base[it] }
 }
 
-/** The typography roles whose resolved style differs from the base preset's style for that role. */
+/**
+ * The typography roles whose style differs from the base preset's style for that role.
+ *
+ * The resolved style has no variable-font axes, but the renderer applies a role's axes. Presets set
+ * no axes, so a role that sets any axis also counts as modified.
+ */
 internal fun modifiedTypographyRoles(theme: DeckThemeSpec): Set<String> {
     if (theme.typography.isEmpty()) return emptySet()
     val base = theme.copy(typography = emptyMap())
     return DOCUMENT_TYPOGRAPHY_ROLES.filterTo(LinkedHashSet()) { role ->
-        role in theme.typography &&
+        val override = theme.typography[role] ?: return@filterTo false
+        override.axes.isNotEmpty() ||
             DocumentThemeResolver.resolveTypographyRole(role, theme) != DocumentThemeResolver.resolveTypographyRole(role, base)
     }
 }
