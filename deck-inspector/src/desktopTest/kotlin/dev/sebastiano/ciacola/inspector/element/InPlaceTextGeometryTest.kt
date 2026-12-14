@@ -122,4 +122,15 @@ class InPlaceTextGeometryTest {
         assertNull(key(Key.MoveHome, ctrl = true, mac = false))
         assertNull(key(Key.DirectionLeft, meta = true, mac = false))
     }
+    @Test
+    fun aKeptColumnBringsDownBackToItsStartingColumnPastAShortLine() {
+        val short = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+            .measure("abcdefghij\nx\nabcdefghij", TextStyle(fontSize = 40.sp))
+        val start = 8
+        val x = InPlaceTextGeometry.columnX(short, start)
+        val onShort = InPlaceTextGeometry.verticalMove(short, start, 1, x)
+        assertEquals(12, onShort, "the short line clamps the caret to its end")
+        assertEquals(13 + start, InPlaceTextGeometry.verticalMove(short, onShort, 1, x), "the kept column returns to column 8")
+        assertEquals(13, InPlaceTextGeometry.verticalMove(short, onShort - 1, 1), "without a kept column, the caret's own column is used")
+    }
 }

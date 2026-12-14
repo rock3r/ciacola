@@ -129,6 +129,9 @@ internal fun DocumentStageInPlaceTextEditor(
     var editorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var hitCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val latestRestore by rememberUpdatedState(onRestoreStageFocus)
+    // The column that Up and Down keep while they run in a row. It only holds while the text and the
+    // selection are what the last Up or Down left: a click, a drag, a horizontal move or an edit resets it.
+    val column = remember(editingNodeId) { VerticalColumn() }
     // The field reports "not focused" once before it takes focus: only a later blur ends the session.
     val focusSeen = remember(editingNodeId) { booleanArrayOf(false) }
 
@@ -267,12 +270,17 @@ internal fun DocumentStageInPlaceTextEditor(
                             val layout = textLayout()?.layout ?: return@onPreviewKeyEvent false
                             if (ev.type == KeyEventType.KeyDown) {
                                 val sel = state.selection
+                                val text = state.text.toString()
                                 val to = if (toLineEnd != null) {
                                     InPlaceTextGeometry.lineEdge(layout, sel.end, toLineEnd)
                                 } else {
-                                    InPlaceTextGeometry.verticalMove(layout, sel.end, if (ev.key == Key.DirectionUp) -1 else 1)
+                                    val x = column.x?.takeIf { column.selection == sel && column.text == text }
+                                        ?: InPlaceTextGeometry.columnX(layout, sel.end)
+                                    InPlaceTextGeometry.verticalMove(layout, sel.end, if (ev.key == Key.DirectionUp) -1 else 1, x)
+                                        .also { column.x = x }
                                 }
                                 select(if (ev.isShiftPressed) TextRange(sel.start, to) else TextRange(to))
+                                if (toLineEnd != null) column.x = null else column.keep(state.selection, text)
                             }
                             true
                         }
@@ -396,6 +404,18 @@ private fun DrawScope.drawEditingChrome(
         val bottom = m.map(Offset(caret.left, caret.bottom))
         drawLine(halo, top, bottom, strokeWidth = strokePx * 4f)
         drawLine(accent, top, bottom, strokeWidth = strokePx * 2f)
+    }
+}
+
+/** The column Up and Down keep, with the selection and text it belongs to. */
+private class VerticalColumn {
+    var x: Float? = null
+    var selection: TextRange? = null
+    var text: String? = null
+
+    fun keep(selection: TextRange, text: String) {
+        this.selection = selection
+        this.text = text
     }
 }
 

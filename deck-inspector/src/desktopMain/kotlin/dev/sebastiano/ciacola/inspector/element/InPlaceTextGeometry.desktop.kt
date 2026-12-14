@@ -32,15 +32,19 @@ internal object InPlaceTextGeometry {
      * The offset one visual line above ([lines] `< 0`) or below ([lines] `> 0`) [offset], at the
      * same horizontal position, by the rendered line breaks. Past the first line it is `0`, and
      * past the last line it is the text length, as in a native text field.
+     *
+     * [preferredX] is the column kept from the first of several Up and Down moves in a row, so a
+     * pass through a short line comes back to the starting column. Without it, the column is the
+     * caret's own position.
      */
-    fun verticalMove(layout: TextLayoutResult, offset: Int, lines: Int): Int {
+    fun verticalMove(layout: TextLayoutResult, offset: Int, lines: Int, preferredX: Float? = null): Int {
         val length = layout.layoutInput.text.length
         val clamped = offset.coerceIn(0, length)
         val line = layout.getLineForOffset(clamped)
         val target = line + lines
         if (target < 0) return 0
         if (target >= layout.lineCount) return length
-        val x = layout.getHorizontalPosition(clamped, usePrimaryDirection = true)
+        val x = preferredX ?: columnX(layout, clamped)
         val y = (layout.getLineTop(target) + layout.getLineBottom(target)) / 2f
         return layout.getOffsetForPosition(Offset(x, y)).coerceIn(0, length)
     }
@@ -77,6 +81,10 @@ internal object InPlaceTextGeometry {
             }
         }
     }
+
+    /** The horizontal position of the caret at [offset] in the rendered layout. */
+    fun columnX(layout: TextLayoutResult, offset: Int): Float =
+        layout.getHorizontalPosition(offset.coerceIn(0, layout.layoutInput.text.length), usePrimaryDirection = true)
 
     /** The word around [offset], by the rendered layout's word boundaries. */
     fun wordAt(layout: TextLayoutResult, offset: Int): TextRange {

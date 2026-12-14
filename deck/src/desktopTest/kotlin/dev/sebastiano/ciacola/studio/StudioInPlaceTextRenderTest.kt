@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performMultiModalInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
@@ -281,5 +282,51 @@ class StudioInPlaceTextRenderTest {
         pressBefore(m, 5, shift = true, dragTo = 7)
 
         assertEquals(TextRange(10, 7), fieldSelection(), "the anchor stays at 10 and offsets 7 to 10 are selected")
+    }
+    /** Three drawn lines, the middle one short: "abcdefghij", "x", "abcdefghij". Line 3 starts at 13. */
+    private fun ComposeUiTest.editShortMiddleLine(m: Mounted) {
+        runOnIdle { assertTrue(m.controller.startInlineTextEdit(m.nodeId)) }
+        waitForIdle()
+        onNodeWithTag(field).performTextReplacement("abcdefghij\nx\nabcdefghij")
+        waitForIdle()
+        assertEquals(3, assertNotNull(m.registry.textLayoutOf(m.nodeId)).layout.lineCount, "the slide draws the three lines")
+        pressBefore(m, 8)
+        assertEquals(TextRange(8), fieldSelection())
+    }
+
+    private fun ComposeUiTest.press(key: Key, shift: Boolean = false) {
+        onNodeWithTag(field).performKeyInput { if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key) }
+        waitForIdle()
+    }
+
+    @Test
+    fun downTwiceThroughAShortLineReturnsToTheStartingColumn() = runComposeUiTest {
+        val m = mountLargestSlide()
+        editShortMiddleLine(m)
+        press(Key.DirectionDown)
+        assertEquals(TextRange(12), fieldSelection(), "the short line holds the caret at its end")
+        press(Key.DirectionDown)
+        assertEquals(TextRange(21), fieldSelection(), "the next line gets the starting column back")
+    }
+
+    @Test
+    fun shiftDownTwiceThroughAShortLineSelectsToTheStartingColumn() = runComposeUiTest {
+        val m = mountLargestSlide()
+        editShortMiddleLine(m)
+        press(Key.DirectionDown, shift = true)
+        press(Key.DirectionDown, shift = true)
+        assertEquals(TextRange(8, 21), fieldSelection(), "the selection ends in the starting column")
+    }
+
+    @Test
+    fun aHorizontalMoveResetsTheKeptColumn() = runComposeUiTest {
+        val m = mountLargestSlide()
+        editShortMiddleLine(m)
+        press(Key.DirectionDown)
+        assertEquals(TextRange(12), fieldSelection())
+        press(Key.DirectionLeft)
+        assertEquals(TextRange(11), fieldSelection())
+        press(Key.DirectionDown)
+        assertEquals(TextRange(13), fieldSelection(), "after a horizontal move, Down uses the caret's new column")
     }
 }
