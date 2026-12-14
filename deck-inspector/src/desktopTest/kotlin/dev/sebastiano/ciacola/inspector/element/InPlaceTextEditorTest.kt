@@ -214,6 +214,28 @@ class InPlaceTextEditorTest {
     }
 
     @Test
+    fun undoInsideTheSessionStepsBackOverANewLineAndTheTextTypedBeforeIt() = runComposeUiTest {
+        val controller = controller()
+        mountStage(controller)
+        openWithEnter(controller)
+
+        onNodeWithTag(field).performTextInput(" one")
+        waitForIdle()
+        onNodeWithTag(field).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("Initial one\n", controller.headline())
+
+        onNodeWithTag(field).performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) } }
+        waitForIdle()
+        assertEquals("Initial one", controller.headline(), "the first undo takes back the new line")
+
+        onNodeWithTag(field).performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) } }
+        waitForIdle()
+        assertEquals("Initial", controller.headline(), "the next undo takes back the text typed before Enter")
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "undo inside the session keeps editing")
+    }
+
+    @Test
     fun aClickOutsideTheTextEndsTheSessionAndKeepsTheText() = runComposeUiTest {
         val controller = controller()
         mountStage(controller)

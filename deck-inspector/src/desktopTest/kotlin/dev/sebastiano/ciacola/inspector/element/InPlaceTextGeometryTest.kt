@@ -1,10 +1,12 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
@@ -13,6 +15,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -85,5 +88,38 @@ class InPlaceTextGeometryTest {
             val actual = matrix.map(p)
             assertTrue(abs(expected.x - actual.x) < 0.01f && abs(expected.y - actual.y) < 0.01f, "$p maps to $expected, got $actual")
         }
+    }
+    @Test
+    fun lineEdgesFollowTheRenderedSoftWrapsNotTheTextsOwnLines() {
+        val words = "alpha beta gamma delta epsilon zeta"
+        val wrapped = TextMeasurer(createFontFamilyResolver(), Density(1f), LayoutDirection.Ltr)
+            .measure(words, TextStyle(fontSize = 40.sp), constraints = Constraints(maxWidth = 260))
+        assertTrue(wrapped.lineCount >= 3, "the layout wraps the one-line text")
+        val second = wrapped.getLineStart(1)
+        val inside = second + 2
+
+        assertEquals(second, InPlaceTextGeometry.lineEdge(wrapped, inside, toEnd = false), "the drawn line's start, not the text's")
+        val end = InPlaceTextGeometry.lineEdge(wrapped, inside, toEnd = true)
+        assertEquals(wrapped.getLineEnd(1, visibleEnd = true), end, "the drawn line's visible end")
+        assertTrue(end < wrapped.getLineStart(2), "the end stays on the drawn line, before the wrap")
+        assertTrue(words[end] == ' ', "the end stops before the space where the line wraps")
+    }
+
+    @Test
+    fun lineEdgeKeysMatchEachPlatformsKeymap() {
+        fun key(k: Key, meta: Boolean = false, ctrl: Boolean = false, alt: Boolean = false, mac: Boolean) =
+            InPlaceTextGeometry.lineEdgeKey(k, meta, ctrl, alt, mac)
+
+        // macOS: ⌘← and ⌘→; Home and End go to the start and end of the whole text there.
+        assertFalse(assertNotNull(key(Key.DirectionLeft, meta = true, mac = true)))
+        assertTrue(assertNotNull(key(Key.DirectionRight, meta = true, mac = true)))
+        assertNull(key(Key.MoveHome, mac = true))
+        assertNull(key(Key.DirectionLeft, mac = true))
+        assertNull(key(Key.DirectionLeft, meta = true, alt = true, mac = true))
+        // Linux and Windows: Home and End; Ctrl+Home and Ctrl+End go to the start and end of the text.
+        assertFalse(assertNotNull(key(Key.MoveHome, mac = false)))
+        assertTrue(assertNotNull(key(Key.MoveEnd, mac = false)))
+        assertNull(key(Key.MoveHome, ctrl = true, mac = false))
+        assertNull(key(Key.DirectionLeft, meta = true, mac = false))
     }
 }

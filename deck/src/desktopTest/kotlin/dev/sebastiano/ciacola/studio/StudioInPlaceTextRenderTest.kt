@@ -8,13 +8,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performMultiModalInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
@@ -40,6 +47,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.jetbrains.skiko.hostOs
 
 /**
  * In-place text editing over the real slide renderer (#162): the renderer reports the layout it
@@ -183,5 +191,95 @@ class StudioInPlaceTextRenderTest {
                     previewOnly[previewOnly.size / 2], previewOnly[(previewOnly.size * 95) / 100],
                 ),
         )
+    }
+    private val field = "ciacola-doc-inline-text-field"
+
+    private fun ComposeUiTest.fieldSelection(): TextRange =
+        onNodeWithTag(field).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    /** Presses on the left quarter of the glyph at [offset], where the slide draws it, to put the caret there. */
+    private fun ComposeUiTest.pressBefore(m: Mounted, offset: Int, shift: Boolean = false, dragTo: Int? = null) {
+        val drawn = assertNotNull(m.registry.textLayoutOf(m.nodeId))
+        val stage = assertNotNull(m.stageCoords())
+        fun at(o: Int): Offset {
+            val glyph = drawn.layout.getBoundingBox(o)
+            return assertNotNull(drawn.localToTarget(stage, Offset(glyph.left + glyph.width * 0.25f, glyph.center.y)))
+        }
+        val editor = onNodeWithTag("ciacola-doc-inline-text-editor")
+        if (!shift) {
+            editor.performMouseInput { click(at(offset)) }
+        } else {
+            editor.performMultiModalInput {
+                key { keyDown(Key.ShiftLeft) }
+                mouse {
+                    moveTo(at(offset))
+                    press()
+                    if (dragTo != null) moveTo(at(dragTo))
+                    release()
+                }
+                key { keyUp(Key.ShiftLeft) }
+            }
+        }
+        waitForIdle()
+    }
+
+    /** The line start and end keys of this platform's text field keymap. */
+    private fun ComposeUiTest.pressLineEdge(toEnd: Boolean, shift: Boolean = false) {
+        onNodeWithTag(field).performKeyInput {
+            val press = {
+                if (hostOs.isMacOS) {
+                    withKeyDown(Key.MetaLeft) { pressKey(if (toEnd) Key.DirectionRight else Key.DirectionLeft) }
+                } else {
+                    pressKey(if (toEnd) Key.MoveEnd else Key.MoveHome)
+                }
+            }
+            if (shift) withKeyDown(Key.ShiftLeft) { press() } else press()
+        }
+        waitForIdle()
+    }
+
+    @Test
+    fun lineStartAndEndKeysFollowTheDrawnLinesNotTheHiddenFieldsLines() = runComposeUiTest {
+        val m = mountLargestSlide()
+        runOnIdle { assertTrue(m.controller.startInlineTextEdit(m.nodeId)) }
+        waitForIdle()
+        // Enough words that the slide wraps the text in its own font and width.
+        onNodeWithTag(field).performTextInput(" and then a long run of plain words that the slide has to wrap onto more lines")
+        waitForIdle()
+        val drawn = assertNotNull(m.registry.textLayoutOf(m.nodeId)).layout
+        assertTrue(drawn.lineCount >= 2, "the slide wraps the node's text over several lines")
+        val fieldLayout = ArrayList<TextLayoutResult>().also { results ->
+            onNodeWithTag(field).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        }.single()
+        val line = 1
+        val lineStart = drawn.getLineStart(line)
+        val lineEnd = drawn.getLineEnd(line, visibleEnd = true)
+        val fieldStarts = (0 until fieldLayout.lineCount).map(fieldLayout::getLineStart)
+        assertTrue(lineStart !in fieldStarts, "the hidden field breaks its lines elsewhere (drawn $lineStart, field $fieldStarts)")
+
+        val inside = lineStart + 2
+        pressBefore(m, inside)
+        assertEquals(TextRange(inside), fieldSelection())
+
+        pressLineEdge(toEnd = false)
+        assertEquals(TextRange(lineStart), fieldSelection(), "the line start key goes to the drawn line's start")
+        pressLineEdge(toEnd = true)
+        assertEquals(TextRange(lineEnd), fieldSelection(), "the line end key goes to the drawn line's visible end")
+        pressLineEdge(toEnd = false, shift = true)
+        assertEquals(TextRange(lineEnd, lineStart), fieldSelection(), "Shift selects back to the drawn line's start")
+        assertEquals(m.nodeId, m.controller.inlineEditingNodeId, "the keys never end the session")
+    }
+
+    @Test
+    fun aShiftDragKeepsItsAnchorAtTheEarlierSelectionStart() = runComposeUiTest {
+        val m = mountLargestSlide()
+        runOnIdle { assertTrue(m.controller.startInlineTextEdit(m.nodeId)) }
+        waitForIdle()
+
+        pressBefore(m, 10)
+        assertEquals(TextRange(10), fieldSelection())
+        pressBefore(m, 5, shift = true, dragTo = 7)
+
+        assertEquals(TextRange(10, 7), fieldSelection(), "the anchor stays at 10 and offsets 7 to 10 are selected")
     }
 }

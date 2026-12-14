@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 
@@ -42,6 +43,39 @@ internal object InPlaceTextGeometry {
         val x = layout.getHorizontalPosition(clamped, usePrimaryDirection = true)
         val y = (layout.getLineTop(target) + layout.getLineBottom(target)) / 2f
         return layout.getOffsetForPosition(Offset(x, y)).coerceIn(0, length)
+    }
+
+    /**
+     * The start ([toEnd] `false`) or the visible end ([toEnd] `true`) of the rendered line that
+     * holds [offset]. The end leaves out the space or new line where the line breaks.
+     */
+    fun lineEdge(layout: TextLayoutResult, offset: Int, toEnd: Boolean): Int {
+        val length = layout.layoutInput.text.length
+        val line = layout.getLineForOffset(offset.coerceIn(0, length))
+        return (if (toEnd) layout.getLineEnd(line, visibleEnd = true) else layout.getLineStart(line)).coerceIn(0, length)
+    }
+
+    /**
+     * Which line edge a key moves to, as the text field's own keymap reads it: `false` for the
+     * line start, `true` for the line end, `null` for any other key. On macOS these are `⌘←` and
+     * `⌘→` (Home and End go to the start and end of the text there); elsewhere Home and End.
+     * Shift only extends the selection, so it is not checked here.
+     */
+    fun lineEdgeKey(key: Key, meta: Boolean, ctrl: Boolean, alt: Boolean, isMac: Boolean): Boolean? {
+        if (ctrl || alt) return null
+        return if (isMac) {
+            if (!meta) null else when (key) {
+                Key.DirectionLeft, Key.NumPadDirectionLeft -> false
+                Key.DirectionRight, Key.NumPadDirectionRight -> true
+                else -> null
+            }
+        } else {
+            if (meta) null else when (key) {
+                Key.MoveHome, Key.NumPadMoveHome -> false
+                Key.MoveEnd, Key.NumPadMoveEnd -> true
+                else -> null
+            }
+        }
     }
 
     /** The word around [offset], by the rendered layout's word boundaries. */

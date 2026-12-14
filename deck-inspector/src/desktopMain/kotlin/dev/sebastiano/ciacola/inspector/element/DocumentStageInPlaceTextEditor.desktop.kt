@@ -257,14 +257,21 @@ internal fun DocumentStageInPlaceTextEditor(
                         }
                         .trackAuthoringTextInputFocus()
                         .multiLineTextFieldTabKeys(state)
-                        // Up and Down follow the slide's own line breaks, not the hidden field's.
+                        // Up and Down, and the line start and end keys, follow the slide's own line
+                        // breaks, not the hidden field's. Shift extends the selection from its anchor.
                         .onPreviewKeyEvent { ev ->
-                            val vertical = ev.key == Key.DirectionUp || ev.key == Key.DirectionDown
-                            if (!vertical || ev.isMetaPressed || ev.isCtrlPressed || ev.isAltPressed) return@onPreviewKeyEvent false
+                            val vertical = (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown) &&
+                                !ev.isMetaPressed && !ev.isCtrlPressed && !ev.isAltPressed
+                            val toLineEnd = InPlaceTextGeometry.lineEdgeKey(ev.key, ev.isMetaPressed, ev.isCtrlPressed, ev.isAltPressed, IsMac)
+                            if (!vertical && toLineEnd == null) return@onPreviewKeyEvent false
                             val layout = textLayout()?.layout ?: return@onPreviewKeyEvent false
                             if (ev.type == KeyEventType.KeyDown) {
                                 val sel = state.selection
-                                val to = InPlaceTextGeometry.verticalMove(layout, sel.end, if (ev.key == Key.DirectionUp) -1 else 1)
+                                val to = if (toLineEnd != null) {
+                                    InPlaceTextGeometry.lineEdge(layout, sel.end, toLineEnd)
+                                } else {
+                                    InPlaceTextGeometry.verticalMove(layout, sel.end, if (ev.key == Key.DirectionUp) -1 else 1)
+                                }
                                 select(if (ev.isShiftPressed) TextRange(sel.start, to) else TextRange(to))
                             }
                             true
@@ -302,6 +309,13 @@ internal fun DocumentStageInPlaceTextEditor(
                         clicks = if (near && lastUpMs >= 0 && down.uptimeMillis - lastUpMs <= viewConfiguration.doubleTapTimeoutMillis) clicks + 1 else 1
                         lastDownPos = down.position
                         val shift = currentEvent.keyboardModifiers.isPointerShiftPressed
+                        // A single press or a Shift-press drags from a fixed end: the press point, or
+                        // the start of the selection that was there before the Shift-press.
+                        val fixedEnd = when {
+                            clicks >= 2 -> null
+                            shift -> state.selection.start
+                            else -> offset
+                        }
                         val anchor = when {
                             clicks >= 3 -> TextRange(0, state.text.length)
                             clicks == 2 -> InPlaceTextGeometry.wordAt(text.layout, offset)
@@ -320,7 +334,12 @@ internal fun DocumentStageInPlaceTextEditor(
                             if (clicks >= 3) continue
                             val local = toLocal(change.position) ?: continue
                             val to = text.layout.getOffsetForPosition(local)
-                            select(TextRange(if (to < anchor.min) anchor.max else anchor.min, if (to < anchor.min) to else maxOf(to, anchor.max)))
+                            if (fixedEnd != null) {
+                                select(TextRange(fixedEnd, to))
+                            } else {
+                                // A double-click drag keeps the whole first word and grows from its far side.
+                                select(TextRange(if (to < anchor.min) anchor.max else anchor.min, if (to < anchor.min) to else maxOf(to, anchor.max)))
+                            }
                         }
                     }
                 },
@@ -382,3 +401,4 @@ private fun DrawScope.drawEditingChrome(
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
 private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease
+private val IsMac = DocumentElementAuthoringOps.isMacOs()
