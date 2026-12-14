@@ -118,7 +118,7 @@ data class TransportBarLayout(
 )
 
 internal val TRANSPORT_SLIDER_MIN_WIDTH: Dp = 760.dp
-internal val TRANSPORT_BUTTONS_MIN_WIDTH: Dp = 540.dp
+internal val TRANSPORT_BUTTONS_MIN_WIDTH: Dp = 640.dp
 internal val TRANSPORT_FILTER_FIELD_MIN_WIDTH: Dp = 880.dp
 internal val TRANSPORT_SCOPE_MIN_WIDTH: Dp = 440.dp
 internal val TRANSPORT_DECK_TOOLBAR_MIN_WIDTH: Dp = 1_100.dp
@@ -126,7 +126,8 @@ internal val TRANSPORT_DECK_TOOLBAR_BUDGET: Dp = 220.dp
 
 /**
  * Three fixed priority groups: (1) transport + timecode + expand chevron never hide; (2) scope and
- * zoom collapse `slider → zoom out/in icons + Fit → View ▾`; (3) the filter field collapses to a search icon.
+ * zoom collapse from the slider to the zoom buttons and Fit, then to the View menu; (3) the filter
+ * field collapses to a search icon.
  */
 fun transportBarLayoutFor(width: Dp): TransportBarLayout = TransportBarLayout(
     zoomMode = when {
@@ -365,12 +366,20 @@ internal fun DocumentTimelineTransportBar(
 
             if (showInlineUndoRedo) {
                 val keymap = StudioKeymap.Default
-                ShortcutTooltip("Undo", keymap.shortcutText(StudioActions.Undo), detail = "Nothing to undo".takeUnless { controller.store.canUndo }) {
-                    CompactTextButton("Undo", { controller.performUndo() }, "ciacola-doc-timeline-undo", enabled = controller.store.canUndo)
-                }
-                ShortcutTooltip("Redo", keymap.shortcutText(StudioActions.Redo), detail = "Nothing to redo".takeUnless { controller.store.canRedo }) {
-                    CompactTextButton("Redo", { controller.performRedo() }, "ciacola-doc-timeline-redo", enabled = controller.store.canRedo)
-                }
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.Actions.Undo,
+                    contentDescription = "Undo",
+                    shortcut = keymap.shortcutText(StudioActions.Undo),
+                    testTag = "ciacola-doc-timeline-undo",
+                    disabledReason = "Nothing to undo".takeUnless { controller.store.canUndo },
+                ) { controller.performUndo() }
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.Actions.Redo,
+                    contentDescription = "Redo",
+                    shortcut = keymap.shortcutText(StudioActions.Redo),
+                    testTag = "ciacola-doc-timeline-redo",
+                    disabledReason = "Nothing to redo".takeUnless { controller.store.canRedo },
+                ) { controller.performRedo() }
             }
 
             if (activeSubLoopId != null) {
@@ -394,37 +403,8 @@ internal fun DocumentTimelineTransportBar(
 
             val showPlaybackTogglesInline = currentClass.playbackTogglesFit && !narrowSearchActive
             if (showPlaybackTogglesInline) {
-                val slideOnly = controller.playCurrentSlideOnly
-                ShortcutTooltip(
-                    description = if (slideOnly) {
-                        "Play & scrub across slides again"
-                    } else {
-                        "Play & scrub this slide only (prevents moving past into the next slide)"
-                    },
-                    shortcut = null,
-                ) {
-                    CompactToggleChip(
-                        label = "This slide",
-                        selected = controller.playCurrentSlideOnly,
-                        onClick = { controller.playCurrentSlideOnly = !controller.playCurrentSlideOnly },
-                        tag = "ciacola-timeline-this-slide-only",
-                    )
-                }
-                ShortcutTooltip(
-                    description = if (controller.previewLoopsLive) {
-                        "Stop previewing ambient loops on stage"
-                    } else {
-                        "Preview ambient loops live on stage while in Edit mode"
-                    },
-                    shortcut = null,
-                ) {
-                    CompactToggleChip(
-                        label = "Loops",
-                        selected = controller.previewLoopsLive,
-                        onClick = { controller.previewLoopsLive = !controller.previewLoopsLive },
-                        tag = "ciacola-timeline-preview-loops",
-                    )
-                }
+                TimelineToolbarGroupDivider()
+                TimelinePlaybackToggles(controller)
             }
 
             Spacer(Modifier.weight(1f))
@@ -455,39 +435,17 @@ internal fun DocumentTimelineTransportBar(
             }
 
             // ── Priority 2: scope + zoom ────────────────────────────────────────────────────────
-            val isSlideScope = controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide
-            if (showTrackControls && !effectiveScopeInMenu) Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
-                ShortcutTooltip(if (isSlideScope) "Showing this slide's tracks" else "Show this slide's tracks", shortcut = null) {
-                    CompactToggleChip(
-                        label = "Slide",
-                        selected = isSlideScope,
-                        onClick = {
-                            controller.viewport.markSurfaceActive(surface)
-                            controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
-                        },
-                        tag = "ciacola-timeline-filter-current",
-                    )
-                }
-                Spacer(Modifier.width(2.dp))
-                ShortcutTooltip(if (isSlideScope) "Show every slide's tracks" else "Showing every slide's tracks", shortcut = null) {
-                    CompactToggleChip(
-                        label = "All",
-                        selected = !isSlideScope,
-                        onClick = {
-                            controller.viewport.markSurfaceActive(surface)
-                            controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
-                        },
-                        tag = "ciacola-timeline-filter-all",
-                    )
-                }
+            if (showTrackControls && !effectiveScopeInMenu) {
+                TimelineToolbarGroupDivider()
+                TimelineTrackScopeControl(controller, surface)
             }
+            TimelineToolbarGroupDivider()
             TransportZoomControls(
                 controller = controller,
                 mode = effectiveZoomMode,
                 canvasWidthPx = canvasWidthPx,
                 surface = surface,
                 nowMs = { transportNowMs(controller) },
-                docSnapshot = docSnapshot,
                 scopeInMenu = showTrackControls && effectiveScopeInMenu,
                 playbackTogglesInMenu = !showPlaybackTogglesInline,
             )
@@ -616,13 +574,11 @@ private fun TransportZoomControls(
     canvasWidthPx: Int,
     surface: TimelineSurface,
     nowMs: () -> Int,
-    docSnapshot: DocumentTimelineSnapshot,
     scopeInMenu: Boolean = false,
     playbackTogglesInMenu: Boolean = false,
 ) {
     val viewport = controller.viewport
     val isSlideScope = controller.trackFilterMode == TimelineTrackFilterMode.CurrentSlide
-    val isLargeDeck = docSnapshot.snapshot.slides.size > 12
     val zoomOut = {
         viewport.markSurfaceActive(surface)
         viewport.animated(surface) { zoomBy(factor = 0.7f, anchorX = canvasWidthPx / 2f, surface = surface) }
@@ -641,15 +597,22 @@ private fun TransportZoomControls(
         controller.activeSlideTimeRange()?.let { (start, end) -> viewport.animated(surface) { zoomToRange(start, end, surface = surface) } }
         Unit
     }
-    val fitTooltip = if (isSlideScope) "Fit the current slide to the timeline width" else "Fit the whole deck to the timeline width"
+    val fitDeck = {
+        viewport.markSurfaceActive(surface)
+        viewport.animated(surface) { zoomToFit(surface) }
+    }
 
     when (mode) {
         TransportZoomMode.Menu -> {
             var open by remember { mutableStateOf(false) }
             Box {
-                ShortcutTooltip("Zoom and view options", shortcut = null, enabled = !open) {
-                    CompactTextButton("View ▾", { open = !open }, "ciacola-doc-timeline-zoom-menu")
-                }
+                IconActionButton(
+                    key = AllIconsKeys.Actions.More,
+                    contentDescription = "Zoom and view options",
+                    onClick = { open = !open },
+                    modifier = Modifier.testTag("ciacola-doc-timeline-zoom-menu"),
+                    tooltip = { ShortcutTooltipContent("Zoom and view options", shortcut = null) },
+                )
                 if (open) {
                     PopupMenu(
                         onDismissRequest = {
@@ -666,13 +629,19 @@ private fun TransportZoomControls(
                         selectableItem(selected = false, keybinding = setOf(shortcutText(TimelineShortcuts.ZoomOut)), onClick = { open = false; zoomOut() }) {
                             Text("Zoom out", style = studioLabelStyle())
                         }
-                        selectableItem(selected = false, keybinding = setOf(shortcutText(TimelineShortcuts.Fit)), onClick = { open = false; fit() }) {
-                            Text(if (isSlideScope) "Fit slide" else "Fit deck", style = studioLabelStyle())
+                        selectableItem(
+                            selected = false,
+                            keybinding = setOf(shortcutText(TimelineShortcuts.Fit)).takeIf { isSlideScope },
+                            onClick = { open = false; fitSlide() },
+                        ) {
+                            Text(TimelineToolbarLabels.FitSlide, style = studioLabelStyle())
                         }
-                        if (!isSlideScope) {
-                            selectableItem(selected = false, onClick = { open = false; fitSlide() }) {
-                                Text("Zoom to current slide", style = studioLabelStyle())
-                            }
+                        selectableItem(
+                            selected = false,
+                            keybinding = setOf(shortcutText(TimelineShortcuts.Fit)).takeUnless { isSlideScope },
+                            onClick = { open = false; fitDeck() },
+                        ) {
+                            Text(TimelineToolbarLabels.FitDeck, style = studioLabelStyle())
                         }
                         if (scopeInMenu) {
                             passiveItem { Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
@@ -684,7 +653,7 @@ private fun TransportZoomControls(
                                     controller.viewport.markSurfaceActive(surface)
                                     controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
                                 },
-                            ) { ViewMenuLabel("Show this slide's tracks", isSlideScope, "ciacola-timeline-filter-current") }
+                            ) { ViewMenuLabel("Show This Slide's Tracks", isSlideScope, "ciacola-timeline-filter-current") }
                             selectableItem(
                                 selected = !isSlideScope,
                                 iconKey = viewMenuCheck(!isSlideScope),
@@ -693,7 +662,7 @@ private fun TransportZoomControls(
                                     controller.viewport.markSurfaceActive(surface)
                                     controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
                                 },
-                            ) { ViewMenuLabel("Show all tracks", !isSlideScope, "ciacola-timeline-filter-all") }
+                            ) { ViewMenuLabel("Show All Slides' Tracks", !isSlideScope, "ciacola-timeline-filter-all") }
                         }
                         if (playbackTogglesInMenu) {
                             passiveItem { Divider(Orientation.Horizontal, Modifier.fillMaxWidth().padding(vertical = 2.dp)) }
@@ -701,12 +670,12 @@ private fun TransportZoomControls(
                                 selected = controller.playCurrentSlideOnly,
                                 iconKey = viewMenuCheck(controller.playCurrentSlideOnly),
                                 onClick = { open = false; controller.playCurrentSlideOnly = !controller.playCurrentSlideOnly },
-                            ) { ViewMenuLabel("Play & scrub this slide only", controller.playCurrentSlideOnly, "ciacola-timeline-this-slide-only") }
+                            ) { ViewMenuLabel(TimelineToolbarLabels.KeepOnSlide, controller.playCurrentSlideOnly, "ciacola-timeline-this-slide-only") }
                             selectableItem(
                                 selected = controller.previewLoopsLive,
                                 iconKey = viewMenuCheck(controller.previewLoopsLive),
                                 onClick = { open = false; controller.previewLoopsLive = !controller.previewLoopsLive },
-                            ) { ViewMenuLabel("Preview loops live", controller.previewLoopsLive, "ciacola-timeline-preview-loops") }
+                            ) { ViewMenuLabel(TimelineToolbarLabels.PreviewLoops, controller.previewLoopsLive, "ciacola-timeline-preview-loops") }
                         }
                     }
                 }
@@ -732,14 +701,7 @@ private fun TransportZoomControls(
                 testTag = "ciacola-doc-timeline-zoom-in",
                 onClick = zoomIn,
             )
-            ShortcutTooltip(fitTooltip, shortcutText(TimelineShortcuts.Fit)) {
-                CompactTextButton("Fit", fit, "ciacola-doc-timeline-fit-all")
-            }
-            if (mode == TransportZoomMode.Slider && isLargeDeck && !isSlideScope) {
-                ShortcutTooltip("Zoom to the current slide's time span", shortcut = null) {
-                    CompactTextButton("Fit slide", fitSlide, "ciacola-doc-timeline-fit-slide")
-                }
-            }
+            TimelineFitSplitButton(isSlideScope = isSlideScope, onFitScope = fit, onFitSlide = fitSlide, onFitDeck = fitDeck)
         }
     }
 }

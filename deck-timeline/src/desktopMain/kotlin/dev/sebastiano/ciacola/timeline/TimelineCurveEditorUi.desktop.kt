@@ -14,7 +14,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,9 +44,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -55,7 +52,9 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.CurvePresetCatalog
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorFieldGrid
@@ -63,10 +62,6 @@ import dev.sebastiano.ciacola.ui.InspectorFieldGridDefaults
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import dev.sebastiano.ciacola.ui.rememberRovingFocusState
-import dev.sebastiano.ciacola.ui.rovingFocusGroup
-import dev.sebastiano.ciacola.ui.rovingFocusItem
-import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import java.util.Locale
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -79,7 +74,6 @@ import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.Slider
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
 import org.jetbrains.jewel.ui.typography
@@ -142,38 +136,22 @@ fun DocumentTimelineCurveEditor(
         }
         val quickPresets = quickLabels.map { (id, _) -> CurvePresetCatalog.find(id) ?: error("No curve preset $id") }
         val currentEntry = CurvePresetCatalog.entryFor(curve)
-        fun isQuickSelected(index: Int): Boolean = quickPresets[index] == currentEntry
-        // The quick curves are one Tab stop (#182): the arrows move, Space or Enter applies.
-        val quickRoving = rememberRovingFocusState()
-        fun quickLabel(index: Int): String = quickLabels[index].second
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .studioActivatableFocus(Color.Transparent)
-                .rovingFocusGroup(
-                    state = quickRoving,
-                    count = quickPresets.size,
-                    name = "Quick curves",
-                    enabled = LocalInspectorEnabled.current,
-                    startIndex = { quickPresets.indices.firstOrNull(::isQuickSelected) ?: 0 },
-                    itemLabel = ::quickLabel,
-                ) { index, _ -> pickPreset(quickPresets[index].curve) }
-                .testTag("ciacola-inspector-curve-quick"),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            quickPresets.forEachIndexed { index, preset ->
-                CurveQuickButton(
-                    label = quickLabel(index),
-                    tooltip = "${preset.description} · ${TimelineDisplayNames.curveDetail(preset.curve)}",
-                    selected = isQuickSelected(index),
-                    modifier = Modifier.weight(1f),
-                    chipModifier = Modifier.rovingFocusItem(quickRoving, index, focusRingColor),
-                ) {
-                    quickRoving.current = index
-                    pickPreset(preset.curve)
-                }
-            }
-        }
+        // The quick curves are a Jewel segmented control (#152): one Tab stop, and the arrows pick
+        // the next or previous curve. A curve that is none of them selects no segment.
+        val quickIndices = quickPresets.indices.toList()
+        InspectorChoiceControl(
+            options = quickIndices,
+            selected = quickIndices.firstOrNull { quickPresets[it] == currentEntry },
+            label = { quickLabels[it].second },
+            onSelect = { pickPreset(quickPresets[it].curve) },
+            modifier = Modifier.fillMaxWidth().testTag("ciacola-inspector-curve-quick"),
+            controlTag = "ciacola-inspector-curve-quick",
+            tag = { "ciacola-inspector-curve-${quickLabels[it].second.lowercase()}" },
+            tooltip = { "${quickPresets[it].description} · ${TimelineDisplayNames.curveDetail(quickPresets[it].curve)}" },
+            placeholder = CurvePresetCatalog.nameFor(curve),
+            textStyle = studioLabelStyle(),
+            segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+        )
 
         InspectorRow("Preset", labelStyle = studioLabelStyle()) {
             InspectorMenuComboBox(
@@ -588,33 +566,3 @@ private fun DocumentBezierNumericInputsRow(
 
 private val BEZIER_X_RANGE = 0.0..1.0
 private val BEZIER_Y_RANGE = -0.6..1.6
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun CurveQuickButton(
-    label: String,
-    tooltip: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    chipModifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    // Weight/size modifiers go on the Tooltip (the Row's direct child), selection is a tinted chip.
-    // The tooltip goes above the chip so it never covers the Preset row below (#199).
-    Tooltip(tooltip = { Text(tooltip) }, modifier = modifier, tooltipPlacement = TooltipAboveComponent) {
-        CompactToggleChip(
-            label = label,
-            selected = selected,
-            onClick = onClick,
-            tag = "ciacola-inspector-curve-${label.lowercase()}",
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(chipModifier)
-                .semantics {
-                    this.selected = selected
-                    this.role = Role.RadioButton
-                    this.stateDescription = if (selected) "Selected" else "Not selected"
-                },
-        )
-    }
-}

@@ -437,8 +437,10 @@ class TimelineModelTest {
         val mid = transportBarLayoutFor(androidx.compose.ui.unit.Dp(800f))
         assertEquals(TransportZoomMode.Slider, mid.zoomMode)
         assertFalse(mid.inlineFilterField)
-        val narrow = transportBarLayoutFor(androidx.compose.ui.unit.Dp(600f))
+        val narrow = transportBarLayoutFor(androidx.compose.ui.unit.Dp(680f))
         assertEquals(TransportZoomMode.Buttons, narrow.zoomMode)
+        // The grouped toolbar (#156) needs 640dp for the zoom buttons, Fit and the scope control.
+        assertEquals(TransportZoomMode.Menu, transportBarLayoutFor(androidx.compose.ui.unit.Dp(600f)).zoomMode)
         val tiny = transportBarLayoutFor(androidx.compose.ui.unit.Dp(500f))
         assertEquals(TransportZoomMode.Menu, tiny.zoomMode)
         assertTrue(tiny.compactTimecode)

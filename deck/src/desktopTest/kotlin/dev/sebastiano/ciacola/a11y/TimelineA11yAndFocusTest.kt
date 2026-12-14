@@ -14,6 +14,9 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -33,6 +36,7 @@ import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.CurvePresetCatalog
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
@@ -263,11 +267,19 @@ class TimelineA11yAndFocusTest {
         assertEquals(0.30, switched.x1, absoluteTolerance = 0.005)
         assertEquals(0.20, switched.x2, absoluteTolerance = 0.005)
 
-        // The quick curve chips are one Tab stop too: Right moves from Ease to Linear, Space applies it.
-        val quick = onNodeWithTag("ciacola-inspector-curve-quick", useUnmergedTree = true)
+        // The quick curves are a Jewel segmented control, one Tab stop too. The curve is custom, so no
+        // segment is selected, and Right picks the first quick curve, Ease.
+        val quick = onNode(
+            hasAnyAncestor(hasTestTag("ciacola-inspector-curve-quick-segments")) and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup),
+            useUnmergedTree = true,
+        )
         quick.requestFocus()
         waitForIdle()
-        quick.performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.Spacebar) }
+        quick.performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals(CurvePresetCatalog.find("easeInOut")?.curve, currentCurve)
+        quick.performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
         assertEquals(Curve.Preset("linear"), currentCurve)
     }
