@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.io.File
 import java.util.Locale
@@ -41,8 +42,11 @@ import org.junit.Rule
  * scopes the Story window enters ([CompositionObserver]) and the intervals between frames.
  *
  * The numbers go to standard output with the `SCRUB_NODES` prefix and the frame intervals to a
- * CSV file in the QA evidence directory (`SCRUB_NODES_CSV`). It asserts only that the scrub drew
- * frames and composed: it is a measurement, run before and after a change to compare.
+ * CSV file in the QA evidence directory (`SCRUB_NODES_CSV`). A last, slower pass names each scope
+ * by the composable that entered it (`SCRUB_TOP`). An entered scope may still skip its body, so that
+ * pass also reports the Studio composition probes (`SCRUB_PROBE`), which count bodies that ran, and
+ * the Design inspector's build step after every frame (`SCRUB_BEATS`). It asserts only that the scrub
+ * drew frames and composed: it is a measurement, run before and after a change to compare.
  */
 @OptIn(ExperimentalComposeRuntimeApi::class)
 class ScrubNodeRecompositionSpectreTest {
@@ -54,6 +58,11 @@ class ScrubNodeRecompositionSpectreTest {
     private class ScopeCounter : CompositionObserver {
         val scopes = AtomicInteger()
         val compositions = AtomicInteger()
+
+        /** When `true`, scopes are also counted by the composable that entered them (slow). */
+        @Volatile
+        var naming = false
+        val byComposable = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
 
         @Composable
         fun Attach() {
@@ -70,6 +79,17 @@ class ScrubNodeRecompositionSpectreTest {
 
         override fun onScopeEnter(scope: RecomposeScope) {
             scopes.incrementAndGet()
+            if (naming) byComposable.computeIfAbsent(composableName()) { AtomicInteger() }.incrementAndGet()
+        }
+
+        /** The composable function that entered the scope: the first frame outside the Compose runtime. */
+        private fun composableName(): String {
+            val frame = Thread.currentThread().stackTrace.firstOrNull { frame ->
+                !frame.className.startsWith("androidx.compose.runtime.") &&
+                    !frame.className.startsWith("java.") &&
+                    !frame.className.contains("ScrubNodeRecompositionSpectreTest")
+            }
+            return frame?.let { "${it.className.substringAfterLast('.')}.${it.methodName}" } ?: "?"
         }
 
         override fun onReadInScope(scope: RecomposeScope, value: Any) = Unit
@@ -147,7 +167,7 @@ class ScrubNodeRecompositionSpectreTest {
             val forward = (0 until STEPS).map { startMs + (endMs - startMs) * it / (STEPS - 1) }
             val positions = forward + forward.reversed()
 
-            suspend fun pass(label: String): String {
+            suspend fun pass(label: String, afterFrame: () -> Unit = {}): String {
                 settle()
                 val scopesBefore = counter.scopes.get()
                 val compositionsBefore = counter.compositions.get()
@@ -158,6 +178,7 @@ class ScrubNodeRecompositionSpectreTest {
                     for (ms in positions) {
                         controller.seekToMs(ms, isTimelineScrub = true)
                         val now = withFrameNanos { it }
+                        afterFrame()
                         out += (now - last) / 1_000_000.0
                         last = now
                     }
@@ -194,8 +215,34 @@ class ScrubNodeRecompositionSpectreTest {
             // The first pass loads every beat once; the next ones are measured.
             val results = listOf(pass("warm-up"), pass("measured-1"), pass("measured-2"))
             results.forEach { println("SCRUB_NODES $it") }
+
+            // One more pass names every scope by its composable. Naming walks the stack for every
+            // scope, so its frame times are not comparable and it is reported apart.
+            // It also counts the bodies the Studio's composition probes report, which run only when a
+            // scope does not skip, and the Design inspector's build step after every frame.
+            counter.byComposable.clear()
+            val probes = java.util.concurrent.ConcurrentHashMap<String, AtomicInteger>()
+            StudioCompositionProbe.listener = { probes.computeIfAbsent(it) { AtomicInteger() }.incrementAndGet() }
+            val beats = ArrayList<Int>()
+            counter.naming = true
+            try {
+                println("SCRUB_NODES ${pass("by-composable") { beats += elementController.activeBeat }}")
+            } finally {
+                counter.naming = false
+                StudioCompositionProbe.listener = null
+            }
+            val beatChanges = beats.zipWithNext().count { (a, b) -> a != b }
+            println("SCRUB_BEATS inspectorBuildStepChanges=$beatChanges sequence=${beats.distinctConsecutive()}")
+            probes.entries.sortedBy { it.key }.forEach { (name, count) -> println("SCRUB_PROBE ${count.get()} $name") }
+            counter.byComposable.entries
+                .sortedByDescending { it.value.get() }
+                .take(TOP_SCOPES)
+                .forEach { (name, count) -> println("SCRUB_TOP ${count.get()} $name") }
         }
     }
+
+    private fun List<Int>.distinctConsecutive(): List<Int> =
+        filterIndexed { i, v -> i == 0 || this[i - 1] != v }
 
     private fun List<Double>.pct(p: Double): Double {
         val sorted = sorted()
@@ -207,5 +254,6 @@ class ScrubNodeRecompositionSpectreTest {
         const val CONTAINERS = 10
         const val BEATS = 4
         const val STEPS = 120
+        const val TOP_SCOPES = 40
     }
 }
