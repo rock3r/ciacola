@@ -145,9 +145,9 @@ internal fun Modifier.layersSpeedSearchKeys(scope: SpeedSearchScope, escapeLatch
  * or after it, wrapping to the top.
  */
 @Composable
-internal fun LayersSpeedSearchSync(speedSearch: SpeedSearchState, rows: List<LayerRow>, roving: RovingFocusState) {
+internal fun LayersSpeedSearchSync(speedSearch: SpeedSearchState, rowNames: List<String>, roving: RovingFocusState) {
     val names = remember { MutableStateFlow<List<String?>>(emptyList()) }
-    SideEffect { names.value = rows.map { it.name } }
+    SideEffect { names.value = rowNames }
     LaunchedEffect(speedSearch) {
         // Matching runs on the UI dispatcher: a slide has at most a few hundred layer names.
         val dispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher
