@@ -184,9 +184,11 @@ fun InspectorNumberField(
  *   element it was typed for, also when the selection changes or the field goes away first.
  * - Scrubbing: drag the [label] sideways (it shows a horizontal resize cursor). `Shift` ×10,
  *   `Alt` ×0.1. The speed comes from [scrubUnitsPerDp]: a quarter step per dp, and for a small
- *   whole-number range (a count) about one unit per 8dp. Each drag is one gesture: [onBeginGesture], changes with `inGesture = true`, then
- *   [onCommitGesture], so it undoes in one step. A press and drag inside the field selects text, as
- *   in any text field; it never scrubs. A field whose label is drawn by its host (an
+ *   whole-number range (a count) about one unit per 8dp. Each drag is one gesture:
+ *   [onBeginGesture], changes with `inGesture = true`, then [onCommitGesture], so it undoes in one
+ *   step. Esc during the drag cancels it ([NumberFieldScrubs.cancel]): the host rolls the gesture
+ *   back, and the rest of the drag changes nothing. A press and drag inside the field selects text,
+ *   as in any text field; it never scrubs. A field whose label is drawn by its host (an
  *   [InspectorRow] label, say) scrubs from that label through [scrubLink] and
  *   [Modifier.numberScrubLabel].
  * - Stepping: `Up` / `Down` by [step], with the same modifiers.
@@ -714,6 +716,41 @@ internal class NumberScrubber(
 )
 
 /**
+ * The label scrub in progress, if any, so that Esc can cancel it (step 3 of the Esc rule in the
+ * `ciacola-ux` skill). Only one pointer drags at a time, so there is at most one scrub.
+ *
+ * [cancel] stops the scrub: the drag changes nothing more until the mouse button is released, and
+ * the release does not call the field's `onCommitGesture`. The host rolls back the gesture that the
+ * field's `onBeginGesture` opened, which puts the value back as it was at the press.
+ */
+object NumberFieldScrubs {
+    private var active: ScrubSession? by mutableStateOf(null)
+
+    /** Whether a label scrub is in progress and not cancelled. */
+    val isScrubbing: Boolean
+        get() = active?.cancelled == false
+
+    /** Cancels the scrub in progress; returns `false` when there is none. */
+    fun cancel(): Boolean {
+        val session = active ?: return false
+        if (session.cancelled) return false
+        session.cancelled = true
+        active = null
+        return true
+    }
+
+    internal fun begin(): ScrubSession = ScrubSession().also { active = it }
+
+    internal fun end(session: ScrubSession) {
+        if (active === session) active = null
+    }
+
+    internal class ScrubSession {
+        var cancelled: Boolean = false
+    }
+}
+
+/**
  * Horizontal drag-to-scrub that only takes over once the pointer passes the touch slop, so a plain
  * click on the label does nothing. The latest [scrubber] supplier is read at each press, so the
  * handler follows a field that is enabled or disabled after it was first composed, and a disabled
@@ -727,7 +764,7 @@ private fun Modifier.scrub(key: Any, scrubber: () -> NumberScrubber?): Modifier 
             val scrubber = latestScrubber()?.takeIf { it.enabled } ?: return@awaitEachGesture
             if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
             val slop = viewConfiguration.touchSlop
-            var started = false
+            var session: NumberFieldScrubs.ScrubSession? = null
             var pending = 0f
             try {
                 while (true) {
@@ -736,21 +773,26 @@ private fun Modifier.scrub(key: Any, scrubber: () -> NumberScrubber?): Modifier 
                     if (!change.pressed) break
                     val dx = change.positionChange().x
                     val multiplier = scrubMultiplier(event.keyboardModifiers.isShiftPressed, event.keyboardModifiers.isAltPressed)
-                    if (!started) {
+                    val current = session
+                    if (current == null) {
                         pending += dx
                         if (abs(pending) > slop) {
-                            started = true
+                            session = NumberFieldScrubs.begin()
                             scrubber.onStart()
                             scrubber.onDrag((pending / density).toDouble(), multiplier)
                             change.consume()
                         }
                     } else {
-                        if (dx != 0f) scrubber.onDrag((dx / density).toDouble(), multiplier)
+                        // After Esc the drag still belongs to the label, but it changes nothing.
+                        if (dx != 0f && !current.cancelled) scrubber.onDrag((dx / density).toDouble(), multiplier)
                         change.consume()
                     }
                 }
             } finally {
-                if (started) scrubber.onEnd()
+                session?.let { started ->
+                    NumberFieldScrubs.end(started)
+                    if (!started.cancelled) scrubber.onEnd()
+                }
             }
         }
     }
