@@ -28,7 +28,7 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
 import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.theme.DeckTheme
-import dev.sebastiano.ciacola.theme.DeckHostTheme
+import dev.sebastiano.ciacola.theme.DeckEaselTheme
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -452,41 +452,56 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         *overviewProviders.localValues(),
         *studioWorkspace.overviewSlideOperationValues(),
     ) {
-        CiacolaJewelTheme(isDark = isDarkTheme) {
-            CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {
-                DeckHostTheme(hostTheme) {
-                    val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
-                    DesktopEasel(
-                        animatic = animatic,
-                        windows = decoratedWindows,
-                        onCloseRequest = onCloseRequest,
-                        overviewStoryboard = renderPipelines.overviewStoryboard,
-                        overview = studioWorkspace.overview,
-                        pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
-                        videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
-                        holdDurationForState = renderPipelines.videoHoldDurationForState,
-                        onRegisterExportActions = onRegisterExportActions,
-                        exportObserver = ExportLogObserver,
-                        menuBar = { easel ->
-                            val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
-                            StudioMenus(studioWorkspace, studioCommands, sections)
-                        },
-                        fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
-                        windowHost = { onClose, state, title, content ->
-                            SideEffect { windowMinimizedHolder[0] = state.isMinimized }
-                            // One shortcut host per window: every key goes through the keymap (#329).
-                            val shortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
-                            CiacolaJewelWindow(
-                                onCloseRequest = onClose,
-                                state = state,
-                                title = title,
-                            ) {
-                                StudioShortcutRoot(shortcutHost) { content() }
-                            }
-                        },
-                    )
-                }
-            }
+        StudioHostTheme(isDark = isDarkTheme, hostTheme = hostTheme) {
+            val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
+            DesktopEasel(
+                animatic = animatic,
+                windows = decoratedWindows,
+                onCloseRequest = onCloseRequest,
+                overviewStoryboard = renderPipelines.overviewStoryboard,
+                overview = studioWorkspace.overview,
+                pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
+                videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
+                holdDurationForState = renderPipelines.videoHoldDurationForState,
+                onRegisterExportActions = onRegisterExportActions,
+                exportObserver = ExportLogObserver,
+                menuBar = { easel ->
+                    val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
+                    StudioMenus(studioWorkspace, studioCommands, sections)
+                },
+                fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
+                windowHost = { onClose, state, title, content ->
+                    SideEffect { windowMinimizedHolder[0] = state.isMinimized }
+                    // One shortcut host per window: every key goes through the keymap (#329).
+                    val shortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
+                    CiacolaJewelWindow(
+                        onCloseRequest = onClose,
+                        state = state,
+                        title = title,
+                    ) {
+                        StudioShortcutRoot(shortcutHost) { content() }
+                    }
+                },
+            )
+        }
+    }
+}
+
+/**
+ * The Studio's theme: Jewel for all of its chrome, and [hostTheme] only for what the Storyboard
+ * Easel draws (the stage pasteboard, the overview and the default slide text style), which Jewel
+ * never reads. The deck's text selection colours stay on the deck surfaces: the document stage
+ * applies them itself, so Studio text fields select with Jewel's colours (#217).
+ */
+@Composable
+internal fun StudioHostTheme(
+    isDark: Boolean,
+    hostTheme: DeckTheme,
+    content: @Composable () -> Unit,
+) {
+    CiacolaJewelTheme(isDark = isDark) {
+        CompositionLocalProvider(LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle()) {
+            DeckEaselTheme(hostTheme, content)
         }
     }
 }

@@ -76,6 +76,7 @@ import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.theme.LocalReducedMotion
 import dev.sebastiano.ciacola.theme.LocalSlidePalette
+import dev.sebastiano.ciacola.theme.deckSurfaceSelectionValues
 
 /**
  * Mutable config holder read dynamically inside scenes and decorator so property/theme/motion/mode
@@ -605,6 +606,7 @@ private fun DocumentStageHostDecorator(
         LocalDeckClock provides structuralClock,
         LocalDeckClockProvider provides clockProvider,
         LocalDeckTheme provides theme,
+        *deckSurfaceSelectionValues(theme), // The deck's selection colours, when the host is Jewel chrome (#217).
         LocalReducedMotion provides reducedMotion,
         LocalDocumentRenderConfig provides config,
         LocalMovableSpecimenSlotPool provides movableSlotPool,

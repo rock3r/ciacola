@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -720,15 +721,67 @@ fun DeckHostTheme(
     theme: DeckTheme,
     content: @Composable () -> Unit,
 ) {
-    val easelColors = remember(theme) { theme.toEaselColors() }
     val selectionColors = remember(theme) { theme.toTextSelectionColors() }
+    DeckEaselTheme(theme) {
+        CompositionLocalProvider(
+            LocalTextSelectionColors provides selectionColors,
+            LocalSelectionColorsFromStudioChrome provides false,
+        ) {
+            content()
+        }
+    }
+}
+
+/**
+ * Provides the defaults that [theme] gives to the Storyboard Easel: its colours (the stage
+ * pasteboard, the overview and the Easel's own chrome) and the default text style for slide text.
+ * Jewel reads neither of them, so a Studio host can wrap its Jewel chrome in this.
+ *
+ * It does not provide the text selection colours. Text fields use those, so they belong to the deck
+ * surfaces only: see [DeckHostTheme] and [DeckSurfaceSelectionColors].
+ */
+@Composable
+fun DeckEaselTheme(
+    theme: DeckTheme,
+    content: @Composable () -> Unit,
+) {
+    val easelColors = remember(theme) { theme.toEaselColors() }
     val textStyle = remember(theme) { theme.defaultContentTextStyle() }
-    CompositionLocalProvider(
-        LocalEaselColors provides easelColors,
-        LocalTextSelectionColors provides selectionColors,
-    ) {
+    CompositionLocalProvider(LocalEaselColors provides easelColors) {
         ProvideTextStyle(textStyle, content)
     }
+}
+
+/**
+ * True where the text selection colours come from the Studio chrome (Jewel) and not from a deck.
+ * The Studio's Jewel theme sets it, and [DeckHostTheme] clears it.
+ */
+val LocalSelectionColorsFromStudioChrome = staticCompositionLocalOf { false }
+
+/**
+ * Gives a deck surface (a slide stage, a thumbnail, a presenter preview) the text selection colours
+ * of [theme] when it sits directly in Studio chrome, whose selection colours come from Jewel.
+ *
+ * Inside [DeckHostTheme] it changes nothing: that host already chose the stage's colours.
+ */
+@Composable
+fun DeckSurfaceSelectionColors(
+    theme: DeckTheme,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(*deckSurfaceSelectionValues(theme), content = content)
+}
+
+/** The values [DeckSurfaceSelectionColors] provides, for a host that already has a provider. */
+@Composable
+fun deckSurfaceSelectionValues(theme: DeckTheme): Array<ProvidedValue<*>> {
+    val deckColors = remember(theme) { theme.toTextSelectionColors() }
+    // The same two values in both cases, so a change of host never remounts the stage.
+    val selectionColors = if (LocalSelectionColorsFromStudioChrome.current) deckColors else LocalTextSelectionColors.current
+    return arrayOf(
+        LocalTextSelectionColors provides selectionColors,
+        LocalSelectionColorsFromStudioChrome provides false,
+    )
 }
 
 /**
