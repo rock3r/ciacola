@@ -2,7 +2,6 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,13 +17,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.LocalAwtWindow
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
@@ -215,6 +221,17 @@ private fun SettingsDialogBody(
 ) {
     val focus = remember { FocusRequester() }
     var hasFocus by remember { mutableStateOf(false) }
+    // While `true`, the dialog itself can hold focus (see [ParkingFocusManager]).
+    var parked by remember { mutableStateOf(false) }
+    val outerFocusManager = LocalFocusManager.current
+    val focusManager = remember(outerFocusManager) {
+        ParkingFocusManager(outerFocusManager) {
+            parked = true
+            // The dialog reads `parked` in its focus properties: apply it before asking for focus.
+            Snapshot.sendApplyNotifications()
+            runCatching { focus.requestFocus() }
+        }
+    }
     // The first control takes focus once the dialog is laid out. It asks again for a few frames if
     // the window takes focus back while it opens.
     LaunchedEffect(focus) {
@@ -252,9 +269,15 @@ private fun SettingsDialogBody(
                     .shortcut(StudioActions.Undo, enabled = undoRedo.enabled()) { undoRedo.onUndo() }
                     .shortcut(StudioActions.Redo, enabled = undoRedo.enabled()) { undoRedo.onRedo() },
             )
-            .onFocusChanged { hasFocus = it.hasFocus }
+            .onFocusChanged {
+                hasFocus = it.hasFocus
+                // A control took focus again (Tab, a click): the dialog stops holding it.
+                if (it.hasFocus && !it.isFocused) parked = false
+            }
             .focusRequester(focus)
-            .focusGroup(),
+            // A focus group: focus enters its first control. Only while parked can it hold focus itself.
+            .focusProperties { canFocus = parked }
+            .focusTarget(),
     ) {
         if (subtitle != null) {
             Text(
@@ -264,7 +287,9 @@ private fun SettingsDialogBody(
             )
             Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
         }
-        Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+        CompositionLocalProvider(LocalFocusManager provides focusManager) {
+            Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+        }
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -274,6 +299,21 @@ private fun SettingsDialogBody(
             DefaultButton(onClick = onClose, modifier = Modifier.testTag(closeTestTag)) { Text("Close") }
         }
     }
+}
+
+/**
+ * The focus manager of a settings dialog's content. A field that leaves itself on `Esc` calls
+ * [clearFocus]; in a dialog that would leave nothing focused, so the dialog's own keys (`Esc`, its
+ * toggle key) would stop working. Instead, [park] moves focus to the dialog itself, and the next `Esc`
+ * closes it. Outside dialogs, fields keep the window's own focus manager.
+ */
+private class ParkingFocusManager(
+    private val delegate: FocusManager,
+    private val park: () -> Unit,
+) : FocusManager {
+    override fun clearFocus(force: Boolean) = park()
+
+    override fun moveFocus(focusDirection: FocusDirection): Boolean = delegate.moveFocus(focusDirection)
 }
 
 private const val FOCUS_FRAMES = 12

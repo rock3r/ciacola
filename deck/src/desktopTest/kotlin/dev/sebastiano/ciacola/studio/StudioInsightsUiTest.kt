@@ -489,6 +489,15 @@ class StudioInsightsUiTest {
             assertFalse(workspace.insightsSettingsOpen)
             onNodeWithTag(StudioSettingsDialogTags.INSIGHTS).assertDoesNotExist()
 
+            // Esc with a text field focused still reaches the dialog and closes it.
+            runOnIdle { workspace.openInsightsSettings() }
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-model-field").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-model-field").performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            assertFalse(workspace.insightsSettingsOpen, "Esc in a focused field closes the dialog")
+
             controller.close()
             lint.close()
         } finally {

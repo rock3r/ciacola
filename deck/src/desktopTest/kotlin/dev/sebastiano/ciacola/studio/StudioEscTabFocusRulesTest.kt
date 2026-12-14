@@ -30,6 +30,8 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -317,6 +319,77 @@ class StudioEscTabFocusRulesTest {
         assertFalse(workspace.issuesDockOpen, "the next Esc reaches the Story window and closes the focused dock")
         assertEquals(stage, focusedTags().firstOrNull())
     }
+
+    /** The text in the editable field tagged [tag] (or in its text input, for a number field). */
+    private fun ComposeUiTest.fieldText(tag: String): String =
+        onNode(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNode().config
+            .getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+
+    /**
+     * Types [draft] into the field tagged [tag] in the open Deck Theme dialog, then presses Esc. The
+     * field reverts to its old text and gives up focus; the dialog keeps it, so the next [closeKey]
+     * closes the dialog.
+     */
+    private fun ComposeUiTest.escRevertsFieldThenClosesDialog(
+        workspace: StudioWorkspaceController,
+        tag: String,
+        draft: String,
+        closeKey: () -> Unit,
+    ) {
+        val field = onNode(hasTestTag(tag), useUnmergedTree = true)
+        field.performScrollTo().performClick()
+        mainClock.advanceTimeBy(200)
+        waitForIdle()
+        val before = fieldText(tag)
+        field.performTextReplacement(draft)
+        waitForIdle()
+        assertEquals(draft, fieldText(tag), "precondition: the draft is in the field")
+
+        press { pressKey(Key.Escape) }
+        assertEquals(before, fieldText(tag), "Esc reverts the field")
+        assertTrue(workspace.themeSheetOpen, "the first Esc only leaves the field")
+        assertTrue(tag !in focusedTags(), "Esc leaves the field: ${focusedTags()}")
+
+        closeKey()
+        assertFalse(workspace.themeSheetOpen, "the next key closes the dialog")
+        assertEquals(stage, focusedTags().firstOrNull(), "the stage gets the keyboard back")
+    }
+
+    @Test
+    fun `Esc in a colour field of the Deck Theme dialog reverts it, and the next Esc closes the dialog`() =
+        runComposeUiTest {
+            val workspace = showStudio().workspace
+            press(workspace, StudioActions.DeckTheme)
+            escRevertsFieldThenClosesDialog(workspace, "ciacola-doc-theme-color-accent", "#123456") {
+                press { pressKey(Key.Escape) }
+            }
+        }
+
+    @Test
+    fun `Esc in a colour field of the Deck Theme dialog reverts it, and the Deck Theme key then closes the dialog`() =
+        runComposeUiTest {
+            val workspace = showStudio().workspace
+            press(workspace, StudioActions.DeckTheme)
+            escRevertsFieldThenClosesDialog(workspace, "ciacola-doc-theme-color-accent", "#123456") {
+                press(workspace, StudioActions.DeckTheme)
+            }
+        }
+
+    @Test
+    fun `Esc in a number field of the Deck Theme dialog reverts it, and the next Esc or the Deck Theme key closes the dialog`() =
+        runComposeUiTest {
+            val workspace = showStudio().workspace
+            val sizeField = "ciacola-scrub-input-ciacola-doc-theme-typo-size-value"
+            press(workspace, StudioActions.DeckTheme)
+            onNodeWithTag("ciacola-doc-theme-tab-typography").performClick()
+            waitForIdle()
+            escRevertsFieldThenClosesDialog(workspace, sizeField, "99") { press { pressKey(Key.Escape) } }
+
+            press(workspace, StudioActions.DeckTheme)
+            onNodeWithTag("ciacola-doc-theme-tab-typography").performClick()
+            waitForIdle()
+            escRevertsFieldThenClosesDialog(workspace, sizeField, "99") { press(workspace, StudioActions.DeckTheme) }
+        }
 
     @Test
     fun `an edit in the Deck Theme dialog lands in the deck as one undo step, and Undo in the dialog reverts it`() =
