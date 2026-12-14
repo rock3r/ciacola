@@ -153,6 +153,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Edit | Add Transition | `⇧⌘T` | `Ctrl+Shift+T` |
 | Edit | Ask Agent | `⌥⌘M` | `Ctrl+Alt+M` |
 | Edit | Insert a Tab Character | `⌥⇥` | `Ctrl+Tab` |
+| Edit | Show Context Menu | `⇧F10` | `Shift+F10` |
 | Slide | Insert Slide | `⇧⌘N` | `Ctrl+Shift+N` |
 | Slide | Duplicate Slide | `⇧⌘D` | `Ctrl+Shift+D` |
 | Slide | Delete Slide | `⇧⌘⌫` / `⇧⌘⌦` | `Ctrl+Shift+Backspace` / `Ctrl+Shift+Delete` |
@@ -215,9 +216,14 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Interactive specimens | Take the keyboard back | `⎋` | `Escape` |
 | Layers | Move between layers | `↑` / `↓` | `Up` / `Down` |
 | Layers | Go to the first / last layer | `Home` / `End` | `Home` / `End` |
-| Layers | Expand / collapse a group | `→` / `←` | `Right` / `Left` |
+| Layers | Expand a group, then go to its first layer | `→` | `Right` |
+| Layers | Collapse a group, then go to the parent group | `←` | `Left` |
 | Layers | Select the layer | `⏎` / `Space` | `Enter` / `Space` |
 | Layers | Add the layer to the selection | `⇧⏎` / `⇧Space` | `Shift+Enter` / `Shift+Space` |
+| Layers | Find a layer by name | `Type` | `Type` |
+| Layers | Go to the next / previous match | `↓` / `↑` | `Down` / `Up` |
+| Layers | Clear the search | `⎋` | `Escape` |
+| Layers | Open the layer's menu | `⇧F10` | `Shift+F10` |
 | Pickers | Open the picker | `⏎` / `Space` | `Enter` / `Space` |
 | Pickers | Search the choices | `Type` | `Type` |
 | Pickers | Move between choices | `↑` / `↓` | `Up` / `Down` |

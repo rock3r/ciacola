@@ -29,6 +29,9 @@ import kotlin.test.assertEquals
  * Scrubbing the playhead across build steps moves the inspector's build step. A Layers row
  * recomposes only when what it shows on the new build step changes: its row's context menu area,
  * tooltip and glyph come with it, so a row that does not change does not recompose them either.
+ *
+ * The tree is a lazy list (#235): only the rows in view compose, so the rows that change sit at the
+ * top, in view.
  */
 @OptIn(ExperimentalTestApi::class)
 class LayersRowScrubRecompositionTest {
@@ -55,7 +58,7 @@ class LayersRowScrubRecompositionTest {
                 SlideSpec(
                     id = "s1",
                     beats = List(3) { BeatSpec() },
-                    nodes = steady + shape("late1", 900.0, enterBeat = 1) + shape("late2", 1000.0, enterBeat = 2),
+                    nodes = listOf(shape("late1", 900.0, enterBeat = 1), shape("late2", 1000.0, enterBeat = 2)) + steady,
                 ),
             ),
         )
@@ -80,7 +83,7 @@ class LayersRowScrubRecompositionTest {
             }
         }
         waitForIdle()
-        assertEquals(STEADY_ROWS + 2, rowCompositions.get(), "each row composes once at first")
+        assertEquals(VISIBLE_ROWS, rowCompositions.get(), "each row in view composes once at first, and no other row")
 
         // Forward and back across both build steps, as a scrub of the playhead does. Each step
         // changes one row: the node that enters on it.
@@ -88,12 +91,15 @@ class LayersRowScrubRecompositionTest {
         // The same build step again, as a scrub within one build step reports it.
         val sameStep = rowCompositionsDuring { controller.selectLocation("s1", 0) }
 
-        println("Layers row recompositions per build step change (${STEADY_ROWS + 2} rows): $steps, same step: $sameStep")
+        println("Layers row recompositions per build step change (${STEADY_ROWS + 2} rows, $VISIBLE_ROWS in view): $steps, same step: $sameStep")
         steps.forEach { (beat, count) -> assertEquals(1, count, "rows recomposed moving to build step $beat") }
         assertEquals(0, sameStep, "rows recomposed on the same build step")
     }
 
     private companion object {
         const val STEADY_ROWS = 12
+
+        /** The Layers list shows 8 whole rows before it scrolls ([layersTreeHeightDp]). */
+        const val VISIBLE_ROWS = 8
     }
 }

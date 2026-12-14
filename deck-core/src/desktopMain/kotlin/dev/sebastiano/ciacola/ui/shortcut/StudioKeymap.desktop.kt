@@ -277,6 +277,12 @@ object StudioActions {
      */
     val Cancel: JewelAction = command("edit.cancel", "Cancel", "Edit")
 
+    /**
+     * Opens the right-click menu of the focused list's highlighted item from the keyboard
+     * (`Shift+F10`), as IntelliJ's Show Context Menu does. The Layers tree binds it.
+     */
+    val ShowContextMenu: JewelAction = command("edit.showContextMenu", "Show Context Menu", "Edit")
+
     // Stage authoring: the Story window's stage keys in Edit mode (and Review pinning).
 
     /** Edits the selected text element in place (`Enter`). */
@@ -560,6 +566,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 ),
                 define(StudioActions.EditNotes, stroke(Key.N)),
                 define(StudioActions.Cancel, stroke(Key.Escape)),
+                define(StudioActions.ShowContextMenu, stroke(Key.F10, shift = true)),
                 // Stage authoring. Enter, Space, the arrows and Backspace also step slides while
                 // presenting; the stage binds these only in Studio, where presenting keys are off.
                 define(StudioActions.EditText, stroke(Key.Enter)),

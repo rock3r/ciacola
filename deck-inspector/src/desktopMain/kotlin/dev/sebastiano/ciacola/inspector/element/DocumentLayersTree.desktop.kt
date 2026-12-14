@@ -1,47 +1,56 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.foundation.ContextMenuState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -59,32 +68,45 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.ui.LocalStudioMotion
-import dev.sebastiano.ciacola.ui.InspectorSection
-import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
-import dev.sebastiano.ciacola.ui.InspectorTokens
-import dev.sebastiano.ciacola.ui.InspectorTooltip
-import dev.sebastiano.ciacola.ui.inspectorAccent
-import dev.sebastiano.ciacola.ui.inspectorBodyStyle
-import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
-import dev.sebastiano.ciacola.ui.RovingFocusState
-import dev.sebastiano.ciacola.ui.StudioCompositionProbe
-import dev.sebastiano.ciacola.ui.rememberRovingFocusState
-import dev.sebastiano.ciacola.ui.rovingFocusGroup
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
+import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.InspectorTooltip
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.RovingFocusState
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
+import dev.sebastiano.ciacola.ui.inspectorAccent
+import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.joinContextMenuSections
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rovingFocusItem
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import kotlinx.coroutines.launch
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.ProvideSearchMatchState
+import org.jetbrains.jewel.ui.component.SpeedSearchArea
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
+import org.jetbrains.jewel.ui.component.rememberSpeedSearchState
+import org.jetbrains.jewel.ui.component.search.highlightSpeedSearchMatches
+import org.jetbrains.jewel.ui.component.search.highlightTextSearch
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 private const val LAYER_ROW_HEIGHT_DP = 22
@@ -188,14 +210,17 @@ internal fun Modifier.clickWithShift(key: Any, onClick: (shift: Boolean) -> Unit
     }
 
 /**
- * Hierarchical, collapsible Layers tree (max 168dp with its own scrollbar): type glyphs, plain
- * display names (raw IDs in tooltips), `Shift+Click` multi-select, and dimmed rows with a
- * `Go to Build N` action for nodes absent on the current beat.
+ * Hierarchical, collapsible Layers tree (max 176dp with its own scrollbar): type glyphs, plain
+ * display names, `Shift+Click` multi-select, and dimmed rows with a `Go to Build N` action for nodes
+ * absent on the current beat.
  *
- * The tree stays an eager [Column] rather than a lazy list: its single-Tab-stop arrow navigation
- * draws the ring on, and scrolls to, rows that a lazy list would not have composed (#235).
+ * A compact lazy list rather than Jewel's `LazyTree`, whose rows are taller and select on any click
+ * (the earned exception in the `ciacola-ux` skill). It behaves like an IntelliJ tree: one Tab stop,
+ * arrows inside ([layersTreeHorizontalKey]), speed search ([LayersSpeedSearchSync]), and the row's
+ * menu on right-click or [StudioActions.ShowContextMenu]. Only the rows in view compose (#235): the
+ * highlighted row is scrolled into view before its ring draws ([RevealHighlightedLayer]).
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalJewelApi::class)
 @Composable
 internal fun DocumentLayersTree(
     controller: DocumentElementInspectorController,
@@ -209,15 +234,18 @@ internal fun DocumentLayersTree(
     val currentSpecimens by rememberUpdatedState(specimens)
     // Every input is snapshot state, so the rows, and each node's resolved name, are rebuilt once per
     // change of the slide, the build step, the collapsed set or the specimens, never per recomposition.
-    val rows by remember(controller, collapsed) {
+    val rowsState = remember(controller, collapsed) {
         derivedStateOf(structuralEqualityPolicy()) {
             val nodes = activeSlide?.nodes.orEmpty()
             buildLayerRows(nodes, controller.activeBeat, collapsed.filterValues { it }.keys, currentSpecimens)
         }
     }
+    // A plain value, not a delegate: the lazy list and the key handlers capture the rows this
+    // composition shows, so nothing outside composition reads (and so recomputes) the rows.
+    val rows = rowsState.value
     val colors = JewelTheme.globalColors
     val accent = inspectorAccent()
-    val scroll = rememberScrollState()
+    val listState = rememberLazyListState()
 
     InspectorSection(
         title = "Layers",
@@ -228,28 +256,45 @@ internal fun DocumentLayersTree(
     ) {
         // Snap to whole rows so the list never cuts a row mid-text.
         val treeHeight = layersTreeHeightDp(rows.size)
-        Box(Modifier.fillMaxWidth().height(treeHeight.dp).testTag("ciacola-doc-layers-tree")) {
+        val speedSearch = rememberSpeedSearchState()
+        SpeedSearchArea(
+            state = speedSearch,
+            modifier = Modifier.fillMaxWidth().height(treeHeight.dp).testTag("ciacola-doc-layers-tree"),
+        ) {
             DisposableEffect(controller) {
                 onDispose { controller.layersTreeHasFocus = false }
             }
             val roving = rememberRovingFocusState()
             val ring = rememberAccessibleFocusRingColor()
-            val rowHeightPx = with(LocalDensity.current) { LAYER_ROW_HEIGHT_DP.dp.roundToPx() }
-            // Keep the highlighted row in view while the arrows move it (StudioMotion.Layout).
+            val rowPx = with(LocalDensity.current) { LAYER_ROW_HEIGHT_DP.dp.roundToPx() }
             val motion = LocalStudioMotion.current
-            LaunchedEffect(roving.current, roving.hasFocus) {
-                if (!roving.hasFocus) return@LaunchedEffect
-                val top = roving.current * rowHeightPx
-                val viewport = scroll.viewportSize
-                when {
-                    top < scroll.value -> scroll.animateScrollTo(top, motion.layout)
-                    top + rowHeightPx > scroll.value + viewport -> scroll.animateScrollTo(top + rowHeightPx - viewport, motion.layout)
-                }
-            }
-            Column(
-                Modifier
-                    .fillMaxWidth()
+            // The row whose menu Shift+F10 asked for. The row opens its menu and clears the request
+            // when it composes, so a request for a row out of view waits for the scroll that brings it in.
+            val menuRequest = remember { mutableStateOf<String?>(null) }
+            val menuScope = rememberCoroutineScope()
+            val rowKeys = remember(rows) { rows.map { it.node.id } }
+            val escapeLatch = remember { EscapeHoldLatch() }
+            LayersSpeedSearchSync(speedSearch, rows, roving)
+            RevealHighlightedLayer(roving, listState, rowPx, motion)
+            RevealSelectedLayer(controller, rowsState, collapsed, roving, listState, rowPx, motion)
+            LaunchedEffect(roving.hasFocus) { if (!roving.hasFocus) speedSearch.hideSearch() }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
                     .onFocusChanged { controller.layersTreeHasFocus = it.hasFocus }
+                    .shortcut(StudioActions.ShowContextMenu, enabled = rows.isNotEmpty()) {
+                        val row = rows.getOrNull(roving.current) ?: return@shortcut
+                        if (row.node.id !in controller.selectedNodeIds) controller.selectNode(row.node.id)
+                        val index = roving.current
+                        // The wheel can scroll the highlighted row away, and a row out of view is not
+                        // composed: bring it in first, then ask it for its menu at its new place.
+                        menuScope.launch {
+                            listState.revealRow(index, rowPx, motion)
+                            menuRequest.value = row.node.id
+                        }
+                    }
+                    .layersSpeedSearchKeys(this@SpeedSearchArea, escapeLatch)
                     .rovingFocusGroup(
                         state = roving,
                         count = rows.size,
@@ -257,30 +302,34 @@ internal fun DocumentLayersTree(
                         columns = 1,
                         startIndex = { rows.indexOfFirst { it.node.id == controller.selectedNodeId } },
                         onOtherKey = { event ->
-                            val row = rows.getOrNull(roving.current)
-                            if (row == null || !row.hasChildren) return@rovingFocusGroup false
-                            when (event.key) {
-                                Key.DirectionRight -> { collapsed[row.node.id] = false; true }
-                                Key.DirectionLeft -> { collapsed[row.node.id] = true; true }
-                                else -> false
+                            when {
+                                speedSearch.moveToMatch(event.key, roving) -> true
+                                event.key == Key.DirectionLeft || event.key == Key.DirectionRight -> {
+                                    speedSearch.hideSearch()
+                                    layersTreeHorizontalKey(event.key, rows, roving, collapsed)
+                                }
+                                else -> {
+                                    // Enter or Space picks the match: the search is done.
+                                    speedSearch.hideSearch()
+                                    false
+                                }
                             }
                         },
+                        itemKeys = rowKeys,
                         itemLabel = { rows[it].name },
                     ) { index, event -> controller.selectNode(rows[index].node.id, additive = event.isShiftPressed) }
                     .testTag("ciacola-doc-layers-list")
-                    .verticalScroll(scroll)
                     .padding(end = 10.dp),
             ) {
-                rows.forEachIndexed { index, row ->
-                    // Keyed by node: a row keeps its hover state when rows above it come or go.
-                    key(row.node.id) {
-                        LayerTreeRow(controller, row, index, roving, collapsed, accent, ring)
+                itemsIndexed(rows, key = { _, row -> row.node.id }, contentType = { _, _ -> LayerRowContentType }) { index, row ->
+                    ProvideSearchMatchState(speedSearch, row.name, searchMatchStyle) {
+                        LayerTreeRow(controller, row, index, roving, collapsed, accent, ring, menuRequest)
                     }
                 }
             }
             if (rows.size * LAYER_ROW_HEIGHT_DP > LAYERS_MAX_HEIGHT_DP) {
                 VerticalScrollbar(
-                    scrollState = scroll,
+                    scrollState = listState,
                     modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
                 )
             }
@@ -288,10 +337,13 @@ internal fun DocumentLayersTree(
     }
 }
 
+private const val LayerRowContentType = "layer"
+
 /**
  * One Layers row. Its own scope: hovering, selecting or moving the ring recomposes rows, not the tree.
  * It does not read the build step: [LayerRow] carries what the row shows on it (#553 follow-up).
  */
+@OptIn(ExperimentalJewelApi::class)
 @Composable
 private fun LayerTreeRow(
     controller: DocumentElementInspectorController,
@@ -301,6 +353,7 @@ private fun LayerTreeRow(
     collapsed: SnapshotStateMap<String, Boolean>,
     accent: Color,
     ring: Color,
+    menuRequest: MutableState<String?>,
 ) {
     val colors = JewelTheme.globalColors
     // A keyed row can move (a container above it collapses): the click handler reads the current index.
@@ -313,14 +366,31 @@ private fun LayerTreeRow(
     val name = row.name
     val rowInteraction = remember(node.id) { MutableInteractionSource() }
     val rowHovered by rowInteraction.collectIsHoveredAsState()
+    val menuState = remember(node.id) { ContextMenuState() }
+    val density = LocalDensity.current
+    // Shift+F10: open this row's menu under its name, where a right-click on the name would.
+    LaunchedEffect(node.id, menuRequest) {
+        snapshotFlow { menuRequest.value }.collect { requested ->
+            if (requested != node.id) return@collect
+            menuRequest.value = null
+            val anchor = with(density) { Offset((24 + row.depth * 12).dp.toPx(), LAYER_ROW_HEIGHT_DP.dp.toPx()) }
+            menuState.status = ContextMenuState.Status.Open(Rect(anchor, Size.Zero))
+        }
+    }
     CiacolaContextMenuArea(
+        state = menuState,
         entries = {
             val targetIds = if (node.id in controller.selectedNodeIds) {
                 controller.selectedNodeIds
             } else {
                 setOf(node.id)
             }
-            DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds)
+            joinContextMenuSections(
+                listOf(
+                    goToBuildMenuEntries(controller, row),
+                    DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds),
+                ),
+            )
         },
     ) {
         InspectorTooltip("$name · $typeLabel") {
@@ -414,8 +484,11 @@ private fun LayerTreeRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     InspectorGlyphIcon(layerGlyph(node), tint = colors.text.info, size = 13.dp)
+                    var nameLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
                     Text(
-                        text = name,
+                        text = name.highlightTextSearch(),
+                        modifier = Modifier.highlightSpeedSearchMatches(nameLayout),
+                        onTextLayout = { nameLayout = it },
                         style = inspectorBodyStyle(),
                         fontWeight = if (isPrimary) FontWeight.Medium else FontWeight.Normal,
                         color = colors.text.normal,
@@ -430,6 +503,19 @@ private fun LayerTreeRow(
             }
         }
     }
+}
+
+
+/** `Go to Build N` for a row whose layer is absent on the current build step, as its link offers. */
+private fun goToBuildMenuEntries(controller: DocumentElementInspectorController, row: LayerRow): List<CiacolaContextMenuEntry> {
+    val navigate = controller.onNavigateToBeat ?: return emptyList()
+    if (!row.offersGoToBuild) return emptyList()
+    return listOf(
+        CiacolaContextMenuEntry.Action(
+            label = "Go to ${buildLabel(row.firstBeat)}",
+            testTag = "ciacola-doc-node-menu-go-to-build-${row.node.id}",
+        ) { navigate(row.firstBeat) },
+    )
 }
 
 /** Compact `Go to Build N` link calling [DocumentElementInspectorController.onNavigateToBeat]. */
