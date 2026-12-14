@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.presenter.StageCurtain
 import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.qa.SyntheticInput
+import dev.sebastiano.ciacola.qa.usableScreenBounds
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -49,14 +50,20 @@ class HumanRealisticInteractionSpectreTest {
     @Test
     fun detachedWindowMidSegmentScrubAndContinuousFontSizeSliderDragNeverRebuildsOrUnmounts(): Unit =
         runSpectreTest(timeout = 120.seconds) {
+            // The detached Timeline sits under the Story window. On a short display macOS moves a
+            // window that does not fit up, over the Story window, and the Size drag then presses on
+            // the Timeline. So the Timeline keeps its place and gets only the height that fits.
+            val usableBottom = usableScreenBounds().let { it.y + it.height }
+            val detachedTop = 510
+            val detachedHeight = (usableBottom - detachedTop).coerceIn(200, 510)
             val studio = qa.launchStudio(
                 preset = DeckThemePreset.StageDark,
                 windowSize = DpSize(1280.dp, 470.dp),
                 windowPosition = WindowPosition(40.dp, 28.dp),
                 timelineDocked = false,
                 timelineDetached = false,
-                detachedWindowSize = DpSize(1280.dp, 510.dp),
-                detachedWindowPosition = WindowPosition(40.dp, 520.dp),
+                detachedWindowSize = DpSize(1280.dp, detachedHeight.dp),
+                detachedWindowPosition = WindowPosition(40.dp, detachedTop.dp),
             )
 
             with(studio) {

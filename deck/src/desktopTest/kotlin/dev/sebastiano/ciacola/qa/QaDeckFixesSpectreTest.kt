@@ -6,7 +6,9 @@ import androidx.compose.ui.window.WindowPosition
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Dimension
 import java.awt.Point
+import java.awt.Toolkit
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -243,10 +245,21 @@ class QaDeckFixesSpectreTest {
         )
         with(studio) {
             settle()
-            assertTrue(
-                window.width >= 1400 && window.height >= 880,
-                "Expected window launched with negative X to retain ~1440x920 size instead of 800x600, got ${window.width}x${window.height}",
-            )
+            // macOS shrinks a window to the usable area of the screen it lands on. The test Mac can have
+            // a smaller display, or a second display to the left that takes the negative X, so the size
+            // to keep is the requested size within that screen, not the full 1440x920.
+            val (size, usable) = runOnEdt {
+                val config = window.graphicsConfiguration
+                val insets = Toolkit.getDefaultToolkit().getScreenInsets(config)
+                val screen = config.bounds
+                window.size to Dimension(screen.width - insets.left - insets.right, screen.height - insets.top - insets.bottom)
+            }
+            val expectedWidth = minOf(1440, usable.width)
+            val expectedHeight = minOf(920, usable.height)
+            val message = "Expected window launched with negative X to keep the requested 1440x920 within the usable " +
+                "${usable.width}x${usable.height} of its screen, which is ${expectedWidth}x$expectedHeight, instead of " +
+                "falling back to 800x600, got ${size.width}x${size.height}"
+            assertTrue(size.width >= expectedWidth - 40 && size.height >= expectedHeight - 40, message)
         }
     }
 }
