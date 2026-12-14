@@ -36,7 +36,7 @@ import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
-import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
@@ -120,64 +120,63 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
     }
 
     @Composable
-    fun slider(
+    fun number(
         field: String,
         label: String,
         value: Double,
         range: ClosedFloatingPointRange<Float>,
         step: Float,
+        format: InspectorNumberFormat = InspectorNumberFormat.forStep(step.toDouble()),
         key: String = field,
-        onSet: (Float, Boolean) -> Unit = { v, inTx -> controller.setLoupeField(field, JsonPrimitive(v.toDouble()), inTx) },
-    ) = DocumentSliderControl(
+        onSet: (Double, Boolean) -> Unit = { v, inTx -> controller.setLoupeField(field, JsonPrimitive(v), inTx) },
+    ) = DocumentNumberControl(
         label = label,
-        value = value.toFloat(),
-        valueRange = range,
-        valueLabel = formatSteppedFloatLabel(value.toFloat(), step),
+        value = value,
+        range = range.start.toDouble()..range.endInclusive.toDouble(),
+        format = format,
+        step = step.toDouble(),
         tagPrefix = "loupe-$field",
         controller = controller,
-        step = step,
-        formatValue = { formatSteppedFloatLabel(it, step) },
         onChanged = onSet,
         onReset = { controller.resetLoupeField(key) },
-        onApplyAll = null,
         modified = modified(key),
     )
 
     InspectorSection(title = "Loupe", testTag = "ciacola-doc-loupe-section") {
         LoupeChoiceRow("Mode", "mode", LoupeModes.ALL.toList(), loupe.mode ?: LoupeModes.CALLOUT, modified("mode"), controller)
         if (!loupe.isGlass) {
-            slider("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
-            slider("diameter", "Diameter", loupe.diameter ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f)
+            number("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
+            number("diameter", "Diameter", loupe.diameter ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f, InspectorNumberFormat.Length)
             return@InspectorSection
         }
         LoupeChoiceRow("Shape", "shape", LoupeShapes.ALL.toList(), loupe.shape ?: LoupeShapes.CIRCLE, modified("shape"), controller)
         if (loupe.shape == LoupeShapes.ROUNDED_RECT) {
-            slider("cornerRadius", "Corners", loupe.cornerRadius ?: 28.0, 0f..200f, 1f)
-            slider("aspectRatio", "Aspect", loupe.aspectRatio ?: 1.6, 0.25f..4f, 0.05f)
+            number("cornerRadius", "Corners", loupe.cornerRadius ?: 28.0, 0f..200f, 1f, InspectorNumberFormat.Length)
+            number("aspectRatio", "Aspect", loupe.aspectRatio ?: 1.6, 0.25f..4f, 0.05f)
         }
 
-        slider("lift", "Lift", loupe.lift ?: 0.0, 0f..1f, 0.01f)
-        slider("maxZoom", "Max zoom", loupe.resolvedMaxZoom, 1f..16f, 0.5f)
+        number("lift", "Lift", loupe.lift ?: 0.0, 0f..1f, 0.01f)
+        number("maxZoom", "Max zoom", loupe.resolvedMaxZoom, 1f..16f, 0.5f, InspectorNumberFormat.plain(2))
         LoupeLiftPreview(loupe)
-        slider("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
+        number("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
         FollowLiftRow(loupe, "zoom", "Zoom", controller)
-        slider("baseSize", "Base size", loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f)
-        slider("size", "Size", loupe.resolvedSize, 40f..1200f, 1f)
+        number("baseSize", "Base size", loupe.baseSize ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f, InspectorNumberFormat.Length)
+        number("size", "Size", loupe.resolvedSize, 40f..1200f, 1f, InspectorNumberFormat.Length)
         FollowLiftRow(loupe, "size", "Size", controller)
 
-        slider("thickness", "Thickness", loupe.thickness ?: 1.0, 0f..1f, 0.01f)
-        slider("ior", "IOR", loupe.ior ?: 1.5, 1f..2.5f, 0.01f)
-        slider("dispersion", "Dispersion", loupe.dispersion ?: 2.5, 0f..12f, 0.1f)
+        number("thickness", "Thickness", loupe.thickness ?: 1.0, 0f..1f, 0.01f)
+        number("ior", "IOR", loupe.ior ?: 1.5, 1f..2.5f, 0.01f)
+        number("dispersion", "Dispersion", loupe.dispersion ?: 2.5, 0f..12f, 0.1f)
 
         val anchor = loupe.anchor
         val stageWidth = controller.store.document.stage.width.toDouble().coerceAtLeast(1.0)
         val stageHeight = controller.store.document.stage.height.toDouble().coerceAtLeast(1.0)
         val (anchorX, anchorY) = controller.displayedLoupeAnchor(loupe)
-        slider("anchorX", "Anchor X", anchorX, 0f..stageWidth.toFloat(), 1f, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(v.toDouble(), anchorY, inTx)
+        number("anchorX", "Anchor X", anchorX, 0f..stageWidth.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
+            controller.setLoupeAnchor(v, anchorY, inTx)
         }
-        slider("anchorY", "Anchor Y", anchorY, 0f..stageHeight.toFloat(), 1f, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(anchorX, v.toDouble(), inTx)
+        number("anchorY", "Anchor Y", anchorY, 0f..stageHeight.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
+            controller.setLoupeAnchor(anchorX, v, inTx)
         }
         if (anchor != null) {
             Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {

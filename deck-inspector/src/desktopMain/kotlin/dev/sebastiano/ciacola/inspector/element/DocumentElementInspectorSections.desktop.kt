@@ -50,12 +50,13 @@ import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorSection
-import dev.sebastiano.ciacola.ui.CompactSliderRow
+import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
+import dev.sebastiano.ciacola.ui.wholeDigitsFor
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
-import dev.sebastiano.ciacola.ui.SteppedSliderRow
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
@@ -111,7 +112,6 @@ private fun textProperty(
     tag: String,
     field: String,
     step: Double,
-    decimals: Int,
     emptyPlaceholder: String? = null,
     range: ClosedFloatingPointRange<Double> = -1e6..1e6,
     read: (EditTarget) -> Double?,
@@ -122,7 +122,8 @@ private fun textProperty(
     keyPath = listOf("text", field),
     labelWidth = 72.dp,
     step = step,
-    decimals = decimals,
+    // Size, line height and tracking are stage lengths, like the frame (#504).
+    format = InspectorNumberFormat.Length,
     range = range,
     emptyPlaceholder = emptyPlaceholder,
     read = { _, t -> read(t) },
@@ -332,7 +333,7 @@ internal fun DocumentTextSection(
         }
 
         val sizeProperty = remember(themeSpec, deckTheme) {
-            textProperty("Size", "ciacola-doc-text-size", "size", step = 1.0, decimals = 1, range = 0.0..1e6) { t ->
+            textProperty("Size", "ciacola-doc-text-size", "size", step = 1.0, range = 0.0..1e6) { t ->
                 t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).size }
             }
         }
@@ -340,14 +341,14 @@ internal fun DocumentTextSection(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val lineHeight = remember(themeSpec, deckTheme) {
                 // `null` is the font's natural line height, shown as Auto.
-                textProperty("Line height", "ciacola-doc-text-line-height", "lineHeight", step = 1.0, decimals = 1, emptyPlaceholder = "Auto", range = 0.0..1e6) { t ->
+                textProperty("Line height", "ciacola-doc-text-line-height", "lineHeight", step = 1.0, emptyPlaceholder = "Auto", range = 0.0..1e6) { t ->
                     t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).lineHeight }
                 }
             }
             GridPropertyField(controller, lineHeight, textTargets, Modifier.fillMaxWidth())
         }
         val tracking = remember {
-            textProperty("Tracking", "ciacola-doc-text-tracking", "tracking", step = 0.1, decimals = 1) { t ->
+            textProperty("Tracking", "ciacola-doc-text-tracking", "tracking", step = 0.1) { t ->
                 t.resolved.text?.let { it.tracking ?: 0.0 }
             }
         }
@@ -511,6 +512,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                         keyPath = listOf("shape", "stroke"),
                         labelWidth = 72.dp,
                         step = 0.5,
+                        format = InspectorNumberFormat.Length,
                         range = 0.0..1e6,
                         read = { _, t -> t.resolved.shape?.effectiveStroke?.width },
                         write = { v ->
@@ -540,18 +542,29 @@ internal fun DocumentFillStrokeSurfaceSection(
                 onChanged = { v, inGesture -> controller.setSurfaceFill(kind, v, useActiveGesture = inGesture) },
                 onReset = { controller.resetPropertyAtCurrentBeat("Reset surface fill", listOf(kind.payloadKey, "surface", "fill")) },
             )
-            CompactSliderRow(
-                label = "Radius",
-                value = (surface?.cornerRadius ?: 0.0).toFloat(),
-                valueRange = 0f..64f,
-                valueText = formatCompactNumber(surface?.cornerRadius ?: 0.0, 0),
-                tagPrefix = "doc-surface-radius",
-                modified = patched(kind.payloadKey, "surface", "cornerRadius") || (beat == 0 && surface?.cornerRadius != null),
-                onReset = { controller.resetPropertyAtCurrentBeat("Reset corner radius", listOf(kind.payloadKey, "surface", "cornerRadius")) },
-                onGestureStart = { controller.beginGesture("Adjust corner radius") },
-                onChange = { v -> controller.setSurfaceCornerRadius(kind, v.roundToInt().toDouble(), useActiveGesture = true) },
-                onGestureEnd = { controller.commitGesture() },
-            )
+            // A length like Padding below it, so a number field with a unit, not a slider (#504).
+            val radiusProperty = remember(kind) {
+                GridProperty(
+                    label = "Radius",
+                    tag = "ciacola-doc-surface-radius",
+                    undoLabel = "Edit corner radius",
+                    keyPath = listOf(kind.payloadKey, "surface", "cornerRadius"),
+                    labelWidth = 72.dp,
+                    format = InspectorNumberFormat.Length,
+                    range = 0.0..1e6,
+                    defaultValue = 0.0,
+                    read = { _, t ->
+                        val r = t.resolved
+                        (r.text?.surface ?: r.code?.surface ?: r.stack?.surface ?: r.row?.surface ?: r.column?.surface)?.cornerRadius ?: 0.0
+                    },
+                    write = { v ->
+                        buildJsonObject {
+                            put(kind.payloadKey, buildJsonObject { put("surface", buildJsonObject { put("cornerRadius", roundToLength(v.coerceAtLeast(0.0))) }) })
+                        }
+                    },
+                )
+            }
+            GridPropertyField(controller, radiusProperty, controller.editTargets().filter { it.resolved.kind == kind })
             val paddingProperty = remember(kind) {
                 GridProperty(
                     label = "Padding",
@@ -559,7 +572,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                     undoLabel = "Edit padding",
                     keyPath = listOf(kind.payloadKey, "surface", "padding"),
                     labelWidth = 72.dp,
-                    decimals = 0,
+                    format = InspectorNumberFormat.Length,
                     range = 0.0..1e6,
                     read = { _, t ->
                         val r = t.resolved
@@ -567,7 +580,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                     },
                     write = { v ->
                         buildJsonObject {
-                            put(kind.payloadKey, buildJsonObject { put("surface", buildJsonObject { put("padding", v.coerceAtLeast(0.0).roundToInt().toDouble()) }) })
+                            put(kind.payloadKey, buildJsonObject { put("surface", buildJsonObject { put("padding", roundToLength(v.coerceAtLeast(0.0))) }) })
                         }
                     },
                 )
@@ -577,10 +590,16 @@ internal fun DocumentFillStrokeSurfaceSection(
     }
 }
 
+/** [value] rounded to the decimals [InspectorNumberFormat.Length] shows, so the field shows what is stored. */
+internal fun roundToLength(value: Double): Double {
+    val factor = Math.pow(10.0, InspectorNumberFormat.Length.decimals.toDouble())
+    return (value * factor).roundToInt() / factor
+}
+
 /**
  * Declared specimen **Parameters**: shader uniforms and other declared parameters share one
- * flat section. Float/int parameters use a compact slider row; every parameter shows a modified
- * dot (click to reset).
+ * flat section. Float/int parameters are number fields with their unit, like every other number
+ * in the Design tab (#504); every parameter shows a modified dot (click to reset).
  */
 @Composable
 internal fun DocumentSpecimenParamsSection(
@@ -638,6 +657,8 @@ internal fun DocumentSpecimenParamsSection(
             editor = editor,
             tagPrefix = "specimen-param",
             resetKey = node.id to beat,
+            numericFields = true,
+            textInputModifier = Modifier.trackAuthoringTextInputFocus(),
             colorRow = { spec, raw, modified ->
                 val resolvedColor = ParamResolver.resolve(spec, raw).value
                 InspectorColorRow(
@@ -656,38 +677,40 @@ internal fun DocumentSpecimenParamsSection(
 }
 
 /**
- * Compact 24dp slider row (label · slider · readout) backed by one coalesced gesture transaction.
- * The legacy per-row `All` button is gone ([onApplyAll] is ignored; the section-level
- * `This build | All builds` toggle owns that) and `Reset` is the modified dot.
+ * A Design-tab number row for a section's own settings (particles, repeat, loupe): label (drag it to
+ * scrub), the value in a number field, and the unit from [format], with the modified dot before the
+ * label (click it to reset). A scrub is one gesture and one undo step; a typed entry or an arrow step
+ * is one edit. Values outside [range] are flagged, not clamped into the document. Like every number
+ * in the Design tab it is a field, not a slider (#504).
  */
 @Composable
-internal fun DocumentSliderControl(
+internal fun DocumentNumberControl(
     label: String,
-    value: Float,
-    valueRange: ClosedFloatingPointRange<Float>,
-    valueLabel: String,
+    value: Double,
+    range: ClosedFloatingPointRange<Double>,
+    format: InspectorNumberFormat,
+    step: Double,
     tagPrefix: String,
     controller: DocumentElementInspectorController,
-    onChanged: (value: Float, inGesture: Boolean) -> Unit,
+    onChanged: (value: Double, inGesture: Boolean) -> Unit,
     onReset: (() -> Unit)?,
-    @Suppress("UNUSED_PARAMETER") onApplyAll: (() -> Unit)?,
-    step: Float? = null,
-    formatValue: ((Float) -> String)? = null,
     modified: Boolean = false,
 ) {
-    SteppedSliderRow(
-        label = label,
+    InspectorNumberField(
         value = value,
-        valueRange = valueRange,
-        valueLabel = valueLabel,
-        tagPrefix = tagPrefix,
-        onChanged = onChanged,
+        onValueChange = onChanged,
+        tag = "ciacola-$tagPrefix",
+        modifier = Modifier.fillMaxWidth(),
+        label = label,
+        step = step,
+        range = range,
+        format = format,
+        leading = { ModifiedDot(modified = modified, label = label, tag = "ciacola-$tagPrefix", onReset = onReset) },
         onReset = onReset,
         onBeginGesture = { controller.beginGesture("Adjust $label") },
         onCommitGesture = { controller.commitGesture() },
-        step = step,
-        formatValue = formatValue,
-        modified = modified,
+        onFocusChanged = { controller.textInputHasFocus = it },
+        maxDigits = wholeDigitsFor(range),
     )
 }
 

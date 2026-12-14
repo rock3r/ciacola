@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -87,7 +88,8 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
             onChanged = { color, inGesture -> controller.setMarkField("color", color?.let(::JsonPrimitive), inGesture) },
             onReset = { controller.setMarkField("color", null) },
         )
-        MarkNumber(controller, "Opacity", "opacity", MarkStyles.opacityOf(mark, style), 0.0..1.0, step = 0.05, decimals = 2)
+        // An opacity, so a percentage like the Layout section's (#504); stored as a 0..1 factor.
+        MarkNumber(controller, "Opacity", "opacity", MarkStyles.opacityOf(mark, style), 0.0..1.0, step = 0.05, decimals = 2, percent = true)
         MarkRange(controller, mark, length)
         when (style) {
             MarkStyles.HIGHLIGHTER -> {
@@ -157,19 +159,20 @@ private fun MarkNumber(
     range: ClosedFloatingPointRange<Double>,
     step: Double,
     decimals: Int,
+    percent: Boolean = false,
 ) {
+    val factor = if (percent) 100.0 else 1.0
     InspectorNumberField(
-        value = value,
+        value = value * factor,
         onValueChange = { v, inGesture ->
-            val rounded = (v.coerceIn(range) * POW10[decimals]).roundToInt() / POW10[decimals]
+            val rounded = ((v / factor).coerceIn(range) * POW10[decimals]).roundToInt() / POW10[decimals]
             controller.setMarkField(field, JsonPrimitive(rounded), inGesture)
         },
         tag = "ciacola-mark-$field",
         label = label,
-        step = step,
-        range = range,
-        decimals = decimals,
-        trimTrailingZeros = true,
+        step = step * factor,
+        range = range.start * factor..range.endInclusive * factor,
+        format = if (percent) InspectorNumberFormat.Percent else InspectorNumberFormat.plain(decimals),
         enabled = LocalInspectorEnabled.current,
         onBeginGesture = { controller.beginGesture("Edit mark $field") },
         onCommitGesture = { controller.commitGesture() },

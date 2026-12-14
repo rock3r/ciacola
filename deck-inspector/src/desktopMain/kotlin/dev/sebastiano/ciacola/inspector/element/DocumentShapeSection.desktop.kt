@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -272,11 +273,11 @@ internal fun DocumentShapeSection(controller: DocumentElementInspectorController
                     undoLabel = "Edit corner radius",
                     keyPath = listOf("shape", "cornerRadius"),
                     labelWidth = 72.dp,
-                    decimals = 0,
+                    format = InspectorNumberFormat.Length,
                     range = 0.0..1e6,
                     defaultValue = 0.0,
                     read = { _, t -> t.resolved.shape?.cornerRadius ?: 0.0 },
-                    write = { v -> buildJsonObject { put("shape", buildJsonObject { put("cornerRadius", v.coerceAtLeast(0.0)) }) } },
+                    write = { v -> buildJsonObject { put("shape", buildJsonObject { put("cornerRadius", roundToLength(v.coerceAtLeast(0.0))) }) } },
                 )
             }
             GridPropertyField(controller, radius, controller.editTargets().filter { it.resolved.shape?.geometry == ShapeGeometry.Rect })

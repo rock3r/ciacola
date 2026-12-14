@@ -1,16 +1,30 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurvePresetCatalog
+import dev.sebastiano.ciacola.ui.InspectorRowLabel
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.MenuScope
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.separator
+
+/**
+ * The closed curve picker's label: the curve's [name] on one line. The open menu sizes itself to
+ * its widest item, so every name shows there in full. A combobox in a narrow column can still cut
+ * a long name such as "Move out: accelerate away": then the label ends in an ellipsis and a Jewel
+ * tooltip shows the full name on hover, so a cut name can always be read (#504).
+ */
+@Composable
+internal fun CurveComboLabel(name: String, style: TextStyle = studioLabelStyle()) {
+    InspectorRowLabel(label = name, style = style)
+}
 
 /**
  * The curve picker's items, read from [CurvePresetCatalog]: one header per group, then the group's

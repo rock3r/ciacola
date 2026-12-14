@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.awt.Cursor
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
@@ -150,6 +149,7 @@ fun InspectorNumberField(
     leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
     editTarget: Any? = null,
     scrubLink: NumberScrubLink? = null,
+    format: InspectorNumberFormat = InspectorNumberFormat(unit = suffix),
 ) = InspectorNumberField(
     value = value.toDouble(),
     onValueChange = { v, inGesture -> onValueChange(v.roundToInt(), inGesture) },
@@ -160,8 +160,6 @@ fun InspectorNumberField(
     labelWidth = labelWidth,
     step = step.toDouble(),
     range = range.first.toDouble()..range.last.toDouble(),
-    decimals = 0,
-    suffix = suffix,
     enabled = enabled,
     mixed = mixed,
     textInputModifier = textInputModifier,
@@ -170,6 +168,7 @@ fun InspectorNumberField(
     leading = leading,
     editTarget = editTarget,
     scrubLink = scrubLink,
+    format = format.copy(decimals = 0),
 )
 
 /**
@@ -204,6 +203,10 @@ fun InspectorNumberField(
  * label (a modified dot), [onReset] runs on a right-click, [placeholder] replaces `Mixed` and
  * [trimTrailingZeros] shows `12.5` and `100` rather than `12.50` and `100.00`. [maxDigits] caps the
  * whole part of a typed number; raise it only for a field whose [range] needs more digits.
+ *
+ * [format] says how the value reads: its decimals, its unit and whether trailing zeros go. It
+ * defaults to [decimals], [suffix] and [trimTrailingZeros]; the Design tab passes one of the shared
+ * [InspectorNumberFormat]s instead, so a value that means the same thing reads the same everywhere.
  *
  * [accessibleName] is what a screen reader says for the field. It is the [label] unless the caller
  * gives another one, and it is required when the field has no label of its own: a table cell passes
@@ -241,6 +244,7 @@ fun InspectorNumberField(
     editTarget: Any? = null,
     scrubLink: NumberScrubLink? = null,
     maxDigits: Int = DEFAULT_NUMBER_FIELD_DIGITS,
+    format: InspectorNumberFormat = InspectorNumberFormat(unit = suffix, decimals = decimals, trimTrailingZeros = trimTrailingZeros),
 ) {
     require(accessibleName.isNotBlank()) {
         "InspectorNumberField '$tag' has no label, so it needs an accessibleName such as \"Delay, Exit\""
@@ -259,18 +263,14 @@ fun InspectorNumberField(
     val latestRange by rememberUpdatedState(range)
     val latestStep by rememberUpdatedState(step)
     val latestEditTarget by rememberUpdatedState(editTarget)
-    val unit = 10.0.pow(-decimals)
+    val unit = 10.0.pow(-format.decimals)
     val latestUnit by rememberUpdatedState(unit)
-    val latestDecimals by rememberUpdatedState(decimals)
+    val latestDecimals by rememberUpdatedState(format.decimals)
     val latestMaxDigits by rememberUpdatedState(maxDigits)
 
     fun round(v: Double): Double = (v / latestUnit).roundToLong() * latestUnit
     fun snap(v: Double): Double = round(v).coerceIn(latestRange.start, latestRange.endInclusive)
-    fun format(v: Double): String = when {
-        decimals == 0 -> v.roundToLong().toString()
-        trimTrailingZeros -> String.format(Locale.US, "%.${decimals}f", v).trimEnd('0').trimEnd('.')
-        else -> String.format(Locale.US, "%.${decimals}f", v)
-    }
+    fun format(v: Double): String = format.format(v)
     fun shown(v: Double) = if (latestMixed) "" else format(v)
 
     val field = remember(tag) { TextFieldState(shown(value)) }
@@ -394,7 +394,7 @@ fun InspectorNumberField(
     }
 
     // The minimum comes first so a narrower width from the caller is raised to it, not the other way round.
-    val fieldMinWidth = maxOf(MIN_FIELD_WIDTH, numberFieldNaturalWidth(range, decimals, suffix))
+    val fieldMinWidth = maxOf(MIN_FIELD_WIDTH, numberFieldNaturalWidth(range, format.decimals, format.unit))
     val minWidth = fieldMinWidth + if (label.isNotEmpty()) {
         labelWidth + InspectorRowDefaults.Gap + if (leading != null) InspectorRowDefaults.LabelInset else 0.dp
     } else {
@@ -468,7 +468,8 @@ fun InspectorNumberField(
                     },
                 )
             }
-            val showSuffix = suffix.isNotEmpty() && !(mixed && field.text.isEmpty())
+            val suffixText = format.unit
+            val showSuffix = suffixText.isNotEmpty() && !(mixed && field.text.isEmpty())
             TextField(
                 state = field,
                 enabled = isEnabled,
@@ -495,7 +496,7 @@ fun InspectorNumberField(
                 trailingIcon = if (showSuffix) {
                     {
                         Text(
-                            suffix,
+                            suffixText,
                             style = inspectorCaptionStyle(),
                             color = if (isEnabled) colors.text.info else colors.text.disabled,
                             maxLines = 1,
@@ -610,8 +611,8 @@ internal fun numberFieldNaturalWidth(range: ClosedFloatingPointRange<Double>, de
     }
 }
 
-/** The gap between the digits and the suffix. */
-private val SuffixGap: Dp = 2.dp
+/** The gap between the digits and the suffix: the same as a read-only number's ([InspectorNumberText]). */
+private val SuffixGap: Dp = InspectorNumberDefaults.UnitGap
 
 /** Room for the caret after the last digit. */
 private val CaretRoom: Dp = 2.dp

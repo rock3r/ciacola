@@ -31,7 +31,7 @@ data class NumericParamFormat(
  * default for a range inside it, and more only for a wider range (`Int.MIN_VALUE..Int.MAX_VALUE`
  * needs 10).
  */
-internal fun wholeDigitsFor(range: ClosedFloatingPointRange<Double>): Int {
+fun wholeDigitsFor(range: ClosedFloatingPointRange<Double>): Int {
     val widest = maxOf(abs(range.start), abs(range.endInclusive))
     val digits = if (widest < 1.0) 1 else floor(log10(widest)).toInt() + 1
     return maxOf(DEFAULT_NUMBER_FIELD_DIGITS, digits)

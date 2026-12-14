@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -210,7 +211,7 @@ private fun GradientRows(
             label = "Angle",
             step = 1.0,
             range = -360.0..360.0,
-            suffix = "°",
+            format = InspectorNumberFormat.Angle,
             enabled = LocalInspectorEnabled.current,
             onBeginGesture = { controller.beginGesture("Edit slide background") },
             onCommitGesture = { controller.commitGesture() },
@@ -237,7 +238,7 @@ private fun GradientRows(
             accessibleName = "Stop ${index + 1} position",
             step = 1.0,
             range = 0.0..100.0,
-            suffix = "%",
+            format = InspectorNumberFormat.Percent,
             enabled = LocalInspectorEnabled.current,
             onBeginGesture = { controller.beginGesture("Edit slide background") },
             onCommitGesture = { controller.commitGesture() },
@@ -337,7 +338,7 @@ private fun SlideAutoAdvanceRows(controller: DocumentElementInspectorController,
             label = "After",
             step = 100,
             range = 0..600_000,
-            suffix = "ms",
+            format = InspectorNumberFormat.Duration,
             enabled = LocalInspectorEnabled.current,
             onBeginGesture = { controller.beginGesture("Edit auto-advance") },
             onCommitGesture = { controller.commitGesture() },
