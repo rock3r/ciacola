@@ -895,8 +895,12 @@ class DocumentDeckLintController(
         isPaused = false
         val prevFullDeckJob = activeJob
         cancelAudit()
-        val cancelledSingleJobs = cancelActiveSingleSlideJobs()
+        // Cancel the own scope first. A check started with [checkSlide] then sees its parent job
+        // cancelled when its slide job is cancelled, so it ends cancelled. In the other order the
+        // check can resume between the two calls, find its parent still active, and return an
+        // empty report as if it had completed.
         ownScope.cancel()
+        val cancelledSingleJobs = cancelActiveSingleSlideJobs()
         closeEngineAfterJobs(engine, cancelledSingleJobs + listOfNotNull(prevFullDeckJob))
     }
 
