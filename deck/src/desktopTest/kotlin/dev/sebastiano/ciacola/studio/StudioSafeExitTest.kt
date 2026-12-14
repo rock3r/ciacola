@@ -33,7 +33,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import dev.sebastiano.ciacola.document.StudioSessionState
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 /**
  * The app-level save before exit: it writes pending deck and review edits before the exit runs, and
@@ -90,6 +98,25 @@ class StudioSafeExitTest {
         assertTrue(requireNotNull(onDiskAtExit).contains("talk v3"), "the exit runs only after the edits are on disk")
         assertFalse(session.store.isDirty)
         assertNull(safeExit.saveFailure)
+    }
+
+    @Test
+    fun exitWritesTheSlidePositionThatIsStillWaitingToBeSaved() {
+        val session = openSession()
+        val saved = mutableListOf<DeckSessionPosition>()
+        val navigation = DeckSessionNavigationController(loadSession = { StudioSessionState() }, savePosition = { saved += it })
+        val safeExit = StudioSafeExit(StudioDeckSessionHolder(session, closeSync = {}), sessionNavigation = navigation)
+        runBlocking {
+            // The position waits for its debounce while the user quits.
+            val job = launch { navigation.persist(flowOf(DeckSessionPosition("talk", "s2", 1)).onCompletion { awaitCancellation() }) }
+            yield()
+            assertEquals(emptyList(), saved)
+            val savedAtExit = CompletableDeferred<List<DeckSessionPosition>>()
+            safeExit.saveThenExit(this, restart = false) { savedAtExit.complete(saved.toList()) }
+            assertEquals(listOf(DeckSessionPosition("talk", "s2", 1)), savedAtExit.await(), "saved before the exit runs")
+            job.cancelAndJoin()
+        }
+        assertEquals(1, saved.size, "a flushed position is not written again")
     }
 
     @Test

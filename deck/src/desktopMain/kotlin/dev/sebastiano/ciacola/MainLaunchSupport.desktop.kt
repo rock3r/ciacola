@@ -8,11 +8,13 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
+import dev.sebastiano.ciacola.studio.DeckSessionNavigationController
 import dev.sebastiano.ciacola.studio.StudioDeckSessionHolder
 import dev.sebastiano.ciacola.studio.StudioSafeExit
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.openInitialDeckSession
 import dev.sebastiano.ciacola.studio.resolveInitialDeckId
+import dev.sebastiano.ciacola.studio.studioSessionStore
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -60,8 +62,11 @@ internal class StudioLaunch(
     /** The active deck session. It outlives any one composition of the Studio window. */
     val sessions = StudioDeckSessionHolder(initialSession)
 
+    /** Restores and saves each deck's slide and build step in `session.json`. */
+    val sessionNavigation = DeckSessionNavigationController(studioSessionStore(rootStoryboardDir))
+
     /** Saves the deck and review comments before any exit, even while the Studio window is stuck. */
-    val safeExit = StudioSafeExit(sessions)
+    val safeExit = StudioSafeExit(sessions, sessionNavigation = sessionNavigation)
 
     companion object {
         fun resolve(workspaceRoot: Path, rootStoryboardDir: Path): StudioLaunch {

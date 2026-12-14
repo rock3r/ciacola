@@ -128,7 +128,8 @@ fun DocumentTimelineStudioPanel(
     // The root reads this model, never the store or the plan, so an edit that changes no row, label
     // or time does not recompose it (#229). Event handlers read `controller.snapshot` when they run.
     val model by rememberTimelinePanelModel(controller)
-    val focusState = LocalStudioA11yFocusState.current ?: remember { StudioA11yFocusState() }
+    val fallbackFocusState = remember { StudioA11yFocusState() }
+    val focusState = LocalStudioA11yFocusState.current ?: fallbackFocusState
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     // Scrolls the panel starts use StudioMotion.Layout; they jump with Reduce motion on (#507).

@@ -339,9 +339,9 @@ class DocumentTimelineWindow(
         val overlay = fullWindowOverlayContent
 
         LaunchedEffect(controller) {
-            snapshotFlow { listOf(rootHasFocus, controller.store.canUndo, controller.store.canRedo, suppressFocusRecoveryProvider()) }
-                .collect { state ->
-                    val hasFocus = state[0]
+            // Only focus and its suppression wake this; an edit or undo must not.
+            snapshotFlow { rootHasFocus to suppressFocusRecoveryProvider() }
+                .collect { (hasFocus, _) ->
                     if (rootHadFocus && !hasFocus && !suppressFocusRecoveryProvider()) {
                         withFrameNanos { }
                         if (rootHadFocus && !rootHasFocus && !suppressFocusRecoveryProvider()) {
@@ -585,8 +585,9 @@ class DocumentTimelineWindow(
             }
         }
         LaunchedEffect(controller) {
-            snapshotFlow { Triple(rootHasFocus, controller.store.canUndo, controller.store.canRedo) }
-                .collect { (hasFocus, _, _) ->
+            // Only focus wakes this; an edit or undo must not.
+            snapshotFlow { rootHasFocus }
+                .collect { hasFocus ->
                     if (rootHadFocus && !hasFocus && !suppressShortcutsProvider()) {
                         withFrameNanos { }
                         if (rootHadFocus && !rootHasFocus && !suppressShortcutsProvider()) {

@@ -627,7 +627,8 @@ fun rememberStudioOverviewChromeStyle(): OverviewChromeStyle {
     val colors = JewelTheme.globalColors
     val fontFamily = JewelTheme.defaultTextStyle.fontFamily ?: FontFamily.Default
     val isDark = JewelTheme.isDark
-    return remember(colors, fontFamily, isDark) {
+    // A live theme switch gives Jewel a new instance id even when these values compare equal.
+    return remember(JewelTheme.instanceUuid, colors, fontFamily, isDark) {
         val neutral = if (isDark) OverviewChromeStyle.NeutralDark else OverviewChromeStyle.NeutralLight
         neutral.copy(
             surface = colors.panelBackground,
