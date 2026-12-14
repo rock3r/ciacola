@@ -52,7 +52,8 @@ class FontAxisControlsTest {
         assertEquals(17f..18f, models[0].range)
         assertEquals(17.5, models[0].snap(17.4999f))
         assertEquals(-50.0, models[2].snap(-80f))
-        assertTrue(models[2].tooltip.contains("'GRAD'"), "The raw tag lives in the tooltip")
+        assertTrue(models.none { "GRAD" in it.tooltip || "wght" in it.tooltip || "opsz" in it.tooltip }, "No OpenType tag in a tooltip (#180)")
+        assertTrue(models[2].tooltip.contains("200"), "The tooltip still gives the range: ${models[2].tooltip}")
     }
 
     @Test

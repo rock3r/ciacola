@@ -919,7 +919,7 @@ class DocumentElementInspectorController(
 
     /** Plain display name for undo labels (`Move “Hello stage world”`), never the raw node id. */
     internal fun displayNameOf(nodeId: String): String {
-        val node = activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) } ?: return nodeId
+        val node = activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) } ?: return "element"
         return InspectorDisplayNames.nodeDisplayName(JsonMergePatch.resolveNodeAtBeat(node, activeBeat))
     }
 

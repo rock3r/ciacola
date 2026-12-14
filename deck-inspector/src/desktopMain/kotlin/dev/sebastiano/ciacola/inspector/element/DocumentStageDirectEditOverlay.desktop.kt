@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -705,8 +706,7 @@ fun DocumentStageDirectEditOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "Pruned ${controller.remapNotices.size} ambiguous manual fragment delay(s): " +
-                        controller.remapNotices.joinToString(", ") { it.oldAddress },
+                    text = remapToastText(controller.remapNotices),
                     style = inspectorBodyStyle(),
                 )
                 OutlinedButton(
@@ -973,3 +973,9 @@ private fun StageSelectionChrome(
  */
 internal fun liveRegionKeepsClick(hitNodeId: String?, selectedIds: Set<String>): Boolean =
     hitNodeId == null || hitNodeId in selectedIds
+
+/** The stage toast after a text edit drops manual fragment delays: the fragments by their words, never their keys (#180). */
+internal fun remapToastText(notices: List<ManualDelayRemapNotice>): String {
+    val names = notices.joinToString(", ") { it.fragmentName }
+    return if (notices.size == 1) "Removed the manual delay of $names." else "Removed ${notices.size} manual delays: $names."
+}

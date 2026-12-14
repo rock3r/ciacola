@@ -66,14 +66,14 @@ internal fun DocumentElementInspectorController.setLoupeField(
     useActiveGesture: Boolean = false,
     target: NodeEditTarget? = null,
 ): Boolean = applyPatchAtCurrentBeat(
-    label = "Edit loupe.$field",
+    label = "Edit loupe ${InspectorDisplayNames.fieldWords(field)}",
     patch = JsonMergePatch.nestedPatch(listOf("loupe", field), value ?: JsonNull),
     useActiveGesture = useActiveGesture,
     at = target,
 )
 
 internal fun DocumentElementInspectorController.resetLoupeField(field: String): Boolean =
-    resetPropertyAtCurrentBeat("Reset loupe.$field", listOf("loupe", field))
+    resetPropertyAtCurrentBeat("Reset loupe ${InspectorDisplayNames.fieldWords(field)}", listOf("loupe", field))
 
 /** Glass anchor in slide units, or `null` to follow the target's centre. */
 internal fun DocumentElementInspectorController.setLoupeAnchor(

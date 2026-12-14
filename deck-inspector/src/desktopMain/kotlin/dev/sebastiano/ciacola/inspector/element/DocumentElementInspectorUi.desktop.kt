@@ -360,7 +360,7 @@ private fun RemapNoticeBanner(controller: DocumentElementInspectorController) {
             ) { Text("Dismiss", style = inspectorBodyStyle()) }
         }
         for (notice in controller.remapNotices.take(4)) {
-            Text("• ${notice.oldAddress}: ${notice.reason}", style = inspectorCaptionStyle(), color = colors.text.info)
+            Text("• Removed the manual delay of ${notice.fragmentName}", style = inspectorCaptionStyle(), color = colors.text.info)
         }
     }
 }

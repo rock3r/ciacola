@@ -56,6 +56,23 @@ class StudioSkippedSlidesMenuTest {
     }
 
     @Test
+    fun anUntitledSkippedSlideIsNamedByItsPlaceNeverByItsId() {
+        val ws = workspace()
+        val slides = ws.store.document.slides
+        val untitled = slides[2].id
+        assertTrue(ws.store.edit("Clear title") { doc -> doc.copy(slides = doc.slides.map { if (it.id == untitled) it.copy(title = null) else it }) })
+        assertTrue(ws.setSlideSkipped(true, untitled))
+
+        val unskip = ws.slideMenuEntries(slides[1].id)
+            .filterIsInstance<dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry.Action>()
+            .single { it.label.startsWith("Unskip") }
+        assertEquals("Unskip slide 3", unskip.label)
+        val item = ws.skippedSlideMenuItems().single().first
+        assertEquals("3. Slide 3", item)
+        assertFalse(untitled in unskip.label || untitled in item, "a raw slide id leaked: $untitled (#180)")
+    }
+
+    @Test
     fun renameSlideExpandsACollapsedSlideSectionBeforeFocusingTheTitle() {
         val ws = workspace()
         ws.inspectorSections.setExpanded(SLIDE_SECTION_ID, false)

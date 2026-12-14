@@ -64,9 +64,10 @@ fun DocumentElementInspectorController.setSpecimenParamRaw(
     // specimen type never gains a foreign `specimen.params.<name>`.
     val ids = at?.nodeIds ?: specimenPeerIds()
     if (ids.isEmpty()) return false
-    if (!allBeats) return applyPatchesToNodes("Edit specimen.$paramName", ids.associateWith { patch }, useActiveGesture, at)
+    val name = specimenParamWords(paramName)
+    if (!allBeats) return applyPatchesToNodes("Edit $name", ids.associateWith { patch }, useActiveGesture, at)
     val slideId = at?.slideId ?: activeSlide()?.id ?: return false
-    return applyMutation("Apply specimen.$paramName to all beats", useActiveGesture = false) { doc ->
+    return applyMutation("Apply $name to all beats", useActiveGesture = false) { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
         ids.fold(doc) { acc, id ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
@@ -88,5 +89,15 @@ internal fun DocumentElementInspectorController.specimenPeerIds(): List<String> 
 fun DocumentElementInspectorController.resetSpecimenParam(paramName: String): Boolean {
     val ids = specimenPeerIds()
     if (ids.isEmpty()) return false
-    return resetPropertyAtCurrentBeat("Reset specimen.$paramName", listOf("specimen", "params", paramName), nodeIds = ids)
+    return resetPropertyAtCurrentBeat("Reset ${specimenParamWords(paramName)}", listOf("specimen", "params", paramName), nodeIds = ids)
+}
+
+/**
+ * The name of specimen parameter [paramName] for an undo label: its declared label on the selected
+ * specimen, else the key as words. Never `specimen.<key>` (#180).
+ */
+internal fun DocumentElementInspectorController.specimenParamWords(paramName: String): String {
+    val ref = selectedBaseNode()?.specimen?.ref
+    val declared = ref?.let { specimens.find(it)?.param(paramName)?.label }?.trim()?.takeIf { it.isNotEmpty() && it != paramName }
+    return declared?.replaceFirstChar { it.lowercaseChar() } ?: InspectorDisplayNames.fieldWords(paramName)
 }

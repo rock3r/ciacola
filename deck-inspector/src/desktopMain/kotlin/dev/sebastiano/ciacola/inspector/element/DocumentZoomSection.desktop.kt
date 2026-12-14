@@ -25,7 +25,7 @@ import org.jetbrains.jewel.ui.component.Text
 
 /** Writes `zoom.<field>` at the active beat (`null` clears it back to the default). */
 internal fun DocumentElementInspectorController.setZoomField(field: String, value: JsonElement?): Boolean = applyPatchAtCurrentBeat(
-    label = "Edit zoom.$field",
+    label = "Edit zoom ${InspectorDisplayNames.fieldWords(field)}",
     patch = JsonMergePatch.nestedPatch(listOf("zoom", field), value ?: JsonNull),
     useActiveGesture = false,
 )

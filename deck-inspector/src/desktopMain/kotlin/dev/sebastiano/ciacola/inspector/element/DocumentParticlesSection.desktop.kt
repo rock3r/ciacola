@@ -166,7 +166,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             var selected by remember(node.id) { mutableIntStateOf(0) }
             val index = selected.coerceIn(0, particles.emitters.lastIndex)
             val emitter = particles.emitters[index]
-            PickerRow("Emitter", "emitter", particles.emitters.map { it.id }, index) { selected = it }
+            PickerRow("Emitter", "emitter", particles.emitters.map { InspectorDisplayNames.humanizeIdentifier(it.id) }, index) { selected = it }
             number("emitter-rate", "Rate", emitter.rate, 0f..5000f, 10f, 0.0) { v, p -> p.withEmitter(index) { it.copy(rate = v) } }
             number("emitter-speed", "Speed", emitter.speed, 0f..2000f, 5f, 100.0) { v, p -> p.withEmitter(index) { it.copy(speed = v) } }
             number("emitter-direction", "Direction", emitter.direction, -180f..180f, 1f, -90.0, InspectorNumberFormat.Angle) { v, p ->
@@ -175,7 +175,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             number("emitter-spread", "Spread", emitter.spread, 0f..360f, 1f, 0.0, InspectorNumberFormat.Angle) { v, p -> p.withEmitter(index) { it.copy(spread = v) } }
             number("emitter-size", "Size", emitter.size, 1f..120f, 0.5f, format = InspectorNumberFormat.Length) { v, p -> p.withEmitter(index) { it.copy(size = v) } }
             CheckRow("On at start", "emitter-active", emitter.active) { on ->
-                controller.editParticles("Toggle emitter ${emitter.id}") { p -> p.withEmitter(index) { it.copy(active = on) } }
+                controller.editParticles("Toggle emitter ${InspectorDisplayNames.humanizeIdentifier(emitter.id)}") { p -> p.withEmitter(index) { it.copy(active = on) } }
             }
         }
 
@@ -183,7 +183,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             var selected by remember(node.id) { mutableIntStateOf(0) }
             val index = selected.coerceIn(0, particles.fields.lastIndex)
             val field = particles.fields[index]
-            PickerRow("Field", "field", particles.fields.map { "${it.id} (${humanizeTokenKey(it.kind)})" }, index) { selected = it }
+            PickerRow("Field", "field", particles.fields.map { "${InspectorDisplayNames.humanizeIdentifier(it.id)} (${humanizeTokenKey(it.kind)})" }, index) { selected = it }
             number("field-strength", "Strength", field.strength, 0f..2f, 0.01f, 1.0) { v, p -> p.withField(index) { it.copy(strength = v) } }
             field.force?.let { force ->
                 number("field-force", "Force", force, 0f..2000f, 1f) { v, p -> p.withField(index) { it.copy(force = v) } }

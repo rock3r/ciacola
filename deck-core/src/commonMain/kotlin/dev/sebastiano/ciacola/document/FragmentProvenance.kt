@@ -31,7 +31,34 @@ data class TextRangeEdit(
 data class ManualDelayRemapNotice(
     val oldAddress: String,
     val reason: String,
-)
+) {
+    /**
+     * The fragment as the author reads it: `“word”`, `“word” (2nd)` for a later occurrence, or
+     * `“word” (leaving)` for a Magic Move exit fragment. Studio shows this, never the raw
+     * `word#1` key in [oldAddress] (#180).
+     */
+    val fragmentName: String
+        get() {
+            val parsed = FragmentProvenance.parseAddress(oldAddress) ?: return "a fragment"
+            val details = buildList {
+                if (parsed.occurrence > 0) add(ordinal(parsed.occurrence + 1))
+                if (parsed.isExit) add("leaving")
+            }
+            val quoted = "“${parsed.tokenText}”"
+            return if (details.isEmpty()) quoted else "$quoted (${details.joinToString(", ")})"
+        }
+
+    private fun ordinal(n: Int): String {
+        val suffix = when {
+            n % 100 in 11..13 -> "th"
+            n % 10 == 1 -> "st"
+            n % 10 == 2 -> "nd"
+            n % 10 == 3 -> "rd"
+            else -> "th"
+        }
+        return "$n$suffix"
+    }
+}
 
 @Immutable
 data class ManualDelayRemapResult(

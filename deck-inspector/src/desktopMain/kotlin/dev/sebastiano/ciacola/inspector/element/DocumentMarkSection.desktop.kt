@@ -38,7 +38,7 @@ internal fun DocumentElementInspectorController.setMarkField(
     at: NodeEditTarget? = null,
 ): Boolean =
     applyPatchAtCurrentBeat(
-        label = "Edit mark $field",
+        label = "Edit mark ${InspectorDisplayNames.fieldWords(field)}",
         patch = JsonMergePatch.nestedPatch(listOf("mark", field), value ?: JsonNull),
         useActiveGesture = inGesture,
         at = at,
@@ -191,7 +191,7 @@ private fun MarkNumber(
         range = range.start * factor..range.endInclusive * factor,
         format = if (percent) InspectorNumberFormat.Percent else InspectorNumberFormat.plain(decimals),
         enabled = LocalInspectorEnabled.current,
-        onBeginGesture = { controller.beginGesture("Edit mark $field") },
+        onBeginGesture = { controller.beginGesture("Edit mark ${InspectorDisplayNames.fieldWords(field)}") },
         onCommitGesture = { controller.commitGesture() },
         onReset = { controller.setMarkField(field, null) },
     )
