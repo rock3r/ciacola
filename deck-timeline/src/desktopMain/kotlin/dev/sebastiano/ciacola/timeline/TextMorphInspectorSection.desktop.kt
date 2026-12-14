@@ -51,7 +51,7 @@ internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: 
                 if (build !is Build.Change) return@map build
                 // A Build Step's own morph always names a unit. Whole morphs by the default unit.
                 val buildMorph = build.morph?.copy(by = option.by ?: TextMorphSpec().by)
-                build.copy(set = withoutMorphByOverride(build.set, keepWholeOverride = option.by == null), morph = buildMorph)
+                build.copy(set = withoutMorphOverride(build.set, whole = option.by == null), morph = buildMorph)
             }
             val next = node.copy(text = text.copy(morph = nextMorph), builds = nextBuilds)
             if (next == node) node else next
@@ -60,18 +60,21 @@ internal fun DocumentTimelineController.setTextMorphBy(slideId: String, nodeId: 
 }
 
 /**
- * [set] without its `text.morph.by` override, so the morph unit comes from the node. A `text.morph:
- * null` override (Whole from that step on) is dropped too, unless [keepWholeOverride].
+ * [set] without the morph override that would fight the node's Morph by. For a unit, only
+ * `text.morph.by` goes, and the step keeps its other morph settings. For [whole], the whole
+ * `text.morph` object goes: any morph object left behind would resolve to a default Word morph and
+ * bring pieces back. A `text.morph: null` override already means Whole, so [whole] keeps it.
  */
-private fun withoutMorphByOverride(set: JsonObject, keepWholeOverride: Boolean): JsonObject {
+private fun withoutMorphOverride(set: JsonObject, whole: Boolean): JsonObject {
     val text = set["text"] as? JsonObject ?: return set
     val morph = text["morph"] ?: return set
     val nextText = when {
+        whole && morph is JsonObject -> JsonObject(text - "morph")
         morph is JsonObject && "by" in morph -> {
             val rest = morph - "by"
             JsonObject(if (rest.isEmpty()) text - "morph" else text + ("morph" to JsonObject(rest)))
         }
-        morph is JsonNull && !keepWholeOverride -> JsonObject(text - "morph")
+        morph is JsonNull && !whole -> JsonObject(text - "morph")
         else -> return set
     }
     // An empty `set` is a valid Build Step that changes nothing, so the step stays in place.

@@ -32,11 +32,14 @@ import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -250,5 +253,89 @@ class AnimateMorphSectionTest {
         assertEquals("Morph text as a whole", controller.store.undoLabel)
         controller.store.undo()
         assertEquals(before, controller.store.document, "one undo step restores the deck")
+    }
+
+    /**
+     * One node, `partial`, that morphs by character. Its Build Step on Build 1 patches only
+     * `text.morph` with [morphPatch]. A Magic Move goes to a second slide with the same text and no
+     * morph, so only a morph left on `partial` could schedule pieces there.
+     */
+    private fun partialMorphController(morphPatch: JsonObject): DocumentTimelineController {
+        val text = RichTextValue.Plain("Stays the same")
+        val frame = FrameSpec(x = 0.0, y = 0.0, w = 900.0, h = 100.0)
+        val doc = DeckDocument(
+            id = "partial-morph",
+            title = "Partial morph",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    transition = TransitionSpec(type = TransitionType.MagicMove),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "partial",
+                            frame = frame,
+                            text = TextPayload(text, morph = TextMorphSpec(by = MorphBy.Character)),
+                            builds = listOf(
+                                Build.Change(
+                                    beat = 1,
+                                    set = buildJsonObject { put("text", buildJsonObject { put("morph", morphPatch) }) },
+                                    durationMs = 600,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                SlideSpec(id = "s2", nodes = listOf(NodeSpec(id = "partial", frame = frame, text = TextPayload(text)))),
+            ),
+        )
+        return DocumentTimelineController(store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded))
+    }
+
+    private fun assertWholeLeavesNoMorph(morphPatch: JsonObject) {
+        val controller = partialMorphController(morphPatch)
+        val before = controller.store.document
+
+        assertTrue(controller.setTextMorphBy("s1", "partial", TextMorphByOption.Whole))
+
+        val doc = controller.store.document
+        val node = doc.slides.first().nodes.single()
+        assertNull(node.text?.morph, "the node has no morph")
+        val build = node.builds.single() as Build.Change
+        assertEquals(1, build.beat, "the Build Step stays")
+        assertTrue(build.set.isEmpty(), "its patch no longer changes the morph: ${build.set}")
+        assertNull(JsonMergePatch.resolveNodeAfterBuild(node, 0).text?.morph, "the resolved node has no morph")
+        for (beat in 0..1) {
+            val tracks = SegmentPlanner.planSegment(doc, "s1", beat = beat).tracks
+            assertTrue(tracks.none { it.nodeId == "partial" && it.pieces != null }, "no pieces planned at beat $beat")
+        }
+        val transition = SegmentPlanner.planTransition(doc, "s1", "s2").tracks
+        assertTrue(transition.none { it.nodeId == "partial" && it.pieces != null }, "no pieces in the outgoing Magic Move")
+
+        assertEquals("Morph text as a whole", controller.store.undoLabel)
+        controller.store.undo()
+        assertEquals(before, controller.store.document, "one undo step restores the deck")
+    }
+
+    @Test
+    fun `Whole drops a Build Step's morph override that also sets a stagger`() {
+        assertWholeLeavesNoMorph(
+            buildJsonObject {
+                put("by", "word")
+                put("stagger", buildJsonObject { put("ms", 40) })
+            },
+        )
+    }
+
+    @Test
+    fun `Whole drops a Build Step's morph override that also sets phases`() {
+        assertWholeLeavesNoMorph(
+            buildJsonObject {
+                put("by", "word")
+                put("phases", buildJsonObject { put("enter", buildJsonObject { put("durationMs", 300) }) })
+            },
+        )
     }
 }
