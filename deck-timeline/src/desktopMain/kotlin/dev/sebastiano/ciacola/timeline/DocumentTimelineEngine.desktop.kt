@@ -70,6 +70,7 @@ class DocumentTimelinePlannerCache {
             val staggerCount: Int?,
             val leadAnchorMs: Int?,
             val startTrigger: TimelineStartTrigger,
+            val autoReverse: Boolean,
         ) : CachedBeatTrackTemplate
     }
 
@@ -499,6 +500,7 @@ class DocumentTimelinePlannerCache {
                                 leadAnchorMs = tpl.leadAnchorMs?.let { beatStartMs + it },
                                 startTrigger = tpl.startTrigger,
                                 isChained = trackPlan.isSequenced,
+                                autoReverse = tpl.autoReverse,
                             )
                             trackRows += TimelineTrackRow(
                                 trackId = tpl.trackId,
@@ -771,6 +773,7 @@ class DocumentTimelinePlannerCache {
                     staggerCount = trackPlan.pieces?.slots?.count { it.address != dev.sebastiano.ciacola.document.Slot.SIZE_ADDRESS },
                     leadAnchorMs = timelineLeadAnchorMs(trackPlan),
                     startTrigger = timelineStartTrigger(trackPlan, beatIdx),
+                    autoReverse = (build as? Build.Emphasis)?.autoReverse == true,
                 )
             }
         }

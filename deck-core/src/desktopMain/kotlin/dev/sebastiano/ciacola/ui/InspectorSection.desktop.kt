@@ -1,42 +1,25 @@
 package dev.sebastiano.ciacola.ui
 
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import org.jetbrains.jewel.foundation.Stroke
-import org.jetbrains.jewel.ui.component.GroupHeader
-import org.jetbrains.jewel.ui.component.IconActionButton
-import org.jetbrains.jewel.ui.focusOutline
-import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /**
- * The Design and Animate panes' one collapsible section (#149): a Jewel [GroupHeader] with a chevron
- * button before the title and an optional [trailing] action after its rule (an icon button, never a
- * `…` text button), then [content] inset by the section padding.
+ * The Design and Animate panes' one collapsible section (#149): a [DisclosureGroupHeader] (a Jewel
+ * `GroupHeader` with a chevron button before the title) with an optional [trailing] action after its
+ * rule (an icon button, never a `…` text button), then [content] inset by the section padding.
  *
  * The chevron and the rest of the header both toggle the section, but only the header takes focus
  * (Enter or Space toggles it), so each section is one tab stop, and it draws Jewel's focus outline
@@ -59,41 +42,20 @@ fun InspectorSection(
 ) {
     var expanded by rememberInspectorSectionExpanded(testTag, initiallyExpanded)
     val toggle = { expanded = !expanded }
-    val headerInteractions = remember { MutableInteractionSource() }
-    val headerFocused by headerInteractions.collectIsFocusedAsState()
     val sectionModifier = if (fillHeight && expanded) modifier.fillMaxSize() else modifier.fillMaxWidth()
     Column(modifier = sectionModifier.testTag(testTag)) {
-        GroupHeader(
-            text = title,
+        DisclosureGroupHeader(
+            title = title,
+            expanded = expanded,
+            onToggle = toggle,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(InspectorTokens.SectionHeaderHeight)
-                // The header is the section's only Tab stop, so its focus must show (#182). Inside,
-                // so the pane's edges never clip it.
-                .focusOutline(
-                    showOutline = headerFocused,
-                    outlineShape = RoundedCornerShape(InspectorTokens.Corner),
-                    alignment = Stroke.Alignment.Inside,
-                )
-                .clickable(interactionSource = headerInteractions, indication = LocalIndication.current, onClick = toggle)
-                .semantics {
-                    role = Role.Button
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
-                }
-                .padding(start = 4.dp, end = InspectorTokens.SectionHorizontalPadding)
                 .testTag("$testTag-header"),
-            startComponent = {
-                IconActionButton(
-                    key = if (expanded) AllIconsKeys.General.ChevronDown else AllIconsKeys.General.ChevronRight,
-                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                    onClick = toggle,
-                    // The header already toggles and takes focus (Enter / Space); one tab stop per section.
-                    modifier = Modifier.focusProperties { canFocus = false }.testTag("$testTag-chevron"),
-                )
-            },
-            // GroupHeader sizes its end slot to the title's line; a 24dp control keeps its own height.
-            endComponent = trailing?.let { action -> { Box(Modifier.wrapContentHeight(unbounded = true)) { action() } } },
             textStyle = inspectorBodyStyle().copy(fontWeight = FontWeight.SemiBold),
+            contentPadding = PaddingValues(start = 4.dp, end = InspectorTokens.SectionHorizontalPadding),
+            chevronTestTag = "$testTag-chevron",
+            trailing = trailing,
         )
         if (expanded) {
             Column(

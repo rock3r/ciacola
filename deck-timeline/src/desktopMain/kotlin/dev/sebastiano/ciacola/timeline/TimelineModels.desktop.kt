@@ -74,6 +74,11 @@ data class TimelineBlockBar(
     val startTrigger: TimelineStartTrigger = TimelineStartTrigger.Click,
     /** The bar starts after another animation ends (`after`, or an earlier build of its element). */
     val isChained: Boolean = false,
+    /**
+     * The bar is an emphasis that plays back to its start after each pass. The lane and the Animate
+     * pane draw this as an icon, not as text in [label] (#201).
+     */
+    val autoReverse: Boolean = false,
 )
 
 /** What a timeline bar's start waits for. */

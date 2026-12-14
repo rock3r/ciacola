@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -47,10 +47,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -73,7 +71,9 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.IconActionButton
+import org.jetbrains.jewel.ui.component.ToggleableIconButton
 import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupMenu
@@ -275,25 +275,23 @@ internal fun PresenterTopControlBar(
                             testTag = "ciacola-presenter-jump-button",
                             onClick = { controller.openJumpDialog(JumpDialogHost.Presenter) },
                         )
-                        PresenterToolbarButton(
+                        PresenterToolbarToggle(
                             label = if (wideBar) "Blackout" else "Black",
                             tooltip = "Blackout audience stage",
                             shortcut = keymap.shortcutText(StudioActions.Blackout),
                             showTooltip = showTooltips,
                             testTag = "ciacola-presenter-blackout-button",
                             active = controller.curtain == StageCurtain.Blackout,
-                            palette = palette,
-                            onClick = { controller.toggleCurtain(StageCurtain.Blackout) },
+                            onToggle = { controller.toggleCurtain(StageCurtain.Blackout) },
                         )
-                        PresenterToolbarButton(
+                        PresenterToolbarToggle(
                             label = if (wideBar) "Whiteout" else "White",
                             tooltip = "Whiteout audience stage",
                             shortcut = keymap.shortcutText(StudioActions.Whiteout),
                             showTooltip = showTooltips,
                             testTag = "ciacola-presenter-whiteout-button",
                             active = controller.curtain == StageCurtain.Whiteout,
-                            palette = palette,
-                            onClick = { controller.toggleCurtain(StageCurtain.Whiteout) },
+                            onToggle = { controller.toggleCurtain(StageCurtain.Whiteout) },
                         )
 
                         if (displays.isNotEmpty()) {
@@ -304,7 +302,6 @@ internal fun PresenterTopControlBar(
                                     tooltip = "Route audience stage to a display or swap screens",
                                     showTooltip = showTooltips,
                                     testTag = "ciacola-presenter-displays-button",
-                                    active = displayPopupOpen,
                                     onClick = { onDisplayPopupOpenChange(!displayPopupOpen) },
                                 )
 
@@ -765,8 +762,9 @@ private fun LabeledReadout(
 }
 
 /**
- * The one Presenter toolbar button style shared by `Jump`, `Blackout`, `Whiteout`, `Displays`, and
- * the timer target steppers: 26dp, 1dp outline, active state as a tint (never a filled primary).
+ * A Presenter toolbar action (`Jump`, `Displays`, the timer target steppers): a stock Jewel toolbar
+ * button with a label and an optional trailing icon (#152). Jewel draws hover, press, focus and the
+ * disabled look.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -775,58 +773,68 @@ internal fun PresenterToolbarButton(
     tooltip: String,
     testTag: String,
     shortcut: String? = null,
-    active: Boolean = false,
     enabled: Boolean = true,
     showTooltip: Boolean = true,
-    palette: PresenterStatusPalette? = null,
     trailingIcon: IconKey? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val globalColors = JewelTheme.globalColors
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    var focused by remember { mutableStateOf(false) }
-    val activeBg = palette?.curtainActiveBg ?: globalColors.outlines.focused.copy(alpha = 0.16f)
-    val activeBorder = palette?.curtainActiveBorder ?: globalColors.outlines.focused
-    val activeInk = palette?.curtainActiveInk ?: globalColors.text.normal
-    val bg = if (active) activeBg else Color.Transparent
-    val border = if (active) activeBorder else globalColors.borders.normal
-    val ink = when {
-        !enabled -> globalColors.text.disabled
-        active -> activeInk
-        else -> globalColors.text.normal
-    }
-
-    val buttonContent: @Composable () -> Unit = {
-        Box(
+    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }, modifier = modifier, enabled = showTooltip) {
+        ActionButton(
+            onClick = onClick,
+            enabled = enabled,
             modifier = Modifier
-                .height(26.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(bg)
-                .border(1.dp, border, RoundedCornerShape(4.dp))
-                .onFocusChanged { focused = it.isFocused }
-                .accessibleFocusRing(focused = focused, ringColor = focusRingColor, cornerRadius = 4.dp)
-                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .padding(horizontal = 10.dp)
-                .semantics {
-                    contentDescription = tooltip
-                    stateDescription = if (active) "Active" else "Off"
-                }
+                .height(PresenterToolbarButtonHeight)
+                .semantics { contentDescription = tooltip }
                 .testTag(testTag),
-            contentAlignment = Alignment.Center,
+            contentPadding = PaddingValues(horizontal = 6.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = label,
-                    style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
-                    color = ink,
-                    maxLines = 1,
-                )
-                if (trailingIcon != null) Icon(key = trailingIcon, contentDescription = null, modifier = Modifier.size(12.dp))
-            }
+            PresenterToolbarLabel(label, trailingIcon)
         }
     }
-    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }, modifier = modifier, enabled = showTooltip) { buttonContent() }
+}
+
+/**
+ * A Presenter toolbar toggle (`Blackout`, `Whiteout`): a stock Jewel toolbar toggle with a label
+ * (#152). Jewel draws the on state, and the state is in the semantics.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun PresenterToolbarToggle(
+    label: String,
+    tooltip: String,
+    testTag: String,
+    active: Boolean,
+    shortcut: String? = null,
+    showTooltip: Boolean = true,
+    onToggle: () -> Unit,
+) {
+    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }, enabled = showTooltip) {
+        ToggleableIconButton(
+            value = active,
+            onValueChange = { onToggle() },
+            modifier = Modifier
+                .height(PresenterToolbarButtonHeight)
+                .semantics { contentDescription = tooltip }
+                .testTag(testTag),
+        ) {
+            Box(Modifier.padding(horizontal = 6.dp)) { PresenterToolbarLabel(label, trailingIcon = null) }
+        }
+    }
+}
+
+private val PresenterToolbarButtonHeight = 26.dp
+
+@Composable
+private fun PresenterToolbarLabel(label: String, trailingIcon: IconKey?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label,
+            style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
+            maxLines = 1,
+        )
+        if (trailingIcon != null) Icon(key = trailingIcon, contentDescription = null, modifier = Modifier.size(12.dp))
+    }
 }
 
 /** Stock Jewel menu routing the audience stage to a display, or swapping the two screens. */

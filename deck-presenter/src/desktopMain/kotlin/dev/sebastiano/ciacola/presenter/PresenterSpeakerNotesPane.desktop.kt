@@ -44,6 +44,8 @@ import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -151,10 +153,9 @@ internal fun PresenterSpeakerNotesPane(
             }
             Spacer(Modifier.weight(1f))
             if (resolved.hasNotes && !controller.isEditingNotes && controller.canEditNotes) {
-                PresenterToolbarButton(
+                PresenterNotesButton(
                     label = presenterNotesEditLabel(resolved),
                     tooltip = "Edit the notes for build ${resolved.beatIndex + 1}",
-                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.EditNotes),
                     testTag = "ciacola-presenter-notes-edit",
                     onClick = { controller.beginEditingNotes() },
                 )
@@ -239,10 +240,9 @@ private fun EmptyNotesState(controller: PresenterController) {
         )
         Spacer(Modifier.height(10.dp))
         if (controller.canEditNotes) {
-            PresenterToolbarButton(
-                label = "Add notes",
+            PresenterNotesButton(
+                label = "Add Notes",
                 tooltip = "Write speaker notes for this slide",
-                shortcut = StudioKeymap.Default.shortcutText(StudioActions.EditNotes),
                 testTag = "ciacola-presenter-notes-add",
                 onClick = { controller.beginEditingNotes() },
             )
@@ -441,6 +441,20 @@ private fun SpeakerNotesEditor(
                     modifier = Modifier.testTag("ciacola-presenter-notes-save"),
                 ) { Text("Save") }
             }
+        }
+    }
+}
+
+/** A notes command (`Edit`, `Add Notes`): a stock Jewel [OutlinedButton], with the Edit Notes shortcut in its tooltip. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PresenterNotesButton(label: String, tooltip: String, testTag: String, onClick: () -> Unit) {
+    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, StudioKeymap.Default.shortcutText(StudioActions.EditNotes)) }) {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = Modifier.semantics { contentDescription = tooltip }.testTag(testTag),
+        ) {
+            Text(label, maxLines = 1)
         }
     }
 }

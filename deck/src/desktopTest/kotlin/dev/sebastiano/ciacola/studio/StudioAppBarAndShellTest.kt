@@ -556,7 +556,7 @@ class StudioAppBarAndShellTest {
         assertEquals(null, editNode.config.getOrNull(SemanticsProperties.StateDescription))
         assertEquals(false, reviewNode.config.getOrNull(SemanticsProperties.Selected))
         assertEquals(null, reviewNode.config.getOrNull(SemanticsProperties.StateDescription))
-        assertEquals("Closed", issuesNode.config.getOrNull(SemanticsProperties.StateDescription))
+        assertEquals(androidx.compose.ui.state.ToggleableState.Off, issuesNode.config.getOrNull(SemanticsProperties.ToggleableState))
 
         val firstNodeId = store.document.slides.first().nodes.first().id
         runOnIdle {

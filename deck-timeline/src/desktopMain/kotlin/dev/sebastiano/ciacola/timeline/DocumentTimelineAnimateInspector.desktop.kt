@@ -487,6 +487,9 @@ private fun ElementBuildsList(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if ((builds[idx] as? Build.Emphasis)?.autoReverse == true) {
+                    TimelineAutoReverseIcon(testTag = "ciacola-animate-build-row-autoreverse-$idx")
+                }
                 // Removing is a first-class row action, not only an item in the "…" menu; the
                 // element stays selected afterwards (#170).
                 Tooltip(tooltip = { Text("Remove animation") }) {

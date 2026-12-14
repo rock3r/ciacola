@@ -4,7 +4,6 @@ import dev.sebastiano.ciacola.ui.shortcut.controlClickText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -17,20 +16,26 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.ToggleableIconButton
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
 
@@ -51,7 +56,9 @@ val LocalAudiencePresenting = compositionLocalOf { false }
 internal val reviewClickModifierLabel: String = controlClickText()
 
 /**
- * Compact, flat Int UI status bar anchored in the top-right corner of the Story window.
+ * Compact, flat Int UI status bar anchored in the top-right corner of the Story window. Inspect and
+ * Timeline are stock Jewel toolbar toggles; each status opens the Review panel from a stock Jewel
+ * toolbar button.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -113,46 +120,30 @@ internal fun BoxScope.ReviewHudToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if (!appBarOwned) {
-            Tooltip(
-                tooltip = {
-                    ShortcutTooltipContent(
-                        "Toggle Inspect Mode",
-                        keymap.shortcutText(StudioActions.ReviewInspect),
-                        detail = "Or $reviewClickModifierLabel any slide element",
-                    )
-                },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onToggleInspectMode)
-                        .padding(horizontal = 2.dp, vertical = 2.dp)
-                        .testTag("ciacola-hud-toggle-inspect"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Icon(
-                        key = AllIconsKeys.General.InspectionsEye,
-                        contentDescription = "Inspect slide elements",
-                        modifier = Modifier.size(14.dp),
-                    )
-                    val label = if (inspectPinned) {
-                        keymap.labelWithShortcut("Inspecting", StudioActions.ReviewInspect)
-                    } else {
-                        "$reviewClickModifierLabel stage to comment"
-                    }
-                    Text(
-                        text = label,
-                        style = JewelTheme.typography.small,
-                        color = if (inspectActive) {
-                            statusPalette.inspectAccent
-                        } else {
-                            globalColors.text.info
-                        },
-                    )
-                }
-            }
+        val hint = if (inspectPinned) null else "$reviewClickModifierLabel stage to comment"
+        if (hint != null) {
+            // A hint, not a control: holding the modifier lights it like Inspect.
+            Text(
+                text = hint,
+                style = JewelTheme.typography.small,
+                color = if (inspectActive) statusPalette.inspectAccent else globalColors.text.info,
+                modifier = Modifier.testTag("ciacola-hud-inspect-hint"),
+            )
         }
+        HudToggle(
+            icon = AllIconsKeys.General.InspectionsEye,
+            label = "Inspect",
+            value = inspectPinned,
+            onToggle = onToggleInspectMode,
+            testTag = "ciacola-hud-toggle-inspect",
+            tooltip = {
+                ShortcutTooltipContent(
+                    "Toggle Inspect Mode",
+                    keymap.shortcutText(StudioActions.ReviewInspect),
+                    detail = "Or $reviewClickModifierLabel any slide element",
+                )
+            },
+        )
 
         if (applyingCount > 0) {
             val applyingLabel = if (deliveringCount > 0) {
@@ -160,58 +151,37 @@ internal fun BoxScope.ReviewHudToolbar(
             } else {
                 "$applyingCount with the agent"
             }
-            Tooltip(tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = applyingLabel) }) {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onOpenReviewPanel)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                        .testTag("ciacola-hud-applying-badge"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        key = AllIconsKeys.Actions.Refresh,
-                        contentDescription = "Applying comments",
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = applyingLabel,
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.info,
-                    )
-                }
-            }
+            HudStatusButton(
+                icon = AllIconsKeys.Actions.Refresh,
+                text = applyingLabel,
+                onClick = onOpenReviewPanel,
+                testTag = "ciacola-hud-applying-badge",
+                tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = applyingLabel) },
+            )
         }
 
-        if (onToggleTimeline != null && !appBarOwned) {
-            Tooltip(tooltip = { ShortcutTooltipContent("Toggle Timeline", keymap.shortcutText(StudioActions.Timeline)) }) {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onToggleTimeline)
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .testTag("ciacola-hud-toggle-timeline"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        key = AllIconsKeys.Actions.Preview,
-                        contentDescription = "Toggle Timeline Studio",
-                        modifier = Modifier.size(13.dp),
-                    )
-                    Text(
-                        text = if (timelineDocked) "Timeline ●" else "Timeline",
-                        style = JewelTheme.typography.small,
-                        color = if (timelineDocked) statusPalette.inspectAccent else globalColors.text.info,
-                    )
-                }
-            }
+        if (onToggleTimeline != null) {
+            HudToggle(
+                icon = AllIconsKeys.Actions.Preview,
+                label = "Timeline",
+                value = timelineDocked,
+                onToggle = onToggleTimeline,
+                testTag = "ciacola-hud-toggle-timeline",
+                tooltip = { ShortcutTooltipContent("Toggle Timeline", keymap.shortcutText(StudioActions.Timeline)) },
+            )
         }
 
         // An agent that took a comment and reported it could not do it is counted neither as
         // waiting nor as in progress, which is right — and would leave the author with nothing on
         // screen to tell them, on a slide whose pins they cannot see.
         if (needsAttentionCount > 0) {
-            Tooltip(
+            HudStatusButton(
+                icon = AllIconsKeys.General.Error,
+                text = needsAttentionCount.toString(),
+                textColor = globalColors.text.error,
+                onClick = onOpenReviewPanel,
+                testTag = "ciacola-hud-attention-badge",
+                accessibleName = "$needsAttentionCount comment(s) need attention",
                 tooltip = {
                     ShortcutTooltipContent(
                         "Open Review panel",
@@ -219,80 +189,31 @@ internal fun BoxScope.ReviewHudToolbar(
                         detail = "$needsAttentionCount comment(s) need attention",
                     )
                 },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onOpenReviewPanel)
-                        .padding(horizontal = 3.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        key = AllIconsKeys.General.Error,
-                        contentDescription = "Comments needing attention",
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = needsAttentionCount.toString(),
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.error,
-                    )
-                }
-            }
+            )
         }
 
         if (appliedCount > 0) {
-            Tooltip(tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = "$appliedCount applied") }) {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onOpenReviewPanel)
-                        .padding(horizontal = 3.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        key = AllIconsKeys.General.GreenCheckmark,
-                        contentDescription = "Applied comments",
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = appliedCount.toString(),
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.info,
-                    )
-                }
-            }
+            HudStatusButton(
+                icon = AllIconsKeys.General.GreenCheckmark,
+                text = appliedCount.toString(),
+                onClick = onOpenReviewPanel,
+                testTag = "ciacola-hud-applied-badge",
+                accessibleName = "$appliedCount applied",
+                tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = "$appliedCount applied") },
+            )
         }
 
         if (queuedCount > 0) {
             // The count is a state, not a chore: these comments are already where an agent reading
             // the queue will find them. Pushing is the optional shortcut, so it is the button and
             // the waiting is the label, rather than the other way round.
-            Tooltip(
-                tooltip = {
-                    Text("$queuedCount comment(s) waiting. A listening agent picks them up.")
-                },
-            ) {
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onOpenReviewPanel)
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                        .testTag("ciacola-hud-queued-badge"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Icon(
-                        key = AllIconsKeys.Actions.Upload,
-                        contentDescription = "Comments waiting for an agent",
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = "$queuedCount waiting",
-                        style = JewelTheme.typography.small,
-                        color = globalColors.text.info,
-                    )
-                }
-            }
+            HudStatusButton(
+                icon = AllIconsKeys.Actions.Upload,
+                text = "$queuedCount waiting",
+                onClick = onOpenReviewPanel,
+                testTag = "ciacola-hud-queued-badge",
+                tooltip = { Text("$queuedCount comment(s) waiting. A listening agent picks them up.") },
+            )
             // No push command on this machine means Send can only land the comment back where
             // Queue already put it. Offering the button anyway is the dead end that made Send and
             // Queue feel like the same click with different wording.
@@ -326,5 +247,66 @@ internal fun BoxScope.ReviewHudToolbar(
                 }
             }
         }
+    }
+}
+
+/**
+ * A HUD toggle (Inspect, Timeline): a stock Jewel toolbar toggle with an icon and a label. Jewel draws
+ * the on state and the focus; the state is in the semantics, so no glyph has to say it (#152, #201).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HudToggle(
+    icon: IconKey,
+    label: String,
+    value: Boolean,
+    onToggle: () -> Unit,
+    testTag: String,
+    tooltip: @Composable () -> Unit,
+) {
+    Tooltip(tooltip = tooltip) {
+        ToggleableIconButton(
+            value = value,
+            onValueChange = { onToggle() },
+            modifier = Modifier.testTag(testTag),
+        ) {
+            HudButtonContent(icon, label)
+        }
+    }
+}
+
+/** A HUD status that opens the Review panel: a stock Jewel toolbar button with an icon and a count. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HudStatusButton(
+    icon: IconKey,
+    text: String,
+    onClick: () -> Unit,
+    testTag: String,
+    tooltip: @Composable () -> Unit,
+    textColor: Color = Color.Unspecified,
+    accessibleName: String? = null,
+) {
+    Tooltip(tooltip = tooltip) {
+        ActionButton(
+            onClick = onClick,
+            modifier = Modifier
+                .then(if (accessibleName != null) Modifier.semantics { contentDescription = accessibleName } else Modifier)
+                .testTag(testTag),
+        ) {
+            HudButtonContent(icon, text, textColor)
+        }
+    }
+}
+
+@Composable
+private fun HudButtonContent(icon: IconKey, text: String, textColor: Color = Color.Unspecified) {
+    Row(
+        modifier = Modifier.padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(key = icon, contentDescription = null, modifier = Modifier.size(14.dp))
+        Text(text = text, style = JewelTheme.typography.small, color = textColor)
     }
 }

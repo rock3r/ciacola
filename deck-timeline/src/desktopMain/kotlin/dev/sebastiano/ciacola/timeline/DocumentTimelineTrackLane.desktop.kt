@@ -221,28 +221,7 @@ internal fun DocumentTrackRowItem(
             }
             if (hasManualDelay) {
                 Tooltip(tooltip = { Text("Manual stagger override active — click track to inspect or reset") }) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(TimelineManualOverrideColor.copy(alpha = 0.2f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
-                            .testTag("ciacola-track-manual-badge-${row.trackId}"),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(TimelineManualOverrideColor),
-                        )
-                        Text(
-                            text = "M",
-                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                            color = timelineManualOverrideInk(JewelTheme.isDark),
-                            maxLines = 1,
-                        )
-                    }
+                    TimelineManualOverrideIcon(row.trackId)
                 }
             }
             if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
@@ -452,7 +431,7 @@ internal fun DocumentTrackRowItem(
                     Tooltip(
                         tooltip = {
                             val waitMs = b.startMs - (b.leadAnchorMs ?: b.startMs)
-                            Text("${b.label}\n${b.startTrigger.describe(waitMs)} · ${b.durationMs} ms")
+                            TimelineBarTooltipContent(b.label, b.autoReverse, "${b.startTrigger.describe(waitMs)} · ${b.durationMs} ms")
                         },
                         modifier = barModifier,
                     ) {
@@ -469,6 +448,12 @@ internal fun DocumentTrackRowItem(
                                 .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                                 .testTag(barTag),
                         ) {
+                            if (b.autoReverse) {
+                                TimelineAutoReverseIcon(
+                                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 3.dp),
+                                    testTag = if (firstBarOfTrack) "ciacola-doc-track-autoreverse-${b.trackId}" else null,
+                                )
+                            }
                             if (!isLoopRow) {
                                 Box(
                                     modifier = Modifier

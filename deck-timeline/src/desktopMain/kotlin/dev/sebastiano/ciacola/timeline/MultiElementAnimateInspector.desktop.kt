@@ -4,6 +4,9 @@ import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
 import dev.sebastiano.ciacola.ui.numberScrubLabel
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
+import dev.sebastiano.ciacola.document.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -69,10 +72,18 @@ internal fun MultiElementAnimateInspector(controller: DocumentTimelineController
                     for (buildIndex in builds.indices) {
                         val track = buildTracks.firstOrNull { it.nodeId == id && it.buildIndex == buildIndex }
                         val label = animationRowLabel(builds, buildIndex, track?.trackPlan?.durationMs)
-                        if (track != null) {
-                            Link(text = label, onClick = { controller.selectTrack(track.trackId) }, overflow = TextOverflow.Ellipsis)
-                        } else {
-                            Text(label, style = studioLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (track != null) {
+                                Link(
+                                    text = label,
+                                    onClick = { controller.selectTrack(track.trackId) },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            } else {
+                                Text(label, style = studioLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            }
+                            if ((builds[buildIndex] as? Build.Emphasis)?.autoReverse == true) TimelineAutoReverseIcon()
                         }
                     }
                 }

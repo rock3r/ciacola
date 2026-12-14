@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import kotlin.test.assertFalse
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
@@ -60,7 +61,9 @@ class DocumentTimelineRepeatTest {
         assertTrue(controller.setBuildAutoReverse(controller.ref(), true))
         assertEquals(3000, controller.ref().trackPlan.durationMs)
         val block = controller.snapshot.snapshot.tracks.single { it.trackId == controller.ref().trackId }.blocks.single()
-        assertTrue(block.label.endsWith("×3 ⇄"), block.label)
+        assertTrue(block.label.endsWith("×3"), block.label)
+        assertTrue(block.autoReverse, "auto-reverse is an icon on the bar, not text in its label")
+        assertFalse("⇄" in block.label, block.label)
         assertEquals(3000, block.durationMs)
 
         assertTrue(controller.setBuildRepeat(controller.ref(), BuildRepeat.Loop))
