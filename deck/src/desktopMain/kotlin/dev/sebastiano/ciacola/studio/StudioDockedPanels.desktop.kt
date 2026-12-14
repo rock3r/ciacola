@@ -27,6 +27,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorUi
@@ -81,7 +82,7 @@ internal const val MIN_ISSUES_DOCK_HEIGHT_DP = 140f
 internal const val MAX_ISSUES_DOCK_HEIGHT_DP = 560f
 
 /**
- * Deck-level Theme sheet (`F7`): a right-aligned elevated overlay over the workspace with the
+ * Deck-level Theme sheet (`F7`): a right-aligned side panel over the workspace with the
  * `Colors / Typography / Motion defaults / Palettes` editor. It never replaces the selection-scoped
  * `Design | Animate` inspector tabs. Close with `×`, `Esc`, or `F7`. It takes the keyboard when it
  * opens, so `Esc` and `Tab` work in it at once (#513).
@@ -93,17 +94,10 @@ fun StudioThemeSheet(
     onPickCodeSchemeFile: (() -> Path?)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val globalColors = JewelTheme.globalColors
-    val shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
     val focus = rememberPanelFocusRequester(workspace, StudioPanel.DeckTheme, always = true)
-    Column(
+    StudioSideSheetFrame(
+        width = THEME_SHEET_WIDTH_DP.dp,
         modifier = modifier
-            .width(THEME_SHEET_WIDTH_DP.dp)
-            .fillMaxHeight()
-            .padding(top = 6.dp, bottom = 6.dp)
-            .shadow(elevation = 14.dp, shape = shape)
-            .background(globalColors.panelBackground, shape)
-            .border(1.dp, globalColors.borders.normal, shape)
             .panelFocusContainer(focus)
             .testTag("ciacola-theme-sheet"),
     ) {
@@ -127,6 +121,28 @@ fun StudioThemeSheet(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/**
+ * The frame of the Deck Theme and Insights side sheets. The sheet is a docked panel, as in IntelliJ:
+ * it fills the workspace height with no inset, and one Jewel [Divider] separates it from the stage.
+ * It has no drop shadow and no rounded corners, so it never looks like a floating popup (#217).
+ */
+@Composable
+internal fun StudioSideSheetFrame(
+    width: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .width(width)
+            .fillMaxHeight()
+            .background(JewelTheme.globalColors.panelBackground),
+    ) {
+        Divider(Orientation.Vertical, Modifier.fillMaxHeight())
+        Column(modifier = Modifier.weight(1f).fillMaxHeight(), content = content)
     }
 }
 
