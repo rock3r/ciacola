@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -14,12 +15,14 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupePayload
+import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.RepeatRamp
@@ -29,19 +32,23 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.deckSpecimens
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * A number typed in a Design section field and saved only after the selection or the build changes
  * goes where it was typed: to the nodes selected then, on the build shown then (#504 review). The
- * tests cover each field kind that the number style change made a field: repeat, particles, loupe
- * and specimen parameters.
+ * tests cover repeat, particles, loupe, specimen parameter and mark fields, and the grid fields of
+ * the Layout and Shape sections.
  */
 @OptIn(ExperimentalTestApi::class)
 class NumberEditTargetTest {
@@ -107,13 +114,26 @@ class NumberEditTargetTest {
         typeThen(controller, tag, text) { controller.selectNode("b") }
 
     /** Starts on build 1 with `This build`, types [text] into [tag], then moves to build 0 without saving. */
-    private fun ComposeUiTest.typeOnBuildOneThenLeave(controller: DocumentElementInspectorController, tag: String, text: String) {
+    private fun ComposeUiTest.typeOnBuildOneThenLeave(
+        controller: DocumentElementInspectorController,
+        tag: String,
+        text: String,
+        leaveWith: Key = Key.Escape,
+    ) {
         runOnIdle {
             controller.selectLocation("s1", 1)
             controller.editAllBuilds = false
         }
-        typeThen(controller, tag, text) { controller.selectLocation("s1", 0) }
+        typeThen(controller, tag, text, leaveWith) { controller.selectLocation("s1", 0) }
     }
+
+    /** A highlight over the text node `t`. */
+    private val highlight = MarkPayload(anchor = "t")
+
+    /** A text node `t` and the marks [ids] over it. */
+    private fun marks(vararg ids: String): Array<NodeSpec> =
+        arrayOf(node("t") { copy(text = TextPayload(value = RichTextValue.Plain("mark me"))) }) +
+            ids.map { node(it) { copy(mark = highlight) } }
 
     @Test
     fun `a repeat edit goes to the node it was typed for`() = runComposeUiTest {
@@ -210,5 +230,138 @@ class NumberEditTargetTest {
         fun intensity(node: NodeSpec) = node.specimen?.params?.get("intensity")?.jsonPrimitive?.content?.toDouble() ?: Double.NaN
         assertEquals(0.5, intensity(store.node("a")), 1e-6, "Build 0 is unchanged")
         assertEquals(0.8, intensity(JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1)), 1e-6, "Build 1 has the edit")
+    }
+
+    @Test
+    fun `a mark edit goes to the mark it was typed for`() = runComposeUiTest {
+        val (store, c) = setup(*marks("a", "b"))
+        val text = store.node("t")
+        // Enter saves what the field holds, so an edit sent to the new selection would show here.
+        typeThen(c, "ciacola-mark-opacity", "60", leaveWith = Key.Enter) { c.selectNode("b") }
+        assertEquals(0.6, store.node("a").mark?.opacity)
+        assertEquals(highlight, store.node("b").mark, "The newly selected mark is unchanged")
+        assertEquals(text, store.node("t"), "The marked text is unchanged")
+    }
+
+    @Test
+    fun `a mark edit goes to the marks selected when it was typed`() = runComposeUiTest {
+        val (store, c) = setup(*marks("a", "b", "c"))
+        runOnIdle { c.selectNodes(setOf("a", "b"), primaryId = "a") }
+        typeThen(c, "ciacola-mark-extent", "0.5", leaveWith = Key.Enter) { c.selectNode("c") }
+        assertEquals(0.5, store.node("a").mark?.extent)
+        assertEquals(0.5, store.node("b").mark?.extent)
+        assertEquals(highlight, store.node("c").mark, "The newly selected mark is unchanged")
+    }
+
+    @Test
+    fun `a layout edit goes to the build it was typed on`() = runComposeUiTest {
+        val (store, c) = setup(node("a") { copy(shape = rect) }, node("b") { copy(shape = rect) }, beats = 2)
+        val other = store.node("b")
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-w", "300", leaveWith = Key.Enter)
+        assertEquals(200.0, store.node("a").frame?.w, "Build 0 is unchanged")
+        assertEquals(300.0, JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).frame?.w, "Build 1 has the edit")
+        assertEquals(other, store.node("b"), "The other node is unchanged")
+    }
+
+    @Test
+    fun `a shape stroke width edit goes to the build it was typed on`() = runComposeUiTest {
+        val stroke = StrokeSpec(color = "accent", width = 2.0)
+        val (store, c) = setup(node("a") { copy(shape = rect.copy(stroke = stroke)) }, node("b") { copy(shape = rect) }, beats = 2)
+        typeOnBuildOneThenLeave(c, "ciacola-doc-shape-stroke-width", "6", leaveWith = Key.Enter)
+        assertEquals(stroke, store.node("a").shape?.stroke, "Build 0 is unchanged")
+        assertEquals(6.0, JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).shape?.stroke?.width, "Build 1 has the edit")
+    }
+
+    /**
+     * A container `p` at stage X 100 on build 0 and X 200 on build 1, holding the shape `a` at local
+     * X 20, so `a` is at stage X 120 on build 0 and 220 on build 1.
+     */
+    private fun movingParent(): NodeSpec {
+        val parent = NodeSpec(
+            id = "p",
+            frame = FrameSpec(x = 100.0, y = 100.0, w = 600.0, h = 400.0),
+            stack = ContainerPayload(children = listOf(NodeSpec(id = "a", frame = FrameSpec(x = 20.0, y = 20.0, w = 100.0, h = 50.0), shape = rect))),
+        )
+        return JsonMergePatch.applyEditAtBeat(parent, 1, buildJsonObject { put("frame", buildJsonObject { put("x", 200.0) }) }, emptySet())
+    }
+
+    /** The local X of `a` inside `p` on [beat] of [slide]. */
+    private fun DeckDocumentStore.childX(beat: Int, slide: Int = 0): Double? {
+        val child = DocumentThemeResolver.findNode(document.slides[slide].nodes, "a") ?: return null
+        return JsonMergePatch.resolveNodeAtBeat(child, beat).frame?.x
+    }
+
+    @Test
+    fun `a stage X edit is placed against the parent on the build it was typed on`() = runComposeUiTest {
+        val (store, c) = setup(movingParent(), beats = 2)
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter)
+        // The parent is at 200 on build 1, so stage X 250 is local X 50 there.
+        assertEquals(50.0, store.childX(beat = 1), "Build 1 puts the child at stage X 250")
+        assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
+    }
+
+    @Test
+    fun `a stage X edit is placed against the parent on the slide it was typed on`() = runComposeUiTest {
+        val parent = movingParent()
+        val first = SlideSpec(id = "s1", nodes = listOf(parent), beats = List(2) { BeatSpec() })
+        val second = SlideSpec(id = "s2", nodes = listOf(node("b") { copy(shape = rect) }), beats = List(2) { BeatSpec() })
+        val store = DeckDocumentStore(DeckDocument(id = "targets", slides = listOf(first, second)), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store, specimens = specimens)
+        c.selectLocation("s1", 1)
+        c.selectNode("a")
+        c.editAllBuilds = false
+        typeThen(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter) {
+            c.selectLocation("s2", 0)
+            c.selectNode("b")
+        }
+        assertEquals(50.0, store.childX(beat = 1), "The child is at stage X 250 on the slide and build it was typed on")
+        assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
+        assertEquals(second, store.document.slides[1], "The other slide is unchanged")
+    }
+
+    /**
+     * Stands in for the stage: [byBeat] gives each node's measured stage bounds on each build, as
+     * the stage reports them for the build it shows.
+     */
+    private fun DocumentElementInspectorController.measureOnStage(byBeat: Map<Int, Map<String, Rect>>) {
+        stageBoundsProvider = { id -> byBeat[activeBeat]?.get(id) }
+    }
+
+    @Test
+    fun `a stage X edit keeps the measured Y of a node with no position on the build it was typed on`() = runComposeUiTest {
+        // `a` has no x or y: the stage places it, at (300, 150) on build 1 and (10, 10) on build 0.
+        val (store, c) = setup(NodeSpec(id = "a", frame = FrameSpec(w = 100.0, h = 50.0), shape = rect), beats = 2)
+        c.measureOnStage(
+            mapOf(
+                0 to mapOf("a" to Rect(10f, 10f, 110f, 60f)),
+                1 to mapOf("a" to Rect(300f, 150f, 400f, 200f)),
+            ),
+        )
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter)
+        val onBuildOne = JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).frame
+        assertEquals(250.0, onBuildOne?.x)
+        assertEquals(150.0, onBuildOne?.y, "Y stays where the stage showed it on build 1")
+        assertEquals(FrameSpec(w = 100.0, h = 50.0), store.node("a").frame, "Build 0 is unchanged")
+    }
+
+    @Test
+    fun `a stage X edit is placed against a parent with no position on the build it was typed on`() = runComposeUiTest {
+        // `p` has no x or y: the stage places it at X 200 on build 1 and X 0 on build 0.
+        val parent = NodeSpec(
+            id = "p",
+            frame = FrameSpec(w = 600.0, h = 400.0),
+            stack = ContainerPayload(children = listOf(NodeSpec(id = "a", frame = FrameSpec(x = 20.0, y = 20.0, w = 100.0, h = 50.0), shape = rect))),
+        )
+        val (store, c) = setup(parent, beats = 2)
+        c.measureOnStage(
+            mapOf(
+                0 to mapOf("p" to Rect(0f, 100f, 600f, 500f), "a" to Rect(20f, 120f, 120f, 170f)),
+                1 to mapOf("p" to Rect(200f, 100f, 800f, 500f), "a" to Rect(220f, 120f, 320f, 170f)),
+            ),
+        )
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-x", "250", leaveWith = Key.Enter)
+        // The parent is at 200 on build 1, so stage X 250 is local X 50 there.
+        assertEquals(50.0, store.childX(beat = 1), "Build 1 puts the child at stage X 250")
+        assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
     }
 }

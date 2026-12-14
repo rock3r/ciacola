@@ -66,8 +66,8 @@ internal data class EditTarget(val id: String, val base: NodeSpec, val resolved:
 /**
  * Where a section's number fields write: the slide, the nodes, the build ([beat]) and whether the
  * edit goes to all builds. A section reads it when it composes, and its fields write to it. So an
- * edit typed before the selection or the build changes still lands where it was typed, as
- * [GridPropertyField] does with its [EditTarget]s. It is also the fields' `editTarget`.
+ * edit typed before the selection or the build changes still lands where it was typed.
+ * [GridPropertyField] captures one for its [EditTarget]s. It is also the fields' `editTarget`.
  */
 data class NodeEditTarget(val slideId: String, val nodeIds: List<String>, val beat: Int, val allBuilds: Boolean)
 
@@ -127,13 +127,20 @@ internal class GridProperty(
     val write: (Double) -> JsonObject,
     /** Per-target patch (preserving each node's other values); falls back to [write] when `null`. */
     val writeFor: ((DocumentElementInspectorController, Double, EditTarget) -> JsonObject)? = null,
-    /** Whole-selection patch builder when targets can share ancestor/descendant coordinate frames. */
-    val writeBatch: ((DocumentElementInspectorController, Map<String, Double>) -> Map<String, JsonObject>)? = null,
     /**
-     * Applies the values by node id (label, values, useActiveGesture) in place of the patches, for
-     * a property that can't be written as one merge patch per node. One undo step.
+     * Whole-selection patch builder when targets can share ancestor/descendant coordinate frames. It
+     * gets the slide and build the values are for (or `null` for the active ones) and the stage
+     * bounds measured there (see [DocumentElementArrangeOps.measuredStageBounds]).
      */
-    val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean) -> Boolean)? = null,
+    val writeBatch: (
+        (DocumentElementInspectorController, Map<String, Double>, NodeEditTarget?, Map<String, Rect>?) -> Map<String, JsonObject>
+    )? = null,
+    /**
+     * Applies the values by node id (label, values, useActiveGesture, and the slide and build to
+     * write to, or `null` for the active ones) in place of the patches, for a property that can't be
+     * written as one merge patch per node. One undo step.
+     */
+    val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean, NodeEditTarget?) -> Boolean)? = null,
 )
 
 internal fun GridProperty.patchFor(
@@ -164,7 +171,7 @@ internal val LayoutXProperty = GridProperty(
     read = { c, t -> bounds(c, t)?.left?.toDouble() },
     write = { framePatch("x", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageX = v) },
-    writeBatch = { c, values -> DocumentElementArrangeOps.stagePositionPatches(c, stageXById = values) },
+    writeBatch = { c, values, at, measured -> DocumentElementArrangeOps.stagePositionPatches(c, stageXById = values, at = at, measured = measured) },
 )
 internal val LayoutYProperty = GridProperty(
     label = "Y", accessibleName = "Y position", tag = "ciacola-doc-frame-y", undoLabel = "Edit Y", keyPath = listOf("frame", "y"), resetAtBase = false,
@@ -172,7 +179,7 @@ internal val LayoutYProperty = GridProperty(
     read = { c, t -> bounds(c, t)?.top?.toDouble() },
     write = { framePatch("y", it) },
     writeFor = { c, v, t -> DocumentElementArrangeOps.stagePositionPatch(c, t.id, stageY = v) },
-    writeBatch = { c, values -> DocumentElementArrangeOps.stagePositionPatches(c, stageYById = values) },
+    writeBatch = { c, values, at, measured -> DocumentElementArrangeOps.stagePositionPatches(c, stageYById = values, at = at, measured = measured) },
 )
 internal val LayoutWProperty = GridProperty(
     label = "W", accessibleName = "Width", tag = "ciacola-doc-frame-w", undoLabel = "Edit width", keyPath = listOf("frame", "w"), resetAtBase = false,
@@ -211,21 +218,36 @@ internal class GridPropertyEditor(
     private fun current(): Map<String, Double> =
         targets.mapNotNull { t -> property.read(controller, t)?.let { t.id to it } }.toMap()
 
-    private fun patchesFor(desired: Map<String, Double>, from: List<EditTarget> = targets): Map<String, JsonObject> {
-        property.writeBatch?.let { return it(controller, desired) }
+    private fun patchesFor(
+        desired: Map<String, Double>,
+        from: List<EditTarget> = targets,
+        at: NodeEditTarget? = null,
+        measured: Map<String, Rect>? = null,
+    ): Map<String, JsonObject> {
+        property.writeBatch?.let { return it(controller, desired, at, measured) }
         return desired.mapNotNull { (id, v) ->
             from.firstOrNull { it.id == id }?.let { id to property.patchFor(controller, v, it) }
         }.toMap()
     }
 
-    private fun applyValues(values: Map<String, Double>, from: List<EditTarget> = targets, useActiveGesture: Boolean = false) {
-        property.apply?.let { it(controller, property.undoLabel, values, useActiveGesture); return }
-        controller.applyPatchesToNodes(property.undoLabel, patchesFor(values, from), useActiveGesture)
+    private fun applyValues(
+        values: Map<String, Double>,
+        from: List<EditTarget> = targets,
+        useActiveGesture: Boolean = false,
+        at: NodeEditTarget? = null,
+        measured: Map<String, Rect>? = null,
+    ) {
+        property.apply?.let { it(controller, property.undoLabel, values, useActiveGesture, at); return }
+        controller.applyPatchesToNodes(property.undoLabel, patchesFor(values, from, at, measured), useActiveGesture, at)
     }
 
-    /** Sets [value] on [to]: by default the current selection, or the one a typed entry was made for. */
-    fun commit(value: Double, to: List<EditTarget> = targets) {
-        applyValues(to.associate { it.id to value }, from = to)
+    /**
+     * Sets [value] on [to]: by default the current selection, or the one a typed entry was made for.
+     * [at] is the slide and build the entry was typed on, or `null` for the active ones, and
+     * [measured] the stage bounds measured there.
+     */
+    fun commit(value: Double, to: List<EditTarget> = targets, at: NodeEditTarget? = null, measured: Map<String, Rect>? = null) {
+        applyValues(to.associate { it.id to value }, from = to, at = at, measured = measured)
     }
 
     fun step(delta: Double) {
@@ -289,6 +311,10 @@ internal fun GridPropertyField(
     val shared = editor.sharedValue()
     val modified = canReset && editor.isModified()
     val onReset: (() -> Unit)? = if (canReset) editor::reset else null
+    // The elements, slide and build shown now: a typed entry is saved there, also if they change first.
+    val at = controller.nodeEditTarget(targets.map { it.id })
+    // X and Y place a node against the stage as measured on this build, so a typed entry keeps that.
+    val measured = if (property.writeBatch != null) DocumentElementArrangeOps.measuredStageBounds(controller, targets.map { it.id }) else null
     InspectorNumberField(
         label = property.label,
         accessibleName = property.accessibleName.ifBlank { property.tag },
@@ -296,13 +322,14 @@ internal fun GridPropertyField(
         mixed = shared == null,
         placeholder = editor.placeholder(),
         // A typed value sets every selected element; drags and arrows move each one by the same amount.
-        // A typed entry goes to the elements selected when it was typed, also if the selection moves first.
-        onValueChange = { v, _ -> editor.commit(v, to = targets) },
+        // A typed entry goes to the elements selected and the build shown when it was typed, also if
+        // the selection or the build changes first.
+        onValueChange = { v, _ -> editor.commit(v, to = targets, at = at, measured = measured) },
         onNudge = { delta, inGesture -> if (inGesture) editor.scrub(delta) else editor.step(delta) },
         onBeginGesture = editor::scrubStart,
         onCommitGesture = editor::scrubEnd,
         tag = property.tag,
-        editTarget = targets.map { it.id },
+        editTarget = at ?: targets.map { it.id },
         modifier = modifier,
         labelWidth = property.labelWidth,
         step = property.step,
