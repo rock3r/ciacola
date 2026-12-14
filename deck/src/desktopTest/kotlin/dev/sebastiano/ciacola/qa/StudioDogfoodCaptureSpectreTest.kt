@@ -166,17 +166,26 @@ class StudioDogfoodCaptureSpectreTest {
                     settle()
 
                     // 3. Double-click text directly on stage to inline-edit `s1:eyebrow`
-                    cueLog.cue("Double-click s1:eyebrow on stage to open inline text editor")
+                    cueLog.cue("Double-click s1:eyebrow on stage to edit it in place")
                     val eyebrowNode = driver.waitForNode("ciacola-doc-stage-node-s1:eyebrow")
                     val eyebrowTarget = eyebrowNode.centerOnScreen
                     driver.doubleClick(eyebrowTarget, postDelayMs = 280L)
-                    driver.waitForNode("ciacola-doc-inline-text-popover", timeout = 5.seconds)
+                    driver.waitForNode("ciacola-doc-inline-text-editor", timeout = 5.seconds)
                     settle()
 
-                    cueLog.cue("Type inline edit into s1:eyebrow and commit")
+                    // The double-click selects the word under the pointer: move to the end before typing.
+                    cueLog.cue("Type in place into s1:eyebrow and leave editing with Esc")
+                    val keys = inputFor(window)
+                    keys.tap(KeyEvent.VK_END)
+                    delay(120L)
                     driver.typeText(" - LIVE", charDelayMs = 64L, postDelayMs = 240L)
-                    driver.clickNode("ciacola-doc-inline-text-commit", postDelayMs = 280L)
+                    keys.tap(KeyEvent.VK_ESCAPE)
+                    delay(280L)
                     settle()
+                    assertTrue(
+                        store.document.slides.first().nodes.first { it.id == "s1:eyebrow" }.text?.value?.plainText?.endsWith(" - LIVE") == true,
+                        "Esc keeps the text typed in place",
+                    )
 
                     // 4. Open Motion Stagger Inspector on the `beats -> shared-move` Magic Move transition
                     cueLog.cue("Switch to Motion tab & select beats -> shared-move transition header")

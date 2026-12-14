@@ -72,9 +72,9 @@ import org.junit.Rule
 
 /**
  * Real-window Spectre E2E test verifying:
- * 1. Real AWT `KEY_PRESSED VK_SPACE` x3 inside the inline stage text editor inserts spaces and
- *    NEVER advances the slide; `Commit` (`ciacola-doc-inline-text-commit`) stays inside the stage
- *    and is directly clickable by testTag; real AWT `⌘Enter` commits cleanly.
+ * 1. Real AWT `KEY_PRESSED VK_SPACE` x3 inside the in-place stage text editor inserts spaces and
+ *    NEVER advances the slide; Esc leaves editing and keeps the text; real AWT `⌘Enter` saves
+ *    cleanly; plain Enter types a new line and never ends the session.
  * 2. Clicking a live `Checkbox` inside an interactive specimen toggles the checkbox without
  *    hijacking Direct Edit selection, while `Alt+Click` selects the enclosing container card.
  */
@@ -106,7 +106,7 @@ class InlineEditorSpaceKeySpectreTest {
 
                 // Real AWT double-click on stage opens the inline stage text editor.
                 awtDoubleClick(target)
-                automator.waitForNode(tag = "ciacola-doc-inline-text-popover", timeout = 5.seconds)
+                automator.waitForNode(tag = "ciacola-doc-inline-text-editor", timeout = 5.seconds)
                 automator.waitUntil(description = "inline editor input focused", timeout = 5.seconds) {
                     automator.findOneByTestTag("ciacola-doc-inline-text-field")?.isFocused == true
                 }
@@ -128,21 +128,10 @@ class InlineEditorSpaceKeySpectreTest {
                 assertEquals(initialIndex, animatic.currentIndex, "Spacebar inside inline editor must not advance slide")
                 assertEquals(initialIndex, animatic.targetIndex, "Spacebar inside inline editor must not start slide transition")
 
-                // Commit button must be inside the stage viewport and directly clickable by testTag.
-                val stageBounds = checkNotNull(automator.findOneByTestTag("ciacola-preview-viewport")).boundsOnScreen
-                val commitBtn = checkNotNull(automator.findOneByTestTag("ciacola-doc-inline-text-commit"))
-                val commitBounds = commitBtn.boundsOnScreen
-                assertTrue(
-                    commitBounds.x >= stageBounds.x &&
-                        commitBounds.y >= stageBounds.y &&
-                        commitBounds.x + commitBounds.width <= stageBounds.x + stageBounds.width + 2 &&
-                        commitBounds.y + commitBounds.height <= stageBounds.y + stageBounds.height + 2,
-                    "Expected Commit button ($commitBounds) inside stage viewport ($stageBounds)",
-                )
-
-                automator.click(commitBtn)
-                automator.waitUntil(description = "inline editor closed by Commit click", timeout = 5.seconds) {
-                    automator.findOneByTestTag("ciacola-doc-inline-text-popover") == null
+                // Esc leaves editing and keeps the typed text (Keynote), without leaking to the stage.
+                tapAwtKey(KeyEvent.VK_ESCAPE)
+                automator.waitUntil(description = "in-place editor closed by Esc", timeout = 5.seconds) {
+                    automator.findOneByTestTag("ciacola-doc-inline-text-editor") == null
                 }
                 settle()
 
@@ -160,7 +149,7 @@ class InlineEditorSpaceKeySpectreTest {
                 val updatedNode = stageText(committed, exact = true)
                 delay(460) // Clear double-click window before reopening.
                 awtDoubleClick(updatedNode.centerOnScreen)
-                automator.waitForNode(tag = "ciacola-doc-inline-text-popover", timeout = 5.seconds)
+                automator.waitForNode(tag = "ciacola-doc-inline-text-editor", timeout = 5.seconds)
                 automator.waitUntil(description = "reopened inline input focused", timeout = 5.seconds) {
                     automator.findOneByTestTag("ciacola-doc-inline-text-field")?.isFocused == true
                 }
@@ -173,7 +162,7 @@ class InlineEditorSpaceKeySpectreTest {
                     tapAwtKey(KeyEvent.VK_ENTER)
                 }
                 automator.waitUntil(description = "inline editor closed by ⌘Enter", timeout = 5.seconds) {
-                    automator.findOneByTestTag("ciacola-doc-inline-text-popover") == null
+                    automator.findOneByTestTag("ciacola-doc-inline-text-editor") == null
                 }
                 settle()
                 val afterEnter = store.document.slides[0].nodes
@@ -190,7 +179,7 @@ class InlineEditorSpaceKeySpectreTest {
                 }
                 assertEquals("s1:eyebrow", elementController.selectedNodeId)
                 tapAwtKey(KeyEvent.VK_ENTER)
-                automator.waitForNode(tag = "ciacola-doc-inline-text-popover", timeout = 5.seconds)
+                automator.waitForNode(tag = "ciacola-doc-inline-text-editor", timeout = 5.seconds)
                 automator.waitUntil(description = "Enter-opened inline input focused", timeout = 5.seconds) {
                     automator.findOneByTestTag("ciacola-doc-inline-text-field")?.isFocused == true
                 }
@@ -198,44 +187,47 @@ class InlineEditorSpaceKeySpectreTest {
                 tapAwtKey(KeyEvent.VK_SPACE)
                 tapAwtKey(KeyEvent.VK_X)
                 delay(60)
-                // Esc cancels cleanly without saving ' x' and restores stage focus without opening Overview.
+                // Esc leaves editing, keeps ' x', and gives the stage the keyboard back without opening Overview.
                 tapAwtKey(KeyEvent.VK_ESCAPE)
-                automator.waitUntil(description = "inline editor closed by Esc", timeout = 5.seconds) {
-                    automator.findOneByTestTag("ciacola-doc-inline-text-popover") == null
+                automator.waitUntil(description = "in-place editor closed by Esc", timeout = 5.seconds) {
+                    automator.findOneByTestTag("ciacola-doc-inline-text-editor") == null
                 }
-                automator.waitUntil(description = "stage focus restored after Esc cancel", timeout = 5.seconds) {
+                automator.waitUntil(description = "stage focus restored after Esc", timeout = 5.seconds) {
                     automator.findOneByTestTag("ciacola-review-stage")?.isFocused == true
                 }
                 settle()
-                assertEquals(afterEnter, store.document.slides[0].nodes.firstOrNull { it.id == "s1:eyebrow" }?.text?.value?.plainText)
+                val afterEsc = store.document.slides[0].nodes.firstOrNull { it.id == "s1:eyebrow" }?.text?.value?.plainText
+                assertEquals("$afterEnter x", afterEsc, "Esc keeps the typed text")
+                assertEquals("s1:eyebrow", elementController.selectedNodeId, "the node stays selected after Esc")
                 assertEquals(initialIndex, animatic.currentIndex)
 
-                // Enter reopens and plain Enter commits without advancing the slide, restoring stage focus.
+                // Enter reopens; plain Enter types a new line and keeps editing; ⌘Enter saves.
                 tapAwtKey(KeyEvent.VK_ENTER)
-                automator.waitForNode(tag = "ciacola-doc-inline-text-popover", timeout = 5.seconds)
+                automator.waitForNode(tag = "ciacola-doc-inline-text-editor", timeout = 5.seconds)
                 automator.waitUntil(description = "reopened inline input focused", timeout = 5.seconds) {
                     automator.findOneByTestTag("ciacola-doc-inline-text-field")?.isFocused == true
                 }
                 tapAwtKey(KeyEvent.VK_END)
-                tapAwtKey(KeyEvent.VK_SPACE)
+                tapAwtKey(KeyEvent.VK_ENTER)
+                delay(60)
+                assertEquals("s1:eyebrow", elementController.inlineEditingNodeId, "plain Enter never ends the session")
                 tapAwtKey(KeyEvent.VK_Y)
                 delay(60)
-                tapAwtKey(KeyEvent.VK_ENTER)
-                automator.waitUntil(description = "inline editor closed by plain Enter", timeout = 5.seconds) {
-                    automator.findOneByTestTag("ciacola-doc-inline-text-popover") == null
+                withHeldKey(if (hostOs.isMacOS) KeyEvent.VK_META else KeyEvent.VK_CONTROL) {
+                    tapAwtKey(KeyEvent.VK_ENTER)
                 }
-                automator.waitUntil(description = "stage focus restored after Enter commit", timeout = 5.seconds) {
+                automator.waitUntil(description = "in-place editor closed by ⌘Enter", timeout = 5.seconds) {
+                    automator.findOneByTestTag("ciacola-doc-inline-text-editor") == null
+                }
+                automator.waitUntil(description = "stage focus restored after ⌘Enter", timeout = 5.seconds) {
                     automator.findOneByTestTag("ciacola-review-stage")?.isFocused == true
                 }
                 settle()
                 val afterPlainEnter = store.document.slides[0].nodes
                     .firstOrNull { it.id == "s1:eyebrow" }
                     ?.text?.value?.plainText
-                assertTrue(
-                    afterPlainEnter?.endsWith(" y") == true,
-                    "Expected plain Enter to commit text ending with ' y', got: '$afterPlainEnter'",
-                )
-                assertEquals(initialIndex, animatic.currentIndex, "Plain Enter commit must not leak to slide navigation")
+                assertEquals("$afterEsc\ny", afterPlainEnter, "plain Enter typed a new line before 'y'")
+                assertEquals(initialIndex, animatic.currentIndex, "Enter in the editor must not leak to slide navigation")
                 // Stage focus works immediately for slide navigation right after inline edit (Space advances even with element selected).
                 tapAwtKey(KeyEvent.VK_SPACE)
                 automator.waitUntil(description = "Spacebar advances after stage focus restore", timeout = 5.seconds) {
