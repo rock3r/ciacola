@@ -835,17 +835,20 @@ class StudioWorkspaceController(
 
     /**
      * `true` from the start of an undoable gesture until it is committed or cancelled, in Timeline,
-     * Element, Theme, or Store.
+     * Element, Theme, or Store. A stage move drag counts too: it writes nothing to the store until
+     * release, so it opens no transaction, but it commits one undo step.
      *
-     * A snapshot observer of this value sees every change: the two snapshot-backed signals (the
-     * store's open transaction, which every Element and Theme gesture opens, and the timeline
-     * gesture) are always read, before the plain fields of the inspector controllers.
+     * A snapshot observer of this value sees every change: the three snapshot-backed signals (the
+     * store's open transaction, which every other Element and Theme gesture opens, the timeline
+     * gesture, and the stage drag preview) are always read, before the plain fields of the
+     * inspector controllers.
      */
     val hasAnyActiveGesture: Boolean
         get() {
             val storeOpen = store.hasOpenTransaction
             val timelineOpen = timelineController.hasActiveGesture
-            return storeOpen || timelineOpen ||
+            val stageDragOpen = elementController.dragPreviewNodeId != null
+            return storeOpen || timelineOpen || stageDragOpen ||
                 elementController.hasActiveTransaction ||
                 themeController.hasActiveTransaction
         }
