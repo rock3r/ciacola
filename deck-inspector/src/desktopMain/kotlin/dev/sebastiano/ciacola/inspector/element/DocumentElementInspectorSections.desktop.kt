@@ -2,6 +2,11 @@
 
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rovingFocusItem
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -76,11 +81,11 @@ import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
-/** Text alignment values written to `text.align`, with their readable labels and glyphs. */
-internal enum class TextAlignOption(val value: String, val label: String, val glyph: InspectorGlyph) {
-    Left("start", "Align left", InspectorGlyph.TextLeft),
-    Center("center", "Align center", InspectorGlyph.TextCenter),
-    Right("end", "Align right", InspectorGlyph.TextRight),
+/** Text alignment values written to `text.align`, with their readable labels and icons. */
+internal enum class TextAlignOption(val value: String, val label: String, val icon: IconKey) {
+    Left("start", "Align left", InspectorIcons.TextAlignLeft),
+    Center("center", "Align center", InspectorIcons.TextAlignCenter),
+    Right("end", "Align right", InspectorIcons.TextAlignRight),
 }
 
 /**
@@ -373,20 +378,11 @@ internal fun DocumentTextSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val currentAlign = TextAlignOption.entries.firstOrNull { it.value == (textPayload.align ?: "start") } ?: TextAlignOption.Left
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                for (option in TextAlignOption.entries) {
-                    ToolbarGlyphButton(
-                        glyph = option.glyph,
-                        tooltip = option.label,
-                        tag = "ciacola-doc-text-align-${option.value}",
-                        enabled = !controller.store.isReadOnly,
-                        selected = option == currentAlign,
-                        isToggle = true,
-                        onClick = { controller.setTextProperty("align", JsonPrimitive(option.value)) },
-                    )
-                }
-            }
+            TextAlignButtons(
+                current = TextAlignOption.entries.firstOrNull { it.value == (textPayload.align ?: "start") } ?: TextAlignOption.Left,
+                enabled = !controller.store.isReadOnly,
+                onSelect = { option -> controller.setTextProperty("align", JsonPrimitive(option.value)) },
+            )
             Row(
                 modifier = Modifier.testTag("ciacola-doc-text-italic"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -711,4 +707,48 @@ internal fun surfacePaddingFieldValue(padding: PaddingSpec?): Double? = when {
     padding == null -> 0.0
     padding.isUniform -> padding.left
     else -> null
+}
+
+/**
+ * The three text alignment buttons: Jewel [org.jetbrains.jewel.ui.component.SelectableIconActionButton]s
+ * in one roving focus group (#152). The group is one Tab stop; the arrows move the highlight and
+ * `Space` or `Enter` picks the highlighted alignment. A click picks it too.
+ */
+@Composable
+internal fun TextAlignButtons(
+    current: TextAlignOption,
+    enabled: Boolean,
+    onSelect: (TextAlignOption) -> Unit,
+) {
+    val options = TextAlignOption.entries
+    val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
+    Row(
+        modifier = Modifier
+            .rovingFocusGroup(
+                state = roving,
+                count = options.size,
+                name = "Text alignment",
+                enabled = enabled,
+                startIndex = { current.ordinal },
+                itemLabel = { options[it].label },
+            ) { index, _ -> onSelect(options[index]) }
+            .testTag("ciacola-doc-text-align"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        options.forEachIndexed { index, option ->
+            InspectorToolbarIconButton(
+                key = option.icon,
+                tooltip = option.label,
+                tag = "ciacola-doc-text-align-${option.value}",
+                enabled = enabled,
+                selected = option == current,
+                onClick = {
+                    roving.current = index
+                    onSelect(option)
+                },
+                modifier = Modifier.rovingFocusItem(roving, index, ring),
+            )
+        }
+    }
 }

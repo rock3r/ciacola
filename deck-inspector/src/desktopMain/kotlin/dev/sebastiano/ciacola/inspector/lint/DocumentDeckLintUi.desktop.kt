@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.StudioScrollGutter
 import dev.sebastiano.ciacola.ui.studioTrackFill
@@ -67,7 +69,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.EaselWindow
-import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.design.designActivatableFocus
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
@@ -481,7 +482,7 @@ private fun LintToolbar(
     // so it appears with the first issue.
     val filters: @Composable () -> Unit = filters@{
         if (controller.issues.isEmpty()) return@filters
-        InspectorSegmented(
+        InspectorChoiceControl(
             options = LintSeverityFilter.entries,
             selected = controller.severityFilter,
             label = {
@@ -493,9 +494,13 @@ private fun LintToolbar(
                     insightCount = controller.insightCount,
                 )
             },
-            testTag = { "ciacola-doc-lint-filter-${it.name.lowercase()}" },
             onSelect = { chosen -> controller.severityFilter = chosen },
-            equalWidths = false,
+            fillWidth = false,
+            controlTag = "ciacola-doc-lint-filter",
+            tag = { "ciacola-doc-lint-filter-${it.name.lowercase()}" },
+            textStyle = inspectorBodyStyle(),
+            segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+            tagSegmentsForWindowTests = true,
         )
     }
     val buttons: @Composable () -> Unit = {

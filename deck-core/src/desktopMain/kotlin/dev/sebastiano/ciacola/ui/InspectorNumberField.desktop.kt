@@ -1,7 +1,10 @@
-@file:OptIn(ExperimentalJewelApi::class)
+@file:OptIn(ExperimentalJewelApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package dev.sebastiano.ciacola.ui
 
+import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.component.Icon
+import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -210,6 +213,10 @@ fun InspectorNumberField(
  * defaults to [decimals], [suffix] and [trimTrailingZeros]; the Design tab passes one of the shared
  * [InspectorNumberFormat]s instead, so a value that means the same thing reads the same everywhere.
  *
+ * [labelIcon], when set, is drawn in place of the [label] text: a Jewel icon for a field whose short
+ * label is a symbol, such as Rotation. The [label] still names the field and is the icon's tooltip
+ * when there is no [tooltip]; the icon scrubs as the text label does.
+ *
  * [accessibleName] is what a screen reader says for the field. It is the [label] unless the caller
  * gives another one, and it is required when the field has no label of its own: a table cell passes
  * its column and row, such as `Delay, Exit`.
@@ -247,6 +254,7 @@ fun InspectorNumberField(
     scrubLink: NumberScrubLink? = null,
     maxDigits: Int = DEFAULT_NUMBER_FIELD_DIGITS,
     format: InspectorNumberFormat = InspectorNumberFormat(unit = suffix, decimals = decimals, trimTrailingZeros = trimTrailingZeros),
+    labelIcon: IconKey? = null,
 ) {
     require(accessibleName.isNotBlank()) {
         "InspectorNumberField '$tag' has no label, so it needs an accessibleName such as \"Delay, Exit\""
@@ -411,17 +419,27 @@ fun InspectorNumberField(
         // A labelled field keeps the dot column, so its label lines up with every other row's.
         if (label.isNotEmpty()) leading?.invoke()
         if (label.isNotEmpty()) {
-            InspectorRowLabel(
-                label = label,
-                style = inspectorBodyStyle(),
-                color = colors.text.normal,
-                tooltip = tooltip,
-                modifier = Modifier
-                    .width(labelWidth)
-                    .then(if (isEnabled) Modifier.pointerHoverIcon(StudioPointerIcons.HorizontalResize) else Modifier)
-                    .scrub(key = tag) { scrubber }
-                    .testTag("ciacola-scrub-label-$tag"),
-            )
+            val labelModifier = Modifier
+                .width(labelWidth)
+                .then(if (isEnabled) Modifier.pointerHoverIcon(StudioPointerIcons.HorizontalResize) else Modifier)
+                .scrub(key = tag) { scrubber }
+                .testTag("ciacola-scrub-label-$tag")
+            if (labelIcon != null) {
+                Tooltip(tooltip = { Text(tooltip ?: label) }) {
+                    Box(labelModifier.height(InspectorTokens.RowHeight), contentAlignment = Alignment.CenterStart) {
+                        // The field's accessible name already says what the icon shows.
+                        Icon(key = labelIcon, contentDescription = null)
+                    }
+                }
+            } else {
+                InspectorRowLabel(
+                    label = label,
+                    style = inspectorBodyStyle(),
+                    color = colors.text.normal,
+                    tooltip = tooltip,
+                    modifier = labelModifier,
+                )
+            }
         }
         // The box carries the click handling; the field itself is Jewel's stock text field, with its own
         // background, border, focus ring, error outline and text cursor. Only the label scrubs, so a

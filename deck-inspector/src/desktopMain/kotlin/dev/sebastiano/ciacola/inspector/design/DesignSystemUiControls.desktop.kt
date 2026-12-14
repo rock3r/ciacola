@@ -2,8 +2,6 @@ package dev.sebastiano.ciacola.inspector.design
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -31,10 +28,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -51,18 +45,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
-import dev.sebastiano.ciacola.ui.InspectorTokens
-import dev.sebastiano.ciacola.ui.rememberRovingFocusState
-import dev.sebastiano.ciacola.ui.rovingFocusGroup
-import dev.sebastiano.ciacola.ui.rovingFocusItem
-import dev.sebastiano.ciacola.ui.InspectorTooltip
-import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.activatableFocusRing
-import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberInspectorSectionExpanded
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor as JewelLocalContentColor
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -503,8 +492,15 @@ internal fun ModifiedDotBadge(
 }
 
 /**
- * Compact segmented control. The selected segment uses a tinted accent fill with a 1dp accent
- * border (never the solid primary-button fill).
+ * A single choice shown as Jewel's stock segmented control (#152): one Tab stop, `←` / `→` pick the
+ * next option, and the selected segment has Jewel's own selection look.
+ *
+ * Only the Deck Theme inspector still calls this; the rest of the inspector uses
+ * [dev.sebastiano.ciacola.ui.InspectorChoiceControl] directly. The signature stays as it was so that
+ * work moving the Deck Theme inspector (#194) merges cleanly. With [equalWidths] the segments fill the
+ * row and become a dropdown when they do not fit; without it they keep their natural width.
+ * [testTag] tags each option, also in the merged semantics tree. [tooltip], when set, is each option's
+ * tooltip and spoken description.
  */
 @Composable
 internal fun <T> InspectorSegmented(
@@ -516,127 +512,21 @@ internal fun <T> InspectorSegmented(
     modifier: Modifier = Modifier,
     tooltip: ((T) -> String)? = null,
     equalWidths: Boolean = true,
-    name: String? = null,
-    content: (@Composable (T, Boolean) -> Unit)? = null,
 ) {
-    val editable = LocalInspectorEnabled.current
-    val colors = JewelTheme.globalColors
-    val accent = inspectorAccent()
-    val corner = InspectorTokens.Corner
-    val shape = RoundedCornerShape(corner)
-    val selectedIndex = options.indexOf(selected)
-    val roving = rememberRovingFocusState()
-    val ring = rememberAccessibleFocusRingColor()
-    Box(
-        modifier = modifier
-            .height(InspectorTokens.RowHeight)
-            .rovingFocusGroup(
-                state = roving,
-                count = options.size,
-                name = name ?: options.joinToString(", ") { label(it) },
-                enabled = editable,
-                startIndex = { selectedIndex },
-                itemLabel = { label(options[it]) },
-            ) { index, _ -> onSelect(options[index]) }
-            .clip(shape),
-    ) {
-        // Draw outer grey border behind segments so it never clips or overpaints the selected accent border.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .border(1.dp, colors.borders.normal, shape),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .then(if (equalWidths) Modifier.fillMaxWidth() else Modifier),
-        ) {
-            options.forEachIndexed { index, option ->
-                val isSelected = option == selected
-                val drawLeftDivider = index > 0 && !isSelected && (index - 1) != selectedIndex
-                val segmentShape = RoundedCornerShape(
-                    topStart = if (index == 0) corner else 0.dp,
-                    bottomStart = if (index == 0) corner else 0.dp,
-                    topEnd = if (index == options.lastIndex) corner else 0.dp,
-                    bottomEnd = if (index == options.lastIndex) corner else 0.dp,
-                )
-                val cell: @Composable () -> Unit = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .then(if (equalWidths) Modifier.fillMaxWidth() else Modifier)
-                            .then(
-                                if (drawLeftDivider) {
-                                    Modifier.drawBehind {
-                                        val stroke = 1.dp.toPx()
-                                        drawLine(
-                                            color = colors.borders.normal,
-                                            start = Offset(stroke / 2f, stroke),
-                                            end = Offset(stroke / 2f, size.height - stroke),
-                                            strokeWidth = stroke,
-                                        )
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .then(
-                                if (isSelected) {
-                                    Modifier
-                                        .clip(segmentShape)
-                                        .background(accent.copy(alpha = 0.18f))
-                                        .border(1.dp, accent, segmentShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .rovingFocusItem(roving, index, ring, cornerRadius = corner)
-                            .clickable(enabled = editable) {
-                                roving.current = index
-                                onSelect(option)
-                            }
-                            .semantics {
-                                this.selected = isSelected
-                                role = Role.RadioButton
-                                contentDescription = tooltip?.invoke(option) ?: label(option)
-                            }
-                            .padding(horizontal = 8.dp)
-                            .testTag(testTag(option)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (content != null) {
-                            content(option, isSelected)
-                        } else {
-                            Text(
-                                text = label(option),
-                                style = inspectorBodyStyle(),
-                                color = when {
-                                    !editable -> colors.text.disabled
-                                    isSelected -> colors.text.normal
-                                    else -> colors.text.info
-                                },
-                                fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-                                maxLines = 1,
-                                softWrap = false,
-                                // Equal segments can be narrower than a label in the narrowest inspector:
-                                // end it with an ellipsis there rather than cutting a letter in half.
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                val weighted = if (equalWidths) Modifier.weight(1f) else Modifier
-                Box(weighted.fillMaxHeight()) {
-                    val tip = tooltip?.invoke(option)
-                    if (tip != null) {
-                        InspectorTooltip(tip) { cell() }
-                    } else {
-                        cell()
-                    }
-                }
-            }
-        }
-    }
+    InspectorChoiceControl(
+        options = options,
+        selected = selected,
+        label = label,
+        onSelect = onSelect,
+        modifier = modifier,
+        fillWidth = equalWidths,
+        description = { tooltip?.invoke(it) ?: label(it) },
+        tag = testTag,
+        tooltip = { tooltip?.invoke(it) },
+        textStyle = inspectorBodyStyle(),
+        segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+        tagSegmentsForWindowTests = true,
+    )
 }
 
 /** `elevatedSurface` → `Elevated Surface`, `onAccent` → `On Accent`. */

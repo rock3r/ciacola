@@ -40,7 +40,9 @@ import org.jetbrains.jewel.ui.theme.segmentedControlStyle
  *
  * The control measures the segmented control's natural width on every layout pass, so it switches
  * back to segments as soon as the inspector is wide enough again. Only the control on screen takes
- * focus and has semantics. [preferSegments] set to `false` always shows the dropdown.
+ * focus and has semantics. [preferSegments] set to `false` always shows the dropdown. [fillWidth] set to
+ * `false` keeps the segments at their natural width instead of stretching them across the row, for a
+ * control that shares its row with other controls (a toolbar filter, say).
  *
  * [controlTag], when set, tags the segmented control `<controlTag>-segments` and the dropdown
  * `<controlTag>-menu`. [tag] tags each option's text, in both the segments and the dropdown menu. An unavailable option
@@ -62,6 +64,7 @@ fun <T> InspectorChoiceControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = LocalInspectorEnabled.current,
     preferSegments: Boolean = true,
+    fillWidth: Boolean = true,
     controlTag: String? = null,
     description: (T) -> String = label,
     tag: (T) -> String? = { null },
@@ -171,7 +174,7 @@ fun <T> InspectorChoiceControl(
         val fits = preferSegments && (!constraints.hasBoundedWidth || naturalWidth <= constraints.maxWidth)
         // Segments fill the row, like every other control in the column: the spare width goes to
         // the segments' padding, and the control's border spans the whole row (#516).
-        val stretch = fits && constraints.hasBoundedWidth
+        val stretch = fillWidth && fits && constraints.hasBoundedWidth
         val extraPadding = if (stretch) {
             ((constraints.maxWidth - naturalWidth) / (2 * options.size.coerceAtLeast(1))).toDp()
         } else {
@@ -180,7 +183,7 @@ fun <T> InspectorChoiceControl(
         val placeable = subcompose(if (fits) ChoiceSlot.Segments else ChoiceSlot.Menu) {
             if (fits) Segments(probe = false, extraPadding = extraPadding) else Menu()
         }.first().measure(if (stretch) constraints.copy(minWidth = constraints.maxWidth) else constraints.copy(minWidth = 0))
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeable.width
+        val width = if (constraints.hasBoundedWidth && (fillWidth || !fits)) constraints.maxWidth else placeable.width
         layout(width, placeable.height) { placeable.placeRelative(0, 0) }
     }
 }
