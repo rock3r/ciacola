@@ -406,17 +406,18 @@ class DocumentElementInspectorController(
 
     /**
      * Applies [patch] to [nodeId] (or every selected node when `null`) at the active beat, or to
-     * all builds when [editAllBuilds] is on a beat > 0. One undo step.
+     * all builds when [editAllBuilds] is on a beat > 0. One undo step. [onSlide] defaults to the active slide.
      */
     fun applyPatchAtCurrentBeat(
         label: String,
         patch: JsonObject,
         nodeId: String? = null,
         useActiveGesture: Boolean = false,
+        onSlide: String? = null,
     ): Boolean {
         val ids = targetsFor(nodeId)
         if (ids.isEmpty()) return false
-        return applyPatchesToNodes(label, ids.associateWith { patch }, useActiveGesture)
+        return applyPatchesToNodes(label, ids.associateWith { patch }, useActiveGesture, onSlide)
     }
 
     /**
@@ -427,9 +428,10 @@ class DocumentElementInspectorController(
         label: String,
         patches: Map<String, JsonObject>,
         useActiveGesture: Boolean = false,
+        onSlide: String? = null,
     ): Boolean {
         if (patches.isEmpty()) return false
-        val slideId = activeSlide()?.id ?: return false
+        val slideId = onSlide ?: activeSlide()?.id ?: return false
         val beat = activeBeat
         val allBuilds = editAllBuilds && beat > 0
         return applyMutation(label, useActiveGesture) { doc ->

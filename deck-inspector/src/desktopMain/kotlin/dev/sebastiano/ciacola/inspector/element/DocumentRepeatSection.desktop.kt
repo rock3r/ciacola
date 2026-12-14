@@ -45,10 +45,11 @@ internal val DefaultRepeat: RepeatSpec = RepeatSpec(
 internal fun DocumentElementInspectorController.editRepeat(
     label: String,
     useActiveGesture: Boolean = false,
+    target: NodeEditTarget? = null,
     transform: (RepeatSpec?) -> RepeatSpec?,
 ): Boolean {
-    val slideId = activeSlide()?.id ?: return false
-    val nodeId = selectedNodeId ?: return false
+    val slideId = target?.slideId ?: activeSlide()?.id ?: return false
+    val nodeId = target?.nodeId ?: selectedNodeId ?: return false
     return applyMutation(label, useActiveGesture) { doc ->
         DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { node -> node.copy(repeat = transform(node.repeat)) }
     }
@@ -62,6 +63,8 @@ internal fun DocumentElementInspectorController.editRepeat(
 @Composable
 internal fun DocumentRepeatSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val repeat = node.repeat
+    // The number fields write here, not to whatever is selected when a typed edit is saved.
+    val target = controller.nodeEditTarget(node)
 
     /**
      * One number row. A [format] of [InspectorNumberFormat.Percent] shows a 0..1 factor (scale,
@@ -87,8 +90,9 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
             step = step * factor,
             tagPrefix = "repeat-$key",
             controller = controller,
-            onChanged = { v, inTx -> controller.editRepeat("Edit repeat $label", inTx) { it?.let { r -> onSet(v / factor, r) } } },
-            onReset = default?.let { d -> fun() { controller.editRepeat("Reset repeat $label") { it?.let { r -> onSet(d, r) } } } },
+            onChanged = { v, inTx -> controller.editRepeat("Edit repeat $label", inTx, target) { it?.let { r -> onSet(v / factor, r) } } },
+            onReset = default?.let { d -> fun() { controller.editRepeat("Reset repeat $label", target = target) { it?.let { r -> onSet(d, r) } } } },
+            editTarget = target,
             modified = default != null && value != default,
         )
     }

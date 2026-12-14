@@ -42,17 +42,18 @@ import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 
 /**
- * Rewrites the selected particles node's payload with [transform], as one undo step (or as part of
+ * Rewrites the payload of the particles node [target] (the selected one by default) with [transform], as one undo step (or as part of
  * the active slider gesture). Simulation settings belong to the whole slide, not to a beat: a beat
  * changes what the system does through `sim` builds, so these edits always write the base node.
  */
 internal fun DocumentElementInspectorController.editParticles(
     label: String,
     useActiveGesture: Boolean = false,
+    target: NodeEditTarget? = null,
     transform: (ParticlesPayload) -> ParticlesPayload,
 ): Boolean {
-    val slideId = activeSlide()?.id ?: return false
-    val nodeId = selectedNodeId ?: return false
+    val slideId = target?.slideId ?: activeSlide()?.id ?: return false
+    val nodeId = target?.nodeId ?: selectedNodeId ?: return false
     return applyMutation(label, useActiveGesture) { doc ->
         DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { node ->
             val particles = node.particles ?: return@updateNodeInSlide node
@@ -78,6 +79,8 @@ internal fun ParticlesPayload.withField(index: Int, transform: (ParticleFieldSpe
 internal fun DocumentParticlesSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val particles = node.particles ?: return
     val defaults = ParticlesPayload()
+    // The number fields write here, not to whatever is selected when a typed edit is saved.
+    val target = controller.nodeEditTarget(node)
 
     @Composable
     fun number(
@@ -97,8 +100,9 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         step = step.toDouble(),
         tagPrefix = "particles-$key",
         controller = controller,
-        onChanged = { v, inTx -> controller.editParticles("Edit particles $label", inTx) { onSet(v, it) } },
-        onReset = default?.let { d -> fun() { controller.editParticles("Reset particles $label") { onSet(d, it) } } },
+        onChanged = { v, inTx -> controller.editParticles("Edit particles $label", inTx, target) { onSet(v, it) } },
+        onReset = default?.let { d -> fun() { controller.editParticles("Reset particles $label", target = target) { onSet(d, it) } } },
+        editTarget = target,
         modified = default != null && value != default,
     )
 
@@ -138,7 +142,8 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         // Pre-warm: how far the simulation has already run when the node appears (0 = appears empty).
         InspectorNumberField(
             value = particles.preRollMs.coerceIn(0, ParticlesDefaults.MAX_PRE_ROLL_MS),
-            onValueChange = { v, inGesture -> controller.editParticles("Edit particles pre-warm", inGesture) { it.copy(preRollMs = v) } },
+            onValueChange = { v, inGesture -> controller.editParticles("Edit particles pre-warm", inGesture, target) { it.copy(preRollMs = v) } },
+            editTarget = target,
             tag = "ciacola-particles-preRollMs",
             label = "Pre-warm",
             step = 100,

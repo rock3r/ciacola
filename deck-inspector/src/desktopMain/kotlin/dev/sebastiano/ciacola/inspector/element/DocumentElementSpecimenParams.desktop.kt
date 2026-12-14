@@ -14,14 +14,18 @@ fun DocumentElementInspectorController.setSpecimenFloatParam(
     rawValue: Float,
     useActiveGesture: Boolean = false,
     allBeats: Boolean = false,
-): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(steppedFloatParam(spec, rawValue).toDouble()), useActiveGesture, allBeats)
+    ids: List<String>? = null,
+    onSlide: String? = null,
+): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(steppedFloatParam(spec, rawValue).toDouble()), useActiveGesture, allBeats, ids, onSlide)
 
 fun DocumentElementInspectorController.setSpecimenIntParam(
     spec: ParamSpec.IntParam,
     rawValue: Int,
     useActiveGesture: Boolean = false,
     allBeats: Boolean = false,
-): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(steppedIntParam(spec, rawValue)), useActiveGesture, allBeats)
+    ids: List<String>? = null,
+    onSlide: String? = null,
+): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(steppedIntParam(spec, rawValue)), useActiveGesture, allBeats, ids, onSlide)
 
 fun DocumentElementInspectorController.setSpecimenBooleanParam(
     spec: ParamSpec.BooleanParam,
@@ -53,14 +57,18 @@ fun DocumentElementInspectorController.setSpecimenParamRaw(
     value: JsonElement,
     useActiveGesture: Boolean = false,
     allBeats: Boolean = false,
+    // The specimens and slide to write to; by default, the selected ones. A field passes the ones it
+    // showed, so an edit saved after the selection moves still goes to them.
+    nodeIds: List<String>? = null,
+    onSlide: String? = null,
 ): Boolean {
     val patch = JsonMergePatch.nestedPatch(listOf("specimen", "params", paramName), value)
     // Only selected specimens of the SAME ref as the primary share a parameter edit; another
     // specimen type never gains a foreign `specimen.params.<name>`.
-    val ids = specimenPeerIds()
+    val ids = nodeIds ?: specimenPeerIds()
     if (ids.isEmpty()) return false
-    if (!allBeats) return applyPatchesToNodes("Edit specimen.$paramName", ids.associateWith { patch }, useActiveGesture)
-    val slideId = activeSlide()?.id ?: return false
+    if (!allBeats) return applyPatchesToNodes("Edit specimen.$paramName", ids.associateWith { patch }, useActiveGesture, onSlide)
+    val slideId = onSlide ?: activeSlide()?.id ?: return false
     return applyMutation("Apply specimen.$paramName to all beats", useActiveGesture = false) { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
         ids.fold(doc) { acc, id ->

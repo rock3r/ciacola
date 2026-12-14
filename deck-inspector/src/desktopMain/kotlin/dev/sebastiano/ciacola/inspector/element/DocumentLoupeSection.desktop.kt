@@ -64,17 +64,25 @@ internal fun DocumentElementInspectorController.setLoupeField(
     field: String,
     value: JsonElement?,
     useActiveGesture: Boolean = false,
+    target: NodeEditTarget? = null,
 ): Boolean = applyPatchAtCurrentBeat(
     label = "Edit loupe.$field",
     patch = JsonMergePatch.nestedPatch(listOf("loupe", field), value ?: JsonNull),
+    nodeId = target?.nodeId,
     useActiveGesture = useActiveGesture,
+    onSlide = target?.slideId,
 )
 
 internal fun DocumentElementInspectorController.resetLoupeField(field: String): Boolean =
     resetPropertyAtCurrentBeat("Reset loupe.$field", listOf("loupe", field))
 
 /** Glass anchor in slide units, or `null` to follow the target's centre. */
-internal fun DocumentElementInspectorController.setLoupeAnchor(x: Double, y: Double, useActiveGesture: Boolean = false): Boolean =
+internal fun DocumentElementInspectorController.setLoupeAnchor(
+    x: Double,
+    y: Double,
+    useActiveGesture: Boolean = false,
+    target: NodeEditTarget? = null,
+): Boolean =
     setLoupeField(
         "anchor",
         buildJsonObject {
@@ -82,6 +90,7 @@ internal fun DocumentElementInspectorController.setLoupeAnchor(x: Double, y: Dou
             put("y", y)
         },
         useActiveGesture,
+        target,
     )
 
 /**
@@ -112,6 +121,8 @@ internal fun LoupePayload.overridesLift(field: String): Boolean = isGlass && lif
 internal fun DocumentLoupeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val loupe = node.loupe ?: return
     val base = controller.selectedBaseNode()
+    // The number fields write here, not to whatever is selected when a typed edit is saved.
+    val target = controller.nodeEditTarget(node)
     val beat = controller.activeBeat
     fun modified(field: String): Boolean = when {
         base == null -> false
@@ -128,7 +139,7 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         step: Float,
         format: InspectorNumberFormat = InspectorNumberFormat.forStep(step.toDouble()),
         key: String = field,
-        onSet: (Double, Boolean) -> Unit = { v, inTx -> controller.setLoupeField(field, JsonPrimitive(v), inTx) },
+        onSet: (Double, Boolean) -> Unit = { v, inTx -> controller.setLoupeField(field, JsonPrimitive(v), inTx, target) },
     ) = DocumentNumberControl(
         label = label,
         value = value,
@@ -139,6 +150,7 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         controller = controller,
         onChanged = onSet,
         onReset = { controller.resetLoupeField(key) },
+        editTarget = target,
         modified = modified(key),
     )
 
@@ -173,10 +185,10 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
         val stageHeight = controller.store.document.stage.height.toDouble().coerceAtLeast(1.0)
         val (anchorX, anchorY) = controller.displayedLoupeAnchor(loupe)
         number("anchorX", "Anchor X", anchorX, 0f..stageWidth.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(v, anchorY, inTx)
+            controller.setLoupeAnchor(v, anchorY, inTx, target)
         }
         number("anchorY", "Anchor Y", anchorY, 0f..stageHeight.toFloat(), 1f, InspectorNumberFormat.Length, key = "anchor") { v, inTx ->
-            controller.setLoupeAnchor(anchorX, v, inTx)
+            controller.setLoupeAnchor(anchorX, v, inTx, target)
         }
         if (anchor != null) {
             Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {

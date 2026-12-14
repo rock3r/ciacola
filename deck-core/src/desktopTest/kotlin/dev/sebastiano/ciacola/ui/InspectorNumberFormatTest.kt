@@ -3,15 +3,24 @@ package dev.sebastiano.ciacola.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /** One number style for the Design tab (#504): the shared format's decimals, units and signs. */
@@ -76,6 +85,69 @@ class InspectorNumberFormatTest {
         assertEquals(1234.5, InspectorNumberFormat.Length.format(1234.5).toDouble())
         assertEquals("", InspectorNumberFormat.Length.format(Double.NaN))
         assertFailsWith<IllegalArgumentException> { InspectorNumberFormat(decimals = 5) }
+    }
+
+    /**
+     * Every percent field's range as its section computes it. Factor ranges (stored as 0..1) are
+     * multiplied by 100 the way the sections do, Float bounds included.
+     */
+    private val percentFieldRanges = mapOf(
+        "Layout scale" to 5.0..1000.0,
+        "Repeat far scale" to (0.05f * 100.0)..(3f * 100.0),
+        "Repeat far opacity" to (0f * 100.0)..(1f * 100.0),
+        "Mark opacity" to (0.0 * 100.0)..(1.0 * 100.0),
+        "Gradient stop" to 0.0..100.0,
+    )
+
+    @Test
+    fun `a range is checked with the bounds the field shows`() {
+        // 0.05f * 100 is 5.000000074505806: the field shows 5, so 5 must be accepted.
+        assertTrue(0.05f * 100.0 > 5.0)
+        assertEquals(5.0..300.0, InspectorNumberFormat.Percent.snapRange((0.05f * 100.0)..(3f * 100.0)))
+        assertEquals(0.1..2.5, InspectorNumberFormat.Length.snapRange(0.1f.toDouble()..2.5))
+        assertEquals(-180.0..180.0, InspectorNumberFormat.Angle.snapRange(-180.0..180.0))
+        val open = InspectorNumberFormat.Length.snapRange(0.0..Double.POSITIVE_INFINITY)
+        assertEquals(Double.POSITIVE_INFINITY, open.endInclusive)
+        for ((name, range) in percentFieldRanges) {
+            val checked = InspectorNumberFormat.Percent.snapRange(range)
+            for (bound in listOf(range.start, range.endInclusive)) {
+                val shown = InspectorNumberFormat.Percent.format(bound)
+                assertIs<NumberFieldInput.Valid>(parseNumberInput(shown, checked), "$name must accept its shown bound $shown")
+            }
+        }
+    }
+
+    @Test
+    fun `typing the shown minimum and maximum of a percent field is accepted`() = runComposeUiTest {
+        var value by mutableStateOf(100.0)
+        var range by mutableStateOf(0.0..100.0)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(300.dp, 100.dp)) {
+                    InspectorNumberField(
+                        value = value,
+                        onValueChange = { v, _ -> value = v },
+                        tag = "percent",
+                        label = "Scale",
+                        range = range,
+                        format = InspectorNumberFormat.Percent,
+                    )
+                }
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-percent", useUnmergedTree = true)
+        for ((name, fieldRange) in percentFieldRanges) {
+            range = fieldRange
+            waitForIdle()
+            for (bound in listOf(fieldRange.start, fieldRange.endInclusive)) {
+                val shown = InspectorNumberFormat.Percent.format(bound)
+                input.performClick()
+                input.performTextReplacement(shown)
+                input.performKeyInput { pressKey(Key.Enter) }
+                waitForIdle()
+                assertEquals(shown.toDouble(), value, "$name must accept $shown")
+            }
+        }
     }
 
     @Test

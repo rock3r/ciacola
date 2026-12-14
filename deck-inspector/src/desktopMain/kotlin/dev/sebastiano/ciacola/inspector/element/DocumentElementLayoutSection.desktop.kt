@@ -63,6 +63,17 @@ import org.jetbrains.jewel.ui.component.Text
 /** A node being edited by the Design inspector: its base spec and its resolved spec at the active beat. */
 internal data class EditTarget(val id: String, val base: NodeSpec, val resolved: NodeSpec)
 
+/**
+ * The slide and node a section edits. A section reads it when it composes, and its number fields
+ * write to it, so an edit typed before the selection moves still lands on the node it was typed
+ * for, as [GridPropertyField] does with its [EditTarget]s. It is also the fields' `editTarget`.
+ */
+internal data class NodeEditTarget(val slideId: String, val nodeId: String)
+
+/** The [NodeEditTarget] for [node] on the active slide, or `null` when no slide is active. */
+internal fun DocumentElementInspectorController.nodeEditTarget(node: NodeSpec): NodeEditTarget? =
+    activeSlide()?.id?.let { NodeEditTarget(it, node.id) }
+
 /** Resolves every node in the multi-selection (primary first) at the active beat. */
 internal fun DocumentElementInspectorController.editTargets(): List<EditTarget> {
     val slide = activeSlide() ?: return emptyList()

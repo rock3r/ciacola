@@ -260,7 +260,8 @@ fun InspectorNumberField(
     val latestNudge by rememberUpdatedState(onNudge)
     val latestReset by rememberUpdatedState(onReset)
     // The scrub handler outlives recompositions, so it reads the bounds and step through these.
-    val latestRange by rememberUpdatedState(range)
+    // The bounds as the field shows them, so typing the shown minimum or maximum is accepted.
+    val latestRange by rememberUpdatedState(format.snapRange(range))
     val latestStep by rememberUpdatedState(step)
     val latestEditTarget by rememberUpdatedState(editTarget)
     val unit = 10.0.pow(-format.decimals)

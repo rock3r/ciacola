@@ -616,14 +616,18 @@ internal fun DocumentSpecimenParamsSection(
         beat > 0 -> isKeyPatchedAtBeat(base, beat, listOf("specimen", "params", name))
         else -> base.specimen?.params?.containsKey(name) == true
     }
-    val editor = remember(controller, base, beat) {
+    // The specimens and slide this editor writes to, read now: a typed edit saved after the selection
+    // moves still goes to the specimens it was typed for.
+    val peers = controller.specimenPeerIds()
+    val slideId = controller.activeSlide()?.id
+    val editor = remember(controller, base, beat, peers, slideId) {
         object : ParamRowEditor {
             override fun isModified(name: String) = modifiedAt(name)
             override fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean) {
-                controller.setSpecimenFloatParam(spec, value, useActiveGesture = inGesture)
+                controller.setSpecimenFloatParam(spec, value, useActiveGesture = inGesture, ids = peers, onSlide = slideId)
             }
             override fun setInt(spec: ParamSpec.IntParam, value: Int, inGesture: Boolean) {
-                controller.setSpecimenIntParam(spec, value, useActiveGesture = inGesture)
+                controller.setSpecimenIntParam(spec, value, useActiveGesture = inGesture, ids = peers, onSlide = slideId)
             }
             override fun setBoolean(spec: ParamSpec.BooleanParam, value: Boolean) {
                 controller.setSpecimenBooleanParam(spec, value)
@@ -695,6 +699,7 @@ internal fun DocumentNumberControl(
     onChanged: (value: Double, inGesture: Boolean) -> Unit,
     onReset: (() -> Unit)?,
     modified: Boolean = false,
+    editTarget: Any? = null,
 ) {
     InspectorNumberField(
         value = value,
@@ -710,6 +715,8 @@ internal fun DocumentNumberControl(
         onBeginGesture = { controller.beginGesture("Adjust $label") },
         onCommitGesture = { controller.commitGesture() },
         onFocusChanged = { controller.textInputHasFocus = it },
+        // A typed edit is saved to the node it was typed for when the selection moves (see [NodeEditTarget]).
+        editTarget = editTarget,
         maxDigits = wholeDigitsFor(range),
     )
 }

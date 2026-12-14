@@ -49,6 +49,16 @@ data class InspectorNumberFormat(
     /** [value] with its unit, for text that has no separate unit slot (tooltips, spoken values). */
     fun formatWithUnit(value: Double): String = format(value) + unit
 
+    /**
+     * [range] with both ends rounded to the decimals this format shows, so the bounds a field checks
+     * are the bounds it shows. A bound computed in floating point, such as `0.05f * 100` for a 5%
+     * minimum (`5.000000074505806`), would otherwise reject a typed `5`.
+     */
+    fun snapRange(range: ClosedFloatingPointRange<Double>): ClosedFloatingPointRange<Double> {
+        fun snap(v: Double) = if (v.isFinite()) format(v).toDouble() else v
+        return snap(range.start)..snap(range.endInclusive)
+    }
+
     companion object {
         /** The most decimals a format keeps. */
         const val MAX_DECIMALS: Int = 4
@@ -108,8 +118,11 @@ object InspectorNumberDefaults {
      */
     val UnitGap: Dp = 2.dp
 
-    /** The extra room a read-only value leaves where a field keeps room for its caret. */
-    internal val ReadoutCaretRoom: Dp = 2.dp
+    /**
+     * The extra room a read-only value leaves where a field keeps room for its caret. None: measured in
+     * real-window captures, a field's unit already sits [UnitGap] from its digits.
+     */
+    internal val ReadoutCaretRoom: Dp = 0.dp
 }
 
 /**
