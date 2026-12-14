@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ContextMenuState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -728,19 +729,20 @@ internal fun TimelineHeaderBand(
                     overlapsActiveTransition(transitionsByFromScene[info.sceneIndex])
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
             val tickCoords = remember(info.slideId, info.beatIndex) { arrayOfNulls<LayoutCoordinates>(1) }
-            val tickTooltip = rememberMenuTooltipGate(info.slideId to info.beatIndex)
+            // Keyed: ticks are composed in a culled loop, so a positional state could move to another tick.
+            val tickMenu = remember(info.slideId, info.beatIndex) { ContextMenuState() }
             Box(
                 Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)
                     .onPlaced { tickCoords[0] = it },
             ) {
             CiacolaContextMenuArea(
-                state = tickTooltip.menuState,
+                state = tickMenu,
                 entries = {
                     val anchor = tickCoords[0]?.timelineMenuAnchor(windowToken)
                     beatTickMenuEntries(controller, info.slideId, info.beatIndex, askAgent, info.sceneIndex, anchor)
                 },
             ) {
-                Tooltip(tooltip = { Text("${beat.label} · $slideTitle") }, enabled = tickTooltip.tooltipEnabled) {
+                Tooltip(tooltip = { Text("${beat.label} · $slideTitle") }) {
                     // No Material ripple: the tick shows a hover tint and its selected marker instead.
                     val tickInteraction = remember(info.slideId, info.beatIndex) { MutableInteractionSource() }
                     val tickHovered by tickInteraction.collectIsHoveredAsState()
@@ -749,7 +751,6 @@ internal fun TimelineHeaderBand(
                             .fillMaxSize()
                             .background(if (tickHovered) timelineHoverTint() else Color.Transparent)
                             .rovingFocusItem(roving, focusIndexOf(beat.key), focusRing, cornerRadius = 2.dp)
-                            .onPointerEvent(PointerEventType.Exit) { tickTooltip.onPointerExit() }
                             .clickable(interactionSource = tickInteraction, indication = null) {
                                 controller.activateHeaderBeat(info, surface)
                             }
@@ -854,7 +855,7 @@ internal fun TimelineHeaderBand(
             }
             // Offset lives on the outermost box so the tooltip and context-menu hit areas follow the pill.
             val pillCoords = remember(t.key) { arrayOfNulls<LayoutCoordinates>(1) }
-            val pillTooltip = rememberMenuTooltipGate(t.key)
+            val pillMenu = remember(t.key) { ContextMenuState() }
             Box(
                 Modifier
                     .offset { IntOffset((midX - hitWidthPx() / 2f).roundToInt(), 0) }
@@ -864,7 +865,7 @@ internal fun TimelineHeaderBand(
             ) {
             // Right-clicking a transition pill asks the agent about that whole slide transition.
             CiacolaContextMenuArea(
-                state = pillTooltip.menuState,
+                state = pillMenu,
                 entries = {
                     transitionPillMenuEntries(controller, t.info, askAgent, pillCoords[0]?.timelineMenuAnchor(windowToken))
                 },
@@ -872,7 +873,6 @@ internal fun TimelineHeaderBand(
             Tooltip(
                 tooltip = { Text(tooltipText) },
                 modifier = Modifier.fillMaxSize(),
-                enabled = pillTooltip.tooltipEnabled,
             ) {
                 Box(
                     modifier = Modifier
@@ -881,7 +881,6 @@ internal fun TimelineHeaderBand(
                         .onPointerEvent(PointerEventType.Enter) { hoveredTransitionKey = t.key }
                         .onPointerEvent(PointerEventType.Exit) {
                             if (hoveredTransitionKey == t.key) hoveredTransitionKey = null
-                            pillTooltip.onPointerExit()
                         }
                         .rovingFocusItem(roving, focusIndexOf(t.key), focusRing)
                         // No Material ripple: hovering pops the transition squircle instead.

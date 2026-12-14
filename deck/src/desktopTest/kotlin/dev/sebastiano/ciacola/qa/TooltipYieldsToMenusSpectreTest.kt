@@ -1,8 +1,12 @@
 package dev.sebastiano.ciacola.qa
 
 import androidx.compose.ui.awt.ComposeWindow
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.DeckCatalog
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
+import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.core.ComposeAutomator
 import dev.sebastiano.spectre.testing.runSpectreTest
@@ -38,8 +42,19 @@ import org.junit.Rule
  *   `+` menu. The click hides the tooltip, but the next pointer move over `+` started it again, and
  *   it showed on top of the menu.
  *
- * In both, the menu stays open while the pointer rests on the control and then moves into the menu,
- * each time for longer than the tooltip delay. The only popup window on screen must be the menu.
+ * - Timeline header band: the pointer rests on a beat tick or a transition pill until its tooltip
+ *   shows, then a right-click opens its context menu.
+ * - Timeline transport bar, in a narrow window: the pointer rests on the View menu button (`⋯`)
+ *   until its tooltip shows, then a click opens the View menu.
+ * - App Bar: the pointer rests on Insert, or on `⋯`, until its tooltip shows, then a click opens its
+ *   menu.
+ *
+ * The header band and App Bar sites once hid their tooltips with their own flags. Now only the
+ * window-wide rule in `ProvideTooltipsYieldToPopups` does it, so these cases prove that it covers
+ * them. They run in the dark theme only: the theme does not change which popups open.
+ *
+ * In every case, the menu stays open while the pointer rests on the control and then moves into the
+ * menu, each time for longer than the tooltip delay. The only popup window on screen must be the menu.
  *
  * Each step saves a window-only picture: the Studio window with its popup windows pasted on top in
  * the order they were made. Set `CIACOLA_SPECTRE_CAPTURE_DIR` to choose the folder.
@@ -60,6 +75,105 @@ class TooltipYieldsToMenusSpectreTest {
 
     @Test
     fun timelineAddMenuHidesTheButtonTooltipInLightTheme(): Unit = runWithNativePopups { timelineAddMenu(DeckThemePreset.KeynoteLight, "light") }
+
+    @Test
+    fun headerBeatTickMenuHidesTheTickTooltip(): Unit = runWithNativePopups {
+        val studio = launch("header-beat")
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            openTimeline()
+            // Not a slide's first beat: that tick can share its spot with a transition pill.
+            val tick = automator.waitUntilNotNull("a beat tick in the header band") {
+                automator.allNodes().firstOrNull {
+                    val tag = it.testTag
+                    tag != null && tag.startsWith(BEAT_TICK_TAG_PREFIX) && !tag.endsWith("-0") && it.boundsOnScreen != null
+                }
+            }
+            val tickBounds = checkNotNull(tick.boundsOnScreen)
+            hoverUntilTooltip(tickBounds.center(), "header-beat")
+
+            val before = popupWindows()
+            awtClick(tickBounds.center(), buttonMask = InputEvent.BUTTON3_DOWN_MASK)
+            automator.waitUntilNotNull("a right-click opens the tick's menu") { automator.findOneByText(ADD_BUILD_STEP_AFTER) }
+            checkOnlyTheMenuShows(before, tickBounds, ADD_BUILD_STEP_AFTER, "header-beat")
+            automator.pressKey(KeyEvent.VK_ESCAPE)
+            settle()
+        }
+    }
+
+    @Test
+    fun headerTransitionPillMenuHidesThePillTooltip(): Unit = runWithNativePopups {
+        val studio = launch("header-transition")
+        with(studio) {
+            openTimeline()
+            // The first transition the header band draws as a pill. Its menu offers Ask Agent.
+            val info = controller.snapshot.transitionHeaders.first {
+                it.transitionSpec.type != TransitionType.None && it.segmentMs > 0
+            }
+            val pill = automator.waitForNode(tag = "ciacola-header-transition-${info.fromSlideId}-${info.toSlideId}", timeout = 5.seconds)
+            val pillBounds = checkNotNull(pill.boundsOnScreen)
+            hoverUntilTooltip(pillBounds.center(), "header-transition")
+
+            val before = popupWindows()
+            awtClick(pillBounds.center(), buttonMask = InputEvent.BUTTON3_DOWN_MASK)
+            automator.waitUntilNotNull("a right-click opens the pill's menu") { automator.findOneByText(ASK_AGENT) }
+            checkOnlyTheMenuShows(before, pillBounds, ASK_AGENT, "header-transition")
+            automator.pressKey(KeyEvent.VK_ESCAPE)
+            settle()
+        }
+    }
+
+    @Test
+    fun transportViewMenuHidesTheButtonTooltip(): Unit = runWithNativePopups {
+        // Narrow enough that the transport bar folds zoom and Fit into the View menu.
+        val studio = launch("view-menu", windowSize = NARROW_WINDOW)
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            openTimeline()
+            clickToOpenMenu(VIEW_MENU_TAG, ZOOM_IN, "view-menu")
+        }
+    }
+
+    @Test
+    fun appBarInsertMenuHidesTheButtonTooltip(): Unit = runWithNativePopups {
+        val studio = launch("app-bar-insert")
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            clickToOpenMenu(INSERT_BUTTON_TAG, SHAPE, "app-bar-insert")
+        }
+    }
+
+    @Test
+    fun appBarOverflowMenuHidesTheButtonTooltip(): Unit = runWithNativePopups {
+        val studio = launch("app-bar-overflow")
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            clickToOpenMenu(OVERFLOW_BUTTON_TAG, EXPORT_PDF, "app-bar-overflow")
+        }
+    }
+
+    private fun launch(name: String, windowSize: DpSize = DpSize(1360.dp, 900.dp)): QaStudio = qa.launchStudio(
+        preset = DeckThemePreset.StageDark,
+        windowSize = windowSize,
+        deckId = DeckCatalog.FOUNDATION_ID,
+        initialMode = StudioMode.Edit,
+        worker = "tooltip-menu-$name",
+        nativePopups = true,
+    )
+
+    /** Rests the pointer on the button tagged [tag] until its tooltip shows, then clicks it to open its menu. */
+    private suspend fun QaStudio.clickToOpenMenu(tag: String, menuItemText: String, name: String) {
+        val button = automator.waitForNode(tag = tag, timeout = 5.seconds)
+        val buttonBounds = checkNotNull(button.boundsOnScreen)
+        hoverUntilTooltip(buttonBounds.center(), name)
+
+        val before = popupWindows()
+        awtClick(buttonBounds.center())
+        automator.waitUntilNotNull("a click opens the menu of $tag") { automator.findOneByText(menuItemText) }
+        checkOnlyTheMenuShows(before, buttonBounds, menuItemText, name)
+        automator.pressKey(KeyEvent.VK_ESCAPE)
+        settle()
+    }
 
     private fun runWithNativePopups(block: suspend () -> Unit) {
         val previous = JewelFlags.useCustomPopupRenderer
@@ -253,6 +367,16 @@ class TooltipYieldsToMenusSpectreTest {
         const val ADD_BUTTON_TAG = "ciacola-doc-timeline-insert-beat"
         const val DUPLICATE = "Duplicate"
         const val ADD_BUILD_STEP = "Add Build Step"
+        const val BEAT_TICK_TAG_PREFIX = "ciacola-header-beat-"
+        const val ADD_BUILD_STEP_AFTER = "Add Build Step After"
+        const val ASK_AGENT = "Ask Agent\u2026"
+        const val VIEW_MENU_TAG = "ciacola-doc-timeline-zoom-menu"
+        const val ZOOM_IN = "Zoom in"
+        const val INSERT_BUTTON_TAG = "ciacola-app-bar-insert"
+        const val SHAPE = "Shape"
+        const val OVERFLOW_BUTTON_TAG = "ciacola-app-bar-overflow"
+        const val EXPORT_PDF = "Export PDF\u2026"
+        val NARROW_WINDOW = DpSize(760.dp, 900.dp)
 
         /** Longer than Jewel's tooltip show delay, so a tooltip that would come back has time to. */
         const val TOOLTIP_WAIT_MS = 1_500L
