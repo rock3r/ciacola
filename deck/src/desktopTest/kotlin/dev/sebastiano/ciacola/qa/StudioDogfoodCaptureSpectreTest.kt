@@ -500,7 +500,7 @@ class StudioDogfoodCaptureSpectreTest {
                     cursor = storyCursor,
                 )
 
-                // PART A: Story Studio window across all 4 decks -> Fit -> header band scrub -> track scroll -> Esc Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
+                // PART A: Story Studio window across all 4 decks -> Fit -> header band scrub -> track scroll -> App Bar Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
                 val partADurationSec = recordWindowMp4Cfr(
                     window = window,
                     outputMp4 = partAMp4,
@@ -609,7 +609,7 @@ class StudioDogfoodCaptureSpectreTest {
                     )
                     settle()
 
-                    // Open Overview via Esc -> Toggle 2D Compact Grid -> ⌘K Quick Jump to Slide 125 (`njpt.jewelMarkdownSplitDemo`)
+                    // Open Overview from the App Bar -> Toggle 2D Compact Grid -> ⌘K Quick Jump to Slide 125 (`njpt.jewelMarkdownSplitDemo`)
                     cueLog.cue("Focus stage viewport & open the 136-slide Overview from the App Bar")
                     if (studioWorkspace.activeTab != StudioInspectorTab.Motion) {
                         storyDriver.clickNode("ciacola-studio-tab-motion", postDelayMs = 180L)

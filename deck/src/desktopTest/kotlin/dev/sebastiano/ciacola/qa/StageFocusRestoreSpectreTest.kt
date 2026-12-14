@@ -7,6 +7,8 @@ import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.event.KeyEvent
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.withTimeout
 import org.junit.Rule
@@ -90,8 +92,7 @@ class StageFocusRestoreSpectreTest {
                 studioWorkspace.mode == StudioMode.Edit
             }
             awaitStageKeyboard("the stage has the keyboard again")
-            // Esc stopping the show is covered by ClickerKeysTest: this harness's overview does not
-            // route an unhandled Esc to the workspace.
+            // Esc stopping the show is covered by ClickerKeysTest.
         }
     }
 
@@ -118,9 +119,18 @@ class StageFocusRestoreSpectreTest {
             automator.waitUntil(description = "→ after closing the composer advances (still $before)", timeout = 5.seconds) {
                 animatic.currentIndex != before
             }
-            // Esc must open the overview again (it must not be swallowed forever).
+            // Esc must still reach the Escape chain (it must not be swallowed forever). In Review, Esc
+            // leaves for Edit (#513). Studio opens the Overview from the App Bar, not with Esc.
+            assertEquals(StudioMode.Review, studioWorkspace.mode, "still in Review before Esc")
             automator.pressKey(KeyEvent.VK_ESCAPE)
-            automator.waitUntil(description = "Esc opens the overview after the composer was dismissed", timeout = 5.seconds) {
+            automator.waitUntil(description = "Esc leaves Review after the composer was dismissed", timeout = 5.seconds) {
+                studioWorkspace.mode == StudioMode.Edit
+            }
+            assertFalse(studioWorkspace.overview.isVisible, "Esc outside full screen does not open the Overview")
+
+            // The Overview opens from the App Bar. StudioEscapeHierarchyTest covers Esc closing it.
+            automator.click(automator.waitForNode(tag = "ciacola-app-bar-overview", timeout = 5.seconds))
+            automator.waitUntil(description = "the App Bar opens the Overview", timeout = 5.seconds) {
                 automator.findByText("FOUNDATION / PROVISIONAL", true).size > 1
             }
         }
