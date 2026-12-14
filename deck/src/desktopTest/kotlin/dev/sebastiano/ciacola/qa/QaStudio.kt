@@ -211,6 +211,7 @@ class QaStudioRule : TestRule {
         mountSyncGate: Boolean = false,
         nativePopups: Boolean = false,
         reducedMotion: Boolean = false,
+        insightsSheet: (@Composable (StudioWorkspaceController) -> Unit)? = null,
     ): QaStudio = launchStudio(
         automator = automator,
         preset = preset,
@@ -240,6 +241,7 @@ class QaStudioRule : TestRule {
         mountSyncGate = mountSyncGate,
         nativePopups = nativePopups,
         reducedMotion = reducedMotion,
+        insightsSheet = insightsSheet,
     ).also { launchedStudios += it }
 
     override fun apply(base: Statement, description: Description): Statement {
@@ -808,6 +810,8 @@ fun launchStudio(
     nativePopups: Boolean = false,
     /** Runs Studio as if Reduce Motion were on, without touching the system setting. */
     reducedMotion: Boolean = false,
+    /** The Insights settings sheet, as the app mounts it; QA hosts none unless a test passes one. */
+    insightsSheet: (@Composable (StudioWorkspaceController) -> Unit)? = null,
 ): QaStudio {
     val resolvedWorker = QaPaths.resolveWorker(worker)
     val resolvedEvidenceDir = evidenceDir ?: QaPaths.evidenceDir(worker = resolvedWorker, qaRoot = qaRoot)
@@ -1536,6 +1540,7 @@ fun launchStudio(
                         onPickDeckFileToCopyThemes = null,
                     )
                 },
+                insightsSheet = insightsSheet?.let { sheet -> { sheet(studioWorkspace) } },
                 issuesDock = if (studioWindow.dockedInStoryWindow) {
                     null
                 } else {

@@ -4,7 +4,6 @@ import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -42,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -94,8 +92,8 @@ import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.ui.component.DefaultButton
 
 /**
- * Right-aligned elevated Studio sheet hosting the single-column Jewel **Insights** Settings page
- * (`Configure…`), matching [StudioThemeSheet] elevation, borders, and `Esc` dismissal semantics.
+ * Right-aligned Studio side sheet hosting the single-column Jewel **Insights** Settings page
+ * (`Configure…`). It shares [StudioSideSheetFrame] and the `Esc` dismissal rules with [StudioThemeSheet].
  */
 @Composable
 fun StudioInsightsSettingsSheet(
@@ -105,17 +103,9 @@ fun StudioInsightsSettingsSheet(
     modifier: Modifier = Modifier,
     currentSlideIndexProvider: (() -> Int)? = null,
 ) {
-    val globalColors = JewelTheme.globalColors
-    val shape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
-    Column(
-        modifier = modifier
-            .width(INSIGHTS_SETTINGS_SHEET_WIDTH_DP)
-            .fillMaxHeight()
-            .padding(top = 6.dp, bottom = 6.dp)
-            .shadow(elevation = 14.dp, shape = shape)
-            .background(globalColors.panelBackground, shape)
-            .border(1.dp, globalColors.borders.normal, shape)
-            .testTag("ciacola-insights-settings-sheet"),
+    StudioSideSheetFrame(
+        width = INSIGHTS_SETTINGS_SHEET_WIDTH_DP,
+        modifier = modifier.testTag("ciacola-insights-settings-sheet"),
     ) {
         PanelHeader(
             title = "Insights",
