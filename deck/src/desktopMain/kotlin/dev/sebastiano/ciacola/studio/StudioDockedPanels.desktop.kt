@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
@@ -48,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -66,7 +66,6 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.timeline.DocumentTransportIconButton
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import java.awt.Cursor
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -322,7 +321,6 @@ fun StudioBottomIssuesDockBody(
                 )
             },
             compactHorizontal = true,
-            auditScope = scope,
             onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
             onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
             onExternalCancelChecks = workspace.insightsController?.let { ic -> { ic.cancelActiveChecks() } },
@@ -406,7 +404,6 @@ fun StudioIssuesDock(
                         beatIndex = issue.beatIndex,
                     )
                 },
-                auditScope = scope,
                 onExternalCheckDeck = workspace.insightsController?.let { ic -> { ic.checkDeck(scope) } },
                 onExternalCheckSlide = workspace.insightsController?.let { ic -> { slideIdx -> ic.checkSlide(scope, slideIdx) } },
                 onExternalCancelChecks = workspace.insightsController?.let { ic -> { ic.cancelActiveChecks() } },
@@ -440,7 +437,7 @@ private fun IssuesDockSplitter(
             .height(5.dp)
             .background(if (hovered || lit) globalColors.outlines.focused else studioDividerColor())
             .hoverable(hover)
-            .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.N_RESIZE_CURSOR)))
+            .pointerHoverIcon(StudioPointerIcons.VerticalResize)
             .pointerInput(density) {
                 detectVerticalDragGestures { change, dragAmount ->
                     change.consume()

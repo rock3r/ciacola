@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import dev.sebastiano.ciacola.ui.InspectorHeader
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -53,8 +54,6 @@ import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -64,12 +63,6 @@ import org.jetbrains.jewel.ui.component.InlineWarningBanner
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
-
-/** Copies [text] to the system clipboard; returns `false` when no clipboard is available (headless). */
-fun copyTextToSystemClipboard(text: String): Boolean = runCatching {
-    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
-    true
-}.getOrDefault(false)
 
 /**
  * Document-backed **Design** inspector bound to [DocumentElementInspectorController].
@@ -84,7 +77,7 @@ fun DocumentElementInspectorUi(
     controller: DocumentElementInspectorController,
     modifier: Modifier = Modifier,
     showHeaderUndoRedo: Boolean = false,
-    onCopyText: (String) -> Boolean = ::copyTextToSystemClipboard,
+    onCopyText: (String) -> Boolean = DesktopClipboard::copyText,
 ) {
     // Derived: the save state flips on every edit and save, read-only only when the file is (#229).
     val writable by remember(controller) { derivedStateOf { !controller.store.isReadOnly } }

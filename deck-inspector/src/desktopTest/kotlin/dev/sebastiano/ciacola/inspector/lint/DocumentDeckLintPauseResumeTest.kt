@@ -255,7 +255,6 @@ class DocumentDeckLintPauseResumeTest {
                             controller = controller,
                             currentSlideIndex = 0,
                             autoAuditCurrentSlide = true,
-                            auditScope = panelScope,
                         )
                     }
                 }

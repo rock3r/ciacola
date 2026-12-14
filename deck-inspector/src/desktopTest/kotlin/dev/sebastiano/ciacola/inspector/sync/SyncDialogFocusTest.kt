@@ -35,6 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.jewel.ui.component.Text
 
@@ -77,7 +78,8 @@ class SyncDialogFocusTest {
                     sync.saveRecoveryCopy(label = "overflow-${idx.toString().padStart(2, '0')}")
                 }
             }
-            val controller = DocumentSyncController(store, sync)
+            // The banner actions run in the controller's scope; this test has no Swing main dispatcher.
+            val controller = DocumentSyncController(store, sync, ownerContext = Dispatchers.Default)
 
             try {
                 setKeymapContent {

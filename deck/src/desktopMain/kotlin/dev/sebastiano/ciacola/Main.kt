@@ -94,7 +94,6 @@ import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.loadPersistedSpeakerNotesSplitFraction
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
-import dev.sebastiano.ciacola.studio.openRecoveryCopyIntoStore
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistSelectedThemeForDeck
 import dev.sebastiano.ciacola.studio.requestCurrentSlideImageExport
@@ -109,6 +108,7 @@ import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.studio.PresentedLocationScope
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
+import dev.sebastiano.ciacola.studio.rememberDocumentSyncController
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClock
 import dev.sebastiano.ciacola.studio.rememberFreeLoopClockDecorator
@@ -324,17 +324,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         }
     }
 
-    val syncController: DocumentSyncController? = remember(store, fileSync, activeDeck.id) {
-        fileSync?.let { sync ->
-            DocumentSyncController(
-                store = store,
-                fileSync = sync,
-                onOpenRecoveryFile = { recoveryPath ->
-                    openRecoveryCopyIntoStore(recoveryPath, activeDeck, store)
-                },
-            )
-        }
-    }
+    val syncController: DocumentSyncController? = rememberDocumentSyncController(store, fileSync, activeDeck)
 
     val currentDoc = store.document
     var selectedThemeName by remember(activeDeck.id) {

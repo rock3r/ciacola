@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -17,7 +16,6 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.WriteFailure
-import kotlinx.coroutines.launch
 import org.jetbrains.jewel.ui.component.DefaultErrorBanner
 import org.jetbrains.jewel.ui.component.DefaultInformationBanner
 import org.jetbrains.jewel.ui.component.DefaultSuccessBanner
@@ -78,7 +76,6 @@ fun DocumentSyncStatusBanner(
     // actions read the latest controller through state, and banners whose labels change are keyed.
     val latestController by rememberUpdatedState(controller)
     val sync = controller.syncState
-    val scope = rememberCoroutineScope()
     val statusNotice = controller.statusNotice
     val hideForAudience = isAudiencePresenting || LocalPresentingFullscreen.current
     val dismissNotice: BannerIconActionScope.() -> Unit = {
@@ -102,7 +99,7 @@ fun DocumentSyncStatusBanner(
     val bannerModifier = Modifier
         .fillMaxWidth()
         .testTag(SyncUiTestTags.STICKY_BANNER)
-    val openRecovery = { if (!latestController.isBusy) scope.launch { latestController.openRecoveryPicker() } }
+    val openRecovery = { if (!latestController.isBusy) latestController.startOpenRecoveryPicker() }
 
     Column(modifier = modifier.fillMaxWidth()) {
         when (sync) {
@@ -111,8 +108,8 @@ fun DocumentSyncStatusBanner(
                 errors = sync.errors,
                 document = controller.store.document,
                 isBusy = controller.isBusy,
-                onReload = { scope.launch { latestController.pollNow() } },
-                onOverwrite = { scope.launch { latestController.overwriteExternalInvalid() } },
+                onReload = { latestController.startPollNow() },
+                onOverwrite = { latestController.startOverwriteExternalInvalid() },
                 onOpenRecovery = { openRecovery() },
                 handoff = handoff,
                 modifier = bannerModifier,
@@ -130,12 +127,12 @@ fun DocumentSyncStatusBanner(
                         modifier = bannerModifier,
                         linkActions = {
                             action(SyncBannerLabels.KEEP_STUDIO_VERSION) {
-                                if (!latestController.isBusy) scope.launch { latestController.keepMine() }
+                                if (!latestController.isBusy) latestController.startKeepMine()
                             }
                             action(
                                 if (isUnwritten) SyncBannerLabels.RELOAD_FROM_DISK else SyncBannerLabels.LOAD_EXTERNAL_VERSION,
                             ) {
-                                if (!latestController.isBusy) scope.launch { latestController.takeTheirs() }
+                                if (!latestController.isBusy) latestController.startTakeTheirs()
                             }
                             action(SyncBannerLabels.OPEN_RECOVERY) { openRecovery() }
                         },
@@ -160,7 +157,7 @@ fun DocumentSyncStatusBanner(
                 }
                 val links: BannerLinkActionScope.() -> Unit = {
                     action(SyncBannerLabels.RETRY) {
-                        if (!latestController.isBusy) scope.launch { latestController.retryWrite() }
+                        if (!latestController.isBusy) latestController.startRetryWrite()
                     }
                     action(SyncBannerLabels.OPEN_RECOVERY) { openRecovery() }
                 }

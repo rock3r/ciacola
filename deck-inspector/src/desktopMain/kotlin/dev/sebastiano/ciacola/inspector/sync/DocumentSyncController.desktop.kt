@@ -15,6 +15,13 @@ import dev.sebastiano.ciacola.document.RecoveryNotice
 import dev.sebastiano.ciacola.document.SyncState
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 enum class RecoverySource(val label: String) {
     Quarantine("Quarantine"),
@@ -61,13 +68,46 @@ sealed interface CloseGuardState {
 /**
  * Stateful Studio sync/conflict/recovery/close-guard controller binding [DeckDocumentStore] and
  * [DeckFileSync] to the sticky status banner, recovery copy picker, and close confirmation dialog.
+ *
+ * The actions that the sticky banner starts ([startKeepMine], [startTakeTheirs],
+ * [startOverwriteExternalInvalid], [startRetryWrite], [startPollNow], [startOpenRecoveryPicker])
+ * run in a scope that this controller owns, on [ownerContext]. They keep running when the banner
+ * leaves composition, and [close] cancels them.
  */
 @Stable
 class DocumentSyncController(
     val store: DeckDocumentStore,
     val fileSync: DeckFileSync,
     private val onOpenRecoveryFile: (Path) -> Unit = {},
-) {
+    ownerContext: CoroutineContext = Dispatchers.Main,
+) : AutoCloseable {
+
+    // Owns the actions that the sticky banner starts, so they outlive the banner's composition.
+    // [close] cancels it.
+    private val ownScope: CoroutineScope = CoroutineScope(SupervisorJob() + ownerContext)
+
+    /** Starts [keepMine] in this controller's own scope. */
+    fun startKeepMine(): Job = ownScope.launch { keepMine() }
+
+    /** Starts [takeTheirs] in this controller's own scope. */
+    fun startTakeTheirs(): Job = ownScope.launch { takeTheirs() }
+
+    /** Starts [overwriteExternalInvalid] in this controller's own scope. */
+    fun startOverwriteExternalInvalid(): Job = ownScope.launch { overwriteExternalInvalid() }
+
+    /** Starts [retryWrite] in this controller's own scope. */
+    fun startRetryWrite(): Job = ownScope.launch { retryWrite() }
+
+    /** Starts [pollNow] in this controller's own scope. */
+    fun startPollNow(): Job = ownScope.launch { pollNow() }
+
+    /** Starts [openRecoveryPicker] in this controller's own scope. */
+    fun startOpenRecoveryPicker(): Job = ownScope.launch { openRecoveryPicker() }
+
+    /** Cancels every action that this controller started in its own scope. */
+    override fun close() {
+        ownScope.cancel()
+    }
     var recoveryPickerOpen: Boolean by mutableStateOf(false)
         private set
 
