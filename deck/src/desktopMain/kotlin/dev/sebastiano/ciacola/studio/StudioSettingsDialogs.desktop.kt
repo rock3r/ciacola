@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -31,6 +32,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.platform.LocalFocusManager
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
@@ -97,7 +100,6 @@ fun StudioDeckThemeDialog(
         onClose = workspace::closeDeckThemeDialog,
         toggleAction = StudioActions.DeckTheme,
         undoRedo = UndoRedo(
-            enabled = { !workspace.isTextInputActiveProvider() },
             onUndo = { workspace.undo() },
             onRedo = { workspace.redo() },
         ),
@@ -152,9 +154,12 @@ fun StudioInsightsSettingsDialog(
     }
 }
 
-/** The Undo and Redo keys of a dialog whose edits go to the deck's undo stack. */
+/**
+ * The Undo and Redo keys of a dialog whose edits go to the deck's undo stack. They are off while a
+ * text field in the dialog has focus, so the field's own text undo wins. A text field in the Studio
+ * window does not count: it keeps its focus while the modal dialog is open.
+ */
 internal class UndoRedo(
-    val enabled: () -> Boolean,
     val onUndo: () -> Unit,
     val onRedo: () -> Unit,
 )
@@ -246,6 +251,8 @@ private fun SettingsDialogBody(
             }
         }
     }
+    // Text fields in the dialog register here, not only in the Studio window's tracker (see [UndoRedo]).
+    val textInputs = rememberDialogTextInputTracker()
     val ownKeys = setOfNotNull(
         StudioActions.Cancel,
         toggleAction,
@@ -266,8 +273,8 @@ private fun SettingsDialogBody(
             .then(
                 if (undoRedo == null) Modifier
                 else Modifier
-                    .shortcut(StudioActions.Undo, enabled = undoRedo.enabled()) { undoRedo.onUndo() }
-                    .shortcut(StudioActions.Redo, enabled = undoRedo.enabled()) { undoRedo.onRedo() },
+                    .shortcut(StudioActions.Undo, enabled = !textInputs.hasFocusedTextInput) { undoRedo.onUndo() }
+                    .shortcut(StudioActions.Redo, enabled = !textInputs.hasFocusedTextInput) { undoRedo.onRedo() },
             )
             .onFocusChanged {
                 hasFocus = it.hasFocus
@@ -287,7 +294,10 @@ private fun SettingsDialogBody(
             )
             Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
         }
-        CompositionLocalProvider(LocalFocusManager provides focusManager) {
+        CompositionLocalProvider(
+            LocalFocusManager provides focusManager,
+            LocalAuthoringTextInputTracker provides textInputs,
+        ) {
             Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
         }
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
@@ -299,6 +309,22 @@ private fun SettingsDialogBody(
             DefaultButton(onClick = onClose, modifier = Modifier.testTag(closeTestTag)) { Text("Close") }
         }
     }
+}
+
+/**
+ * A text-input tracker for a dialog's own fields. While one of them has focus, the Studio window's
+ * tracker counts it too, so the rest of Studio still knows that text input is active.
+ */
+@Composable
+private fun rememberDialogTextInputTracker(): AuthoringTextInputFocusTracker {
+    val outer = LocalAuthoringTextInputTracker.current
+    val tracker = remember { AuthoringTextInputFocusTracker() }
+    val active = tracker.hasFocusedTextInput
+    DisposableEffect(outer, active) {
+        if (active) outer?.onFocusAcquired()
+        onDispose { if (active) outer?.onFocusReleased() }
+    }
+    return tracker
 }
 
 /**

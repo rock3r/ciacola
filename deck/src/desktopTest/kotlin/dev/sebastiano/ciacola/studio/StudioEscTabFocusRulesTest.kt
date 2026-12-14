@@ -95,7 +95,7 @@ class StudioEscTabFocusRulesTest {
     private val stage = "fake-stage"
     private val textField = "fake-text-field"
 
-    private class Studio(val workspace: StudioWorkspaceController)
+    private class Studio(val workspace: StudioWorkspaceController, val textInputs: AuthoringTextInputFocusTracker)
 
     /**
      * The Story window with a docked timeline whose tracks are collapsed, a Deck Theme dialog (drawn
@@ -109,6 +109,8 @@ class StudioEscTabFocusRulesTest {
         var stageFocused = false
         val storyboard = buildDocumentStoryboard(session = RenderSession.forStill(document), config = DocumentRenderConfig())
         lateinit var workspace: StudioWorkspaceController
+        // The Story window's text-input tracker; as in the app, Studio's undo keys read it.
+        val textInputs = AuthoringTextInputFocusTracker()
         setContent {
             val animatic = rememberAnimatic(storyboard = { storyboard })
             val scope = rememberCoroutineScope()
@@ -122,6 +124,7 @@ class StudioEscTabFocusRulesTest {
                     themeController = DocumentThemeInspectorController(store = store),
                     lintController = DocumentDeckLintController(store = store, specimens = specimens),
                     initialInspectorWidthDp = 388f,
+                    isTextInputActiveProvider = { textInputs.hasFocusedTextInput },
                 )
             }
             val timelineWindow = rememberDocumentTimelineWindow(
@@ -158,7 +161,7 @@ class StudioEscTabFocusRulesTest {
             workspace.timelineWindow = timelineWindow
             CompositionLocalProvider(
                 LocalStudioFocusRegionTracker provides workspace.focusRegions,
-                LocalAuthoringTextInputTracker provides remember { AuthoringTextInputFocusTracker() },
+                LocalAuthoringTextInputTracker provides textInputs,
                 LocalStudioSettingsDialogsDrawInline provides true,
             ) {
                 CiacolaJewelTheme(isDark = true) {
@@ -193,7 +196,7 @@ class StudioEscTabFocusRulesTest {
             stageFocus.requestFocus()
         }
         waitForIdle()
-        return Studio(workspace)
+        return Studio(workspace, textInputs)
     }
 
     private fun ComposeUiTest.focusedNode(): SemanticsNode? =
@@ -377,6 +380,62 @@ class StudioEscTabFocusRulesTest {
                 press(workspace, StudioActions.DeckTheme)
             }
         }
+
+    @Test
+    fun `Undo and Redo in the Deck Theme dialog work while a text field in the Studio window keeps its focus`() =
+        runComposeUiTest {
+            val studio = showStudio()
+            val workspace = studio.workspace
+            val store = workspace.store
+            press(workspace, StudioActions.DeckTheme)
+            assertTrue(workspace.themeSheetOpen)
+            // The dialog opened from the View menu while a Studio text field had focus. A real modal
+            // dialog leaves that field focused, so the Studio window's tracker still counts it.
+            runOnIdle { studio.textInputs.onFocusAcquired() }
+            assertTrue(runOnIdle { workspace.isTextInputActiveProvider() })
+            onNodeWithTag("ciacola-doc-theme-tab-typography").performClick()
+            waitForIdle()
+            val before = runOnIdle { workspace.themeController.currentThemeSpec().typography }
+            onNodeWithText("Italic").performScrollTo().performClick()
+            mainClock.advanceTimeBy(500)
+            waitForIdle()
+            val edited = runOnIdle { workspace.themeController.currentThemeSpec().typography }
+            assertTrue(edited != before, "precondition: the edit lands in the deck")
+            assertTrue(runOnIdle { store.canUndo })
+
+            press(workspace, StudioActions.Undo)
+            assertEquals(before, runOnIdle { workspace.themeController.currentThemeSpec().typography }, "Undo reverts the edit")
+            press(workspace, StudioActions.Redo)
+            assertEquals(edited, runOnIdle { workspace.themeController.currentThemeSpec().typography }, "Redo applies it again")
+            assertTrue(workspace.themeSheetOpen, "Undo and Redo keep the dialog open")
+        }
+
+    @Test
+    fun `Undo in a focused colour field of the Deck Theme dialog undoes the typing, not the deck`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        val store = workspace.store
+        press(workspace, StudioActions.DeckTheme)
+        // One deck edit to undo, so a wrong Undo would show.
+        onNodeWithTag("ciacola-doc-theme-tab-typography").performClick()
+        waitForIdle()
+        onNodeWithText("Italic").performScrollTo().performClick()
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+        val history = runOnIdle { store.undoHistoryLabels() }
+        val typography = runOnIdle { workspace.themeController.currentThemeSpec().typography }
+        onNodeWithTag("ciacola-doc-theme-tab-colors").performClick()
+        waitForIdle()
+
+        val tag = "ciacola-doc-theme-color-accent"
+        val field = onNode(hasTestTag(tag), useUnmergedTree = true)
+        field.performScrollTo().performClick()
+        waitForIdle()
+        assertTrue(tag in focusedTags(), "precondition: the colour field has focus: ${focusedTags()}")
+        press(workspace, StudioActions.Undo)
+        assertEquals(history, runOnIdle { store.undoHistoryLabels() }, "Undo in the field leaves the deck's undo stack alone")
+        assertEquals(typography, runOnIdle { workspace.themeController.currentThemeSpec().typography })
+        assertTrue(tag in focusedTags(), "the field keeps focus: ${focusedTags()}")
+    }
 
     @Test
     fun `an edit in the Deck Theme dialog lands in the deck as one undo step, and Undo in the dialog reverts it`() =
