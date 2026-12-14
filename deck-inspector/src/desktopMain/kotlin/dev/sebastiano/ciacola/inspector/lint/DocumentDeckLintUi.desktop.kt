@@ -37,7 +37,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -82,7 +81,6 @@ import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -146,18 +144,22 @@ fun compactLintFilterLabel(
  * `Slide N · "Title" · K issues` headers, one plain sentence per issue, a plain theme label, hover/focus/selection-revealed
  * `Show`, `Fix` and `⋯` / right-click actions (`Send to Review`, `Hide`). `Hide` moves an Insight out of the list;
  * the toolbar's `Show Hidden` toggle brings hidden Insights back as dimmed rows with an `Unhide` action.
+ *
+ * `Check deck` and `Check slide` run in the [controller]'s own scope, so a check keeps running when this
+ * panel leaves composition. [auditScope] is not used for them any more. It stays only so that existing
+ * callers still compile.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun DocumentDeckLintPanel(
     controller: DocumentDeckLintController,
+    modifier: Modifier = Modifier,
     currentSlideIndex: Int = 0,
     themeNamesProvider: () -> List<String> = { controller.store.document.themes.keys.toList() },
     onJumpToIssue: ((DocumentLintIssue) -> Unit)? = null,
     autoAuditCurrentSlide: Boolean = true,
-    modifier: Modifier = Modifier,
     compactHorizontal: Boolean = true,
-    auditScope: CoroutineScope = rememberCoroutineScope(),
+    @Suppress("UNUSED_PARAMETER") auditScope: CoroutineScope? = null,
     onExternalCheckDeck: (() -> Unit)? = null,
     onExternalCheckSlide: ((Int) -> Unit)? = null,
     onExternalCancelChecks: (() -> Unit)? = null,
@@ -177,7 +179,6 @@ fun DocumentDeckLintPanel(
         autoAuditCurrentSlide = autoAuditCurrentSlide,
         modifier = modifier,
         compactHorizontal = compactHorizontal,
-        auditScope = auditScope,
         onExternalCheckDeck = onExternalCheckDeck,
         onExternalCheckSlide = onExternalCheckSlide,
         onExternalCancelChecks = onExternalCancelChecks,
@@ -199,7 +200,6 @@ private fun IssuesPanelRoot(
     autoAuditCurrentSlide: Boolean,
     modifier: Modifier,
     compactHorizontal: Boolean,
-    auditScope: CoroutineScope,
     onExternalCheckDeck: (() -> Unit)?,
     onExternalCheckSlide: ((Int) -> Unit)?,
     onExternalCancelChecks: (() -> Unit)?,
@@ -240,7 +240,7 @@ private fun IssuesPanelRoot(
                 }
             }
             onExternalCheckDeck != null && !controller.isPaused -> onExternalCheckDeck()
-            !controller.isPaused -> controller.startFullDeckAudit(scope = auditScope, themeNames = themeNamesProvider())
+            !controller.isPaused -> controller.checkDeck(themeNames = themeNamesProvider())
         }
     }
 
@@ -301,9 +301,7 @@ private fun IssuesPanelRoot(
                     if (onExternalCheckSlide != null) {
                         onExternalCheckSlide(currentSlideIndex)
                     } else {
-                        auditScope.launch {
-                            controller.lintSlideNow(slideIndex = currentSlideIndex, themeNames = themeNamesProvider())
-                        }
+                        controller.checkSlide(slideIndex = currentSlideIndex, themeNames = themeNamesProvider())
                     }
                 }
             },

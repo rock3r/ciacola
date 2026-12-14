@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioInsetFill
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -60,7 +61,6 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
-import java.awt.Cursor
 import kotlin.math.abs
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -261,7 +261,7 @@ internal fun DocumentTrackRowItem(
         val resizeHandleDp = 8.dp
         val resizeHandlePx = with(density) { resizeHandleDp.toPx() }
         val dragSlopPx = with(density) { 3.dp.toPx() }
-        val resizeCursor = remember { PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)) }
+        val resizeCursor = StudioPointerIcons.HorizontalResize
 
         var activeDragMode by remember(row.trackId) { mutableIntStateOf(0) }
         val latestRow by rememberUpdatedState(row)

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -34,7 +35,7 @@ class ReviewCommentStore(
     internal val systemPropertyProvider: (String) -> String? = System::getProperty,
     var defaultDeckId: String? = null,
     var defaultDeckFilePath: String? = null,
-    internal val clipboardWriter: (String) -> Unit = ::writeTextToSystemClipboard,
+    internal val clipboardWriter: (String) -> Unit = { DesktopClipboard.copyText(it) },
     internal val ioDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
     private val watcherDebounceMs: Long = ReviewStoryboardWatcher.DEFAULT_DEBOUNCE_MS,
     private val watcherFallbackPollIntervalMs: Long = ReviewStoryboardWatcher.DEFAULT_FALLBACK_POLL_INTERVAL_MS,

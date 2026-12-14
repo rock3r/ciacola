@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -29,7 +30,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.isAltPressed
 import androidx.compose.ui.input.pointer.isShiftPressed
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -336,7 +336,7 @@ internal fun StageSelectionHandlesOverlay(
         val center = turnedPx?.let { stageHandleCenter(handle, it, outsetPx, handlePx) } ?: stageHandleCenter(handle, box, outsetPx, handlePx)
         val showRotate = rotateModifierDown || rotateDragRunning
         val resizeCursor = turnedPx?.let { resizeCursorFor(stageHandleDirection(handle, it)) } ?: handle.awtCursor
-        val resizeIcon = remember(resizeCursor) { PointerIcon(Cursor.getPredefinedCursor(resizeCursor)) }
+        val resizeIcon = StudioPointerIcons.predefined(resizeCursor)
         val icon = if (showRotate) StageRotateCursor.pointerIcon else resizeIcon
         // The hit box moves while a rotation turns the drawn bounds; the drag reads where it is now.
         val latestHitOrigin by rememberUpdatedState(Offset(center.x - halfHitPx, center.y - halfHitPx))

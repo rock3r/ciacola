@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -45,7 +46,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -64,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.awt.Cursor
 import java.util.Locale
 import kotlin.math.roundToLong
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -187,7 +186,7 @@ internal fun DocumentLayerColumnSplitter(
                 .background(
                     if (active) globalColors.outlines.focused.copy(alpha = 0.14f) else Color.Transparent,
                 )
-                .pointerHoverIcon(PointerIcon(Cursor(Cursor.E_RESIZE_CURSOR)))
+                .pointerHoverIcon(StudioPointerIcons.HorizontalResize)
                 .pointerInput(viewport) {
                     detectTapGestures(onDoubleTap = { viewport.resetLayerColumnWidth() })
                 }

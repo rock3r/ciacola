@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -7,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.inspector.element.copyTextToSystemClipboard
 import dev.sebastiano.ciacola.inspector.lint.lintSlideTitle
 import dev.sebastiano.ciacola.inspector.sync.DeckErrorAgentHandoff
 import dev.sebastiano.ciacola.inspector.sync.DeckErrorHandoffResult
@@ -38,7 +38,7 @@ import kotlinx.coroutines.withContext
 class ReviewQueueDeckErrorAgentHandoff(
     private val store: ReviewCommentStore,
     private val documentProvider: () -> DeckDocument?,
-    private val copyText: (String) -> Boolean = ::copyTextToSystemClipboard,
+    private val copyText: (String) -> Boolean = DesktopClipboard::copyText,
     private val clock: () -> Instant = Instant::now,
     private val refreshMillis: Long = 5_000L,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,

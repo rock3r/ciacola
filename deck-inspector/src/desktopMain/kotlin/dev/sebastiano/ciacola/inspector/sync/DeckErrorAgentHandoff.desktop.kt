@@ -1,9 +1,9 @@
 package dev.sebastiano.ciacola.inspector.sync
 
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
-import dev.sebastiano.ciacola.inspector.element.copyTextToSystemClipboard
 
 /** What happened to an error report handed to a [DeckErrorAgentHandoff]. */
 enum class DeckErrorHandoffResult {
@@ -53,7 +53,7 @@ fun copyDeckErrorReport(errorReport: String, copyText: (String) -> Boolean): Dec
 
 /** Default hand-off: no agent is connected, so the report goes to the system clipboard. */
 class ClipboardDeckErrorAgentHandoff(
-    private val copyText: (String) -> Boolean = ::copyTextToSystemClipboard,
+    private val copyText: (String) -> Boolean = DesktopClipboard::copyText,
 ) : DeckErrorAgentHandoff {
     override val isAgentConnected: Boolean get() = false
 

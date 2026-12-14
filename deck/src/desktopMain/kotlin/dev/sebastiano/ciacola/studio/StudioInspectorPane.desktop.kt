@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import dev.sebastiano.ciacola.ui.studioDividerColor
@@ -45,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -64,7 +64,6 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineMotionInspector
 import dev.sebastiano.ciacola.ui.LocalInspectorSectionState
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import java.awt.Cursor
 import java.nio.file.Path
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import kotlin.math.abs
@@ -311,7 +310,7 @@ internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController, cue: 
                 .width(5.dp)
                 .fillMaxHeight()
                 .background(splitterColor)
-                .pointerHoverIcon(PointerIcon(Cursor.getPredefinedCursor(Cursor.E_RESIZE_CURSOR)))
+                .pointerHoverIcon(StudioPointerIcons.HorizontalResize)
                 // Hover and double-click only, never focus: IntelliJ's splitters are not Tab stops.
                 .hoverable(splitterHover)
                 .pointerInput(workspace) {

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.DesktopClipboard
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -35,8 +36,6 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.sebastiano.ciacola.document.HotReloadCompositionRecovery
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
-import java.awt.Toolkit
-import java.awt.datatransfer.StringSelection
 import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -169,7 +168,7 @@ fun HotReloadProblemBanner(
                         onClick = { expanded = !expanded },
                     )
                     if (expanded) {
-                        Link(text = "Copy stack trace", onClick = { copyToClipboard(problem.stackTrace) })
+                        Link(text = "Copy stack trace", onClick = { DesktopClipboard.copyText(problem.stackTrace) })
                     }
                 }
                 if (expanded) {
@@ -191,10 +190,6 @@ fun HotReloadProblemBanner(
             )
         }
     }
-}
-
-private fun copyToClipboard(text: String) {
-    runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
 }
 
 /**

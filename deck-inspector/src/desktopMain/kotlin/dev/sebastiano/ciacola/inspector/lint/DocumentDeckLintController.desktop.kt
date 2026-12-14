@@ -23,12 +23,15 @@ import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -41,6 +44,10 @@ import kotlinx.coroutines.withContext
  * Compose-observable controller wrapping [DocumentDeckLintEngine] and [DeckDocumentStore] for
  * single-slide and cancellable time-sliced full-deck audits, with pause/resume support while
  * presenting.
+ *
+ * The checks that the user starts from the Issues panel ([checkDeck], [checkSlide]) run in a scope
+ * that this controller owns, on [ownerContext]. They keep running when the panel leaves
+ * composition, and [close] cancels them.
  */
 @Stable
 class DocumentDeckLintController(
@@ -50,7 +57,12 @@ class DocumentDeckLintController(
     var assetsDir: Path? = null,
     ignoreStore: InsightsIgnoreStore? = null,
     private val externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
+    ownerContext: CoroutineContext = Dispatchers.Main,
 ) : AutoCloseable {
+
+    // Owns the checks that the Issues panel starts, so they outlive the panel's composition. [close]
+    // cancels it.
+    private val ownScope: CoroutineScope = CoroutineScope(SupervisorJob() + ownerContext)
 
     private var ignoreStoreBacking: InsightsIgnoreStore? by mutableStateOf(ignoreStore)
 
@@ -86,6 +98,7 @@ class DocumentDeckLintController(
         assetsDir: Path? = null,
         ignoreStore: InsightsIgnoreStore? = null,
         externalEditWarningsProvider: () -> List<DocumentIssue> = { emptyList() },
+        ownerContext: CoroutineContext = Dispatchers.Main,
     ) : this(
         store = store,
         engine = DocumentDeckLintEngine(specimens = specimens, effects = effects),
@@ -93,6 +106,7 @@ class DocumentDeckLintController(
         assetsDir = assetsDir,
         ignoreStore = ignoreStore,
         externalEditWarningsProvider = externalEditWarningsProvider,
+        ownerContext = ownerContext,
     )
 
     var severityFilter: LintSeverityFilter by mutableStateOf(LintSeverityFilter.All)
@@ -575,6 +589,20 @@ class DocumentDeckLintController(
         }
     }
 
+    /**
+     * Starts a full-deck audit in this controller's own scope. The audit keeps running when the UI
+     * that started it leaves composition; [cancelAudit] or [close] stops it.
+     */
+    fun checkDeck(themeNames: List<String> = emptyList()): Job =
+        startFullDeckAudit(scope = ownScope, themeNames = themeNames)
+
+    /**
+     * Checks one slide in this controller's own scope. The check keeps running when the UI that
+     * started it leaves composition; [close] cancels it.
+     */
+    fun checkSlide(slideIndex: Int, themeNames: List<String> = emptyList()): Job =
+        ownScope.launch { lintSlideNow(slideIndex = slideIndex, themeNames = themeNames) }
+
     fun startFullDeckAudit(
         scope: CoroutineScope,
         themeNames: List<String> = emptyList(),
@@ -868,6 +896,7 @@ class DocumentDeckLintController(
         val prevFullDeckJob = activeJob
         cancelAudit()
         val cancelledSingleJobs = cancelActiveSingleSlideJobs()
+        ownScope.cancel()
         closeEngineAfterJobs(engine, cancelledSingleJobs + listOfNotNull(prevFullDeckJob))
     }
 

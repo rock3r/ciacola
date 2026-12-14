@@ -74,7 +74,6 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -135,12 +134,7 @@ class DocumentDeckLintWindow(
                     if (external != null) {
                         external(effectiveScope, slideIdx)
                     } else {
-                        effectiveScope.launch {
-                            controller.lintSlideNow(
-                                slideIndex = slideIdx,
-                                themeNames = themeNamesProvider(),
-                            )
-                        }
+                        controller.checkSlide(slideIndex = slideIdx, themeNames = themeNamesProvider())
                     }
                 }
             },
@@ -164,10 +158,7 @@ class DocumentDeckLintWindow(
                         if (external != null) {
                             external(effectiveScope)
                         } else {
-                            controller.startFullDeckAudit(
-                                scope = effectiveScope,
-                                themeNames = themeNamesProvider(),
-                            )
+                            controller.checkDeck(themeNames = themeNamesProvider())
                         }
                     }
                 }
@@ -191,7 +182,6 @@ class DocumentDeckLintWindow(
                     themeNamesProvider = themeNamesProvider,
                     onJumpToIssue = onJumpToIssue,
                     compactHorizontal = false,
-                    auditScope = panelScope,
                     onExternalCheckDeck = onExternalCheckDeck?.let { fn -> { fn(panelScope) } },
                     onExternalCheckSlide = onExternalCheckSlide?.let { fn -> { slideIdx -> fn(panelScope, slideIdx) } },
                     onExternalCancelChecks = onExternalCancelChecks,
