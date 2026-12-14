@@ -49,7 +49,6 @@ import androidx.compose.ui.window.MenuScope
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.ContentDecorator
-import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
@@ -74,7 +73,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
@@ -361,61 +359,6 @@ fun persistSelectedThemeForDeck(rootStoryboardDir: Path, deckId: String, themeNa
     runCatching {
         studioSessionStore(rootStoryboardDir).update { state ->
             state.copy(selectedThemeByDeck = state.selectedThemeByDeck + (deckId to themeName))
-        }
-    }
-}
-
-/**
- * Persists per-deck [Animatic] slide & beat position to `.storyboard/session.json` via
- * [StudioSessionStore]. Only restores on initial launch (`restoreOnEnter = true`);
- * interactive deck switches land on `(0, 0)`.
- */
-@Composable
-fun DeckSessionAnimaticPersistenceEffect(
-    animatic: Animatic,
-    document: DeckDocument,
-    rootStoryboardDir: Path,
-    deckId: String,
-    restoreOnEnter: Boolean,
-) {
-    val hasSlides = document.slides.isNotEmpty()
-    LaunchedEffect(animatic, rootStoryboardDir, deckId, restoreOnEnter, hasSlides) {
-        if (!hasSlides) return@LaunchedEffect
-        if (restoreOnEnter) {
-            val session = withContext(Dispatchers.IO) { studioSessionStore(rootStoryboardDir).load() }
-            val savedSlideId = session.lastSlideIdByDeck[deckId]
-            val savedBeat = session.lastBeatByDeck[deckId] ?: 0
-            if (savedSlideId != null) {
-                val nonSkipped = document.slides.filterNot { it.skipped }
-                val sceneIdx = nonSkipped.indexOfFirst { it.id == savedSlideId }
-                if (sceneIdx >= 0) {
-                    val maxBeat = nonSkipped[sceneIdx].beats.lastIndex.coerceAtLeast(0)
-                    val target = Storyboard.Index(
-                        sceneIndex = sceneIdx,
-                        frameIndex = savedBeat.coerceIn(0, maxBeat),
-                    )
-                    if (target in animatic.storyboard.indices && target != animatic.currentIndex) {
-                        animatic.jumpTo(target)
-                    }
-                }
-            }
-        }
-    }
-    val settledIndex = animatic.currentIndex
-    LaunchedEffect(rootStoryboardDir, deckId, settledIndex, document, hasSlides) {
-        if (!hasSlides) return@LaunchedEffect
-        val nonSkipped = document.slides.filterNot { it.skipped }
-        val slideId = nonSkipped.getOrNull(settledIndex.sceneIndex)?.id ?: return@LaunchedEffect
-        val beatIdx = settledIndex.frameIndex.coerceAtLeast(0)
-        withContext(Dispatchers.IO) {
-            runCatching {
-                studioSessionStore(rootStoryboardDir).update { state ->
-                    state.copy(
-                        lastSlideIdByDeck = state.lastSlideIdByDeck + (deckId to slideId),
-                        lastBeatByDeck = state.lastBeatByDeck + (deckId to beatIdx),
-                    )
-                }
-            }
         }
     }
 }

@@ -28,6 +28,7 @@ private val log = LoggerFactory.getLogger("dev.sebastiano.ciacola.SafeExit")
 internal class StudioSafeExit(
     private val sessions: StudioDeckSessionHolder,
     private val reviewFlushTimeoutMs: Long = 1_500L,
+    private val sessionNavigation: DeckSessionNavigationController? = null,
 ) {
     /** Commits drafts and cancels open gestures. Plain code: it must not need a working composition. */
     @Volatile
@@ -53,6 +54,7 @@ internal class StudioSafeExit(
         prepareToLeave?.let { prepare ->
             runCatching(prepare).onFailure { log.warn("Could not prepare to leave the deck: {}", it::class.simpleName) }
         }
+        sessionNavigation?.flush()
         val reason = sessions.active.fileSync?.let { sync ->
             try {
                 describeHeldClose(sync.flushOnClose())

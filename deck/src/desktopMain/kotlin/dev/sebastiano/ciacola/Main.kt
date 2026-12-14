@@ -60,7 +60,7 @@ import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.ActiveDeckFileSyncEffect
 import dev.sebastiano.ciacola.studio.CiacolaVisualSmokeWindow
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
-import dev.sebastiano.ciacola.studio.DeckSessionAnimaticPersistenceEffect
+import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
 import dev.sebastiano.ciacola.studio.studioCommandBindings
@@ -337,9 +337,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
     var selectedThemeName by remember(activeDeck.id) {
         mutableStateOf<String?>(null)
     }
-    val resolvedThemeName = selectedThemeName ?: remember(rootStoryboardDir, activeDeck.id, currentDoc.themes, currentDoc.defaultTheme) {
-        resolveSelectedThemeForDeck(rootStoryboardDir, activeDeck.id, currentDoc)
+    val persistedThemeName = remember(rootStoryboardDir, activeDeck.id, currentDoc.themes, currentDoc.defaultTheme) {
+        lazy { resolveSelectedThemeForDeck(rootStoryboardDir, activeDeck.id, currentDoc) }
     }
+    val resolvedThemeName = selectedThemeName ?: persistedThemeName.value
 
     val activeThemeSpec = remember(currentDoc, resolvedThemeName) {
         resolveActiveThemeSpec(currentDoc, resolvedThemeName)
@@ -544,10 +545,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isScrubbing = timelineController.hasActiveGesture || timelineController.isScrubbingRuler,
     )
 
-    DeckSessionAnimaticPersistenceEffect(
+    DeckSessionNavigationEffect(
+        controller = launch.sessionNavigation,
         animatic = animatic,
         document = currentDoc,
-        rootStoryboardDir = rootStoryboardDir,
         deckId = activeDeck.id,
         restoreOnEnter = deckSwitchCount == 0,
     )

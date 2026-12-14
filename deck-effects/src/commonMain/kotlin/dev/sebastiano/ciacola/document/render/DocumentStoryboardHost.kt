@@ -386,15 +386,11 @@ private fun buildDocumentStoryboardInternal(
                     val liveDoc = session.document
                     val liveConfig = configHolder.config
                     val liveReduced = liveConfig.reducedMotion ?: LocalReducedMotion.current
-                    val renderCache = LocalDocumentRenderCache.current
-                        ?: remember(liveDoc, liveReduced, liveConfig.specimens, liveConfig.themeName) {
-                            DocumentRenderCache(
-                                document = liveDoc,
-                                reducedMotion = liveReduced,
-                                specimens = liveConfig.specimens,
-                                themeName = liveConfig.themeName,
-                            )
-                        }
+                    // Remembered on every pass, built only when no cache is provided.
+                    val ownRenderCache = remember(liveDoc, liveReduced, liveConfig.specimens, liveConfig.themeName) {
+                        lazy { DocumentRenderCache(liveDoc, liveReduced, liveConfig.specimens, liveConfig.themeName) }
+                    }
+                    val renderCache = LocalDocumentRenderCache.current ?: ownRenderCache.value
                     val liveNonSkipped = renderCache.nonSkippedSlides
                     val liveSceneIdx = liveNonSkipped.indexOfFirst { it.id == capturedSlideId }
                     val liveSlide = liveNonSkipped.getOrNull(liveSceneIdx) ?: return@scene

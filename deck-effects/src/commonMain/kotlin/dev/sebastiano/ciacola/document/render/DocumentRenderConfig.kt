@@ -141,14 +141,18 @@ fun AutoAdvanceEffect(
     controller: AutoAdvanceController? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val effectiveController = controller ?: remember(scope, animatic) {
-        AutoAdvanceController(
-            scope = scope,
-            onAdvanceForward = {
-                animatic.advance(AdvanceDirection.Forward)
-            },
-        )
+    // Remembered on every pass, built only when no controller is passed in.
+    val ownController = remember(scope, animatic) {
+        lazy {
+            AutoAdvanceController(
+                scope = scope,
+                onAdvanceForward = {
+                    animatic.advance(AdvanceDirection.Forward)
+                },
+            )
+        }
     }
+    val effectiveController = controller ?: ownController.value
 
     val latestScrubbing by rememberUpdatedState(isScrubbing)
 

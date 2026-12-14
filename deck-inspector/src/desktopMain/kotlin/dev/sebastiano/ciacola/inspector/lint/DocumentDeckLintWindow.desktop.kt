@@ -177,7 +177,8 @@ class DocumentDeckLintWindow(
 
     @Composable
     override fun Content() {
-        val panelScope = auditScope ?: rememberCoroutineScope()
+        val ownScope = rememberCoroutineScope()
+        val panelScope = auditScope ?: ownScope
         CiacolaJewelTheme(isDark = isDarkProvider()) {
             Box(
                 modifier = Modifier
