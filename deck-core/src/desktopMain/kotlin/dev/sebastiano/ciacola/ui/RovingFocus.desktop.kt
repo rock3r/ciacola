@@ -188,6 +188,20 @@ fun Modifier.rovingFocusItem(
     .focusProperties { canFocus = false }
     .accessibleFocusRing(state.hasFocus && state.current == index, ringColor, cornerRadius, strokeWidth)
 
+/**
+ * Like [rovingFocusItem], for an item that already knows whether it shows the ring. An item in a long
+ * list picks [showRing] out of [RovingFocusState] with a `derivedStateOf`, so a move of the ring
+ * recomposes the two items it moves between, not every item.
+ */
+fun Modifier.rovingFocusItem(
+    showRing: Boolean,
+    ringColor: Color,
+    cornerRadius: Dp = 4.dp,
+    strokeWidth: Dp = 2.dp,
+): Modifier = this
+    .focusProperties { canFocus = false }
+    .accessibleFocusRing(showRing, ringColor, cornerRadius, strokeWidth)
+
 private val RovingFocusKeys = setOf(
     Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
     Key.MoveHome, Key.MoveEnd, Key.Enter, Key.NumPadEnter, Key.Spacebar,
