@@ -376,7 +376,7 @@ internal fun rememberMainTimelineWindow(
     } else {
         null
     }
-    return rememberDocumentTimelineWindow(
+    val timelineWindow = rememberDocumentTimelineWindow(
         controller = timelineController,
         currentPresetProvider = { currentPreset },
         suppressShortcutsProvider = isAnyTextInputActive,
@@ -404,11 +404,15 @@ internal fun rememberMainTimelineWindow(
             null
         },
         showStudioChrome = studioWorkspace.isAppBarActive,
-    ).also {
-        timelineWindowHolder = it
-        studioWorkspace.timelineWindow = it
-        it.suppressFocusRecoveryProvider = { isAnyTextInputActive() || studioWorkspace.chromeHasFocus }
+    )
+    // This root reads the holder and the workspace's timeline window above, so it keeps them only
+    // once the frame is applied: composition never writes state that it has read (#228).
+    SideEffect {
+        timelineWindowHolder = timelineWindow
+        studioWorkspace.timelineWindow = timelineWindow
+        timelineWindow.suppressFocusRecoveryProvider = { isAnyTextInputActive() || studioWorkspace.chromeHasFocus }
     }
+    return timelineWindow
 }
 
 @Composable

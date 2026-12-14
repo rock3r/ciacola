@@ -172,9 +172,11 @@ internal fun TimelineHeaderBand(
     // Keep the highlight on the same item when items come and go under it: activating a transition
     // hides the `+`, and steps, transitions or whole slides can be added or deleted while it is focused.
     val focusKeys = remember(focusItems) { focusItems.map { it.key } }
-    roving.reconcile(focusKeys)
-    RevealRovingHeaderItem(controller, roving, focusItems, surface)
-    val focusedItem = if (roving.hasFocus) focusItems.getOrNull(roving.current) else null
+    // Composition only reads where the highlight lands; the band's focus group moves it once the frame
+    // is applied, so this scope never writes the state it reads (#228).
+    val rovingIndex = roving.reconciled(focusKeys)
+    RevealRovingHeaderItem(controller, roving, focusItems, surface, rovingIndex)
+    val focusedItem = if (roving.hasFocus) focusItems.getOrNull(rovingIndex) else null
     fun focusIndexOf(key: String): Int = focusItems.indexOfFirst { it.key == key }
 
     // A keyboard-focused empty seam pops its `+` as hovering does.

@@ -126,8 +126,10 @@ internal fun RevealRovingHeaderItem(
     roving: RovingFocusState,
     items: List<HeaderFocusItem>,
     surface: TimelineSurface,
+    /** The highlighted index for [items]; see [RovingFocusState.reconciled]. */
+    index: Int,
 ) {
-    val item = items.getOrNull(roving.current)
+    val item = items.getOrNull(index)
     LaunchedEffect(item?.key, roving.hasFocus) {
         if (!roving.hasFocus || item == null) return@LaunchedEffect
         controller.viewport.revealHeaderRange(item.startMs, item.endMs, surface)

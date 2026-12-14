@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -43,21 +44,27 @@ class RovingFocusState {
     var hasFocus by mutableStateOf(false)
         internal set
 
-    /** The item keys the group saw last, to keep [current] on the same item when the items change. */
+    /** The item keys that [current] refers to. They change only after a frame is applied, never while composing. */
     private var lastKeys: List<Any>? = null
 
     /**
-     * Keeps [current] on the item it highlighted when the items change under it, for example rows
-     * that come and go while the group holds focus. If that item is gone, [current] is clamped to the
-     * new range. [rovingFocusGroup] calls it with its `itemKeys`; call it earlier in composition
-     * when items draw their highlight before the group's modifier is built.
+     * Where [current] lands when the items change to [keys]: on the item it highlighted, or clamped
+     * to the new range when that item is gone. It only reads, so composition can call it.
+     */
+    fun reconciled(keys: List<Any>): Int {
+        val previous = lastKeys
+        if (previous == null || previous == keys) return current
+        val kept = previous.getOrNull(current)?.let(keys::indexOf) ?: -1
+        return if (kept >= 0) kept else current.coerceIn(0, (keys.size - 1).coerceAtLeast(0))
+    }
+
+    /**
+     * Moves [current] to [reconciled] for [keys] and remembers [keys]. It writes state, so never call
+     * it while composing: [rovingFocusGroup] calls it after each frame is applied (#228).
      */
     fun reconcile(keys: List<Any>) {
-        val previous = lastKeys
+        val next = reconciled(keys)
         lastKeys = keys
-        if (previous == null || previous == keys) return
-        val kept = previous.getOrNull(current)?.let(keys::indexOf) ?: -1
-        val next = if (kept >= 0) kept else current.coerceIn(0, (keys.size - 1).coerceAtLeast(0))
         if (next != current) current = next
     }
 }
@@ -75,7 +82,9 @@ fun rememberRovingFocusState(): RovingFocusState = remember { RovingFocusState()
  * focused control (for example, a track list leaves `Space` to play and pause).
  *
  * Pass [itemKeys] (one stable key per item) when the items can change while the group holds focus:
- * the highlight then stays on the same item, or is clamped when that item is gone. Without keys, a
+ * the highlight then stays on the same item, or is clamped when that item is gone. The highlight
+ * moves once the frame is applied; read [RovingFocusState.reconciled] to know where it lands while
+ * composing. Without keys, a
  * highlight past the end is clamped on the next key press. `Enter` and `Space` never activate an
  * index outside `0 until count`.
  *
@@ -97,10 +106,11 @@ fun Modifier.rovingFocusGroup(
     itemLabel: (Int) -> String,
     onActivate: (index: Int, event: KeyEvent) -> Unit,
 ): Modifier {
-    if (itemKeys != null) state.reconcile(itemKeys)
-    val current = state.current
+    // Composition only reads where the highlight lands; the node moves it once the frame is applied (#228).
+    val current = if (itemKeys != null) state.reconciled(itemKeys) else state.current
     val position = if (current in 0 until count) "${itemLabel(current)}, ${current + 1} of $count" else null
-    return rovingFocusGroupNode(state, count, name, position, columns, enabled, startIndex, isItemEnabled, onOtherKey, leavesKey, onActivate)
+    val keysNode = if (itemKeys != null) RovingFocusKeysElement(state, itemKeys) else Modifier
+    return then(keysNode).rovingFocusGroupNode(state, count, name, position, columns, enabled, startIndex, isItemEnabled, onOtherKey, leavesKey, onActivate)
 }
 
 private fun Modifier.rovingFocusGroupNode(
@@ -186,3 +196,25 @@ private val RovingFocusKeys = setOf(
 /** A key-down of [RovingFocusKeys] without Alt, Ctrl or Meta (Shift is allowed). */
 private fun KeyEvent.isRovingFocusKey(): Boolean =
     type == KeyEventType.KeyDown && !isAltPressed && !isCtrlPressed && !isMetaPressed && key in RovingFocusKeys
+
+/** Moves the highlight of [state] to follow [keys] when the node is applied, not while composing (#228). */
+private class RovingFocusKeysElement(
+    private val state: RovingFocusState,
+    private val keys: List<Any>,
+) : ModifierNodeElement<RovingFocusKeysNode>() {
+    override fun create(): RovingFocusKeysNode {
+        state.reconcile(keys)
+        return RovingFocusKeysNode()
+    }
+
+    override fun update(node: RovingFocusKeysNode) {
+        state.reconcile(keys)
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is RovingFocusKeysElement && other.state === state && other.keys == keys
+
+    override fun hashCode(): Int = 31 * System.identityHashCode(state) + keys.hashCode()
+}
+
+private class RovingFocusKeysNode : Modifier.Node()

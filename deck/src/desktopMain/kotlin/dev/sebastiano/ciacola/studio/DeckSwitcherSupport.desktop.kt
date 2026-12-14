@@ -24,6 +24,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -602,22 +604,36 @@ fun DeckSwitcherDropdown(
  *    (slide navigation, [shortcutBindings]), so they work whatever holds focus.
  */
 class DeckMenuWindow(
-    var activeDeckProvider: () -> DeckEntry,
-    var onSelectDeck: (DeckEntry) -> Unit,
-    var animaticProvider: () -> Animatic,
-    var isTextInputActiveProvider: () -> Boolean,
-    var isStudioOpenProvider: () -> Boolean,
-    var keyboardController: DocumentKeyboardCaptureController? = null,
-    var onBeforeNavigate: () -> Unit = {},
+    activeDeckProvider: () -> DeckEntry,
+    onSelectDeck: (DeckEntry) -> Unit,
+    animaticProvider: () -> Animatic,
+    isTextInputActiveProvider: () -> Boolean,
+    isStudioOpenProvider: () -> Boolean,
+    keyboardController: DocumentKeyboardCaptureController? = null,
+    onBeforeNavigate: () -> Unit = {},
+    shortcutBindings: Modifier = Modifier,
+    entries: List<DeckEntry> = DeckCatalog.entries,
+    entriesProvider: (() -> List<DeckEntry>)? = null,
+) : EaselWindow {
+    // Snapshot state, so the decorator and the menu recompose when [rememberDeckMenuWindow] changes
+    // them after a frame is applied (#228). Lambdas compare by identity: they have no other equality.
+    var activeDeckProvider: () -> DeckEntry by mutableStateOf(activeDeckProvider, referentialEqualityPolicy())
+    var onSelectDeck: (DeckEntry) -> Unit by mutableStateOf(onSelectDeck, referentialEqualityPolicy())
+    var animaticProvider: () -> Animatic by mutableStateOf(animaticProvider, referentialEqualityPolicy())
+    var isTextInputActiveProvider: () -> Boolean by mutableStateOf(isTextInputActiveProvider, referentialEqualityPolicy())
+    var isStudioOpenProvider: () -> Boolean by mutableStateOf(isStudioOpenProvider, referentialEqualityPolicy())
+    var keyboardController: DocumentKeyboardCaptureController? by mutableStateOf(keyboardController, referentialEqualityPolicy())
+    var onBeforeNavigate: () -> Unit by mutableStateOf(onBeforeNavigate, referentialEqualityPolicy())
+
     /**
      * The window's other keymap bindings (Studio commands, the Escape chain, the stage authoring
      * keys, the presenter's stage keys), applied with the navigation bindings at the window's focus
      * root. The navigation bindings are nearer, so their Esc (leaving a keyboard specimen) comes first.
      */
-    var shortcutBindings: Modifier = Modifier,
-    var entries: List<DeckEntry> = DeckCatalog.entries,
-    var entriesProvider: (() -> List<DeckEntry>)? = null,
-) : EaselWindow {
+    var shortcutBindings: Modifier by mutableStateOf(shortcutBindings)
+    var entries: List<DeckEntry> by mutableStateOf(entries)
+    var entriesProvider: (() -> List<DeckEntry>)? by mutableStateOf(entriesProvider, referentialEqualityPolicy())
+
     override val name: String = "Deck"
     override var visible: Boolean = false
     internal var deckIdState by mutableStateOf(activeDeckProvider().id)
@@ -695,31 +711,36 @@ fun rememberDeckMenuWindow(
     shortcutBindings: Modifier = Modifier,
     entries: List<DeckEntry> = DeckCatalog.entries,
     entriesProvider: (() -> List<DeckEntry>)? = null,
-): DeckMenuWindow = remember {
-    DeckMenuWindow(
-        activeDeckProvider = activeDeckProvider,
-        onSelectDeck = onSelectDeck,
-        animaticProvider = animaticProvider,
-        isTextInputActiveProvider = isTextInputActiveProvider,
-        isStudioOpenProvider = isStudioOpenProvider,
-        keyboardController = keyboardController,
-        onBeforeNavigate = onBeforeNavigate,
-        shortcutBindings = shortcutBindings,
-        entries = entries,
-        entriesProvider = entriesProvider,
-    )
-}.also {
-    it.activeDeckProvider = activeDeckProvider
-    it.deckIdState = activeDeckProvider().id
-    it.onSelectDeck = onSelectDeck
-    it.animaticProvider = animaticProvider
-    it.isTextInputActiveProvider = isTextInputActiveProvider
-    it.isStudioOpenProvider = isStudioOpenProvider
-    it.keyboardController = keyboardController
-    it.onBeforeNavigate = onBeforeNavigate
-    it.shortcutBindings = shortcutBindings
-    it.entries = entries
-    it.entriesProvider = entriesProvider
+): DeckMenuWindow {
+    val window = remember {
+        DeckMenuWindow(
+            activeDeckProvider = activeDeckProvider,
+            onSelectDeck = onSelectDeck,
+            animaticProvider = animaticProvider,
+            isTextInputActiveProvider = isTextInputActiveProvider,
+            isStudioOpenProvider = isStudioOpenProvider,
+            keyboardController = keyboardController,
+            onBeforeNavigate = onBeforeNavigate,
+            shortcutBindings = shortcutBindings,
+            entries = entries,
+            entriesProvider = entriesProvider,
+        )
+    }
+    // The window changes once the frame is applied, never while composing (#228).
+    SideEffect {
+        window.activeDeckProvider = activeDeckProvider
+        window.deckIdState = activeDeckProvider().id
+        window.onSelectDeck = onSelectDeck
+        window.animaticProvider = animaticProvider
+        window.isTextInputActiveProvider = isTextInputActiveProvider
+        window.isStudioOpenProvider = isStudioOpenProvider
+        window.keyboardController = keyboardController
+        window.onBeforeNavigate = onBeforeNavigate
+        window.shortcutBindings = shortcutBindings
+        window.entries = entries
+        window.entriesProvider = entriesProvider
+    }
+    return window
 }
 
 /** The keymap's `Switch to Deck N` binding for the deck at [index] (`⌥⌘1` / `Ctrl+Alt+1`). */

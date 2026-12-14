@@ -469,18 +469,40 @@ class StudioWorkspaceController(
         newSyncController: DocumentSyncController?,
         newKeyboardController: DocumentKeyboardCaptureController? = keyboardController,
     ) {
+        swapControllers(
+            newStore, newTimelineController, newElementController, newThemeController, newLintController,
+            newSyncController, newKeyboardController,
+        )
+        insightsController?.bindLintController(newLintController)
+        bindControllerHooks()
+    }
+
+    /**
+     * Points the workspace at the open deck's store and controllers. It writes only this
+     * workspace's snapshot state, as `rememberUpdatedState` does, so Studio's root calls it while
+     * composing, before anything reads them. The root then calls [bindControllerHooks] once the frame
+     * is applied, because the hooks are plain fields (#228).
+     */
+    internal fun swapControllers(
+        newStore: DeckDocumentStore,
+        newTimelineController: DocumentTimelineController,
+        newElementController: DocumentElementInspectorController,
+        newThemeController: DocumentThemeInspectorController,
+        newLintController: DocumentDeckLintController,
+        newSyncController: DocumentSyncController?,
+        newKeyboardController: DocumentKeyboardCaptureController?,
+    ) {
         store = newStore
         timelineController = newTimelineController
         elementController = newElementController
         themeController = newThemeController
         lintController = newLintController
-        insightsController?.bindLintController(newLintController)
         syncController = newSyncController
         keyboardController = newKeyboardController
-        bindControllerHooks()
     }
 
-    private fun bindControllerHooks() {
+    /** Wires undo, redo, gesture and slide-menu hooks into the current controllers. */
+    internal fun bindControllerHooks() {
         val tl = timelineController
         val el = elementController
         val th = themeController

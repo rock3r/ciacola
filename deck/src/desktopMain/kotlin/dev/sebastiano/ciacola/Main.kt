@@ -48,7 +48,6 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
-import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
@@ -83,7 +82,7 @@ import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
 import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
-import dev.sebastiano.ciacola.studio.bindLintWindowInsights
+import dev.sebastiano.ciacola.studio.rememberStudioDeckLintWindow
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
@@ -125,7 +124,6 @@ import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
 import dev.sebastiano.ciacola.studio.saveSpeakerNote
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
-import dev.sebastiano.ciacola.studio.wireReviewAndWorkspaceCallbacks
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
 import dev.sebastiano.ciacola.theme.parseReducedMotionEnv
@@ -283,10 +281,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         resolveDeckFilePath(deckSource, workspaceRoot)
     }
     val reviewStore = remember(deckStoryboardDir, workspaceRoot) {
-        ReviewCommentStore(storyboardDir = deckStoryboardDir, workspaceRoot = workspaceRoot)
-    }.also {
-        it.defaultDeckId = activeDeck.id
-        it.defaultDeckFilePath = resolvedDeckFilePath
+        ReviewCommentStore(deckStoryboardDir, workspaceRoot, defaultDeckId = activeDeck.id, defaultDeckFilePath = resolvedDeckFilePath)
+    }
+    SideEffect {
+        reviewStore.defaultDeckId = activeDeck.id
+        reviewStore.defaultDeckFilePath = resolvedDeckFilePath
     }
     DisposableEffect(reviewStore) {
         launch.safeExit.reviewStore = reviewStore
@@ -431,21 +430,16 @@ private fun ApplicationScope.CiacolaStudioApplication(
             keyboardController = keyboardController,
             initialInspectorWidthDp = loadPersistedInspectorWidthDp(rootStoryboardDir),
             initialSpeakerNotesSplitFraction = loadPersistedSpeakerNotesSplitFraction(rootStoryboardDir),
-        )
+        ).also {
+            // Set up once on the new workspace, before anything reads it.
+            it.isPresenterVisibleProvider = isPresenterVisibleProvider
+            dev.sebastiano.ciacola.studio.bindInspectorLayoutPersistence(it, rootStoryboardDir)
+            dev.sebastiano.ciacola.studio.bindWarmUpNoticePersistence(it, rootStoryboardDir)
+        }
     }.also {
-        it.updateBindings(
-            newStore = store,
-            newTimelineController = timelineController,
-            newElementController = elementController,
-            newThemeController = themeController,
-            newLintController = lintController,
-            newSyncController = syncController,
-            newKeyboardController = keyboardController,
-        )
-        it.isPresenterVisibleProvider = isPresenterVisibleProvider
-        dev.sebastiano.ciacola.studio.bindInspectorLayoutPersistence(it, rootStoryboardDir)
-        dev.sebastiano.ciacola.studio.bindWarmUpNoticePersistence(it, rootStoryboardDir)
+        it.swapControllers(store, timelineController, elementController, themeController, lintController, syncController, keyboardController)
     }
+    SideEffect { studioWorkspace.bindControllerHooks() }
     // Studio's window-global commands, bound in every window that serves them (#329).
     val studioCommandKeys = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) }
     val insightsController = dev.sebastiano.ciacola.studio.rememberStudioInsightsController(lintController, studioWorkspace)
@@ -512,8 +506,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
             storyboard = { liveStoryboard },
         )
     }
-    animaticRef[0] = animatic
-    renderPipelines.animaticBox.animatic = animatic
+    SideEffect {
+        animaticRef[0] = animatic
+        renderPipelines.animaticBox.animatic = animatic
+    }
 
     TimelineAnimaticSyncEffects(
         timelineController = timelineController,
@@ -717,7 +713,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         },
     )
 
-    val isAnyTextInputActive = {
+    // One lambda for the whole session: the plain fields it is handed to never keep an old one (#228).
+    val isAnyTextInputActive = rememberLatestProvider {
         textInputTracker.hasFocusedTextInput ||
             elementController.textInputHasFocus ||
             elementController.inlineEditingNodeId != null ||
@@ -726,15 +723,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             presenterWindowHolder?.controller?.jumpDialogOpen == true ||
             presenterWindowHolder?.controller?.isEditingNotes == true
     }
-    studioWorkspace.isTextInputActiveProvider = isAnyTextInputActive
-    studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
-    studioWorkspace.inlineEditBlockedProvider = {
-        studioWorkspace.themeSheetOpen || studioWorkspace.insightsSettingsOpen || reviewStageCoordinator.inspectModeEnabled ||
-            reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
-    }
-    studioWorkspace.onTogglePresenter = { presenterWindowHolder?.let { it.visible = !it.visible } }
-    studioWorkspace.isPresenterOpenProvider = { presenterWindowHolder?.visible == true }
-    studioWorkspace.onSelectDeckByIndex = { idx ->
+    val selectDeckByIndex: (Int) -> Unit = { idx ->
         catalogRefreshCoordinator.launchActionRefresh(
             scope = appScope,
             forceRefresh = true,
@@ -780,8 +769,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
     }
 
     val lintWindowRef = remember { CommittedWindowRef<DocumentDeckLintWindow>() }
-    val lintWindow = rememberDocumentDeckLintWindow(
+    val lintWindow = rememberStudioDeckLintWindow(
         controller = lintController,
+        insightsController = insightsController,
+        workspace = studioWorkspace,
         isDarkProvider = { isDarkTheme },
         currentSlideIndexProvider = {
             animatic.presentedDocumentSlideIndex(store.document, activeNonSkipped) ?: animatic.presentedLocation().first
@@ -789,22 +780,12 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onJumpToIssue = { issue ->
             dev.sebastiano.ciacola.studio.selectLintIssueOnStage(issue, animatic, studioWorkspace, store.document, appScope)
         },
-        isLinterShownProvider = { studioWorkspace.isLinterVisible },
-        onToggleLinter = { studioWorkspace.toggleDeckLinter() },
         commandBindings = studioCommandKeys,
         auditScope = appScope,
         onSendToReview = sendIssueToReview,
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() } },
-    ).also {
-        bindLintWindowInsights(it, insightsController, studioWorkspace)
-        lintWindowRef.carryVisibilityTo(it)
-    }
+    ).also { lintWindowRef.carryVisibilityTo(it) }
     SideEffect { lintWindowRef.current = lintWindow }
-
-    studioWorkspace.designSidecarVisibleProvider = { themeWindow.visible }
-    studioWorkspace.setDesignSidecarVisible = { themeWindow.visible = it }
-    studioWorkspace.lintSidecarVisibleProvider = { lintWindow.visible }
-    studioWorkspace.setLintSidecarVisible = { lintWindow.visible = it }
 
     val timelineWindow = rememberMainTimelineWindow(
         studioWorkspace = studioWorkspace,
@@ -917,16 +898,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }
     }
     val isAudiencePresentingProvider = remember(studioWorkspace) { { studioWorkspace.isAudiencePresenting } }
-    wireReviewAndWorkspaceCallbacks(
-        reviewStageCoordinator = reviewStageCoordinator,
-        stageInspectionRegistry = stageInspectionRegistry,
-        studioWorkspace = studioWorkspace,
-        reviewWindowHolderProvider = { reviewWindowRef.current },
-        appScope = appScope,
-        isAnyTextInputActive = isAnyTextInputActive,
-        documentRevision = { store.revision },
-        closeAuthoringChrome = ::closeAuthoringChrome,
-        restoreStageFocus = restoreStageFocus,
+    BindStudioRootCallbacks(
+        studioWorkspace, reviewStageCoordinator, stageInspectionRegistry, reviewWindowRef, themeWindow, lintWindow,
+        presenterWindowProvider = { presenterWindowHolder }, isAnyTextInputActive = isAnyTextInputActive,
+        documentRevision = { store.revision }, onSelectDeckByIndex = selectDeckByIndex,
+        closeAuthoringChrome = ::closeAuthoringChrome, restoreStageFocus = restoreStageFocus, appScope = appScope,
     )
 
     val studioCommands = StudioMenuActions(
@@ -1004,7 +980,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         issuesDock = if (timelineWindow.dockedInStoryWindow) null else {
             { StudioIssuesDock(studioWorkspace, animatic, appScope, onSendToReview = sendIssueToReview) }
         },
-    ).also { it.warmUp = presentationWarmUp }
+    )
+    SideEffect { shellWindow.warmUp = presentationWarmUp }
 
     val deckMenuWindow = rememberDeckMenuWindow(
         activeDeckProvider = { activeDeck },
