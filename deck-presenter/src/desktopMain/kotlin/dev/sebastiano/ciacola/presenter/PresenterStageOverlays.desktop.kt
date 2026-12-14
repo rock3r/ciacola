@@ -5,25 +5,22 @@ package dev.sebastiano.ciacola.presenter
 import dev.sebastiano.ciacola.ui.studioStatusInks
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
@@ -33,21 +30,16 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
-import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.colorPalette
-import org.jetbrains.jewel.ui.typography
-import org.jetbrains.jewel.ui.component.DefaultButton
+import org.jetbrains.jewel.ui.component.DefaultWarningBanner
 
 @Immutable
 data class PresenterStatusPalette(
@@ -103,11 +95,15 @@ fun rememberPresenterStatusPalette(): PresenterStatusPalette {
     }
 }
 
+/**
+ * The pre-show check: a stock Jewel warning banner across the dashboard that names the open authoring
+ * tools, with a Close Tools link when Presenter can close them (#214). The full line and what Close
+ * Tools does are in the text's tooltip.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PreShowReadinessBanner(
     readiness: ReadinessStatus,
-    palette: PresenterStatusPalette,
     onEnterCleanShowMode: () -> Unit,
 ) {
     val activeItems = buildList {
@@ -118,49 +114,32 @@ internal fun PreShowReadinessBanner(
             if (readiness.inspectOpen) add(StudioKeymap.Default.labelWithShortcut("Review Inspect", StudioActions.ReviewInspect))
         }
     }
-    val summary = activeItems.joinToString(" · ")
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(palette.warningBannerBg)
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .testTag("ciacola-presenter-readiness-banner"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f).padding(end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val text = "Pre-show check — open tools: ${activeItems.joinToString(" · ")}"
+    // Jewel 0.42 remembers banner link actions from the first composition only, so the link reads
+    // the latest callback through state.
+    val latestOnClean by rememberUpdatedState(onEnterCleanShowMode)
+    val closable = readiness.hasClosableAuthoringTools
+    key(closable) {
+        DefaultWarningBanner(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("ciacola-presenter-readiness-banner"),
+            linkActions = if (closable) {
+                { action(CLOSE_TOOLS_LABEL) { latestOnClean() } }
+            } else {
+                null
+            },
         ) {
-            Icon(
-                key = AllIconsKeys.General.Warning,
-                contentDescription = "Pre-show readiness warning",
-                modifier = Modifier.size(15.dp),
-            )
-            Text(
-                text = "Pre-show check — open tools: $summary",
-                style = JewelTheme.typography.small.copy(fontWeight = FontWeight.Medium),
-                color = palette.warningBannerInk,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        if (readiness.hasClosableAuthoringTools) {
-            Tooltip(tooltip = { Text("Close all open Studio, Design System, Linter, and Inspect panels") }) {
-                DefaultButton(
-                    onClick = onEnterCleanShowMode,
-                    modifier = Modifier.testTag("ciacola-presenter-clean-show-button"),
-                    textStyle = JewelTheme.typography.small,
-                ) {
-                    Text("Close Tools", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+            val detail = if (closable) "$text\n$CLOSE_TOOLS_DETAIL" else text
+            Tooltip(tooltip = { Text(detail) }) {
+                Text(text = text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
+
+internal const val CLOSE_TOOLS_LABEL = "Close Tools"
+private const val CLOSE_TOOLS_DETAIL = "Close Tools closes all open Studio, Design System, Linter, and Inspect panels."
 
 @Composable
 internal fun PresenterStageDecorator(

@@ -168,7 +168,6 @@ fun PresenterDashboard(
             if (readiness.hasAnyHazard) {
                 PreShowReadinessBanner(
                     readiness = readiness,
-                    palette = palette,
                     onEnterCleanShowMode = { controller.enterCleanShowMode() },
                 )
                 Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
