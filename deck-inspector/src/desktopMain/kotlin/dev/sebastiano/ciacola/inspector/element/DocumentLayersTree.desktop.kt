@@ -29,7 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -102,11 +104,13 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.ProvideSearchMatchState
 import org.jetbrains.jewel.ui.component.SpeedSearchArea
+import org.jetbrains.jewel.ui.component.SpeedSearchState
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.component.rememberSpeedSearchState
 import org.jetbrains.jewel.ui.component.search.highlightSpeedSearchMatches
 import org.jetbrains.jewel.ui.component.search.highlightTextSearch
+import org.jetbrains.jewel.ui.component.styling.SearchMatchStyle
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 private const val LAYER_ROW_HEIGHT_DP = 22
@@ -119,21 +123,28 @@ internal fun layersTreeHeightDp(rowCount: Int): Int {
 }
 
 /**
- * One visible row of the Layers tree, with its display name and type label already resolved.
+ * One visible row of the Layers tree: what it shows that does not depend on the build step.
  *
- * Everything a row shows that depends on the build step is resolved here, so a row never reads the
- * build step itself. A scrub that crosses build steps recomposes only the rows that change.
+ * The rows change only with the slide or the collapsed set. What a row shows on the current build
+ * step is a separate [LayerBeatState], so a scrub that crosses build steps changes no row. It
+ * recomposes only the rows whose [LayerBeatState] changes, and neither the tree nor the lazy list.
  */
+@Immutable
 internal data class LayerRow(
     val node: NodeSpec,
     val depth: Int,
     val hasChildren: Boolean,
-    val presentOnBeat: Boolean,
     val firstBeat: Int,
-    val name: String,
     val typeLabel: String,
-    /** Whether the row offers `Go to Build N` (on hover or selection): absent here, present on [firstBeat]. */
-    val offersGoToBuild: Boolean = false,
+)
+
+/** What one Layers row shows on one build step. */
+@Immutable
+internal data class LayerBeatState(
+    val name: String,
+    val presentOnBeat: Boolean,
+    /** Whether the row offers `Go to Build N` (on hover or selection): absent here, present on its first beat. */
+    val offersGoToBuild: Boolean,
 )
 
 /** The name a Layers row shows for [node] on [beat]: resolved at that build step, specimens by label. */
@@ -146,37 +157,65 @@ internal fun layerRowName(node: NodeSpec, beat: Int, specimens: DeckSpecimenRegi
     )
 }
 
-/**
- * Flattens [nodes] into Layers rows, skipping the children of [collapsed] containers. Each row's name
- * is resolved here once, so recomposing the tree (selection, hover, focus) resolves nothing (#235).
- */
-internal fun buildLayerRows(
-    nodes: List<NodeSpec>,
-    beat: Int,
-    collapsed: Set<String>,
-    specimens: DeckSpecimenRegistry,
-): List<LayerRow> {
+/** Flattens [nodes] into Layers rows, skipping the children of [collapsed] containers. */
+internal fun buildLayerRows(nodes: List<NodeSpec>, collapsed: Set<String>): List<LayerRow> {
     val out = ArrayList<LayerRow>()
-    fun visit(list: List<NodeSpec>, depth: Int, parentPresent: Boolean) {
+    fun visit(list: List<NodeSpec>, depth: Int) {
         for (node in list) {
-            val present = parentPresent && JsonMergePatch.isNodePresentAtBeat(node, beat)
             val children = node.children
-            val firstBeat = InspectorDisplayNames.firstPresentBeat(node)
             out += LayerRow(
                 node = node,
                 depth = depth,
                 hasChildren = children.isNotEmpty(),
-                presentOnBeat = present,
-                firstBeat = firstBeat,
-                name = layerRowName(node, beat, specimens),
+                firstBeat = InspectorDisplayNames.firstPresentBeat(node),
                 typeLabel = InspectorDisplayNames.nodeTypeLabel(node),
-                offersGoToBuild = !present && firstBeat != beat,
             )
-            if (children.isNotEmpty() && node.id !in collapsed) visit(children, depth + 1, present)
+            if (children.isNotEmpty() && node.id !in collapsed) visit(children, depth + 1)
         }
     }
-    visit(nodes, 0, true)
+    visit(nodes, 0)
     return out
+}
+
+/**
+ * What each of [rows] shows on [beat], by node ID. A row is present when its node and every container
+ * above it are. Each row's name is resolved here once (#235).
+ */
+internal fun buildLayerBeatStates(rows: List<LayerRow>, beat: Int, specimens: DeckSpecimenRegistry): Map<String, LayerBeatState> {
+    val out = LinkedHashMap<String, LayerBeatState>(rows.size * 2)
+    // The rows are in tree order, so the last row seen one level up is the container of this one.
+    val presentAtDepth = ArrayList<Boolean>()
+    for (row in rows) {
+        val parentPresent = row.depth == 0 || presentAtDepth.getOrElse(row.depth - 1) { true }
+        val present = parentPresent && JsonMergePatch.isNodePresentAtBeat(row.node, beat)
+        while (presentAtDepth.size <= row.depth) presentAtDepth += true
+        presentAtDepth[row.depth] = present
+        out[row.node.id] = LayerBeatState(
+            name = layerRowName(row.node, beat, specimens),
+            presentOnBeat = present,
+            offersGoToBuild = !present && row.firstBeat != beat,
+        )
+    }
+    return out
+}
+
+/**
+ * Keeps the [LayerBeatState]s of one set of rows for each build step already shown, so a scrub back
+ * and forth over a slide resolves each node once per build step, not once per crossing.
+ */
+internal class LayerBeatStatesCache {
+    private var rows: List<LayerRow>? = null
+    private var specimens: DeckSpecimenRegistry? = null
+    private val byBeat = HashMap<Int, Map<String, LayerBeatState>>()
+
+    fun statesAt(rows: List<LayerRow>, beat: Int, specimens: DeckSpecimenRegistry): Map<String, LayerBeatState> {
+        if (rows !== this.rows || specimens !== this.specimens) {
+            byBeat.clear()
+            this.rows = rows
+            this.specimens = specimens
+        }
+        return byBeat.getOrPut(beat) { buildLayerBeatStates(rows, beat, specimens) }
+    }
 }
 
 internal fun buildLabel(beat: Int): String = if (beat <= 0) "Base" else "Build $beat"
@@ -232,12 +271,27 @@ internal fun DocumentLayersTree(
     val slide = activeSlide ?: return
     val collapsed = remember(slide.id) { mutableStateMapOf<String, Boolean>() }
     val currentSpecimens by rememberUpdatedState(specimens)
-    // Every input is snapshot state, so the rows, and each node's resolved name, are rebuilt once per
-    // change of the slide, the build step, the collapsed set or the specimens, never per recomposition.
+    // Every input is snapshot state, so the rows are rebuilt once per change of the slide or the
+    // collapsed set, never per recomposition. They do not depend on the build step.
     val rowsState = remember(controller, collapsed) {
         derivedStateOf(structuralEqualityPolicy()) {
-            val nodes = activeSlide?.nodes.orEmpty()
-            buildLayerRows(nodes, controller.activeBeat, collapsed.filterValues { it }.keys, currentSpecimens)
+            buildLayerRows(activeSlide?.nodes.orEmpty(), collapsed.filterValues { it }.keys)
+        }
+    }
+    // What each row shows on the build step, with each node's resolved name. The tree does not read
+    // it: each row reads its own entry, so a scrub recomposes only the rows whose entry changes.
+    val beatStates = remember(controller, rowsState) {
+        val cache = LayerBeatStatesCache()
+        derivedStateOf(structuralEqualityPolicy()) {
+            cache.statesAt(rowsState.value, controller.activeBeat, currentSpecimens)
+        }
+    }
+    // The names change with the build step only when a build changes a text: the tree, its speed
+    // search and its focus label read them, not the dimming that changes on every build step.
+    val names by remember(beatStates) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val states = beatStates.value
+            rowsState.value.map { states[it.node.id]?.name.orEmpty() }
         }
     }
     // A plain value, not a delegate: the lazy list and the key handlers capture the rows this
@@ -274,7 +328,7 @@ internal fun DocumentLayersTree(
             val menuScope = rememberCoroutineScope()
             val rowKeys = remember(rows) { rows.map { it.node.id } }
             val escapeLatch = remember { EscapeHoldLatch() }
-            LayersSpeedSearchSync(speedSearch, rows, roving)
+            LayersSpeedSearchSync(speedSearch, names, roving)
             RevealHighlightedLayer(roving, listState, rowPx, motion)
             RevealSelectedLayer(controller, rowsState, collapsed, roving, listState, rowPx, motion)
             LaunchedEffect(roving.hasFocus) { if (!roving.hasFocus) speedSearch.hideSearch() }
@@ -316,15 +370,16 @@ internal fun DocumentLayersTree(
                             }
                         },
                         itemKeys = rowKeys,
-                        itemLabel = { rows[it].name },
+                        itemLabel = { names.getOrElse(it) { "" } },
                     ) { index, event -> controller.selectNode(rows[index].node.id, additive = event.isShiftPressed) }
                     .testTag("ciacola-doc-layers-list")
                     .padding(end = 10.dp),
             ) {
                 itemsIndexed(rows, key = { _, row -> row.node.id }, contentType = { _, _ -> LayerRowContentType }) { index, row ->
-                    ProvideSearchMatchState(speedSearch, row.name, searchMatchStyle) {
-                        LayerTreeRow(controller, row, index, roving, collapsed, accent, ring, menuRequest)
-                    }
+                    LayerTreeItem(
+                        controller, row, index, beatStates, speedSearch, searchMatchStyle,
+                        roving, collapsed, accent, ring, menuRequest,
+                    )
                 }
             }
             if (rows.size * LAYER_ROW_HEIGHT_DP > LAYERS_MAX_HEIGHT_DP) {
@@ -339,15 +394,51 @@ internal fun DocumentLayersTree(
 
 private const val LayerRowContentType = "layer"
 
+/** A stand-in for a row with no [LayerBeatState]. Every row has one, so the tree never shows this. */
+private val UnresolvedLayerBeatState = LayerBeatState(name = "", presentOnBeat = true, offersGoToBuild = false)
+
+/**
+ * One lazy list item: picks this row's [LayerBeatState] out of [beatStates]. The pick is derived, so
+ * a build step change that leaves this row as it was does not recompose it.
+ */
+@OptIn(ExperimentalJewelApi::class)
+@Composable
+private fun LayerTreeItem(
+    controller: DocumentElementInspectorController,
+    row: LayerRow,
+    index: Int,
+    beatStates: State<Map<String, LayerBeatState>>,
+    speedSearch: SpeedSearchState,
+    searchMatchStyle: SearchMatchStyle,
+    roving: RovingFocusState,
+    collapsed: SnapshotStateMap<String, Boolean>,
+    accent: Color,
+    ring: Color,
+    menuRequest: MutableState<String?>,
+) {
+    val id = row.node.id
+    val beat = remember(beatStates, id) {
+        derivedStateOf(structuralEqualityPolicy()) { beatStates.value[id] ?: UnresolvedLayerBeatState }
+    }
+    // The name rarely changes with the build step; the dimming does, and only the row reads that.
+    val name by remember(beat) { derivedStateOf { beat.value.name } }
+    ProvideSearchMatchState(speedSearch, name, searchMatchStyle) {
+        LayerTreeRow(controller, row, name, beat, index, roving, collapsed, accent, ring, menuRequest)
+    }
+}
+
 /**
  * One Layers row. Its own scope: hovering, selecting or moving the ring recomposes rows, not the tree.
- * It does not read the build step: [LayerRow] carries what the row shows on it (#553 follow-up).
+ * Its body does not read the build step: only the part inside the tooltip that dims the row and
+ * offers `Go to Build N` reads [beat], so the context menu area and the tooltip skip on a scrub.
  */
 @OptIn(ExperimentalJewelApi::class)
 @Composable
 private fun LayerTreeRow(
     controller: DocumentElementInspectorController,
     row: LayerRow,
+    name: String,
+    beat: State<LayerBeatState>,
     index: Int,
     roving: RovingFocusState,
     collapsed: SnapshotStateMap<String, Boolean>,
@@ -363,7 +454,6 @@ private fun LayerTreeRow(
     val isSelected = node.id in controller.selectedNodeIds
     val isPrimary = node.id == controller.selectedNodeId
     val typeLabel = row.typeLabel
-    val name = row.name
     val rowInteraction = remember(node.id) { MutableInteractionSource() }
     val rowHovered by rowInteraction.collectIsHoveredAsState()
     val menuState = remember(node.id) { ContextMenuState() }
@@ -377,9 +467,9 @@ private fun LayerTreeRow(
             menuState.status = ContextMenuState.Status.Open(Rect(anchor, Size.Zero))
         }
     }
-    CiacolaContextMenuArea(
-        state = menuState,
-        entries = {
+    // Built when the menu opens, from the selection and the build step at that moment.
+    val menuEntries = remember(controller, row, beat) {
+        {
             val targetIds = if (node.id in controller.selectedNodeIds) {
                 controller.selectedNodeIds
             } else {
@@ -387,13 +477,16 @@ private fun LayerTreeRow(
             }
             joinContextMenuSections(
                 listOf(
-                    goToBuildMenuEntries(controller, row),
+                    goToBuildMenuEntries(controller, row, beat.value),
                     DocumentElementArrangeOps.buildNodeContextMenuEntries(controller, targetIds),
                 ),
             )
-        },
-    ) {
+        }
+    }
+    CiacolaContextMenuArea(state = menuState, entries = menuEntries) {
         InspectorTooltip("$name · $typeLabel") {
+            // Read here, not in the row's body: a build step change recomposes only this content.
+            val onBeat = beat.value
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -470,7 +563,7 @@ private fun LayerTreeRow(
                             selected = isSelected
                             contentDescription = "$name, $typeLabel"
                             val rowState = buildList {
-                                if (!row.presentOnBeat) add("hidden on current build step")
+                                if (!onBeat.presentOnBeat) add("hidden on current build step")
                                 if (row.hasChildren) add(if (collapsed[node.id] == true) "collapsed" else "expanded")
                             }.joinToString(", ")
                             if (rowState.isNotEmpty()) {
@@ -478,7 +571,7 @@ private fun LayerTreeRow(
                             }
                             onClick { controller.selectNode(node.id); true }
                         }
-                        .alpha(if (row.presentOnBeat) 1f else 0.45f)
+                        .alpha(if (onBeat.presentOnBeat) 1f else 0.45f)
                         .testTag("ciacola-doc-node-item-${node.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -497,7 +590,7 @@ private fun LayerTreeRow(
                     )
                 }
                 // Dimming already says "absent"; the link only appears on hover or selection.
-                if (row.offersGoToBuild && (rowHovered || isSelected)) {
+                if (onBeat.offersGoToBuild && (rowHovered || isSelected)) {
                     GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${node.id}")
                 }
             }
@@ -507,9 +600,13 @@ private fun LayerTreeRow(
 
 
 /** `Go to Build N` for a row whose layer is absent on the current build step, as its link offers. */
-private fun goToBuildMenuEntries(controller: DocumentElementInspectorController, row: LayerRow): List<CiacolaContextMenuEntry> {
+private fun goToBuildMenuEntries(
+    controller: DocumentElementInspectorController,
+    row: LayerRow,
+    onBeat: LayerBeatState,
+): List<CiacolaContextMenuEntry> {
     val navigate = controller.onNavigateToBeat ?: return emptyList()
-    if (!row.offersGoToBuild) return emptyList()
+    if (!onBeat.offersGoToBuild) return emptyList()
     return listOf(
         CiacolaContextMenuEntry.Action(
             label = "Go to ${buildLabel(row.firstBeat)}",

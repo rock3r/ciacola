@@ -330,8 +330,10 @@ class ScrubNodeRecompositionSpectreTest {
 
         /**
          * Recompose scopes one scrub pass may enter. A pass entered about 24,400 while the stage
-         * chrome recomposed one box per node on every segment, and about 21,200 after.
+         * chrome recomposed one box per node on every segment, and about 21,200 after. It entered
+         * about 18,050 while the Layers tree and its rows in view recomposed on every build step
+         * change, and about 17,300 after.
          */
-        const val MAX_SCRUB_SCOPES = 22_500
+        const val MAX_SCRUB_SCOPES = 17_700
     }
 }
