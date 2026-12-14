@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -187,12 +188,17 @@ internal fun TimelineHeaderBand(
         }?.key
     }
 
-    var lastHoveredEmptyKey by remember { mutableStateOf<String?>(null) }
-    if (hoveredEmptyKey != null) lastHoveredEmptyKey = hoveredEmptyKey
-    var lastSelectedEmptyKey by remember { mutableStateOf<String?>(null) }
-    if (selectedEmptyKey != null) lastSelectedEmptyKey = selectedEmptyKey
-    var lastHoveredExistingKey by remember { mutableStateOf<String?>(null) }
-    if (hoveredExistingKey != null) lastHoveredExistingKey = hoveredExistingKey
+    // The seam that each spring animates back from keeps its key after the pointer or selection
+    // leaves it. The keys are kept after each frame is applied, never written during composition (#228).
+    val lastKeys = remember { LastSeamKeys() }
+    val lastHoveredEmptyKey = hoveredEmptyKey ?: lastKeys.hoveredEmpty
+    val lastSelectedEmptyKey = selectedEmptyKey ?: lastKeys.selectedEmpty
+    val lastHoveredExistingKey = hoveredExistingKey ?: lastKeys.hoveredExisting
+    SideEffect {
+        lastKeys.hoveredEmpty = lastHoveredEmptyKey
+        lastKeys.selectedEmpty = lastSelectedEmptyKey
+        lastKeys.hoveredExisting = lastHoveredExistingKey
+    }
 
     // The empty seam's `+` grows under the pointer (Affordance); a transition's hover only fades (Quick).
     val expressiveSpec = motion.affordance
@@ -1074,3 +1080,6 @@ internal fun slideLabelBoundsPx(
     // Room for at least a one-digit slide number (#515); [slideChipLabel] picks what fits.
     return if (labelMax >= 6 * density) labelLeft to labelMax else null
 }
+
+/** The last seam keys a header band composed with, kept so a spring can animate back from them. */
+private class LastSeamKeys(var hoveredEmpty: String? = null, var selectedEmpty: String? = null, var hoveredExisting: String? = null)

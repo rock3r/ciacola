@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,15 +26,18 @@ fun rememberStudioInsightsController(
     workspace: StudioWorkspaceController,
 ): StudioInsightsController {
     val controller = remember { StudioInsightsController(lintController = lintController) }
-    controller.bindLintController(lintController)
-    workspace.insightsController = controller
-    workspace.currentSlideIndexProvider = {
-        val slides = workspace.store.document.slides
-        val activeId = workspace.timelineController.currentPresentedSlideId
-        if (activeId != null) {
-            slides.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
-        } else {
-            workspace.timelineController.currentPresentedSceneIndex.coerceAtLeast(0)
+    // Binding writes the controllers' state, so it runs once each frame is applied, not while composing (#228).
+    SideEffect {
+        controller.bindLintController(lintController)
+        workspace.insightsController = controller
+        workspace.currentSlideIndexProvider = {
+            val slides = workspace.store.document.slides
+            val activeId = workspace.timelineController.currentPresentedSlideId
+            if (activeId != null) {
+                slides.indexOfFirst { it.id == activeId }.takeIf { it >= 0 } ?: 0
+            } else {
+                workspace.timelineController.currentPresentedSceneIndex.coerceAtLeast(0)
+            }
         }
     }
     DisposableEffect(controller, workspace) {

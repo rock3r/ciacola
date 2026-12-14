@@ -486,3 +486,18 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         }
     }
 }
+
+/**
+ * The window instance that the last applied composition used. Set [current] from a `SideEffect`.
+ * When a `remember` key change builds a new window, [carryVisibilityTo] opens it if the one it
+ * replaces was open. It writes only the new window's own state, so composition never writes state
+ * that it has already read (#228).
+ */
+internal class CommittedWindowRef<W : EaselWindow> {
+    var current: W? = null
+
+    fun carryVisibilityTo(next: W) {
+        val previous = current
+        if (previous != null && previous !== next) next.visible = previous.visible
+    }
+}
