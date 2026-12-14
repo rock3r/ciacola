@@ -33,17 +33,19 @@ object StudioScrollGutter {
 /**
  * Jewel's [VerticalScrollbar] at the end edge of a scrolling Studio panel, placed with the
  * [StudioScrollGutter] insets. Call it last inside the `Box` that holds the scrolling content.
+ * [modifier] applies to the scrollbar itself, inside the insets, so a test tag on it measures the bar.
  */
 @Composable
 fun BoxScope.StudioVerticalScrollbar(scrollState: ScrollableState, modifier: Modifier = Modifier) {
     VerticalScrollbar(
         scrollState = scrollState,
-        modifier = modifier
+        modifier = Modifier
             .align(Alignment.CenterEnd)
             .fillMaxHeight()
             .padding(
                 horizontal = StudioScrollGutter.ScrollbarHorizontalInset,
                 vertical = StudioScrollGutter.ScrollbarVerticalInset,
-            ),
+            )
+            .then(modifier),
     )
 }
