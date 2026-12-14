@@ -244,9 +244,14 @@ object StudioShortcutReference {
             // DocumentLayersTree: one Tab stop, arrow keys inside (rovingFocusGroup).
             entry("Layers", "Move between layers", key(Key.DirectionUp), key(Key.DirectionDown)),
             entry("Layers", "Go to the first / last layer", key(Key.MoveHome), key(Key.MoveEnd)),
-            entry("Layers", "Expand / collapse a group", key(Key.DirectionRight), key(Key.DirectionLeft)),
+            entry("Layers", "Expand a group, then go to its first layer", key(Key.DirectionRight)),
+            entry("Layers", "Collapse a group, then go to the parent group", key(Key.DirectionLeft)),
             entry("Layers", "Select the layer", key(Key.Enter), key(Key.Spacebar)),
             entry("Layers", "Add the layer to the selection", key(Key.Enter, shift = true), key(Key.Spacebar, shift = true)),
+            entry("Layers", "Find a layer by name", ShortcutKeys.Label("Type")),
+            entry("Layers", "Go to the next / previous match", key(Key.DirectionDown), key(Key.DirectionUp)),
+            entry("Layers", "Clear the search", key(Key.Escape)),
+            entry("Layers", "Open the layer's menu", ShortcutKeys.Bound(StudioActions.ShowContextMenu)),
             // PreviewBrowserPopup: the effect, transition and other pickers with previews.
             entry("Pickers", "Open the picker", key(Key.Enter), key(Key.Spacebar)),
             entry("Pickers", "Search the choices", ShortcutKeys.Label("Type")),
