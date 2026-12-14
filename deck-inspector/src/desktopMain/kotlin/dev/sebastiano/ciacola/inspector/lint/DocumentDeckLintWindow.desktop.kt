@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -89,6 +88,9 @@ import org.jetbrains.jewel.ui.typography
 
 /**
  * Standalone [EaselWindow] hosting [DocumentDeckLintPanel] (`F8`) and the `Linter` menu bar.
+ *
+ * The checks that its menu and panel start run in the [controller]'s own scope. They keep running
+ * when the window leaves composition, and closing the controller cancels them.
  */
 class DocumentDeckLintWindow(
     controller: DocumentDeckLintController,
@@ -100,7 +102,6 @@ class DocumentDeckLintWindow(
     onToggleLinter: () -> Unit = {},
     /** Window-global commands (Studio's mode, panel and undo keys) bound in this window too. */
     commandBindings: Modifier = Modifier,
-    auditScope: CoroutineScope? = null,
     onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
     onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? = null,
     onExternalCancelChecks: (() -> Unit)? = null,
@@ -120,7 +121,6 @@ class DocumentDeckLintWindow(
     var isLinterShownProvider: () -> Boolean by mutableStateOf(isLinterShownProvider, referentialEqualityPolicy())
     var onToggleLinter: () -> Unit by mutableStateOf(onToggleLinter, referentialEqualityPolicy())
     var commandBindings: Modifier by mutableStateOf(commandBindings, referentialEqualityPolicy())
-    var auditScope: CoroutineScope? by mutableStateOf(auditScope, referentialEqualityPolicy())
     var onExternalCheckDeck: ((CoroutineScope) -> Unit)? by mutableStateOf(onExternalCheckDeck, referentialEqualityPolicy())
     var onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? by
         mutableStateOf(onExternalCheckSlide, referentialEqualityPolicy())
@@ -140,8 +140,6 @@ class DocumentDeckLintWindow(
 
     @Composable
     override fun MenuScope.Menu() {
-        val menuScope = rememberCoroutineScope()
-        val effectiveScope = auditScope ?: menuScope
         val checkingCopy = isCheckingCopyInsightsProvider()
         CheckboxItem(
             text = StudioKeymap.Default.labelWithShortcut("Show Deck Linter", StudioActions.Issues),
@@ -157,7 +155,7 @@ class DocumentDeckLintWindow(
                     val slideIdx = currentSlideIndexProvider()
                     val external = onExternalCheckSlide
                     if (external != null) {
-                        external(effectiveScope, slideIdx)
+                        external(controller.ownScope, slideIdx)
                     } else {
                         controller.checkSlide(slideIndex = slideIdx, themeNames = themeNamesProvider())
                     }
@@ -181,7 +179,7 @@ class DocumentDeckLintWindow(
                     !controller.isPaused -> {
                         val external = onExternalCheckDeck
                         if (external != null) {
-                            external(effectiveScope)
+                            external(controller.ownScope)
                         } else {
                             controller.checkDeck(themeNames = themeNamesProvider())
                         }
@@ -193,8 +191,6 @@ class DocumentDeckLintWindow(
 
     @Composable
     override fun Content() {
-        val ownScope = rememberCoroutineScope()
-        val panelScope = auditScope ?: ownScope
         CiacolaJewelTheme(isDark = isDarkProvider()) {
             Box(
                 modifier = Modifier
@@ -207,8 +203,8 @@ class DocumentDeckLintWindow(
                     themeNamesProvider = themeNamesProvider,
                     onJumpToIssue = onJumpToIssue,
                     compactHorizontal = false,
-                    onExternalCheckDeck = onExternalCheckDeck?.let { fn -> { fn(panelScope) } },
-                    onExternalCheckSlide = onExternalCheckSlide?.let { fn -> { slideIdx -> fn(panelScope, slideIdx) } },
+                    onExternalCheckDeck = onExternalCheckDeck?.let { fn -> { fn(controller.ownScope) } },
+                    onExternalCheckSlide = onExternalCheckSlide?.let { fn -> { slideIdx -> fn(controller.ownScope, slideIdx) } },
                     onExternalCancelChecks = onExternalCancelChecks,
                     isCheckingCopyInsights = isCheckingCopyInsightsProvider(),
                     copyInsightsError = copyInsightsErrorProvider(),
@@ -231,7 +227,6 @@ fun rememberDocumentDeckLintWindow(
     isLinterShownProvider: () -> Boolean = { false },
     onToggleLinter: () -> Unit = {},
     commandBindings: Modifier = Modifier,
-    auditScope: CoroutineScope? = null,
     onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
     onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? = null,
     onExternalCancelChecks: (() -> Unit)? = null,
@@ -251,7 +246,6 @@ fun rememberDocumentDeckLintWindow(
             isLinterShownProvider = isLinterShownProvider,
             onToggleLinter = onToggleLinter,
             commandBindings = commandBindings,
-            auditScope = auditScope,
             onExternalCheckDeck = onExternalCheckDeck,
             onExternalCheckSlide = onExternalCheckSlide,
             onExternalCancelChecks = onExternalCancelChecks,
@@ -273,7 +267,6 @@ fun rememberDocumentDeckLintWindow(
         write(isLinterShownProvider) { window.isLinterShownProvider = it }
         write(onToggleLinter) { window.onToggleLinter = it }
         write(commandBindings) { window.commandBindings = it }
-        write(auditScope) { window.auditScope = it }
         write(onExternalCheckDeck) { window.onExternalCheckDeck = it }
         write(onExternalCheckSlide) { window.onExternalCheckSlide = it }
         write(onExternalCancelChecks) { window.onExternalCancelChecks = it }
