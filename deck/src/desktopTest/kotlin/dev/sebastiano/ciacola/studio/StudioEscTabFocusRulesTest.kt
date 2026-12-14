@@ -459,9 +459,15 @@ class StudioEscTabFocusRulesTest {
         }
     }
 
+    /**
+     * Sends one `Esc` event of a held press. It does not advance the test clock, as real auto-repeats
+     * come a few frames apart. The `OnceUntilRelease` and [EscapeHoldLatch] repeat latches expire
+     * after 1.2 s of wall-clock time, not test-clock time, and advancing the clock renders the
+     * Studio for that long. When the run is slow, a repeat would then arrive after the latch
+     * expired and count as a new press.
+     */
     private fun ComposeUiTest.escape(type: KeyEventType) {
         onRoot().performKeyPress(KeyEvent(Key.Escape, type))
-        mainClock.advanceTimeBy(500)
         waitForIdle()
     }
 
