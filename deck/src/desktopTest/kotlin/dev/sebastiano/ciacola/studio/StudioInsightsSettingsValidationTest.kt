@@ -1,0 +1,191 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.inspector.insights.InsightsCommandOutput
+import dev.sebastiano.ciacola.inspector.insights.InsightsCredentialResolver
+import dev.sebastiano.ciacola.inspector.insights.InsightsHttpTextResponse
+import dev.sebastiano.ciacola.inspector.insights.InsightsModelLister
+import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.nio.file.Files
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+/**
+ * The Insights settings fields flag a value Studio cannot use while the author types, with the
+ * Jewel error outline, a message under the field and an accessible error. An invalid value is not
+ * saved and is not changed in silence (#221).
+ */
+@OptIn(ExperimentalTestApi::class, ExperimentalPathApi::class)
+class StudioInsightsSettingsValidationTest {
+
+    @Test
+    fun samplesMustBeAWholeNumberFromOneToSixteen() {
+        assertNull(insightsSamplesDraftError("1"))
+        assertNull(insightsSamplesDraftError(" 16 "))
+        assertEquals(8, insightsSamplesDraftValue("8"))
+        for (draft in listOf("", "0", "17", "40", "-3", "2.5", "five")) {
+            assertEquals("Enter a whole number from 1 to 16", insightsSamplesDraftError(draft), "for '$draft'")
+            assertNull(insightsSamplesDraftValue(draft), "for '$draft'")
+        }
+    }
+
+    @Test
+    fun apiKeyFlagsOnlyReferencesWithAMissingPart() {
+        for (draft in listOf("", "sk-placeholder-0000", "op://Vault/Item/field", "!echo placeholder", "env:API_KEY", "~/keys/demo.key")) {
+            assertNull(insightsApiKeyDraftError(draft), "for '$draft'")
+        }
+        assertNotNull(insightsApiKeyDraftError("op://"))
+        assertNotNull(insightsApiKeyDraftError("`op://`"), "a pasted reference is cleaned before the check")
+        assertNotNull(insightsApiKeyDraftError("!"))
+        assertNotNull(insightsApiKeyDraftError("!   "))
+        assertNotNull(insightsApiKeyDraftError("env:"))
+        assertNotNull(insightsApiKeyDraftError("env:1BAD-NAME"))
+    }
+
+    @Test
+    fun anOutOfRangeSamplesValueShowsAnErrorAndIsNotSaved() = runComposeUiTest {
+        withSettingsPage { controller ->
+            onNodeWithTag("ciacola-insights-advanced-toggle").performClick()
+            waitForIdle()
+            val savedSamples = controller.config.samples
+
+            onNodeWithTag("ciacola-insights-samples-field").performClick()
+            onNodeWithTag("ciacola-insights-samples-field").performTextReplacement("40")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-samples-error").assertTextEquals("Enter a whole number from 1 to 16")
+            onNodeWithTag("ciacola-insights-samples-field").assert(hasError("Enter a whole number from 1 to 16"))
+
+            // Leaving the field keeps the text and the error: the value is not clamped to 16 in silence.
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            waitForIdle()
+            assertEquals(savedSamples, controller.config.samples)
+            onNodeWithTag("ciacola-insights-samples-field").assertTextEquals("40")
+            onNodeWithTag("ciacola-insights-samples-error").assertExists()
+
+            // A valid value clears the error and is saved when the field loses focus.
+            onNodeWithTag("ciacola-insights-samples-field").performClick()
+            onNodeWithTag("ciacola-insights-samples-field").performTextReplacement("8")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-samples-error").assertDoesNotExist()
+            onNodeWithTag("ciacola-insights-samples-field").assert(hasNoError())
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            waitForIdle()
+            assertEquals(8, controller.config.samples)
+        }
+    }
+
+    @Test
+    fun anIncompleteApiKeyReferenceShowsAnErrorAndIsNotSaved() = runComposeUiTest {
+        withSettingsPage { controller ->
+            val savedKey = controller.config.apiKey
+
+            onNodeWithTag("ciacola-insights-apikey-field").performClick()
+            onNodeWithTag("ciacola-insights-apikey-field").performTextReplacement("op://")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-apikey-error")
+                .assertTextEquals("Complete the 1Password reference, for example op://Vault/Item/field")
+            onNodeWithTag("ciacola-insights-apikey-field").assert(hasError())
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            waitForIdle()
+            assertEquals(savedKey, controller.config.apiKey)
+
+            onNodeWithTag("ciacola-insights-apikey-field").performClick()
+            onNodeWithTag("ciacola-insights-apikey-field").performTextReplacement("env:PLACEHOLDER_KEY")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-apikey-error").assertDoesNotExist()
+            onNodeWithTag("ciacola-insights-apikey-field").assert(hasNoError())
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            waitForIdle()
+            assertEquals("env:PLACEHOLDER_KEY", controller.config.apiKey)
+        }
+    }
+
+    @Test
+    fun anInvalidEndpointIsNamedAsTheFieldsError() = runComposeUiTest {
+        withSettingsPage {
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            onNodeWithTag("ciacola-insights-endpoint-field").performTextReplacement("127.0.0.1:8080")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-endpoint-field").assert(hasError())
+            onNodeWithTag("ciacola-insights-endpoint-field").performTextReplacement("http://127.0.0.1:8080/v1")
+            waitForIdle()
+            onNodeWithTag("ciacola-insights-endpoint-field").assert(hasNoError())
+        }
+    }
+
+    private fun hasError(message: String? = null): SemanticsMatcher =
+        SemanticsMatcher("has error ${message.orEmpty()}") { node ->
+            val error = node.config.getOrElseNullable(SemanticsProperties.Error) { null }
+            error != null && (message == null || error == message)
+        }
+
+    private fun hasNoError(): SemanticsMatcher = SemanticsMatcher.keyNotDefined(SemanticsProperties.Error)
+
+    private fun ComposeUiTest.withSettingsPage(block: ComposeUiTest.(StudioInsightsController) -> Unit) {
+        val temp = Files.createTempDirectory("ciacola-settings-validation-")
+        try {
+            val paths = CiacolaAppPaths(
+                configDir = temp.resolve("config"),
+                cacheDir = temp.resolve("cache"),
+                logDir = temp.resolve("logs"),
+                dataDir = temp.resolve("data"),
+            )
+            val deck = DeckDocument(id = "validation", title = "Validation", slides = listOf(SlideSpec(id = "s1", title = "S1")))
+            val lint = DocumentDeckLintController(DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded))
+            val controller = StudioInsightsController(
+                lintController = lint,
+                appPaths = paths,
+                // Model listing never runs a helper or touches the network in tests.
+                modelLister = InsightsModelLister(
+                    credentialResolver = InsightsCredentialResolver(
+                        env = { null },
+                        commandRunner = { _, _ -> InsightsCommandOutput(0, "placeholder", "") },
+                    ),
+                    transport = { _, _, _ -> InsightsHttpTextResponse(404, "") },
+                ),
+            )
+            try {
+                setContent {
+                    val scope = rememberCoroutineScope()
+                    CiacolaJewelTheme(isDark = false) {
+                        Box(Modifier.size(440.dp, 900.dp)) {
+                            InsightsSettingsPage(controller = controller, scope = scope)
+                        }
+                    }
+                }
+                waitForIdle()
+                block(controller)
+            } finally {
+                controller.close()
+                lint.close()
+            }
+        } finally {
+            temp.deleteRecursively()
+        }
+    }
+}

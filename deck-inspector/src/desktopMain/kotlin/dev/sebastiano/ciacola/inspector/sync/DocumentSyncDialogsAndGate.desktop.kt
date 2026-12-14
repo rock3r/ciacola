@@ -6,11 +6,9 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -29,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,15 +40,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
@@ -72,15 +66,14 @@ import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.VerticallyScrollableContainer
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
-import org.jetbrains.jewel.foundation.shortcut.shortcut
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 private val RecoveryTimeFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault())
 
 /**
  * Recovery copy picker listing BOTH `quarantine/` beside the deck AND app-data recovery copies
- * (`…/ciacola/recovery/<deckId>/`).
+ * (`…/ciacola/recovery/<deckId>/`). It is a modal native dialog window (see [SyncDialog]).
+ * [stacked] is composed in the picker's window, so a dialog in it opens over the picker.
  */
 @Composable
 fun DocumentRecoveryPickerPanel(
@@ -89,6 +82,7 @@ fun DocumentRecoveryPickerPanel(
     isTopModal: Boolean = true,
     listState: LazyListState = rememberLazyListState(),
     entries: List<RecoveryCopyEntry> = controller.recoveryEntries,
+    stacked: @Composable () -> Unit = {},
 ) {
     if (!controller.recoveryPickerOpen) return
     val scope = rememberCoroutineScope()
@@ -108,20 +102,17 @@ fun DocumentRecoveryPickerPanel(
         }
     }
 
-    SyncModalDialogScaffold(
+    SyncDialog(
+        title = RECOVERY_PICKER_TITLE,
+        size = RecoveryPickerDialogSize,
         testTag = SyncUiTestTags.RECOVERY_PICKER,
-        borderColor = palette.dialogBorder,
-        palette = palette,
         modifier = modifier,
-        dialogModifier = Modifier
-            .widthIn(min = 460.dp, max = 720.dp)
-            .heightIn(max = 520.dp),
         padding = 16.dp,
+        resizable = true,
         isTopModal = isTopModal,
-        dismissEnabled = true,
-        isBusy = false,
         onDismissRequest = { controller.closeRecoveryPicker() },
         initialFocusRequester = closeFocusRequester,
+        stacked = stacked,
         onFocusWrapExit = { direction ->
             when (direction) {
                 FocusDirection.Previous -> {
@@ -353,12 +344,11 @@ fun DocumentCloseGuardDialog(
         CloseFlushResult.Clean -> return
     }
 
-    SyncModalDialogScaffold(
+    SyncDialog(
+        title = CLOSE_GUARD_TITLE,
+        size = CloseGuardDialogSize,
         testTag = SyncUiTestTags.CLOSE_GUARD_DIALOG,
-        borderColor = palette.closeGuardBorder,
-        palette = palette,
         modifier = modifier,
-        dialogModifier = Modifier.widthIn(min = 420.dp, max = 560.dp),
         padding = 18.dp,
         isTopModal = isTopModal,
         dismissEnabled = !controller.isBusy,
@@ -379,6 +369,28 @@ fun DocumentCloseGuardDialog(
                 scope.launch {
                     runCatching { target.requestFocus() }
                 }
+            }
+        },
+        footer = {
+            OutlinedButton(
+                onClick = { controller.cancelCloseGuard() },
+                enabled = !controller.isBusy,
+                modifier = Modifier
+                    .focusRequester(cancelFocusRequester)
+                    .testTag(SyncUiTestTags.BTN_CANCEL_CLOSE),
+            ) {
+                Text("Cancel", style = buttonTextStyle)
+            }
+            DefaultButton(
+                onClick = {
+                    scope.launch { controller.saveRecoveryCopyAndClose(onAllowClose) }
+                },
+                enabled = !controller.isBusy,
+                modifier = Modifier
+                    .focusRequester(saveAndCloseFocusRequester)
+                    .testTag(SyncUiTestTags.BTN_SAVE_RECOVERY_AND_CLOSE),
+            ) {
+                Text("Save Recovery Copy and Close", style = buttonTextStyle)
             }
         },
     ) {
@@ -409,7 +421,7 @@ fun DocumentCloseGuardDialog(
         )
         if (guard.errorMessage != null) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
@@ -426,131 +438,6 @@ fun DocumentCloseGuardDialog(
                     ),
                 )
             }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(
-                onClick = { controller.cancelCloseGuard() },
-                enabled = !controller.isBusy,
-                modifier = Modifier
-                    .focusRequester(cancelFocusRequester)
-                    .testTag(SyncUiTestTags.BTN_CANCEL_CLOSE),
-            ) {
-                Text("Cancel", style = buttonTextStyle)
-            }
-            DefaultButton(
-                onClick = {
-                    scope.launch { controller.saveRecoveryCopyAndClose(onAllowClose) }
-                },
-                enabled = !controller.isBusy,
-                modifier = Modifier
-                    .focusRequester(saveAndCloseFocusRequester)
-                    .testTag(SyncUiTestTags.BTN_SAVE_RECOVERY_AND_CLOSE),
-            ) {
-                Text("Save Recovery Copy and Close", style = buttonTextStyle)
-            }
-        }
-    }
-}
-
-@Composable
-private fun SyncModalDialogScaffold(
-    testTag: String,
-    borderColor: Color,
-    palette: SyncBannerPalette,
-    modifier: Modifier = Modifier,
-    dialogModifier: Modifier = Modifier,
-    padding: Dp = 16.dp,
-    isTopModal: Boolean = true,
-    dismissEnabled: Boolean = true,
-    isBusy: Boolean = false,
-    onDismissRequest: () -> Unit,
-    initialFocusRequester: FocusRequester,
-    onFocusWrapExit: (FocusDirection) -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val busyFocusRequester = remember { FocusRequester() }
-
-    SideEffect {
-        if (isTopModal && isBusy) {
-            runCatching { busyFocusRequester.requestFocus() }
-        }
-    }
-
-    LaunchedEffect(isTopModal, isBusy) {
-        if (isTopModal) {
-            if (isBusy) {
-                runCatching { busyFocusRequester.requestFocus() }
-            } else {
-                runCatching { initialFocusRequester.requestFocus() }
-            }
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(palette.overlayScrim)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        event.changes.forEach { it.consume() }
-                    }
-                }
-            }
-            .padding(24.dp)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = dialogModifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(palette.dialogSurface, RoundedCornerShape(8.dp))
-                .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            event.changes.forEach { it.consume() }
-                        }
-                    }
-                }
-                // Esc dismisses the dialog when it can be dismissed, and never reaches what is behind it.
-                .shortcut(StudioActions.Cancel) { if (dismissEnabled) onDismissRequest() }
-                .focusProperties {
-                    onExit = {
-                        if (isTopModal) {
-                            if (isBusy) {
-                                runCatching { busyFocusRequester.requestFocus() }
-                                cancelFocusChange()
-                            } else if (
-                                requestedFocusDirection == FocusDirection.Next ||
-                                requestedFocusDirection == FocusDirection.Previous
-                            ) {
-                                onFocusWrapExit(requestedFocusDirection)
-                                cancelFocusChange()
-                            }
-                        }
-                    }
-                }
-                .focusGroup()
-                .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            // Non-visual focus anchor kept focusable only while busy so disabled buttons never
-            // drop focus behind the modal scrim.
-            Box(
-                modifier = Modifier
-                    .size(0.dp)
-                    .focusRequester(busyFocusRequester)
-                    .focusProperties { canFocus = isBusy }
-                    .focusable(),
-            )
-            content()
         }
     }
 }
@@ -709,26 +596,21 @@ fun DocumentLoadStateGate(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .focusProperties {
-                    onEnter = {
-                        if (closeGuardOpen) cancelFocusChange()
-                    }
-                }
-                .focusGroup(),
-        ) {
-            DocumentRecoveryPickerPanel(
+        val closeGuard: @Composable () -> Unit = {
+            DocumentCloseGuardDialog(
                 controller = controller,
-                isTopModal = pickerIsTop,
+                onAllowClose = onAllowClose,
+                isTopModal = closeGuardOpen,
             )
         }
-        DocumentCloseGuardDialog(
+        // With the picker open, the close guard opens from the picker's window, so it is owned by the
+        // picker and shows on top of it. Without it, the close guard is owned by the Studio window.
+        DocumentRecoveryPickerPanel(
             controller = controller,
-            onAllowClose = onAllowClose,
-            isTopModal = closeGuardOpen,
+            isTopModal = pickerIsTop,
+            stacked = closeGuard,
         )
+        if (!controller.recoveryPickerOpen) closeGuard()
     }
 }
 
@@ -838,6 +720,16 @@ private fun DocumentInvalidLoadScreen(
         }
     }
 }
+
+/** Title of the recovery picker's dialog window. */
+const val RECOVERY_PICKER_TITLE = "Open Recovery Copy"
+
+/** Title of the close guard's dialog window. */
+const val CLOSE_GUARD_TITLE = "Unsaved Changes"
+
+private val RecoveryPickerDialogSize = DpSize(640.dp, 480.dp)
+// The close guard fits its height to its text, up to this height. Longer text scrolls.
+private val CloseGuardDialogSize = DpSize(520.dp, 420.dp)
 
 private fun formatMillis(epochMs: Long): String =
     if (epochMs > 0L) RecoveryTimeFormatter.format(Instant.ofEpochMilli(epochMs)) else "unknown time"
