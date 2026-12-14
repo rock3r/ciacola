@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.studio.HotReloadUiTestTags
 import dev.sebastiano.ciacola.studio.StudioDeckSessionHolder
 import dev.sebastiano.ciacola.studio.StudioSafeExit
 import dev.sebastiano.spectre.core.AutomatorNode
+import dev.sebastiano.spectre.core.AutomatorTree
 import dev.sebastiano.spectre.core.ComposeAutomator
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.Frame
@@ -40,9 +41,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.intui.standalone.theme.darkThemeDefinition
 import org.jetbrains.jewel.intui.standalone.theme.lightThemeDefinition
@@ -137,7 +140,7 @@ class HotReloadProblemWindowSpectreTest {
         host.assertThemeBackground()
         // The 720 x 360 window holds the expanded stack trace too: every action must still show whole,
         // and each one only once.
-        val window = checkNotNull(problemWindow()).bounds
+        val window = checkNotNull(host.problemWindow()).bounds
         for (label in listOf("Save a recovery copy and restart", "Restart without saving", "Retry", "Restart App")) {
             val control = checkNotNull(onlyWithText(automator, label).boundsOnScreen)
             assertTrue(!control.isEmpty && window.contains(control), "\"$label\" shows whole in the window: $control in $window")
@@ -180,6 +183,9 @@ class HotReloadProblemWindowSpectreTest {
         /** The panel colour of the window's theme, as the Studio window paints its panels. */
         val panelBackground = AtomicInteger()
 
+        /** The showing problem window, among the windows this test created. */
+        suspend fun problemWindow(): Window? = runOnEdt { automator.tree() }.problemWindow()
+
         /**
          * Samples the window content in its bottom-left padding, where only the window background
          * shows, and compares it with the theme's panel colour.
@@ -197,14 +203,14 @@ class HotReloadProblemWindowSpectreTest {
 
         suspend fun raise(label: String) {
             supervisor.onCompositionError(IllegalStateException("Forced composition error ($label)"))
-            automator.waitUntil(description = "the problem window opens", timeout = 10.seconds) { problemWindow() != null }
+            automator.waitUntil(description = "the problem window opens", timeout = 10.seconds) { this.problemWindow() != null }
             automator.waitForNode(tag = HotReloadUiTestTags.PROBLEM_WINDOW, timeout = 5.seconds)
             delay(300)
             automator.waitForIdle()
         }
 
         suspend fun awaitClosed() {
-            automator.waitUntil(description = "the problem window closes", timeout = 10.seconds) { problemWindow() == null }
+            automator.waitUntil(description = "the problem window closes", timeout = 10.seconds) { this.problemWindow() == null }
         }
 
         /**
@@ -253,13 +259,21 @@ class HotReloadProblemWindowSpectreTest {
         val theme = if (isDark) JewelTheme.darkThemeDefinition() else JewelTheme.lightThemeDefinition()
         host.panelBackground.set(theme.globalColors.panelBackground.toArgb())
         val exitRef = AtomicReference<(() -> Unit)?>()
+        // The test raises problems from its own thread. A state change applied while the first
+        // composition runs, before that composition has read the state, is not seen by the
+        // recomposer: the window would then never open. So the test starts only after the first
+        // composition has been applied.
+        val composed = CompletableDeferred<Unit>()
         thread(name = "hot-reload-problem-window", isDaemon = true) {
             application(exitProcessOnExit = false) {
                 exitRef.set(::exitApplication)
                 val scope = rememberCoroutineScope()
                 // The app always has its Studio window open. Here nothing else is open while no problem
                 // shows, so this keeps the application running until the test ends it.
-                LaunchedEffect(Unit) { awaitCancellation() }
+                LaunchedEffect(Unit) {
+                    composed.complete(Unit)
+                    awaitCancellation()
+                }
                 HotReloadProblemWindow(
                     supervisor = supervisor,
                     safeExit = safeExit,
@@ -273,6 +287,7 @@ class HotReloadProblemWindowSpectreTest {
             }
         }
         try {
+            withTimeout(10.seconds) { composed.await() }
             block(host)
         } finally {
             supervisor.dismissProblem()
@@ -285,7 +300,13 @@ class HotReloadProblemWindowSpectreTest {
     }
 
     private companion object {
-        fun problemWindow(): Window? =
-            Window.getWindows().firstOrNull { it is Frame && it.isShowing && it.title == "Hot reload problem" }
+        /**
+         * The showing problem window among the automator's tracked windows. They are only the windows
+         * this test created, so a problem window left over from an earlier test never counts.
+         */
+        fun AutomatorTree.problemWindow(): Window? = windows()
+            .filter { !it.isPopup }
+            .map { it.window }
+            .firstOrNull { it is Frame && it.isShowing && it.title == "Hot reload problem" }
     }
 }

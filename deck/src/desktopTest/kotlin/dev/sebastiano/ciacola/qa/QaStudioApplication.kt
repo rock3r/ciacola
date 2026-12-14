@@ -805,6 +805,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                                 committedOverviewDoc = { committedOverviewDoc },
                                 fullDecorator = fullDecorator,
                                 overviewStoryboard = overviewStoryboard,
+                                // As in the app: the App Bar button, the menu and the keymap open this one.
+                                overviewVisibility = studioWorkspace.overview,
                                 studioWindow = studioWindow,
                                 slideReviewWindow = slideReviewWindow,
                                 presenterWindow = presenterWindow,

@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.studio.bindWarmUpNoticePersistence
 import dev.sebastiano.ciacola.studio.loadPersistedWarmUpNoticePosition
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.core.AutomatorNode
+import dev.sebastiano.spectre.core.AutomatorTree
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.Component
 import java.awt.Container
@@ -155,19 +156,24 @@ class PresentationWarmUpNoticeRelaunchSpectreTest {
             warmUpController.reset()
             warmUpController.schedule((0 until 8).flatMap { copy -> plan.map { it.copy(key = copy to it.key) } })
         }
-        // The Pause button of this Studio window: a window closed just before can still be tracked.
-        val bounds = onUi { window.bounds }
-        automator.waitUntil(description = "the Pause button shows in this window", timeout = 10.seconds) { pauseButton(bounds) != null }
-        automator.click(checkNotNull(pauseButton(bounds)))
+        // The bind restores a saved position, and the notice moves there on the next frame. Let it
+        // move first: a click at the button's old place hits nothing.
+        settle()
+        // The Pause button of this Studio window. The window closed just before is still tracked, and
+        // after a relaunch its notice sits at the same place, so match the window, not its bounds.
+        var pause: AutomatorNode? = null
+        automator.waitUntil(description = "the Pause button shows in this window", timeout = 10.seconds) {
+            pause = pauseButton(this)
+            pause != null
+        }
+        automator.click(checkNotNull(pause))
         automator.waitUntil(description = "Pause holds the run", timeout = 5.seconds) { warmUpController.userPaused }
         settle()
         delay(200)
     }
 
-    private fun QaStudio.pauseButton(window: Rectangle): AutomatorNode? =
-        automator.findByTestTag("ciacola-warmup-pause").firstOrNull { node ->
-            node.boundsOnScreen?.let { window.contains(it.centerX, it.centerY) } == true
-        }
+    private fun QaStudio.pauseButton(tree: AutomatorTree): AutomatorNode? =
+        tree.windows().firstOrNull { it.window === window }?.findByTestTag("ciacola-warmup-pause")?.firstOrNull()
 
     private fun QaStudio.notice(): AutomatorNode = checkNotNull(automator.findOneByTestTag("ciacola-warmup-notice"))
 

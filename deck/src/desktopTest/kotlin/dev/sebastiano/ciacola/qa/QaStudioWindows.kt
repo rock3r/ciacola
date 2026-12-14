@@ -23,7 +23,7 @@ import dev.bnorm.storyboard.easel.overlay.EaselOverlay
 import dev.bnorm.storyboard.easel.overlay.OverlayNavigation
 import dev.bnorm.storyboard.easel.overview.EaselOverview
 import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
-import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
+import dev.bnorm.storyboard.easel.overview.OverviewVisibility
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.SlideReviewWindow
@@ -49,6 +49,7 @@ internal fun ApplicationScope.QaStudioWindows(
     committedOverviewDoc: () -> DeckDocument,
     fullDecorator: ContentDecorator,
     overviewStoryboard: Storyboard,
+    overviewVisibility: OverviewVisibility,
     studioWindow: DocumentTimelineWindow,
     slideReviewWindow: SlideReviewWindow,
     presenterWindow: PresenterWindow,
@@ -69,7 +70,6 @@ internal fun ApplicationScope.QaStudioWindows(
                 if (storyWindowRef.compareAndSet(null, window)) {
                     readyLatch.countDown()
                 }
-                val overviewVisibility = rememberOverviewVisibility()
                 val committedOverviewSlides = remember(committedOverviewDoc()) {
                     committedOverviewDoc().slides.filterNot { it.skipped }
                 }

@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.timeline.DocumentTimelineSelection
 import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
 import dev.sebastiano.ciacola.timeline.TimelineSurface
 import dev.sebastiano.spectre.testing.runSpectreTest
@@ -271,31 +272,22 @@ class StudioDogfoodCaptureSpectreTest {
                     val (manualRow, manualCandidateRef) = manualPair
                     val manualTrackId = manualRow.trackId
                     val manualBlock = manualRow.blocks.first()
+                    // The track list shows one row per element (#436), so this bar can sit in a row
+                    // that another track of the same element names.
                     val manualRowNode = driver.scrollIntoView(
                         scrollContainerTag = "ciacola-doc-timeline-track-list",
-                        targetTag = "ciacola-doc-track-row-$manualTrackId",
+                        targetTag = "ciacola-doc-track-row-${rowIdShowing(manualTrackId)}",
                         maxSteps = 60,
                     )
                     val manualRowBounds = checkNotNull(manualRowNode.boundsOnScreen)
                     val rulerForBar = driver.waitForNode("ciacola-doc-timeline-ruler")
-                    val rulerBounds = checkNotNull(rulerForBar.boundsOnScreen)
-                    val scale = pixelScale(window).toFloat()
-                    val pxPerMs = controller.viewport.dpPerMs * scale
-                    val scrollPx = controller.viewport.scrollX
-                    // DocumentTrackRowItem draws bars inside the canvas Box aligned directly with rulerBounds.x
-                    // (without TIMELINE_LEFT_PAD_DP), and reserves the rightmost 7.dp for the resize handle.
-                    val barLeftPx = (manualBlock.startMs * pxPerMs - scrollPx).roundToInt().coerceAtLeast(0)
-                    val barWidthPx = (manualBlock.durationMs * pxPerMs).roundToInt().coerceAtLeast(18)
-                    val barLeftDp = (barLeftPx / scale).roundToInt()
-                    val barWidthDp = (barWidthPx / scale).roundToInt().coerceAtLeast(10)
-                    val barLeftX = rulerBounds.x + barLeftDp
-                    val grabOffsetDp = minOf((barWidthDp * 0.35f).roundToInt(), (barWidthDp - 10).coerceAtLeast(2))
-                        .coerceAtLeast(2)
-                    val grabX = (barLeftX + grabOffsetDp).coerceIn(
-                        rulerBounds.x + 2,
-                        (rulerBounds.x + rulerBounds.width - 70).coerceAtLeast(rulerBounds.x + 2),
+                    // Grab the bar a third of the way in, clear of the resize handle at its right end. The
+                    // bars sit 14 dp tall at the top of the row.
+                    val grabMs = manualBlock.startMs + manualBlock.durationMs / 3
+                    val manualStart = Point(
+                        rulerPoint(rulerForBar, grabMs, window, TimelineSurface.Docked).x,
+                        manualRowBounds.y + 7,
                     )
-                    val manualStart = Point(grabX, manualRowBounds.y + manualRowBounds.height / 2)
                     driver.drag(
                         from = manualStart,
                         to = Point(manualStart.x + 56, manualStart.y),
@@ -320,7 +312,7 @@ class StudioDogfoodCaptureSpectreTest {
                     assertTrue(
                         manualSaved,
                         "Dragging track bar $manualTrackId (startMs=${manualBlock.startMs}, durMs=${manualBlock.durationMs}, " +
-                            "barLeftDp=$barLeftDp, barWidthDp=$barWidthDp, grabX=$grabX, rulerX=${rulerBounds.x}) " +
+                            "grab=$manualStart) " +
                             "should persist Manual stagger override",
                     )
 
@@ -330,13 +322,7 @@ class StudioDogfoodCaptureSpectreTest {
                         controller.fragmentSlotsFor(ref).count { it.address != Slot.SIZE_ADDRESS } >= 2
                     }
                     assertNotNull(wordMorphRef, "Expected text morph track with >=2 PieceSchedule slots on Foundation")
-                    val wordTrackRow = driver.scrollIntoView(
-                        scrollContainerTag = "ciacola-doc-timeline-track-list",
-                        targetTag = "ciacola-doc-track-row-${wordMorphRef.trackId}",
-                    )
-                    val wordRowBounds = checkNotNull(wordTrackRow.boundsOnScreen)
-                    driver.click(Point(wordRowBounds.x + 88, wordRowBounds.y + wordRowBounds.height / 2), postDelayMs = 260L)
-                    settle()
+                    selectTrackBar(driver, wordMorphRef.trackId)
 
                     val slots = controller.fragmentSlotsFor(wordMorphRef).filter { it.address != Slot.SIZE_ADDRESS }
                     assertTrue(slots.size >= 2, "Expected >=2 word fragment slots, got ${slots.size}")
@@ -410,13 +396,7 @@ class StudioDogfoodCaptureSpectreTest {
                     }
                     if (charMorphRef != null) {
                         cueLog.cue("Select S01 'awesome' character-dissolve track & drag character PieceSchedule tick")
-                        val charRow = driver.scrollIntoView(
-                            scrollContainerTag = "ciacola-doc-timeline-track-list",
-                            targetTag = "ciacola-doc-track-row-${charMorphRef.trackId}",
-                        )
-                        val crb = checkNotNull(charRow.boundsOnScreen)
-                        driver.click(Point(crb.x + 92, crb.y + crb.height / 2), postDelayMs = 260L)
-                        settle()
+                        selectTrackBar(driver, charMorphRef.trackId)
                         val charSlots = controller.fragmentSlotsFor(charMorphRef).filter { it.address != Slot.SIZE_ADDRESS }
                         val pickSlot = charSlots[minOf(2, charSlots.lastIndex)]
                         showFragmentSubRows(driver, charMorphRef)
@@ -520,7 +500,7 @@ class StudioDogfoodCaptureSpectreTest {
                     cursor = storyCursor,
                 )
 
-                // PART A: Story Studio window across all 4 decks -> Fit -> header band scrub -> track scroll -> Esc Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
+                // PART A: Story Studio window across all 4 decks -> Fit -> header band scrub -> track scroll -> App Bar Overview -> 2D Grid -> ⌘K 125 -> F8 Linter -> F2 Presenter
                 val partADurationSec = recordWindowMp4Cfr(
                     window = window,
                     outputMp4 = partAMp4,
@@ -629,7 +609,7 @@ class StudioDogfoodCaptureSpectreTest {
                     )
                     settle()
 
-                    // Open Overview via Esc -> Toggle 2D Compact Grid -> ⌘K Quick Jump to Slide 125 (`njpt.jewelMarkdownSplitDemo`)
+                    // Open Overview from the App Bar -> Toggle 2D Compact Grid -> ⌘K Quick Jump to Slide 125 (`njpt.jewelMarkdownSplitDemo`)
                     cueLog.cue("Focus stage viewport & open the 136-slide Overview from the App Bar")
                     if (studioWorkspace.activeTab != StudioInspectorTab.Motion) {
                         storyDriver.clickNode("ciacola-studio-tab-motion", postDelayMs = 180L)
@@ -771,6 +751,43 @@ class StudioDogfoodCaptureSpectreTest {
             runCatching { Files.deleteIfExists(partBMp4) }
             runCatching { writableDecks.toFile().deleteRecursively() }
         }
+    }
+
+    /**
+     * The id of the track list row that shows [trackId]. The list shows one row per element and
+     * slide (#436): an element's tracks on a slide share one row, which takes the id of the
+     * element's first track. Slide-wide transition tracks and other rows keep their own id.
+     */
+    private fun QaStudio.rowIdShowing(trackId: String): String {
+        val refs = controller.snapshot.trackRefsByTrackId
+        fun elementKey(ref: DocumentTimelineTrackRef?): Pair<Int, String>? = when (ref) {
+            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.sceneIndex to ref.nodeId
+            // Slide-wide transition tracks are not an element: they keep their own row.
+            is DocumentTimelineTrackRef.TransitionTrackBar ->
+                if (ref.nodeId.startsWith("@") || ref.trackPlan.kind == TrackKind.TransitionSlide) null else ref.fromSceneIndex to ref.nodeId
+            else -> null
+        }
+        val key = elementKey(refs[trackId]) ?: return trackId
+        return controller.snapshot.snapshot.tracks.first { elementKey(refs[it.trackId]) == key }.trackId
+    }
+
+    /**
+     * Selects the track [trackId] by clicking its bar, as an author picks one build in an element's
+     * row. A click on the row's label would select the row's first track instead.
+     */
+    private suspend fun QaStudio.selectTrackBar(driver: HumanPhysicsDriver, trackId: String) {
+        val row = driver.scrollIntoView(
+            scrollContainerTag = "ciacola-doc-timeline-track-list",
+            targetTag = "ciacola-doc-track-row-${rowIdShowing(trackId)}",
+        )
+        val rowBounds = checkNotNull(row.boundsOnScreen)
+        val block = controller.snapshot.snapshot.tracks.flatMap { it.blocks }.first { it.trackId == trackId }
+        val ruler = driver.waitForNode("ciacola-doc-timeline-ruler")
+        val barX = rulerPoint(ruler, block.startMs + block.durationMs / 2, window, TimelineSurface.Docked).x
+        // The bars sit 14 dp tall at the top of the row; text phase lanes, when shown, follow below.
+        driver.click(Point(barX, rowBounds.y + 7), postDelayMs = 260L)
+        settle()
+        assertEquals(trackId, (controller.selection as? DocumentTimelineSelection.Track)?.trackId, "a click on the bar selects its track")
     }
 
     /** Shows every fragment bar of [ref] under its track, through the Animate pane's toggle. */

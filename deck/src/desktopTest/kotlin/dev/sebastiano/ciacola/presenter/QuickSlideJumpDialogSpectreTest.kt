@@ -10,11 +10,11 @@ import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.qa.SyntheticInput
 import dev.sebastiano.ciacola.qa.defaultSpectreCaptureDir
 import dev.sebastiano.ciacola.qa.runOnEdt
+import dev.sebastiano.ciacola.qa.runOnEdtWithin
 import dev.sebastiano.ciacola.qa.screenshot
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.spectre.testing.runSpectreTest
-import java.awt.EventQueue
 import java.awt.Rectangle
 import java.awt.Window
 import java.awt.event.KeyEvent
@@ -149,8 +149,9 @@ class QuickSlideJumpDialogSpectreTest {
                     animatic.currentIndex != before
                 }
             } finally {
+                // Bounded: a stuck event dispatch thread must not hang the test JVM in the cleanup.
                 runCatching {
-                    EventQueue.invokeAndWait {
+                    runOnEdtWithin(5.seconds) {
                         if (window.placement == WindowPlacement.Fullscreen) window.placement = WindowPlacement.Floating
                     }
                 }
