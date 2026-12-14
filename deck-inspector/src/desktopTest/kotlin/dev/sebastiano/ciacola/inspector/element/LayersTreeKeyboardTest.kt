@@ -290,6 +290,29 @@ class LayersTreeKeyboardTest {
     }
 
     @Test
+    fun `Shift+F10 brings a highlighted row scrolled out of view back and opens its menu`() = runComposeUiTest {
+        val controller = show(bigDoc(COUNT))
+        focusList()
+        press(Key.MoveEnd.keyCode) // highlights n299 and scrolls to it
+        onNodeWithTag("ciacola-doc-node-item-n${COUNT - 1}", useUnmergedTree = true).assertIsDisplayed()
+        // The wheel scrolls the list back to the top: the highlighted row is no longer composed.
+        list().performMouseInput { moveTo(center); repeat(40) { scroll(-20f) } }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-node-item-n0", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-doc-node-item-n${COUNT - 1}", useUnmergedTree = true).assertDoesNotExist()
+
+        list().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-node-item-n${COUNT - 1}", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals("n${COUNT - 1}", controller.selectedNodeId)
+        onNodeWithText("Duplicate", useUnmergedTree = true).assertIsDisplayed()
+        // The request was used once: closing the menu does not open it again.
+        list().performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        onNodeWithText("Duplicate", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun `a layer absent on this build step offers Go to Build in its menu`() = runComposeUiTest {
         val controller = show(groupDoc())
         var navigatedTo: Int? = null

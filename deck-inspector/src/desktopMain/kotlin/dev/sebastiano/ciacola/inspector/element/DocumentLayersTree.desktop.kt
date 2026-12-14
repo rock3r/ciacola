@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -94,6 +95,7 @@ import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -266,8 +268,10 @@ internal fun DocumentLayersTree(
             val ring = rememberAccessibleFocusRingColor()
             val rowPx = with(LocalDensity.current) { LAYER_ROW_HEIGHT_DP.dp.roundToPx() }
             val motion = LocalStudioMotion.current
-            // The row whose menu Shift+F10 asked for; that row opens its menu and clears it.
+            // The row whose menu Shift+F10 asked for. The row opens its menu and clears the request
+            // when it composes, so a request for a row out of view waits for the scroll that brings it in.
             val menuRequest = remember { mutableStateOf<String?>(null) }
+            val menuScope = rememberCoroutineScope()
             val rowKeys = remember(rows) { rows.map { it.node.id } }
             val escapeLatch = remember { EscapeHoldLatch() }
             LayersSpeedSearchSync(speedSearch, rows, roving)
@@ -282,7 +286,13 @@ internal fun DocumentLayersTree(
                     .shortcut(StudioActions.ShowContextMenu, enabled = rows.isNotEmpty()) {
                         val row = rows.getOrNull(roving.current) ?: return@shortcut
                         if (row.node.id !in controller.selectedNodeIds) controller.selectNode(row.node.id)
-                        menuRequest.value = row.node.id
+                        val index = roving.current
+                        // The wheel can scroll the highlighted row away, and a row out of view is not
+                        // composed: bring it in first, then ask it for its menu at its new place.
+                        menuScope.launch {
+                            listState.revealRow(index, rowPx, motion)
+                            menuRequest.value = row.node.id
+                        }
                     }
                     .layersSpeedSearchKeys(this@SpeedSearchArea, escapeLatch)
                     .rovingFocusGroup(
