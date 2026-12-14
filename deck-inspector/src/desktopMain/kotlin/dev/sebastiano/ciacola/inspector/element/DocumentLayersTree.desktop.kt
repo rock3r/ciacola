@@ -96,7 +96,12 @@ internal fun layersTreeHeightDp(rowCount: Int): Int {
     return rowCount.coerceIn(1, maxRows) * LAYER_ROW_HEIGHT_DP
 }
 
-/** One visible row of the Layers tree, with its display name and type label already resolved. */
+/**
+ * One visible row of the Layers tree, with its display name and type label already resolved.
+ *
+ * Everything a row shows that depends on the build step is resolved here, so a row never reads the
+ * build step itself. A scrub that crosses build steps recomposes only the rows that change.
+ */
 internal data class LayerRow(
     val node: NodeSpec,
     val depth: Int,
@@ -105,6 +110,8 @@ internal data class LayerRow(
     val firstBeat: Int,
     val name: String,
     val typeLabel: String,
+    /** Whether the row offers `Go to Build N` (on hover or selection): absent here, present on [firstBeat]. */
+    val offersGoToBuild: Boolean = false,
 )
 
 /** The name a Layers row shows for [node] on [beat]: resolved at that build step, specimens by label. */
@@ -132,14 +139,16 @@ internal fun buildLayerRows(
         for (node in list) {
             val present = parentPresent && JsonMergePatch.isNodePresentAtBeat(node, beat)
             val children = node.children
+            val firstBeat = InspectorDisplayNames.firstPresentBeat(node)
             out += LayerRow(
                 node = node,
                 depth = depth,
                 hasChildren = children.isNotEmpty(),
                 presentOnBeat = present,
-                firstBeat = InspectorDisplayNames.firstPresentBeat(node),
+                firstBeat = firstBeat,
                 name = layerRowName(node, beat, specimens),
                 typeLabel = InspectorDisplayNames.nodeTypeLabel(node),
+                offersGoToBuild = !present && firstBeat != beat,
             )
             if (children.isNotEmpty() && node.id !in collapsed) visit(children, depth + 1, present)
         }
@@ -279,7 +288,10 @@ internal fun DocumentLayersTree(
     }
 }
 
-/** One Layers row. Its own scope: hovering, selecting or moving the ring recomposes rows, not the tree. */
+/**
+ * One Layers row. Its own scope: hovering, selecting or moving the ring recomposes rows, not the tree.
+ * It does not read the build step: [LayerRow] carries what the row shows on it (#553 follow-up).
+ */
 @Composable
 private fun LayerTreeRow(
     controller: DocumentElementInspectorController,
@@ -293,7 +305,7 @@ private fun LayerTreeRow(
     val colors = JewelTheme.globalColors
     // A keyed row can move (a container above it collapses): the click handler reads the current index.
     val currentIndex by rememberUpdatedState(index)
-    val beat = controller.activeBeat
+    StudioCompositionProbe.composed(StudioCompositionProbe.LayersTreeRow)
     val node = row.node
     val isSelected = node.id in controller.selectedNodeIds
     val isPrimary = node.id == controller.selectedNodeId
@@ -412,7 +424,7 @@ private fun LayerTreeRow(
                     )
                 }
                 // Dimming already says "absent"; the link only appears on hover or selection.
-                if (!row.presentOnBeat && row.firstBeat != beat && (rowHovered || isSelected)) {
+                if (row.offersGoToBuild && (rowHovered || isSelected)) {
                     GoToBuildLink(controller, row.firstBeat, tag = "ciacola-doc-node-go-to-build-${node.id}")
                 }
             }

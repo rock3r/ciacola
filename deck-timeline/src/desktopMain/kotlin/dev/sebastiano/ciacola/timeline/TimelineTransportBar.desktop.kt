@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.Storyboard
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.WindowRelativeWidth
 import dev.sebastiano.ciacola.ui.measureWindowInset
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -243,38 +246,19 @@ internal fun DocumentTimelineTransportBar(
     filterFocusRequest: TrackFilterFocusRequest? = null,
     trailingToolbarContent: (@Composable () -> Unit)? = null,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTransportBar)
     val globalColors = JewelTheme.globalColors
     val activeSubLoopId = controller.activeSubCompLoopId
     val activeSubLoopRef = controller.activeSubCompLoopRef()
-    val nowMs = if (activeSubLoopId != null) {
-        (controller.subCompositionScrubMillis ?: 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-    } else {
-        controller.playheadMs
+    // The bar does not read the playhead itself: it moves on every frame of a scrub, and only the
+    // readout shows it. Previous and Next read whether they are blocked, which changes only at the
+    // first and last build steps, so a scrub recomposes the readout and not every control of the bar.
+    val previousBlockedReason by remember(controller) {
+        derivedStateOf(structuralEqualityPolicy()) { buildStepBlockedReason(controller, -1) }
     }
-    val fallbackIndex = Storyboard.Index(
-        sceneIndex = controller.currentPresentedSceneIndex,
-        frameIndex = controller.currentPresentedBeatIndex,
-    )
-    val locationBadge = formatTimelineLocationBadge(
-        snapshot = docSnapshot.snapshot,
-        timeMs = nowMs,
-        activeSubLoopId = activeSubLoopId,
-        fallbackIndex = fallbackIndex,
-        sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
-        playCurrentSlideOnly = controller.playCurrentSlideOnly,
-    )
-    val location = locationBadge.substringAfter(" · ", locationBadge)
-    val playheadLocation = timelinePlayheadLocation(
-        snapshot = docSnapshot.snapshot,
-        timeMs = nowMs,
-        activeSubLoopId = activeSubLoopId,
-        fallbackIndex = fallbackIndex,
-        sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
-        playCurrentSlideOnly = controller.playCurrentSlideOnly,
-    )
-    // The readout uses the ruler's time format for this timeline (the loop's own, inside a loop).
-    val readoutTotalMs = activeSubLoopRef?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
-    val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
+    val nextBlockedReason by remember(controller) {
+        derivedStateOf(structuralEqualityPolicy()) { buildStepBlockedReason(controller, +1) }
+    }
 
     // The layout depends on the bar's width. It comes from the window's width less an inset measured
     // in the layout pass (#236), instead of a BoxWithConstraints subcomposition, so the bar
@@ -355,7 +339,7 @@ internal fun DocumentTimelineTransportBar(
                     contentDescription = "Previous Build Step",
                     shortcut = shortcutText(TimelineShortcuts.PreviousBuildStep),
                     testTag = "ciacola-timeline-prev-beat",
-                    disabledReason = buildStepBlockedReason(controller, -1),
+                    disabledReason = previousBlockedReason,
                 ) { controller.stepBeat(-1) }
             }
             DocumentTransportIconButton(
@@ -371,19 +355,11 @@ internal fun DocumentTimelineTransportBar(
                     contentDescription = "Next Build Step",
                     shortcut = shortcutText(TimelineShortcuts.NextBuildStep),
                     testTag = "ciacola-timeline-next-beat",
-                    disabledReason = buildStepBlockedReason(controller, +1),
+                    disabledReason = nextBlockedReason,
                 ) { controller.stepBeat(+1) }
             }
 
-            PlayheadReadout(
-                text = if (effectiveCompactTimecode) {
-                    "$readoutTime · ${playheadLocation.readoutLabel().substringBefore(" ·").substringBefore(" →")}"
-                } else {
-                    "$readoutTime · ${playheadLocation.readoutLabel()}"
-                },
-                description = "Playhead · ${playheadLocation.description()}",
-                onGoToSlide = onGoToSlide,
-            )
+            TransportPlayheadReadout(controller, docSnapshot, compact = effectiveCompactTimecode, onGoToSlide = onGoToSlide)
 
             if (showInlineUndoRedo) {
                 val keymap = StudioKeymap.Default
@@ -508,7 +484,7 @@ internal fun DocumentTimelineTransportBar(
                 mode = effectiveZoomMode,
                 canvasWidthPx = canvasWidthPx,
                 surface = surface,
-                nowMs = nowMs,
+                nowMs = { transportNowMs(controller) },
                 docSnapshot = docSnapshot,
                 scopeInMenu = showTrackControls && effectiveScopeInMenu,
                 playbackTogglesInMenu = !showPlaybackTogglesInline,
@@ -637,7 +613,7 @@ private fun TransportZoomControls(
     mode: TransportZoomMode,
     canvasWidthPx: Int,
     surface: TimelineSurface,
-    nowMs: Int,
+    nowMs: () -> Int,
     docSnapshot: DocumentTimelineSnapshot,
     scopeInMenu: Boolean = false,
     playbackTogglesInMenu: Boolean = false,
@@ -786,7 +762,7 @@ private fun ZoomSlider(
     controller: DocumentTimelineController,
     canvasWidthPx: Int,
     surface: TimelineSurface,
-    nowMs: Int,
+    nowMs: () -> Int,
 ) {
     val viewport = controller.viewport
     val minZoom = viewport.minZoomDpPerMs(surface).coerceAtMost(MAX_DP_PER_MS)
@@ -808,7 +784,7 @@ private fun ZoomSlider(
             val clamped = v.coerceIn(0f, 1f)
             localZoomValue = clamped
             viewport.markSurfaceActive(surface)
-            val anchor = viewport.xForTime(nowMs.toFloat(), surface).coerceIn(0f, canvasWidthPx.toFloat().coerceAtLeast(1f))
+            val anchor = viewport.xForTime(nowMs().toFloat(), surface).coerceIn(0f, canvasWidthPx.toFloat().coerceAtLeast(1f))
             viewport.setZoomDpPerMs(exp(logMin + clamped * (logMax - logMin)), anchor, surface)
         },
         onValueChangeFinished = { zoomDragging = false },
@@ -825,6 +801,51 @@ private fun ZoomSlider(
                 }
             }
             .testTag("ciacola-timeline-zoom-slider"),
+    )
+}
+
+/** The time the transport bar shows: the loop's own scrub time inside a loop, otherwise the playhead. */
+private fun transportNowMs(controller: DocumentTimelineController): Int {
+    if (controller.activeSubCompLoopId == null) return controller.playheadMs
+    return (controller.subCompositionScrubMillis ?: 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+}
+
+/**
+ * The [PlayheadReadout] of the transport bar. It is the only part of the bar that reads the
+ * playhead, so moving the playhead recomposes this scope and not the bar.
+ */
+@Composable
+private fun TransportPlayheadReadout(
+    controller: DocumentTimelineController,
+    docSnapshot: DocumentTimelineSnapshot,
+    compact: Boolean,
+    onGoToSlide: (() -> Unit)?,
+) {
+    val activeSubLoopId = controller.activeSubCompLoopId
+    val nowMs = transportNowMs(controller)
+    val fallbackIndex = Storyboard.Index(
+        sceneIndex = controller.currentPresentedSceneIndex,
+        frameIndex = controller.currentPresentedBeatIndex,
+    )
+    val playheadLocation = timelinePlayheadLocation(
+        snapshot = docSnapshot.snapshot,
+        timeMs = nowMs,
+        activeSubLoopId = activeSubLoopId,
+        fallbackIndex = fallbackIndex,
+        sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
+        playCurrentSlideOnly = controller.playCurrentSlideOnly,
+    )
+    // The readout uses the ruler's time format for this timeline (the loop's own, inside a loop).
+    val readoutTotalMs = controller.activeSubCompLoopRef()?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
+    val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
+    PlayheadReadout(
+        text = if (compact) {
+            "$readoutTime · ${playheadLocation.readoutLabel().substringBefore(" ·").substringBefore(" →")}"
+        } else {
+            "$readoutTime · ${playheadLocation.readoutLabel()}"
+        },
+        description = "Playhead · ${playheadLocation.description()}",
+        onGoToSlide = onGoToSlide,
     )
 }
 

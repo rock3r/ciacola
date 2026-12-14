@@ -31,6 +31,7 @@ class TimelineRootRecompositionTest {
         StudioCompositionProbe.TimelinePanelRoot,
         StudioCompositionProbe.TimelineCollapsedBarRoot,
         StudioCompositionProbe.MotionInspectorRoot,
+        StudioCompositionProbe.TimelineTransportBar,
     )
 
     @AfterTest
@@ -74,9 +75,11 @@ class TimelineRootRecompositionTest {
             controller.store.edit("Opacity") { it.withOpacity("s1:aside", 0.9 - i * 0.1) }
             controller.store.markSaved(controller.store.revision)
         }
+        // Off the deck's first build step first: there Previous is disabled, a state the bar shows.
+        runOnIdle { controller.seekToMs(SCRUB_START_MS, isTimelineScrub = true) }
         // Dragging the playhead along the ruler, within the first slide.
         val scrub = recompositionsDuring(SCRUB_STEPS) { i ->
-            controller.seekToMs((i + 1) * 10, isTimelineScrub = true)
+            controller.seekToMs(SCRUB_START_MS + (i + 1) * 10, isTimelineScrub = true)
         }
 
         println("#229 Timeline root recompositions:")
@@ -86,6 +89,8 @@ class TimelineRootRecompositionTest {
         assertEquals(0, opacityEdits.getValue(StudioCompositionProbe.MotionInspectorRoot), "Animate root, opacity edits")
         assertEquals(0, scrub.getValue(StudioCompositionProbe.TimelinePanelRoot), "panel root, scrub")
         assertEquals(0, scrub.getValue(StudioCompositionProbe.MotionInspectorRoot), "Animate root, scrub")
+        // Only the playhead readout shows the playhead: the bar's buttons, chips and tooltips stay.
+        assertEquals(0, scrub.getValue(StudioCompositionProbe.TimelineTransportBar), "transport bar, scrub")
         assertEquals(0, opacityEdits.getValue(StudioCompositionProbe.TimelinePanelRoot), "panel root, opacity edits")
         assertEquals(0, opacityEdits.getValue(StudioCompositionProbe.TimelineCollapsedBarRoot), "collapsed bar root, opacity edits")
     }
@@ -93,5 +98,6 @@ class TimelineRootRecompositionTest {
     private companion object {
         const val EDITS = 5
         const val SCRUB_STEPS = 20
+        const val SCRUB_START_MS = 40
     }
 }

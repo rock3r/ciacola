@@ -25,6 +25,12 @@ object StudioCompositionProbe {
     const val IssuesPanelRoot: String = "issues-panel-root"
     const val LayersTreeRoot: String = "layers-tree-root"
 
+    /** One row of the Layers tree, each time it composes or recomposes. */
+    const val LayersTreeRow: String = "layers-tree-row"
+
+    /** The Timeline transport bar (Play, the readout's neighbours, zoom), each time it composes or recomposes. */
+    const val TimelineTransportBar: String = "timeline-transport-bar"
+
     /** One item of the Timeline track list, each time it composes or recomposes. */
     const val TimelineTrackListItem: String = "timeline-track-list-item"
 
