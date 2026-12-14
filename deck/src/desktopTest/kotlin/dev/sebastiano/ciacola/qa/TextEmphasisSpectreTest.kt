@@ -148,8 +148,14 @@ class TextEmphasisSpectreTest {
                 settle()
                 delay(300)
                 assertEquals(staticBefore, buildsOf("static", "static:title"), "a disabled entry adds nothing")
+                // Esc takes one step per press (#556): the first clears the search, the next closes.
                 escape()
-                automator.waitUntil(description = "the first browser closes", timeout = 5.seconds) {
+                automator.waitUntil(description = "the first Esc clears the search", timeout = 5.seconds) {
+                    automator.findByTestTag("ciacola-add-anim-search").singleOrNull()?.editableText?.isEmpty() == true
+                }
+                assertEquals(1, automator.findByTestTag("ciacola-animate-add-menu").size, "the first Esc keeps the browser open")
+                escape()
+                automator.waitUntil(description = "the second Esc closes the first browser", timeout = 5.seconds) {
                     automator.findByTestTag("ciacola-animate-add-menu").isEmpty()
                 }
 

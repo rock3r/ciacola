@@ -98,7 +98,9 @@ class KeymapMenuGapsSpectreTest {
             assertTrue(automator.findByText("⇟", exact = false).isEmpty(), "no ⇟ glyph")
             search("to front", "Bring the selected elements to front")
             search("fine step", "Fine step (step ÷ 10)")
-            search("layer", "Expand / collapse a group")
+            // The Layers tree split the old "Expand / collapse a group" row into one row per key (#568).
+            search("a group", "Expand a group, then go to its first layer")
+            search("a group", "Collapse a group, then go to the parent group")
             onUi { studioWorkspace.shortcutsDialogOpen = false }
         }
     }
