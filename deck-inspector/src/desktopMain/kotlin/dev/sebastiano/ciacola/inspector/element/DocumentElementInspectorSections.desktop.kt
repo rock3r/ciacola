@@ -44,7 +44,6 @@ import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
-import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
@@ -58,7 +57,6 @@ import dev.sebastiano.ciacola.ui.ModifiedDot
 import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
-import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
@@ -436,23 +434,6 @@ internal fun DocumentTextSection(
             },
             onGestureEnd = { controller.commitGesture() },
             onReset = { tag -> controller.resetPropertyAtCurrentBeat("Reset text axis $tag", listOf("text", "axes", tag)) },
-        )
-
-        Text("Morph by", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
-        val currentGranularity = TextMorphGranularity.entries.firstOrNull { it.morphBy == textPayload.morph?.by }
-            ?: TextMorphGranularity.Whole
-        InspectorSegmented(
-            options = listOf(
-                TextMorphGranularity.Whole,
-                TextMorphGranularity.Paragraph,
-                TextMorphGranularity.Word,
-                TextMorphGranularity.Character,
-            ),
-            selected = currentGranularity,
-            label = { it.label },
-            testTag = { "ciacola-doc-text-morph-${it.name.lowercase()}" },
-            onSelect = { controller.setTextMorphGranularity(it) },
-            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
