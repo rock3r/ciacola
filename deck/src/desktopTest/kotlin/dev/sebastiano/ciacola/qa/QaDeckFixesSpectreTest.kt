@@ -7,7 +7,6 @@ import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.Point
-import java.awt.event.KeyEvent
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -163,12 +162,9 @@ class QaDeckFixesSpectreTest {
         )
         with(studio) {
             settle()
-            val stageBounds = checkNotNull(automator.findOneByTestTag("ciacola-preview-viewport")?.boundsOnScreen)
-            awtClick(Point(stageBounds.x + 24, stageBounds.y + 24))
-            settle()
-            val winIn = inputFor(window)
-            winIn.keyPress(KeyEvent.VK_ESCAPE)
-            winIn.keyRelease(KeyEvent.VK_ESCAPE)
+            // Studio binds Esc itself (the overview's opensOnEscape is off), so open it as a user does.
+            val overviewButton = checkNotNull(automator.findOneByTestTag("ciacola-app-bar-overview")?.boundsOnScreen)
+            awtClick(Point(overviewButton.centerX.toInt(), overviewButton.centerY.toInt()))
             settle()
 
             automator.waitUntil(description = "formatted overview badge", timeout = 5.seconds) {
