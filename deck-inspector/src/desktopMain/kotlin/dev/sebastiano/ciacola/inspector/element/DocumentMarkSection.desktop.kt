@@ -27,12 +27,21 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import kotlin.math.roundToInt
 
-/** Writes `mark.<field>` at the active beat (`null` clears it back to the default). */
-internal fun DocumentElementInspectorController.setMarkField(field: String, value: JsonElement?, inGesture: Boolean = false): Boolean =
+/**
+ * Writes `mark.<field>` at the active beat (`null` clears it back to the default), or on the
+ * slide, marks and build in [at].
+ */
+internal fun DocumentElementInspectorController.setMarkField(
+    field: String,
+    value: JsonElement?,
+    inGesture: Boolean = false,
+    at: NodeEditTarget? = null,
+): Boolean =
     applyPatchAtCurrentBeat(
         label = "Edit mark $field",
         patch = JsonMergePatch.nestedPatch(listOf("mark", field), value ?: JsonNull),
         useActiveGesture = inGesture,
+        at = at,
     )
 
 private val StyleChoices = listOf(
@@ -64,6 +73,9 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
     val anchorText = markAnchorTextAt(controller.activeSlide(), mark.anchor, controller.activeBeat)
     val length = anchorText?.length ?: 0
     val style = MarkStyles.styleOf(mark) ?: MarkStyles.HIGHLIGHTER
+    // The number fields write to the marks selected now, on this build, not to whatever is
+    // selected when a typed edit is saved.
+    val target = controller.nodeEditTarget(controller.targetsFor(null))
     InspectorSection(title = "Mark", testTag = "ciacola-doc-mark-section") {
         if (anchorText == null) {
             Text(
@@ -89,25 +101,26 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
             onReset = { controller.setMarkField("color", null) },
         )
         // An opacity, so a percentage like the Layout section's (#504); stored as a 0..1 factor.
-        MarkNumber(controller, "Opacity", "opacity", MarkStyles.opacityOf(mark, style), 0.0..1.0, step = 0.05, decimals = 2, percent = true)
-        MarkRange(controller, mark, length)
+        MarkNumber(controller, target, "Opacity", "opacity", MarkStyles.opacityOf(mark, style), 0.0..1.0, step = 0.05, decimals = 2, percent = true)
+        MarkRange(controller, target, mark, length)
         when (style) {
             MarkStyles.HIGHLIGHTER -> {
-                MarkNumber(controller, "Height", "extent", mark.extent ?: MarkStyles.DEFAULT_EXTENT, 0.05..2.0, step = 0.05, decimals = 2)
-                MarkNumber(controller, "Overhang", "padding", mark.padding ?: MarkStyles.DEFAULT_PADDING, -0.5..2.0, step = 0.02, decimals = 2)
+                MarkNumber(controller, target, "Height", "extent", mark.extent ?: MarkStyles.DEFAULT_EXTENT, 0.05..2.0, step = 0.05, decimals = 2)
+                MarkNumber(controller, target, "Overhang", "padding", mark.padding ?: MarkStyles.DEFAULT_PADDING, -0.5..2.0, step = 0.02, decimals = 2)
             }
             else -> {
-                MarkNumber(controller, "Thickness", "thickness", mark.thickness ?: MarkStyles.DEFAULT_THICKNESS, 0.005..1.0, step = 0.01, decimals = 3)
+                MarkNumber(controller, target, "Thickness", "thickness", mark.thickness ?: MarkStyles.DEFAULT_THICKNESS, 0.005..1.0, step = 0.01, decimals = 3)
                 if (style == MarkStyles.UNDERLINE) {
-                    MarkNumber(controller, "Offset", "offset", mark.offset ?: MarkStyles.DEFAULT_OFFSET, -1.0..2.0, step = 0.02, decimals = 2)
+                    MarkNumber(controller, target, "Offset", "offset", mark.offset ?: MarkStyles.DEFAULT_OFFSET, -1.0..2.0, step = 0.02, decimals = 2)
                 }
             }
         }
         if (style == MarkStyles.HIGHLIGHTER && MarkStyles.shapeOf(mark) != MarkStyles.SHAPE_RECT) {
             InspectorNumberField(
                 value = mark.seed ?: 1,
-                onValueChange = { v, inGesture -> controller.setMarkField("seed", JsonPrimitive(v), inGesture) },
+                onValueChange = { v, inGesture -> controller.setMarkField("seed", JsonPrimitive(v), inGesture, target) },
                 tag = "ciacola-mark-seed",
+                editTarget = target,
                 label = "Variation",
                 step = 1,
                 range = 0..9999,
@@ -121,12 +134,13 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
 
 /** Start and end of the marked characters. An end at the text's length is written as "to the end". */
 @Composable
-private fun MarkRange(controller: DocumentElementInspectorController, mark: MarkPayload, length: Int) {
+private fun MarkRange(controller: DocumentElementInspectorController, target: NodeEditTarget?, mark: MarkPayload, length: Int) {
     val max = length.coerceAtLeast(0)
     InspectorNumberField(
         value = mark.start.coerceIn(0, max),
-        onValueChange = { v, inGesture -> controller.setMarkField("start", JsonPrimitive(v.coerceIn(0, max)), inGesture) },
+        onValueChange = { v, inGesture -> controller.setMarkField("start", JsonPrimitive(v.coerceIn(0, max)), inGesture, target) },
         tag = "ciacola-mark-start",
+        editTarget = target,
         label = "From",
         step = 1,
         range = 0..max,
@@ -138,9 +152,10 @@ private fun MarkRange(controller: DocumentElementInspectorController, mark: Mark
         value = (mark.end ?: max).coerceIn(0, max),
         onValueChange = { v, inGesture ->
             val end = v.coerceIn(0, max)
-            controller.setMarkField("end", if (end >= max) null else JsonPrimitive(end), inGesture)
+            controller.setMarkField("end", if (end >= max) null else JsonPrimitive(end), inGesture, target)
         },
         tag = "ciacola-mark-end",
+        editTarget = target,
         label = "To",
         step = 1,
         range = 0..max,
@@ -153,6 +168,7 @@ private fun MarkRange(controller: DocumentElementInspectorController, mark: Mark
 @Composable
 private fun MarkNumber(
     controller: DocumentElementInspectorController,
+    target: NodeEditTarget?,
     label: String,
     field: String,
     value: Double,
@@ -166,9 +182,10 @@ private fun MarkNumber(
         value = value * factor,
         onValueChange = { v, inGesture ->
             val rounded = ((v / factor).coerceIn(range) * POW10[decimals]).roundToInt() / POW10[decimals]
-            controller.setMarkField(field, JsonPrimitive(rounded), inGesture)
+            controller.setMarkField(field, JsonPrimitive(rounded), inGesture, target)
         },
         tag = "ciacola-mark-$field",
+        editTarget = target,
         label = label,
         step = step * factor,
         range = range.start * factor..range.endInclusive * factor,

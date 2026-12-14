@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupePayload
+import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.RepeatRamp
@@ -29,6 +30,7 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -40,8 +42,8 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * A number typed in a Design section field and saved only after the selection or the build changes
  * goes where it was typed: to the nodes selected then, on the build shown then (#504 review). The
- * tests cover each field kind that the number style change made a field: repeat, particles, loupe
- * and specimen parameters.
+ * tests cover repeat, particles, loupe, specimen parameter and mark fields, and the grid fields of
+ * the Layout and Shape sections.
  */
 @OptIn(ExperimentalTestApi::class)
 class NumberEditTargetTest {
@@ -107,13 +109,26 @@ class NumberEditTargetTest {
         typeThen(controller, tag, text) { controller.selectNode("b") }
 
     /** Starts on build 1 with `This build`, types [text] into [tag], then moves to build 0 without saving. */
-    private fun ComposeUiTest.typeOnBuildOneThenLeave(controller: DocumentElementInspectorController, tag: String, text: String) {
+    private fun ComposeUiTest.typeOnBuildOneThenLeave(
+        controller: DocumentElementInspectorController,
+        tag: String,
+        text: String,
+        leaveWith: Key = Key.Escape,
+    ) {
         runOnIdle {
             controller.selectLocation("s1", 1)
             controller.editAllBuilds = false
         }
-        typeThen(controller, tag, text) { controller.selectLocation("s1", 0) }
+        typeThen(controller, tag, text, leaveWith) { controller.selectLocation("s1", 0) }
     }
+
+    /** A highlight over the text node `t`. */
+    private val highlight = MarkPayload(anchor = "t")
+
+    /** A text node `t` and the marks [ids] over it. */
+    private fun marks(vararg ids: String): Array<NodeSpec> =
+        arrayOf(node("t") { copy(text = TextPayload(value = RichTextValue.Plain("mark me"))) }) +
+            ids.map { node(it) { copy(mark = highlight) } }
 
     @Test
     fun `a repeat edit goes to the node it was typed for`() = runComposeUiTest {
@@ -210,5 +225,45 @@ class NumberEditTargetTest {
         fun intensity(node: NodeSpec) = node.specimen?.params?.get("intensity")?.jsonPrimitive?.content?.toDouble() ?: Double.NaN
         assertEquals(0.5, intensity(store.node("a")), 1e-6, "Build 0 is unchanged")
         assertEquals(0.8, intensity(JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1)), 1e-6, "Build 1 has the edit")
+    }
+
+    @Test
+    fun `a mark edit goes to the mark it was typed for`() = runComposeUiTest {
+        val (store, c) = setup(*marks("a", "b"))
+        val text = store.node("t")
+        // Enter saves what the field holds, so an edit sent to the new selection would show here.
+        typeThen(c, "ciacola-mark-opacity", "60", leaveWith = Key.Enter) { c.selectNode("b") }
+        assertEquals(0.6, store.node("a").mark?.opacity)
+        assertEquals(highlight, store.node("b").mark, "The newly selected mark is unchanged")
+        assertEquals(text, store.node("t"), "The marked text is unchanged")
+    }
+
+    @Test
+    fun `a mark edit goes to the marks selected when it was typed`() = runComposeUiTest {
+        val (store, c) = setup(*marks("a", "b", "c"))
+        runOnIdle { c.selectNodes(setOf("a", "b"), primaryId = "a") }
+        typeThen(c, "ciacola-mark-extent", "0.5", leaveWith = Key.Enter) { c.selectNode("c") }
+        assertEquals(0.5, store.node("a").mark?.extent)
+        assertEquals(0.5, store.node("b").mark?.extent)
+        assertEquals(highlight, store.node("c").mark, "The newly selected mark is unchanged")
+    }
+
+    @Test
+    fun `a layout edit goes to the build it was typed on`() = runComposeUiTest {
+        val (store, c) = setup(node("a") { copy(shape = rect) }, node("b") { copy(shape = rect) }, beats = 2)
+        val other = store.node("b")
+        typeOnBuildOneThenLeave(c, "ciacola-doc-frame-w", "300", leaveWith = Key.Enter)
+        assertEquals(200.0, store.node("a").frame?.w, "Build 0 is unchanged")
+        assertEquals(300.0, JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).frame?.w, "Build 1 has the edit")
+        assertEquals(other, store.node("b"), "The other node is unchanged")
+    }
+
+    @Test
+    fun `a shape stroke width edit goes to the build it was typed on`() = runComposeUiTest {
+        val stroke = StrokeSpec(color = "accent", width = 2.0)
+        val (store, c) = setup(node("a") { copy(shape = rect.copy(stroke = stroke)) }, node("b") { copy(shape = rect) }, beats = 2)
+        typeOnBuildOneThenLeave(c, "ciacola-doc-shape-stroke-width", "6", leaveWith = Key.Enter)
+        assertEquals(stroke, store.node("a").shape?.stroke, "Build 0 is unchanged")
+        assertEquals(6.0, JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).shape?.stroke?.width, "Build 1 has the edit")
     }
 }

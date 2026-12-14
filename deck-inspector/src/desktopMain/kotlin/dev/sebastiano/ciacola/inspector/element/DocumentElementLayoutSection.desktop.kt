@@ -66,8 +66,8 @@ internal data class EditTarget(val id: String, val base: NodeSpec, val resolved:
 /**
  * Where a section's number fields write: the slide, the nodes, the build ([beat]) and whether the
  * edit goes to all builds. A section reads it when it composes, and its fields write to it. So an
- * edit typed before the selection or the build changes still lands where it was typed, as
- * [GridPropertyField] does with its [EditTarget]s. It is also the fields' `editTarget`.
+ * edit typed before the selection or the build changes still lands where it was typed.
+ * [GridPropertyField] captures one for its [EditTarget]s. It is also the fields' `editTarget`.
  */
 data class NodeEditTarget(val slideId: String, val nodeIds: List<String>, val beat: Int, val allBuilds: Boolean)
 
@@ -130,10 +130,11 @@ internal class GridProperty(
     /** Whole-selection patch builder when targets can share ancestor/descendant coordinate frames. */
     val writeBatch: ((DocumentElementInspectorController, Map<String, Double>) -> Map<String, JsonObject>)? = null,
     /**
-     * Applies the values by node id (label, values, useActiveGesture) in place of the patches, for
-     * a property that can't be written as one merge patch per node. One undo step.
+     * Applies the values by node id (label, values, useActiveGesture, and the slide and build to
+     * write to, or `null` for the active ones) in place of the patches, for a property that can't be
+     * written as one merge patch per node. One undo step.
      */
-    val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean) -> Boolean)? = null,
+    val apply: ((DocumentElementInspectorController, String, Map<String, Double>, Boolean, NodeEditTarget?) -> Boolean)? = null,
 )
 
 internal fun GridProperty.patchFor(
@@ -218,14 +219,22 @@ internal class GridPropertyEditor(
         }.toMap()
     }
 
-    private fun applyValues(values: Map<String, Double>, from: List<EditTarget> = targets, useActiveGesture: Boolean = false) {
-        property.apply?.let { it(controller, property.undoLabel, values, useActiveGesture); return }
-        controller.applyPatchesToNodes(property.undoLabel, patchesFor(values, from), useActiveGesture)
+    private fun applyValues(
+        values: Map<String, Double>,
+        from: List<EditTarget> = targets,
+        useActiveGesture: Boolean = false,
+        at: NodeEditTarget? = null,
+    ) {
+        property.apply?.let { it(controller, property.undoLabel, values, useActiveGesture, at); return }
+        controller.applyPatchesToNodes(property.undoLabel, patchesFor(values, from), useActiveGesture, at)
     }
 
-    /** Sets [value] on [to]: by default the current selection, or the one a typed entry was made for. */
-    fun commit(value: Double, to: List<EditTarget> = targets) {
-        applyValues(to.associate { it.id to value }, from = to)
+    /**
+     * Sets [value] on [to]: by default the current selection, or the one a typed entry was made for.
+     * [at] is the slide and build the entry was typed on, or `null` for the active ones.
+     */
+    fun commit(value: Double, to: List<EditTarget> = targets, at: NodeEditTarget? = null) {
+        applyValues(to.associate { it.id to value }, from = to, at = at)
     }
 
     fun step(delta: Double) {
@@ -289,6 +298,8 @@ internal fun GridPropertyField(
     val shared = editor.sharedValue()
     val modified = canReset && editor.isModified()
     val onReset: (() -> Unit)? = if (canReset) editor::reset else null
+    // The elements, slide and build shown now: a typed entry is saved there, also if they change first.
+    val at = controller.nodeEditTarget(targets.map { it.id })
     InspectorNumberField(
         label = property.label,
         accessibleName = property.accessibleName.ifBlank { property.tag },
@@ -296,13 +307,14 @@ internal fun GridPropertyField(
         mixed = shared == null,
         placeholder = editor.placeholder(),
         // A typed value sets every selected element; drags and arrows move each one by the same amount.
-        // A typed entry goes to the elements selected when it was typed, also if the selection moves first.
-        onValueChange = { v, _ -> editor.commit(v, to = targets) },
+        // A typed entry goes to the elements selected and the build shown when it was typed, also if
+        // the selection or the build changes first.
+        onValueChange = { v, _ -> editor.commit(v, to = targets, at = at) },
         onNudge = { delta, inGesture -> if (inGesture) editor.scrub(delta) else editor.step(delta) },
         onBeginGesture = editor::scrubStart,
         onCommitGesture = editor::scrubEnd,
         tag = property.tag,
-        editTarget = targets.map { it.id },
+        editTarget = at ?: targets.map { it.id },
         modifier = modifier,
         labelWidth = property.labelWidth,
         step = property.step,

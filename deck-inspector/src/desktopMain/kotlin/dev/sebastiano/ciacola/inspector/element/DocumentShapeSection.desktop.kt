@@ -151,16 +151,17 @@ internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): 
  * On this build, or on every build with **All builds**, Studio writes only the fields that change.
  * A build that draws an implicit stroke (a line without one) gets a full stroke on that build
  * alone, so a stroke patch never leaves a stroke without a colour and never overwrites the colour
- * or width that another build sets.
+ * or width that another build sets. [at] replaces the active slide, build and **All builds** choice.
  */
 internal fun DocumentElementInspectorController.editShapeStrokes(
     label: String,
     edits: Map<String, (StrokeSpec) -> StrokeSpec>,
     useActiveGesture: Boolean = false,
+    at: NodeEditTarget? = null,
 ): Boolean {
     if (edits.isEmpty()) return false
-    val slideId = activeSlide()?.id ?: return false
-    val onlyBeat = activeBeat.takeUnless { editAllBuilds && it > 0 }
+    val slideId = at?.slideId ?: activeSlide()?.id ?: return false
+    val onlyBeat = if (at != null) at.beat.takeUnless { at.allBuilds } else activeBeat.takeUnless { editAllBuilds && it > 0 }
     return applyMutation(label, useActiveGesture) { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
         edits.entries.fold(doc) { acc, (id, edit) ->
