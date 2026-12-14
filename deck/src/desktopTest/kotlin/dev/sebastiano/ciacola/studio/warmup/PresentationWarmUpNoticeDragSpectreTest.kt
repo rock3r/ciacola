@@ -20,8 +20,8 @@ import org.jetbrains.jewel.foundation.JewelFlags
 import org.junit.Rule
 
 /**
- * Real-window checks of the warm-up notice: it starts in the bottom-right corner, moves by its title,
- * stays inside the window when dragged past an edge or when the window shrinks, saves where it is,
+ * Real-window checks of the warm-up notice: it starts in the bottom-right corner of the stage, moves
+ * by its title, stays inside the window when dragged past an edge or when the window shrinks, saves where it is,
  * and goes back to the corner on a double-click. Moving it never pauses, resumes or restarts the
  * warm-up. The screenshots show the notice next to a real Jewel popup, the effect browser.
  */
@@ -58,9 +58,12 @@ class PresentationWarmUpNoticeDragSpectreTest {
             val margin = (WARM_UP_NOTICE_MARGIN.value * scale).roundToInt()
             val windowWidth = onUi { (window.contentPane.width * scale).roundToInt() }
 
-            // Default place: bottom-right, at the margin.
+            // Default place: the bottom-right corner of the stage, at the margin, clear of the inspector (#508).
             val start = notice().boundsInWindow
-            assertNear(windowWidth - margin.toFloat(), start.right, "the notice starts at the right margin")
+            val stage = checkNotNull(automator.findOneByTestTag("ciacola-preview-viewport")).boundsInWindow
+            assertTrue(stage.right < windowWidth - 100, "the inspector is open beside the stage ($stage)")
+            assertNear(stage.right - margin, start.right, "the notice starts at the stage's right margin")
+            assertNear(stage.bottom - margin, start.bottom, "the notice starts at the stage's bottom margin")
             assertEquals(WarmUpNoticePosition.Default, studioWorkspace.warmUpNoticePosition)
             val default = saveScreenshot("warmup-notice-default.png")
             saveCloseUp(default, start, scale, "warmup-notice-frame-closeup.png")

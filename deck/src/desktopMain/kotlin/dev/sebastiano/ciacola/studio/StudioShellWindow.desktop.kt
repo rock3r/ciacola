@@ -312,6 +312,8 @@ internal fun StudioShell(
                             onPositionCommit = { workspace.commitWarmUpNoticePosition(it) },
                             onPresentNow = { workspace.switchMode(StudioMode.Present) },
                             modifier = Modifier.matchParentSize(),
+                            // Over the stage only, never over the inspector and its Speaker Notes (#508).
+                            stageBoundsInWindow = { workspace.timelineWindow?.stageViewportBoundsInWindow },
                         )
                     }
                     if (chromeVisible && workspace.themeSheetOpen) {

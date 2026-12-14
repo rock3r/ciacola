@@ -1,5 +1,16 @@
 package dev.sebastiano.ciacola.studio.warmup
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.LocalAwtWindow
 import dev.bnorm.storyboard.Storyboard
@@ -37,6 +49,8 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.studio.AppBarButton
 import dev.sebastiano.ciacola.studio.StudioMode
+import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.StudioMotionValues
 import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import kotlin.time.Duration
 import kotlinx.coroutines.delay
@@ -300,6 +314,12 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
  * while presenting. Its frame uses Jewel's popup style ([warmUpNoticeFrame]), whose shadow sets it
  * apart from the stage and panels under it. [dragHandle] goes on its title, the part the user drags
  * it by (see [PresentationWarmUpNoticeLayer]).
+ *
+ * The notice changes calmly, as IntelliJ's background-task notices do: it fades in and out, and the
+ * full panel shrinks to the "Presentation ready" row while one fades into the other, with no bounce
+ * ([LocalStudioMotion]: [StudioMotionValues.quick] for opacity, [NOTICE_RESIZE_MS] for the size).
+ * With Reduce motion on, each change takes one frame. The layer keeps the notice's top-left corner
+ * in place while it shrinks.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -327,38 +347,80 @@ fun PresentationWarmUpNotice(
             WarmUpPhase.Idle -> showReady = false
         }
     }
+    // Never shown while presenting, not even as it fades out: Present must not wait for it.
     if (controller.presenting) return
-    val warming = controller.phase == WarmUpPhase.Warming
-    if (!warming && !showReady) return
+    val shown = when {
+        controller.phase == WarmUpPhase.Warming -> WarmUpNoticeContent.Working
+        showReady -> WarmUpNoticeContent.Ready
+        else -> null
+    }
+    // What the notice showed last, so it fades out as it was, not as the other content.
+    val lastShown = remember { arrayOf(WarmUpNoticeContent.Working) }
+    if (shown != null) lastShown[0] = shown
+    val content = shown ?: lastShown[0]
+    val motion = LocalStudioMotion.current
 
+    AnimatedVisibility(
+        visible = shown != null,
+        enter = fadeIn(motion.quick),
+        exit = fadeOut(motion.quick),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(280.dp)
+                .testTag("ciacola-warmup-notice")
+                .warmUpNoticeFrame(JewelTheme.popupContainerStyle)
+                .padding(NOTICE_INSET),
+        ) {
+            AnimatedContent(
+                targetState = content,
+                transitionSpec = {
+                    // The new content fades in as the old one has mostly gone, so the two titles never mix.
+                    (fadeIn(noticeIncomingFadeSpec(motion)) togetherWith fadeOut(motion.quick))
+                        .using(SizeTransform(clip = true) { _, _ -> noticeResizeSpec(motion) })
+                },
+                contentAlignment = Alignment.TopStart,
+                label = "warm-up notice",
+            ) { target ->
+                when (target) {
+                    WarmUpNoticeContent.Working -> WarmUpWorkingContent(warmUp, onPresentNow, dragHandle)
+                    WarmUpNoticeContent.Ready -> WarmUpReadyContent(dragHandle, onDismiss = { showReady = false })
+                }
+            }
+        }
+    }
+}
+
+/** What the notice shows: the working panel, or the one-line "Presentation ready" row. */
+private enum class WarmUpNoticeContent { Working, Ready }
+
+/**
+ * How long the notice takes to change size, with [FastOutSlowInEasing]: the same as
+ * [dev.sebastiano.ciacola.ui.StudioMotion.Layout], for a size instead of a single value.
+ */
+internal const val NOTICE_RESIZE_MS = 200
+
+private fun noticeResizeSpec(motion: StudioMotionValues): FiniteAnimationSpec<IntSize> =
+    if (motion.isReduced) snap() else tween(durationMillis = NOTICE_RESIZE_MS, easing = FastOutSlowInEasing)
+
+/** [StudioMotionValues.quick] for the content that comes in, starting once the resize is half done. */
+private fun noticeIncomingFadeSpec(motion: StudioMotionValues): FiniteAnimationSpec<Float> =
+    if (motion.isReduced) snap() else tween(durationMillis = 125, delayMillis = NOTICE_RESIZE_MS / 2, easing = LinearEasing)
+
+/** The full panel: title, live preview, progress, status, Pause/Resume and Present now. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WarmUpWorkingContent(warmUp: PresentationWarmUp, onPresentNow: () -> Unit, dragHandle: Modifier) {
+    val controller = warmUp.controller
     @Suppress("UNUSED_VARIABLE")
     val version = controller.progressVersion
     val progress = controller.progress
     val colors = JewelTheme.globalColors
     Column(
-        modifier = modifier
-            .width(280.dp)
-            .testTag("ciacola-warmup-notice")
-            .warmUpNoticeFrame(JewelTheme.popupContainerStyle)
-            .padding(NOTICE_INSET),
+        modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!warming) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "Presentation ready",
-                    modifier = Modifier.weight(1f).then(dragHandle).testTag("ciacola-warmup-ready"),
-                )
-                AppBarButton(
-                    icon = AllIconsKeys.Actions.Close,
-                    label = null,
-                    tooltip = "Dismiss",
-                    testTag = "ciacola-warmup-ready-dismiss",
-                    onClick = { showReady = false },
-                )
-            }
-            return@Column
-        }
         Text("Optimising presentation", modifier = Modifier.fillMaxWidth().then(dragHandle))
         PresentationWarmUpPreview(warmUp)
         HorizontalProgressBar(
@@ -393,6 +455,25 @@ fun PresentationWarmUpNotice(
                 ) { Text("Present now") }
             }
         }
+    }
+}
+
+/** The one-line "Presentation ready" row, with its close button. */
+@Composable
+private fun WarmUpReadyContent(dragHandle: Modifier, onDismiss: () -> Unit) {
+    // The tag sits on the row: the title's own node already carries the drag handle's tag.
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("ciacola-warmup-ready"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Presentation ready", modifier = Modifier.weight(1f).then(dragHandle))
+        AppBarButton(
+            icon = AllIconsKeys.Actions.Close,
+            label = null,
+            tooltip = "Dismiss",
+            testTag = "ciacola-warmup-ready-dismiss",
+            onClick = onDismiss,
+        )
     }
 }
 
