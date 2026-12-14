@@ -3,13 +3,13 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
+import dev.sebastiano.ciacola.ui.shortcut.observedShortcuts
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
-import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
  * Studio's window-global commands as keymap bindings, for every window that serves them (the Story
@@ -30,64 +30,75 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * typing, not the document). Each command runs through [StudioWorkspaceController.runCommand], so a
  * menu-bar accelerator that sees the same press does not run it twice.
  *
+ * Each binding is a node that reads the workspace itself, so a mode or focus change updates the
+ * binding without recomposing the window that applies it.
+ *
  * Bindings take part only while their subtree has focus: apply this at or above the window's
  * fallback focus target, before its `focusable()`.
  */
-fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifier = composed {
-    val keysFree = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
-    val editing = workspace.mode == StudioMode.Edit
+fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifier =
+    observedShortcuts(CommandBindings, workspace)
 
-    fun Modifier.command(
-        action: JewelAction,
-        enabled: Boolean = keysFree,
-        repeatPolicy: ShortcutRepeatPolicy = ShortcutRepeatPolicy.RepeatWhileHeld,
-        block: () -> Unit,
-    ): Modifier =
-        shortcut(action, enabled = enabled, repeatPolicy = repeatPolicy) {
-            workspace.runCommand(action, StudioCommandGate.Origin.Keyboard, block)
-        }
+private val StudioWorkspaceController.keysFree: Boolean
+    get() = !isTextEditingActive && !isKeyboardCapturedBySpecimen
 
-    var bindings = this
-        .command(StudioActions.EditMode) { workspace.switchMode(StudioMode.Edit) }
-        .command(StudioActions.ReviewMode) { workspace.switchMode(StudioMode.Review) }
-        // The View menu's Present Mode accelerator: it only switches to Present, like the menu item.
-        .command(StudioActions.PresentMode) { workspace.switchMode(StudioMode.Present) }
-        // A clicker's start button (F5 / Shift+F5, or ⌘⏎ / Ctrl+Enter when Next is held) toggles
-        // presenting, even while a text field has focus. An editor that saves with ⌘⏎ binds SaveEdit
-        // (saveEditShortcut), the nearer binding, so it wins while the editor has focus. Entering
-        // Present hands the keyboard to the stage.
-        // Once per press: a held clicker button or key repeat must not flip between Present and Edit.
-        .command(StudioActions.ClickerStart, enabled = true, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
-            workspace.switchMode(if (workspace.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
-        }
-        .command(StudioActions.PresenterView) { workspace.onTogglePresenter?.invoke() }
-        .command(StudioActions.ReviewInspect) { workspace.onToggleReviewInspect?.invoke() }
-        .command(StudioActions.ReviewPanel) { workspace.onToggleReviewPanel?.invoke() }
-        .command(StudioActions.Timeline, block = workspace::toggleStudioTimeline)
-        .command(StudioActions.DetachedTimeline, block = workspace::toggleDetachedTimeline)
-        // A panel opened from the keyboard takes focus, and closing the focused one returns it to the stage.
-        .command(StudioActions.DeckTheme) { workspace.togglePanelByKeyboard(StudioPanel.DeckTheme, workspace::toggleDesignSystemEditor) }
-        .command(StudioActions.Issues) { workspace.togglePanelByKeyboard(StudioPanel.Issues, workspace::toggleDeckLinter) }
-        .command(StudioActions.Inspector) { workspace.togglePanelByKeyboard(StudioPanel.Inspector, workspace::toggleInspector) }
-        .command(StudioActions.Overview, block = workspace::toggleOverview)
-        .command(StudioActions.KeyboardShortcuts) { workspace.shortcutsDialogOpen = true }
-        .command(StudioActions.AddBuildStep, enabled = keysFree && editing) { workspace.addBuildStep() }
-        .command(StudioActions.AddTransition, enabled = keysFree && editing) { workspace.openAddTransition() }
-        .command(StudioActions.InsertSlide, enabled = keysFree && editing) { workspace.insertSlideAfter() }
-        .command(StudioActions.DuplicateSlide, enabled = keysFree && editing) { workspace.duplicateSlide() }
-        .command(StudioActions.RenameSlide, enabled = keysFree && editing) { workspace.renameSlide() }
-        .command(StudioActions.SkipSlide, enabled = keysFree && editing) { workspace.setSlideSkipped(true) }
-        .command(StudioActions.MoveSlideUp, enabled = keysFree && editing) { workspace.moveSlide(-1) }
-        .command(StudioActions.MoveSlideDown, enabled = keysFree && editing) { workspace.moveSlide(1) }
-        // Deleting a slide is undoable, but a held key must not delete one slide after another.
-        .command(StudioActions.DeleteSlide, enabled = keysFree && editing, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
-            workspace.deleteSlide()
-        }
-        .command(StudioActions.AskAgent, enabled = keysFree && !workspace.isStageShownToAudience) { workspace.askAgentAbout() }
-        .command(StudioActions.Undo) { workspace.undo() }
-        .command(StudioActions.Redo) { workspace.redo() }
-    StudioActions.SwitchToDeck.forEachIndexed { index, action ->
-        bindings = bindings.command(action) { workspace.onSelectDeckByIndex?.invoke(index) }
-    }
-    bindings
+private val StudioWorkspaceController.editing: Boolean
+    get() = mode == StudioMode.Edit
+
+private fun command(
+    action: JewelAction,
+    enabled: (StudioWorkspaceController) -> Boolean = { it.keysFree },
+    repeatPolicy: ShortcutRepeatPolicy = ShortcutRepeatPolicy.RepeatWhileHeld,
+    block: (StudioWorkspaceController) -> Unit,
+) = ObservedShortcut(action, repeatPolicy = repeatPolicy, enabled = enabled) { workspace ->
+    workspace.runCommand(action, StudioCommandGate.Origin.Keyboard) { block(workspace) }
+}
+
+/** Slide operations: Edit mode only. */
+private fun slideCommand(action: JewelAction, block: (StudioWorkspaceController) -> Unit) =
+    command(action, enabled = { it.keysFree && it.editing }, block = block)
+
+private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> = listOf(
+    command(StudioActions.EditMode) { it.switchMode(StudioMode.Edit) },
+    command(StudioActions.ReviewMode) { it.switchMode(StudioMode.Review) },
+    // The View menu's Present Mode accelerator: it only switches to Present, like the menu item.
+    command(StudioActions.PresentMode) { it.switchMode(StudioMode.Present) },
+    // A clicker's start button (F5 / Shift+F5, or ⌘⏎ / Ctrl+Enter when Next is held) toggles
+    // presenting, even while a text field has focus. An editor that saves with ⌘⏎ binds SaveEdit
+    // (saveEditShortcut), the nearer binding, so it wins while the editor has focus. Entering
+    // Present hands the keyboard to the stage.
+    // Once per press: a held clicker button or key repeat must not flip between Present and Edit.
+    command(StudioActions.ClickerStart, enabled = { true }, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+        it.switchMode(if (it.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
+    },
+    command(StudioActions.PresenterView) { it.onTogglePresenter?.invoke() },
+    command(StudioActions.ReviewInspect) { it.onToggleReviewInspect?.invoke() },
+    command(StudioActions.ReviewPanel) { it.onToggleReviewPanel?.invoke() },
+    command(StudioActions.Timeline) { it.toggleStudioTimeline() },
+    command(StudioActions.DetachedTimeline) { it.toggleDetachedTimeline() },
+    // A panel opened from the keyboard takes focus, and closing the focused one returns it to the stage.
+    command(StudioActions.DeckTheme) { it.togglePanelByKeyboard(StudioPanel.DeckTheme, it::toggleDesignSystemEditor) },
+    command(StudioActions.Issues) { it.togglePanelByKeyboard(StudioPanel.Issues, it::toggleDeckLinter) },
+    command(StudioActions.Inspector) { it.togglePanelByKeyboard(StudioPanel.Inspector, it::toggleInspector) },
+    command(StudioActions.Overview) { it.toggleOverview() },
+    command(StudioActions.KeyboardShortcuts) { it.shortcutsDialogOpen = true },
+    slideCommand(StudioActions.AddBuildStep) { it.addBuildStep() },
+    slideCommand(StudioActions.AddTransition) { it.openAddTransition() },
+    slideCommand(StudioActions.InsertSlide) { it.insertSlideAfter() },
+    slideCommand(StudioActions.DuplicateSlide) { it.duplicateSlide() },
+    slideCommand(StudioActions.RenameSlide) { it.renameSlide() },
+    slideCommand(StudioActions.SkipSlide) { it.setSlideSkipped(true) },
+    slideCommand(StudioActions.MoveSlideUp) { it.moveSlide(-1) },
+    slideCommand(StudioActions.MoveSlideDown) { it.moveSlide(1) },
+    // Deleting a slide is undoable, but a held key must not delete one slide after another.
+    command(
+        StudioActions.DeleteSlide,
+        enabled = { it.keysFree && it.editing },
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { it.deleteSlide() },
+    command(StudioActions.AskAgent, enabled = { it.keysFree && !it.isStageShownToAudience }) { it.askAgentAbout() },
+    command(StudioActions.Undo) { it.undo() },
+    command(StudioActions.Redo) { it.redo() },
+) + StudioActions.SwitchToDeck.mapIndexed { index, action ->
+    command(action) { it.onSelectDeckByIndex?.invoke(index) }
 }

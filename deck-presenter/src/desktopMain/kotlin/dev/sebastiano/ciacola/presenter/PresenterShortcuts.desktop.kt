@@ -3,7 +3,6 @@
 package dev.sebastiano.ciacola.presenter
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -15,15 +14,17 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.sebastiano.ciacola.document.DeckClipControls
+import dev.sebastiano.ciacola.ui.shortcut.ObservedKeyClaim
+import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.observedKeyClaim
+import dev.sebastiano.ciacola.ui.shortcut.observedShortcuts
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
-import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
-import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
  * The presenter's show-mode keys on the Story window's stage, as keymap bindings: blackout (`B`,
@@ -31,55 +32,77 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * and the quick slide jump (`⌘G` / `Ctrl+G`). While a curtain is down, any other unmodified key
  * only lifts it. `Esc` ([StudioActions.Cancel]) closes the quick slide jump, or else lifts the curtain.
  *
+ * Each binding is a node that reads the controller's state itself, so a state change updates the
+ * binding without recomposing the window that applies it.
+ *
  * Bindings take part only while their subtree has focus: apply this at or above the Story
  * window's fallback focus target, before its `focusable()`.
  */
 fun Modifier.presenterStageShortcutBindings(
     controller: PresenterController,
     keymap: StudioKeymap = StudioKeymap.Default,
-): Modifier = composed {
-    // Show mode already excludes a focused text field, a captured keyboard specimen and the jump dialog.
-    val showMode = controller.isShowModeActive()
-    val curtainDown = controller.curtain != StageCurtain.None
-    this
-        .shortcut(StudioActions.Blackout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Blackout) }
-        .shortcut(StudioActions.Whiteout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Whiteout) }
-        .shortcut(
-            StudioActions.RestartClip,
-            enabled = showMode,
-            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-        ) { DeckClipControls.requestRestart() }
-        .shortcut(
-            StudioActions.ToggleClipPause,
-            enabled = showMode,
-            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-        ) { DeckClipControls.requestTogglePause() }
-        .shortcut(
-            StudioActions.JumpToSlide,
-            enabled = !controller.isExternalTextInputActive && !controller.isOverviewOpen,
-        ) { controller.openJumpDialog(JumpDialogHost.Story) }
-        .claimKeyEvent(
-            matcher = { event -> event.onlyLiftsCurtain(keymap) },
-            enabled = curtainDown && showMode,
-        ) { controller.clearCurtain() }
-        .presenterCancelBindings(controller, enabled = true)
+): Modifier {
+    val inputs = PresenterStageKeys(controller, keymap)
+    return observedShortcuts(StageBindings, inputs)
+        .observedKeyClaim(StageCurtainLift, inputs)
+        .observedShortcuts(StageCancelBindings, inputs)
 }
+
+/** The inputs of [presenterStageShortcutBindings]; equal inputs keep the binding nodes as they are. */
+private data class PresenterStageKeys(val controller: PresenterController, val keymap: StudioKeymap)
+
+// Show mode already excludes a focused text field, a captured keyboard specimen and the jump dialog.
+private val StageBindings: List<ObservedShortcut<PresenterStageKeys>> = listOf(
+    ObservedShortcut(StudioActions.Blackout, enabled = { it.controller.isShowModeActive() }) {
+        it.controller.toggleCurtain(StageCurtain.Blackout)
+    },
+    ObservedShortcut(StudioActions.Whiteout, enabled = { it.controller.isShowModeActive() }) {
+        it.controller.toggleCurtain(StageCurtain.Whiteout)
+    },
+    ObservedShortcut(
+        StudioActions.RestartClip,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.controller.isShowModeActive() },
+    ) { DeckClipControls.requestRestart() },
+    ObservedShortcut(
+        StudioActions.ToggleClipPause,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.controller.isShowModeActive() },
+    ) { DeckClipControls.requestTogglePause() },
+    ObservedShortcut(
+        StudioActions.JumpToSlide,
+        enabled = { !it.controller.isExternalTextInputActive && !it.controller.isOverviewOpen },
+    ) { it.controller.openJumpDialog(JumpDialogHost.Story) },
+)
+
+private val StageCurtainLift = ObservedKeyClaim<PresenterStageKeys>(
+    enabled = { it.controller.curtain != StageCurtain.None && it.controller.isShowModeActive() },
+    matches = { inputs, event -> event.onlyLiftsCurtain(inputs.keymap) },
+    onKeyEvent = { inputs, _ -> inputs.controller.clearCurtain() },
+)
+
+private val StageCancelBindings: List<ObservedShortcut<PresenterStageKeys>> =
+    presenterCancelBindings(controller = { it.controller }, enabled = { true })
 
 /**
  * `Esc`: lifts the curtain, and (the nearer binding) closes the quick slide jump. Once per press, so a
  * held Esc that lifted the curtain does not go on to open the Overview or leave Present.
  */
-private fun Modifier.presenterCancelBindings(controller: PresenterController, enabled: Boolean): Modifier = this
-    .shortcut(
+private fun <I> presenterCancelBindings(
+    controller: (I) -> PresenterController,
+    enabled: (I) -> Boolean,
+): List<ObservedShortcut<I>> = listOf(
+    ObservedShortcut(
         StudioActions.Cancel,
-        enabled = enabled && controller.curtain != StageCurtain.None,
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-    ) { controller.clearCurtain() }
-    .shortcut(
+        enabled = { enabled(it) && controller(it).curtain != StageCurtain.None },
+    ) { controller(it).clearCurtain() },
+    ObservedShortcut(
         StudioActions.Cancel,
-        enabled = enabled && controller.jumpDialogOpen,
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-    ) { controller.closeJumpDialog() }
+        enabled = { enabled(it) && controller(it).jumpDialogOpen },
+    ) { controller(it).closeJumpDialog() },
+)
 
 /**
  * The Presenter window's keys, as keymap bindings on its dashboard: build steps (`Page Down` /
@@ -90,52 +113,80 @@ private fun Modifier.presenterCancelBindings(controller: PresenterController, en
  *
  * [dashboardFocused] is whether the dashboard itself, not one of its buttons, holds focus: a focused
  * button keeps `Space` and `Enter`. The inline notes editor yields its keys with
- * `yieldShortcutsToEditor`. Apply this before the dashboard's `focusable()`.
+ * `yieldShortcutsToEditor`. Each binding is a node that reads the controller's state itself.
+ * Apply this before the dashboard's `focusable()`.
  */
 fun Modifier.presenterDashboardShortcutBindings(
     controller: PresenterController,
     scope: CoroutineScope,
     dashboardFocused: Boolean,
     keymap: StudioKeymap = StudioKeymap.Default,
-): Modifier = composed {
-    val free = !controller.jumpDialogOpen
-    val showMode = free && controller.isShowModeActive()
-    val curtainDown = controller.curtain != StageCurtain.None
-    fun step(direction: AdvanceDirection) = controller.step(scope, direction)
-    this
-        .shortcut(StudioActions.NextStep, enabled = free) { step(AdvanceDirection.Forward) }
-        .shortcut(StudioActions.PreviousStep, enabled = free) { step(AdvanceDirection.Backward) }
-        .shortcut(StudioActions.Advance, enabled = free) { step(AdvanceDirection.Forward) }
-        .shortcut(StudioActions.GoBack, enabled = free) { step(AdvanceDirection.Backward) }
-        .shortcut(StudioActions.Continue, enabled = free && dashboardFocused) { step(AdvanceDirection.Forward) }
-        .shortcut(StudioActions.Blackout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Blackout) }
-        .shortcut(StudioActions.Whiteout, enabled = showMode) { controller.toggleCurtain(StageCurtain.Whiteout) }
-        .shortcut(
-            StudioActions.ToggleClipPause,
-            enabled = showMode,
-            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-        ) { DeckClipControls.requestTogglePause() }
-        .shortcut(
-            StudioActions.PresenterRestartClip,
-            enabled = showMode,
-            repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-        ) { DeckClipControls.requestRestart() }
-        .shortcut(StudioActions.PresenterTimerToggle, enabled = free) { controller.timer.togglePlayPause() }
-        .shortcut(StudioActions.PresenterTimerReset, enabled = free) { controller.timer.reset() }
-        .shortcut(
-            StudioActions.EditNotes,
-            enabled = free && controller.canEditNotes && !controller.isExternalTextInputActive,
-        ) { controller.beginEditingNotes() }
-        .shortcut(StudioActions.JumpToSlide) { controller.openJumpDialog(JumpDialogHost.Presenter) }
-        .shortcut(StudioActions.NotesFontSmaller) { controller.decreaseNotesFontSize() }
-        .shortcut(StudioActions.NotesFontLarger) { controller.increaseNotesFontSize() }
-        .claimKeyEvent(
-            matcher = { event -> event.onlyLiftsCurtain(keymap) },
-            enabled = curtainDown && free && !controller.isEditingNotes,
-        ) { controller.clearCurtain() }
+): Modifier {
+    val inputs = PresenterDashboardKeys(controller, scope, dashboardFocused, keymap)
+    return observedShortcuts(DashboardBindings, inputs)
+        .observedKeyClaim(DashboardCurtainLift, inputs)
         // While typing notes, Esc belongs to the notes editor (it cancels the edit).
-        .presenterCancelBindings(controller, enabled = !controller.isEditingNotes)
+        .observedShortcuts(DashboardCancelBindings, inputs)
 }
+
+/** The inputs of [presenterDashboardShortcutBindings]; equal inputs keep the binding nodes as they are. */
+private data class PresenterDashboardKeys(
+    val controller: PresenterController,
+    val scope: CoroutineScope,
+    val dashboardFocused: Boolean,
+    val keymap: StudioKeymap,
+) {
+    val free: Boolean get() = !controller.jumpDialogOpen
+    val showMode: Boolean get() = free && controller.isShowModeActive()
+
+    fun step(direction: AdvanceDirection) = controller.step(scope, direction)
+}
+
+private val DashboardBindings: List<ObservedShortcut<PresenterDashboardKeys>> = listOf(
+    ObservedShortcut(StudioActions.NextStep, enabled = { it.free }) { it.step(AdvanceDirection.Forward) },
+    ObservedShortcut(StudioActions.PreviousStep, enabled = { it.free }) { it.step(AdvanceDirection.Backward) },
+    ObservedShortcut(StudioActions.Advance, enabled = { it.free }) { it.step(AdvanceDirection.Forward) },
+    ObservedShortcut(StudioActions.GoBack, enabled = { it.free }) { it.step(AdvanceDirection.Backward) },
+    ObservedShortcut(StudioActions.Continue, enabled = { it.free && it.dashboardFocused }) {
+        it.step(AdvanceDirection.Forward)
+    },
+    ObservedShortcut(StudioActions.Blackout, enabled = { it.showMode }) {
+        it.controller.toggleCurtain(StageCurtain.Blackout)
+    },
+    ObservedShortcut(StudioActions.Whiteout, enabled = { it.showMode }) {
+        it.controller.toggleCurtain(StageCurtain.Whiteout)
+    },
+    ObservedShortcut(
+        StudioActions.ToggleClipPause,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.showMode },
+    ) { DeckClipControls.requestTogglePause() },
+    ObservedShortcut(
+        StudioActions.PresenterRestartClip,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.showMode },
+    ) { DeckClipControls.requestRestart() },
+    ObservedShortcut(StudioActions.PresenterTimerToggle, enabled = { it.free }) { it.controller.timer.togglePlayPause() },
+    ObservedShortcut(StudioActions.PresenterTimerReset, enabled = { it.free }) { it.controller.timer.reset() },
+    ObservedShortcut(
+        StudioActions.EditNotes,
+        enabled = { it.free && it.controller.canEditNotes && !it.controller.isExternalTextInputActive },
+    ) { it.controller.beginEditingNotes() },
+    ObservedShortcut(StudioActions.JumpToSlide, enabled = { true }) {
+        it.controller.openJumpDialog(JumpDialogHost.Presenter)
+    },
+    ObservedShortcut(StudioActions.NotesFontSmaller, enabled = { true }) { it.controller.decreaseNotesFontSize() },
+    ObservedShortcut(StudioActions.NotesFontLarger, enabled = { true }) { it.controller.increaseNotesFontSize() },
+)
+
+private val DashboardCurtainLift = ObservedKeyClaim<PresenterDashboardKeys>(
+    enabled = { it.controller.curtain != StageCurtain.None && it.free && !it.controller.isEditingNotes },
+    matches = { inputs, event -> event.onlyLiftsCurtain(inputs.keymap) },
+    onKeyEvent = { inputs, _ -> inputs.controller.clearCurtain() },
+)
+
+private val DashboardCancelBindings: List<ObservedShortcut<PresenterDashboardKeys>> =
+    presenterCancelBindings(controller = { it.controller }, enabled = { !it.controller.isEditingNotes })
 
 /**
  * Keys that, while a curtain is down, only lift it (as in PowerPoint and Keynote): an unmodified
