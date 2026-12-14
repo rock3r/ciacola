@@ -74,10 +74,8 @@ private fun withoutMorphByOverride(set: JsonObject, keepWholeOverride: Boolean):
         morph is JsonNull && !keepWholeOverride -> JsonObject(text - "morph")
         else -> return set
     }
-    if (nextText.isNotEmpty()) return JsonObject(set + ("text" to nextText))
-    val nextSet = JsonObject(set - "text")
-    // Keep a Build Step that only changed the morph as a no-op change rather than an empty one.
-    return nextSet.ifEmpty { JsonObject(mapOf("text" to JsonObject(mapOf("morph" to JsonObject(emptyMap()))))) }
+    // An empty `set` is a valid Build Step that changes nothing, so the step stays in place.
+    return if (nextText.isNotEmpty()) JsonObject(set + ("text" to nextText)) else JsonObject(set - "text")
 }
 
 /**

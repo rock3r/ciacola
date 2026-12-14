@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
@@ -35,6 +36,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -47,6 +49,7 @@ class AnimateMorphSectionTest {
     /**
      * `plain` has no animation. `changing` changes its text on Build 1. `overridden` morphs by
      * character, but its text change on Build 1 overrides that with `text.morph.by: word`.
+     * `morphOnly` has a Build Step on Build 1 whose only patch is `text.morph.by: word`.
      */
     private fun deck() = DeckDocument(
         id = "morph-section",
@@ -90,6 +93,20 @@ class AnimateMorphSectionTest {
                                             put("morph", buildJsonObject { put("by", "word") })
                                         },
                                     )
+                                },
+                                durationMs = 600,
+                            ),
+                        ),
+                    ),
+                    NodeSpec(
+                        id = "morphOnly",
+                        frame = FrameSpec(x = 0.0, y = 900.0, w = 900.0, h = 100.0),
+                        text = TextPayload(RichTextValue.Plain("Stays the same"), morph = TextMorphSpec(by = MorphBy.Character)),
+                        builds = listOf(
+                            Build.Change(
+                                beat = 1,
+                                set = buildJsonObject {
+                                    put("text", buildJsonObject { put("morph", buildJsonObject { put("by", "word") }) })
                                 },
                                 durationMs = 600,
                             ),
@@ -210,5 +227,28 @@ class AnimateMorphSectionTest {
 
         controller.store.undo()
         assertEquals(MorphBy.Word, controller.plannedMorphBy("overridden"))
+    }
+
+    @Test
+    fun `Whole on a Build Step that only overrides morph by leaves no morph behind`() {
+        val controller = controller()
+        val before = controller.store.document
+
+        assertTrue(controller.setTextMorphBy("s1", "morphOnly", TextMorphByOption.Whole))
+
+        val node = controller.store.document.slides.single().nodes.single { it.id == "morphOnly" }
+        assertNull(node.text?.morph, "the node has no morph")
+        val build = node.builds.single() as Build.Change
+        assertEquals(1, build.beat, "the Build Step stays")
+        assertTrue(build.set.isEmpty(), "its patch no longer changes the morph: ${build.set}")
+        assertNull(JsonMergePatch.resolveNodeAfterBuild(node, 0).text?.morph, "the resolved node has no morph")
+        for (beat in 0..1) {
+            val tracks = SegmentPlanner.planSegment(controller.store.document, "s1", beat = beat).tracks
+            assertTrue(tracks.none { it.nodeId == "morphOnly" && it.pieces != null }, "no pieces planned at beat $beat")
+        }
+
+        assertEquals("Morph text as a whole", controller.store.undoLabel)
+        controller.store.undo()
+        assertEquals(before, controller.store.document, "one undo step restores the deck")
     }
 }
