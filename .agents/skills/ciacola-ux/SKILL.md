@@ -78,8 +78,8 @@ timeline, app bar, popups, and keyboard flows.
 
 ## Panel Toggles and Mode Switches (decided in #514)
 
-- **Panel toggles stay instant.** Opening or closing the inspector, the timeline tracks, the Issues tab or the
-  Deck Theme sheet changes the layout in one frame, with no animation. The stage moves or resizes at once. This is
+- **Panel toggles stay instant.** Opening or closing the inspector, the timeline tracks or the Issues tab
+  changes the layout in one frame, with no animation. The stage moves or resizes at once. This is
   normal for a desktop tool: do not add a slide or fade to these panels.
 - **The mode switch stays a cut.** Edit, Review and Present change in one frame. Do not add a transition between modes.
 - **Because there is no animation, the first frame must be cheap.** Keep the frame that opens a panel or switches a
@@ -128,10 +128,10 @@ below.
 
 1. A focused text field or editor keeps Esc. It reverts, cancels or leaves the field (Speaker Notes saves and
    gives the keyboard to the stage).
-2. Esc closes the newest temporary surface, one per press, in the order they opened: a popup or dialog, the Deck
-   Theme or Insights sheet, or the Issues dock. A sheet closes wherever the focus is. The Issues dock closes while it
-   has focus (its header, tab strip and Collapse button included), or when it opened after the open sheet; on its
-   own and without focus it stays open. In a dialog or picker with a filter, the first Esc clears the filter. The
+2. Esc closes the newest temporary surface, one per press, in the order they opened: a popup, a dialog (Deck
+   Theme and Insights Settings are dialogs), or the Issues dock. A dialog closes on its own Esc; when a field inside
+   it reverts and gives up focus, focus returns to the dialog, so the next Esc closes it. The Issues dock closes
+   while it has focus (its header, tab strip and Collapse button included); without focus it stays open. In a dialog or picker with a filter, the first Esc clears the filter. The
    surface below, if one is still open, gets the keyboard back; otherwise the stage does.
 3. Esc cancels a gesture: a drag on the stage, in the timeline or in the inspector.
 4. Esc clears the whole selection in one press: every selected element and timeline row.
@@ -144,8 +144,8 @@ the popup's controls and never reach the window under it, as in an IntelliJ popu
 `LocalFocusManager` from the window under it, so a multi-line field there must pass `next` (the control or focus
 group that Tab goes to).
 
-**Focus** follows the panels. A panel opened with its key takes focus, past its divider. The Deck Theme sheet takes
-focus however it opens. A toggle that closes a panel gives the keyboard to the stage. Esc gives it to the surface
+**Focus** follows the panels. A panel opened with its key takes focus, past its divider. The Deck Theme dialog takes
+focus however it opens, and its Undo and Redo follow only the text fields inside the dialog. A toggle that closes a panel gives the keyboard to the stage. Esc gives it to the surface
 below, if one is still open, or else to the stage.
 
 **Single keys.** `Space` and `K` play and pause in Edit mode whether the timeline tracks are open or collapsed. A
