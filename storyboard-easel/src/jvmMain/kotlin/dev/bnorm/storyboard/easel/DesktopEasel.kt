@@ -107,7 +107,7 @@ fun ApplicationScope.DesktopEasel(
     // override or theme change, and a new coordinator would drop a running export's status and
     // re-enable the menu.
     val exportCoordinator = remember { ExportCoordinator() }
-    exportCoordinator.observer = exportObserver
+    SideEffect { exportCoordinator.observer = exportObserver }
     val pdfExporter = remember(exportCoordinator) { StoryboardPdfExporter(exportCoordinator) }
     val imageExporter = remember(exportCoordinator) { StoryboardImageExporter(exportCoordinator) }
     val latestHoldDuration by rememberUpdatedState(holdDurationForState)
@@ -202,8 +202,9 @@ fun ApplicationScope.DesktopEasel(
         storyWindowState,
         "${animatic.storyboard.title} - Story",
     ) {
-        storyWindow = window
         SideEffect {
+            // The menus read this window; keep it once the frame is applied, not while composing.
+            storyWindow = window
             if (window.minimumSize != StoryWindowMinimumSize) {
                 window.minimumSize = StoryWindowMinimumSize
             }

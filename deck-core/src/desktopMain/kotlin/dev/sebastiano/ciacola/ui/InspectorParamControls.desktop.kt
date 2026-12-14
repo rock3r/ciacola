@@ -156,8 +156,11 @@ fun CompactSliderRow(
     val clampedExternal = value.coerceIn(valueRange.start, valueRange.endInclusive)
     var dragging by remember(tagPrefix) { mutableStateOf(false) }
     var pointerPressed by remember(tagPrefix) { mutableStateOf(false) }
+    // The drag's own value. At rest the slider shows the caller's value, read here and in the
+    // change callback, so composition never writes this state back (#228).
     var local by remember(tagPrefix) { mutableFloatStateOf(clampedExternal) }
-    if (!dragging && local != clampedExternal) local = clampedExternal
+    val latestExternal by rememberUpdatedState(clampedExternal)
+    StudioCompositionProbe.composed(StudioCompositionProbe.CompactSliderRow)
     val latestStart by rememberUpdatedState(onGestureStart)
     val latestEnd by rememberUpdatedState(onGestureEnd)
     DisposableEffect(tagPrefix) {
@@ -180,7 +183,7 @@ fun CompactSliderRow(
             value = if (dragging) local else clampedExternal,
             valueRange = valueRange,
             onValueChange = { raw ->
-                if (!dragging && !pointerPressed && abs(raw - local) < 1e-5f) return@Slider
+                if (!dragging && !pointerPressed && abs(raw - latestExternal) < 1e-5f) return@Slider
                 if (!dragging) {
                     dragging = true
                     latestStart()

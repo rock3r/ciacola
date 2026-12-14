@@ -2,7 +2,6 @@ package dev.bnorm.storyboard.easel
 
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
-import androidx.compose.animation.core.rememberTransition
 import androidx.compose.runtime.*
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Frame
@@ -53,53 +52,6 @@ private class SettleTracker {
         lastTotal = totalDurationNanos
         return frames >= SEGMENT_MAX_SETTLE_FRAMES || (frames >= SEGMENT_SETTLE_FRAMES && unchanged >= 1)
     }
-}
-
-private class RetainedAnimaticHolder(var current: Animatic? = null)
-
-@Composable
-fun rememberAnimatic(
-    initialIndex: Storyboard.Index = Storyboard.Index(0, 0),
-    backwardNavigation: BackwardNavigation = BackwardNavigation.Instant,
-    storyboard: () -> Storyboard,
-): Animatic {
-    val holder = remember { RetainedAnimaticHolder() }
-    val builtStoryboard = remember(storyboard) { storyboard() }
-    val states = remember(builtStoryboard) { Animatic.buildStates(builtStoryboard) }
-
-    val transitionState = remember(builtStoryboard) {
-        val prev = holder.current
-        // If an advance() was in flight when the storyboard rebuilt (e.g. a theme switch mid-slide),
-        // land on its destination beat rather than snapping back to the starting beat.
-        val desiredIndex = if (prev != null && !prev.isRestingMidSegment) {
-            prev.targetIndex
-        } else {
-            prev?.currentIndex ?: initialIndex
-        }
-        val clampedIndex = clampStoryboardIndex(builtStoryboard.indices, desiredIndex)
-        val initialState = states.find { it.index == clampedIndex } ?: states.first()
-        SeekableTransitionState(initialState)
-    }
-
-    val transition = rememberTransition(transitionState, label = "Animatic")
-    // Ensure SeekableTransitionState's composition continuation always observes targetState changes
-    // on CMP 1.13+ even when a caller has not yet mounted Easel(animatic).
-    transition.targetState
-    val animatic = remember(builtStoryboard, states, transitionState, transition) {
-        val prev = holder.current
-        Animatic(builtStoryboard, states, transitionState, transition).also { next ->
-            if (prev != null && prev.isRestingMidSegment) {
-                next.retainScrubPositionFrom(prev)
-            }
-            holder.current = next
-        }
-    }
-    // A plain property, not a key: changing the policy must not rebuild the animatic.
-    animatic.backwardNavigation = backwardNavigation
-    LaunchedEffect(animatic) {
-        animatic.restoreRetainedScrubIfNeeded()
-    }
-    return animatic
 }
 
 internal fun clampStoryboardIndex(

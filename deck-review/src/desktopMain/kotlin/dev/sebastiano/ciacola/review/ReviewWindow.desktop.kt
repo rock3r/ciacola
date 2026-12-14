@@ -350,8 +350,9 @@ private fun ReviewOuterWindowOverlay(
             !hideForAudience &&
             !overviewOpen &&
             coordinator.stageBoundsInRoot != null
-        if (!showHud) {
-            coordinator.hudBoundsInRoot = null
+        // A hidden HUD takes no clicks. Clear its bounds once the frame is applied, not while composing (#228).
+        SideEffect {
+            if (!showHud) coordinator.hudBoundsInRoot = null
         }
         val agentConfigured = store.effectiveConversationId().isNotBlank()
         val pushAvailable = store.agentPushAvailable()

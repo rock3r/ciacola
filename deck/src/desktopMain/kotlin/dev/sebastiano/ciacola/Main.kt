@@ -104,7 +104,10 @@ import dev.sebastiano.ciacola.studio.pickDeckFileForCopyThemes
 import dev.sebastiano.ciacola.studio.pickDeckJsonFile
 import dev.sebastiano.ciacola.studio.preOpenDeckSession
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
+import dev.sebastiano.ciacola.studio.presentedDocumentSlideIndex
 import dev.sebastiano.ciacola.studio.presentedLocation
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
+import dev.sebastiano.ciacola.studio.PresentedLocationScope
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
@@ -248,6 +251,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     textInputTracker: AuthoringTextInputFocusTracker,
     onExitApplication: () -> Unit,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.StudioAppRoot)
     val appScope = rememberCoroutineScope()
     val workspaceRoot = launch.workspaceRoot
     val rootStoryboardDir = launch.rootStoryboardDir
@@ -416,7 +420,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
     var exportActionsHolder by remember { mutableStateOf<DesktopExportActions?>(null) }
     val isPresenterVisibleProvider = remember { { presenterWindowHolder?.visible == true } }
 
-    var workspaceHolder by remember { mutableStateOf<StudioWorkspaceController?>(null) }
     val studioWorkspace = remember(rootStoryboardDir) {
         StudioWorkspaceController(
             store = store,
@@ -442,7 +445,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
         it.isPresenterVisibleProvider = isPresenterVisibleProvider
         dev.sebastiano.ciacola.studio.bindInspectorLayoutPersistence(it, rootStoryboardDir)
         dev.sebastiano.ciacola.studio.bindWarmUpNoticePersistence(it, rootStoryboardDir)
-        workspaceHolder = it
     }
     // Studio's window-global commands, bound in every window that serves them (#329).
     val studioCommandKeys = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) }
@@ -751,16 +753,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
     )
 
     val activeNonSkipped = remember(currentDoc) { currentDoc.slides.filterNot { it.skipped } }
-    val (activeSceneIndex, activeBeatIndex) = animatic.presentedLocation()
-    val activeSlideId = activeNonSkipped.getOrNull(activeSceneIndex)?.id
-    StudioWorkspaceSyncEffects(
-        workspace = studioWorkspace,
-        activeSlideId = activeSlideId,
-        activeBeatIndex = activeBeatIndex,
-        animatic = animatic,
-        activeSceneIndex = activeSceneIndex,
-        lintResumeScope = appScope,
-    )
+    // The slide and build step on stage are read in leaf scopes only, so a build step does not recompose this root (#228).
+    PresentedLocationScope(animatic) { sceneIndex, beatIndex ->
+        StudioWorkspaceSyncEffects(studioWorkspace, activeNonSkipped.getOrNull(sceneIndex)?.id, beatIndex, animatic, sceneIndex, appScope)
+    }
 
     val themeWindow = rememberDocumentThemeInspectorWindow(
         controller = themeController,
@@ -783,14 +779,12 @@ private fun ApplicationScope.CiacolaStudioApplication(
         )
     }
 
-    var lintWindowHolder by remember { mutableStateOf<DocumentDeckLintWindow?>(null) }
-    val prevLintVisible = lintWindowHolder?.visible == true
+    val lintWindowRef = remember { CommittedWindowRef<DocumentDeckLintWindow>() }
     val lintWindow = rememberDocumentDeckLintWindow(
         controller = lintController,
         isDarkProvider = { isDarkTheme },
         currentSlideIndexProvider = {
-            activeSlideId?.let { id -> store.document.slides.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
-                ?: animatic.presentedLocation().first
+            animatic.presentedDocumentSlideIndex(store.document, activeNonSkipped) ?: animatic.presentedLocation().first
         },
         onJumpToIssue = { issue ->
             dev.sebastiano.ciacola.studio.selectLintIssueOnStage(issue, animatic, studioWorkspace, store.document, appScope)
@@ -803,9 +797,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() } },
     ).also {
         bindLintWindowInsights(it, insightsController, studioWorkspace)
-        if (lintWindowHolder != null && lintWindowHolder !== it) it.visible = prevLintVisible
-        lintWindowHolder = it
+        lintWindowRef.carryVisibilityTo(it)
     }
+    SideEffect { lintWindowRef.current = lintWindow }
 
     studioWorkspace.designSidecarVisibleProvider = { themeWindow.visible }
     studioWorkspace.setDesignSidecarVisible = { themeWindow.visible = it }
@@ -874,9 +868,11 @@ private fun ApplicationScope.CiacolaStudioApplication(
         presentScreenMemory = remember(appScope, rootStoryboardDir) {
             dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(rootStoryboardDir, appScope)
         },
-    ).also {
-        it.windowContentDecorator = presenterClockTicker
-        presenterWindowHolder = it
+    )
+    // Kept once the frame is applied: this root read the holder above, so composition must not write it (#228).
+    SideEffect {
+        presenterWindow.windowContentDecorator = presenterClockTicker
+        presenterWindowHolder = presenterWindow
     }
     // Starting to present goes full screen on the chosen screen, with the presenter view on another
     // one when there are two or more; leaving Present mode leaves that full screen (#330).
@@ -903,8 +899,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Lets scripts/ciacola-cli run read-only commands for this deck in this app instead of a new JVM.
     AppCommandServerEffect(deckFilePath = resolvedDeckFilePath, presenting = presentMode, store = store)
 
-    var reviewWindowHolder by remember { mutableStateOf<SlideReviewWindow?>(null) }
-    val prevReviewVisible = reviewWindowHolder?.visible == true
+    val reviewWindowRef = remember { CommittedWindowRef<SlideReviewWindow>() }
     val reviewWindow = rememberSlideReviewWindow(
         animatic = animatic,
         store = reviewStore,
@@ -915,12 +910,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         deckIdProvider = { activeDeck.id },
         deckFilePathProvider = { resolvedDeckFilePath },
         slideIdProvider = { sceneIdx -> activeNonSkipped.getOrNull(sceneIdx)?.id },
-    ).also {
-        if (reviewWindowHolder != null && reviewWindowHolder !== it) {
-            it.visible = prevReviewVisible
-        }
-        reviewWindowHolder = it
-    }
+    ).also { reviewWindowRef.carryVisibilityTo(it) }
+    SideEffect { reviewWindowRef.current = reviewWindow }
 
     val restoreStageFocus: () -> Unit = {
         runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }
@@ -930,7 +921,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         reviewStageCoordinator = reviewStageCoordinator,
         stageInspectionRegistry = stageInspectionRegistry,
         studioWorkspace = studioWorkspace,
-        reviewWindowHolderProvider = { reviewWindowHolder },
+        reviewWindowHolderProvider = { reviewWindowRef.current },
         appScope = appScope,
         isAnyTextInputActive = isAnyTextInputActive,
         documentRevision = { store.revision },
@@ -938,14 +929,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
         restoreStageFocus = restoreStageFocus,
     )
 
-    val activeSlide = activeNonSkipped.getOrNull(activeSceneIndex)
-    val breadcrumb = formatStudioBreadcrumb(
-        sceneIndex = activeSceneIndex,
-        sceneCount = activeNonSkipped.size,
-        title = activeSlide?.let { DeckDisplayNames.slideName(it, activeSpecimens) },
-        beatIndex = activeBeatIndex,
-        beatCount = activeSlide?.beats?.size ?: 1,
-    )
     val studioCommands = StudioMenuActions(
         onOpenDeck = ::requestOpenDeckFile,
         onExportPdf = { exportActionsHolder?.exportPdf?.invoke() },
@@ -966,37 +949,46 @@ private fun ApplicationScope.CiacolaStudioApplication(
     val shellWindow = rememberStudioShellWindow(
         workspace = studioWorkspace,
         appBar = {
-            StudioAppBarHost(
-                workspace = studioWorkspace,
-                breadcrumb = breadcrumb,
-                presenterOpen = presenterWindow.visible,
-                onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
-                commands = studioCommands,
-                insightsScope = appScope,
-                reviewStore = reviewStore,
-                onOpenReviewPanel = { reviewWindowHolder?.visible = true },
-                hotReloadStatus = if (StudioHotReload.isActive) {
-                    { HotReloadStatusIndicator(StudioHotReload.supervisor.status) }
-                } else null,
-                deckSwitcher = {
-                    val availableDecks = currentAvailableDecks()
-                    DeckSwitcherDropdown(
-                        activeDeck = activeDeck,
-                        onSelectDeck = { requestSwitchToDeck(it) },
-                        entries = availableDecks,
-                        entriesProvider = {
-                            catalogRefreshCoordinator.launchBackgroundRefresh(
-                                scope = appScope,
-                                forceRefresh = true,
-                                onPublish = publishCatalogEntries,
-                            )
-                            currentAvailableDecks()
-                        },
-                        onOpenDeckFile = ::requestOpenDeckFile,
-                        onPopupClosed = restoreStageFocus,
-                    )
-                },
-            )
+            PresentedLocationScope(animatic) { sceneIndex, beatIndex ->
+                val activeSlide = activeNonSkipped.getOrNull(sceneIndex)
+                StudioAppBarHost(
+                    workspace = studioWorkspace,
+                    breadcrumb = formatStudioBreadcrumb(
+                        sceneIndex = sceneIndex,
+                        sceneCount = activeNonSkipped.size,
+                        title = activeSlide?.let { DeckDisplayNames.slideName(it, activeSpecimens) },
+                        beatIndex = beatIndex,
+                        beatCount = activeSlide?.beats?.size ?: 1,
+                    ),
+                    presenterOpen = presenterWindow.visible,
+                    onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
+                    commands = studioCommands,
+                    insightsScope = appScope,
+                    reviewStore = reviewStore,
+                    onOpenReviewPanel = { reviewWindowRef.current?.visible = true },
+                    hotReloadStatus = if (StudioHotReload.isActive) {
+                        { HotReloadStatusIndicator(StudioHotReload.supervisor.status) }
+                    } else null,
+                    deckSwitcher = {
+                        val availableDecks = currentAvailableDecks()
+                        DeckSwitcherDropdown(
+                            activeDeck = activeDeck,
+                            onSelectDeck = { requestSwitchToDeck(it) },
+                            entries = availableDecks,
+                            entriesProvider = {
+                                catalogRefreshCoordinator.launchBackgroundRefresh(
+                                    scope = appScope,
+                                    forceRefresh = true,
+                                    onPublish = publishCatalogEntries,
+                                )
+                                currentAvailableDecks()
+                            },
+                            onOpenDeckFile = ::requestOpenDeckFile,
+                            onPopupClosed = restoreStageFocus,
+                        )
+                    },
+                )
+            }
         },
         themeSheet = {
             StudioThemeSheet(studioWorkspace, ::pickDeckFileForCopyThemes, ::pickCodeSchemeFile)
@@ -1004,7 +996,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         insightsSheet = {
             dev.sebastiano.ciacola.studio.StudioInsightsSettingsSheet(
                 insightsController, appScope, { studioWorkspace.closeInsightsSettings() },
-                currentSlideIndexProvider = { activeSlideId?.let { id -> store.document.slides.indexOfFirst { it.id == id }.takeIf { it >= 0 } } ?: animatic.presentedIndex.sceneIndex.coerceAtLeast(0) },
+                currentSlideIndexProvider = {
+                    animatic.presentedDocumentSlideIndex(store.document, activeNonSkipped) ?: animatic.presentedIndex.sceneIndex.coerceAtLeast(0)
+                },
             )
         },
         issuesDock = if (timelineWindow.dockedInStoryWindow) null else {
