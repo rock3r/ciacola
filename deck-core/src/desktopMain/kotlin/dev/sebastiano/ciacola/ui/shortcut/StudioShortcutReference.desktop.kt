@@ -227,10 +227,14 @@ object StudioShortcutReference {
             // multiLineTextFieldTabKeys: Speaker Notes, the Ask Agent composer and the text field.
             entry("Text fields", "Move to the next / previous control", key(Key.Tab), key(Key.Tab, shift = true)),
             entry("Speaker notes", "Save and go back to the stage", ShortcutKeys.Bound(StudioActions.Cancel)),
-            // DocumentInlineTextEditorPopover.
-            entry("Inline text editor", "Save the edit", key(Key.Enter), key(Key.Enter, primary = true)),
-            entry("Inline text editor", "New line", key(Key.Enter, shift = true)),
-            entry("Inline text editor", "Cancel the edit", key(Key.Escape)),
+            // DocumentStageInPlaceTextEditor: editing text in place on the stage.
+            entry(
+                "Text on the stage",
+                "Leave editing and keep the change",
+                ShortcutKeys.Bound(StudioActions.Cancel),
+                ShortcutKeys.Bound(StudioActions.SaveEdit),
+            ),
+            entry("Text on the stage", "New line", key(Key.Enter)),
             // DocumentKeyboardPolicy (interactive keyboard specimens).
             entry("Interactive specimens", "Give the keyboard to the focused specimen", key(Key.Enter)),
             entry("Interactive specimens", "Take the keyboard back", key(Key.Escape)),

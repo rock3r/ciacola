@@ -20,7 +20,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -59,13 +58,13 @@ class InlineEditorSaveEditTest {
                         }
                         .focusable(),
                 ) {
-                    DocumentInlineTextEditorPopover(
+                    DocumentStageInPlaceTextEditor(
                         controller = c,
                         editingNodeId = "a",
-                        displayName = "a",
-                        targetRectPx = Rect(40f, 40f, 280f, 104f),
-                        siblingTextRectsPx = emptyList(),
-                        overlaySizePx = IntSize(1000, 700),
+                        registry = null,
+                        fallbackBoundsPx = Rect(40f, 40f, 280f, 104f),
+                        start = null,
+                        onRestoreStageFocus = null,
                     )
                 }
             }
@@ -106,13 +105,12 @@ class InlineEditorSaveEditTest {
                         .focusable(),
                 ) {
                     if (c.inlineEditingNodeId != null) {
-                        DocumentInlineTextEditorPopover(
+                        DocumentStageInPlaceTextEditor(
                             controller = c,
                             editingNodeId = "a",
-                            displayName = "a",
-                            targetRectPx = Rect(40f, 40f, 280f, 104f),
-                            siblingTextRectsPx = emptyList(),
-                            overlaySizePx = IntSize(1000, 700),
+                            registry = null,
+                            fallbackBoundsPx = Rect(40f, 40f, 280f, 104f),
+                            start = null,
                             // Like the stage overlay, the commit hands focus back to the stage.
                             onRestoreStageFocus = { stageFocus.requestFocus() },
                         )

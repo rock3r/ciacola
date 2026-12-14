@@ -38,11 +38,12 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
- * In the Story window, a held Enter that commits the inline text editor must not reopen it from the
- * stage, even when the commit was ⌘⏎ / Ctrl+Enter and the modifier is released first. The editor is drawn inside the stage, under the window's shortcut root, so the host latches
- * the commit press for the stage's Enter-to-edit binding until it is released (#329).
+ * In the Story window, the in-place text editor's keys follow the window's press latch (#329, #162):
+ * Enter types a new line, the Esc that leaves editing does not also clear the selection while it is
+ * held, and a ⌘⏎ / Ctrl+Enter save whose modifier is released first does not reopen the editor.
  */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class StudioInlineEditHeldEnterTest {
@@ -93,32 +94,38 @@ class StudioInlineEditHeldEnterTest {
     }
 
     @Test
-    fun aHeldEnterThatCommitsTheInlineEditDoesNotReopenItFromTheStage() = runComposeUiTest {
-        val (_, elementController, textNodeId) = mountStage()
+    fun enterTypesANewLineAndAHeldEscThatSavesDoesNotClearTheSelection() = runComposeUiTest {
+        val (store, elementController, textNodeId) = mountStage()
+        val before = store.document.slides.flatMap { it.nodes }.first { it.id == textNodeId }.text?.value?.plainText
 
-        // Enter on the stage opens the editor; a fresh Enter in the editor commits it.
+        // Enter on the stage edits in place; a fresh Enter in the editor types a new line.
         onNodeWithTag("stage").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(textNodeId, elementController.inlineEditingNodeId, "Enter on the stage edits the selected text")
         onNodeWithTag("ciacola-doc-inline-text-field").assertIsFocused()
-        onNodeWithTag("ciacola-doc-inline-text-field").performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
+        onNodeWithTag("ciacola-doc-inline-text-field").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
-        assertNull(elementController.inlineEditingNodeId, "Enter commits the edit")
+        assertEquals(textNodeId, elementController.inlineEditingNodeId, "Enter never ends the session")
+
+        // Esc goes down: the session ends with its text, and the stage takes the keyboard back.
+        onNodeWithTag("ciacola-doc-inline-text-field").performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        waitForIdle()
+        assertNull(elementController.inlineEditingNodeId, "Esc leaves editing")
         onNodeWithTag("stage").assertIsFocused()
+        val text = store.document.slides.flatMap { it.nodes }.first { it.id == textNodeId }.text?.value?.plainText
+        assertEquals("$before\n", text, "Esc keeps the new line")
 
-        // That Enter, still held, repeats on the stage: it must not reopen the editor.
+        // That Esc, still held, repeats on the stage: the selection stays until a fresh press.
         repeat(3) {
-            onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
+            onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
             waitForIdle()
-            assertNull(elementController.inlineEditingNodeId, "The held Enter's repeats must not reopen the editor")
+            assertEquals(setOf(textNodeId), elementController.selectedNodeIds, "the held Esc does not clear the selection")
         }
-
-        // Once released, a new Enter edits the text again.
-        onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyUp))
+        onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyUp))
         waitForIdle()
-        onNodeWithTag("stage").performKeyInput { pressKey(Key.Enter) }
+        onNodeWithTag("stage").performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
-        assertEquals(textNodeId, elementController.inlineEditingNodeId, "A new Enter press edits the text again")
+        assertTrue(elementController.selectedNodeIds.isEmpty(), "a fresh Esc clears the selection")
     }
 
     @Test

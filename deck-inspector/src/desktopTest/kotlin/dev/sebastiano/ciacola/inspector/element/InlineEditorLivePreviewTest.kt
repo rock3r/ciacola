@@ -11,11 +11,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -171,19 +171,19 @@ class InlineEditorLivePreviewTest {
     }
 
     @Test
-    fun typingInThePopoverUpdatesTheStageLive() = runComposeUiTest {
+    fun typingInPlaceUpdatesTheStageLiveAndEscKeepsTheText() = runComposeUiTest {
         val (store, c) = editing(RichTextValue.Plain("Hello"))
         setContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.keymapTestRoot().size(1000.dp, 700.dp)) {
                     if (c.inlineEditingNodeId != null) {
-                        DocumentInlineTextEditorPopover(
+                        DocumentStageInPlaceTextEditor(
                             controller = c,
                             editingNodeId = "title",
-                            displayName = "title",
-                            targetRectPx = Rect(40f, 40f, 280f, 104f),
-                            siblingTextRectsPx = emptyList(),
-                            overlaySizePx = IntSize(1000, 700),
+                            registry = null,
+                            fallbackBoundsPx = Rect(40f, 40f, 280f, 104f),
+                            start = null,
+                            onRestoreStageFocus = null,
                         )
                     }
                 }
@@ -198,11 +198,17 @@ class InlineEditorLivePreviewTest {
         assertEquals("Hello there", text(store), "the document shows the typed text before commit")
         assertEquals("title", c.inlineEditingNodeId)
 
-        onNodeWithTag("ciacola-doc-inline-text-cancel").performClick()
+        // Esc leaves editing and keeps the change, as in Keynote. The node stays selected.
+        field.performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
 
-        assertEquals("Hello", text(store), "Cancel restores the original text")
-        assertFalse(store.canUndo)
+        assertNull(c.inlineEditingNodeId, "Esc leaves editing")
+        assertEquals("Hello there", text(store), "Esc keeps the typed text")
+        assertEquals("title", c.selectedNodeId, "the edited node stays selected")
+        assertFalse(store.hasOpenTransaction)
+        runOnIdle { store.undo() }
+        assertEquals("Hello", text(store), "one undo step undoes the whole session")
+        assertFalse(store.canUndo, "the session is one undo step")
     }
 
     @Test

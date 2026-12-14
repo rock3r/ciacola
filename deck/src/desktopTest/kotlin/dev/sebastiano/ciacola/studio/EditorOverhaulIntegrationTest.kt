@@ -359,7 +359,7 @@ class EditorOverhaulIntegrationTest {
     }
 
     @Test
-    fun inlineStageTextEditorCommitsSynchronouslyOnCmdEnterAndCommitButton() = runComposeUiTest {
+    fun inPlaceStageTextEditorSavesOnCmdEnterAndEsc() = runComposeUiTest {
         val store = createLoadedTestDeckStore()
         lateinit var elementController: DocumentElementInspectorController
 
@@ -403,11 +403,11 @@ class EditorOverhaulIntegrationTest {
             store.document.slides[0].nodes.first { it.id == "s1:eyebrow" }.text?.value?.plainText,
         )
 
-        // 2. Open inline editor again, type text, and click Commit button.
+        // 2. Edit in place again, type text, and leave with Esc: the change is kept.
         runOnIdle { assertTrue(elementController.startInlineTextEdit("s1:eyebrow")) }
         waitForIdle()
         onNodeWithTag("ciacola-doc-inline-text-field").performTextInput("!")
-        onNodeWithTag("ciacola-doc-inline-text-commit").performClick()
+        onNodeWithTag("ciacola-doc-inline-text-field").performKeyInput { pressKey(Key.Escape) }
         waitForIdle()
         assertEquals(
             "FOUNDATION / PROVISIONAL Z!",

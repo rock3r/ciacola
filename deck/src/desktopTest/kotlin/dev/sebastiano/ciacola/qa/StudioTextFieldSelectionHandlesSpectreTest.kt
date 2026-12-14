@@ -40,18 +40,24 @@ class StudioTextFieldSelectionHandlesSpectreTest {
             automator.focusWindow(automator.waitForNode(tag = "ciacola-review-stage", timeout = 10.seconds))
             automator.click(automator.waitForNode(tag = "ciacola-studio-tab-element", timeout = 10.seconds))
             settle()
-            // A double-click on stage text opens the inline editor, and the editor focuses its field.
+            // A double-click on stage text edits it in place, and the editor focuses its field.
             val eyebrow = stageText("FOUNDATION / PROVISIONAL", exact = true).centerOnScreen
             // A freshly launched stage can miss the first double-click: try again, past the double-click window.
             var attempts = 0
-            while (automator.findOneByTestTag("ciacola-doc-inline-text-popover") == null) {
+            while (automator.findOneByTestTag("ciacola-doc-inline-text-editor") == null) {
                 check(attempts++ < 3) { "the inline text editor never opened" }
                 awtClick(eyebrow)
                 delay(60)
                 awtClick(eyebrow)
                 delay(1_000)
             }
-            awaitFocused("ciacola-doc-inline-text-field")
+            val field = awaitFocused("ciacola-doc-inline-text-field")
+            // The double-click selects the word under the pointer: End collapses it to a caret.
+            input.tap(KeyEvent.VK_END)
+            automator.waitUntil(description = "caret at the end of the field", timeout = 5.seconds) {
+                checkNotNull(automator.findOneByTestTag("ciacola-doc-inline-text-field")).selection()?.collapsed == true
+            }
+            check(field.editableText?.isNotEmpty() == true)
             assertNoHandlesAfterSelectAll(input, "ciacola-doc-inline-text-field")
         }
     }

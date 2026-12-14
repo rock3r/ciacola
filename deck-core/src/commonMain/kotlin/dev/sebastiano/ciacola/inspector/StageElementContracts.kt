@@ -22,6 +22,7 @@ import androidx.compose.ui.modifier.ModifierLocalModifierNode
 import androidx.compose.ui.modifier.modifierLocalMapOf
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.text.TextLayoutResult
 
 /**
  * Metadata for an inspector-tunable float shader uniform exposed by a stage shader element.
@@ -166,6 +167,7 @@ class StageInspectionRegistry {
     private val stageRootProviders = mutableMapOf<String, () -> LayoutCoordinates?>()
     private val drawnBoundsProviders = mutableMapOf<String, () -> Rect?>()
     private val contentSizeProviders = mutableMapOf<String, () -> Size?>()
+    private val textLayouts = StageTextLayoutRecords()
 
     private fun bumpBoundsVersion() {
         plainBoundsVersion += 1L
@@ -312,6 +314,23 @@ class StageInspectionRegistry {
      */
     fun contentSizeOf(elementId: String): Size? = contentSizeProviders[elementId]?.invoke()
 
+    /**
+     * Read-only: the text layout the renderer draws for [elementId], with where it is placed, or
+     * `null` when no text renderer reported one. A read subscribes to layout changes of that node.
+     */
+    fun textLayoutOf(elementId: String): StageTextLayout? = textLayouts.layoutOf(elementId)
+
+    /** Called by the text renderer after it measures [elementId]: the layout it draws. */
+    fun recordTextLayout(elementId: String, layout: TextLayoutResult?, owner: Any) =
+        textLayouts.recordLayout(elementId, layout, owner)
+
+    /** Called by the text renderer when its layout is placed: the origin of the reported layout. */
+    fun recordTextCoordinates(elementId: String, coordinates: LayoutCoordinates, owner: Any) =
+        textLayouts.recordCoordinates(elementId, coordinates, owner)
+
+    /** Drops the text layout [owner] reported for [elementId]. */
+    fun removeTextLayout(elementId: String, owner: Any) = textLayouts.remove(elementId, owner)
+
     fun recordMetadata(meta: StageElementMetadata, owner: Any? = null) {
         if (owner != null) {
             metadataOwners[meta.elementId] = owner
@@ -336,6 +355,7 @@ class StageInspectionRegistry {
         stageRootProviders.remove(elementId)
         drawnBoundsProviders.remove(elementId)
         contentSizeProviders.remove(elementId)
+        textLayouts.remove(elementId)
         nodes.remove(elementId)
         metadata.remove(elementId)
         if (recordedBounds.remove(elementId) != null) {
@@ -390,6 +410,7 @@ class StageInspectionRegistry {
         stageRootProviders.clear()
         drawnBoundsProviders.clear()
         contentSizeProviders.clear()
+        textLayouts.clear()
         nodes.clear()
         metadata.clear()
         if (recordedBounds.isNotEmpty()) {

@@ -31,7 +31,6 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
 import dev.sebastiano.ciacola.inspector.element.StageResizeHandle
-import dev.sebastiano.ciacola.inspector.element.computeClampedInlineEditorOffset
 import dev.sebastiano.ciacola.inspector.element.computeResizedFrame
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintEngine
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
@@ -99,29 +98,6 @@ class InspectorUxPolishTest {
             ),
         ),
     )
-
-    @Test
-    fun nonOccludingInlineEditorOffsetPlacesPopoverOutsideTargetAndAvoidsSiblingText() {
-        val stageW = 1920f
-        val stageH = 1080f
-        val popover = Size(340f, 160f)
-        val target = Rect(400f, 440f, 920f, 520f)
-        val siblingBelow = Rect(400f, 540f, 920f, 680f)
-
-        // When a sibling text node sits directly below, popover picks ABOVE target with >= 12px clearance.
-        val offset = computeClampedInlineEditorOffset(
-            targetBounds = target,
-            popoverSizePx = popover,
-            stageWidthPx = stageW,
-            stageHeightPx = stageH,
-            marginPx = 12f,
-            gapPx = 12f,
-            siblingTextBounds = listOf(siblingBelow),
-        )
-        val popoverRect = Rect(offset.x, offset.y, offset.x + popover.width, offset.y + popover.height)
-        assertFalse(popoverRect.overlaps(target), "Popover must never occlude the edited text node")
-        assertTrue(popoverRect.bottom <= target.top - 11.5f, "Popover should sit at least 12px above target when below is occupied")
-    }
 
     @Test
     fun eightPointResizeHandlesSnapToHalfUnitsEnforceMinSizeAndCommitSingleUndoStep() {

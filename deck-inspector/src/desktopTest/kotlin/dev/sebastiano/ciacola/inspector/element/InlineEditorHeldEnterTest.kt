@@ -40,11 +40,11 @@ import androidx.compose.ui.test.performTextReplacement
 import java.awt.event.KeyEvent as AwtKeyEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 /**
- * A held Enter that commits the inline text editor must not reopen it from the stage: the editor's
- * commit and the stage's Enter-to-edit share one press latch on the window's shortcut host (#329).
+ * In the in-place text editor, Enter types a new line and never ends the session (#162). One press
+ * types one new line: the editor's Enter and the stage's Enter-to-edit share one press latch on the
+ * window's shortcut host (#329), so the Enter that opened the editor never types into it.
  */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class, InternalJewelApi::class)
 class InlineEditorHeldEnterTest {
@@ -69,7 +69,7 @@ class InlineEditorHeldEnterTest {
     )
 
     @Test
-    fun aHeldEnterThatCommitsAMouseOpenedEditDoesNotReopenIt() = runComposeUiTest {
+    fun enterTypesANewLineOncePerPressAndNeverEndsTheSession() = runComposeUiTest {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store)
         val stageFocusRequester = FocusRequester()
@@ -95,33 +95,37 @@ class InlineEditorHeldEnterTest {
         }
         waitForIdle()
 
-        // Opened with the mouse: no key press is latched yet.
+        // Opened with the mouse: no key press is latched yet. The caret starts at the end.
         runOnIdle { controller.selectNode("s1:headline") }
         onNodeWithTag("test-stage").requestFocus()
         waitForIdle()
         runOnIdle { controller.startInlineTextEdit("s1:headline") }
         waitForIdle()
-        onNodeWithTag("ciacola-doc-inline-text-field").assertIsFocused()
+        val field = onNodeWithTag("ciacola-doc-inline-text-field")
+        field.assertIsFocused()
 
-        // Enter goes down and commits; the editor closes and the stage takes the keyboard back.
-        onNodeWithTag("ciacola-doc-inline-text-field").performKeyPress(enterDown())
+        // A real Enter (key-down, the typed new line, key-up) types one new line and keeps editing.
+        field.performKeyPress(awtKey(AwtKeyEvent.KEY_PRESSED, AwtKeyEvent.VK_ENTER, '\n'))
+        field.performKeyPress(awtKey(AwtKeyEvent.KEY_TYPED, AwtKeyEvent.VK_UNDEFINED, '\n'))
         waitForIdle()
-        assertNull(controller.inlineEditingNodeId, "Enter commits the edit")
-        onNodeWithTag("test-stage").assertIsFocused()
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "Enter never ends the session")
+        field.assertTextEquals("Initial\n")
 
-        // The same Enter, still held, repeats on the stage: it must not reopen the editor.
+        // The same Enter, still held, repeats: it types nothing more.
         repeat(3) {
-            onNodeWithTag("test-stage").performKeyPress(enterDown())
+            field.performKeyPress(enterDown())
             waitForIdle()
         }
-        assertNull(controller.inlineEditingNodeId, "The held Enter's repeats must not reopen the editor")
+        field.performKeyPress(awtKey(AwtKeyEvent.KEY_RELEASED, AwtKeyEvent.VK_ENTER, '\n'))
+        waitForIdle()
+        field.assertTextEquals("Initial\n")
 
-        // Once released, a new Enter edits the selected text again.
-        onNodeWithTag("test-stage").performKeyPress(enterUp())
+        // A fresh press types the next new line; the stage shows it live.
+        field.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
-        onNodeWithTag("test-stage").performKeyInput { pressKey(Key.Enter) }
-        waitForIdle()
-        assertEquals("s1:headline", controller.inlineEditingNodeId, "A new Enter press edits the text again")
+        field.assertTextEquals("Initial\n\n")
+        assertEquals("Initial\n\n", store.document.slides.first().nodes.first().text?.value?.plainText)
+        assertEquals("s1:headline", controller.inlineEditingNodeId)
     }
 
     @Test
