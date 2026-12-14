@@ -200,14 +200,14 @@ internal object TimelineDisplayNames {
         return "Change · $shown$more"
     }
 
-    /** ` · ×3`, ` · loop` and ` ⇄` (auto-reverse) marks for a repeated emphasis bar; empty for one pass. */
-    fun repeatSuffix(build: Build.Emphasis): String {
-        val count = when (val repeat = build.repeat) {
-            BuildRepeat.Loop -> " · loop"
-            is BuildRepeat.Count -> if (repeat.times > 1) " · ×${repeat.times}" else ""
-            null -> ""
-        }
-        return count + if (build.autoReverse) " ⇄" else ""
+    /**
+     * ` · ×3` and ` · loop` marks for a repeated emphasis bar; empty for one pass. Auto-reverse is not
+     * text: the lane and the Animate pane draw it as an icon (see [TimelineBlockBar.autoReverse]).
+     */
+    fun repeatSuffix(build: Build.Emphasis): String = when (val repeat = build.repeat) {
+        BuildRepeat.Loop -> " · loop"
+        is BuildRepeat.Count -> if (repeat.times > 1) " · ×${repeat.times}" else ""
+        null -> ""
     }
 
     /** `Build 1 · A scene begins…` — beat number first so two builds of one node never collide. */

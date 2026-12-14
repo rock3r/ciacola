@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.studio
 
-import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.bnorm.storyboard.easel.isEnterKey
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
@@ -8,11 +7,9 @@ import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -49,37 +44,33 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.ColorFilter
 import dev.sebastiano.ciacola.document.HistoryActionNames
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
 import dev.sebastiano.ciacola.ui.WindowRelativeWidth
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.measureWindowInset
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
+import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.ToggleableIconButton
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icon.IconKey
@@ -496,7 +487,6 @@ private fun InsertAppBarButton(
             tooltip = "Insert text, shape, image, or slide",
             disabledReason = disabledReason,
             enabled = canInsert,
-            toggled = expanded,
             testTag = testTag,
             onRestoreStageFocus = actions.onRestoreStageFocus,
             restoreFocusBeforeClick = true,
@@ -589,7 +579,6 @@ private fun AppBarOverflowMenuButton(
             icon = AllIconsKeys.General.Ellipsis,
             label = null,
             tooltip = "More actions, export & motion",
-            toggled = expanded,
             testTag = "ciacola-app-bar-overflow",
             onRestoreStageFocus = actions.onRestoreStageFocus,
             restoreFocusBeforeClick = true,
@@ -742,6 +731,11 @@ fun StudioModeSegmentedControl(
 /** Jewel's own horizontal padding inside a segment, taken off [StudioModeSegmentedControl]'s segment width. */
 private val ModeSegmentHorizontalPadding: Dp = 24.dp
 
+/**
+ * One App Bar action on stock Jewel toolbar buttons (#152): a Jewel action button, or a Jewel toggle
+ * button when [toggled] is set, so Jewel draws hover, press, focus and the on state, and the state is
+ * in the semantics. A pointer click hands the keyboard back to the stage; Space or Enter keeps it.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppBarButton(
@@ -752,67 +746,46 @@ internal fun AppBarButton(
     shortcut: String? = null,
     disabledReason: String? = null,
     enabled: Boolean = true,
-    toggled: Boolean = false,
+    toggled: Boolean? = null,
     showTooltip: Boolean = true,
     onRestoreStageFocus: () -> Unit = {},
     restoreFocusBeforeClick: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val globalColors = JewelTheme.globalColors
     val activation = rememberPointerActivationTracker(onRestoreStageFocus)
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    val shape = RoundedCornerShape(4.dp)
-    val bg = when {
-        toggled -> globalColors.outlines.focused.copy(alpha = 0.16f)
-        hovered && enabled -> studioHoverFill()
-        else -> Color.Transparent
-    }
-    val content: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier
-                .height(26.dp)
-                .clip(shape)
-                .background(bg, shape)
-                .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
-                .trackPointerActivation(activation)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = { activation.run(onClick, onRestoreStageFocus, restoreFocusBeforeClick) },
-                )
-                .semantics {
-                    contentDescription = tooltip
-                    if (toggled) stateDescription = "On"
-                }
-                .padding(horizontal = if (label == null) 5.dp else 7.dp)
-                .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            if (icon != null) {
-                Icon(
-                    key = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    colorFilter = if (enabled) null else DisabledIconColorFilter,
-                )
+    val modifier = Modifier
+        .trackPointerActivation(activation)
+        .height(AppBarButtonHeight)
+        .semantics { contentDescription = tooltip }
+        .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
+    val activate = { activation.run(onClick, onRestoreStageFocus, restoreFocusBeforeClick) }
+    ShortcutTooltip(tooltip, shortcut, detail = disabledReason.takeUnless { enabled }, enabled = showTooltip) {
+        if (toggled != null) {
+            ToggleableIconButton(value = toggled, onValueChange = { activate() }, modifier = modifier, enabled = enabled) {
+                AppBarButtonContent(icon, label)
             }
-            if (label != null) {
-                Text(
-                    text = label,
-                    style = JewelTheme.typography.regular,
-                    color = if (enabled) globalColors.text.normal else globalColors.text.disabled,
-                    maxLines = 1,
-                )
+        } else {
+            ActionButton(onClick = activate, modifier = modifier, enabled = enabled, contentPadding = PaddingValues()) {
+                AppBarButtonContent(icon, label)
             }
         }
     }
-    ShortcutTooltip(tooltip, shortcut, detail = disabledReason.takeUnless { enabled }, enabled = showTooltip) { content() }
+}
+
+/** The App Bar buttons' height: a 16dp icon with Jewel's toolbar padding. */
+internal val AppBarButtonHeight: Dp = 26.dp
+
+/** An App Bar button's icon and optional label. Jewel greys both out when the button is disabled. */
+@Composable
+internal fun AppBarButtonContent(icon: IconKey?, label: String?) {
+    Row(
+        modifier = Modifier.padding(horizontal = if (label == null) 1.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon != null) Icon(key = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+        if (label != null) Text(text = label, style = JewelTheme.typography.regular, maxLines = 1)
+    }
 }
 
 /** Why Undo or Redo ([verb]) is disabled: a read-only deck has no history, otherwise there is nothing to step. */
@@ -940,14 +913,3 @@ internal fun Modifier.trackPointerActivation(tracker: PointerActivationTracker):
             false
         }
         .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { tracker.fromPointer = true }
-
-/**
- * Greys out a disabled icon the way IntelliJ draws disabled icons: no colour, half opacity. Unlike a
- * flat tint, it keeps the shading inside multi-colour Int UI icons (#219).
- */
-internal fun disabledIconColorMatrix(): ColorMatrix = ColorMatrix().apply {
-    setToSaturation(0f)
-    this[3, 3] = 0.5f
-}
-
-private val DisabledIconColorFilter by lazy { ColorFilter.colorMatrix(disabledIconColorMatrix()) }

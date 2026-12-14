@@ -1,13 +1,8 @@
 package dev.sebastiano.ciacola.studio
 
-import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,12 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -40,21 +33,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,16 +55,12 @@ import dev.sebastiano.ciacola.inspector.insights.StudioInsightsController
 import dev.sebastiano.ciacola.inspector.insights.normalizeInsightsFieldInput
 import dev.sebastiano.ciacola.inspector.insights.requestModelSuggestions
 import dev.sebastiano.ciacola.inspector.insights.showLogsButtonLabel
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.DisclosureGroupHeader
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
-import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.Outline
 import org.jetbrains.jewel.ui.component.ButtonState
-import org.jetbrains.jewel.ui.component.Divider
-import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupContainer
@@ -86,7 +69,6 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icon.IconKey
-import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
 import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -352,53 +334,21 @@ fun InsightsSettingsPage(
                 }
             }
 
-            Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val disclosureInteraction = remember { MutableInteractionSource() }
-                val disclosureFocused by disclosureInteraction.collectIsFocusedAsState()
-                val disclosureHovered by disclosureInteraction.collectIsHoveredAsState()
-                val focusRingColor = rememberAccessibleFocusRingColor()
-                val rowBg = if (disclosureHovered) studioHoverFill() else Color.Transparent
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(rowBg)
-                        .accessibleFocusRing(disclosureFocused, focusRingColor, cornerRadius = 4.dp)
-                        .clickable(
-                            interactionSource = disclosureInteraction,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = {
-                                advancedExpanded = !advancedExpanded
-                                if (advancedExpanded) controller.refreshCacheCount()
-                            },
-                        )
-                        .semantics {
-                            stateDescription = if (advancedExpanded) "Expanded" else "Collapsed"
-                        }
-                        .padding(horizontal = 4.dp)
-                        .testTag("ciacola-insights-advanced-toggle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        key = if (advancedExpanded) AllIconsKeys.General.ChevronDown else AllIconsKeys.General.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "Advanced",
-                        style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
-                        color = globalColors.text.normal,
-                    )
-                }
+                // A stock Jewel group header with a disclosure chevron, as in the IDE's settings (#152).
+                DisclosureGroupHeader(
+                    title = "Advanced",
+                    expanded = advancedExpanded,
+                    onToggle = {
+                        advancedExpanded = !advancedExpanded
+                        if (advancedExpanded) controller.refreshCacheCount()
+                    },
+                    modifier = Modifier.fillMaxWidth().height(26.dp).testTag("ciacola-insights-advanced-toggle"),
+                    textStyle = JewelTheme.typography.regular.copy(fontWeight = FontWeight.Medium),
+                )
 
                 if (advancedExpanded) {
                     Column(

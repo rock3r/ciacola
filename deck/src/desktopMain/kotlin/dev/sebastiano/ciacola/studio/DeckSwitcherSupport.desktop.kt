@@ -2,23 +2,16 @@
 
 package dev.sebastiano.ciacola.studio
 
-import dev.sebastiano.ciacola.ui.studioHoverFill
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,17 +24,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,8 +53,6 @@ import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.ui.InspectorSectionState
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.studio.warmup.WarmUpNoticePosition
@@ -82,6 +70,7 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
@@ -433,7 +422,7 @@ fun Modifier.storyNavigationBindings(
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
 
 /**
- * App Bar deck switcher (`<title> ▾`) allowing instant switching across [entries] (defaulting to
+ * App Bar deck switcher (the title and a chevron) allowing instant switching across [entries] (defaulting to
  * [DeckCatalog.entries]) plus an `Open .deck.json…` item that loads an external deck file.
  *
  * Focus is released as soon as the popup closes, so no focus ring lingers on the trigger and
@@ -452,12 +441,7 @@ fun DeckSwitcherDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var liveEntries by remember(entries) { mutableStateOf(entries) }
-    val globalColors = JewelTheme.globalColors
-    val focusRingColor = rememberAccessibleFocusRingColor()
     val focusManager = LocalFocusManager.current
-    val interaction = remember { MutableInteractionSource() }
-    val buttonFocused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
     val shortcutHint = remember(liveEntries) {
         liveEntries.indices.take(9).joinToString(" / ") { deckShortcutText(it).orEmpty() }
     }
@@ -478,59 +462,44 @@ fun DeckSwitcherDropdown(
     }
 
     Box(modifier = modifier) {
-        Tooltip(
-            tooltip = {
-                Text(if (shortcutHint.isNotEmpty()) "Switch deck ($shortcutHint)" else "Switch deck")
-            },
-        ) {
-            Row(
+        // A stock Jewel toolbar button with the title and a chevron, like the IDE's project widget (#152).
+        Tooltip(tooltip = { Text(if (shortcutHint.isNotEmpty()) "Switch deck ($shortcutHint)" else "Switch deck") }) {
+            ActionButton(
+                onClick = {
+                    if (expanded) {
+                        closePopup()
+                    } else {
+                        if (entriesProvider != null) {
+                            liveEntries = entriesProvider()
+                        }
+                        expanded = true
+                    }
+                },
                 modifier = Modifier
                     .height(26.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        when {
-                            expanded -> globalColors.outlines.focused.copy(alpha = 0.16f)
-                            hovered -> studioHoverFill()
-                            else -> Color.Transparent
-                        },
-                    )
-                    .accessibleFocusRing(buttonFocused && !expanded, focusRingColor, cornerRadius = 4.dp)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.DropdownList,
-                        onClick = {
-                            if (expanded) {
-                                closePopup()
-                            } else {
-                                if (entriesProvider != null) {
-                                    liveEntries = entriesProvider()
-                                }
-                                expanded = true
-                            }
-                        },
-                    )
-                    .padding(horizontal = 8.dp)
                     .testTag("ciacola-deck-switcher")
                     .semantics {
                         contentDescription = "Deck switcher: ${activeDeck.title}"
                     },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp),
             ) {
-                Text(
-                    text = activeDeck.title,
-                    style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
-                    color = globalColors.text.normal,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 220.dp),
-                )
-                Icon(
-                    key = AllIconsKeys.General.ChevronDown,
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = activeDeck.title,
+                        style = JewelTheme.typography.regular.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 220.dp),
+                    )
+                    Icon(
+                        key = AllIconsKeys.General.ChevronDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
         }
 

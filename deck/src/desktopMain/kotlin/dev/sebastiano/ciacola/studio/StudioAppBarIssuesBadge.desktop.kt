@@ -1,41 +1,29 @@
 package dev.sebastiano.ciacola.studio
 
-import dev.sebastiano.ciacola.ui.studioHoverFill
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.ToggleableIconButton
 import org.jetbrains.jewel.ui.icon.IconKey
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
@@ -43,6 +31,9 @@ import org.jetbrains.jewel.ui.typography
 /**
  * The App Bar's issues button: error, warning and (with Insights) insight counts, each after its
  * icon, or `Issues` before the deck has been checked. Its copy comes from [issuesBadgeCopy].
+ *
+ * It is a stock Jewel toolbar toggle (#152): on while the Issues dock is open. The counts are plain
+ * icon-and-number pairs, like the IntelliJ inspection widget, with no pill and no `·` between them.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -59,16 +50,6 @@ internal fun IssuesBadgeButton(
 ) {
     val globalColors = JewelTheme.globalColors
     val activation = rememberPointerActivationTracker(onRestoreStageFocus)
-    val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
-    val hovered by interaction.collectIsHoveredAsState()
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    val shape = RoundedCornerShape(4.dp)
-    val bg = when {
-        toggled -> globalColors.outlines.focused.copy(alpha = 0.16f)
-        hovered -> studioHoverFill()
-        else -> Color.Transparent
-    }
     val hasCopyError = copyInsightsError != null
     val copy = issuesBadgeCopy(errorCount, warningCount, insightCount, audited, copyInsightsError, toggled)
     ShortcutTooltip(
@@ -77,68 +58,60 @@ internal fun IssuesBadgeButton(
         shortcut = if (audited) StudioKeymap.Default.shortcutText(StudioActions.Issues) else null,
         detail = copy.tooltipDetail,
     ) {
-        Row(
+        ToggleableIconButton(
+            value = toggled,
+            onValueChange = { activation.run(onClick, onRestoreStageFocus, restoreBefore = false) },
             modifier = Modifier
-                .height(26.dp)
-                .clip(shape)
-                .background(bg, shape)
-                .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
                 .trackPointerActivation(activation)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    onClick = { activation.run(onClick, onRestoreStageFocus, restoreBefore = false) },
-                )
-                .semantics {
-                    contentDescription = copy.accessibleName
-                    stateDescription = if (toggled) "Open" else "Closed"
-                }
-                .padding(horizontal = if (compact) 5.dp else 7.dp)
+                .height(AppBarButtonHeight)
+                .semantics { contentDescription = copy.accessibleName }
                 .testTag("ciacola-app-bar-issues"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
         ) {
-            if (audited) {
-                IssueCountIcon(AllIconsKeys.General.Error, errorCount, "ciacola-app-bar-issues-errors-icon")
-                Text(
-                    text = errorCount.toString(),
-                    style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
-                    color = globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-app-bar-issues-errors"),
-                )
-                Text(text = "·", style = JewelTheme.typography.regular, color = globalColors.text.info)
-                IssueCountIcon(AllIconsKeys.General.Warning, warningCount, "ciacola-app-bar-issues-warnings-icon")
-                Text(
-                    text = warningCount.toString(),
-                    style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
-                    color = globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-app-bar-issues-warnings"),
-                )
-                if (insightCount != null) {
-                    Text(text = "·", style = JewelTheme.typography.regular, color = globalColors.text.info)
-                    IssueCountIcon(
-                        key = AllIconsKeys.General.ShowInfos,
-                        count = if (hasCopyError) 1 else insightCount,
-                        tag = "ciacola-app-bar-issues-insights-icon",
-                    )
+            Row(
+                modifier = Modifier.padding(horizontal = if (compact) 1.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
+            ) {
+                if (audited) {
+                    IssueCount(AllIconsKeys.General.Error, errorCount, errorCount.toString(), "ciacola-app-bar-issues-errors")
+                    IssueCount(AllIconsKeys.General.Warning, warningCount, warningCount.toString(), "ciacola-app-bar-issues-warnings")
+                    if (insightCount != null) {
+                        IssueCount(
+                            key = AllIconsKeys.General.ShowInfos,
+                            count = if (hasCopyError) 1 else insightCount,
+                            text = if (hasCopyError) "$insightCount!" else insightCount.toString(),
+                            tag = "ciacola-app-bar-issues-insights",
+                            textColor = if (hasCopyError) globalColors.text.error else Color.Unspecified,
+                        )
+                    }
+                } else {
+                    Icon(key = AllIconsKeys.General.InspectionsEye, contentDescription = null, modifier = Modifier.size(14.dp))
                     Text(
-                        text = if (hasCopyError) "$insightCount!" else insightCount.toString(),
-                        style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
-                        color = if (hasCopyError) globalColors.text.error else globalColors.text.normal,
-                        modifier = Modifier.testTag("ciacola-app-bar-issues-insights"),
+                        text = ISSUES_BADGE_LABEL,
+                        style = JewelTheme.typography.regular,
+                        modifier = Modifier.testTag("ciacola-app-bar-issues-unchecked"),
                     )
                 }
-            } else {
-                Icon(key = AllIconsKeys.General.InspectionsEye, contentDescription = null, modifier = Modifier.size(14.dp))
-                Text(
-                    text = ISSUES_BADGE_LABEL,
-                    style = JewelTheme.typography.regular,
-                    color = globalColors.text.normal,
-                    modifier = Modifier.testTag("ciacola-app-bar-issues-unchecked"),
-                )
             }
         }
+    }
+}
+
+/** One count: its icon (tagged `$tag-icon`), then the number (tagged [tag]). Pairs are set apart by space. */
+@Composable
+private fun IssueCount(key: IconKey, count: Int, text: String, tag: String, textColor: Color = Color.Unspecified) {
+    Row(
+        modifier = Modifier.padding(end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        IssueCountIcon(key, count, "$tag-icon")
+        Text(
+            text = text,
+            style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
+            color = textColor,
+            modifier = Modifier.testTag(tag),
+        )
     }
 }
 

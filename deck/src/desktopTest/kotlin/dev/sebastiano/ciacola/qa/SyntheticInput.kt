@@ -72,6 +72,20 @@ class SyntheticInput(private val rootWindow: AwtWindow? = null) {
         keyRelease(keyCode)
     }
 
+    /**
+     * Presses and releases [keyCode] in the root window's Compose canvas, whatever element Spectre
+     * would pick. Use it for a second window: Spectre otherwise sends keys to the first window whose
+     * content has a focused element.
+     */
+    fun tapInRootWindow(keyCode: Int) {
+        val root = checkNotNull(rootWindow) { "tapInRootWindow needs a root window" }
+        val canvas = checkNotNull(onEdt { root.takeIf { it.isShowing }?.let(::findKeyListener) }) { "no key canvas in $root" }
+        val char = printableChar(keyCode) ?: KeyEvent.CHAR_UNDEFINED
+        dispatchKey(canvas, KeyEvent.KEY_PRESSED, keyCode, char)
+        printableChar(keyCode)?.let { dispatchKey(canvas, KeyEvent.KEY_TYPED, KeyEvent.VK_UNDEFINED, it) }
+        dispatchKey(canvas, KeyEvent.KEY_RELEASED, keyCode, char)
+    }
+
     private var heldModifiers: Int
         get() = heldModifiersField.getInt(adapter)
         set(value) = heldModifiersField.setInt(adapter, value)

@@ -4,6 +4,7 @@ package dev.sebastiano.ciacola.qa
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
@@ -634,6 +635,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 studioWindowHolder = tw
                 studioWorkspace.timelineWindow = tw
                 timelineWindowRef.set(tw)
+                // As the app does: the timeline's focus recovery leaves focused Studio chrome alone.
+                tw.suppressFocusRecoveryProvider = { isAnyTextInputActive() || studioWorkspace.chromeHasFocus }
             }
 
             var reviewWinHolder by remember { mutableStateOf<SlideReviewWindow?>(null) }
@@ -786,6 +789,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CompositionLocalProvider(
                     LocalAuthoringTextInputTracker provides textInputTracker,
+                    // As in the app: the Story window's focus regions scope the playhead keys.
+                    LocalStudioFocusRegionTracker provides studioWorkspace.focusRegions,
                     LocalStageInteractiveRegistry provides stageInteractiveRegistry,
                     // As in the app: every window under the Studio shell (the warm-up window included) sees it.
                     LocalStageInspectionRegistry provides stageInspectionRegistry,

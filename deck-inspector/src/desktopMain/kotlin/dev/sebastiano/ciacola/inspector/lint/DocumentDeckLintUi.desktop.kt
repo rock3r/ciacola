@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.ui.DisclosureGroupHeader
 import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
@@ -647,31 +648,21 @@ private fun LintEmptyState(
     }
 }
 
+/** A slide's group of issues: a stock Jewel group header with a disclosure chevron (#152). */
 @Composable
 private fun LintGroupHeader(group: LintSlideGroup, collapsed: Boolean, onToggle: () -> Unit) {
-    val colors = JewelTheme.globalColors
-    Row(
+    DisclosureGroupHeader(
+        title = group.headerText,
+        expanded = !collapsed,
+        onToggle = onToggle,
         modifier = Modifier
             .fillMaxWidth()
             .height(28.dp)
-            .clickable(onClick = onToggle)
-            .semantics { role = Role.Button; stateDescription = if (collapsed) "Collapsed" else "Expanded" }
-            .padding(horizontal = 8.dp)
             .testTag("ciacola-doc-lint-group-${group.slideId}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(if (collapsed) AllIconsKeys.General.ChevronRight else AllIconsKeys.General.ChevronDown, contentDescription = null, modifier = Modifier.size(12.dp))
-        Text(
-            group.headerText,
-            style = inspectorBodyStyle(),
-            fontWeight = FontWeight.SemiBold,
-            color = colors.text.normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag("ciacola-doc-lint-group-title-${group.slideId}"),
-        )
-    }
+        textStyle = inspectorBodyStyle().copy(fontWeight = FontWeight.SemiBold),
+        contentPadding = PaddingValues(horizontal = 4.dp),
+        chevronTestTag = "ciacola-doc-lint-group-chevron-${group.slideId}",
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)

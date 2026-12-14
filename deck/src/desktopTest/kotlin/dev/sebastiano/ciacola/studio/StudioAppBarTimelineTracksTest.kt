@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import dev.bnorm.storyboard.text.Text
@@ -16,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 /**
  * The App Bar's F9 action expands and collapses the timeline's tracks; the collapsed bar stays on
@@ -66,11 +66,11 @@ class StudioAppBarTimelineTracksTest {
         val collapsed = onNodeWithTag("ciacola-app-bar-timeline").fetchSemanticsNode().config
         assertEquals("Tracks", collapsed[SemanticsProperties.Text].single().text)
         assertEquals("Expand timeline tracks", collapsed[SemanticsProperties.ContentDescription].single())
-        assertNull(collapsed.getOrNull(SemanticsProperties.StateDescription), "unlit while the tracks are collapsed")
+        assertEquals(ToggleableState.Off, collapsed[SemanticsProperties.ToggleableState], "off while the tracks are collapsed")
 
         runOnIdle { tracksOpen = true }
         waitForIdle()
         val expanded = onNodeWithTag("ciacola-app-bar-timeline").fetchSemanticsNode().config
-        assertEquals("On", expanded[SemanticsProperties.StateDescription], "lit while the tracks are open")
+        assertEquals(ToggleableState.On, expanded[SemanticsProperties.ToggleableState], "on while the tracks are open")
     }
 }
