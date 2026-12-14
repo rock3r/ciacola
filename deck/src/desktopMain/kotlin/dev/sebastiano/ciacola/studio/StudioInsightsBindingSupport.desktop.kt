@@ -17,7 +17,6 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.CoroutineScope
 import java.nio.file.Path
 
 /**
@@ -75,7 +74,6 @@ fun rememberStudioDeckLintWindow(
     currentSlideIndexProvider: () -> Int,
     onJumpToIssue: (DocumentLintIssue) -> Unit,
     commandBindings: Modifier,
-    auditScope: CoroutineScope,
     onSendToReview: (DocumentLintIssue, Boolean) -> Unit,
     onRestoreStageFocus: () -> Unit,
 ): DocumentDeckLintWindow = rememberDocumentDeckLintWindow(
@@ -86,7 +84,6 @@ fun rememberStudioDeckLintWindow(
     isLinterShownProvider = { workspace.isLinterVisible },
     onToggleLinter = { workspace.toggleDeckLinter() },
     commandBindings = commandBindings,
-    auditScope = auditScope,
     onExternalCheckDeck = { scope -> insightsController.checkDeck(scope) },
     onExternalCheckSlide = { scope, slideIndex -> insightsController.checkSlide(scope, slideIndex) },
     onExternalCancelChecks = { insightsController.cancelActiveChecks() },

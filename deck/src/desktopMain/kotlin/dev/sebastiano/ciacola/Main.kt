@@ -771,7 +771,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
             dev.sebastiano.ciacola.studio.selectLintIssueOnStage(issue, animatic, studioWorkspace, store.document, appScope)
         },
         commandBindings = studioCommandKeys,
-        auditScope = appScope,
         onSendToReview = sendIssueToReview,
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() } },
     ).also { lintWindowRef.carryVisibilityTo(it) }

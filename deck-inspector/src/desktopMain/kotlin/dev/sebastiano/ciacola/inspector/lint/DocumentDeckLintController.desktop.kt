@@ -60,9 +60,9 @@ class DocumentDeckLintController(
     ownerContext: CoroutineContext = Dispatchers.Main,
 ) : AutoCloseable {
 
-    // Owns the checks that the Issues panel starts, so they outlive the panel's composition. [close]
-    // cancels it.
-    private val ownScope: CoroutineScope = CoroutineScope(SupervisorJob() + ownerContext)
+    // Owns the checks that the Issues panel and the Linter window start, so they outlive the UI's
+    // composition. [close] cancels it.
+    internal val ownScope: CoroutineScope = CoroutineScope(SupervisorJob() + ownerContext)
 
     private var ignoreStoreBacking: InsightsIgnoreStore? by mutableStateOf(ignoreStore)
 
