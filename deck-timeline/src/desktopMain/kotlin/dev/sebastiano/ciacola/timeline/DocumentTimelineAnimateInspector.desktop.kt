@@ -701,7 +701,6 @@ internal fun SectionOverflowMenu(tag: String, items: List<Triple<String, String,
     }
 }
 
-/** Formats loop repetition count for inspector captions, sub-comp headers, and transport titles. */
 /** The Loop pane caption's account of how often a loop plays, in words. */
 internal fun loopRepeatCaption(iterations: Int?): String = when {
     iterations == null -> "Repeats forever"
@@ -711,12 +710,6 @@ internal fun loopRepeatCaption(iterations: Int?): String = when {
 
 /** How a loop repeats, as the Loop pane's Repeat control offers it. */
 private enum class LoopRepeatMode(val label: String) { Once("Once"), Count("Count"), Forever("Forever") }
-
-internal fun formatLoopRepeatLabel(iterations: Int?): String = when {
-    iterations == null -> "∞"
-    iterations == 1 -> "Once"
-    else -> "${iterations}×"
-}
 
 @Composable
 private fun LoopPeriodInspectorSection(

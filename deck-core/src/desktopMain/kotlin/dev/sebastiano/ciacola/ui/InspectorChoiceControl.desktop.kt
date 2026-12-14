@@ -1,11 +1,14 @@
 package dev.sebastiano.ciacola.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -22,6 +25,8 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.SegmentedControl
 import org.jetbrains.jewel.ui.component.SegmentedControlButtonData
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.Tooltip
+import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonMetrics
 import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
@@ -39,8 +44,15 @@ import org.jetbrains.jewel.ui.theme.segmentedControlStyle
  *
  * [controlTag], when set, tags the segmented control `<controlTag>-segments` and the dropdown
  * `<controlTag>-menu`. [tag] tags each option's text, in both the segments and the dropdown menu. An unavailable option
- * (see [isAvailable]) is faded and inert in the segments, and disabled in the menu.
+ * (see [isAvailable]) is faded and inert in the segments, and disabled in the menu. [tooltip], when it
+ * gives a text for an option, shows that text above the option's segment on hover.
+ *
+ * A segment merges its text into its own semantics, so an option's [tag] is only in the unmerged
+ * tree. [tagSegmentsForWindowTests] set to `true` puts each segment's tag on an empty marker over its
+ * text instead. The marker is its own semantics node, so the tag is also in the merged tree, where
+ * window-level automation looks for it. The segment still reads its label.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun <T> InspectorChoiceControl(
     options: List<T>,
@@ -57,8 +69,43 @@ fun <T> InspectorChoiceControl(
     placeholder: String = "Default",
     textStyle: TextStyle = JewelTheme.defaultTextStyle,
     segmentedButtonStyle: SegmentedControlButtonStyle = JewelTheme.segmentedControlButtonStyle,
+    tooltip: (T) -> String? = { null },
+    tagSegmentsForWindowTests: Boolean = false,
 ) {
     fun Modifier.optionTag(option: T): Modifier = tag(option)?.let { testTag(it) } ?: this
+
+    @Composable
+    fun SegmentLabel(option: T, probe: Boolean, tagged: Boolean) {
+        Text(
+            label(option),
+            maxLines = 1,
+            softWrap = false,
+            // Jewel segments cannot be disabled one by one (and impose their own text colour):
+            // an unavailable one is faded and inert.
+            modifier = if (probe) {
+                Modifier
+            } else {
+                Modifier
+                    .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
+                    .semantics { contentDescription = description(option) }
+                    .then(if (tagged) Modifier.optionTag(option) else Modifier)
+            },
+        )
+    }
+
+    @Composable
+    fun SegmentText(option: T, probe: Boolean) {
+        if (!probe && tagSegmentsForWindowTests) {
+            Box {
+                SegmentLabel(option, probe = false, tagged = false)
+                tag(option)?.let { optionTag ->
+                    Spacer(Modifier.matchParentSize().semantics(mergeDescendants = true) {}.testTag(optionTag))
+                }
+            }
+        } else {
+            SegmentLabel(option, probe, tagged = true)
+        }
+    }
 
     @Composable
     fun Segments(probe: Boolean, extraPadding: Dp = 0.dp) {
@@ -81,27 +128,19 @@ fun <T> InspectorChoiceControl(
                 SegmentedControlButtonData(
                     selected = option == selected,
                     content = { _ ->
-                        Text(
-                            label(option),
-                            maxLines = 1,
-                            softWrap = false,
-                            // Jewel segments cannot be disabled one by one (and impose their own text colour):
-                            // an unavailable one is faded and inert.
-                            modifier = if (probe) {
-                                Modifier
-                            } else {
-                                Modifier
-                                    .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
-                                    .semantics { contentDescription = description(option) }
-                                    .optionTag(option)
-                            },
-                        )
+                        val tip = if (probe) null else tooltip(option)
+                        if (tip == null) {
+                            SegmentText(option, probe)
+                        } else {
+                            Tooltip(tooltip = { Text(tip) }, tooltipPlacement = TooltipAboveComponent) { SegmentText(option, probe) }
+                        }
                     },
                     onSelect = { if (!probe && option != selected && isAvailable(option)) onSelect(option) },
                 )
             },
         )
     }
+
 
     @Composable
     fun Menu() {

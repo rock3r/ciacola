@@ -1,5 +1,10 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.InternalComposeUiApi
@@ -179,7 +184,7 @@ class CurvePresetStagePreviewTest {
         assertTrue(preview.once)
         assertEquals(pop, preview.build.curve)
 
-        val quick = onNodeWithTag("ciacola-inspector-curve-quick", useUnmergedTree = true)
+        val quick = quickCurveSegments()
         quick.requestFocus()
         waitForIdle()
         quick.performKeyInput { pressKey(Key.Escape) }
@@ -207,7 +212,7 @@ class CurvePresetStagePreviewTest {
         onNodeWithTag("ciacola-inspector-curve-pop", useUnmergedTree = true).performClick()
         waitForIdle()
         assertTrue(controller.stagePreview?.once == true)
-        onNodeWithTag("ciacola-inspector-curve-quick", useUnmergedTree = true).requestFocus()
+        quickCurveSegments().requestFocus()
         waitForIdle()
         fun escape(type: KeyEventType) {
             onRoot().performKeyPress(KeyEvent(Key.Escape, type))
@@ -224,4 +229,11 @@ class CurvePresetStagePreviewTest {
         escape(KeyEventType.KeyDown)
         assertEquals(1, chainHits, "a new press goes on down the chain")
     }
+
+    /** The quick curves' Jewel segmented control: the focusable group inside the tagged control. */
+    private fun ComposeUiTest.quickCurveSegments() = onNode(
+        hasAnyAncestor(hasTestTag("ciacola-inspector-curve-quick-segments")) and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup),
+        useUnmergedTree = true,
+    )
 }

@@ -42,7 +42,9 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.carriesUnmatchedObjects
 import dev.sebastiano.ciacola.document.WipeShape
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
+import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import dev.sebastiano.ciacola.ui.InspectorInset
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
@@ -50,7 +52,6 @@ import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import dev.sebastiano.ciacola.ui.shortcut.TooltipAboveComponent
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
@@ -65,8 +66,8 @@ internal fun staggerOrderLabel(order: StaggerOrder): String = when (order) {
 
 internal fun staggerOrderChipLabel(order: StaggerOrder): String = when (order) {
     StaggerOrder.Document -> "Layer"
-    StaggerOrder.TopToBottom -> "↓ Top"
-    StaggerOrder.LeftToRight -> "→ Left"
+    StaggerOrder.TopToBottom -> "From Top"
+    StaggerOrder.LeftToRight -> "From Left"
     StaggerOrder.ReadingOrder -> "Reading"
 }
 
@@ -420,23 +421,21 @@ internal fun StaggerControlsSection(
             color = JewelTheme.globalColors.text.normal,
             modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (order in StaggerOrder.entries) {
-                Tooltip(tooltip = { Text(staggerOrderLabel(order)) }, tooltipPlacement = TooltipAboveComponent, modifier = Modifier.weight(1f)) {
-                    CompactToggleChip(
-                        label = staggerOrderChipLabel(order),
-                        selected = stagger.order == order,
-                        onClick = { onOrderSelected(order) },
-                        tag = "ciacola-$tagPrefix-order-${order.name}",
-                        modifier = Modifier.fillMaxWidth().studioActivatableFocus(focusRingColor),
-                    )
-                }
-            }
-        }
+        // A Jewel segmented control (#152): one Tab stop, the arrows pick the order.
+        InspectorChoiceControl(
+            options = StaggerOrder.entries,
+            selected = stagger.order,
+            label = ::staggerOrderChipLabel,
+            onSelect = onOrderSelected,
+            modifier = Modifier.fillMaxWidth(),
+            controlTag = "ciacola-$tagPrefix-order",
+            description = ::staggerOrderLabel,
+            tag = { "ciacola-$tagPrefix-order-${it.name}" },
+            tooltip = ::staggerOrderLabel,
+            textStyle = studioLabelStyle(),
+            segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+            tagSegmentsForWindowTests = true,
+        )
         CheckboxRow(
             enabled = LocalInspectorEnabled.current,
             text = "Reverse order",

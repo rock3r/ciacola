@@ -76,7 +76,6 @@ class TimelineUiTest {
         "ciacola-timeline-zoom-slider",
         "ciacola-doc-timeline-zoom-in",
         "ciacola-doc-timeline-fit-all",
-        "ciacola-doc-timeline-fit-slide",
         "ciacola-doc-timeline-zoom-menu",
         "ciacola-timeline-expand-toggle",
     )
