@@ -406,6 +406,7 @@ private fun ReviewOuterWindowOverlay(
                     deliveringCount = store.deliveringIds.size,
                     appliedCount = appliedCount,
                     needsAttentionCount = needsAttentionCount,
+                    slideHasComments = currentSlideComments.isNotEmpty(),
                     onHudBoundsChanged = { coordinator.hudBoundsInRoot = it },
                     onToggleInspectMode = {
                         coordinator.inspectModeEnabled = !coordinator.inspectModeEnabled

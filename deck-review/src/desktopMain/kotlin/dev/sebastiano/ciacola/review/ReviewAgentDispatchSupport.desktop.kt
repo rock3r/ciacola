@@ -59,9 +59,9 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
         return@withContext markDeliveryFailure(
             items = items,
             fallbackStatus = ReviewCommentStatus.Queued,
-            reason = "No Conversation ID configured. " +
+            reason = "No agent connection. " +
                 StudioKeymap.Default.labelWithShortcut("Open the Review panel", StudioActions.ReviewPanel) +
-                " to paste your Conversation ID, then click Send Queued.",
+                ", paste the agent's conversation ID under Agent connection, then click Send now.",
         )
     }
 

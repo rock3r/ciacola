@@ -69,7 +69,7 @@ object StudioActions {
     /** Shows or hides the Review panel window (View ▸ Review Panel, and the window key handlers). */
     val ReviewPanel: JewelAction = toggle("view.reviewPanel", "Review Panel", "Review")
     val PresenterView: JewelAction = toggle("view.presenter", "Presenter View", "View")
-    val ReviewInspect: JewelAction = toggle("view.reviewInspect", "Review Inspect", "View")
+    val ReviewInspect: JewelAction = toggle("view.reviewInspect", "Toggle Review Mode", "View")
     val ReducedMotion: JewelAction = toggle("view.reducedMotion", "Reduced Motion", "View")
     val PauseAmbientLoops: JewelAction = toggle("view.pauseLoops", "Pause Ambient Loops", "View")
     val Fullscreen: JewelAction = toggle("view.fullscreen", "Fullscreen", "View")

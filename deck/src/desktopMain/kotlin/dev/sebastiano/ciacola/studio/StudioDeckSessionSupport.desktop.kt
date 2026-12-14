@@ -369,15 +369,13 @@ internal fun wireReviewAndWorkspaceCallbacks(
         reviewStageCoordinator.inspectModeEnabled = enabled
         if (enabled) reviewStageCoordinator.showStageBadges = true else reviewStageCoordinator.dismissActivePopups()
     }
-    studioWorkspace.onToggleReviewInspect = {
-        val next = !reviewStageCoordinator.inspectModeEnabled
-        reviewStageCoordinator.inspectModeEnabled = next
-        if (next) reviewStageCoordinator.showStageBadges = true
-    }
+    // F3 switches to and from Review mode, from Studio and from the review window alike (#197).
+    studioWorkspace.onToggleReviewInspect = studioWorkspace::toggleReviewMode
+    reviewStageCoordinator.keyboardToggleOverride = studioWorkspace::toggleReviewMode
     studioWorkspace.onOpenReviewPanel = { reviewWindowHolderProvider()?.visible = true }
     studioWorkspace.onToggleReviewPanel = { reviewWindowHolderProvider()?.let { it.visible = !it.visible } }
     studioWorkspace.isReviewPanelOpenProvider = { reviewWindowHolderProvider()?.visible == true }
-    studioWorkspace.isReviewInspectOnProvider = { reviewStageCoordinator.inspectModeEnabled }
+    studioWorkspace.isReviewInspectOnProvider = { studioWorkspace.mode == StudioMode.Review }
     reviewStageCoordinator.commandGate = studioWorkspace.commandGate
     studioWorkspace.onEnterCleanShowMode = closeAuthoringChrome
     studioWorkspace.onRestoreStageFocus = restoreStageFocus

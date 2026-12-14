@@ -311,9 +311,15 @@ class ReviewStageCoordinator : ReviewStageBridge {
      */
     var commandGate: StudioCommandGate? = null
 
-    /** Toggles inspect mode from a key binding, through [commandGate]. */
+    /**
+     * What `F3` does instead of toggling inspect mode on its own. Studio sets it to switch to and
+     * from Review mode, so `F3` never arms inspect while Studio stays in Edit (#197).
+     */
+    var keyboardToggleOverride: (() -> Unit)? = null
+
+    /** Toggles inspect mode (or runs [keyboardToggleOverride]) from a key binding, through [commandGate]. */
     fun toggleInspectModeFromKeyboard() {
-        val toggle = { inspectModeEnabled = !inspectModeEnabled }
+        val toggle = keyboardToggleOverride ?: { inspectModeEnabled = !inspectModeEnabled }
         commandGate?.run(StudioActions.ReviewInspect.id, StudioCommandGate.Origin.Keyboard, toggle) ?: toggle()
     }
 

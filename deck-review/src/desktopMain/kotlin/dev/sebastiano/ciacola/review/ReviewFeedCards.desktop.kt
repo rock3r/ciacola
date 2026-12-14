@@ -91,8 +91,8 @@ internal fun reviewCommentHint(reviewModeActive: Boolean): String {
 }
 
 /**
- * The Review window: a toolbar with the one primary action (Send Queued) and icon actions, the
- * agent settings behind a toolbar toggle, the comment list, and a hint footer. Laid out like the
+ * The Review window: a toolbar with the one primary action (Send now) and icon actions, the
+ * agent connection behind a toolbar toggle, the comment list, and a hint footer. Laid out like the
  * Linter's Issues list so both windows read as the same app.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -120,7 +120,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
     }
 
     // Claimed comments are with an agent, not waiting for one: counting them here would keep
-    // Send Queued live, and the missing-Conversation-ID banner up, for work already under way.
+    // Send now live, and the missing-connection banner up, for work already under way.
     val queuedCount = store.comments.count {
         (it.status == ReviewCommentStatus.Queued || it.status == ReviewCommentStatus.Failed) &&
             it.id !in store.claimedIds
@@ -199,7 +199,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Agent Conversation ID",
+                        text = "Agent connection",
                         style = inspectorBodyStyle(),
                         fontWeight = FontWeight.SemiBold,
                         color = globalColors.text.normal,
@@ -221,7 +221,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                                 ) {
                                     Icon(
                                         key = AllIconsKeys.General.GreenCheckmark,
-                                        contentDescription = "Auto-detected Conversation ID",
+                                        contentDescription = "Auto-detected conversation ID",
                                         modifier = Modifier.size(12.dp),
                                     )
                                     Text(
@@ -264,7 +264,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     NoTouchSelectionHandles {
                         TextField(
                             state = convIdState,
-                            placeholder = { Text("Paste the agent's Conversation ID") },
+                            placeholder = { Text("Paste the agent's conversation ID") },
                             textStyle = inspectorBodyStyle(),
                             modifier = Modifier
                                 .weight(1f)
@@ -298,15 +298,15 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
             (queuedCount > 0 || windowController.highlightAgentConfigBanner)
         ) {
             InlineErrorBanner(
-                text = "No Conversation ID configured. Set your agent's Conversation ID in the agent " +
-                    "settings and click Save to send comments.",
+                text = "No agent connection. Paste the agent's conversation ID under Agent connection " +
+                    "and click Save to send comments.",
                 textStyle = inspectorBodyStyle(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 6.dp)
                     .testTag("ciacola-review-missing-conv-banner"),
                 linkActions = if (!showAgentSettings) {
-                    { action("Open Agent Settings") { agentConfigExpanded = true } }
+                    { action("Show agent connection") { agentConfigExpanded = true } }
                 } else {
                     null
                 },
@@ -441,7 +441,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
 }
 
 /**
- * The Review window's toolbar: Send Queued as the single primary button (only while something is
+ * The Review window's toolbar: Send now as the single primary button (only while something is
  * waiting to send), then icon actions for the rarer bulk commands and the agent settings toggle.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -468,16 +468,16 @@ private fun ReviewToolbar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // A disabled Send Queued only competes with the comments, so it shows only when it can
+        // A disabled Send now only competes with the comments, so it shows only when it can
         // send. Without a push command an agent collects from the queue instead, and without a
         // Conversation ID the error banner below says what to do.
         if (canSend) {
-            Tooltip(tooltip = { Text("Dispatch all queued and failed comments to target agent") }) {
+            Tooltip(tooltip = { Text("Send the $queuedCount waiting comment(s) to the agent now") }) {
                 DefaultButton(
                     onClick = onSendQueued,
                     modifier = Modifier.testTag("ciacola-review-send-queued"),
                 ) {
-                    Text("Send Queued ($queuedCount)", style = inspectorBodyStyle())
+                    Text("Send now ($queuedCount)", style = inspectorBodyStyle())
                 }
             }
         }
@@ -486,13 +486,13 @@ private fun ReviewToolbar(
             CopyPromptForAgentButton(
                 testTag = "ciacola-review-copy-all-prompt",
                 tooltipText = if (hasQueuedItems) {
-                    "Copy Prompt for Waiting Comments"
+                    "Copy prompt for waiting comments"
                 } else {
-                    "Copy Prompt for All Comments"
+                    "Copy prompt for all comments"
                 },
                 onCopy = onCopyPrompt,
             )
-            val clearLabel = "Clear Applied Comments ($appliedCount)"
+            val clearLabel = "Clear applied comments ($appliedCount)"
             IconActionButton(
                 key = AllIconsKeys.Actions.GC,
                 contentDescription = clearLabel,
@@ -503,10 +503,10 @@ private fun ReviewToolbar(
             )
             Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
         }
-        val settingsLabel = "Agent Settings ($agentStatus)"
+        val settingsLabel = "Agent connection ($agentStatus)"
         ToggleableIconActionButton(
             key = AllIconsKeys.General.Settings,
-            contentDescription = "Agent Settings",
+            contentDescription = "Agent connection",
             value = agentSettingsShown,
             onValueChange = { onToggleAgentSettings() },
             modifier = Modifier.testTag("ciacola-review-agent-config-toggle"),
@@ -693,6 +693,25 @@ private fun ReviewCommentRowCard(
                     }
                 }
             } else {
+                // The same model as the pin popup: at most one button, for the obvious next step,
+                // and the rest in More. The panel's toolbar already holds Send now for every
+                // waiting comment, so a waiting card needs no button of its own.
+                val actions = pinActionsFor(
+                    status = item.status,
+                    claimed = claimed,
+                    pushAvailable = pushAvailable,
+                    agentConfigured = agentConfigured,
+                )
+                val perform: (PinAction) -> Unit = { action ->
+                    when (action) {
+                        PinAction.Resolve -> onResolve()
+                        PinAction.Retry, PinAction.SendNow, PinAction.SendAgain -> onRetry()
+                        PinAction.SetAgent -> onConfigureAgent()
+                        PinAction.TakeBack -> onReleaseClaim()
+                        PinAction.MarkApplied -> onMarkApplied()
+                        PinAction.Discard -> confirmDiscard = true
+                    }
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -701,92 +720,36 @@ private fun ReviewCommentRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (item.status != ReviewCommentStatus.Applied) {
-                        if (claimed) {
-                            Tooltip(tooltip = { Text("Hand this comment back to the queue for another agent") }) {
-                                OutlinedButton(
-                                    onClick = onReleaseClaim,
-                                    modifier = Modifier.testTag("ciacola-review-release-${item.id}"),
-                                ) {
-                                    Text("Release", style = inspectorBodyStyle())
-                                }
-                            }
-                        } else if (!pushAvailable) {
-                            // See AnchoredSelectedPinPopup: no push command, so no Send to offer.
-                        } else if (item.status == ReviewCommentStatus.Applying) {
-                            // Already with the agent: nothing to send or retry.
-                        } else if (agentConfigured) {
-                            val isQueued = item.status == ReviewCommentStatus.Queued
-                            val label = if (isQueued) "Send Now" else "Retry Send"
-                            val tip = if (isQueued) {
-                                "Send this queued comment to agent"
-                            } else {
-                                "Retry dispatching this comment to agent"
-                            }
-                            Tooltip(tooltip = { Text(tip) }) {
-                                OutlinedButton(
-                                    onClick = onRetry,
-                                    modifier = Modifier.testTag("ciacola-review-retry-${item.id}"),
-                                ) {
-                                    Text(label, style = inspectorBodyStyle())
-                                }
-                            }
-                        } else {
-                            Tooltip(tooltip = { Text("Configure Target Agent Conversation ID") }) {
-                                OutlinedButton(
-                                    onClick = onConfigureAgent,
-                                    modifier = Modifier.testTag("ciacola-review-set-agent-${item.id}"),
-                                ) {
-                                    Text("Set Agent…", style = inspectorBodyStyle())
-                                }
-                            }
-                        }
-                        Tooltip(tooltip = { Text("Mark this comment as applied") }) {
-                            OutlinedButton(
-                                onClick = onMarkApplied,
-                                modifier = Modifier.testTag("ciacola-review-mark-applied-${item.id}"),
-                            ) {
-                                Text("Mark Applied", style = inspectorBodyStyle())
-                            }
-                        }
-                    }
-                    Tooltip(
-                        tooltip = {
-                            Text(
-                                if (item.status == ReviewCommentStatus.Applied) {
-                                    "Resolve and remove this comment"
+                    val primary = actions.primary
+                    if (primary != null) {
+                        DefaultButton(
+                            onClick = { perform(primary) },
+                            modifier = Modifier.testTag(
+                                if (primary == PinAction.Resolve) {
+                                    "ciacola-review-resolve-${item.id}"
                                 } else {
-                                    "Discard this unapplied comment (confirmation required)"
+                                    "ciacola-review-retry-${item.id}"
                                 },
-                            )
-                        },
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                if (item.status == ReviewCommentStatus.Applied) {
-                                    onResolve()
-                                } else {
-                                    confirmDiscard = true
-                                }
-                            },
-                            modifier = Modifier.testTag("ciacola-review-resolve-${item.id}"),
+                            ),
                         ) {
-                            Text("Resolve", style = inspectorBodyStyle())
+                            Text(primary.label, style = inspectorBodyStyle())
                         }
                     }
                     Box(Modifier.weight(1f))
                     IconActionButton(
                         key = AllIconsKeys.General.Locate,
-                        contentDescription = "Go to Slide ${item.sceneIndex + 1}",
+                        contentDescription = "Go to slide ${item.sceneIndex + 1}",
                         onClick = onJumpToSlide,
                         modifier = Modifier.testTag("ciacola-review-jump-${item.id}"),
-                        tooltip = { Text("Go to Slide ${item.sceneIndex + 1}, Build ${item.frameIndex + 1}") },
+                        tooltip = { Text("Go to slide ${item.sceneIndex + 1}, build ${item.frameIndex + 1}") },
                     )
                     CopyPromptForAgentButton(
                         testTag = "ciacola-review-copy-prompt-${item.id}",
-                        tooltipText = "Copy Prompt for Agent",
                         onCopy = onCopyPrompt,
                     )
+                    if (actions.overflow.isNotEmpty()) {
+                        ReviewActionsMenuButton(actions = actions.overflow, onAction = perform, tagSuffix = "-${item.id}")
+                    }
                 }
             }
         }

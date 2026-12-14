@@ -1,6 +1,9 @@
 package dev.sebastiano.ciacola.review
 
-/** Something the author can do from a pin's popup. */
+/**
+ * Something the author can do with one review comment, from its pin popup or its Review panel card.
+ * Labels use sentence case, the same on both surfaces.
+ */
 internal enum class PinAction(val label: String) {
     /** Dismiss a comment the agent has applied. */
     Resolve("Resolve"),
@@ -9,27 +12,27 @@ internal enum class PinAction(val label: String) {
     Retry("Retry"),
 
     /** Push a comment that is still waiting, instead of letting an agent pick it up. */
-    SendNow("Send Now"),
+    SendNow("Send now"),
 
     /** Push a comment again while the agent conversation still has it. */
-    SendAgain("Send Again"),
+    SendAgain("Send again"),
 
     /** Configure the agent conversation that Send pushes to. */
-    SetAgent("Set Agent…"),
+    SetAgent("Set agent…"),
 
     /** Hand a comment an agent took back, for when that agent has stopped. */
-    TakeBack("Take Back from Agent"),
+    TakeBack("Take back from agent"),
 
     /** Record a comment as applied by hand. */
-    MarkApplied("Mark as Applied"),
+    MarkApplied("Mark as applied"),
 
     /** Delete a comment that has not been applied, after a confirmation. */
     Discard("Discard…"),
 }
 
 /**
- * What a pin popup offers: at most one [primary] button, shown only when it is the obvious next
- * step, and the rarely used rest in an [overflow] menu.
+ * What a comment offers, on its pin popup and on its Review panel card alike: at most one [primary]
+ * button, shown only when it is the obvious next step, and the rarely used rest in an [overflow] menu.
  */
 internal data class PinActions(val primary: PinAction?, val overflow: List<PinAction>)
 

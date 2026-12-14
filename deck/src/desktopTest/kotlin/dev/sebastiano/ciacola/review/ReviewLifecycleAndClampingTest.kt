@@ -356,10 +356,14 @@ class ReviewLifecycleAndClampingTest {
         waitForIdle()
         assertEquals(ReviewCommentStatus.Applying, store.comments.toList().single().status)
 
-        // 1. Clicking Resolve on unapplied comment inside ReviewWindow asks confirmation instead of vaporizing!
-        onNodeWithTag("ciacola-review-resolve-rc-life-1", useUnmergedTree = true).performClick()
+        // 1. Discard… (in the card's More menu, as on the pin) asks confirmation instead of vaporizing!
+        // An unapplied card has no Resolve button: Resolve is only the next step once applied.
+        assertEquals(0, onAllNodesWithTag("ciacola-review-resolve-rc-life-1", useUnmergedTree = true).fetchSemanticsNodes().size)
+        onNodeWithTag("ciacola-review-pin-more-rc-life-1", useUnmergedTree = true).performClick()
         waitForIdle()
-        assertEquals(1, store.comments.size, "First click on Resolve for unapplied comment must require confirmation")
+        onNodeWithTag("ciacola-review-pin-action-Discard-rc-life-1", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(1, store.comments.size, "Discard for an unapplied comment must require confirmation")
         onNodeWithTag("ciacola-review-card-discard-confirm-rc-life-1", useUnmergedTree = true).assertIsDisplayed()
 
         // Confirm discard -> moves to trash and surfaces Undo banner!
@@ -378,10 +382,15 @@ class ReviewLifecycleAndClampingTest {
         waitForIdle()
         assertEquals("Never silently drop me", store.comments.toList().single().note)
 
-        // 2. Stuck in Applying -> manual "Mark Applied" resolves status cleanly!
-        onNodeWithTag("ciacola-review-mark-applied-rc-life-1", useUnmergedTree = true).performClick()
+        // 2. Stuck in Applying -> manual "Mark as applied" (More menu) resolves status cleanly!
+        onNodeWithTag("ciacola-review-pin-more-rc-life-1", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-review-pin-action-MarkApplied-rc-life-1", useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.singleOrNull()?.status == ReviewCommentStatus.Applied }
         waitForIdle()
         assertEquals(ReviewCommentStatus.Applied, store.comments.toList().single().status)
+
+        // 3. Once applied, Resolve is the card's one button.
+        onNodeWithTag("ciacola-review-resolve-rc-life-1", useUnmergedTree = true).assertIsDisplayed()
     }
 }
