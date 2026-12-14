@@ -58,11 +58,13 @@ private data class TimelineStageSyncKey(
  * rather than resolving backward into the previous slide so App Bar, Inspector, and Timeline agree.
  */
 internal fun Animatic.presentedLocation(): Pair<Int, Int> {
-    val activeDesc = stateDescriptors.getOrNull(activeFromStateIndex)
-    if (activeDesc?.isBoundaryStart == true && activeFraction <= 0f) {
+    // One read of the presented position, so a frozen settle reports the frame on screen.
+    val position = presentedPosition
+    val activeDesc = stateDescriptors.getOrNull(position.fromStateIndex)
+    if (activeDesc?.isBoundaryStart == true && position.fraction <= 0f) {
         return activeDesc.sceneIndex.coerceAtLeast(0) to 0
     }
-    val idx = presentedIndex
+    val idx = position.index
     return idx.sceneIndex.coerceAtLeast(0) to idx.frameIndex.coerceAtLeast(0)
 }
 
