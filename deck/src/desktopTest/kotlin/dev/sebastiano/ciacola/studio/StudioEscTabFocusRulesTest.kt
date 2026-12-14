@@ -320,7 +320,10 @@ class StudioEscTabFocusRulesTest {
         assertEquals(stage, focusedTags().firstOrNull())
     }
 
-    /** The text in the editable field tagged [tag] (or in its text input, for a number field). */
+    /**
+     * The text in the editable field tagged [tag]. Number fields are covered in
+     * [StudioSettingsDialogFieldEscTest]: the Deck Theme dialog has none.
+     */
     private fun ComposeUiTest.fieldText(tag: String): String =
         onNode(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNode().config
             .getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
@@ -373,22 +376,6 @@ class StudioEscTabFocusRulesTest {
             escRevertsFieldThenClosesDialog(workspace, "ciacola-doc-theme-color-accent", "#123456") {
                 press(workspace, StudioActions.DeckTheme)
             }
-        }
-
-    @Test
-    fun `Esc in a number field of the Deck Theme dialog reverts it, and the next Esc or the Deck Theme key closes the dialog`() =
-        runComposeUiTest {
-            val workspace = showStudio().workspace
-            val sizeField = "ciacola-scrub-input-ciacola-doc-theme-typo-size-value"
-            press(workspace, StudioActions.DeckTheme)
-            onNodeWithTag("ciacola-doc-theme-tab-typography").performClick()
-            waitForIdle()
-            escRevertsFieldThenClosesDialog(workspace, sizeField, "99") { press { pressKey(Key.Escape) } }
-
-            press(workspace, StudioActions.DeckTheme)
-            onNodeWithTag("ciacola-doc-theme-tab-typography").performClick()
-            waitForIdle()
-            escRevertsFieldThenClosesDialog(workspace, sizeField, "99") { press(workspace, StudioActions.DeckTheme) }
         }
 
     @Test
