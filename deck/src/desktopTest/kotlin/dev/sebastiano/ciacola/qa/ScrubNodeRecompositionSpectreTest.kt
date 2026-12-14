@@ -45,8 +45,9 @@ import org.junit.Rule
  * CSV file in the QA evidence directory (`SCRUB_NODES_CSV`). A last, slower pass names each scope
  * by the composable that entered it (`SCRUB_TOP`). An entered scope may still skip its body, so that
  * pass also reports the Studio composition probes (`SCRUB_PROBE`), which count bodies that ran, and
- * the Design inspector's build step after every frame (`SCRUB_BEATS`). It asserts only that the scrub
- * drew frames and composed: it is a measurement, run before and after a change to compare.
+ * the Design inspector's build step after every frame (`SCRUB_BEATS`). It asserts that the scrub drew
+ * frames and composed, and that one pass stays under a ceiling of recompose scopes
+ * ([MAX_SCRUB_SCOPES]). Otherwise it is a measurement, run before and after a change to compare.
  */
 @OptIn(ExperimentalComposeRuntimeApi::class)
 class ScrubNodeRecompositionSpectreTest {
@@ -195,6 +196,10 @@ class ScrubNodeRecompositionSpectreTest {
                 })
                 println("SCRUB_NODES_CSV ${csv.absolutePath}")
                 assertTrue(intervals.isNotEmpty() && compositions > 0, "the scrub drew frames and composed")
+                assertTrue(
+                    scopes <= MAX_SCRUB_SCOPES,
+                    "the $label scrub entered $scopes recompose scopes, more than $MAX_SCRUB_SCOPES",
+                )
                 return String.format(
                     Locale.ROOT,
                     "%s nodes=%d steps=%d scopesEntered=%d scopesPerStep=%.1f compositions=%d " +
@@ -241,6 +246,72 @@ class ScrubNodeRecompositionSpectreTest {
         }
     }
 
+    /**
+     * Plays the same slide for one second from its first build and counts the scopes the Story
+     * window enters and the intervals between frames (`PLAY_NODES`).
+     */
+    @Test
+    fun playingASlideWithManyNodesForOneSecondReportsItsCost(): Unit = runSpectreTest(timeout = 300.seconds) {
+        val counter = ScopeCounter()
+        val studio = qa.launchStudio(
+            preset = DeckThemePreset.StageDark,
+            windowSize = DpSize(1440.dp, 920.dp),
+            timelineDocked = true,
+            timelineExpanded = true,
+            documentFactory = { fixture() to DeckSpecimenRegistry.Empty },
+            storyWindowOverlay = { counter.Attach() },
+            worker = "play-node-recomposition",
+        )
+        with(studio) {
+            openTimeline()
+            restOnBeat(sceneIndex = 1, frameIndex = 0)
+            settle()
+            waitForWindowVisualIdle()
+            val startMs = onUi { checkNotNull(controller.snapshot.beatHeader("s1", 0)).startMs }
+
+            suspend fun pass(label: String): String {
+                onUi { controller.seekToMs(startMs) }
+                settle()
+                val scopesBefore = counter.scopes.get()
+                val compositionsBefore = counter.compositions.get()
+                val intervals = onUi {
+                    controller.togglePlayback()
+                    val out = ArrayList<Double>()
+                    val first = withFrameNanos { it }
+                    var last = first
+                    while (last - first < PLAY_NANOS) {
+                        val now = withFrameNanos { it }
+                        out += (now - last) / 1_000_000.0
+                        last = now
+                    }
+                    controller.togglePlayback()
+                    out
+                }
+                val scopes = counter.scopes.get() - scopesBefore
+                val compositions = counter.compositions.get() - compositionsBefore
+                settle()
+                assertTrue(intervals.isNotEmpty(), "playback drew frames")
+                return String.format(
+                    Locale.ROOT,
+                    "%s nodes=%d frames=%d scopesEntered=%d scopesPerFrame=%.1f compositions=%d " +
+                        "frameP50=%.1fms frameP95=%.1fms frameMax=%.1fms over25ms=%d",
+                    label,
+                    NODE_COUNT,
+                    intervals.size,
+                    scopes,
+                    scopes.toDouble() / intervals.size,
+                    compositions,
+                    intervals.pct(0.50),
+                    intervals.pct(0.95),
+                    intervals.max(),
+                    intervals.count { it > 25.0 },
+                )
+            }
+
+            listOf(pass("warm-up"), pass("measured-1"), pass("measured-2")).forEach { println("PLAY_NODES $it") }
+        }
+    }
+
     private fun List<Int>.distinctConsecutive(): List<Int> =
         filterIndexed { i, v -> i == 0 || this[i - 1] != v }
 
@@ -255,5 +326,12 @@ class ScrubNodeRecompositionSpectreTest {
         const val BEATS = 4
         const val STEPS = 120
         const val TOP_SCOPES = 40
+        const val PLAY_NANOS = 1_000_000_000L
+
+        /**
+         * Recompose scopes one scrub pass may enter. A pass entered about 24,400 while the stage
+         * chrome recomposed one box per node on every segment, and about 21,200 after.
+         */
+        const val MAX_SCRUB_SCOPES = 22_500
     }
 }
