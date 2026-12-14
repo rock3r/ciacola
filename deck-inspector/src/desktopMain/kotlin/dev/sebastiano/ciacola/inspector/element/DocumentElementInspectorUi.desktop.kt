@@ -5,7 +5,6 @@ import dev.sebastiano.ciacola.ui.inspectorSelectionSubtitle
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,55 +20,45 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.ui.DesktopClipboard
 import dev.sebastiano.ciacola.ui.InspectorHeader
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
 import dev.sebastiano.ciacola.ui.InspectorTokens
-import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.StudioScrollGutter
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
-import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
-import kotlinx.coroutines.delay
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
-import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.InlineWarningBanner
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 /**
  * Document-backed **Design** inspector bound to [DocumentElementInspectorController].
  *
- * Flat collapsible sections (Layers, Parameters, Layout, Fill & Stroke / Surface, Text) and a
- * copyable `slideId/nodeId` row at the bottom. Undo/Redo live in the App Bar; pass
+ * Flat collapsible sections (Layers, Parameters, Layout, Fill & Stroke / Surface, Text). Raw
+ * document ids never show here (#180): the element reference for agents lives in the App Bar's
+ * `⋯ ▸ Developer` submenu (see [selectedElementReference]). Undo/Redo live in the App Bar; pass
  * [showHeaderUndoRedo] only when hosting the inspector standalone.
+ *
+ * [onCopyText] is kept for source compatibility with existing hosts; the Design tab no longer copies
+ * anything itself.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -77,12 +66,12 @@ fun DocumentElementInspectorUi(
     controller: DocumentElementInspectorController,
     modifier: Modifier = Modifier,
     showHeaderUndoRedo: Boolean = false,
-    onCopyText: (String) -> Boolean = DesktopClipboard::copyText,
+    @Suppress("UNUSED_PARAMETER") onCopyText: (String) -> Boolean = DesktopClipboard::copyText,
 ) {
     // Derived: the save state flips on every edit and save, read-only only when the file is (#229).
     val writable by remember(controller) { derivedStateOf { !controller.store.isReadOnly } }
     CompositionLocalProvider(LocalInspectorEnabled provides writable) {
-        ElementInspectorContent(controller, modifier, showHeaderUndoRedo, onCopyText)
+        ElementInspectorContent(controller, modifier, showHeaderUndoRedo)
     }
 }
 
@@ -91,7 +80,6 @@ private fun ElementInspectorContent(
     controller: DocumentElementInspectorController,
     modifier: Modifier,
     showHeaderUndoRedo: Boolean,
-    onCopyText: (String) -> Boolean,
 ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.ElementInspectorRoot)
     // The root reads only what it shows: an edit to another element, slide or the theme leaves this
@@ -196,11 +184,6 @@ private fun ElementInspectorContent(
                         DocumentMagicMoveSection(controller = controller, node = node)
                     }
                 }
-
-                val slideId = model.slideId
-                if (selectedNodeId != null && slideId != null) {
-                    RawIdCopyRow(reference = InspectorDisplayNames.rawReference(slideId, selectedNodeId), onCopyText = onCopyText)
-                }
             }
 
             if (showTopFade) {
@@ -235,7 +218,6 @@ private data class ElementInspectorRootModel(
     val selectedNodeId: String?,
     val presentTargets: List<EditTarget>,
     val absentTargets: List<EditTarget>,
-    val slideId: String?,
 )
 
 private fun DocumentElementInspectorController.elementInspectorRootModel(): ElementInspectorRootModel {
@@ -245,7 +227,6 @@ private fun DocumentElementInspectorController.elementInspectorRootModel(): Elem
         selectedNodeId = selectedResolvedNode()?.id,
         presentTargets = present,
         absentTargets = targets - present.toSet(),
-        slideId = activeSlide()?.id,
     )
 }
 
@@ -385,50 +366,12 @@ private fun RemapNoticeBanner(controller: DocumentElementInspectorController) {
 }
 
 /**
- * Subtle, one-click copyable monospace `slideId/nodeId` reference so authors can point an agent
- * at an exact node. Shows a brief `Copied` state after copying.
+ * The `slideId/nodeId` reference of the one selected element, for pasting into an agent prompt, or
+ * `null` when no element is selected. Only the App Bar's `⋯ ▸ Developer` submenu shows it: the
+ * author-facing inspector never shows raw ids (#180).
  */
-@Composable
-internal fun RawIdCopyRow(reference: String, onCopyText: (String) -> Boolean) {
-    val colors = JewelTheme.globalColors
-    var copied by remember(reference) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1_600)
-            copied = false
-        }
-    }
-    InspectorTooltip("Copy the node reference to paste into an agent prompt") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = InspectorTokens.SectionHorizontalPadding, vertical = 10.dp)
-                .clip(RoundedCornerShape(InspectorTokens.Corner))
-                .clickable {
-                    onCopyText(reference)
-                    copied = true
-                }
-                .semantics {
-                    role = Role.Button
-                    contentDescription = "Copy $reference"
-                }
-                .padding(horizontal = 4.dp, vertical = 3.dp)
-                .testTag("ciacola-doc-raw-id-row"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = reference,
-                style = inspectorCaptionStyle().copy(fontFamily = FontFamily.Monospace),
-                color = inspectorSecondaryTextColor(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).testTag("ciacola-doc-raw-id-text"),
-            )
-            if (copied) {
-                Text("Copied", style = inspectorCaptionStyle(), color = colors.text.normal, modifier = Modifier.testTag("ciacola-doc-raw-id-copied"))
-            }
-            Icon(AllIconsKeys.Actions.Copy, contentDescription = null, modifier = Modifier.size(13.dp).testTag("ciacola-doc-raw-id-copy"))
-        }
-    }
+fun DocumentElementInspectorController.selectedElementReference(): String? {
+    val nodeId = selectedResolvedNode()?.id ?: return null
+    val slideId = activeSlide()?.id ?: return null
+    return InspectorDisplayNames.rawReference(slideId, nodeId)
 }

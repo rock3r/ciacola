@@ -160,7 +160,16 @@ internal fun BuildAxesInspectorSection(
     }
 }
 
-/** Slider + value readout for one axis quantity, snapped to the axis's display precision, with the raw tag in a tooltip. */
+/**
+ * The tooltip of a font axis slider: what the axis does ([description], when known) and its range.
+ * The OpenType axis tag (`wght`) stays out of it: the row label already names the axis (#180).
+ */
+internal fun axisSliderTooltip(description: String?, min: String, max: String, default: String): String {
+    val range = "From $min to $max, default $default"
+    return if (description != null) "$description. $range" else range
+}
+
+/** Slider + value readout for one axis quantity, snapped to the axis's display precision, with its range in a tooltip. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AxisSliderRow(
@@ -188,8 +197,7 @@ private fun AxisSliderRow(
     fun fmt(v: Double): String = String.format(Locale.US, "%.${decimals}f", v)
     Tooltip(
         tooltip = {
-            val range = "Axis '${axis.tag.trimEnd()}': ${fmt(axis.minValue.toDouble())} to ${fmt(axis.maxValue.toDouble())}, default ${fmt(axis.defaultValue.toDouble())}"
-            Text(if (description != null) "$description. $range" else range)
+            Text(axisSliderTooltip(description, fmt(axis.minValue.toDouble()), fmt(axis.maxValue.toDouble()), fmt(axis.defaultValue.toDouble())))
         },
     ) {
         Row(

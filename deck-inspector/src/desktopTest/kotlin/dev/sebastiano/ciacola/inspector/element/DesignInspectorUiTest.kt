@@ -95,7 +95,7 @@ class DesignInspectorUiTest {
     }
 
     @Test
-    fun absentNodeOffersGoToBuildAndRawIdCopies() = runComposeUiTest {
+    fun absentNodeOffersGoToBuildAndShowsNoRawIds() = runComposeUiTest {
         val (_, c) = setup()
         val navigated = mutableListOf<Int>()
         val copied = mutableListOf<String>()
@@ -116,10 +116,14 @@ class DesignInspectorUiTest {
         waitForIdle()
         assertEquals(listOf(1, 1), navigated)
 
-        onNodeWithTag("ciacola-doc-raw-id-row", useUnmergedTree = true).performClick()
-        waitForIdle()
-        assertEquals(listOf("s1/late"), copied)
-        onNodeWithTag("ciacola-doc-raw-id-copied", useUnmergedTree = true).assertExists()
+        // The element reference for agents lives in the App Bar's `⋯ ▸ Developer` submenu, not in
+        // the author's Design tab (#180).
+        onNodeWithTag("ciacola-doc-raw-id-row", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(0, onAllNodesWithText("s1/late", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(emptyList<String>(), copied)
+        assertEquals("s1/late", c.selectedElementReference())
+        c.selectNode(null)
+        assertEquals(null, c.selectedElementReference())
     }
 
     @Test
