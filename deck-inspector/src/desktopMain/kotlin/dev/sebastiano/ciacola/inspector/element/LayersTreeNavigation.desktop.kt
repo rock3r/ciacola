@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -15,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -83,6 +85,32 @@ internal fun layersTreeHorizontalKey(
         else -> return false
     }
     return true
+}
+
+/**
+ * Gives the Layers tree the keyboard when a row is clicked, as IntelliJ's Project tree does (#167):
+ * the clicked row takes the ring, and the arrows then move through the rows. The stage gets the
+ * keyboard back when the user clicks it.
+ */
+@Stable
+internal class LayersClickFocus {
+    val requester = FocusRequester()
+
+    /** The row a click focused while the tree did not hold focus, for the tree's start index. */
+    private var clickedRow: Int? = null
+
+    /** Highlights the row at [index] and focuses the tree, if it does not hold focus yet. */
+    fun focusRow(index: Int, roving: RovingFocusState) {
+        roving.current = index
+        if (roving.hasFocus) return
+        // The tree's focus callback picks its start row when focus arrives, which can be after this
+        // call. Without this, it would start on the primary selection, not on the clicked row.
+        clickedRow = index
+        if (runCatching { requester.requestFocus() }.isFailure) clickedRow = null
+    }
+
+    /** The row a click just focused, once, or `null` when focus came another way (Tab). */
+    fun takeClickedRow(): Int? = clickedRow.also { clickedRow = null }
 }
 
 /**

@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -328,6 +329,7 @@ internal fun DocumentLayersTree(
             val menuScope = rememberCoroutineScope()
             val rowKeys = remember(rows) { rows.map { it.node.id } }
             val escapeLatch = remember { EscapeHoldLatch() }
+            val clickFocus = remember { LayersClickFocus() }
             LayersSpeedSearchSync(speedSearch, names, roving)
             RevealHighlightedLayer(roving, listState, rowPx, motion)
             RevealSelectedLayer(controller, rowsState, collapsed, roving, listState, rowPx, motion)
@@ -336,6 +338,7 @@ internal fun DocumentLayersTree(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .focusRequester(clickFocus.requester)
                     .onFocusChanged { controller.layersTreeHasFocus = it.hasFocus }
                     .shortcut(StudioActions.ShowContextMenu, enabled = rows.isNotEmpty()) {
                         val row = rows.getOrNull(roving.current) ?: return@shortcut
@@ -354,7 +357,9 @@ internal fun DocumentLayersTree(
                         count = rows.size,
                         name = "Layers",
                         columns = 1,
-                        startIndex = { rows.indexOfFirst { it.node.id == controller.selectedNodeId } },
+                        startIndex = {
+                            clickFocus.takeClickedRow() ?: rows.indexOfFirst { it.node.id == controller.selectedNodeId }
+                        },
                         onOtherKey = { event ->
                             when {
                                 speedSearch.moveToMatch(event.key, roving) -> true
@@ -378,7 +383,7 @@ internal fun DocumentLayersTree(
                 itemsIndexed(rows, key = { _, row -> row.node.id }, contentType = { _, _ -> LayerRowContentType }) { index, row ->
                     LayerTreeItem(
                         controller, row, index, beatStates, speedSearch, searchMatchStyle,
-                        roving, collapsed, accent, ring, menuRequest,
+                        roving, collapsed, accent, ring, menuRequest, clickFocus,
                     )
                 }
             }
@@ -415,6 +420,7 @@ private fun LayerTreeItem(
     accent: Color,
     ring: Color,
     menuRequest: MutableState<String?>,
+    clickFocus: LayersClickFocus,
 ) {
     val id = row.node.id
     val beat = remember(beatStates, id) {
@@ -423,7 +429,7 @@ private fun LayerTreeItem(
     // The name rarely changes with the build step; the dimming does, and only the row reads that.
     val name by remember(beat) { derivedStateOf { beat.value.name } }
     ProvideSearchMatchState(speedSearch, name, searchMatchStyle) {
-        LayerTreeRow(controller, row, name, beat, index, roving, collapsed, accent, ring, menuRequest)
+        LayerTreeRow(controller, row, name, beat, index, roving, collapsed, accent, ring, menuRequest, clickFocus)
     }
 }
 
@@ -445,6 +451,7 @@ private fun LayerTreeRow(
     accent: Color,
     ring: Color,
     menuRequest: MutableState<String?>,
+    clickFocus: LayersClickFocus,
 ) {
     val colors = JewelTheme.globalColors
     // A keyed row can move (a container above it collapses): the click handler reads the current index.
@@ -552,11 +559,10 @@ private fun LayerTreeRow(
                         .fillMaxHeight()
                         .hoverable(rowInteraction)
                         .clickWithShift(node.id) { shift ->
-                            roving.current = currentIndex
                             controller.selectNode(node.id, additive = shift)
-                            // A clicked layer is edited on the stage: the arrows nudge it
-                            // there, not whatever held the keyboard before (the timeline).
-                            DocumentElementArrangeOps.hostCallbacksFor(controller)?.onRequestStageFocus?.invoke()
+                            // As in an IntelliJ tree, the clicked row takes the keyboard: the arrows
+                            // then move through the rows (#167). A stage click gives it back to the stage.
+                            clickFocus.focusRow(currentIndex, roving)
                         }
                         .semantics {
                             role = Role.Button

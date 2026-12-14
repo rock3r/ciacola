@@ -16,9 +16,9 @@ import kotlin.time.Duration.Companion.seconds
 import org.junit.Rule
 
 /**
- * In Edit mode, the arrows nudge the selected stage element wherever it was selected from (the
- * stage, the Layers tree, after clicking the timeline ruler or an inspector field), and never step
- * the playhead or the timeline's tracks instead. Moving an element inside a build, by drag or by
+ * In Edit mode, the arrows nudge the selected stage element once the stage holds the keyboard
+ * (after a stage click that follows a click on the timeline ruler, a Layers row or an inspector
+ * field), and never step the playhead or the timeline's tracks instead. Moving an element inside a build, by drag or by
  * arrow, moves its base layout on every build and creates no per-build change.
  */
 class ArrowNudgeSpectreTest {
@@ -56,19 +56,29 @@ class ArrowNudgeSpectreTest {
         }
     }
 
+    /**
+     * A Layers click gives the keyboard to the tree, as in IntelliJ's Project tree (#167): the arrows
+     * walk the rows there. A click on the stage then gives the keyboard back, and the arrows nudge.
+     */
     @Test
-    fun arrowsNudgeALayersSelectionMadeAfterClickingTheRuler(): Unit = runSpectreTest(timeout = 120.seconds) {
+    fun arrowsNudgeALayersSelectionAfterAStageClick(): Unit = runSpectreTest(timeout = 120.seconds) {
         with(qa.launchStudio(worker = "nudge")) {
             val ruler = prepareInsideBuild()
             clickRulerInsideBuild(ruler)
             automator.click(automator.waitForNode(tag = "ciacola-doc-node-item-$EYEBROW", timeout = 5.seconds))
             settle()
             assertEquals(setOf(EYEBROW), elementController.selectedNodeIds)
-            automator.waitUntil(description = "a clicked layer hands the keyboard to the stage", timeout = 5.seconds) {
-                review.stageHasFocus
+            automator.waitUntil(description = "a clicked layer gives the keyboard to the Layers tree", timeout = 5.seconds) {
+                elementController.layersTreeHasFocus && !review.stageHasFocus
             }
 
-            assertArrowsNudgeBaseLayout("Layers click after the ruler")
+            automator.click(eyebrow())
+            automator.waitUntil(description = "a stage click gives the keyboard back to the stage", timeout = 5.seconds) {
+                review.stageHasFocus && !elementController.layersTreeHasFocus
+            }
+            assertEquals(setOf(EYEBROW), elementController.selectedNodeIds)
+
+            assertArrowsNudgeBaseLayout("stage click after a Layers click")
         }
     }
 
