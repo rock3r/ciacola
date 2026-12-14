@@ -52,6 +52,8 @@ fun KeyboardShortcutsPanel(
     val searchState = rememberSearchTextFieldState(queryState)
     val query = searchState.textFieldState.text.toString()
     val visible = remember(rows, query) { StudioShortcutReference.filter(rows, query) }
+    // Grouped once per filter result, not on every recomposition of the panel (#235).
+    val groups = remember(visible) { visible.groupBy { it.context } }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
@@ -79,11 +81,11 @@ fun KeyboardShortcutsPanel(
             val listState = rememberLazyListState()
             VerticallyScrollableContainer(scrollState = listState, modifier = Modifier.fillMaxSize()) {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 16.dp)) {
-                    for ((context, group) in visible.groupBy { it.context }) {
-                        item(key = "header-$context") {
+                    for ((context, group) in groups) {
+                        item(key = "header-$context", contentType = "shortcut-group-header") {
                             GroupHeader(context, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                         }
-                        items(group, key = { "row-$context-${it.title}" }) { row -> ShortcutRow(row) }
+                        items(group, key = { "row-$context-${it.title}" }, contentType = { "shortcut-row" }) { row -> ShortcutRow(row) }
                     }
                 }
             }

@@ -434,12 +434,13 @@ private fun <T> PreviewList(
         verticalArrangement = Arrangement.spacedBy(ROW_GAP),
     ) {
         for (group in groups) {
-            item(key = "header-${group.key}") {
+            // Content types keep header slots and row slots apart when the list scrolls (#235).
+            item(key = "header-${group.key}", contentType = PreviewHeaderContentType) {
                 Box(Modifier.fillMaxWidth().height(HEADER_HEIGHT), contentAlignment = Alignment.BottomStart) {
                     GroupHeader(text = group.label, modifier = Modifier.fillMaxWidth().testTag(group.tag))
                 }
             }
-            items(group.items, key = { it.key }) { item ->
+            items(group.items, key = { it.key }, contentType = { PreviewRowContentType }) { item ->
                 PreviewRow(
                     item = item,
                     isActive = item.key == activeKey,
@@ -451,6 +452,9 @@ private fun <T> PreviewList(
         }
     }
 }
+
+private const val PreviewHeaderContentType = "preview-group-header"
+private const val PreviewRowContentType = "preview-row"
 
 /**
  * One choice: its preview, name and caption. Only the active row is highlighted, and only its

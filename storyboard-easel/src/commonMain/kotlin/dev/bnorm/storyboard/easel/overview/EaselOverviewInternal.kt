@@ -532,6 +532,13 @@ private const val OverviewStartFrameContentType = "overview-start-frame"
 private const val OverviewEndFrameContentType = "overview-end-frame"
 private const val OverviewBuildFrameContentType = "overview-build-frame"
 
+/** `#03 · Build 1 of 2 · Reprise`: the badge of one build frame in the Overview strip. */
+internal fun stripBadgeText(sceneIndex: Int, itemIndex: Int, itemCount: Int, slideBadge: String?): String {
+    val number = formatOverviewBadgeNumber(sceneIndex)
+    val base = if (itemCount > 1) "$number · Build ${itemIndex + 1} of $itemCount" else number
+    return if (slideBadge != null) "$base · $slideBadge" else base
+}
+
 /** Items a strip column renders, including the faded start/end placeholder frames. */
 internal fun stripColumnItemCount(column: OverviewState.SceneColumn<*>): Int =
     column.items.size + (if (column.start) 1 else 0) + (if (column.end) 1 else 0)
@@ -574,6 +581,12 @@ private fun OverviewLazyColumn(
     isCurrentColumn: Boolean,
     onClick: (Int, OverviewState.StateItem<*>) -> Unit,
 ) {
+    // Every build frame of a slide shows the same badge: ask the host once per column and build the
+    // badge texts here, not in each item, which recomposes on every frame of its border animation (#235).
+    val slideBadge = LocalOverviewSlideBadgeProvider.current?.invoke(column.index)?.trim()?.takeIf { it.isNotEmpty() }
+    val stripBadges = remember(column.index, column.items.size, slideBadge) {
+        List(column.items.size) { itemIndex -> stripBadgeText(column.index, itemIndex, column.items.size, slideBadge) }
+    }
     LazyColumn(
         state = state,
         userScrollEnabled = column.items.size > 1,
@@ -607,17 +620,10 @@ private fun OverviewLazyColumn(
                 }
             )
 
-            val slideBadge = LocalOverviewSlideBadgeProvider.current?.invoke(column.index)?.trim()?.takeIf { it.isNotEmpty() }
-            val stripBadge = if (column.items.size > 1) {
-                "${formatOverviewBadgeNumber(column.index)} · Build ${itemIndex + 1} of ${column.items.size}"
-            } else {
-                formatOverviewBadgeNumber(column.index)
-            } + (slideBadge?.let { " · $it" } ?: "")
-
             Item(
                 size = itemSize,
                 borderColor = currentColor,
-                badgeText = stripBadge,
+                badgeText = stripBadges[itemIndex],
                 onClick = { onClick(itemIndex, item) }
             ) {
                 ScenePreview(
