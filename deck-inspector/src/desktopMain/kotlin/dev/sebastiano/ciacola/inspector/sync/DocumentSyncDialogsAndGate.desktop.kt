@@ -214,7 +214,7 @@ fun DocumentRecoveryPickerPanel(
                                 controller.openRecoveryEntry(entry)
                                 controller.closeRecoveryPicker()
                             },
-                            onDismiss = { scope.launch { controller.dismissQuarantineEntry(entry) } },
+                            onDismiss = { controller.startDismissQuarantineEntry(entry) },
                         )
                     }
                 }
@@ -382,9 +382,7 @@ fun DocumentCloseGuardDialog(
                 Text("Cancel", style = buttonTextStyle)
             }
             DefaultButton(
-                onClick = {
-                    scope.launch { controller.saveRecoveryCopyAndClose(onAllowClose) }
-                },
+                onClick = { controller.startSaveRecoveryCopyAndClose(onAllowClose) },
                 enabled = !controller.isBusy,
                 modifier = Modifier
                     .focusRequester(saveAndCloseFocusRequester)
@@ -458,7 +456,6 @@ fun DocumentLoadStateGate(
     reloadShimmerState: ExternalReloadShimmerState = remember(controller) { ExternalReloadShimmerState() },
     loadedContent: @Composable () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     val palette = rememberSyncBannerPalette()
     val baseTextStyle = JewelTheme.defaultTextStyle
     val closeGuardOpen = controller.closeGuard is CloseGuardState.Confirming
@@ -528,10 +525,10 @@ fun DocumentLoadStateGate(
                         targetFilePath = targetFilePath,
                         errors = load.errors,
                         onRetry = {
-                            scope.launch { controller.pollNow() }
+                            controller.startPollNow()
                             onRetryLoad()
                         },
-                        onOpenRecovery = { scope.launch { controller.openRecoveryPicker() } },
+                        onOpenRecovery = { controller.startOpenRecoveryPicker() },
                     )
                 }
 
@@ -570,7 +567,7 @@ fun DocumentLoadStateGate(
                             ),
                         )
                         OutlinedButton(
-                            onClick = { scope.launch { controller.openRecoveryPicker() } },
+                            onClick = { controller.startOpenRecoveryPicker() },
                         ) {
                             Text("Open Recovery Copy\u2026", style = baseTextStyle.copy(fontSize = 12.sp))
                         }

@@ -18,15 +18,10 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
@@ -46,25 +41,6 @@ class SyncBannerActionsOutliveBannerTest {
     private fun writeDeck(path: Path, doc: DeckDocument) {
         Files.createDirectories(path.parent)
         Files.writeString(path, CanonicalJson.print(doc), StandardCharsets.UTF_8)
-    }
-
-    /**
-     * A one-thread dispatcher that runs nothing until [release]. A job started on it stays queued,
-     * so a test can change the UI before the job runs.
-     */
-    private class GatedDispatcher : AutoCloseable {
-        private val gate = CountDownLatch(1)
-        private val executor: ExecutorService = Executors.newSingleThreadExecutor().also { ex ->
-            ex.execute { gate.await() }
-        }
-        val dispatcher: CoroutineDispatcher = executor.asCoroutineDispatcher()
-
-        fun release() = gate.countDown()
-
-        override fun close() {
-            release()
-            executor.shutdown()
-        }
     }
 
     /** Opens a deck in an unresolved `Unwritten` conflict: Studio edited it, and so did another app. */
