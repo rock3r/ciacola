@@ -56,16 +56,6 @@ import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 
-private val PHASE_EXIT_COLOR = Color(0xFFE06C75)
-private val PHASE_MOVE_COLOR = Color(0xFF4FB3D9)
-private val PHASE_ENTER_COLOR = Color(0xFF66C285)
-
-internal fun phaseAccentColor(phase: SlotPhase): Color = when (phase) {
-    SlotPhase.Exit -> PHASE_EXIT_COLOR
-    SlotPhase.Move -> PHASE_MOVE_COLOR
-    SlotPhase.Enter -> PHASE_ENTER_COLOR
-}
-
 internal fun staggerOrderLabel(order: StaggerOrder): String = when (order) {
     StaggerOrder.Document -> "Layer order (as listed on slide)"
     StaggerOrder.TopToBottom -> "Top to bottom"

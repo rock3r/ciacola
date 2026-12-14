@@ -38,6 +38,7 @@ class JewelFirstChecker(
     includeGlobs: List<String> = JewelFirstRules.includeGlobs,
     excludeGlobs: List<String> = JewelFirstRules.excludeGlobs,
     private val minReasonLength: Int = JewelFirstRules.MIN_REASON_LENGTH,
+    private val colorPaletteFiles: Set<String> = JewelFirstRules.colorPaletteFiles.toSet(),
 ) {
     private val includes: List<PathMatcher> = includeGlobs.map(::globMatcher)
     private val excludes: List<PathMatcher> = excludeGlobs.map(::globMatcher)
@@ -62,6 +63,7 @@ class JewelFirstChecker(
             val scan = scanFile(text)
             val markersUsed = mutableSetOf<Int>()
             for ((line, api) in scan.uses) {
+                if (api.kind == BannedApi.Kind.Literal && path in colorPaletteFiles) continue
                 val marker = scan.markers[line] ?: scan.markers[line - 1]
                 if (marker == null) {
                     violations += Violation(path, line, api)
@@ -137,6 +139,7 @@ class JewelFirstChecker(
                     BannedApi.Kind.Symbol -> api.packageName == packageName &&
                         explicitImports[api.simpleName] == null &&
                         Regex("""(?<![\w.])${Regex.escape(api.simpleName)}\b""").containsMatchIn(body)
+                    BannedApi.Kind.Literal -> false
                 }
                 if (hit) uses += line to api
             }
@@ -165,6 +168,7 @@ class JewelFirstChecker(
     private fun qualifiedUseRegex(api: BannedApi): Regex = when (api.kind) {
         BannedApi.Kind.Symbol -> Regex("""(?<![\w.])${Regex.escape(api.fqName)}(?![\w])""")
         BannedApi.Kind.Package -> Regex("""(?<![\w.])${Regex.escape(api.fqName)}\.""")
+        BannedApi.Kind.Literal -> HexColorLiteralRegex
     }
 
     private fun parseBaseline(text: String): Pair<List<BaselineEntry>, List<String>> {
@@ -190,6 +194,9 @@ class JewelFirstChecker(
 
     companion object {
         const val MARKER = JewelFirstRules.MARKER
+
+        /** `Color(0xFF2B2D30)`, also when fully qualified. `SomeColor(0x…)` does not match. */
+        private val HexColorLiteralRegex = Regex("""\bColor\(\s*0[xX][0-9A-Fa-f]""")
 
         private val ImportRegex = Regex("""\s*import\s+([\w.]+?)(\.\*)?(?:\s+as\s+(\w+))?\s*;?\s*""")
 
@@ -242,7 +249,7 @@ class JewelFirstChecker(
             appendLine("Jewel-first check failed. Studio UI must use Jewel, not raw Compose APIs that Jewel replaces.")
             if (report.violations.isNotEmpty()) {
                 appendLine()
-                appendLine("Banned raw Compose APIs (${report.violations.size}):")
+                appendLine("Banned raw Compose APIs and hex colour literals (${report.violations.size}):")
                 for (v in report.violations) {
                     appendLine("  ${v.path}:${v.line}: ${v.api.fqName}")
                     appendLine("      Use instead: ${v.api.replacement}")

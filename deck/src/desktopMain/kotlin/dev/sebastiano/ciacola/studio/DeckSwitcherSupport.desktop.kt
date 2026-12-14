@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.studioHoverFill
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -544,7 +545,7 @@ fun DeckSwitcherDropdown(
                     .background(
                         when {
                             expanded -> globalColors.outlines.focused.copy(alpha = 0.16f)
-                            hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
+                            hovered -> studioHoverFill()
                             else -> Color.Transparent
                         },
                     )

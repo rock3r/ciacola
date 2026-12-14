@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.studioHoverFill
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,7 +66,7 @@ internal fun IssuesBadgeButton(
     val shape = RoundedCornerShape(4.dp)
     val bg = when {
         toggled -> globalColors.outlines.focused.copy(alpha = 0.16f)
-        hovered -> globalColors.borders.normal.copy(alpha = 0.35f)
+        hovered -> studioHoverFill()
         else -> Color.Transparent
     }
     val hasCopyError = copyInsightsError != null

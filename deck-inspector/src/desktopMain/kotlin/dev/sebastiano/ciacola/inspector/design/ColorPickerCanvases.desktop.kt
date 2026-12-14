@@ -137,15 +137,7 @@ internal fun HueSliderBar(
     testTag: String = "design-color-$tokenId-hue-bar",
 ) {
     val spectrum = remember {
-        listOf(
-            Color(0xFFFF0000),
-            Color(0xFFFFFF00),
-            Color(0xFF00FF00),
-            Color(0xFF00FFFF),
-            Color(0xFF0000FF),
-            Color(0xFFFF00FF),
-            Color(0xFFFF0000),
-        )
+        listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
     }
     HorizontalColorChannelBar(
         testTag = testTag,
@@ -278,8 +270,8 @@ internal fun CheckerboardBackground(modifier: Modifier = Modifier) {
         val cell = 6.dp.toPx()
         val cols = (size.width / cell).toInt() + 1
         val rows = (size.height / cell).toInt() + 1
-        val light = Color(0xFFD8D8D8)
-        val dark = Color(0xFFA8A8A8)
+        // jewel-exception: the transparency checkerboard is the same grey pair in every theme
+        val (light, dark) = Color(0xFFD8D8D8) to Color(0xFFA8A8A8)
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 drawRect(

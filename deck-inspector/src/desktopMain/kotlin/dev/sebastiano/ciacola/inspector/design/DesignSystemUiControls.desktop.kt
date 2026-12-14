@@ -491,7 +491,7 @@ internal fun ModifiedDotBadge(
 ) {
     val palette = JewelTheme.colorPalette
     val isDark = JewelTheme.isDark
-    val dotColor = palette.yellowOrNull(if (isDark) 6 else 5) ?: Color(0xFFE0A82E)
+    val dotColor = palette.yellowOrNull(if (isDark) 6 else 5) ?: JewelTheme.globalColors.outlines.warning
     Tooltip(tooltip = { Text(tooltip) }) {
         Box(
             modifier = modifier

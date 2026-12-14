@@ -13,13 +13,6 @@ import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.math.floor
 
 /**
- * The purple that marks slide transitions in the timeline. The header band paints its transition
- * chips with it, and the track guides paint their transition columns with a faint version of it.
- */
-internal fun timelineTransitionAccent(isDark: Boolean): Color =
-    if (isDark) Color(0xFFA77BFF) else Color(0xFF7A4CE0)
-
-/**
  * Times, in track milliseconds, where the track area draws its vertical guides.
  *
  * - [slideBoundariesMs]: the start and end of each slide segment. Each is drawn as a full line.

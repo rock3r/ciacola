@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -247,7 +248,7 @@ internal fun StudioInspectorSplitter(workspace: StudioWorkspaceController) {
     val splitterHover = remember { MutableInteractionSource() }
     val isSplitterHovered by splitterHover.collectIsHoveredAsState()
     val isSplitterFocused by splitterHover.collectIsFocusedAsState()
-    val splitterColor = if (isSplitterHovered || isSplitterFocused) globalColors.outlines.focused else globalColors.borders.normal
+    val splitterColor = if (isSplitterHovered || isSplitterFocused) globalColors.outlines.focused else studioDividerColor()
     fun stepBy(deltaDp: Float) {
         val next = (workspace.inspectorWidthDp + deltaDp).coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
         if (next == workspace.inspectorWidthDp) return

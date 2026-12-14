@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -402,7 +403,7 @@ fun InsightsSettingsPage(
                 val disclosureFocused by disclosureInteraction.collectIsFocusedAsState()
                 val disclosureHovered by disclosureInteraction.collectIsHoveredAsState()
                 val focusRingColor = rememberAccessibleFocusRingColor()
-                val rowBg = if (disclosureHovered) globalColors.borders.normal.copy(alpha = 0.25f) else Color.Transparent
+                val rowBg = if (disclosureHovered) studioHoverFill() else Color.Transparent
 
                 Row(
                     modifier = Modifier

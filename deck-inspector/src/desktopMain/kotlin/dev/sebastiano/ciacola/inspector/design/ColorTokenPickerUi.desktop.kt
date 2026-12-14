@@ -234,8 +234,8 @@ private fun ContrastRatioControls(
         passesAa -> "AA"
         else -> "Low"
     }
-    val warnColor = palette.yellowOrNull(if (isDark) 6 else 5) ?: Color(0xFFD99B16)
-    val passColor = palette.greenOrNull(if (isDark) 6 else 5) ?: Color(0xFF267D4D)
+    val warnColor = palette.yellowOrNull(if (isDark) 6 else 5) ?: JewelTheme.globalColors.outlines.warning
+    val passColor = palette.greenOrNull(if (isDark) 6 else 5) ?: JewelTheme.globalColors.outlines.focused
     val pillAccent = if (passesAa || !pairing.enforceAaWarning) passColor else warnColor
     val pillShape = RoundedCornerShape(4.dp)
 

@@ -111,6 +111,7 @@ internal fun DrawScope.drawNotVisibleNowOutline(rect: Rect, accent: Color, halo:
  * dark slide, where the focus blue alone reads poorly, and dark on a light one (#206).
  */
 internal fun selectionHaloFor(slideBackground: Color): Color =
+    // jewel-exception: the halo contrasts with the slide background, not with the Studio theme
     if (relativeLuminance(slideBackground) > 0.35f) Color(0x80000000) else Color(0xD9FFFFFF)
 
 /**

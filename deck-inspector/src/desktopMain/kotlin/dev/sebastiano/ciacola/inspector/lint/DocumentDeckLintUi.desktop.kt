@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.sebastiano.ciacola.ui.studioTrackFill
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -406,7 +407,7 @@ private fun LintStatusRows(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
-                .background(colors.borders.normal.copy(alpha = 0.45f))
+                .background(studioTrackFill())
                 .testTag("ciacola-doc-lint-progress-bar"),
         ) {
             Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(inspectorAccent()))
@@ -695,7 +696,7 @@ private fun LintIssueRow(
     val severityColor = when (issue.severity) {
         LintSeverity.Error -> colors.outlines.error
         LintSeverity.Warning -> colors.outlines.warning
-        LintSeverity.Insight -> colors.borders.normal
+        LintSeverity.Insight -> colors.text.info
     }
     val accent = inspectorAccent()
     // Hidden rows read as dimmed: theme disabled text, and a faded stripe and icon.

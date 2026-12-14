@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import org.jetbrains.jewel.ui.Orientation
+import org.jetbrains.jewel.ui.component.Divider
 import androidx.compose.foundation.layout.padding
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import androidx.compose.foundation.background
@@ -532,7 +534,7 @@ internal fun AlignDistributeToolbar(controller: DocumentElementInspectorControll
             )
         }
         Spacer(Modifier.width(6.dp))
-        Box(Modifier.width(1.dp).height(14.dp).background(colors.borders.normal))
+        Divider(Orientation.Vertical, Modifier.height(14.dp))
         Spacer(Modifier.width(6.dp))
         axes.forEachIndexed { i, axis ->
             val index = alignments.size + i

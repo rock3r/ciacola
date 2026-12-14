@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.studioInsetFill
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -216,7 +217,7 @@ internal fun DocumentTrackRowItem(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0x33F5A623))
+                            .background(TimelineManualOverrideColor.copy(alpha = 0.2f))
                             .padding(horizontal = 4.dp, vertical = 1.dp)
                             .testTag("ciacola-track-manual-badge-${row.trackId}"),
                         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -226,12 +227,12 @@ internal fun DocumentTrackRowItem(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFFF5A623)),
+                                .background(TimelineManualOverrideColor),
                         )
                         Text(
                             text = "M",
                             style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFF5A623),
+                            color = timelineManualOverrideInk(JewelTheme.isDark),
                             maxLines = 1,
                         )
                     }
@@ -428,13 +429,7 @@ internal fun DocumentTrackRowItem(
                 row.blocks.forEach { b ->
                     val barRef = refs[b.trackId]
                     val barSelected = b.trackId in selectedIds
-                    val barColor = when (b.category) {
-                        TrackCategory.MagicText -> Color(0xFF4FB3D9)
-                        TrackCategory.WarpCode -> Color(0xFFD59BF6)
-                        TrackCategory.SharedElement -> Color(0xFF66C285)
-                        TrackCategory.LoopSubComp -> Color(0xFFF5A623)
-                        else -> Color(0xFF7B93DB)
-                    }
+                    val barColor = timelineTrackBarColor(b.category)
                     val bLeftPx = controller.viewport.xForTime(b.startMs.toFloat(), surface)
                     val bWidthPx = (b.durationMs * pxPerMs).coerceAtLeast(18f)
                     // A loop bar repeats its track id on every slide it spans.
@@ -459,7 +454,7 @@ internal fun DocumentTrackRowItem(
                                 .background(barColor.copy(alpha = if (barSelected) 0.95f else 0.72f))
                                 .border(
                                     width = if (barSelected) 1.5.dp else 1.dp,
-                                    color = if (barSelected) Color.White else globalColors.borders.normal,
+                                    color = if (barSelected) timelineSelectedBarOutline(JewelTheme.isDark) else globalColors.borders.normal,
                                     shape = RoundedCornerShape(3.dp),
                                 )
                                 .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
@@ -535,7 +530,7 @@ internal fun TextFragmentSubRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(globalColors.borders.normal.copy(alpha = 0.08f))
+            .background(studioInsetFill())
             .testTag("ciacola-timeline-expanded-text-${ref.trackId}"),
     ) {
         // 2. Draggable per-fragment ticks inline on the master timeline scale.
@@ -580,7 +575,7 @@ internal fun TextFragmentSubRows(
                     Text(
                         text = formatted.displayLabel,
                         style = JewelTheme.typography.small,
-                        color = if (isManual) Color(0xFFF5A623) else accent,
+                        color = if (isManual) timelineManualOverrideInk(JewelTheme.isDark) else accent,
                         fontWeight = if (isManual) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -688,7 +683,7 @@ internal fun TextFragmentSubRows(
                                 .width(with(density) { widthPx.roundToInt().toDp() })
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(if (isManual) Color(0xFFF5A623).copy(alpha = 0.85f) else accent.copy(alpha = 0.78f))
+                                .background(if (isManual) TimelineManualOverrideColor.copy(alpha = 0.85f) else accent.copy(alpha = 0.78f))
                                 .pointerHoverIcon(PointerIcon.Hand)
                                 .testTag("ciacola-timeline-fragment-tick-${slot.address}"),
                         )

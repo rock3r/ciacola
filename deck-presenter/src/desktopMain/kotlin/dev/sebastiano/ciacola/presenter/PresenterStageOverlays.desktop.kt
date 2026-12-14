@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.studioStatusInks
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -80,23 +81,24 @@ fun rememberPresenterStatusPalette(): PresenterStatusPalette {
         val transitioning = palette.blueOrNull(if (isDark) 7 else 5) ?: globalColors.outlines.focused
         val tight = palette.yellowOrNull(if (isDark) 6 else 5) ?: globalColors.outlines.warning
         val over = palette.redOrNull(if (isDark) 6 else 5) ?: globalColors.outlines.error
+        val inks = studioStatusInks(isDark)
         PresenterStatusPalette(
             ready = ready,
-            readyInk = if (isDark) Color(0xFF8BE2B1) else Color(0xFF145A32),
+            readyInk = inks.success,
             transitioning = transitioning,
-            transitioningInk = if (isDark) Color(0xFF91BCFF) else Color(0xFF1A4B8C),
+            transitioningInk = inks.info,
             onPace = ready,
-            onPaceInk = if (isDark) Color(0xFF8BE2B1) else Color(0xFF145A32),
+            onPaceInk = inks.success,
             tight = tight,
-            tightInk = if (isDark) Color(0xFFFFD87A) else Color(0xFF6B4C00),
+            tightInk = inks.warning,
             over = over,
-            overInk = if (isDark) Color(0xFFFF9C9C) else Color(0xFF8B1A1A),
-            warningBannerBg = if (isDark) Color(0xFF3A2D12) else Color(0xFFFFF4D6),
+            overInk = inks.danger,
+            warningBannerBg = inks.warningSurface,
             warningBannerBorder = tight,
-            warningBannerInk = if (isDark) Color(0xFFFFD87A) else Color(0xFF6B4C00),
-            curtainActiveBg = if (isDark) Color(0xFF3A2124) else Color(0xFFFDECEC),
+            warningBannerInk = inks.warning,
+            curtainActiveBg = inks.dangerSurface,
             curtainActiveBorder = over,
-            curtainActiveInk = if (isDark) Color(0xFFFFB0B0) else Color(0xFF8B1A1A),
+            curtainActiveInk = inks.onDangerSurface,
         )
     }
 }

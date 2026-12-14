@@ -98,9 +98,10 @@ fun DocumentDeckLintStageOverlay(
 
     val document = controller.store.document
     val highlightedId = controller.selectedIssueId
-    val errorColor = Color(0xFFE5484D)
-    val warningColor = Color(0xFFF5A623)
-    val insightColor = Color(0xFF5E6771)
+    // The badges sit on the slide and keep white text, so they keep one colour in every theme.
+    val errorColor = Color(0xFFE5484D) // jewel-exception: badge drawn over slide content
+    val warningColor = Color(0xFFF5A623) // jewel-exception: badge drawn over slide content
+    val insightColor = Color(0xFF5E6771) // jewel-exception: badge drawn over slide content
     val textMeasurer = rememberTextMeasurer()
     val badgeStyle = remember {
         TextStyle(

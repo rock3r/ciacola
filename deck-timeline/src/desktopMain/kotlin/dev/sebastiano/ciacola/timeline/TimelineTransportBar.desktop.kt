@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
+import dev.sebastiano.ciacola.ui.studioHoverFill
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -875,7 +877,7 @@ private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() 
                 .then(
                     if (onGoToSlide != null) {
                         Modifier
-                            .background(if (hovered) colors.borders.normal.copy(alpha = 0.3f) else Color.Transparent, STUDIO_CONTROL_SHAPE)
+                            .background(if (hovered) studioHoverFill() else Color.Transparent, STUDIO_CONTROL_SHAPE)
                             .accessibleFocusRing(focused, focusRingColor, cornerRadius = 4.dp)
                             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onGoToSlide)
                     } else {

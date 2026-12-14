@@ -539,6 +539,7 @@ internal fun StageSelectionHandlesOverlay(
                     // On a turned frame the squares turn with it, as in Keynote.
                     .then(if (turnedPx != null) Modifier.rotate(turnedPx.angleDegrees.toFloat()) else Modifier)
                     .size(STAGE_HANDLE_SIZE + 2.dp)
+                    // jewel-exception: the handle is drawn over slide content, not over a Studio panel
                     .background(Color(0x99000000), RoundedCornerShape(2.dp))
                     .padding(1.dp),
             ) {

@@ -102,6 +102,11 @@ Jewel equivalent. It needs no display and runs in seconds.
   `TooltipArea`, stock `ContextMenuArea`, raw `Window` / `singleWindowApplication`, and every `androidx.compose.material*`
   package. The failure message names the Jewel replacement for each. `PopupProperties` and `PopupPositionProvider`
   stay allowed because Jewel popups take them as parameters.
+- **Hex colour literals:** `Color(0x…)` fails too. Read the colour from `JewelTheme`, or add a named role to
+  `deck-core/.../ui/StudioColors.desktop.kt` (hover fill, track and inset fills, divider colour, secondary, error
+  and link text, status inks). The timeline's data palette (track kinds, phases, playhead, transitions) lives in
+  `deck-timeline/.../TimelinePalette.desktop.kt`. These two files and `CiacolaJewelTheme.desktop.kt` may write hex
+  literals. A colour drawn over slide content (a stage overlay) takes a `// jewel-exception:` marker.
 - **Scope:** main sources of `deck`, `deck-core` (`ui/` only), `deck-inspector`, `deck-timeline`, `deck-review` and
   `deck-presenter`. Slide content is out of scope: `deck/.../replications/**` and `deck/.../decks/*Specimens.desktop.kt`,
   plus `deck-effects`, the `storyboard-*` modules, `examples/` and all tests. The list lives in

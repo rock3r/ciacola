@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -370,7 +371,7 @@ internal fun PresenterTopControlBar(
                     Text(
                         text = "Target",
                         style = JewelTheme.typography.small,
-                        color = presenterSecondaryTextColor(JewelTheme.isDark),
+                        color = studioSecondaryTextColor(JewelTheme.isDark),
                         modifier = Modifier.testTag("ciacola-presenter-target-label"),
                     )
 
@@ -417,7 +418,7 @@ private fun PresenterWallClockText(clock: PresenterClock) {
             fontFeatureSettings = "tnum",
             fontWeight = FontWeight.Medium,
         ),
-        color = presenterSecondaryTextColor(JewelTheme.isDark),
+        color = studioSecondaryTextColor(JewelTheme.isDark),
         modifier = Modifier.testTag("ciacola-presenter-wall-clock"),
     )
 }
@@ -680,10 +681,6 @@ private val PresenterStatusCompactBreakpoint = 720.dp
 /** True when the Presenter bar is too narrow for the status label, so only its dot shows. */
 internal fun presenterStageStatusCompact(barWidth: Dp): Boolean = barWidth < PresenterStatusCompactBreakpoint
 
-/** Small caption label stacked beside a numeric readout (`Clock 14:30`, `Elapsed 12:03`). */
-private fun presenterSecondaryTextColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFFB4BCC8) else Color(0xFF475061)
-
 @Composable
 private fun LabeledReadout(
     label: String,
@@ -697,7 +694,7 @@ private fun LabeledReadout(
         Text(
             text = label,
             style = JewelTheme.typography.small,
-            color = presenterSecondaryTextColor(JewelTheme.isDark),
+            color = studioSecondaryTextColor(JewelTheme.isDark),
             modifier = Modifier.testTag(labelTestTag),
         )
         readout()
