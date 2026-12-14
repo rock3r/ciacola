@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -169,7 +170,9 @@ fun StudioBottomDockTabStrip(
         ),
         contentDescription = "Bottom panel tabs",
         testTag = "ciacola-bottom-dock-tabs",
-        modifier = modifier.padding(horizontal = 2.dp),
+        // Jewel's TabStrip fills the width it gets (its scrollbar is full width). In the dock header the
+        // transport controls share the row, so the strip takes only the width its tabs need.
+        modifier = modifier.width(IntrinsicSize.Max).padding(horizontal = 2.dp),
         tabHeight = 26.dp,
     )
 }

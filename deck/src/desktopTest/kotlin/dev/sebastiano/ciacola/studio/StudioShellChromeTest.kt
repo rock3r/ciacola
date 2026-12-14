@@ -1,6 +1,9 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Row
@@ -124,6 +127,29 @@ class StudioShellChromeTest {
         waitForIdle()
         assertFalse(issues)
         onNode(hasText("Issues") and hasRole(Role.Tab)).assertIsNotSelected()
+    }
+
+    /** The dock tabs share the dock header with the transport controls, so they take only their own width. */
+    @Test
+    fun bottomDockTabsLeaveTheRestOfTheHeaderRowToTheTransport() = runComposeUiTest {
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Row(Modifier.size(900.dp, 40.dp)) {
+                    StudioBottomDockTabStrip(
+                        issuesActive = false,
+                        errorCount = 0,
+                        warningCount = 0,
+                        onSelectTimeline = {},
+                        onSelectIssues = {},
+                    )
+                    Box(Modifier.weight(1f).height(20.dp).testTag("transport"))
+                }
+            }
+        }
+        val tabs = onNodeWithTag("ciacola-bottom-dock-tabs").getBoundsInRoot()
+        val transport = onNodeWithTag("transport").getBoundsInRoot()
+        assertTrue(tabs.right - tabs.left < 300.dp, "the dock tabs wrap their content (${tabs.right - tabs.left})")
+        assertTrue(transport.right - transport.left > 500.dp, "the transport keeps the rest of the row")
     }
 
     @Test
