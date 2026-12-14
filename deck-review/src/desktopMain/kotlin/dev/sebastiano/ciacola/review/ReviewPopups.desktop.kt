@@ -187,8 +187,10 @@ internal fun AnchoredCommentComposerPopup(
     var submitting by remember(pending) { mutableStateOf(false) }
     var validationError by remember(pending) { mutableStateOf<String?>(null) }
     val noteFocusRequester = remember(pending) { FocusRequester() }
-    // Tab from the note goes to the action row (#513). The popup is its own window, so name the target.
+    // Tab from the note goes to the next control in the popup (#513). The popup is its own window, so
+    // the composer names that control: the focus manager it gets belongs to the window under it.
     val actionsFocus = remember(pending) { FocusRequester() }
+    val closeFocus = remember(pending) { FocusRequester() }
     val convIdFocusRequester = remember(pending) { FocusRequester() }
     var noteFocused by remember(pending) { mutableStateOf(false) }
     var initialFocusDone by remember(pending) { mutableStateOf(false) }
@@ -335,11 +337,22 @@ internal fun AnchoredCommentComposerPopup(
                         targetKind = composerTargetKind(pending),
                         accentColor = statusPalette.inspectAccent,
                         onClose = { onDismiss(false) },
+                        closeFocus = closeFocus,
                     )
 
                     val quotePreview = composerQuotePreview(pending)
                     if (quotePreview.isNotBlank()) {
                         QuotedTargetPreview(quotePreview)
+                    }
+
+                    // Tab from the note, in the popup's own focus order: the conversation field when it
+                    // shows, else the first enabled action, else round to the close button, as an
+                    // IntelliJ popup cycles. Shift+Tab already walks the same ring backwards.
+                    val showConvIdField = store.effectiveConversationId().isBlank() && store.agentPushAvailable()
+                    val noteTabTarget = when {
+                        showConvIdField -> convIdFocusRequester
+                        noteState.text.isNotBlank() && !submitting -> actionsFocus
+                        else -> closeFocus
                     }
 
                     // Code focuses the note after a click: without this, ⌘A shows touch handles (#435).
@@ -376,8 +389,8 @@ internal fun AnchoredCommentComposerPopup(
                                 }
                                 .focusRequester(noteFocusRequester)
                                 .trackAuthoringTextInputFocus()
-                                // Tab moves on to the buttons; ⌥Tab types a tab character (#513).
-                                .multiLineTextFieldTabKeys(noteState, next = actionsFocus)
+                                // Tab moves on inside the popup; ⌥Tab types a tab character (#513).
+                                .multiLineTextFieldTabKeys(noteState, next = noteTabTarget)
                                 .testTag("ciacola-review-note-input"),
                         )
                     }
@@ -392,7 +405,7 @@ internal fun AnchoredCommentComposerPopup(
 
                     // Only worth asking for when something could push with it. With no push command
                     // the composer only queues, and the field is a question with no purpose.
-                    if (store.effectiveConversationId().isBlank() && store.agentPushAvailable()) {
+                    if (showConvIdField) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             NoTouchSelectionHandles {
                                 TextField(
@@ -499,6 +512,7 @@ private fun ComposerPopupHeader(
     targetKind: String,
     accentColor: androidx.compose.ui.graphics.Color,
     onClose: () -> Unit,
+    closeFocus: FocusRequester,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -530,7 +544,7 @@ private fun ComposerPopupHeader(
             )
         }
         Tooltip(tooltip = { ShortcutTooltipContent("Cancel comment", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) }) {
-            IconButton(onClick = onClose, modifier = Modifier.size(20.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(20.dp).focusRequester(closeFocus)) {
                 Icon(
                     key = AllIconsKeys.General.Close,
                     contentDescription = "Cancel comment",

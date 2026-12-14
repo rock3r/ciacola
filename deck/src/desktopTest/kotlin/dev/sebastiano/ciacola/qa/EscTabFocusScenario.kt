@@ -325,7 +325,11 @@ private class EscTabFocusRun(private val theme: String) {
         check("esc-leaves-speaker-notes-to-stage", !notesFocused() && stageHasFocus(), focusName())
     }
 
-    /** Tab leaves the Ask Agent note and reaches the Queue or Send button. */
+    /**
+     * Tab and Shift+Tab in the Ask Agent popup work as in an IntelliJ popup: Tab leaves the note for
+     * Queue and Send, and focus cycles inside the popup in both directions. It never goes to the
+     * Story window under the popup, and a Tab never types into the note.
+     */
     private suspend fun askAgentComposer() {
         focusStage()
         press(StudioActions.AskAgent)
@@ -337,27 +341,54 @@ private class EscTabFocusRun(private val theme: String) {
         delay(600)
         typeText("hello")
         delay(200)
+        capture("ask-agent-typed")
+        val popup = checkNotNull(node("ciacola-review-composer-popup")).boundsOnScreen
         tab()
         delay(300)
         val leftField = !focusName().contains("ciacola-review-note-input")
-        check("tab-leaves-ask-agent-note", leftField, focusName())
+        check("tab-leaves-ask-agent-note", leftField && focusOnlyInside(popup), focusName())
+        val forward = mutableListOf(focusName())
         var reached = false
+        var stayedInPopup = focusOnlyInside(popup)
         repeat(6) {
             val name = focusName()
-            if (name.contains("ciacola-review-queue-button") || name.contains("ciacola-review-send-button")) {
-                reached = true
-                return@repeat
-            }
+            if (name.contains("ciacola-review-queue-button") || name.contains("ciacola-review-send-button")) reached = true
             tab()
             delay(250)
+            forward += focusName()
+            stayedInPopup = stayedInPopup && focusOnlyInside(popup)
         }
+        println("esc-tab-focus: ask agent Tab order: ${forward.joinToString(" -> ")}")
         capture("ask-agent-tab")
-        check("tab-reaches-queue-or-send", reached, focusName())
+        check("tab-reaches-queue-or-send", reached, forward.joinToString(" -> "))
+        check("tab-cycles-inside-ask-agent-popup", stayedInPopup, forward.joinToString(" -> "))
+        check("tab-never-types-into-ask-agent-note", noteText() == "hello", "'${noteText()}'")
+
+        // Shift+Tab walks the same ring backwards and comes back to the note.
+        val backward = mutableListOf(focusName())
+        var backToNote = false
+        var backwardInPopup = true
+        repeat(8) {
+            if (!backToNote) {
+                keyWith(KeyEvent.VK_TAB, KeyEvent.VK_SHIFT)
+                delay(250)
+                backward += focusName()
+                backwardInPopup = backwardInPopup && focusOnlyInside(popup)
+                backToNote = focusName().contains("ciacola-review-note-input")
+            }
+        }
+        println("esc-tab-focus: ask agent Shift+Tab order: ${backward.joinToString(" -> ")}")
+        capture("ask-agent-shift-tab")
+        check("shift-tab-cycles-inside-ask-agent-popup", backwardInPopup && backToNote, backward.joinToString(" -> "))
         press(StudioActions.Cancel)
         delay(300)
         if (node("ciacola-review-note-input") != null) press(StudioActions.Cancel)
         delay(500)
     }
+
+    private fun noteText(): String = node("ciacola-review-note-input")?.let { note ->
+        (listOfNotNull(note.editableText) + note.children.mapNotNull { it.editableText }).firstOrNull()
+    }.orEmpty()
 
     /** In Keyboard Shortcuts, the first Esc clears the filter, the second closes the dialog. */
     private suspend fun shortcutsDialogFilter() {
@@ -424,6 +455,11 @@ private class EscTabFocusRun(private val theme: String) {
     }.ifEmpty { "(no focused node)" }
 
     private fun focusInside(bounds: Rectangle): Boolean = focusedNodes().any { bounds.contains(it.centerOnScreen) }
+
+    /** Focus is in [bounds] and nowhere else: a Tab that moves focus in the window under a popup fails it. */
+    private fun focusOnlyInside(bounds: Rectangle): Boolean = focusedNodes().let { nodes ->
+        nodes.isNotEmpty() && nodes.all { bounds.contains(it.centerOnScreen) }
+    }
 
     private fun stageHasFocus(): Boolean {
         val stage = node("ciacola-review-stage")?.boundsOnScreen ?: return false
