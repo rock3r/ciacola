@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.capture
 
 import dev.bnorm.storyboard.easel.export.FfmpegVideoFrameSink
 import dev.bnorm.storyboard.easel.export.VideoFrameSink
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckAgentCli
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -33,6 +34,7 @@ class CaptureService(
 ) {
 
     fun capture(request: CaptureRequest): CaptureResult {
+        val startNanos = System.nanoTime()
         validate(request)
         val resolved = runCatching { DeckAgentCli.resolveAndDecodeDeck(request.deck, request.decksDir) }
             .getOrElse { throw CaptureException(it.message ?: "Could not load deck '${request.deck}'") }
@@ -114,6 +116,16 @@ class CaptureService(
             files = files,
         )
         Files.writeString(manifest, CaptureJson.encodeResult(result) + "\n", StandardCharsets.UTF_8)
+        CiacolaLoggers.Export.info(
+            "Captured {} stills and {} clips of deck {} at {}x{} to {} in {} ms",
+            plan.stills.size,
+            plan.clips.size,
+            doc.id,
+            request.width,
+            request.height,
+            outDir,
+            CiacolaLoggers.elapsedMs(startNanos),
+        )
         return result
     }
 

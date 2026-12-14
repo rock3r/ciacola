@@ -2,10 +2,11 @@ package dev.sebastiano.ciacola.core.logging
 
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.LoggerContext
-import ch.qos.logback.classic.encoder.PatternLayoutEncoder
+import ch.qos.logback.classic.PatternLayout
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.classic.util.ContextInitializer
 import ch.qos.logback.core.ConsoleAppender
+import ch.qos.logback.core.encoder.LayoutWrappingEncoder
 import ch.qos.logback.core.rolling.FixedWindowRollingPolicy
 import ch.qos.logback.core.rolling.RollingFileAppender
 import ch.qos.logback.core.rolling.SizeBasedTriggeringPolicy
@@ -27,7 +28,8 @@ import org.slf4j.LoggerFactory
  * errors on stderr only), so their stdout output and exit behaviour do not change.
  *
  * Never log slide text, speaker notes, or API keys here: the file is meant to be attached to bug
- * reports.
+ * reports. Both appenders also pass every line through [LogRedaction], which masks credentials
+ * that reach the log through exception messages.
  */
 object CiacolaLogging {
     const val LOG_FILE_NAME: String = "ciacola.log"
@@ -231,11 +233,19 @@ object CiacolaLogging {
         return appender
     }
 
-    private fun encoder(context: LoggerContext, pattern: String): PatternLayoutEncoder =
-        PatternLayoutEncoder().apply {
+    /** Formats with [pattern], then masks credentials (see [LogRedaction]). */
+    private fun encoder(context: LoggerContext, pattern: String): LayoutWrappingEncoder<ILoggingEvent> {
+        val patternLayout = PatternLayout().apply {
             this.context = context
             this.pattern = pattern
+        }
+        val layout = RedactingLayout(patternLayout).apply { this.context = context }
+        return LayoutWrappingEncoder<ILoggingEvent>().apply {
+            this.context = context
+            this.layout = layout
             charset = StandardCharsets.UTF_8
+            layout.start()
             start()
         }
+    }
 }
