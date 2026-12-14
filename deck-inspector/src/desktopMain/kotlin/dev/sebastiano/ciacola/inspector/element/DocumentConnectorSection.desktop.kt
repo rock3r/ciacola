@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -177,11 +178,11 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                 undoLabel = "Edit connector gap",
                 keyPath = listOf("connector", "gap"),
                 labelWidth = 72.dp,
-                decimals = 0,
+                format = InspectorNumberFormat.Length,
                 range = 0.0..1e4,
                 defaultValue = 0.0,
                 read = { _, t -> t.resolved.connector?.gap ?: 0.0 },
-                write = { v -> buildJsonObject { put("connector", buildJsonObject { put("gap", v.coerceAtLeast(0.0)) }) } },
+                write = { v -> buildJsonObject { put("connector", buildJsonObject { put("gap", roundToLength(v.coerceAtLeast(0.0))) }) } },
             )
         }
         GridPropertyField(controller, gap, controller.editTargets().filter { it.resolved.connector != null })
@@ -245,6 +246,7 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
             keyPath = listOf("connector", "stroke", "width"),
             labelWidth = 72.dp,
             step = 0.5,
+            format = InspectorNumberFormat.Length,
             range = 0.0..1e3,
             read = { _, t -> t.resolved.connector?.stroke?.width },
             write = { v ->

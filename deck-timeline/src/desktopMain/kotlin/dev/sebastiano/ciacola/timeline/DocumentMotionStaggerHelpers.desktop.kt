@@ -691,14 +691,7 @@ private fun PhaseTimingGrid(
                     textInputModifier = Modifier.studioTextInputFocus(),
                 )
                 InspectorMenuComboBox(
-                    labelContent = {
-                    Text(
-                        text = curveShortLabel(timing.curve),
-                        style = studioLabelStyle(),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    },
+                    labelContent = { CurveComboLabel(curveShortLabel(timing.curve)) },
                     modifier = Modifier.weight(1f).testTag("ciacola-$tagPrefix-phase-$key-curve"),
                     content = {
                         curvePresetItems(timing.curve) { curve ->

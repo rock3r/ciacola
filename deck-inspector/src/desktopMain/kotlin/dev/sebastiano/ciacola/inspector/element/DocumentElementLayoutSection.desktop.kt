@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorNumberField
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
@@ -61,6 +62,20 @@ import org.jetbrains.jewel.ui.component.Text
 
 /** A node being edited by the Design inspector: its base spec and its resolved spec at the active beat. */
 internal data class EditTarget(val id: String, val base: NodeSpec, val resolved: NodeSpec)
+
+/**
+ * Where a section's number fields write: the slide, the nodes, the build ([beat]) and whether the
+ * edit goes to all builds. A section reads it when it composes, and its fields write to it. So an
+ * edit typed before the selection or the build changes still lands where it was typed, as
+ * [GridPropertyField] does with its [EditTarget]s. It is also the fields' `editTarget`.
+ */
+data class NodeEditTarget(val slideId: String, val nodeIds: List<String>, val beat: Int, val allBuilds: Boolean)
+
+/** A [NodeEditTarget] for [nodeIds] on the active slide and build, or `null` when no slide is active. */
+internal fun DocumentElementInspectorController.nodeEditTarget(nodeIds: List<String>): NodeEditTarget? {
+    val slideId = activeSlide()?.id ?: return null
+    return NodeEditTarget(slideId, nodeIds, activeBeat, editAllBuilds && activeBeat > 0)
+}
 
 /** Resolves every node in the multi-selection (primary first) at the active beat. */
 internal fun DocumentElementInspectorController.editTargets(): List<EditTarget> {
@@ -96,10 +111,12 @@ internal class GridProperty(
     val labelWidth: Dp = 18.dp,
     val step: Double = 1.0,
     val tooltip: String? = null,
-    /** Decimals the field shows (trailing zeros trimmed) and rounds typed and scrubbed values to. */
-    val decimals: Int = 1,
-    /** Unit shown after the value, such as `°` or `%`. */
-    val suffix: String = "",
+    /**
+     * How the field reads: the decimals it shows and rounds typed and scrubbed values to, and the unit
+     * after the value. One of the shared [InspectorNumberFormat]s, so the same kind of value reads the
+     * same in every section (#504).
+     */
+    val format: InspectorNumberFormat = InspectorNumberFormat.Length,
     /** Values a typed entry may take; anything outside is flagged instead of clamped. */
     val range: ClosedFloatingPointRange<Double> = -1e6..1e6,
     val resetAtBase: Boolean = true,
@@ -169,12 +186,12 @@ internal val LayoutHProperty = GridProperty(
 )
 internal val LayoutRotationProperty = GridProperty(
     label = "↻", accessibleName = "Rotation", tag = "ciacola-doc-rotation", undoLabel = "Edit rotation", keyPath = listOf("rotation"),
-    tooltip = "Rotation in degrees", defaultValue = 0.0, suffix = "°",
+    tooltip = "Rotation in degrees", defaultValue = 0.0, format = InspectorNumberFormat.Angle,
     read = { _, t -> t.resolved.rotation }, write = { v -> buildJsonObject { put("rotation", snapHalfUnit(v)) } },
 )
 internal val LayoutScaleProperty = GridProperty(
     label = "⤢", accessibleName = "Scale", tag = "ciacola-doc-scale", undoLabel = "Edit scale", keyPath = listOf("scale"),
-    tooltip = "Uniform scale in percent", defaultValue = 100.0, decimals = 0, suffix = "%", range = 5.0..1000.0,
+    tooltip = "Uniform scale in percent", defaultValue = 100.0, format = InspectorNumberFormat.Percent, range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).scaleX * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },
 )
@@ -290,9 +307,7 @@ internal fun GridPropertyField(
         labelWidth = property.labelWidth,
         step = property.step,
         range = property.range,
-        decimals = property.decimals,
-        trimTrailingZeros = true,
-        suffix = property.suffix,
+        format = property.format,
         leading = { ModifiedDot(modified = modified, label = property.label, tag = property.tag, onReset = onReset) },
         onReset = onReset,
         onFocusChanged = { controller.textInputHasFocus = it },
@@ -374,7 +389,8 @@ private fun OpacityRow(controller: DocumentElementInspectorController, targets: 
         label = "Opacity",
         value = (shared ?: values.first()).toFloat(),
         valueRange = 0f..1f,
-        valueText = shared?.let { "${(it * 100).roundToInt()}%" } ?: MIXED_VALUE_PLACEHOLDER,
+        valueText = shared?.let { InspectorNumberFormat.Percent.format(it * 100) } ?: MIXED_VALUE_PLACEHOLDER,
+        valueUnit = if (shared != null) InspectorNumberFormat.Percent.unit else "",
         tagPrefix = "doc-opacity",
         modified = modified,
         onReset = { controller.resetPropertyAtCurrentBeat("Reset opacity", listOf("opacity")) },
@@ -468,8 +484,7 @@ private fun nonUniformScaleProperty(isX: Boolean) = GridProperty(
     keyPath = listOf("scale"),
     labelWidth = 20.dp,
     defaultValue = 100.0,
-    decimals = 0,
-    suffix = "%",
+    format = InspectorNumberFormat.Percent,
     range = 5.0..1000.0,
     read = { _, t -> (t.resolved.scale ?: ScaleValue.Identity).let { if (isX) it.scaleX else it.scaleY } * 100.0 },
     write = { v -> buildJsonObject { put("scale", (v / 100.0).coerceIn(0.05, 10.0)) } },

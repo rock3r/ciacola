@@ -163,7 +163,7 @@ internal fun SharedStepFields(
     }
     InspectorRow("Curve", labelStyle = studioLabelStyle()) {
         InspectorMenuComboBox(
-            labelContent = { Text(curves.singleOrNull()?.let(::curveShortLabel) ?: "Mixed", style = studioLabelStyle()) },
+            labelContent = { CurveComboLabel(curves.singleOrNull()?.let(::curveShortLabel) ?: "Mixed") },
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.weight(1f).testTag("ciacola-animate-multi-curve"),
             content = {

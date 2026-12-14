@@ -401,37 +401,39 @@ class DocumentElementInspectorController(
     // ── Beat-Aware Patching ──────────────────────────────────────────────────────────────────────
 
     /** [nodeId], or every selected node present on this build: the inspector leaves absent ones out (#177). */
-    private fun targetsFor(nodeId: String?): List<String> =
+    internal fun targetsFor(nodeId: String?): List<String> =
         if (nodeId != null) listOf(nodeId) else DocumentElementArrangeOps.presentTargetIds(this).ifEmpty { editTargetIds() }
 
     /**
      * Applies [patch] to [nodeId] (or every selected node when `null`) at the active beat, or to
-     * all builds when [editAllBuilds] is on a beat > 0. One undo step.
+     * all builds when [editAllBuilds] is on a beat > 0. One undo step. [at] replaces the nodes, slide and build.
      */
     fun applyPatchAtCurrentBeat(
         label: String,
         patch: JsonObject,
         nodeId: String? = null,
         useActiveGesture: Boolean = false,
+        at: NodeEditTarget? = null,
     ): Boolean {
-        val ids = targetsFor(nodeId)
+        val ids = at?.nodeIds ?: targetsFor(nodeId)
         if (ids.isEmpty()) return false
-        return applyPatchesToNodes(label, ids.associateWith { patch }, useActiveGesture)
+        return applyPatchesToNodes(label, ids.associateWith { patch }, useActiveGesture, at)
     }
 
     /**
      * Applies a distinct patch per node in ONE document edit (one undo step), honouring the active
-     * beat and the `All builds` toggle.
+     * beat and the `All builds` toggle, or the slide, build and toggle captured in [at].
      */
     fun applyPatchesToNodes(
         label: String,
         patches: Map<String, JsonObject>,
         useActiveGesture: Boolean = false,
+        at: NodeEditTarget? = null,
     ): Boolean {
         if (patches.isEmpty()) return false
-        val slideId = activeSlide()?.id ?: return false
-        val beat = activeBeat
-        val allBuilds = editAllBuilds && beat > 0
+        val slideId = at?.slideId ?: activeSlide()?.id ?: return false
+        val beat = at?.beat ?: activeBeat
+        val allBuilds = at?.allBuilds ?: (editAllBuilds && beat > 0)
         return applyMutation(label, useActiveGesture) { doc ->
             val slide = doc.slides.firstOrNull { it.id == slideId }
             patches.entries.fold(doc) { acc, (id, patch) ->

@@ -24,7 +24,7 @@ import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
-import dev.sebastiano.ciacola.ui.formatSteppedFloatLabel
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import org.jetbrains.jewel.ui.component.CheckboxRow
@@ -45,12 +45,16 @@ internal val DefaultRepeat: RepeatSpec = RepeatSpec(
 internal fun DocumentElementInspectorController.editRepeat(
     label: String,
     useActiveGesture: Boolean = false,
+    target: NodeEditTarget? = null,
     transform: (RepeatSpec?) -> RepeatSpec?,
 ): Boolean {
-    val slideId = activeSlide()?.id ?: return false
-    val nodeId = selectedNodeId ?: return false
+    val slideId = target?.slideId ?: activeSlide()?.id ?: return false
+    val nodeIds = target?.nodeIds ?: listOfNotNull(selectedNodeId)
+    if (nodeIds.isEmpty()) return false
     return applyMutation(label, useActiveGesture) { doc ->
-        DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { node -> node.copy(repeat = transform(node.repeat)) }
+        nodeIds.fold(doc) { acc, id ->
+            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node -> node.copy(repeat = transform(node.repeat)) }
+        }
     }
 }
 
@@ -62,30 +66,40 @@ internal fun DocumentElementInspectorController.editRepeat(
 @Composable
 internal fun DocumentRepeatSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val repeat = node.repeat
+    // The number fields write here, not to whatever is selected when a typed edit is saved.
+    // Only this node: the section shows one node's repeat. The build does not matter (base node).
+    val target = controller.nodeEditTarget(listOf(node.id))
 
+    /**
+     * One number row. A [format] of [InspectorNumberFormat.Percent] shows a 0..1 factor (scale,
+     * opacity) as a percentage, like the Layout section's scale and opacity, and writes it back as a factor.
+     */
     @Composable
-    fun slider(
+    fun number(
         key: String,
         label: String,
         value: Double,
         range: ClosedFloatingPointRange<Float>,
         step: Float,
         default: Double?,
+        format: InspectorNumberFormat = InspectorNumberFormat.forStep(step.toDouble()),
         onSet: (Double, RepeatSpec) -> RepeatSpec,
-    ) = DocumentSliderControl(
-        label = label,
-        value = value.toFloat(),
-        valueRange = range,
-        valueLabel = formatSteppedFloatLabel(value.toFloat(), step),
-        tagPrefix = "repeat-$key",
-        controller = controller,
-        step = step,
-        formatValue = { formatSteppedFloatLabel(it, step) },
-        onChanged = { v, inTx -> controller.editRepeat("Edit repeat $label", inTx) { it?.let { r -> onSet(v.toDouble(), r) } } },
-        onReset = default?.let { d -> fun() { controller.editRepeat("Reset repeat $label") { it?.let { r -> onSet(d, r) } } } },
-        onApplyAll = null,
-        modified = default != null && value != default,
-    )
+    ) {
+        val factor = if (format == InspectorNumberFormat.Percent) 100.0 else 1.0
+        DocumentNumberControl(
+            label = label,
+            value = value * factor,
+            range = range.start * factor..range.endInclusive * factor,
+            format = format,
+            step = step * factor,
+            tagPrefix = "repeat-$key",
+            controller = controller,
+            onChanged = { v, inTx -> controller.editRepeat("Edit repeat $label", inTx, target) { it?.let { r -> onSet(v / factor, r) } } },
+            onReset = default?.let { d -> fun() { controller.editRepeat("Reset repeat $label", target = target) { it?.let { r -> onSet(d, r) } } } },
+            editTarget = target,
+            modified = default != null && value != default,
+        )
+    }
 
     InspectorSection(title = "Repeat", testTag = "ciacola-doc-repeat-section") {
         RepeatCheckRow("Repeat copies", "enabled", repeat != null) { on ->
@@ -110,39 +124,39 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
         }
         if (isGrid) {
             val frame = node.frame
-            slider("columns", "Columns", (repeat.columns ?: RepeatDefaults.GRID_COLUMNS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_COLUMNS.toDouble()) { v, r ->
+            number("columns", "Columns", (repeat.columns ?: RepeatDefaults.GRID_COLUMNS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_COLUMNS.toDouble(), InspectorNumberFormat.Count) { v, r ->
                 r.copy(columns = v.toInt())
             }
-            slider("rows", "Rows", (repeat.rows ?: RepeatDefaults.GRID_ROWS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_ROWS.toDouble()) { v, r ->
+            number("rows", "Rows", (repeat.rows ?: RepeatDefaults.GRID_ROWS).toDouble(), 1f..40f, 1f, RepeatDefaults.GRID_ROWS.toDouble(), InspectorNumberFormat.Count) { v, r ->
                 r.copy(rows = v.toInt())
             }
             val pitchX = frame?.w?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
             val pitchY = frame?.h?.times(RepeatDefaults.GRID_PITCH) ?: 100.0
-            slider("spacingX", "Spacing X", repeat.spacing?.x ?: pitchX, 0f..1920f, 1f, null) { v, r ->
+            number("spacingX", "Spacing X", repeat.spacing?.x ?: pitchX, 0f..1920f, 1f, null, InspectorNumberFormat.Length) { v, r ->
                 r.copy(spacing = Vec2(v, r.spacing?.y ?: pitchY))
             }
-            slider("spacingY", "Spacing Y", repeat.spacing?.y ?: pitchY, 0f..1080f, 1f, null) { v, r ->
+            number("spacingY", "Spacing Y", repeat.spacing?.y ?: pitchY, 0f..1080f, 1f, null, InspectorNumberFormat.Length) { v, r ->
                 r.copy(spacing = Vec2(r.spacing?.x ?: pitchX, v))
             }
         } else {
-            slider("count", "Copies", (repeat.count ?: RepeatDefaults.LINE_COUNT).toDouble(), 0f..RepeatDefaults.COPY_BUDGET.toFloat(), 1f, RepeatDefaults.LINE_COUNT.toDouble()) { v, r ->
+            number("count", "Copies", (repeat.count ?: RepeatDefaults.LINE_COUNT).toDouble(), 0f..RepeatDefaults.COPY_BUDGET.toFloat(), 1f, RepeatDefaults.LINE_COUNT.toDouble(), InspectorNumberFormat.Count) { v, r ->
                 r.copy(count = v.toInt())
             }
             val step = repeat.step ?: RepeatDefaults.LINE_STEP
-            slider("stepX", "Step X", step.x, -100f..100f, 0.5f, RepeatDefaults.LINE_STEP.x) { v, r ->
+            number("stepX", "Step X", step.x, -100f..100f, 0.5f, RepeatDefaults.LINE_STEP.x, InspectorNumberFormat.Length) { v, r ->
                 r.copy(step = Vec2(v, (r.step ?: RepeatDefaults.LINE_STEP).y))
             }
-            slider("stepY", "Step Y", step.y, -100f..100f, 0.5f, RepeatDefaults.LINE_STEP.y) { v, r ->
+            number("stepY", "Step Y", step.y, -100f..100f, 0.5f, RepeatDefaults.LINE_STEP.y, InspectorNumberFormat.Length) { v, r ->
                 r.copy(step = Vec2((r.step ?: RepeatDefaults.LINE_STEP).x, v))
             }
         }
-        slider("scale", "Far scale", repeat.scale?.to ?: 1.0, 0.05f..3f, 0.01f, 1.0) { v, r ->
+        number("scale", "Far scale", repeat.scale?.to ?: 1.0, 0.05f..3f, 0.01f, 1.0, InspectorNumberFormat.Percent) { v, r ->
             r.copy(scale = RepeatRamp(from = r.scale?.from, to = v))
         }
-        slider("rotation", "Far turn", repeat.rotation?.to ?: 0.0, -180f..180f, 1f, 0.0) { v, r ->
+        number("rotation", "Far turn", repeat.rotation?.to ?: 0.0, -180f..180f, 1f, 0.0, InspectorNumberFormat.Angle) { v, r ->
             r.copy(rotation = RepeatRamp(from = r.rotation?.from, to = v))
         }
-        slider("opacity", "Far opacity", repeat.opacity?.to ?: 1.0, 0f..1f, 0.01f, 1.0) { v, r ->
+        number("opacity", "Far opacity", repeat.opacity?.to ?: 1.0, 0f..1f, 0.01f, 1.0, InspectorNumberFormat.Percent) { v, r ->
             r.copy(opacity = RepeatRamp(from = r.opacity?.from, to = v))
         }
         RepeatCheckRow("Color ramp", "colors", repeat.colors != null) { on ->

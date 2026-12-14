@@ -30,7 +30,6 @@ import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
-import dev.sebastiano.ciacola.inspector.element.DocumentSliderControl
 import dev.sebastiano.ciacola.inspector.element.StageResizeHandle
 import dev.sebastiano.ciacola.inspector.element.computeClampedInlineEditorOffset
 import dev.sebastiano.ciacola.inspector.element.computeResizedFrame
@@ -41,6 +40,7 @@ import dev.sebastiano.ciacola.inspector.lint.compactLintFilterLabel
 import dev.sebastiano.ciacola.inspector.lint.humanInsightRuleTitle
 import dev.sebastiano.ciacola.inspector.lint.humanLintFilterLabel
 import dev.sebastiano.ciacola.inspector.lint.humanLintSourceLabel
+import dev.sebastiano.ciacola.ui.SteppedSliderRow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.snapSliderValue
 import java.util.Locale
@@ -175,16 +175,16 @@ class InspectorUxPolishTest {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(360.dp, 120.dp)) {
                     val cur = controller.selectedResolvedNode()?.opacity?.toFloat() ?: 1f
-                    DocumentSliderControl(
+                    SteppedSliderRow(
                         label = "Opacity",
                         value = cur,
                         valueRange = 0f..1f,
                         valueLabel = "%.2f".format(Locale.US, cur),
                         tagPrefix = "test-coalesced",
-                        controller = controller,
                         onChanged = { next, inGesture -> controller.setOpacity(next.toDouble(), useActiveGesture = inGesture) },
                         onReset = null,
-                        onApplyAll = null,
+                        onBeginGesture = { controller.beginGesture("Adjust Opacity") },
+                        onCommitGesture = { controller.commitGesture() },
                         step = 0.05f,
                     )
                 }

@@ -12,9 +12,9 @@ import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.ui.CompactSliderRow
+import dev.sebastiano.ciacola.ui.formatInspectorNumber
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import java.nio.file.Path
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -55,7 +55,7 @@ internal data class FontAxisSliderModel(
         return (clamped * scale).roundToLong() / scale
     }
 
-    fun format(value: Double): String = String.format(Locale.US, "%.${decimals}f", value)
+    fun format(value: Double): String = formatInspectorNumber(value, decimals)
 }
 
 /**
@@ -76,7 +76,7 @@ internal fun fontAxisSliderModels(
     }
     val lo = minOf(axis.minValue, axis.maxValue).toDouble()
     val hi = maxOf(axis.minValue, axis.maxValue).toDouble()
-    val fmt = { v: Float -> String.format(Locale.US, "%.${decimals}f", v) }
+    val fmt = { v: Float -> formatInspectorNumber(v.toDouble(), decimals) }
     FontAxisSliderModel(
         axis = axis,
         label = FontAxes.displayName(axis),

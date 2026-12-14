@@ -178,13 +178,9 @@ fun DocumentTimelineCurveEditor(
         InspectorRow("Preset", labelStyle = studioLabelStyle()) {
             InspectorMenuComboBox(
                 labelContent = {
-                Text(
                     // The same name the selected menu item shows, so the field never names a
                     // curve that is not in the list.
-                    text = CurvePresetCatalog.nameFor(curve),
-                    style = JewelTheme.typography.small,
-                    maxLines = 1,
-                )
+                    CurveComboLabel(CurvePresetCatalog.nameFor(curve), style = JewelTheme.typography.small)
                 },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier

@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -165,10 +166,10 @@ private fun ClipPlayback(controller: DocumentElementInspectorController, image: 
     }
     val properties = remember {
         listOf(
-            clipProperty("Rate", "rate", "playbackRate", decimals = 2, step = 0.1, range = 0.05..16.0, default = 1.0) { it.playbackRate },
-            clipProperty("Start", "start", "startMs", suffix = "ms", step = 10.0, range = 0.0..1e7, default = 0.0) { it.startMs?.toDouble() },
-            clipProperty("End", "end", "endMs", suffix = "ms", step = 10.0, range = 0.0..1e7, empty = "Clip end") { it.endMs?.toDouble() },
-            clipProperty("Poster", "poster", "posterMs", suffix = "ms", step = 10.0, range = 0.0..1e7, empty = "Start") { it.posterMs?.toDouble() },
+            clipProperty("Rate", "rate", "playbackRate", format = InspectorNumberFormat.plain(2), step = 0.1, range = 0.05..16.0, default = 1.0) { it.playbackRate },
+            clipProperty("Start", "start", "startMs", format = InspectorNumberFormat.Duration, step = 10.0, range = 0.0..1e7, default = 0.0) { it.startMs?.toDouble() },
+            clipProperty("End", "end", "endMs", format = InspectorNumberFormat.Duration, step = 10.0, range = 0.0..1e7, empty = "Clip end") { it.endMs?.toDouble() },
+            clipProperty("Poster", "poster", "posterMs", format = InspectorNumberFormat.Duration, step = 10.0, range = 0.0..1e7, empty = "Start") { it.posterMs?.toDouble() },
         )
     }
     for (property in properties) GridPropertyField(controller, property, targets)
@@ -184,8 +185,7 @@ private fun clipProperty(
     label: String,
     key: String,
     field: String,
-    suffix: String = "",
-    decimals: Int = 0,
+    format: InspectorNumberFormat = InspectorNumberFormat.Count,
     step: Double,
     range: ClosedFloatingPointRange<Double>,
     default: Double? = null,
@@ -198,15 +198,14 @@ private fun clipProperty(
     keyPath = listOf("image", field),
     labelWidth = 72.dp,
     step = step,
-    decimals = decimals,
-    suffix = suffix,
+    format = format,
     range = range,
     defaultValue = default,
     emptyPlaceholder = empty,
     read = { _, t -> t.resolved.image?.let(read) },
     write = { v ->
         buildJsonObject {
-            put("image", buildJsonObject { if (decimals == 0) put(field, v.toLong()) else put(field, v) })
+            put("image", buildJsonObject { if (format.decimals == 0) put(field, v.toLong()) else put(field, v) })
         }
     },
 )

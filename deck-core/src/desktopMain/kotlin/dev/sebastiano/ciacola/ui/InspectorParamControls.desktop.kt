@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -133,8 +132,10 @@ fun ModifiedDot(
 }
 
 /**
- * One 24dp row pairing a small, tactile slider with its numeric readout (opacity, corner radius,
- * shader parameters). Slider drags are coalesced into one gesture by the caller.
+ * One 24dp row pairing a small, tactile slider with its numeric readout (opacity, font axes).
+ * Slider drags are coalesced into one gesture by the caller. The readout is [valueText] followed by
+ * [valueUnit], drawn as [InspectorNumberText] so it reads like every number field: format both with
+ * an [InspectorNumberFormat].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -150,8 +151,8 @@ fun CompactSliderRow(
     onChange: (Float) -> Unit,
     onGestureEnd: () -> Unit,
     labelWidth: Dp = 72.dp,
+    valueUnit: String = "",
 ) {
-    val colors = JewelTheme.globalColors
     val clampedExternal = value.coerceIn(valueRange.start, valueRange.endInclusive)
     var dragging by remember(tagPrefix) { mutableStateOf(false) }
     var pointerPressed by remember(tagPrefix) { mutableStateOf(false) }
@@ -217,13 +218,12 @@ fun CompactSliderRow(
                 }
                 .testTag("ciacola-$tagPrefix-slider"),
         )
-        Text(
+        InspectorNumberText(
             text = valueText,
-            style = inspectorBodyStyle(),
-            color = colors.text.normal,
-            textAlign = TextAlign.End,
-            maxLines = 1,
-            modifier = Modifier.width(44.dp).testTag("ciacola-$tagPrefix-value"),
+            unit = valueUnit,
+            enabled = LocalInspectorEnabled.current,
+            modifier = Modifier.width(48.dp),
+            tag = "ciacola-$tagPrefix-value",
         )
     }
 }

@@ -467,29 +467,17 @@ class StudioDogfoodCaptureSpectreTest {
                     }
                     assertEquals("specimen-trippy-kaleidoscope", elementController.selectedNodeId)
 
-                    cueLog.cue("Drag live SkSL 'Folds' uniform slider (6 -> 11 -> 4 -> 8)")
-                    val foldsSlider = driver.scrollIntoView(
+                    // Specimen parameters are number fields with their unit, like every number in
+                    // the Design tab, so the reel types the new value instead of dragging a slider.
+                    cueLog.cue("Type a new live SkSL 'Folds' uniform value (6 -> 8)")
+                    driver.scrollIntoView(
                         scrollContainerTag = "ciacola-doc-element-inspector",
-                        targetTag = "ciacola-specimen-param-folds-slider",
+                        targetTag = "ciacola-scrub-input-specimen-param-folds",
                     )
-                    val foldsBounds = checkNotNull(foldsSlider.boundsOnScreen)
-                    driver.drag(
-                        from = driver.sliderPointForValue(foldsBounds, 6f, 3f, 12f),
-                        to = driver.sliderPointForValue(foldsBounds, 11f, 3f, 12f),
-                        durationMs = 620L,
-                        midPauseMs = 220L,
-                        thenTo = driver.sliderPointForValue(foldsBounds, 4f, 3f, 12f),
-                        thenDurationMs = 640L,
-                        curved = false,
-                        postDelayMs = 220L,
-                    )
-                    driver.drag(
-                        from = driver.sliderPointForValue(foldsBounds, 4f, 3f, 12f),
-                        to = driver.sliderPointForValue(foldsBounds, 8f, 3f, 12f),
-                        durationMs = 460L,
-                        curved = false,
-                        postDelayMs = 280L,
-                    )
+                    driver.clickNode("ciacola-scrub-input-specimen-param-folds", postDelayMs = 200L)
+                    driver.pressShortcut("⌘A Select all", KeyEvent.VK_A, listOf(KeyEvent.VK_META), postDelayMs = 160L)
+                    driver.typeText("8", charDelayMs = 80L, postDelayMs = 120L)
+                    driver.pressShortcut("Enter", KeyEvent.VK_ENTER, postDelayMs = 280L)
                     settle()
 
                     cueLog.cue("Undo & Redo live SkSL uniform change (⌘Z / ⇧⌘Z)")
