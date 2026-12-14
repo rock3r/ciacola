@@ -297,6 +297,25 @@ class TimelineUiTest {
     }
 
     @Test
+    fun aPanelThatOpensWithAnOffScreenSelectionScrollsItsRowIntoView() = runComposeUiTest {
+        // The selection is set before the panel exists, so the reveal runs before the track list's
+        // first layout. It must wait for that layout instead of dropping the reveal (#214).
+        val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck())
+        controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
+        controller.selectTracksForNode("big-27", "big-27:b")
+        val trackId = (controller.selection as DocumentTimelineSelection.Track).trackId
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_000.dp, 360.dp)) {
+                    DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false)
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-track-row-$trackId", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun selectingANodeOnStageScrollsItsRowAndTimeBarIntoView() = runComposeUiTest {
         val controller = TimelineFixtures.controller(TimelineFixtures.largeDeck())
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)

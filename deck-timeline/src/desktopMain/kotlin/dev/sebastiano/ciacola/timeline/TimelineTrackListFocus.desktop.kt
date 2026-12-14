@@ -4,12 +4,14 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import kotlinx.coroutines.flow.first
 
 /**
  * A click on a track row, or `Enter` on the highlighted row of the track list: select the row (a loop
@@ -91,6 +93,10 @@ internal fun RevealRovingTrackRow(roving: RovingFocusState, listState: LazyListS
  * moved to is on screen in the same frame (#214). Scrolls that follow playback keep their own path.
  */
 internal suspend fun LazyListState.revealItemInstantly(index: Int) {
+    if (index < 0) return
+    // A list that was just composed has no layout yet, so its item count reads 0. Wait for the first
+    // layout instead of dropping the reveal: a panel that opens with a selection reveals its row.
+    if (layoutInfo.totalItemsCount == 0) snapshotFlow { layoutInfo.totalItemsCount }.first { it > 0 }
     val info = layoutInfo
     if (index !in 0 until info.totalItemsCount) return
     val viewportStart = info.viewportStartOffset
