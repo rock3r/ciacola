@@ -213,3 +213,100 @@ internal fun slideChipLabel(label: String, sceneIndex: Int, availablePx: Int, wi
     if (name.isNotEmpty() && widthOf("$number · ${name.take(1)}…") <= availablePx) return label
     return number
 }
+
+/**
+ * Visual horizontal bounds and title shift for one slide clip in [TimelineHeaderBand],
+ * accounting for adjacent empty-seam hover springs that squeeze neighbors apart to make room
+ * for the `+` squircle.
+ */
+internal data class SlideHeaderVisualSpan(
+    val leftX: Float,
+    val rightX: Float,
+    /** Additional title nudge relative to `leftX` (negative nudges left neighbor's title away from a popping right seam). */
+    val leftTitleNudgePx: Float,
+)
+
+internal fun computeSlideHeaderVisualSpan(
+    baseLeftX: Float,
+    baseRightX: Float,
+    leftSeamPop: Float,
+    rightSeamPop: Float,
+    halfGapPx: Float,
+    leftNeighborTitleBumpPx: Float,
+    leftFixedReservePx: Float = 0f,
+    rightFixedReservePx: Float = 0f,
+): SlideHeaderVisualSpan {
+    val leftSqueeze = leftFixedReservePx.coerceAtLeast(0f) + (halfGapPx * leftSeamPop).coerceAtLeast(0f)
+    val rightSqueeze = rightFixedReservePx.coerceAtLeast(0f) + (halfGapPx * rightSeamPop).coerceAtLeast(0f)
+    val rawWidth = (baseRightX - baseLeftX).coerceAtLeast(2f)
+    val maxSqueezeTotal = (rawWidth - 4f).coerceAtLeast(0f)
+    val totalRequested = leftSqueeze + rightSqueeze
+    val scale = if (totalRequested > maxSqueezeTotal && totalRequested > 0f) {
+        maxSqueezeTotal / totalRequested
+    } else {
+        1f
+    }
+    val effLeft = leftSqueeze * scale
+    val effRight = rightSqueeze * scale
+    val leftTitleNudge = if (rightSeamPop <= 0f || scale <= 0f) 0f else -(leftNeighborTitleBumpPx * rightSeamPop * scale)
+    return SlideHeaderVisualSpan(
+        leftX = baseLeftX + effLeft,
+        rightX = (baseRightX - effRight).coerceAtLeast(baseLeftX + effLeft + 2f),
+        leftTitleNudgePx = leftTitleNudge,
+    )
+}
+
+/**
+ * Left edge of the inline `+` (add build) button inside the visible part of the active slide
+ * segment `[startX, endX]`, or `null` when that visible part is narrower than the button plus
+ * [minSlackPx]. The result is clamped to `[visibleStart + 2, visibleEnd - btnPx - 2]`.
+ */
+internal fun addBeatButtonLeft(startX: Float, endX: Float, widthPx: Float, btnPx: Float, minSlackPx: Float): Float? {
+    val visibleStart = startX.coerceAtLeast(0f)
+    val visibleEnd = endX.coerceAtMost(widthPx)
+    if (visibleEnd - visibleStart < btnPx + minSlackPx) return null
+    val minLeft = visibleStart + 2f
+    val maxLeft = visibleEnd - btnPx - 2f
+    return (endX - btnPx - 3f).coerceIn(minLeft, maxLeft.coerceAtLeast(minLeft))
+}
+
+/**
+ * Room a slide label leaves at its right edge: 4dp, or up to 4dp short of the Add Beat button at
+ * [addBeatLeftPx] when it shows. The button sits at its settled place, clear of the seam beside it,
+ * which can be further in than the span's own right edge.
+ */
+internal fun slideLabelReservedRightPx(
+    spanRightX: Float,
+    canvasWidthPx: Float,
+    addBeatLeftPx: Float?,
+    addBeatPx: Float,
+    density: Float,
+): Float {
+    val gap = 4f * density
+    if (addBeatLeftPx == null) return gap
+    return (minOf(spanRightX, canvasWidthPx) - addBeatLeftPx + gap).coerceAtLeast(addBeatPx + gap)
+}
+
+internal fun slideLabelBoundsPx(
+    spanLeftX: Float,
+    spanRightX: Float,
+    inPillHalfPx: Float,
+    outPillHalfPx: Float,
+    canvasWidthPx: Float,
+    leftTitleNudgePx: Float,
+    reservedRightPx: Float,
+    density: Float,
+): Pair<Float, Int>? {
+    val padLeft = 6f * density
+    val defaultLeft = (spanLeftX.coerceAtLeast(0f) + padLeft + leftTitleNudgePx).coerceAtLeast(spanLeftX + 3f * density)
+    val pillClearedLeft = if (inPillHalfPx > 0f) {
+        (spanLeftX + inPillHalfPx + 4f * density).coerceAtLeast(4f * density)
+    } else {
+        Float.NEGATIVE_INFINITY
+    }
+    val labelLeft = maxOf(defaultLeft, pillClearedLeft)
+    val rightEdge = minOf(spanRightX - outPillHalfPx, canvasWidthPx)
+    val labelMax = (rightEdge - labelLeft - reservedRightPx).toInt()
+    // Room for at least a one-digit slide number (#515); [slideChipLabel] picks what fits.
+    return if (labelMax >= 6 * density) labelLeft to labelMax else null
+}

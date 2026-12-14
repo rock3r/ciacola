@@ -37,6 +37,12 @@ object StudioCompositionProbe {
     /** One item of the Timeline track list, each time it composes or recomposes. */
     const val TimelineTrackListItem: String = "timeline-track-list-item"
 
+    /** The content of one Timeline track row (its header cell and its lane of bars), each time it composes or recomposes. */
+    const val TimelineTrackRowContent: String = "timeline-track-row-content"
+
+    /** The Timeline header band (slides, build step ticks and transition seams), each time it composes or recomposes. */
+    const val TimelineHeaderBand: String = "timeline-header-band"
+
     /** The Studio app root in `Main.kt`, each time it composes or recomposes. */
     const val StudioAppRoot: String = "studio-app-root"
 
