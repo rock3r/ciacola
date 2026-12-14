@@ -11,6 +11,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -87,5 +88,35 @@ class PresenterWindowCompositionPurityTest {
         waitForIdle()
 
         assertSame(memory, window.controller.presentScreenMemory)
+    }
+
+    @Test
+    fun theStageDecoratorRestoresFocusThroughTheLatestCallback() = runComposeUiTest {
+        var firstCalls = 0
+        var latestCalls = 0
+        val first: () -> Boolean = { firstCalls++; true }
+        val latest: () -> Boolean = { latestCalls++; true }
+        var restore by mutableStateOf(first)
+        lateinit var window: PresenterWindow
+        setContent {
+            val board = remember { deck("Deck") }
+            window = rememberPresenterWindow(
+                animatic = rememberAnimatic(storyboard = { board }),
+                displayRouter = noScreens,
+                onRestoreStageFocus = restore,
+            )
+            CiacolaJewelTheme(isDark = true) { window.decorator.decorate {} }
+        }
+        waitForIdle()
+        runOnIdle { restore = latest }
+        waitForIdle()
+        runOnIdle { window.controller.openJumpDialog(JumpDialogHost.Story) }
+        waitForIdle()
+        // Closes the dialog without the controller's own restore call, so only the decorator restores focus.
+        runOnIdle { window.controller.jumpDialogHost = null }
+        waitForIdle()
+
+        assertEquals(0, firstCalls, "the decorator never calls the callback the window was built with")
+        assertEquals(1, latestCalls, "the decorator calls the latest callback")
     }
 }

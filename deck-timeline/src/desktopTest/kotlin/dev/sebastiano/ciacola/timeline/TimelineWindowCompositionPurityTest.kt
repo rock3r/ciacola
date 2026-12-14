@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertSame
@@ -91,5 +92,27 @@ class TimelineWindowCompositionPurityTest {
         waitForIdle()
 
         assertSame(hostSaver, window.onSplitFractionChanged, "an argument that did not change does not clear it")
+    }
+
+    @Test
+    fun focusRecoveryUsesTheLatestSuppressionAndReturnCallback() = runComposeUiTest {
+        var firstReturns = 0
+        var latestReturns = 0
+        val window = DocumentTimelineWindow(
+            controller = TimelineFixtures.controller(),
+            suppressShortcutsProvider = { false },
+            onReturnFocusToStage = { firstReturns++ },
+            showStudioChrome = false,
+        )
+        window.suppressShortcutsProvider = { true }
+        assertEquals(true, window.suppressFocusRecoveryProvider(), "the default recovery check reads the latest suppression")
+
+        window.suppressShortcutsProvider = { false }
+        window.onReturnFocusToStage = { latestReturns++ }
+        setContent { CiacolaJewelTheme(isDark = true) { window.decorator.decorate {} } }
+        waitForIdle()
+
+        assertEquals(0, firstReturns, "the decorator never calls the callback the window was built with")
+        assertEquals(true, latestReturns > 0, "focus recovery calls the latest callback")
     }
 }

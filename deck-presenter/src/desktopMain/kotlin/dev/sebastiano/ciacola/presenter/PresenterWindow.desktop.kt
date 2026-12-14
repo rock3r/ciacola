@@ -85,7 +85,7 @@ class PresenterWindow(
     override val decorator: ContentDecorator = ContentDecorator { content ->
         PresenterStageDecorator(
             controller = controller,
-            onRestoreStageFocus = onRestoreStageFocus,
+            onRestoreStageFocus = this@PresenterWindow.onRestoreStageFocus,
             content = content,
         )
     }

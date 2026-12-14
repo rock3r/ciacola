@@ -220,7 +220,7 @@ class DocumentTimelineWindow(
      * When `true`, the window never pulls focus back to the stage (text input, or focus on Studio
      * chrome rendered outside this decorator: App Bar, Theme sheet, Issues dock).
      */
-    var suppressFocusRecoveryProvider: () -> Boolean = { suppressShortcutsProvider() }
+    var suppressFocusRecoveryProvider: () -> Boolean = { this@DocumentTimelineWindow.suppressShortcutsProvider() }
 
     private var windowHasFocus by mutableStateOf(false)
     // Keyed per story slot: when the stage moves to a new slot, the old slot's last focus event must
@@ -371,7 +371,7 @@ class DocumentTimelineWindow(
             if (!subtreeHasFocus && !overviewOpen && !suppressFocusRecoveryProvider()) {
                 withFrameNanos {}
                 if (!subtreeHasFocus && !overviewOpen && !suppressFocusRecoveryProvider()) {
-                    onReturnFocusToStage?.invoke()
+                    this@DocumentTimelineWindow.onReturnFocusToStage?.invoke()
                     withFrameNanos {}
                     if (!subtreeHasFocus && !suppressFocusRecoveryProvider()) {
                         runCatching { fallbackFocusRequester.requestFocus() }
