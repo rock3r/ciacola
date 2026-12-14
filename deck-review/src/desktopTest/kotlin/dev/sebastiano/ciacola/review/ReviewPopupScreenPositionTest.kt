@@ -24,6 +24,7 @@ import androidx.compose.ui.window.rememberWindowState
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import java.awt.GraphicsEnvironment
+import java.awt.Point
 import java.awt.Window
 import java.nio.file.Files
 import javax.swing.JFrame
@@ -101,6 +102,7 @@ class ReviewPopupScreenPositionTest {
         try {
             var ownerWindow: Window? = null
             var overlayBounds by mutableStateOf<Rect?>(null)
+            var ownerShowing by mutableStateOf(false)
             var density = 0f
 
             setContent {
@@ -116,19 +118,22 @@ class ReviewPopupScreenPositionTest {
                         ownerWindow = LocalAwtWindow.current
                         density = LocalDensity.current.density
                         Box(Modifier.fillMaxSize().onGloballyPositioned { overlayBounds = it.boundsInRoot() }) {
-                            overlayBounds?.let { popup(it) }
+                            if (ownerShowing) overlayBounds?.let { popup(it) }
                         }
                     }
                 }
             }
-            waitUntil(timeoutMillis = 5_000) { popupWindowOf(ownerWindow) != null }
-            // Let the popup measure itself and settle where it stays.
-            waitForIdle()
-            Thread.sleep(300)
-            waitForIdle()
+            // Jewel 0.42 shows the popup dialog at once, at 1 x 1 in the screen corner. It moves the
+            // dialog next to its anchor only after it reads the anchor bounds, and it reads them only
+            // when the anchor is placed while the owner window is showing. In this test the first layout
+            // runs before the window is on screen, so a popup composed with it could stay in the corner.
+            // Studio opens review popups only in a window that is already on screen, so the test does too.
+            waitUntil(conditionDescription = "the owner window is showing", timeoutMillis = 5_000) {
+                ownerWindow?.isShowing == true
+            }
+            ownerShowing = true
 
             val owner = assertNotNull(ownerWindow) as JFrame
-            val popupWindow = assertNotNull(popupWindowOf(owner))
             val overlay = assertNotNull(overlayBounds)
             val targetPx = Offset(overlay.width * 720f / 1920f, overlay.height * 270f / 1080f)
             val expectedPx = expectedTopLeftPx(targetPx, density)
@@ -136,14 +141,29 @@ class ReviewPopupScreenPositionTest {
             val expectedX = expectedPx.x / density
             val expectedY = expectedPx.y / density
 
-            val contentOrigin = owner.contentPane.locationOnScreen
-            val popupOrigin = popupWindow.locationOnScreen
-            val actualX = popupOrigin.x - contentOrigin.x
-            val actualY = popupOrigin.y - contentOrigin.y
+            // AWT can report the dialog in the screen corner for a few milliseconds after Jewel moves it:
+            // a move event from when the dialog was first shown arrives late. Wait for the dialog to
+            // reach the expected place, and keep each place it reported for the failure message.
+            val reported = mutableListOf<Point>()
+            fun popupOffset(): Point? {
+                val popupWindow = popupWindowOf(owner)?.takeIf { it.width > 1 && it.height > 1 } ?: return null
+                val contentOrigin = owner.contentPane.locationOnScreen
+                val popupOrigin = popupWindow.locationOnScreen
+                return Point(popupOrigin.x - contentOrigin.x, popupOrigin.y - contentOrigin.y)
+                    .also { if (reported.lastOrNull() != it) reported += it }
+            }
+            fun Point.isNearExpected() = abs(x - expectedX) <= 4f && abs(y - expectedY) <= 4f
+            val placed = runCatching {
+                waitUntil(conditionDescription = "the popup is next to its target", timeoutMillis = 5_000) {
+                    popupOffset()?.isNearExpected() == true
+                }
+            }.isSuccess
             assertTrue(
-                abs(actualX - expectedX) <= 4f && abs(actualY - expectedY) <= 4f,
+                placed,
                 "Expected the popup at about (${expectedX.toInt()}, ${expectedY.toInt()}) points from the window " +
-                    "content's top-left corner, but it opened at ($actualX, $actualY). Density $density.",
+                    "content's top-left corner, but within 5 seconds it was only at " +
+                    "${reported.joinToString { "(${it.x}, ${it.y})" }.ifEmpty { "no measured place" }}. " +
+                    "Density $density.",
             )
         } finally {
             JewelFlags.useCustomPopupRenderer = previousFlag
