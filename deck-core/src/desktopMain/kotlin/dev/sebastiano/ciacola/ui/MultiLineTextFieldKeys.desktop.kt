@@ -28,8 +28,11 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
  * - `Tab` moves focus to the next control, as it does everywhere else. A multi-line field would
  *   otherwise type a tab character, and the keyboard could never leave it. `Shift+Tab` already
  *   moves back: a text field does not take it.
- * - [next], when given, is the control that `Tab` focuses. A field in a native popup window needs it:
- *   there the focus manager of the composition can belong to the window under the popup.
+ * - [next], when given, is the control or focus group that `Tab` focuses. A field in a native popup
+ *   window needs it: Jewel gives the popup the composition locals of the window under it, so
+ *   `LocalFocusManager` there moves focus in that window, not in the popup. With [next], `Tab` never
+ *   uses that focus manager, so focus stays inside the popup. A group gets focus at its first
+ *   enabled control.
  * - [StudioActions.InsertTabCharacter] (`⌥Tab`, `Ctrl+Tab` on Linux and Windows) types a tab
  *   character in its place, for the rare note that needs one.
  *
@@ -47,9 +50,9 @@ fun Modifier.multiLineTextFieldTabKeys(
                 !event.isMetaPressed && !event.isShiftPressed
             if (!enabled || !plainTab) return@onPreviewKeyEvent false
             if (event.type == KeyEventType.KeyDown) {
-                // A disabled next control cannot take focus: then Tab moves on in focus order.
-                val moved = next != null && runCatching { next.requestFocus(FocusDirection.Next) }.getOrDefault(false)
-                if (!moved) focusManager.moveFocus(FocusDirection.Next)
+                // The default direction (Enter) also works on a focus group. Next does not: Compose
+                // throws for it there, and Tab then went to the window under a popup (#513).
+                if (next != null) next.requestFocus() else focusManager.moveFocus(FocusDirection.Next)
             }
             true
         }

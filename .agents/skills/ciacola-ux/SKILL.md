@@ -139,7 +139,10 @@ below.
 
 **Tab** moves focus everywhere, including out of multi-line fields (Speaker Notes, the Ask Agent composer). Shift+Tab
 moves back. `StudioActions.InsertTabCharacter` (`⌥Tab`, `Ctrl+Tab` on Linux and Windows) types a tab character.
-Use `Modifier.multiLineTextFieldTabKeys` on every multi-line `TextArea`.
+Use `Modifier.multiLineTextFieldTabKeys` on every multi-line `TextArea`. In a popup, Tab and Shift+Tab cycle through
+the popup's controls and never reach the window under it, as in an IntelliJ popup. A native popup gets
+`LocalFocusManager` from the window under it, so a multi-line field there must pass `next` (the control or focus
+group that Tab goes to).
 
 **Focus** follows the panels. A panel opened with its key takes focus, past its divider. The Deck Theme sheet takes
 focus however it opens. A toggle that closes a panel gives the keyboard to the stage. Esc gives it to the surface
