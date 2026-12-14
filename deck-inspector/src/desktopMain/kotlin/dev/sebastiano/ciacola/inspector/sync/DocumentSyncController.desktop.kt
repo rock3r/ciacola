@@ -69,10 +69,11 @@ sealed interface CloseGuardState {
  * Stateful Studio sync/conflict/recovery/close-guard controller binding [DeckDocumentStore] and
  * [DeckFileSync] to the sticky status banner, recovery copy picker, and close confirmation dialog.
  *
- * The actions that the sticky banner starts ([startKeepMine], [startTakeTheirs],
- * [startOverwriteExternalInvalid], [startRetryWrite], [startPollNow], [startOpenRecoveryPicker])
- * run in a scope that this controller owns, on [ownerContext]. They keep running when the banner
- * leaves composition, and [close] cancels them.
+ * The actions that the sticky banner, the recovery picker, the close guard and the load-state gate
+ * start ([startKeepMine], [startTakeTheirs], [startOverwriteExternalInvalid], [startRetryWrite],
+ * [startPollNow], [startOpenRecoveryPicker], [startDismissQuarantineEntry],
+ * [startSaveRecoveryCopyAndClose]) run in a scope that this controller owns, on [ownerContext].
+ * They keep running when the UI that started them leaves composition, and [close] cancels them.
  */
 @Stable
 class DocumentSyncController(
@@ -82,8 +83,8 @@ class DocumentSyncController(
     ownerContext: CoroutineContext = Dispatchers.Main,
 ) : AutoCloseable {
 
-    // Owns the actions that the sticky banner starts, so they outlive the banner's composition.
-    // [close] cancels it.
+    // Owns the actions that the sync UI starts, so they outlive the UI's composition. [close]
+    // cancels it.
     private val ownScope: CoroutineScope = CoroutineScope(SupervisorJob() + ownerContext)
 
     /** Starts [keepMine] in this controller's own scope. */
@@ -103,6 +104,14 @@ class DocumentSyncController(
 
     /** Starts [openRecoveryPicker] in this controller's own scope. */
     fun startOpenRecoveryPicker(): Job = ownScope.launch { openRecoveryPicker() }
+
+    /** Starts [dismissQuarantineEntry] for [entry] in this controller's own scope. */
+    fun startDismissQuarantineEntry(entry: RecoveryCopyEntry): Job =
+        ownScope.launch { dismissQuarantineEntry(entry) }
+
+    /** Starts [saveRecoveryCopyAndClose] in this controller's own scope. */
+    fun startSaveRecoveryCopyAndClose(onAllowClose: () -> Unit): Job =
+        ownScope.launch { saveRecoveryCopyAndClose(onAllowClose) }
 
     /** Cancels every action that this controller started in its own scope. */
     override fun close() {
