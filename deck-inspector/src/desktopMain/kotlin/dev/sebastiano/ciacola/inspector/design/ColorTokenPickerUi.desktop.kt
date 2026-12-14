@@ -21,7 +21,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.inspector.element.ColorPopoverPositionProvider
-import dev.sebastiano.ciacola.inspector.element.ColorSwatch
 import org.jetbrains.jewel.ui.component.PopupContainer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,6 +85,31 @@ data class ContrastPairing(
     val enforceAaWarning: Boolean = true,
 )
 
+/** Size of a theme colour's swatch in the Deck Theme dialog, ring included. */
+internal val ThemeColorSwatchSize = 20.dp
+
+/**
+ * A theme colour's 20dp swatch. A 1dp ring in Jewel's normal border colour sits around it, with a
+ * 1dp gap in the panel colour, so a swatch close to the panel colour still shows its edge (a dark
+ * Background on a dark dialog, a white Elevated Surface on a light one). A translucent colour sits on
+ * a checkerboard.
+ */
+@Composable
+internal fun ThemeColorSwatch(color: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(4.dp)
+    val innerShape = RoundedCornerShape(2.dp)
+    Box(
+        modifier = modifier
+            .size(ThemeColorSwatchSize)
+            .border(1.dp, JewelTheme.globalColors.borders.normal, shape)
+            .padding(2.dp)
+            .clip(innerShape),
+    ) {
+        CheckerboardBackground(Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(color, innerShape))
+    }
+}
+
 /**
  * A theme colour's swatch. Click, Enter or Space opens the HSV picker (hex, [presetSwatches] and,
  * with [contrastPairing], contrast against it) in a popover. A picker session edits live:
@@ -124,7 +148,7 @@ internal fun ThemeColorSwatchPicker(
                     }
                     .testTag("ciacola-doc-theme-color-swatch-$tokenId"),
             ) {
-                ColorSwatch(color, 16.dp)
+                ThemeColorSwatch(color, Modifier.testTag("ciacola-doc-theme-color-swatch-fill-$tokenId"))
             }
         }
 
@@ -139,7 +163,7 @@ internal fun ThemeColorSwatchPicker(
                 changed = false
                 open = false
             }
-            // Closing the Theme sheet or switching its tab with the picker open keeps the session.
+            // Closing the Deck Theme dialog or switching its tab with the picker open keeps the session.
             DisposableEffect(Unit) { onDispose { if (changed) onCommit() } }
             val density = LocalDensity.current
             val positionProvider = remember(density) {

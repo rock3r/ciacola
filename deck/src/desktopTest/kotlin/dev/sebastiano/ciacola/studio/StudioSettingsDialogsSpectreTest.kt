@@ -33,7 +33,7 @@ import org.jetbrains.skiko.toBufferedImage
 import org.junit.Rule
 
 /**
- * The Deck Theme and Insights settings dialogs in the full Studio window, in both themes (#193, #217).
+ * The Deck Theme and Insights settings dialogs in the full Studio window, in both themes (#193, #194, #217).
  *
  * Each one is a native modal dialog window owned by the Studio window, with a proper window title.
  * It takes the keyboard when it opens. `Esc` and its Close button close it, and the stage gets the
@@ -66,6 +66,102 @@ class StudioSettingsDialogsSpectreTest {
     @Test
     fun insightsSettingsDialogInLightTheme(): Unit = runSpectreTest(timeout = 150.seconds) {
         insights(DeckThemePreset.KeynoteLight)
+    }
+
+    @Test
+    fun deckThemeDialogContentInDarkTheme(): Unit = runSpectreTest(timeout = 150.seconds) {
+        deckThemeContent(DeckThemePreset.StageDark)
+    }
+
+    @Test
+    fun deckThemeDialogContentInLightTheme(): Unit = runSpectreTest(timeout = 150.seconds) {
+        deckThemeContent(DeckThemePreset.KeynoteLight)
+    }
+
+    /**
+     * The dialog's content on the Foundation deck (#194). The deck writes out every preset colour, so
+     * no colour has a modified dot. Every swatch is ringed. Type lists every role with a family control.
+     * The `Theme [Dark | Light]` switch flips the active theme, and the stage behind the dialog with it.
+     */
+    private suspend fun deckThemeContent(preset: DeckThemePreset) {
+        val theme = themeName(preset)
+        with(launch(preset, "deck-theme-content-$theme")) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            focusStage()
+            inputFor(window).tap(KeyEvent.VK_F7)
+            val dialog = awaitDialog(DECK_THEME_DIALOG_TITLE)
+            awaitFocusInside(dialog)
+
+            // Colors: ringed swatches, and no dot on a colour that equals the preset.
+            for (token in listOf("background", "surface", "border", "accent")) {
+                automator.waitForNode(tag = "ciacola-doc-theme-color-swatch-$token", timeout = 5.seconds)
+            }
+            val colorDots = automator.allNodes().filter { node ->
+                node.testTag?.let { it.startsWith("ciacola-doc-theme-color-reset-") && it.endsWith("-modified-dot") } == true
+            }
+            assertTrue(colorDots.isEmpty(), "no theme colour differs from its preset: ${colorDots.map { it.testTag }}")
+            captureDialog(dialog, "deck-theme-colors-$theme")
+
+            // Type: the role list and the family control.
+            clickNode(dialog, "ciacola-doc-theme-tab-typography")
+            automator.waitForNode(tag = "ciacola-doc-theme-type-roles", timeout = 5.seconds)
+            clickNode(dialog, "ciacola-doc-theme-type-role-heading")
+            automator.waitUntil(description = "Heading is the selected role", timeout = 5.seconds) {
+                themeController.selectedTypographyRole == "heading"
+            }
+            automator.waitForNode(tag = "ciacola-doc-theme-typo-family", timeout = 5.seconds)
+            captureDialog(dialog, "deck-theme-type-$theme")
+
+            // The Light/Dark switch flips the active theme, and the stage follows it.
+            val startTheme = onUi { themeController.activeThemeName }
+            val pair = assertNotNull(onUi { themeController.themePreviewPair() }, "Foundation has a dark and a light theme")
+            val toLight = startTheme != pair.light
+            val stageBefore = stageLuminance()
+            clickNode(dialog, if (toLight) "ciacola-doc-theme-preview-light" else "ciacola-doc-theme-preview-dark")
+            val target = if (toLight) pair.light else pair.dark
+            automator.waitUntil(description = "the switch selects '$target'", timeout = 5.seconds) {
+                themeController.activeThemeName == target
+            }
+            settle()
+            val stageAfter = stageLuminance()
+            if (toLight) {
+                assertTrue(stageAfter > stageBefore + 0.2, "the stage turns light: $stageBefore -> $stageAfter")
+            } else {
+                assertTrue(stageAfter < stageBefore - 0.2, "the stage turns dark: $stageBefore -> $stageAfter")
+            }
+            assertFalse(onUi { store.canUndo }, "switching the preview is not an edit")
+            captureDialog(dialog, "deck-theme-preview-$target-$theme")
+
+            inputFor(dialog).tap(KeyEvent.VK_ESCAPE)
+            awaitClosed(dialog, DECK_THEME_DIALOG_TITLE)
+        }
+    }
+
+    private suspend fun QaStudio.clickNode(dialog: ComposeDialog, tag: String) {
+        val node = automator.waitForNode(tag = tag, timeout = 5.seconds)
+        val center = checkNotNull(node.centerOnScreen) { "$tag has no bounds" }
+        val input = inputFor(dialog)
+        input.mouseMove(center.x, center.y)
+        input.mousePress()
+        input.mouseRelease()
+        settle()
+    }
+
+    /** The mean luminance (0 to 1) of the middle of the Studio window, where the stage is. */
+    private suspend fun QaStudio.stageLuminance(): Double {
+        val image = screenshot()
+        val x0 = image.width * 3 / 10
+        val y0 = image.height * 3 / 10
+        var sum = 0.0
+        var count = 0
+        for (y in y0 until image.height * 6 / 10 step 4) {
+            for (x in x0 until image.width * 7 / 10 step 4) {
+                val rgb = image.getRGB(x, y)
+                sum += (0.2126 * ((rgb shr 16) and 0xFF) + 0.7152 * ((rgb shr 8) and 0xFF) + 0.0722 * (rgb and 0xFF)) / 255.0
+                count++
+            }
+        }
+        return sum / count
     }
 
     private fun themeName(preset: DeckThemePreset) = if (preset == DeckThemePreset.KeynoteLight) "light" else "dark"

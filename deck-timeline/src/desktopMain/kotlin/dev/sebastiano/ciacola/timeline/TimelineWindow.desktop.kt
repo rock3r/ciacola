@@ -199,7 +199,7 @@ class DocumentTimelineWindow(
     bottomDockHeaderTrailing: (@Composable () -> Unit)? = null,
     /** When non-null, the bottom dock shows this (e.g. Issues) instead of the timeline tracks. */
     alternateBottomContent: (@Composable () -> Unit)? = null,
-    /** Full-window overlay drawn above all Studio chrome (e.g. the App Bar Theme sheet). */
+    /** Full-window overlay drawn above all Studio chrome (e.g. the Deck Theme dialog). */
     fullWindowOverlayContent: (@Composable () -> Unit)? = null,
     /** When `false` (e.g. Present mode), the slide renders full-bleed with zero Studio chrome. */
     showStudioChrome: Boolean = true,
@@ -218,7 +218,7 @@ class DocumentTimelineWindow(
 
     /**
      * When `true`, the window never pulls focus back to the stage (text input, or focus on Studio
-     * chrome rendered outside this decorator: App Bar, Theme sheet, Issues dock).
+     * chrome rendered outside this decorator: App Bar, Deck Theme dialog, Issues dock).
      */
     var suppressFocusRecoveryProvider: () -> Boolean = { this@DocumentTimelineWindow.suppressShortcutsProvider() }
 
@@ -280,7 +280,7 @@ class DocumentTimelineWindow(
     /** Called when focus enters or leaves the bottom dock's [alternateBottomContent], its header included. */
     var onAlternateBottomFocusChanged: ((hasFocus: Boolean) -> Unit)? = null
 
-    /** Full-window overlay drawn above all Studio chrome (e.g. the App Bar Theme sheet). */
+    /** Full-window overlay drawn above all Studio chrome (e.g. the Deck Theme dialog). */
     var fullWindowOverlayContent: (@Composable () -> Unit)? by mutableStateOf(fullWindowOverlayContent)
 
     /** When `false` (e.g. Present mode), the slide renders full-bleed with zero Studio chrome. */
@@ -365,7 +365,7 @@ class DocumentTimelineWindow(
         val stage = remember { movableContentOf { currentContent() } }
 
         val suppressFocusRecovery = suppressFocusRecoveryProvider()
-        // Keyed on the suppression too: closing chrome that held focus (Theme sheet via Esc/F7)
+        // Keyed on the suppression too: closing chrome that held focus (the Deck Theme dialog via Esc/F7)
         // re-runs recovery and returns focus to the stage.
         LaunchedEffect(hideChrome, subtreeHasFocus, overviewOpen, suppressFocusRecovery) {
             if (!subtreeHasFocus && !overviewOpen && !suppressFocusRecoveryProvider()) {

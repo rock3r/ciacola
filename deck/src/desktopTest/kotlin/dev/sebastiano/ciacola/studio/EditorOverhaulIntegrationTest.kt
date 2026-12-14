@@ -153,7 +153,7 @@ class EditorOverhaulIntegrationTest {
                         studioWindow.dockedInStoryWindow = false
                         elementController.cancelInlineTextEdit()
                         elementController.selectNode(null)
-                        // Production wiring also records Present mode, closing the Theme sheet / Issues dock.
+                        // Production wiring also records Present mode, closing the Deck Theme dialog / Issues dock.
                         workspace.markPresentMode()
                     },
                 )
@@ -220,11 +220,11 @@ class EditorOverhaulIntegrationTest {
         assertTrue(onAllNodesWithTag("ciacola-studio-tab-theme").fetchSemanticsNodes().isEmpty())
         assertTrue(onAllNodesWithTag("ciacola-studio-tab-lint").fetchSemanticsNodes().isEmpty())
 
-        // 3. Open the deck Theme sheet (F7), update dark theme canvas color, and undo via workspace.undo().
+        // 3. Open the Deck Theme dialog (F7), update dark theme canvas color, and undo via workspace.undo().
         runOnIdle { workspace.toggleDesignSystemEditor() }
         waitForIdle()
         assertTrue(workspace.themeSheetOpen)
-        assertEquals(StudioInspectorTab.Design, workspace.activeTab, "Theme sheet must not hijack the inspector tabs")
+        assertEquals(StudioInspectorTab.Design, workspace.activeTab, "Deck Theme dialog must not hijack the inspector tabs")
 
         runOnIdle {
             themeController.setThemeColor("background", "#101928")
