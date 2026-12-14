@@ -77,4 +77,26 @@ class DeliverySegmenterTest {
         assertEquals(true, FragmentProvenance.parseAddress("-a#0")?.isExit)
         assertEquals("-a", FragmentProvenance.parseAddress("-a#0", allowExitPrefix = false)?.tokenText)
     }
+
+    @Test
+    fun aRemovedDelayNamesAHyphenLeadingDeliveryWordAsWrittenAndAMorphExitAsLeaving() {
+        // Deleting the delivery word "-a" names it "-a", not a leaving "a".
+        val delivery = FragmentProvenance.remapForRangeEdit(
+            oldText = "-a b",
+            edit = TextRangeEdit(start = 0, removedLength = 3, insertedText = ""),
+            manual = mapOf("-a#0" to 250),
+            by = DeliveryBy.Word,
+        )
+        assertEquals(listOf("“-a”"), delivery.notices.map { it.fragmentName })
+
+        // A Magic Move exit key keeps its meaning: the leaving word "a".
+        val morph = FragmentProvenance.remapForWholeReplacement(
+            oldText = "a a",
+            newText = "c",
+            manual = mapOf("-a#1" to 250),
+            by = MorphBy.Word,
+            editingExitSource = true,
+        )
+        assertEquals(listOf("“a” (2nd, leaving)"), morph.notices.map { it.fragmentName })
+    }
 }

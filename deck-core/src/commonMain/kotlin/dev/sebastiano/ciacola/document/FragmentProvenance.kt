@@ -31,6 +31,11 @@ data class TextRangeEdit(
 data class ManualDelayRemapNotice(
     val oldAddress: String,
     val reason: String,
+    /**
+     * Whether a leading `-` in [oldAddress] marks a Magic Move exit fragment. Only Morph keys have
+     * exit fragments; a delivery key such as `-a#0` names the word `-a` itself.
+     */
+    val allowExitPrefix: Boolean = true,
 ) {
     /**
      * The fragment as the author reads it: `“word”`, `“word” (2nd)` for a later occurrence, or
@@ -39,7 +44,7 @@ data class ManualDelayRemapNotice(
      */
     val fragmentName: String
         get() {
-            val parsed = FragmentProvenance.parseAddress(oldAddress) ?: return "a fragment"
+            val parsed = FragmentProvenance.parseAddress(oldAddress, allowExitPrefix) ?: return "a fragment"
             val details = buildList {
                 if (parsed.occurrence > 0) add(ordinal(parsed.occurrence + 1))
                 if (parsed.isExit) add("leaving")
@@ -148,6 +153,7 @@ object FragmentProvenance {
             if (oldToken == null) {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
+                    allowExitPrefix = by is MorphBy,
                     reason = "Fragment '$rawKey' was not present in the previous text and was removed.",
                 )
                 continue
@@ -157,6 +163,7 @@ object FragmentProvenance {
             if (mappedRange == null) {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
+                    allowExitPrefix = by is MorphBy,
                     reason = "Edit overlapped fragment '$rawKey'; manual delay removed.",
                 )
                 continue
@@ -169,6 +176,7 @@ object FragmentProvenance {
             } else {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
+                    allowExitPrefix = by is MorphBy,
                     reason = "Re-tokenization changed fragment boundaries or text for '$rawKey'; manual delay removed.",
                 )
             }
@@ -211,6 +219,7 @@ object FragmentProvenance {
             } else {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
+                    allowExitPrefix = by is MorphBy,
                     reason = "Whole-text replacement cannot preserve provenance for '$rawKey' " +
                         "(occurrences: old=$oldCount, new=$newCount); manual delay removed.",
                 )
