@@ -188,7 +188,7 @@ object MotionPresetDeclarations {
             supportedNodeKinds = setOf(NodeKind.Text),
             supportsPieceDelivery = true,
             args = listOf(
-                ParamSpec.StringParam("fonts", label = "Font families (comma-separated deck fonts)", defaultValue = ""),
+                ParamSpec.StringParam("fonts", label = "Font families", defaultValue = ""),
                 ParamSpec.FloatParam("swaps", label = "Font swaps per piece", defaultValue = 8f, range = 1f..200f, step = 1f),
                 ParamSpec.FloatParam("lockAt", label = "Locked by (share of piece)", defaultValue = 0.85f, range = 0.05f..1f, step = 0.05f),
                 ParamSpec.FloatParam("fadeWindow", label = "Fade share", defaultValue = 0.1f, range = 0f..1f, step = 0.05f),
