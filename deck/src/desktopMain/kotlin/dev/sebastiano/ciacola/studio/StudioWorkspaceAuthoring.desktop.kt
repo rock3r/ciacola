@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.timeline.requestAddTransition
 import dev.sebastiano.ciacola.timeline.transitionAfter
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.cueReplanSince
 import dev.sebastiano.ciacola.timeline.pruneMissingSelection
 import java.awt.FileDialog
 import java.awt.Frame
@@ -221,7 +222,9 @@ internal fun StudioWorkspaceController.addBuildStepImpl(): Boolean {
     if (store.isReadOnly) return false
     val slideId = timelineController.currentPresentedSlideId ?: return false
     val steps = store.document.slides.firstOrNull { it.id == slideId }?.beats?.size ?: return false
-    return timelineController.insertBeat(slideId, steps)
+    val before = timelineController.refreshSnapshot()
+    // The new step and the slides after it move in one frame; the cue shows where the step went (#514).
+    return timelineController.insertBeat(slideId, steps).also { added -> if (added) timelineController.cueReplanSince(before) }
 }
 
 internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
@@ -254,8 +257,10 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
     if (cancelAnyActiveGesture()) return true
     if (!store.canUndo) return false
     val undone = store.document
+    val before = timelineController.refreshSnapshot()
     store.undo()
-    timelineController.refreshSnapshot()
+    // Re-plans now, and shows a cue on the build steps the undo changed, if any (#514).
+    timelineController.cueReplanSince(before)
     pruneSelectionAfterHistoryChange(undoneDocument = undone)
     dismissEditNotice()
     return true
@@ -265,8 +270,9 @@ internal fun StudioWorkspaceController.redoImpl(): Boolean {
     if (elementController.inlineEditingNodeId != null) return false
     elementController.commitLiveTextEdit()
     if (!store.canRedo) return false
+    val before = timelineController.refreshSnapshot()
     store.redo()
-    timelineController.refreshSnapshot()
+    timelineController.cueReplanSince(before)
     pruneSelectionAfterHistoryChange(undoneDocument = null)
     dismissEditNotice()
     return true

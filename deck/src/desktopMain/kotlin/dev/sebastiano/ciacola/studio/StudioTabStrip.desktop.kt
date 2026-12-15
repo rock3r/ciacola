@@ -9,6 +9,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -17,8 +21,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.StudioChangeCue
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
+import dev.sebastiano.ciacola.ui.studioChangeCueAccent
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.SimpleTabContent
 import org.jetbrains.jewel.ui.component.TabData
@@ -38,6 +44,8 @@ internal class StudioTab(
     val shortcut: String? = null,
     /** Extra test tags that resolve to this tab, for automation written against older tag names. */
     val aliasTags: List<String> = emptyList(),
+    /** A change cue on this tab (#514), or `null`. The strip draws it over the whole tab, above the underline. */
+    val cue: StudioChangeCue<*>? = null,
     val onClick: () -> Unit,
 )
 
@@ -63,13 +71,15 @@ internal fun StudioTabStrip(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val selectedIndex = tabs.indexOfFirst { it.selected }
+    val cueAccent = studioChangeCueAccent()
     val data = tabs.map { tab ->
         TabData.Default(
             selected = tab.selected,
             closable = false,
             onClick = tab.onClick,
             content = { state ->
-                Box {
+                val cue = tab.cue
+                Box(if (cue == null) Modifier else Modifier.tabChangeCue(cue, cueAccent, style.metrics)) {
                     // Hidden after a click until the pointer leaves the tab, so it never lingers over
                     // the pane the click just opened (#199).
                     ShortcutTooltip(tab.tooltip, tab.shortcut, hideAfterClick = true) {
@@ -97,6 +107,24 @@ internal fun StudioTabStrip(
                 .testTag(testTag),
         )
     }
+}
+
+/**
+ * Draws [cue] over the whole tab that holds this content: Jewel pads the content inside the tab, so
+ * the fill reaches out by the tab's padding and stops above the selection underline. It only draws.
+ */
+private fun Modifier.tabChangeCue(cue: StudioChangeCue<*>, accent: Color, metrics: TabMetrics): Modifier = drawBehind {
+    val alpha = cue.alpha
+    if (alpha <= 0f) return@drawBehind
+    val left = metrics.tabPadding.calculateLeftPadding(layoutDirection).toPx()
+    val right = metrics.tabPadding.calculateRightPadding(layoutDirection).toPx()
+    val tabHeight = metrics.tabHeight.toPx()
+    val top = (size.height - tabHeight) / 2f
+    drawRect(
+        color = accent.copy(alpha = StudioChangeCue.FILL_ALPHA * alpha),
+        topLeft = Offset(-left, top),
+        size = Size(size.width + left + right, tabHeight - metrics.underlineThickness.toPx()),
+    )
 }
 
 /** [this] style with tabs [height] tall: Jewel's default tab is 40dp, taller than Studio's panel headers. */

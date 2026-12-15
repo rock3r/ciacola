@@ -78,6 +78,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.MeasuredMaxWidth
+import dev.sebastiano.ciacola.ui.StudioChangeCueDriver
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.measureMaxWidth
@@ -85,6 +86,7 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rovingFocusItem
+import dev.sebastiano.ciacola.ui.studioChangeCueAccent
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
@@ -239,12 +241,16 @@ internal fun TimelineHeaderBand(
     // Which ticks and seams are composed, and where the Add Beat button fits, depend on the band's
     // width. It comes from the layout pass (#236) instead of a BoxWithConstraints subcomposition.
     val bandWidth = remember { MeasuredMaxWidth() }
+    // Add Build Step, Undo and Redo re-plan the steps; a soft fill shows which ones changed (#514).
+    StudioChangeCueDriver(controller.replanCue)
+    val cueAccent = studioChangeCueAccent()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(HEADER_BAND_HEIGHT)
             .background(colors.panelBackground)
             .clipToBounds()
+            .timelineReplanCue(controller.replanCue, cueAccent, BEAT_TICK_HIT_WIDTH) { viewport.xForTime(it, surface) }
             .let { base ->
                 if (handleScrollEvents) {
                     base.timelineScrollAndZoom(

@@ -90,8 +90,15 @@ timeline, app bar, popups, and keyboard flows.
     as the lexed code preview) and warm them off the UI thread after startup.
   - Read text styles through `JewelTheme.typography`: `CiacolaJewelTheme` caches them per theme. Do not call
     Jewel's `createDefaultTextStyle` in a composable, because it reads the font file each time.
-- **Left for later:** a cue for an inspector tab swap after a timeline click, and for a timeline re-plan after Add
-  Build Step or Undo. Review them after the talk, with the shared motion values.
+- **A change the user did not make in place gets a change cue.** `StudioChangeCue` (`deck-core`,
+  `ui/StudioChangeCue.desktop.kt`) is a soft fill in the Jewel focus colour that fades in, holds and fades out. It
+  only draws: no layout change, nothing moves under the pointer. Studio uses it in two places:
+  - A timeline click that swaps the inspector from Design to Animate cues the Animate tab. A click with Animate
+    already open, a tab chosen directly, and a click outside Edit show no cue.
+  - Add Build Step, Undo and Redo cue the build steps they re-plan in the timeline header band
+    (`DocumentTimelineController.cueReplanSince`). A slide that only moved in time is not cued. Edits made in the
+    timeline itself show no cue.
+  Do not use the cue for changes the user makes in place, and do not animate the panels instead.
 
 ## Jewel-First Build Check
 
@@ -166,10 +173,12 @@ keeps its own motion in the deck theme.
 | `Layout` | `tween(200, FastOutSlowInEasing)` | Timeline and list scrolls that Studio starts, not the user |
 | `Affordance` | `spring(0.56f, 420f)` | A small control that grows under the pointer. Never a panel |
 | `HoverIntentMs` | 150 ms | How long the pointer rests before a hover starts a stage preview |
+| `ChangeCueHoldMs` | 600 ms | How long a change cue stays at full strength between its `Quick` fades |
 
 **Read the values from `LocalStudioMotion.current`, never from `StudioMotion` directly.** Each window root
 (`CiacolaJewelWindow`, `CiacolaDialogWindow`) calls `ProvideStudioMotion`. With Reduce motion on, it provides
-`StudioMotion.Reduced`, where every spec is `snap()`, so a call site never checks Reduce motion itself. Motion that is
+`StudioMotion.Reduced`, where every spec is `snap()`, so a call site never checks Reduce motion itself. A change
+cue then shows still for `ChangeCueHoldMs`, with no fade. Motion that is
 not a spec reads `isReduced`: the reload border sweep shows a still border instead. `HoverIntentMs` is a delay, not
 a motion, so it stays the same. For a program-started scroll of a lazy list, use `LazyListState.studioScrollToItem`.
 For a program-started timeline zoom, Fit or horizontal scroll, wrap the viewport call in

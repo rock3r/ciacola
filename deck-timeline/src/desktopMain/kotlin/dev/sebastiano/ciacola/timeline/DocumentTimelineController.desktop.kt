@@ -23,6 +23,7 @@ import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.ui.StudioChangeCue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 
@@ -299,6 +300,9 @@ class DocumentTimelineController(
      * the keyboard. The Studio opens the Animate inspector on it (#171).
      */
     var onPointerSelection: (() -> Unit)? = null
+
+    /** The cue on build steps that a re-plan changed ([cueReplanSince], #514). The header band draws it. */
+    val replanCue: StudioChangeCue<List<TimelineCueSpan>> = StudioChangeCue()
 
     /**
      * Opens the Add Animation menu for a node, as `⇧⌘A` does: the Studio wires it to switch to the

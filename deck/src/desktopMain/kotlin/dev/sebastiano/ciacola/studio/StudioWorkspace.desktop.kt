@@ -31,6 +31,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.InspectorSectionState
 import dev.sebastiano.ciacola.ui.PendingTextEdits
+import dev.sebastiano.ciacola.ui.StudioChangeCue
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -172,6 +173,9 @@ class StudioWorkspaceController(
     var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
 
     var activeTab: StudioInspectorTab by mutableStateOf(StudioInspectorTab.Design)
+
+    /** The cue on the inspector tab that a timeline click opened, so the swap is not silent (#514). */
+    val inspectorTabCue: StudioChangeCue<StudioInspectorTab> = StudioChangeCue()
 
     /** Collapsed and expanded inspector sections, by section id, shared by the Design and Animate tabs. */
     val inspectorSections: InspectorSectionState = InspectorSectionState()
@@ -507,8 +511,8 @@ class StudioWorkspaceController(
         tl.onRedoRequest = { redo() }
         tl.onBeforeBeginGesture = { commitOtherActiveGestures(except = tl) }
         // A build, beat or transition clicked in the timeline is edited in Animate; stage
-        // selections leave the tab alone (#171).
-        tl.onPointerSelection = { if (mode == StudioMode.Edit) activeTab = StudioInspectorTab.Animate }
+        // selections leave the tab alone (#171). When the click swaps the tab, the tab shows a cue (#514).
+        tl.onPointerSelection = { if (mode == StudioMode.Edit) showTabWithCue(StudioInspectorTab.Animate) }
         tl.onAddAnimationRequest = { nodeId -> openAddAnimationForNode(nodeId) }
         registerSlideMenus()
         el.onUndoRequest = { undo() }
@@ -590,6 +594,13 @@ class StudioWorkspaceController(
 
     val saveState: StudioSaveState
         get() = studioSaveStateFor(store)
+
+    /** Shows [tab] for a change the user made somewhere else, with a cue on the tab when it changes. */
+    private fun showTabWithCue(tab: StudioInspectorTab) {
+        if (activeTab == tab) return
+        activeTab = tab
+        inspectorTabCue.show(tab)
+    }
 
     fun selectTabInStudio(tab: StudioInspectorTab) {
         val tw = timelineWindow
