@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.TextFormat
 import dev.sebastiano.ciacola.document.TextFormatToggle
+import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRoleBase
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
@@ -49,6 +50,9 @@ internal interface InPlaceFormatTarget {
 
     /** The pending style for [toggle] at the caret, or `null` when typing there keeps the text's style. */
     fun pendingAt(toggle: TextFormatToggle): Boolean?
+
+    /** The pending colour, size or font of [kind] at a collapsed caret, or `null`. */
+    fun pendingValue(kind: Class<out TextFormat>): TextFormat?
 
     /** The text block and the selection (the caret when collapsed), in the overlay's pixels. */
     fun bounds(): Pair<Rect, Rect?>?
@@ -133,7 +137,7 @@ internal class StageTextToolbarState(val controller: DocumentElementInspectorCon
 }
 
 /** The pickers of the floating text toolbar, in toolbar order. */
-internal enum class TextToolbarPicker { Style, Font, Size, Color }
+internal enum class TextToolbarPicker { Style, Font, Size, Color, Overflow }
 
 /**
  * The toolbars on screen, one per element controller, so a host's keymap bindings (Studio's Story
@@ -284,9 +288,9 @@ internal data class TextToolbarValues(
 
     companion object {
         /**
-         * The values over `[start, end)` of [payload]. An empty range is the caret: the on/off formats
-         * show what typing there gets ([pendingAt] first), and colour, size and font show the whole
-         * text, which is what they change from a caret.
+         * The values over `[start, end)` of [payload]. An empty range is the caret: every format shows
+         * what typing there gets ([pendingAt] and [pendingValue] first, then the character before the
+         * caret, or the first one at the start).
          */
         fun of(
             payload: TextPayload,
@@ -296,7 +300,19 @@ internal data class TextToolbarValues(
             blockSize: Double,
             blockFont: String?,
             pendingAt: (TextFormatToggle) -> Boolean? = { null },
+            pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
         ): TextToolbarValues {
+            val length = payload.value.plainText.length
+            // What typing at a caret inherits: the character before it, or the first one at the start.
+            val (from, to) = when {
+                start != end || length == 0 -> start to end
+                start > 0 -> start - 1 to start
+                else -> 0 to 1
+            }
+            fun <T> values(kind: Class<out TextFormat>, pendingOf: (TextFormat) -> T, pick: (TextRun) -> T): List<T> {
+                val pendingFormat = if (start == end) pendingValue(kind) else null
+                return if (pendingFormat != null) listOf(pendingOf(pendingFormat)) else RichTextFormatEdits.valuesOver(payload, from, to, pick)
+            }
             fun state(toggle: TextFormatToggle): FormatState {
                 if (start == end) {
                     val on = pendingAt(toggle) ?: RichTextFormatEdits.isApplied(payload, start, end, toggle, role)
@@ -310,9 +326,9 @@ internal data class TextToolbarValues(
                 underline = state(TextFormatToggle.Underline),
                 strike = state(TextFormatToggle.Strike),
                 style = payload.style,
-                colors = RichTextFormatEdits.valuesOver(payload, start, end) { it.color ?: payload.color },
-                sizes = RichTextFormatEdits.valuesOver(payload, start, end) { it.size ?: blockSize },
-                fonts = RichTextFormatEdits.valuesOver(payload, start, end) { it.font ?: blockFont },
+                colors = values(TextFormat.Color::class.java, { (it as TextFormat.Color).value ?: payload.color }) { it.color ?: payload.color },
+                sizes = values(TextFormat.Size::class.java, { (it as TextFormat.Size).value ?: blockSize }) { it.size ?: blockSize },
+                fonts = values(TextFormat.Font::class.java, { (it as TextFormat.Font).value ?: blockFont }) { it.font ?: blockFont },
             )
         }
     }
@@ -325,12 +341,13 @@ internal fun toolbarValuesFor(
     start: Int,
     end: Int,
     pendingAt: (TextFormatToggle) -> Boolean? = { null },
+    pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
 ): TextToolbarValues {
     val theme = resolveDeckTheme(doc)
     val overrides = DocumentThemeResolver.resolveThemeSpec(doc).typography
     val metrics = resolveTextMetrics(payload, theme, overrides)
     val role = resolveTextRoleBase(payload, theme, overrides)
-    return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, pendingAt)
+    return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, pendingAt, pendingValue)
 }
 
 /**

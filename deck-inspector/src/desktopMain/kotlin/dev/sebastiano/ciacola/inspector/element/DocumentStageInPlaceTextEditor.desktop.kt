@@ -206,14 +206,19 @@ internal fun DocumentStageInPlaceTextEditor(
         }
     }
 
-    // The toolbar's colour, size, font and style: on the selection, or on the whole text at a collapsed caret.
+    // The toolbar's colour, size, font and style on the selection. At a collapsed caret, colour, size and
+    // font set the style of the next text typed (as the format keys do); a style is always for the whole block.
     fun applyFormat(format: TextFormat) {
         flushPreview()
         val payload = controller.inlineEditingPayload() ?: return
         val text = state.text.toString()
         if (payload.value.plainText != text) return
         val sel = heldSelection ?: state.selection
-        if (sel.collapsed) session.format(text, sel, 0, text.length, format, role(payload)) else session.format(text, sel, sel.min, sel.max, format, role(payload))
+        when {
+            format is TextFormat.Style -> session.format(text, sel, 0, text.length, format, role(payload))
+            sel.collapsed -> session.setPending(format, sel.start)
+            else -> session.format(text, sel, sel.min, sel.max, format, role(payload))
+        }
     }
 
     // Esc, ⌘⏎, Tab away or a click elsewhere: the typed text is kept, and the node stays selected.
@@ -281,6 +286,8 @@ internal fun DocumentStageInPlaceTextEditor(
                 override fun toggle(toggle: TextFormatToggle) = toggleSelection(toggle)
                 override fun apply(format: TextFormat) = applyFormat(format)
                 override fun pendingAt(toggle: TextFormatToggle): Boolean? = selection.let { session.pendingAt(toggle, it.start).takeIf { _ -> it.collapsed } }
+                override fun pendingValue(kind: Class<out TextFormat>): TextFormat? =
+                    selection.let { session.pendingValueAt(kind, it.start).takeIf { _ -> it.collapsed } }
                 override fun holdSelection() {
                     heldSelection = state.selection
                 }

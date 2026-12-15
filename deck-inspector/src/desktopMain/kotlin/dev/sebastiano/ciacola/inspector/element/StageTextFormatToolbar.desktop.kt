@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -72,28 +73,59 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.PopupContainer
+import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.MenuScope
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icon.IconKey
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.icon.PathIconKey
 import org.jetbrains.jewel.ui.theme.popupContainerStyle
 
 /** Text sizes the Size picker offers, in document units, besides the style's own size. */
 internal val TEXT_TOOLBAR_SIZES: List<Double> = listOf(12.0, 16.0, 20.0, 24.0, 28.0, 32.0, 40.0, 48.0, 56.0, 64.0, 72.0, 80.0, 96.0, 120.0, 144.0, 180.0)
 
-/** The toolbar's controls in focus order: one Tab stop, the arrow keys move between them. */
-internal enum class TextToolbarItem(val picker: TextToolbarPicker? = null, val toggle: TextFormatToggle? = null) {
-    Style(picker = TextToolbarPicker.Style),
-    Font(picker = TextToolbarPicker.Font),
-    Size(picker = TextToolbarPicker.Size),
-    Bold(toggle = TextFormatToggle.Bold),
-    Italic(toggle = TextFormatToggle.Italic),
-    Underline(toggle = TextFormatToggle.Underline),
-    Strike(toggle = TextFormatToggle.Strike),
-    Color(picker = TextToolbarPicker.Color),
+/**
+ * The toolbar's controls in focus order: one Tab stop, the arrow keys move between them. [width] is
+ * the control's width in dp; [More] holds the pickers that do not fit on a narrow stage.
+ */
+internal enum class TextToolbarItem(val width: Float, val picker: TextToolbarPicker? = null, val toggle: TextFormatToggle? = null) {
+    More(24f, picker = TextToolbarPicker.Overflow),
+    Style(116f, picker = TextToolbarPicker.Style),
+    Font(128f, picker = TextToolbarPicker.Font),
+    Size(76f, picker = TextToolbarPicker.Size),
+    Bold(24f, toggle = TextFormatToggle.Bold),
+    Italic(24f, toggle = TextFormatToggle.Italic),
+    Underline(24f, toggle = TextFormatToggle.Underline),
+    Strike(24f, toggle = TextFormatToggle.Strike),
+    Color(44f, picker = TextToolbarPicker.Color),
+}
+
+/** The pickers that move into the More menu when the stage is narrow, in the order they move. */
+internal val TEXT_TOOLBAR_OVERFLOW_ORDER: List<TextToolbarItem> = listOf(TextToolbarItem.Style, TextToolbarItem.Font, TextToolbarItem.Size)
+
+private const val TOOLBAR_GAP_DP = 4f
+private const val TOOLBAR_CHROME_DP = 10f // Padding on both sides, plus the border.
+
+/** The toolbar's width in dp with [items] in it. */
+internal fun textToolbarWidth(items: List<TextToolbarItem>): Float =
+    TOOLBAR_CHROME_DP + items.sumOf { it.width.toDouble() }.toFloat() + TOOLBAR_GAP_DP * (items.size - 1).coerceAtLeast(0)
+
+/**
+ * The controls the toolbar shows on a stage [availableDp] wide. When they do not all fit, Style,
+ * then Font, then Size move into a More button at the start, so Bold, Italic, Underline,
+ * Strikethrough and Color stay visible as long as possible.
+ */
+internal fun textToolbarItems(availableDp: Float): List<TextToolbarItem> {
+    val all = TextToolbarItem.entries - TextToolbarItem.More
+    for (hidden in 0..TEXT_TOOLBAR_OVERFLOW_ORDER.size) {
+        val moved = TEXT_TOOLBAR_OVERFLOW_ORDER.take(hidden)
+        val items = if (hidden == 0) all else listOf(TextToolbarItem.More) + (all - moved.toSet())
+        if (textToolbarWidth(items) <= availableDp || hidden == TEXT_TOOLBAR_OVERFLOW_ORDER.size) return items
+    }
+    return all
 }
 
 /** Icons for the on/off formats. Jewel's `AllIconsKeys` has none: they are 16×16 SVGs in `resources/icons/textformat`. */
@@ -179,7 +211,7 @@ internal fun StageTextFormatToolbar(
     val revision = editor?.revision ?: 0
     val values = remember(doc, payload, range, revision) {
         val (start, end) = if (range != null) range.min to range.max else 0 to payload.value.plainText.length
-        toolbarValuesFor(doc, payload, start, end) { editor?.pendingAt(it) }
+        toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, { editor?.pendingValue(it) })
     }
 
     val density = LocalDensity.current
@@ -196,7 +228,8 @@ internal fun StageTextFormatToolbar(
     val roving = rememberRovingFocusState()
     val ring = rememberAccessibleFocusRingColor()
     val windowInfo = LocalWindowInfo.current
-    val items = TextToolbarItem.entries
+    val items = textToolbarItems(with(density) { stageSize.width.toDp() }.value - 2 * with(density) { margin.toDp() }.value)
+    val overflowed = TEXT_TOOLBAR_OVERFLOW_ORDER.filter { it !in items }.mapNotNull { it.picker }
 
     fun run(item: TextToolbarItem) {
         val picker = item.picker
@@ -253,67 +286,108 @@ internal fun StageTextFormatToolbar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        fun item(index: Int) = Modifier.rovingFocusItem(roving, index, ring)
+        fun item(entry: TextToolbarItem) = Modifier.rovingFocusItem(roving, items.indexOf(entry), ring).width(entry.width.dp)
         val styleLabel = humanizeTokenKey(values.style ?: "body")
-        PickerWithMenu(state, TextToolbarPicker.Style, item(0).width(116.dp), "Text style: $styleLabel", "style", menu = {
-            ToolbarMenu(state, ::closePicker, "style") {
-                for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
-                    selectableItem(selected = (values.style ?: "body") == role, onClick = { pick(TextFormat.Style(role)) }) {
-                        Text(humanizeTokenKey(role), style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-style-choice-$role"))
+        val menus = mapOf<TextToolbarPicker, @Composable () -> Unit>(
+            TextToolbarPicker.Style to {
+                ToolbarMenu(state, TextToolbarPicker.Style, ::closePicker, "style") {
+                    for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
+                        selectableItem(selected = (values.style ?: "body") == role, onClick = { pick(TextFormat.Style(role)) }) {
+                            Text(humanizeTokenKey(role), style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-style-choice-$role"))
+                        }
                     }
                 }
-            }
-        }) {
-            Text(styleLabel, style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        }
-        PickerWithMenu(state, TextToolbarPicker.Font, item(1).width(128.dp), "Font: ${fontLabel(values.fonts)}", "font", menu = {
-            val declared = DeckFontFamilyChoices.declaredFamilies(doc.fonts)
-            val single = values.fonts.singleOrNull()
-            val choices = DeckFontFamilyChoices.choices(declared, values.fonts.filterNotNull())
-            ToolbarMenu(state, ::closePicker, "font") {
-                selectableItem(selected = values.fonts == listOf(null), onClick = { pick(TextFormat.Font(null)) }) {
-                    Text(THEME_FONT, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-default"))
-                }
-                if (choices.isNotEmpty()) separator()
-                for (family in choices) {
-                    selectableItem(selected = single != null && DeckFontFamilyChoices.sameFamily(single, family), onClick = { pick(TextFormat.Font(family)) }) {
-                        Text(family, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-$family"))
+            },
+            TextToolbarPicker.Font to {
+                val declared = DeckFontFamilyChoices.declaredFamilies(doc.fonts)
+                val single = values.fonts.singleOrNull()
+                val choices = DeckFontFamilyChoices.choices(declared, values.fonts.filterNotNull())
+                ToolbarMenu(state, TextToolbarPicker.Font, ::closePicker, "font") {
+                    selectableItem(selected = values.fonts == listOf(null), onClick = { pick(TextFormat.Font(null)) }) {
+                        Text(THEME_FONT, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-default"))
+                    }
+                    if (choices.isNotEmpty()) separator()
+                    for (family in choices) {
+                        selectableItem(selected = single != null && DeckFontFamilyChoices.sameFamily(single, family), onClick = { pick(TextFormat.Font(family)) }) {
+                            Text(family, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-font-choice-$family"))
+                        }
                     }
                 }
-            }
-        }) {
-            Text(fontLabel(values.fonts), style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        }
-        PickerWithMenu(state, TextToolbarPicker.Size, item(2).width(76.dp), "Text size: ${sizeLabel(values.sizes)}", "size", menu = {
-            val single = values.sizes.singleOrNull()
-            val sizes = (TEXT_TOOLBAR_SIZES + listOfNotNull(single)).distinct().sorted()
-            ToolbarMenu(state, ::closePicker, "size") {
-                selectableItem(selected = false, onClick = { pick(TextFormat.Size(null)) }) {
-                    Text(STYLE_SIZE, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-default"))
-                }
-                separator()
-                for (s in sizes) {
-                    val label = textSizeLabel(s)
-                    selectableItem(selected = single == s, onClick = { pick(TextFormat.Size(s)) }) {
-                        Text(label, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-$label"))
+            },
+            TextToolbarPicker.Size to {
+                val single = values.sizes.singleOrNull()
+                val sizes = (TEXT_TOOLBAR_SIZES + listOfNotNull(single)).distinct().sorted()
+                ToolbarMenu(state, TextToolbarPicker.Size, ::closePicker, "size") {
+                    selectableItem(selected = false, onClick = { pick(TextFormat.Size(null)) }) {
+                        Text(STYLE_SIZE, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-default"))
+                    }
+                    separator()
+                    for (s in sizes) {
+                        val label = textSizeLabel(s)
+                        selectableItem(selected = single == s, onClick = { pick(TextFormat.Size(s)) }) {
+                            Text(label, style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-text-toolbar-size-choice-$label"))
+                        }
                     }
                 }
-            }
-        }) {
-            Text(sizeLabel(values.sizes), style = inspectorBodyStyle(), maxLines = 1, modifier = Modifier.weight(1f))
-        }
-        for ((i, toggle) in TextFormatToggle.entries.withIndex()) {
-            ToggleButton(toggle, values.stateOf(toggle), item(3 + i)) { state.toggle(toggle) }
-        }
-        PickerWithMenu(state, TextToolbarPicker.Color, item(7).width(44.dp), "Text color: ${colorLabel(values.colors)}", "color", menu = {
-            ToolbarColorPopup(state, values, ::closePicker)
-        }) {
-            val single = values.colors.singleOrNull()
-            if (values.colors.size > 1) {
-                Text("–", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info, modifier = Modifier.weight(1f))
-            } else {
-                val slide = controller.activeSlide()?.palette?.let { doc.palettes[it] }
-                ColorSwatch(DocumentThemeResolver.resolveColor(single ?: "foreground", slide, DocumentThemeResolver.resolveThemeSpec(doc)), 14.dp, tag = "ciacola-text-toolbar-color-swatch")
+            },
+        )
+        val pickerLabels = mapOf(
+            TextToolbarPicker.Style to "Text style: $styleLabel",
+            TextToolbarPicker.Font to "Font: ${fontLabel(values.fonts)}",
+            TextToolbarPicker.Size to "Text size: ${sizeLabel(values.sizes)}",
+        )
+        for (entry in items) {
+            when (entry) {
+                TextToolbarItem.More -> Box(item(entry)) {
+                    IconActionButton(
+                        key = AllIconsKeys.Actions.MoreHorizontal,
+                        contentDescription = "More text formats",
+                        onClick = { state.openPicker = if (state.openPicker == TextToolbarPicker.Overflow) null else TextToolbarPicker.Overflow },
+                        focusable = false,
+                        modifier = Modifier.size(ToggleSize).testTag("ciacola-text-toolbar-more"),
+                        tooltip = { Text("More text formats") },
+                    )
+                    // The More menu lists the pickers that did not fit; each one opens its own list here.
+                    when (val open = state.openPicker) {
+                        TextToolbarPicker.Overflow -> ToolbarMenu(state, TextToolbarPicker.Overflow, ::closePicker, "more") {
+                            for (picker in overflowed) {
+                                selectableItem(selected = false, onClick = { state.openPicker = picker }) {
+                                    Text(
+                                        pickerLabels.getValue(picker),
+                                        style = inspectorBodyStyle(),
+                                        modifier = Modifier.testTag("ciacola-text-toolbar-more-${picker.name.lowercase()}"),
+                                    )
+                                }
+                            }
+                        }
+                        in overflowed -> menus[open]?.invoke()
+                        else -> Unit
+                    }
+                }
+                TextToolbarItem.Style -> PickerWithMenu(state, TextToolbarPicker.Style, item(entry), pickerLabels.getValue(TextToolbarPicker.Style), "style", menu = menus.getValue(TextToolbarPicker.Style)) {
+                    Text(styleLabel, style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+                TextToolbarItem.Font -> PickerWithMenu(state, TextToolbarPicker.Font, item(entry), pickerLabels.getValue(TextToolbarPicker.Font), "font", menu = menus.getValue(TextToolbarPicker.Font)) {
+                    Text(fontLabel(values.fonts), style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+                TextToolbarItem.Size -> PickerWithMenu(state, TextToolbarPicker.Size, item(entry), pickerLabels.getValue(TextToolbarPicker.Size), "size", menu = menus.getValue(TextToolbarPicker.Size)) {
+                    Text(sizeLabel(values.sizes), style = inspectorBodyStyle(), maxLines = 1, modifier = Modifier.weight(1f))
+                }
+                TextToolbarItem.Color -> PickerWithMenu(state, TextToolbarPicker.Color, item(entry), "Text color: ${colorLabel(values.colors)}", "color", menu = {
+                    ToolbarColorPopup(state, values, ::closePicker)
+                }) {
+                    val single = values.colors.singleOrNull()
+                    if (values.colors.size > 1) {
+                        Text("–", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info, modifier = Modifier.weight(1f))
+                    } else {
+                        val slide = controller.activeSlide()?.palette?.let { doc.palettes[it] }
+                        ColorSwatch(DocumentThemeResolver.resolveColor(single ?: "foreground", slide, DocumentThemeResolver.resolveThemeSpec(doc)), 14.dp, tag = "ciacola-text-toolbar-color-swatch")
+                    }
+                }
+                else -> {
+                    val toggle = checkNotNull(entry.toggle)
+                    ToggleButton(toggle, values.stateOf(toggle), item(entry)) { state.toggle(toggle) }
+                }
             }
         }
     }
@@ -327,6 +401,7 @@ private fun TextToolbarItem.label(): String = when (this) {
     TextToolbarItem.Font -> "Font"
     TextToolbarItem.Size -> "Text size"
     TextToolbarItem.Color -> "Text color"
+    TextToolbarItem.More -> "More text formats"
     else -> toggle?.label.orEmpty()
 }
 
@@ -368,13 +443,15 @@ private fun PickerWithMenu(
 @Composable
 private fun ToolbarMenu(
     state: StageTextToolbarState,
+    picker: TextToolbarPicker,
     onClose: () -> Unit,
     tag: String,
     content: MenuScope.() -> Unit,
 ) {
     PopupMenu(
         onDismissRequest = {
-            if (state.openPicker != null) onClose()
+            // An item that opened another list (the More menu) has already moved on: leave that one open.
+            if (state.openPicker == picker) onClose()
             true
         },
         horizontalAlignment = Alignment.Start,
@@ -446,7 +523,7 @@ private fun ToggleButton(toggle: TextFormatToggle, formatState: FormatState, mod
         onValueChange = { onToggle() },
         focusable = false,
         modifier = modifier
-            .size(ToggleSize)
+            .height(ToggleSize)
             .then(if (formatState == FormatState.Mixed) Modifier.mixedMark(mixedColor) else Modifier)
             .semantics { stateDescription = formatState.name }
             .testTag(tag),

@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -53,6 +54,65 @@ class InPlaceTextToolbarSpectreTest {
     @Test
     fun toolbarFormatsTheSelectionInLightTheme(): Unit = runSpectreTest(timeout = 180.seconds) {
         drive(DeckThemePreset.KeynoteLight)
+    }
+
+    @Test
+    fun narrowStageMovesThePickersIntoMoreInDarkTheme(): Unit = runSpectreTest(timeout = 150.seconds) {
+        driveNarrow(DeckThemePreset.StageDark)
+    }
+
+    @Test
+    fun narrowStageMovesThePickersIntoMoreInLightTheme(): Unit = runSpectreTest(timeout = 150.seconds) {
+        driveNarrow(DeckThemePreset.KeynoteLight)
+    }
+
+    /**
+     * A small portrait deck (720 × 1280) has a narrow stage. The toolbar of the selected headline moves its
+     * pickers into More and keeps Bold, Italic, Underline, Strikethrough and Color. A real click on
+     * More, then on Text style, sets the Title style on the whole text.
+     */
+    private suspend fun driveNarrow(preset: DeckThemePreset) {
+        val themeName = if (preset == DeckThemePreset.KeynoteLight) "light" else "dark"
+        val studio = qa.launchStudio(
+            preset = preset,
+            worker = "text-toolbar-narrow-$themeName",
+            useDeckDefaultTheme = true,
+            documentFactory = { portrait(themeName) to deckSpecimens { } },
+        )
+        with(studio) {
+            restOnBeat(sceneIndex = 0, frameIndex = 0)
+            onUi { elementController.selectNode("headline") }
+            settle()
+            automator.waitForNode(tag = TOOLBAR, timeout = 5.seconds)
+            automator.waitForNode(tag = "$TOOLBAR-more", timeout = 5.seconds)
+            val bar = checkNotNull(automator.findOneByTestTag(TOOLBAR)?.boundsOnScreen)
+            println("TEXT_TOOLBAR_NARROW toolbar=$bar")
+            for (tag in listOf("bold", "italic", "underline", "strike", "color")) {
+                assertTrue(automator.findOneByTestTag("$TOOLBAR-$tag") != null, "$tag stays on the toolbar")
+            }
+            val headlineBounds = checkNotNull(stageText(HEADLINE, exact = true).boundsOnScreen)
+            saveCrop(themeName, "8-narrow", headlineBounds)
+
+            openMenu("more")
+            saveCrop(themeName, "9-narrow-more-open", headlineBounds, "$TOOLBAR-more-popup")
+            automator.click(menuItem("more", "Text style: Body"))
+            settle()
+            automator.waitForNode(tag = "$TOOLBAR-style-popup", timeout = 5.seconds)
+            automator.click(menuItem("style", "Title"))
+            automator.waitUntil(description = "the block uses the Title style", timeout = 5.seconds) { headline()?.style == "title" }
+            primary(KeyEvent.VK_Z)
+            automator.waitUntil(description = "one undo takes the style back", timeout = 5.seconds) { headline()?.style == null }
+        }
+    }
+
+    /** The same headline on a portrait stage, which leaves the toolbar too little width for its pickers. */
+    private fun portrait(themeName: String): DeckDocument = fixture(themeName).let { doc ->
+        doc.copy(
+            stage = StageSize(width = 720, height = 1280),
+            slides = doc.slides.map { slide ->
+                slide.copy(nodes = slide.nodes.map { it.copy(frame = FrameSpec(x = 60.0, y = 560.0, w = 600.0, h = 200.0), text = it.text?.copy(size = 64.0)) })
+            },
+        )
     }
 
     private fun fixture(themeName: String): DeckDocument = DeckDocument(

@@ -19,6 +19,9 @@ import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
@@ -175,7 +178,7 @@ class StageTextToolbarTest {
         assertEquals(FormatState.On, first.bold)
         assertEquals(listOf(30.0), first.sizes)
         // At a caret the toggles show the pending style of the text typed next.
-        val caret = toolbarValuesFor(controller.store.document, payload, 3, 3) { if (it == TextFormatToggle.Italic) true else null }
+        val caret = toolbarValuesFor(controller.store.document, payload, 3, 3, { if (it == TextFormatToggle.Italic) true else null })
         assertEquals(FormatState.On, caret.italic)
     }
 
@@ -200,11 +203,11 @@ class StageTextToolbarTest {
 
     // --- On the stage -------------------------------------------------------------------------------
 
-    private fun ComposeUiTest.showStage(controller: DocumentElementInspectorController) {
+    private fun ComposeUiTest.showStage(controller: DocumentElementInspectorController, width: Int = 960, height: Int = 540) {
         val stageFocus = FocusRequester()
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(960.dp, 540.dp)) {
+                Box(Modifier.size(width.dp, height.dp)) {
                     DocumentStageDirectEditOverlay(
                         controller = controller,
                         stageScale = 0.5f,
@@ -220,8 +223,8 @@ class StageTextToolbarTest {
         waitForIdle()
     }
 
-    private fun ComposeUiTest.openEditor(controller: DocumentElementInspectorController) {
-        showStage(controller)
+    private fun ComposeUiTest.openEditor(controller: DocumentElementInspectorController, width: Int = 960) {
+        showStage(controller, width)
         onNodeWithTag(STAGE).requestFocus()
         onNodeWithTag(STAGE).performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
@@ -342,6 +345,151 @@ class StageTextToolbarTest {
         onNodeWithTag(TOOLBAR).assertIsNotFocused()
         assertFalse(controller.textInputHasFocus)
         assertEquals(listOf("s1:headline"), controller.selectedNodeIds.toList(), "Esc in the toolbar keeps the selection")
+    }
+
+    // --- Formats at a caret, on an empty block, and on a narrow stage ------------------------------
+
+    private fun ComposeUiTest.typeAtCaret(text: String) {
+        onNodeWithTag(FIELD).performTextInput(text)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.leaveAndCountUndoSteps(controller: DocumentElementInspectorController): Int {
+        keys { pressKey(Key.Escape) }
+        assertNull(controller.inlineEditingNodeId)
+        var steps = 0
+        while (controller.store.canUndo) {
+            runOnIdle { controller.performUndo() }
+            waitForIdle()
+            steps++
+        }
+        return steps
+    }
+
+    @Test
+    fun colourSizeAndFontAtACaretStyleTheTextTypedNextAsOneUndoStep() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        // The caret is at the end. A size from the toolbar list changes nothing yet.
+        onNodeWithTag("$TOOLBAR-size").performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-size-choice-48", useUnmergedTree = true).performClick()
+        waitForIdle()
+        runOnIdle {
+            StageTextToolbars.of(controller)!!.apply(TextFormat.Color("accent"))
+            StageTextToolbars.of(controller)!!.apply(TextFormat.Font("JetBrains Mono"))
+        }
+        waitForIdle()
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value, "formats at a caret change nothing yet")
+        assertEquals(TextPayload(value = RichTextValue.Plain("Initial")), controller.headline(), "the whole text keeps its format")
+        // The toolbar shows the pending size: what typing at the caret gets.
+        onNode(hasText("48") and hasAnyAncestor(hasTestTag("$TOOLBAR-size")), useUnmergedTree = true).assertExists()
+
+        typeAtCaret("!")
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Initial"), TextRun(text = "!", font = "JetBrains Mono", size = 48.0, color = "accent"))),
+            controller.headline().value,
+            "the text typed next gets the colour, size and font",
+        )
+        assertEquals(1, leaveAndCountUndoSteps(controller), "the typing and its format are one undo step")
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value)
+    }
+
+    @Test
+    fun aStyleOrFontChosenOnAnEmptyBlockAppliesToTheTextTypedNext() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        keys { withKeyDown(PrimaryModifierKey) { pressKey(Key.A) } }
+        keys { pressKey(Key.Backspace) }
+        assertEquals("", controller.headline().value.plainText)
+
+        onNodeWithTag("$TOOLBAR-style").performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-style-choice-title", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("title", controller.headline().style, "a style on an empty block is kept")
+        onNodeWithTag("$TOOLBAR-font").performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-font-choice-default", useUnmergedTree = true).assertExists()
+        runOnIdle { StageTextToolbars.of(controller)!!.apply(TextFormat.Font("JetBrains Mono")) }
+        runOnIdle { StageTextToolbars.of(controller)!!.openPicker = null }
+        waitForIdle()
+
+        typeAtCaret("New")
+        val typed = controller.headline()
+        assertEquals("title", typed.style)
+        assertEquals("New", typed.value.plainText)
+        assertEquals("JetBrains Mono", typed.font ?: (typed.value as? RichTextValue.Runs)?.runs?.single()?.font, "the typed text has the new font")
+        // Deleting, the style, and the typing with its font: three undo steps.
+        assertEquals(3, leaveAndCountUndoSteps(controller))
+        assertEquals(TextPayload(value = RichTextValue.Plain("Initial")), controller.headline())
+    }
+
+    @Test
+    fun onANarrowStageThePickersMoveIntoMoreInOrderAndTheTogglesStay() {
+        val wide = textToolbarItems(900f)
+        assertEquals(TextToolbarItem.entries - TextToolbarItem.More, wide)
+        val all = TextToolbarItem.entries - TextToolbarItem.More
+        val fullWidth = textToolbarWidth(all)
+        val oneLess = textToolbarItems(fullWidth - 1f)
+        assertEquals(TextToolbarItem.More, oneLess.first())
+        assertFalse(TextToolbarItem.Style in oneLess, "Style moves first")
+        assertTrue(TextToolbarItem.Font in oneLess && TextToolbarItem.Size in oneLess)
+        val narrow = textToolbarItems(260f)
+        assertEquals(listOf(TextToolbarItem.More, TextToolbarItem.Bold, TextToolbarItem.Italic, TextToolbarItem.Underline, TextToolbarItem.Strike, TextToolbarItem.Color), narrow)
+        assertTrue(textToolbarWidth(narrow) <= 260f)
+        for (width in listOf(250f, 300f, 400f, 500f, 600f)) {
+            val items = textToolbarItems(width)
+            assertTrue(textToolbarWidth(items) <= width, "the toolbar fits in $width dp: $items")
+        }
+    }
+
+    @Test
+    fun onANarrowStageEveryControlIsReachableByPointerAndKeyboard() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller, width = 260)
+        val bar = onNodeWithTag(TOOLBAR).getBoundsInRoot()
+        assertTrue(bar.left >= 0.dp && bar.right <= 260.dp, "the toolbar fits the stage: $bar")
+        onNodeWithTag("$TOOLBAR-style").assertDoesNotExist()
+        onNodeWithTag("$TOOLBAR-font").assertDoesNotExist()
+        onNodeWithTag("$TOOLBAR-size").assertDoesNotExist()
+        for (tag in listOf("more", "bold", "italic", "underline", "strike", "color")) {
+            val box = onNodeWithTag("$TOOLBAR-$tag").getBoundsInRoot()
+            assertTrue(box.right <= bar.right && box.left >= bar.left && box.right > box.left, "$tag is whole inside the toolbar: $box")
+        }
+
+        // Pointer: More, then the Style list it lists, then a style.
+        keys { selectBack(3) }
+        onNodeWithTag("$TOOLBAR-more").performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-more-style", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-style-choice-title", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("title", controller.headline().style)
+        assertEquals("s1:headline", controller.inlineEditingNodeId)
+
+        // Keyboard: ⌥F10, then More is the first control; Enter opens it.
+        keys { focusToolbar() }
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        keys(TOOLBAR) { pressKey(Key.MoveHome) }
+        keys(TOOLBAR) { pressKey(Key.Enter) }
+        onNodeWithTag("$TOOLBAR-more-popup").assertExists()
+        onNodeWithTag("$TOOLBAR-more-size", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-size-choice-48", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(48.0, (controller.headline().value as RichTextValue.Runs).runs.last().size, "the size from the More menu formats the selection")
+        // The toggles after More are reached with the arrows: More, then Bold.
+        keys { focusToolbar() }
+        keys(TOOLBAR) { pressKey(Key.MoveHome) }
+        keys(TOOLBAR) { pressKey(Key.DirectionRight) }
+        keys(TOOLBAR) { pressKey(Key.Enter) }
+        // The Title style is bold, so Bold on the selection turns it off there.
+        assertEquals(400, (controller.headline().value as RichTextValue.Runs).runs.last().weight)
+        keys(TOOLBAR) { pressKey(Key.Escape) }
+        onNodeWithTag(FIELD).assertIsFocused()
+        assertEquals(3, leaveAndCountUndoSteps(controller), "style, size and bold: one undo step each")
     }
 
     private companion object {
