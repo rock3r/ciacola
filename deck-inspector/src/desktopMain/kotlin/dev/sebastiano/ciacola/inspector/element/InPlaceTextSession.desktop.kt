@@ -157,6 +157,9 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         pending.toMap(), pendingValues.toMap(), pendingCaret, typingCaret, typingDeletes, typingAtMs,
     )
 
+    /** The input edits recorded since [checkpoint], in order. */
+    fun editsSince(checkpoint: Checkpoint): List<TextRangeEdit> = recordedEdits.drop(checkpoint.edits)
+
     /** Marks [checkpoint] as the start of a composition that has had at least one edit. */
     fun markComposed(checkpoint: Checkpoint) {
         checkpoint.composed = true

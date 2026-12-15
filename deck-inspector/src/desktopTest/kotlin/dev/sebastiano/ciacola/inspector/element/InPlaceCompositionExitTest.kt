@@ -198,7 +198,7 @@ class InPlaceCompositionExitTest {
             }
             escape()
         }),
-        Exit("the highlight key, which ends the edit", before = { select(3, 10) }, end = {
+        Exit("the highlight key, then Escape", before = { select(3, 10) }, end = {
             with(test) {
                 onNodeWithTag(FIELD).performKeyInput {
                     withKeyDown(PrimaryModifierKey) { withKeyDown(Key.ShiftLeft) { withKeyDown(Key.AltLeft) { pressKey(Key.H) } } }

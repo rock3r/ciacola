@@ -57,7 +57,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.document.MarkEdits
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.TextFormat
@@ -166,8 +165,10 @@ internal fun DocumentStageInPlaceTextEditor(
     fun settleCommitted(text: String) {
         val start = compositionStart[0]?.takeIf { it.composed } ?: return
         compositionStart[0] = null
+        // The composition's own edits, each at its real place, merged into the one it amounts to.
+        val edit = InPlaceComposition.combined(session.editsSince(start), text)
         session.rollBack(start)
-        MarkEdits.diff(start.text, text)?.let { session.recordInput(listOf(it), start.text, start.selection, text) { role() } }
+        edit?.let { session.recordInput(listOf(it), start.text, start.selection, text) { role() } }
     }
 
     // Capture real UTF-16 edit ranges straight from the field, so marks and manual delays remap.
@@ -185,10 +186,15 @@ internal fun DocumentStageInPlaceTextEditor(
             val edits = (0 until ch.changeCount).map { i ->
                 val orig = ch.getOriginalRange(i)
                 val now = ch.getRange(i)
-                // An input method replaces the whole text at each step: keep only the part that changed.
-                InPlaceComposition.narrowed(TextRangeEdit(orig.min, orig.length, asCharSequence().subSequence(now.min, now.max).toString()), originalText)
+                TextRangeEdit(orig.min, orig.length, asCharSequence().subSequence(now.min, now.max).toString())
             }
-            session.recordInput(edits, originalText.toString(), originalSelection, asCharSequence().toString()) { role() }
+            // An input method replaces the whole text at each step. Place its edit from the composition
+            // (or the selection) it worked on, never from a diff of the two strings.
+            val whole = edits.singleOrNull()?.takeIf { it.start == 0 && it.removedLength == originalText.length }
+            val placed = whole?.let {
+                InPlaceComposition.located(originalText, asCharSequence(), state.composition ?: originalSelection, selection)
+            }
+            session.recordInput(placed?.let(::listOf) ?: edits, originalText.toString(), originalSelection, asCharSequence().toString()) { role() }
         }
     }
 

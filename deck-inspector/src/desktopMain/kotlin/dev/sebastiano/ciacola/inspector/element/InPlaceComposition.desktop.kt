@@ -23,23 +23,71 @@ internal object InPlaceComposition {
     private const val UNDERLINE_GAP = 2f
 
     /**
-     * [edit] of [original] without the characters it puts back unchanged at its start and end. An
-     * input method replaces the whole text at each composing step, and that would move every mark
-     * on the text. Only the characters that really changed move the marks after them.
+     * The edit that turned [before] into [after], placed from what the field knew before it: [region]
+     * is the composition, or the selection when nothing was composed. An input method replaces the
+     * whole text at each step, so the field's own change covers everything. A diff of the two strings
+     * would only guess where the change is, and it guesses wrong in repeated text such as `日日`.
+     *
+     * The edit is checked, not guessed: the text before and after it must be unchanged. It is either
+     * [region] replaced (typing, a composition step, a commit, a paste), or a deletion at a collapsed
+     * [region] (Backspace or Delete, told apart by [caretAfter]). `null` when neither gives [after],
+     * which leaves the location unknown.
      */
-    fun narrowed(edit: TextRangeEdit, original: CharSequence): TextRangeEdit {
-        val removed = original.subSequence(edit.start.coerceIn(0, original.length), edit.oldEnd.coerceIn(0, original.length))
-        val inserted = edit.insertedText
-        var prefix = 0
-        val max = minOf(removed.length, inserted.length)
-        while (prefix < max && removed[prefix] == inserted[prefix]) prefix++
-        // Never split a surrogate pair.
-        if (prefix > 0 && Character.isHighSurrogate(inserted[prefix - 1])) prefix--
-        var suffix = 0
-        while (suffix < max - prefix && removed[removed.length - 1 - suffix] == inserted[inserted.length - 1 - suffix]) suffix++
-        if (suffix > 0 && Character.isLowSurrogate(inserted[inserted.length - suffix])) suffix--
-        if (prefix == 0 && suffix == 0) return edit
-        return TextRangeEdit(edit.start + prefix, removed.length - prefix - suffix, inserted.substring(prefix, inserted.length - suffix))
+    fun located(before: CharSequence, after: CharSequence, region: TextRange, caretAfter: TextRange): TextRangeEdit? {
+        val growth = after.length - before.length
+        val candidates = buildList {
+            add(TextRangeEdit(region.min, region.length, ""))
+            // A deletion at a caret: the caret after it says which side went. Backspace leaves it at
+            // the start of what it removed, before the caret; Delete leaves it where it was.
+            if (region.collapsed && growth < 0 && caretAfter.collapsed) {
+                if (caretAfter.min == region.min + growth) add(TextRangeEdit(region.min + growth, -growth, ""))
+                if (caretAfter.min == region.min) add(TextRangeEdit(region.min, -growth, ""))
+            }
+        }
+        for (c in candidates) {
+            val insertedLength = c.removedLength + growth
+            if (c.start < 0 || c.oldEnd > before.length || insertedLength < 0) continue
+            val edit = TextRangeEdit(c.start, c.removedLength, after.subSequence(c.start, c.start + insertedLength).toString())
+            if (matches(before, after, edit)) return edit
+        }
+        return null
+    }
+
+    /**
+     * One edit with the same effect as [edits], applied in order to a text that became [after]. Each
+     * edit is in the coordinates of the text as the edits before it left it. The result spans from
+     * the first changed character to the last one; nothing is compared, so repeated text cannot move it.
+     */
+    fun combined(edits: List<TextRangeEdit>, after: CharSequence): TextRangeEdit? {
+        var start = -1
+        var oldEnd = 0
+        var newEnd = 0
+        for (e in edits) {
+            if (e.removedLength == 0 && e.insertedText.isEmpty()) continue
+            if (start < 0) {
+                start = e.start
+                oldEnd = e.oldEnd
+                newEnd = e.start + e.insertedText.length
+                continue
+            }
+            // Characters of this edit past the changed span are still at their old place, shifted.
+            if (e.oldEnd > newEnd) {
+                oldEnd += e.oldEnd - newEnd
+                newEnd = e.oldEnd
+            }
+            // Before the span, both texts are the same, so the span just starts earlier.
+            if (e.start < start) start = e.start
+            newEnd += e.insertedText.length - e.removedLength
+        }
+        if (start < 0) return null
+        return TextRangeEdit(start, oldEnd - start, after.subSequence(start, newEnd).toString())
+    }
+
+    private fun matches(before: CharSequence, after: CharSequence, edit: TextRangeEdit): Boolean {
+        val tail = before.length - edit.oldEnd
+        for (i in 0 until edit.start) if (before[i] != after[i]) return false
+        for (i in 1..tail) if (before[before.length - i] != after[after.length - i]) return false
+        return true
     }
 
     /**

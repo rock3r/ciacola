@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.TextRangeEdit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -125,15 +126,42 @@ class InPlaceBidiTextTest {
     }
 
     @Test
-    fun anInputMethodThatReplacesTheWholeTextRecordsOnlyWhatChanged() {
-        val whole = TextRangeEdit(0, "Initial world".length, "Initialに world")
+    fun anInputMethodEditIsPlacedFromTheCompositionNotFromADiff() {
+        // Codex's case: compose at the start of "日日" and commit "日". A diff says "inserted at 2".
+        assertEquals(TextRangeEdit(0, 0, "に"), InPlaceComposition.located("日日", "に日日", TextRange(0), TextRange(1)))
+        assertEquals(TextRangeEdit(0, 1, "日"), InPlaceComposition.located("に日日", "日日日", TextRange(0, 1), TextRange(1)))
+        val steps = listOf(TextRangeEdit(0, 0, "に"), TextRangeEdit(0, 1, "日"))
+        assertEquals(TextRangeEdit(0, 0, "日"), InPlaceComposition.combined(steps, "日日日"))
+        // Backspace and Delete, which the input method can also send as a whole-text replacement.
+        assertEquals(TextRangeEdit(1, 1, ""), InPlaceComposition.located("aaaa", "aaa", TextRange(2), TextRange(1)))
+        assertEquals(TextRangeEdit(2, 1, ""), InPlaceComposition.located("aaaa", "aaa", TextRange(2), TextRange(2)))
+        assertNull(InPlaceComposition.located("abcd", "xyz", TextRange(1), TextRange(1)), "a change away from the caret has no known place")
+    }
 
-        assertEquals(TextRangeEdit(7, 0, "に"), InPlaceComposition.narrowed(whole, "Initial world"))
-        assertEquals(TextRangeEdit(2, 1, "x"), InPlaceComposition.narrowed(TextRangeEdit(0, 4, "abxd"), "abcd"))
-        // A character typed twice in a row stays one insertion, at the end of the run.
-        assertEquals(TextRangeEdit(3, 0, "l"), InPlaceComposition.narrowed(TextRangeEdit(0, 3, "Hell"), "Hel"))
-        val emoji = "a\uD83D\uDE00b"
-        val narrowed = InPlaceComposition.narrowed(TextRangeEdit(0, emoji.length, "a\uD83D\uDE01b"), emoji)
-        assertEquals(TextRangeEdit(1, 2, "\uD83D\uDE01"), narrowed, "a surrogate pair is never split")
+    @Test
+    fun everyEditInRepeatedTextIsPlacedWhereItHappened() {
+        for (text in listOf("aaaa", "日日日", "abab")) {
+            for (start in 0..text.length) {
+                for (removed in 0..minOf(2, text.length - start)) {
+                    for (inserted in listOf("", text.substring(0, 1), text.takeLast(2))) {
+                        if (removed == 0 && inserted.isEmpty()) continue
+                        val edit = TextRangeEdit(start, removed, inserted)
+                        val after = edit.applyTo(text)
+                        val caret = TextRange(start + inserted.length)
+                        val region = TextRange(start, start + removed)
+                        assertEquals(edit, InPlaceComposition.located(text, after, region, caret), "$edit on $text from its selection")
+                        if (inserted.isEmpty() && removed == 1) {
+                            assertEquals(edit, InPlaceComposition.located(text, after, TextRange(start + 1), TextRange(start)), "Backspace: $edit on $text")
+                            assertEquals(edit, InPlaceComposition.located(text, after, TextRange(start), TextRange(start)), "Delete: $edit on $text")
+                        }
+                        // The same edit composed in two steps, then committed, merges back into it.
+                        if (inserted.length == 2) {
+                            val steps = listOf(TextRangeEdit(start, removed, inserted.take(1)), TextRangeEdit(start + 1, 0, inserted.drop(1)), TextRangeEdit(start, 2, inserted))
+                            assertEquals(edit, InPlaceComposition.combined(steps, after), "composed $edit on $text")
+                        }
+                    }
+                }
+            }
+        }
     }
 }
