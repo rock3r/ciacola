@@ -67,7 +67,8 @@ internal class TablePieceTrack(
  * segment's enter and exit builds in play order, piece builds and whole-table builds alike;
  * [restMask] holds back the pieces a `perBeat` enter has not delivered yet. A cell follows the
  * latest track that has started by `t`, or the first track before any has, so a whole-table
- * entrance after an exit by pieces brings every cell back.
+ * entrance after an exit by pieces brings every cell back. An exit leaves hidden the cells that
+ * were hidden when it started.
  */
 @Immutable
 internal class TablePieceLayers(
@@ -78,9 +79,23 @@ internal class TablePieceLayers(
 ) {
     fun layer(row: Int, column: Int, t: Float): LayerState {
         if (restMask != null && restMask.holdsBack(TableDelivery.pieceOf(row, column, restMask.unit))) return LayerState.Hidden
-        val active = tracks.lastOrNull { t >= it.track.startMs } ?: tracks.firstOrNull() ?: return LayerState.Identity
-        val unit = active.unit ?: return LayerState.Identity
-        return active.layer(TableDelivery.pieceOf(row, column, unit), t, context, reducedMotion)
+        if (tracks.isEmpty()) return LayerState.Identity
+        return layerOf(tracks.indexOfLast { t >= it.track.startMs }.coerceAtLeast(0), row, column, t)
+    }
+
+    /**
+     * The layer of a cell under track [index]. An exit takes only what is on stage when it starts:
+     * a cell the track before it left hidden (a piece a `perBeat` entrance has not delivered yet,
+     * or one an earlier exit took) stays hidden through the exit, by pieces or whole.
+     */
+    private fun layerOf(index: Int, row: Int, column: Int, t: Float): LayerState {
+        val track = tracks[index]
+        if (track.kind == EffectBuildKind.Exit && index > 0) {
+            val before = layerOf(index - 1, row, column, track.track.startMs.toFloat())
+            if (before.alpha <= 0f) return LayerState.Hidden
+        }
+        val unit = track.unit ?: return LayerState.Identity
+        return track.layer(TableDelivery.pieceOf(row, column, unit), t, context, reducedMotion)
     }
 }
 
