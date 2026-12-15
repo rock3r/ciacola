@@ -6,6 +6,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Format edits on text payloads (#162): ranges across runs, whole blocks, toggles and the deck file. */
 class RichTextFormatEditsTest {
@@ -187,7 +189,7 @@ class RichTextFormatEditsTest {
 
     private fun assertAllBuildsFormatKeepsTheRedOnItsOwnStep(format: TextFormat, formatted: TextRun) {
         val doc = redFirstWordOnBuildOne()
-        val edited = RichTextFormatEdits.formatTextNodeOnAllBeats(doc, "s1", "t", "Hello world", start = 6, end = 11, format = format)
+        val edited = RichTextFormatEdits.formatTextNodeOnAllBeats(doc, "s1", "t", "Hello world", start = 6, end = 11, format = format) { TextRoleBase() }
         assertEquals(
             RichTextValue.Runs(listOf(TextRun(text = "Hello "), formatted)),
             edited.valueAt(0),
@@ -227,9 +229,73 @@ class RichTextFormatEditsTest {
     fun `a format with all builds skips a step whose text differs`() {
         val doc = deck(TextPayload(value = RichTextValue.Plain("Hello world")), beats = 2)
         val other = DeckStructureEdits.applyWholeTextReplacement(doc, "s1", "t", beat = 1, newText = "Goodbye world").first
-        val edited = RichTextFormatEdits.formatTextNodeOnAllBeats(other, "s1", "t", "Hello world", start = 0, end = 5, format = TextFormat.Bold(true))
+        val edited = RichTextFormatEdits.formatTextNodeOnAllBeats(other, "s1", "t", "Hello world", start = 0, end = 5, format = TextFormat.Bold(true)) { TextRoleBase() }
         assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello", weight = 700), TextRun(text = " world"))), edited.valueAt(0))
         assertEquals(RichTextValue.Plain("Goodbye world"), edited.valueAt(1), "other characters there, so no format")
+    }
+
+    /** A bold, italic "title" role and a regular "body" role, as a theme would resolve them. */
+    private val roles: (TextPayload) -> TextRoleBase = {
+        if (it.style == "title") TextRoleBase(weight = 700, italic = true) else TextRoleBase()
+    }
+
+    /**
+     * Step 0 is a "title" with [titleValue]; build step 1 switches to "body" with [bodyValue].
+     * Both hold the text "Hello world".
+     */
+    private fun titleThenBody(titleValue: RichTextValue, bodyValue: RichTextValue): DeckDocument {
+        val doc = deck(TextPayload(value = titleValue, style = "title"), beats = 2)
+        val patch = JsonObject(mapOf("text" to JsonObject(mapOf("style" to JsonPrimitive("body"), "value" to RichTextValueEdits.encodeJson(bodyValue)))))
+        val slide = doc.slides.single()
+        return doc.copy(slides = listOf(slide.copy(nodes = listOf(JsonMergePatch.applyEditAtBeat(slide.nodes.single(), 1, patch)))))
+    }
+
+    private fun DeckDocument.formatWorldOnAllBeats(format: TextFormat): DeckDocument =
+        RichTextFormatEdits.formatTextNodeOnAllBeats(this, "s1", "t", "Hello world", start = 6, end = 11, format = format, roleAt = roles)
+
+    @Test
+    fun `bold off with all builds compares each step against its own role`() {
+        val doc = titleThenBody(RichTextValue.Plain("Hello world"), RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 700))))
+        val edited = doc.formatWorldOnAllBeats(TextFormat.Bold(false))
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 400))),
+            edited.valueAt(0),
+            "the bold title word turns regular",
+        )
+        assertEquals(RichTextValue.Plain("Hello world"), edited.valueAt(1), "the body word inherits the regular body weight again")
+    }
+
+    @Test
+    fun `bold on with all builds compares each step against its own role`() {
+        val doc = titleThenBody(RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 400))), RichTextValue.Plain("Hello world"))
+        val edited = doc.formatWorldOnAllBeats(TextFormat.Bold(true))
+        assertEquals(RichTextValue.Plain("Hello world"), edited.valueAt(0), "the title word inherits the bold title weight again")
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 700))), edited.valueAt(1))
+    }
+
+    @Test
+    fun `italic off with all builds compares each step against its own role`() {
+        val doc = titleThenBody(RichTextValue.Plain("Hello world"), RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", italic = true))))
+        val edited = doc.formatWorldOnAllBeats(TextFormat.Italic(false))
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", italic = false))), edited.valueAt(0))
+        assertEquals(RichTextValue.Plain("Hello world"), edited.valueAt(1))
+    }
+
+    @Test
+    fun `italic on with all builds compares each step against its own role`() {
+        val doc = titleThenBody(RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", italic = false))), RichTextValue.Plain("Hello world"))
+        val edited = doc.formatWorldOnAllBeats(TextFormat.Italic(true))
+        assertEquals(RichTextValue.Plain("Hello world"), edited.valueAt(0))
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", italic = true))), edited.valueAt(1))
+    }
+
+    @Test
+    fun `when every step shares one role a per-step role changes nothing`() {
+        val doc = redFirstWordOnBuildOne()
+        for (format in listOf(TextFormat.Bold(true), TextFormat.Italic(true), TextFormat.Bold(false))) {
+            val shared = RichTextFormatEdits.formatTextNodeOnAllBeats(doc, "s1", "t", "Hello world", 6, 11, format) { TextRoleBase() }
+            assertEquals(shared, doc.formatWorldOnAllBeats(format), "$format")
+        }
     }
 
     private fun deck(text: TextPayload, beats: Int) = DeckDocument(

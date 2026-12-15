@@ -10,6 +10,8 @@ import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRangeEdit
+import dev.sebastiano.ciacola.document.TextRoleBase
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 
 internal fun rectOverlapArea(a: Rect, b: Rect): Float {
     val w = minOf(a.right, b.right) - maxOf(a.left, b.left)
@@ -145,7 +147,10 @@ internal fun applyInlineSessionToDocument(
     edits: List<TextRangeEdit>,
     formats: List<InlineFormatStep>,
     allBuilds: Boolean = false,
+    // Each build step can set its own text style, so each one resolves the role it inherits.
+    roleAt: ((TextPayload) -> TextRoleBase)? = null,
 ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
+    val stepRoles by lazy { roleAt ?: documentTextRoles(doc) }
     var current = doc
     var text = oldText
     var used = 0
@@ -176,13 +181,20 @@ internal fun applyInlineSessionToDocument(
     for (step in formats) {
         textTo(step.text, step.afterEdits)
         current = if (allBuilds) {
-            RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, step.format, step.role)
+            RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, step.format, stepRoles)
         } else {
             RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, step.format, step.role)
         }
     }
     textTo(finalText, edits.size)
     return current to notices
+}
+
+/** What a text payload inherits from its role in [doc]'s default theme, as the stage editor resolves it. */
+internal fun documentTextRoles(doc: DeckDocument): (TextPayload) -> TextRoleBase {
+    val theme = resolveDeckTheme(doc)
+    val overrides = DocumentThemeResolver.resolveThemeSpec(doc).typography
+    return { resolveTextRoleBase(it, theme, overrides) }
 }
 
 /** The text payload of the node being edited on the stage, as it is now on the active build step (live preview included). */

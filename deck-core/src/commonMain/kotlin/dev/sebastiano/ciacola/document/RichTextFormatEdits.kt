@@ -165,6 +165,9 @@ object RichTextFormatEdits {
      * word, stay on that step only. Steps run in order, so a step that inherits the text gets the
      * change from the step before it and writes nothing of its own. A step whose plain text is not
      * [text] is skipped, because the offsets would point at other characters there.
+     *
+     * A build step can change the text's style, so [roleAt] resolves what each step inherits from its
+     * own payload there. Bold and italic then compare against that step's role, not the edited one's.
      */
     fun formatTextNodeOnAllBeats(
         document: DeckDocument,
@@ -174,12 +177,13 @@ object RichTextFormatEdits {
         start: Int,
         end: Int,
         format: TextFormat,
-        role: TextRoleBase = TextRoleBase(),
+        roleAt: (TextPayload) -> TextRoleBase,
     ): DeckDocument {
         val beats = document.slides.firstOrNull { it.id == slideId }?.beats?.size ?: return document
         return (0 until maxOf(beats, 1)).fold(document) { doc, beat ->
-            if (resolvedPayload(doc, slideId, nodeId, beat)?.value?.plainText != text) doc
-            else formatTextNode(doc, slideId, nodeId, beat, start, end, format, role)
+            val payload = resolvedPayload(doc, slideId, nodeId, beat)
+            if (payload == null || payload.value.plainText != text) doc
+            else formatTextNode(doc, slideId, nodeId, beat, start, end, format, roleAt(payload))
         }
     }
 
