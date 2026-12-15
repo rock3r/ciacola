@@ -8,6 +8,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
+import dev.sebastiano.ciacola.ui.StudioChangeCue
+import dev.sebastiano.ciacola.ui.StudioChangeCueDriver
 import dev.sebastiano.ciacola.ui.StudioSplitterKeyCue
 import dev.sebastiano.ciacola.ui.isLit
 import dev.sebastiano.ciacola.ui.splitterDpText
@@ -119,6 +121,7 @@ fun StudioUnifiedInspectorPane(
         StudioInspectorTabRow(
             activeTab = workspace.activeTab,
             onSelectTab = { workspace.activeTab = it },
+            cue = workspace.inspectorTabCue,
         )
 
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
@@ -327,7 +330,11 @@ internal fun StudioInspectorTabRow(
     activeTab: StudioInspectorTab,
     onSelectTab: (StudioInspectorTab) -> Unit,
     modifier: Modifier = Modifier,
+    /** The cue on the tab that a timeline click opened (#514), or `null`. */
+    cue: StudioChangeCue<StudioInspectorTab>? = null,
 ) {
+    if (cue != null) StudioChangeCueDriver(cue)
+    val cuedTab = cue?.target
     Box(
         // Room for the strip's focus outline, which Jewel draws outside the strip.
         modifier = modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
@@ -340,6 +347,7 @@ internal fun StudioInspectorTabRow(
                     tooltip = tab.tooltip,
                     testTag = "ciacola-studio-tab-${tab.name.lowercase()}",
                     aliasTags = listOf("ciacola-studio-tab-${tab.legacyTagSuffix()}", "ciacola-studio-tab-slot-${tab.name.lowercase()}"),
+                    cue = cue.takeIf { cuedTab == tab },
                     onClick = { onSelectTab(tab) },
                 )
             },

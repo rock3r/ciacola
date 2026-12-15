@@ -32,6 +32,7 @@ import dev.sebastiano.ciacola.theme.rememberSystemReducedMotion
  * | [Layout] | 200 ms, fast out, slow in | Timeline and list scrolls that Studio starts, not the user |
  * | [Affordance] | spring 0.56, 420 | A small control that grows under the pointer. Never a panel |
  * | [HoverIntentMs] | 150 ms | How long the pointer rests before a hover starts a stage preview |
+ * | [ChangeCueHoldMs] | 600 ms | How long a change cue stays at full strength (see [StudioChangeCue]) |
  */
 object StudioMotion {
     val Instant: FiniteAnimationSpec<Float> = snap()
@@ -42,6 +43,12 @@ object StudioMotion {
     /** A delay, not a motion: it stays the same with Reduce motion on. */
     const val HoverIntentMs: Long = 150L
 
+    /**
+     * How long a change cue stays at full strength between its [Quick] fade in and fade out. A
+     * duration, not a motion: with Reduce motion on, the cue shows still for this long.
+     */
+    const val ChangeCueHoldMs: Long = 600L
+
     /** Motion as designed. */
     val Full: StudioMotionValues = StudioMotionValues(
         instant = Instant,
@@ -49,6 +56,7 @@ object StudioMotion {
         layout = Layout,
         affordance = Affordance,
         hoverIntentMs = HoverIntentMs,
+        changeCueHoldMs = ChangeCueHoldMs,
         isReduced = false,
     )
 
@@ -59,6 +67,7 @@ object StudioMotion {
         layout = Instant,
         affordance = Instant,
         hoverIntentMs = HoverIntentMs,
+        changeCueHoldMs = ChangeCueHoldMs,
         isReduced = true,
     )
 
@@ -73,6 +82,7 @@ class StudioMotionValues internal constructor(
     val layout: FiniteAnimationSpec<Float>,
     val affordance: FiniteAnimationSpec<Float>,
     val hoverIntentMs: Long,
+    val changeCueHoldMs: Long,
     /** Whether Reduce motion is on. For motion that is not a spec, like the reload border sweep. */
     val isReduced: Boolean,
 ) {
