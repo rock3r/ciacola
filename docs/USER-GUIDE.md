@@ -100,7 +100,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 ### Deck Theme & Motion (`F7`)
 - **`Deck Theme` (`F7`):** opens the Deck Theme dialog, a window of its own, to switch themes (e.g. Dark / Light), edit semantic theme colors and typography roles (including per-role variable font axes), configure theme motion defaults, manage slide palettes, or copy themes from another `.deck.json`.
-- **Deck ▸ Theme ▸ Motion menu:** choose **`System`**, **`Full Motion`**, **`Reduced Motion`**, or **`Pause Ambient Loops`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`).
+- **Deck ▸ Theme ▸ Motion menu:** choose **`Follow System`**, **`Always Full Motion`** or **`Always Reduced Motion`** (also controllable on launch via `CIACOLA_REDUCE_MOTION=true|false`). **View ▸ Reduced Motion** switches between the two `Always` choices. **View ▸ Pause Ambient Loops** pauses ambient loops.
 
 ### Copying animations between elements
 - **Animation Painter:** in the `Animate` inspector, **`Copy Animations`** (`⇧⌘C` / `Ctrl+Shift+C`) takes the inspected element's enter, exit and emphasis animations, with their effects, args, channels, delivery, stagger, timing and repeats. Select another element and **`Paste Animations`** (`⇧⌘V` / `Ctrl+Shift+V`) to replace its enter, exit and emphasis animations with them, as one undoable step; its `change`, playback and particle animations stay.

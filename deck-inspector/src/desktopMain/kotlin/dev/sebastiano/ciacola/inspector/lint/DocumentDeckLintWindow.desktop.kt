@@ -71,8 +71,6 @@ import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
-import dev.sebastiano.ciacola.ui.shortcut.StudioActions
-import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -97,8 +95,6 @@ class DocumentDeckLintWindow(
     currentSlideIndexProvider: () -> Int = { 0 },
     themeNamesProvider: () -> List<String> = { controller.store.document.themes.keys.toList() },
     onJumpToIssue: ((DocumentLintIssue) -> Unit)? = null,
-    isLinterShownProvider: () -> Boolean = { false },
-    onToggleLinter: () -> Unit = {},
     /** Window-global commands (Studio's mode, panel and undo keys) bound in this window too. */
     commandBindings: Modifier = Modifier,
     onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
@@ -117,8 +113,6 @@ class DocumentDeckLintWindow(
     var currentSlideIndexProvider: () -> Int by mutableStateOf(currentSlideIndexProvider, referentialEqualityPolicy())
     var themeNamesProvider: () -> List<String> by mutableStateOf(themeNamesProvider, referentialEqualityPolicy())
     var onJumpToIssue: ((DocumentLintIssue) -> Unit)? by mutableStateOf(onJumpToIssue, referentialEqualityPolicy())
-    var isLinterShownProvider: () -> Boolean by mutableStateOf(isLinterShownProvider, referentialEqualityPolicy())
-    var onToggleLinter: () -> Unit by mutableStateOf(onToggleLinter, referentialEqualityPolicy())
     var commandBindings: Modifier by mutableStateOf(commandBindings, referentialEqualityPolicy())
     var onExternalCheckDeck: ((CoroutineScope) -> Unit)? by mutableStateOf(onExternalCheckDeck, referentialEqualityPolicy())
     var onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? by
@@ -140,12 +134,7 @@ class DocumentDeckLintWindow(
     @Composable
     override fun MenuScope.Menu() {
         val checkingCopy = isCheckingCopyInsightsProvider()
-        CheckboxItem(
-            text = StudioKeymap.Default.labelWithShortcut("Show Deck Linter", StudioActions.Issues),
-            checked = isLinterShownProvider(),
-            onCheckedChange = { onToggleLinter() },
-        )
-        Separator()
+        // Showing the panel is View ▸ Issues, with its keys; this menu keeps the panel's own checks.
         Item(
             text = "Lint Current Slide",
             enabled = !controller.isAuditing && !controller.isPaused,
@@ -223,8 +212,6 @@ fun rememberDocumentDeckLintWindow(
     currentSlideIndexProvider: () -> Int = { 0 },
     themeNamesProvider: () -> List<String> = { controller.store.document.themes.keys.toList() },
     onJumpToIssue: ((DocumentLintIssue) -> Unit)? = null,
-    isLinterShownProvider: () -> Boolean = { false },
-    onToggleLinter: () -> Unit = {},
     commandBindings: Modifier = Modifier,
     onExternalCheckDeck: ((CoroutineScope) -> Unit)? = null,
     onExternalCheckSlide: ((CoroutineScope, Int) -> Unit)? = null,
@@ -242,8 +229,6 @@ fun rememberDocumentDeckLintWindow(
             currentSlideIndexProvider = currentSlideIndexProvider,
             themeNamesProvider = themeNamesProvider,
             onJumpToIssue = onJumpToIssue,
-            isLinterShownProvider = isLinterShownProvider,
-            onToggleLinter = onToggleLinter,
             commandBindings = commandBindings,
             onExternalCheckDeck = onExternalCheckDeck,
             onExternalCheckSlide = onExternalCheckSlide,
@@ -263,8 +248,6 @@ fun rememberDocumentDeckLintWindow(
         write(currentSlideIndexProvider) { window.currentSlideIndexProvider = it }
         write(themeNamesProvider) { window.themeNamesProvider = it }
         write(onJumpToIssue) { window.onJumpToIssue = it }
-        write(isLinterShownProvider) { window.isLinterShownProvider = it }
-        write(onToggleLinter) { window.onToggleLinter = it }
         write(commandBindings) { window.commandBindings = it }
         write(onExternalCheckDeck) { window.onExternalCheckDeck = it }
         write(onExternalCheckSlide) { window.onExternalCheckSlide = it }
