@@ -20,6 +20,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.semantics.getOrNull
@@ -345,6 +347,100 @@ class StageTextToolbarTest {
         onNodeWithTag(TOOLBAR).assertIsNotFocused()
         assertFalse(controller.textInputHasFocus)
         assertEquals(listOf("s1:headline"), controller.selectedNodeIds.toList(), "Esc in the toolbar keeps the selection")
+    }
+
+    private fun KeyInjectionScope.undoKey() = withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) }
+
+    private fun KeyInjectionScope.redoKey() = withKeyDown(PrimaryModifierKey) { withKeyDown(Key.ShiftLeft) { pressKey(Key.Z) } }
+
+    @Test
+    fun aClickBackIntoTheTextAfterTheToolbarKeyKeepsEditing() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        keys { focusToolbar() }
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+
+        // A press on the edited text places the caret, then focuses the field. Without a renderer here,
+        // the press itself cannot reach the text, so this step does what it does: place the caret, focus.
+        onNodeWithTag(FIELD).performTextInputSelection(TextRange(4))
+        onNodeWithTag(FIELD).requestFocus()
+        waitForIdle()
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        onNodeWithTag(FIELD).assertIsFocused()
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "focus back in the text keeps the edit open")
+
+        typeAtCaret("X")
+        assertEquals("s1:headline", controller.inlineEditingNodeId)
+        assertEquals("InitXial", controller.headline().value.plainText, "typing goes in at the placed caret")
+
+        // Focus that leaves the editing surface still saves and ends the edit.
+        keys { focusToolbar() }
+        onNodeWithTag(STAGE).requestFocus()
+        waitForIdle()
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        assertNull(controller.inlineEditingNodeId, "leaving the toolbar for elsewhere ends the edit")
+        assertEquals("InitXial", controller.headline().value.plainText, "and keeps the text")
+    }
+
+    @Test
+    fun undoAndRedoFromTheToolbarStepTheEditSessionOneStepEach() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        keys { selectBack(3) }
+        onNodeWithTag("$TOOLBAR-bold").performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-italic").performClick()
+        waitForIdle()
+        val both = RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700, italic = true)))
+        assertEquals(both, controller.headline().value)
+
+        keys { focusToolbar() }
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        keys(TOOLBAR) { undoKey() }
+        val bold = RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700)))
+        assertEquals(bold, controller.headline().value, "one undo takes back one step")
+        keys(TOOLBAR) { redoKey() }
+        assertEquals(both, controller.headline().value, "redo brings it back")
+        keys(TOOLBAR) { undoKey() }
+        keys(TOOLBAR) { undoKey() }
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value)
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "undo from the toolbar keeps editing")
+
+        // The selection the toolbar formats is still the last word.
+        keys(TOOLBAR) { redoKey() }
+        assertEquals(bold, controller.headline().value)
+        keys(TOOLBAR) { pressKey(Key.Escape) }
+        onNodeWithTag(FIELD).assertIsFocused()
+        assertEquals(1, leaveAndCountUndoSteps(controller), "only the redone bold is left")
+    }
+
+    @Test
+    fun undoAndRedoFromTheToolbarStepTheDocumentForASelectedElement() = runComposeUiTest {
+        val controller = controller()
+        showStage(controller)
+        onNodeWithTag(STAGE).requestFocus()
+        onNodeWithTag("$TOOLBAR-italic").performClick()
+        waitForIdle()
+        onNodeWithTag("$TOOLBAR-bold").performClick()
+        waitForIdle()
+        assertEquals(true, controller.headline().italic)
+        assertEquals(700, controller.headline().weight)
+
+        keys(STAGE) { focusToolbar() }
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        keys(TOOLBAR) { undoKey() }
+        assertNull(controller.headline().weight, "one undo takes back the bold")
+        assertEquals(true, controller.headline().italic)
+        keys(TOOLBAR) { redoKey() }
+        assertEquals(700, controller.headline().weight, "redo brings it back")
+        keys(TOOLBAR) { undoKey() }
+        keys(TOOLBAR) { undoKey() }
+        assertEquals(TextPayload(value = RichTextValue.Plain("Initial")), controller.headline())
+        assertFalse(controller.store.canUndo)
+        onNodeWithTag(TOOLBAR).assertIsFocused()
     }
 
     // --- Formats at a caret, on an empty block, and on a narrow stage ------------------------------

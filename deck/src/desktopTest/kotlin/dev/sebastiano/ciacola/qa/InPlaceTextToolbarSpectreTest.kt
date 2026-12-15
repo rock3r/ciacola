@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.studio.StudioInspectorTab
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.core.AutomatorNode
 import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Point
 import java.awt.Rectangle
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
@@ -209,6 +210,25 @@ class InPlaceTextToolbarSpectreTest {
                 automator.findOneByTestTag(FIELD)?.isFocused == true
             }
             assertEquals("headline", elementController.inlineEditingNodeId)
+
+            // ⌥F10 moves the keyboard to the toolbar. There ⌘Z and ⇧⌘Z step the edit's own history.
+            withHeldKey(KeyEvent.VK_ALT) { tap(KeyEvent.VK_F10) }
+            automator.waitUntil(description = "the toolbar has the keyboard", timeout = 5.seconds) {
+                automator.findOneByTestTag(TOOLBAR)?.isFocused == true
+            }
+            primary(KeyEvent.VK_Z)
+            automator.waitUntil(description = "undo in the toolbar takes back the style", timeout = 5.seconds) { headline()?.style == null }
+            withHeldKey(KeyEvent.VK_SHIFT) { primary(KeyEvent.VK_Z) }
+            automator.waitUntil(description = "redo in the toolbar brings the style back", timeout = 5.seconds) { headline()?.style == "title" }
+
+            // A real click back into the edited text gives it the keyboard and keeps the edit open.
+            val text = checkNotNull(stageText(HEADLINE, exact = true).boundsOnScreen)
+            awtClick(Point(text.x + text.width / 4, text.y + text.height / 2), buttonMask = InputEvent.BUTTON1_DOWN_MASK)
+            automator.waitUntil(description = "the text has the keyboard after the click", timeout = 5.seconds) {
+                automator.findOneByTestTag(FIELD)?.isFocused == true
+            }
+            delay(300)
+            assertEquals("headline", elementController.inlineEditingNodeId, "a click back into the text keeps the edit open")
             val done = headline()
 
             // Esc leaves editing and keeps every change.

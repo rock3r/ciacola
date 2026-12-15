@@ -24,6 +24,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,7 @@ import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.StudioPopupShortcutRoot
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
@@ -228,6 +231,7 @@ internal fun StageTextFormatToolbar(
     val roving = rememberRovingFocusState()
     val ring = rememberAccessibleFocusRingColor()
     val windowInfo = LocalWindowInfo.current
+    val scope = rememberCoroutineScope()
     val items = textToolbarItems(with(density) { stageSize.width.toDp() }.value - 2 * with(density) { margin.toDp() }.value)
     val overflowed = TEXT_TOOLBAR_OVERFLOW_ORDER.filter { it !in items }.mapNotNull { it.picker }
 
@@ -269,13 +273,25 @@ internal fun StageTextFormatToolbar(
                 if (focus.isFocused) state.focusing = false
                 // While the toolbar has the keyboard, the stage keys (nudge, delete) stay off, as in a text field.
                 if (focus.isFocused != had) controller.textInputHasFocus = focus.isFocused
-                // Tab or a click elsewhere in the window leaves the toolbar: that ends the text edit too.
+                // Tab or a click elsewhere in the window leaves the toolbar: that ends the text edit too. A click
+                // back into the edited text does not. That text may take the keyboard just after this blur, so
+                // decide on the next frame.
                 if (had && !focus.isFocused && !state.handingBack && state.openPicker == null && windowInfo.isWindowFocused) {
-                    if (controller.inlineEditingNodeId != null) controller.saveInlineTextEdit()
+                    val editingId = controller.inlineEditingNodeId
+                    if (editingId != null) {
+                        scope.launch {
+                            withFrameNanos { }
+                            val backInText = state.editor?.hasTextFocus == true
+                            if (!backInText && !state.keepsSession() && controller.inlineEditingNodeId == editingId) controller.saveInlineTextEdit()
+                        }
+                    }
                 }
             }
             // Esc gives the keyboard back: to the text being edited, or to the stage.
             .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { state.handBack() }
+            // The document keys are off while the toolbar has the keyboard: ⌘Z and ⇧⌘Z step the same history here.
+            .shortcut(StudioActions.Undo) { state.undo() }
+            .shortcut(StudioActions.Redo) { state.redo() }
             .rovingFocusGroup(
                 state = roving,
                 count = items.size,

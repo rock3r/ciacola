@@ -151,6 +151,7 @@ internal fun DocumentStageInPlaceTextEditor(
     val column = remember(editingNodeId) { VerticalColumn() }
     // The field reports "not focused" once before it takes focus: only a later blur ends the session.
     val focusSeen = remember(editingNodeId) { booleanArrayOf(false) }
+    val textFocused = remember(editingNodeId) { booleanArrayOf(false) }
 
     // The weight and slant the node inherits from its theme role, so bold and italic toggle against what is drawn.
     fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
@@ -191,6 +192,13 @@ internal fun DocumentStageInPlaceTextEditor(
     // ⌘B, ⌘I and ⌘U format the selected characters. At a collapsed caret they set the style of the text typed next.
     // The text field drops its selection when it loses focus; the toolbar keeps formatting the one it had.
     var heldSelection by remember { mutableStateOf<TextRange?>(null) }
+
+    // The toolbar's ⌘Z / ⇧⌘Z: the same history, stepped from the selection the toolbar holds, which then holds the result.
+    fun stepFromToolbar(step: (String, TextRange) -> InPlaceTextSession.Snapshot?) {
+        val snapshot = step(state.text.toString(), heldSelection ?: state.selection) ?: return
+        restore(snapshot)
+        if (heldSelection != null) heldSelection = snapshot.selection
+    }
 
     fun toggle(toggle: TextFormatToggle) {
         flushPreview() // The format applies to the text as it is now, last keystroke included.
@@ -288,6 +296,10 @@ internal fun DocumentStageInPlaceTextEditor(
                 override fun pendingAt(toggle: TextFormatToggle): Boolean? = selection.let { session.pendingAt(toggle, it.start).takeIf { _ -> it.collapsed } }
                 override fun pendingValue(kind: Class<out TextFormat>): TextFormat? =
                     selection.let { session.pendingValueAt(kind, it.start).takeIf { _ -> it.collapsed } }
+                override val hasTextFocus: Boolean get() = textFocused[0]
+                // From the toolbar the field has no selection of its own: step from the held one and keep holding the result.
+                override fun undo() = stepFromToolbar { text, sel -> session.undo(text, sel) }
+                override fun redo() = stepFromToolbar { text, sel -> session.redo(text, sel) }
                 override fun holdSelection() {
                     heldSelection = state.selection
                 }
@@ -354,6 +366,7 @@ internal fun DocumentStageInPlaceTextEditor(
                         .fillMaxSize()
                         .focusRequester(focusRequester)
                         .onFocusChanged { st ->
+                            textFocused[0] = st.isFocused
                             controller.textInputHasFocus = st.isFocused || toolbar?.keepsSession() == true
                             if (st.isFocused) {
                                 focusSeen[0] = true

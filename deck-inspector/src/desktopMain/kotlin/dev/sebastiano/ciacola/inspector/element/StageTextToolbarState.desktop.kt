@@ -60,6 +60,15 @@ internal interface InPlaceFormatTarget {
     /** Gives the keyboard back to the edited text. */
     fun focusText()
 
+    /** Whether the edited text holds the keyboard now. */
+    val hasTextFocus: Boolean
+
+    /** Steps back through the session's own history (`⌘Z`), as the text's own key does. */
+    fun undo()
+
+    /** Steps forward through the session's own history (`⇧⌘Z`). */
+    fun redo()
+
     /** Keeps the current selection for the toolbar: the text field drops it when it loses focus. */
     fun holdSelection()
 }
@@ -121,6 +130,18 @@ internal class StageTextToolbarState(val controller: DocumentElementInspectorCon
         } finally {
             handingBack = false
         }
+    }
+
+    /** `⌘Z` while the toolbar has the keyboard: the session's history while editing, else the document's. */
+    fun undo() {
+        val target = editor
+        if (target != null) target.undo() else controller.performUndo()
+    }
+
+    /** `⇧⌘Z` while the toolbar has the keyboard: the session's history while editing, else the document's. */
+    fun redo() {
+        val target = editor
+        if (target != null) target.redo() else controller.performRedo()
     }
 
     /** Toggles [toggle]: on the editor's selection, or on the whole selected text element. One undo step. */
