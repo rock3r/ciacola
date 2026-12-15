@@ -47,6 +47,44 @@ object MarkEdits {
     }
 
     /**
+     * The ids of the [style] marks on [slideId] anchored to text node [textNodeId] that overlap
+     * `[start, end)` of its text, as shown on [beat]. An empty range stands for the whole text, so
+     * it finds every [style] mark on that text. A mark with no style is a highlighter.
+     */
+    fun marksOver(document: DeckDocument, slideId: String, textNodeId: String, style: String, start: Int, end: Int, beat: Int = 0): List<String> {
+        val slide = document.slides.firstOrNull { it.id == slideId } ?: return emptyList()
+        val text = findNode(slide.nodes, textNodeId)?.let { JsonMergePatch.resolveNodeAtBeat(it, beat).text } ?: return emptyList()
+        val length = text.value.plainText.length
+        val out = ArrayList<String>()
+        fun visit(nodes: List<NodeSpec>) {
+            for (node in nodes) {
+                visit(node.children)
+                val mark = (if (node.mark == null) null else JsonMergePatch.resolveNodeAtBeat(node, beat).mark) ?: continue
+                if (mark.anchor != textNodeId || (mark.style ?: MarkStyles.HIGHLIGHTER) != style) continue
+                val markEnd = mark.end ?: length
+                if (start >= end || (mark.start < end && markEnd > start)) out += node.id
+            }
+        }
+        visit(slide.nodes)
+        return out
+    }
+
+    /**
+     * Turns [style] on or off over `[start, end)` of text node [textNodeId], as a toolbar toggle
+     * does. [on] adds one mark over the range (the whole text when it is empty). Off removes every
+     * [style] mark that overlaps the range ([marksOver]), with what points to it. Returns `null`
+     * when nothing changes.
+     */
+    fun setMark(document: DeckDocument, slideId: String, textNodeId: String, style: String, start: Int, end: Int, on: Boolean, beat: Int = 0): DeckDocument? {
+        if (on) {
+            val whole = start >= end
+            return addMark(document, slideId, textNodeId, style, if (whole) 0 else start, if (whole) null else end, beat)?.first
+        }
+        val ids = marksOver(document, slideId, textNodeId, style, start, end, beat).ifEmpty { return null }
+        return ids.fold(document) { doc, id -> DeckStructureEdits.deleteNode(doc, slideId, id, removeReferences = true) }
+    }
+
+    /**
      * The single edit that turns [oldText] into [newText]: the text between their common prefix and
      * common suffix. `null` when the texts are equal.
      */

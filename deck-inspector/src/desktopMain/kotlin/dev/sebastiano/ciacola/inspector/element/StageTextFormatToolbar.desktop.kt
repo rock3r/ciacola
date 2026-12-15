@@ -77,6 +77,7 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.PopupContainer
+import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.MenuScope
 import org.jetbrains.jewel.ui.component.PopupMenu
@@ -105,6 +106,7 @@ internal enum class TextToolbarItem(val width: Float, val picker: TextToolbarPic
     Underline(24f, toggle = TextFormatToggle.Underline),
     Strike(24f, toggle = TextFormatToggle.Strike),
     Color(44f, picker = TextToolbarPicker.Color),
+    Marks(44f, picker = TextToolbarPicker.Marks),
 }
 
 /** The pickers that move into the More menu when the stage is narrow, in the order they move. */
@@ -407,6 +409,13 @@ internal fun StageTextFormatToolbar(
                         ColorSwatch(DocumentThemeResolver.resolveColor(single ?: "foreground", slide, DocumentThemeResolver.resolveThemeSpec(doc)), 14.dp, tag = "ciacola-text-toolbar-color-swatch")
                     }
                 }
+                TextToolbarItem.Marks -> PickerWithMenu(state, TextToolbarPicker.Marks, item(entry), "Marks", "marks", menu = {
+                    ToolbarMenu(state, TextToolbarPicker.Marks, ::closePicker, "marks") {
+                        with(StageTextMarks) { items(isOn = state::markOn, onToggle = { state.toggleMark(it); closePicker() }) }
+                    }
+                }) {
+                    Icon(AllIconsKeys.Actions.Highlighting, contentDescription = null, modifier = Modifier.weight(1f))
+                }
                 else -> {
                     val toggle = checkNotNull(entry.toggle)
                     ToggleButton(toggle, values.stateOf(toggle), item(entry)) { state.toggle(toggle) }
@@ -425,6 +434,7 @@ private fun TextToolbarItem.label(): String = when (this) {
     TextToolbarItem.Size -> "Text size"
     TextToolbarItem.Color -> "Text color"
     TextToolbarItem.More -> "More text formats"
+    TextToolbarItem.Marks -> "Marks"
     else -> toggle?.label.orEmpty()
 }
 

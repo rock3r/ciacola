@@ -637,7 +637,7 @@ class StageTextToolbarTest {
         assertFalse(TextToolbarItem.Style in oneLess, "Style moves first")
         assertTrue(TextToolbarItem.Font in oneLess && TextToolbarItem.Size in oneLess)
         val narrow = textToolbarItems(260f)
-        assertEquals(listOf(TextToolbarItem.More, TextToolbarItem.Bold, TextToolbarItem.Italic, TextToolbarItem.Underline, TextToolbarItem.Strike, TextToolbarItem.Color), narrow)
+        assertEquals(listOf(TextToolbarItem.More, TextToolbarItem.Bold, TextToolbarItem.Italic, TextToolbarItem.Underline, TextToolbarItem.Strike, TextToolbarItem.Color, TextToolbarItem.Marks), narrow)
         assertTrue(textToolbarWidth(narrow) <= 260f)
         for (width in listOf(250f, 300f, 400f, 500f, 600f)) {
             val items = textToolbarItems(width)
@@ -654,7 +654,7 @@ class StageTextToolbarTest {
         onNodeWithTag("$TOOLBAR-style").assertDoesNotExist()
         onNodeWithTag("$TOOLBAR-font").assertDoesNotExist()
         onNodeWithTag("$TOOLBAR-size").assertDoesNotExist()
-        for (tag in listOf("more", "bold", "italic", "underline", "strike", "color")) {
+        for (tag in listOf("more", "bold", "italic", "underline", "strike", "color", "marks")) {
             val box = onNodeWithTag("$TOOLBAR-$tag").getBoundsInRoot()
             assertTrue(box.right <= bar.right && box.left >= bar.left && box.right > box.left, "$tag is whole inside the toolbar: $box")
         }
