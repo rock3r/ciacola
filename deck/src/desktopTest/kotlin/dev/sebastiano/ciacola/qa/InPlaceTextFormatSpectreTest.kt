@@ -22,6 +22,7 @@ import javax.imageio.ImageIO
 import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
@@ -132,16 +133,23 @@ class InPlaceTextFormatSpectreTest {
             primary(KeyEvent.VK_Z, shift = true)
             automator.waitUntil(description = "redo puts both formats back", timeout = 5.seconds) { headlineValue() == formatted }
 
-            // Esc keeps the formatted text; one document undo takes the whole session back.
+            // Esc keeps the formatted text. After it, ⌘Z still takes back one action at a time.
             tap(KeyEvent.VK_ESCAPE)
             automator.waitUntil(description = "in-place editor closed by Esc", timeout = 5.seconds) {
                 automator.findOneByTestTag("ciacola-doc-inline-text-editor") == null
             }
             settle()
             assertEquals(formatted, headlineValue(), "Esc keeps the format edits")
-            onUi { elementController.performUndo() }
-            settle()
-            assertEquals(RichTextValue.Plain(HEADLINE), headlineValue(), "one undo takes back the whole session")
+            assertNull(elementController.inlineEditingNodeId)
+            primary(KeyEvent.VK_Z)
+            automator.waitUntil(description = "after leaving, undo takes back the underline only", timeout = 5.seconds) {
+                headlineValue() == RichTextValue.Runs(listOf(TextRun(text = "Format edits on the "), TextRun(text = "stage", weight = 700)))
+            }
+            primary(KeyEvent.VK_Z)
+            automator.waitUntil(description = "the next undo takes back the bold", timeout = 5.seconds) { headlineValue() == RichTextValue.Plain(HEADLINE) }
+            primary(KeyEvent.VK_Z, shift = true)
+            primary(KeyEvent.VK_Z, shift = true)
+            automator.waitUntil(description = "redo after leaving puts both formats back", timeout = 5.seconds) { headlineValue() == formatted }
         }
     }
 

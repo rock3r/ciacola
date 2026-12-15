@@ -49,7 +49,7 @@ import kotlin.test.assertTrue
 /**
  * Format edits while editing text on the stage (#162, phase 2): `⌘B`, `⌘I` and `⌘U` on the selected
  * characters, the pending style at a collapsed caret, the session's own undo history, and how the
- * session lands in the document as one undo step.
+ * session lands in the document: each action is its own undo step, during the session and after it.
  */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class InPlaceTextFormatTest {
@@ -120,7 +120,7 @@ class InPlaceTextFormatTest {
     private fun KeyInjectionScope.selectBack(count: Int) = withKeyDown(Key.ShiftLeft) { repeat(count) { pressKey(Key.DirectionLeft) } }
 
     @Test
-    fun boldOnTheSelectedCharactersShowsOnTheStageAndTheSessionIsOneUndoStep() = runComposeUiTest {
+    fun boldOnTheSelectedCharactersShowsOnTheStageAndEachActionIsItsOwnUndoStep() = runComposeUiTest {
         val controller = controller()
         openEditor(controller)
         onNodeWithTag(FIELD).performTextInput(" world")
@@ -138,8 +138,47 @@ class InPlaceTextFormatTest {
 
         runOnIdle { controller.performUndo() }
         waitForIdle()
-        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value, "one undo takes back typing and formatting together")
-        assertFalse(controller.store.canUndo, "the session made exactly one undo step")
+        assertEquals(RichTextValue.Plain("Initial world"), controller.headline().value, "the first undo takes back the bold")
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value, "the next undo takes back the typing")
+        assertFalse(controller.store.canUndo, "the session made exactly two undo steps")
+    }
+
+    @Test
+    fun formatTypeFormatThenLeaveUndoesOneActionAtATimeAndRedoes() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        val start = controller.headline()
+        keys { selectBack(3) }
+        keys { primary(Key.B) }
+        val bold = controller.headline()
+        keys { pressKey(Key.MoveEnd) }
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        val typed = controller.headline()
+        keys { selectBack(1) }
+        keys { primary(Key.I) }
+        val italic = controller.headline()
+        assertEquals("Initial!", italic.value.plainText)
+        assertEquals(4, setOf(start, bold, typed, italic).size, "each action changed the text")
+
+        keys { pressKey(Key.Escape) }
+        assertNull(controller.inlineEditingNodeId)
+        assertEquals(italic, controller.headline(), "Esc keeps every change")
+
+        for ((expected, what) in listOf(typed to "the italic", bold to "the typing", start to "the bold")) {
+            runOnIdle { controller.performUndo() }
+            waitForIdle()
+            assertEquals(expected, controller.headline(), "undo takes back $what")
+        }
+        assertFalse(controller.store.canUndo, "three actions, three undo steps")
+
+        for (expected in listOf(bold, typed, italic)) {
+            runOnIdle { controller.performRedo() }
+            waitForIdle()
+            assertEquals(expected, controller.headline(), "redo puts the actions back in order")
+        }
     }
 
     @Test

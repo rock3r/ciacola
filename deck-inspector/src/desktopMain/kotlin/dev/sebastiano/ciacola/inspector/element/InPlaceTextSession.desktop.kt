@@ -27,10 +27,10 @@ data class InlineFormatStep(
  * The working copy of an in-place text session (#162): the text edits and format edits made so far,
  * in order, and the session's own undo history.
  *
- * Typing is undone in bursts: a burst ends when the caret jumps, after a pause, at a new line or at
- * a format edit. A new line is a step of its own.
- * Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this history while the session
- * is open; after the session ends, the whole session is one document undo step.
+ * Typing is undone in bursts, as in Keynote: a burst ends when the caret jumps, after a pause, when
+ * typing switches to deleting or back, at a new line or at a format edit. A new line is a step of its
+ * own. Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this history while the
+ * session is open, and the same steps become separate document undo steps when it ends ([history]).
  *
  * A format toggle at a collapsed caret changes nothing yet: it sets a pending typing style, and the
  * next text typed at that caret gets it.
@@ -52,6 +52,7 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
     private val pending = LinkedHashMap<TextFormatToggle, Boolean>()
     private var pendingCaret = -1
     private var typingCaret = -1
+    private var typingDeletes = false
     private var typingAtMs = 0L
 
     /** Every text edit recorded so far, as UTF-16 ranges of the text at that moment. */
@@ -80,8 +81,9 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         val now = clockMs()
         val first = real.first()
         val newLine = real.any { '\n' in it.insertedText }
-        val continues = !newLine && typingCaret >= 0 && now - typingAtMs <= BURST_GAP_MS && real.size == 1 &&
-            (first.start == typingCaret || (first.insertedText.isEmpty() && first.start + first.removedLength == typingCaret))
+        val deletes = first.insertedText.isEmpty()
+        val continues = !newLine && typingCaret >= 0 && now - typingAtMs <= BURST_GAP_MS && real.size == 1 && deletes == typingDeletes &&
+            (first.start == typingCaret || (deletes && first.start + first.removedLength == typingCaret))
         if (!continues) push(undoStack, Snapshot(textBefore, selectionBefore, recordedEdits.toList(), formatSteps.toList()))
         redoStack.clear()
         recordedEdits += real
@@ -89,6 +91,7 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         // A new line is a step of its own: the text typed after it starts the next burst.
         typingCaret = if (newLine) -1 else last.start + last.insertedText.length
         typingAtMs = now
+        typingDeletes = deletes
         if (pending.isNotEmpty()) {
             val typed = real.singleOrNull()?.takeIf { it.start == pendingCaret && it.insertedText.isNotEmpty() }
             if (typed != null) {
@@ -126,6 +129,13 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         if (on == applied) pending.remove(toggle) else pending[toggle] = on
         endBurst()
     }
+
+    /**
+     * The session's states on the current line of its history, oldest first, ending with the state
+     * now ([currentText] and every edit and format so far). Each state after the first is one undo step.
+     */
+    fun history(currentText: String): List<Snapshot> =
+        undoStack.toList() + Snapshot(currentText, TextRange.Zero, recordedEdits.toList(), formatSteps.toList())
 
     /** Steps back one burst or format edit. Returns the state to restore, or `null` when there is none. */
     fun undo(text: String, selection: TextRange): Snapshot? = step(from = undoStack, to = redoStack, text, selection)

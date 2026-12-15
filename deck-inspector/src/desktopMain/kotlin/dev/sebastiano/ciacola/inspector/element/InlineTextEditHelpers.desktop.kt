@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextRange
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -205,17 +206,42 @@ internal fun DocumentElementInspectorController.inlineEditingPayload(): TextPayl
 }
 
 /**
- * Ends an open stage text edit as Save does: its live preview becomes one undo step and the editor
- * closes. Every way out of the editor except its own Esc or Cancel calls this (a slide or step
- * change, another selection, an empty-stage click, a mode switch, closing Studio or the deck), so
- * typed text is never dropped.
+ * Ends an open stage text edit and keeps its changes, then closes the editor. Every way out of the
+ * editor calls this (Esc, a slide or step change, another selection, an empty-stage click, a mode
+ * switch, closing Studio or the deck), so typed text is never dropped.
+ *
+ * Each step of the session (a typing burst or a format edit) becomes its own document undo step, as
+ * in Keynote, so `⌘Z` after leaving takes back the last action, as it does while editing.
  */
 fun DocumentElementInspectorController.saveInlineTextEdit() {
     if (inlineEditingNodeId == null) return
-    inlineEditFlush?.invoke() // The keystroke typed in this frame is part of the session.
+    val history = inlineEditFlush?.invoke() // The keystroke typed in this frame is part of the session.
     when {
-        liveTextOwner == LiveTextOwner.Stage && isLiveTextEditOpen -> commitGesture() // Also closes the editor.
-        else -> cancelInlineTextEdit() // Unchanged text: nothing to save.
+        liveTextOwner != LiveTextOwner.Stage || !isLiveTextEditOpen -> cancelInlineTextEdit() // Unchanged text: nothing to save.
+        history == null -> commitGesture() // No editor to ask for its steps: the preview is one step. Also closes the editor.
+        else -> commitInlineSteps(history)
+    }
+}
+
+/**
+ * Rolls back the stage preview and closes the editor, then writes each step between two states of
+ * [history] as its own document edit. Each step replays only its own text edits and format edits
+ * on the document the previous step left, so marks and manual fragment delays remap step by step.
+ */
+private fun DocumentElementInspectorController.commitInlineSteps(history: List<InPlaceTextSession.Snapshot>) {
+    val id = inlineEditingNodeId ?: return
+    val slideId = inlineStartSlideId
+    val beat = inlineStartBeat
+    var previous = InPlaceTextSession.Snapshot(inlineOriginalText, TextRange.Zero, emptyList(), emptyList())
+    cancelInlineTextEdit()
+    for (state in history) {
+        val edits = state.edits.size
+        val formats = state.formats.size
+        if (edits < previous.edits.size || formats < previous.formats.size) continue // Not on this line of history.
+        if (edits == previous.edits.size && formats == previous.formats.size) continue
+        val steps = state.formats.subList(previous.formats.size, formats).map { it.copy(afterEdits = it.afterEdits - previous.edits.size) }
+        commitInlineEditsInternal(id, previous.text, state.text, slideId, beat, state.edits.subList(previous.edits.size, edits), formats = steps)
+        previous = state
     }
 }
 

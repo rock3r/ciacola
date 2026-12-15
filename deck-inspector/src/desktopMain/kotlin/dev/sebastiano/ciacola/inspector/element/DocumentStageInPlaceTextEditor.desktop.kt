@@ -228,7 +228,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // Any way out of the session (a slide or node change, a mode switch) first writes the last keystroke.
     DisposableEffect(controller, editingNodeId) {
-        val flush: () -> Unit = { flushPreview() }
+        val flush: () -> List<InPlaceTextSession.Snapshot> = { flushPreview(); session.history(state.text.toString()) }
         controller.inlineEditFlush = flush
         onDispose { if (controller.inlineEditFlush === flush) controller.inlineEditFlush = null }
     }

@@ -165,8 +165,8 @@ class DocumentElementInspectorController(
     var inlineOriginalText: String by mutableStateOf("")
         private set
     var swallowNextEnterKeyUp: Boolean by mutableStateOf(false)
-    /** Set by the in-place text editor: writes its last keystroke to the live preview before a save. */
-    internal var inlineEditFlush: (() -> Unit)? = null
+    /** Set by the in-place text editor: writes its last keystroke to the live preview, then returns the session's states, oldest first. */
+    internal var inlineEditFlush: (() -> List<InPlaceTextSession.Snapshot>)? = null
 
     /** Notices emitted when manual fragment delays are pruned after a text edit. */
     var remapNotices: List<ManualDelayRemapNotice> by mutableStateOf(emptyList())
@@ -956,8 +956,8 @@ class DocumentElementInspectorController(
         )
     }
 
-    private var inlineStartSlideId: String? = null
-    private var inlineStartBeat: Int = 0
+    internal var inlineStartSlideId: String? = null
+    internal var inlineStartBeat: Int = 0
 
     /** Starts inline stage text editing for a single selected text node present on the active beat. */
     fun startInlineEditForSelection(): Boolean =
@@ -1042,7 +1042,7 @@ class DocumentElementInspectorController(
         }
     }
 
-    private fun commitInlineEditsInternal(
+    internal fun commitInlineEditsInternal(
         id: String,
         oldText: String,
         finalText: String,

@@ -82,6 +82,41 @@ class InPlaceTextSessionTest {
         assertNull(session.pendingAt(TextFormatToggle.Bold, 2))
     }
 
+    private fun delete(at: Int, count: Int) {
+        val before = text
+        text = before.substring(0, at) + before.substring(at + count)
+        session.recordInput(listOf(TextRangeEdit(at, count, "")), before, TextRange(at + count), text) { TextRoleBase() }
+    }
+
+    @Test
+    fun `a format edit ends the typing run`() {
+        type(2, " a")
+        session.format(text, TextRange(3, 4), 3, 4, TextFormat.Bold(true), TextRoleBase())
+        type(4, "b")
+        assertEquals(3, undoCount(), "typing, the format, then a new run of typing")
+    }
+
+    @Test
+    fun `switching between typing and deleting ends the run`() {
+        type(2, "abc")
+        delete(4, 1)
+        delete(3, 1)
+        type(3, "x")
+        assertEquals(3, undoCount(), "a typing run, a deleting run, then a new typing run")
+    }
+
+    @Test
+    fun `the history lists the state after each step, oldest first`() {
+        type(2, " a")
+        now += 5_000
+        type(4, "b")
+        session.format(text, TextRange(3, 5), 3, 5, TextFormat.Italic(true), TextRoleBase())
+        val history = session.history(text)
+        assertEquals(listOf("Hi", "Hi a", "Hi ab", "Hi ab"), history.map { it.text })
+        assertEquals(listOf(0, 1, 2, 2), history.map { it.edits.size })
+        assertEquals(listOf(0, 0, 0, 1), history.map { it.formats.size })
+    }
+
     private fun undoCount(): Int {
         var steps = 0
         while (session.undo(text, TextRange(0)) != null) steps++
