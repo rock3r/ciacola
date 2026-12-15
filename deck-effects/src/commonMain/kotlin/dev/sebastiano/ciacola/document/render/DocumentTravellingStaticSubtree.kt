@@ -461,7 +461,7 @@ internal fun RenderStaticOverlaySubtree(
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = node.zoom!!, ctx = ctx, modifier = effectiveMod)
         NodeKind.Chart -> DocumentChartPayloadView(rawNode = node, payload = node.chart!!, ctx = ctx, modifier = effectiveMod)
         NodeKind.Mark -> StaticMarkView(node.mark!!, ctx.colorResolver, { ctx.clockProvider() }, effectiveMod)
-        NodeKind.Table -> DocumentTablePayloadView(nodeId = node.id, payload = node.table!!, ctx = ctx, modifier = effectiveMod)
+        NodeKind.Table -> DocumentTablePayloadView(rawNode = node, payload = node.table!!, ctx = ctx, modifier = effectiveMod)
         null -> Unit
     }
 }

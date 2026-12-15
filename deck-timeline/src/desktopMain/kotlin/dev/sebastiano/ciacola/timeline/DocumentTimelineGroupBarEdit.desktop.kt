@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildStart
 import dev.sebastiano.ciacola.document.BuildStartEdits
 import dev.sebastiano.ciacola.document.ChartDelivery
+import dev.sebastiano.ciacola.document.DataDelivery
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.KeyboardTyping
@@ -398,7 +399,7 @@ internal class TimelineGroupBarEdit private constructor(
         }
 
         /**
-         * Whether [ref] delivers a chart piece by piece with no stagger spread, so the planner starts
+         * Whether [ref] delivers a chart or table piece by piece with no stagger spread, so the planner starts
          * each piece at its rank times the duration. Read from the authored build, not the captured
          * schedule, because a fixed stagger can match those offsets by chance.
          */
@@ -410,7 +411,9 @@ internal class TimelineGroupBarEdit private constructor(
                 is Build.Emphasis -> build.by to build.stagger
                 else -> return false
             }
-            if (!ChartDelivery.isChartUnit(by) || ChartDelivery.nodeAtBuild(node, ref.buildIndex)?.chart == null) return false
+            if (!DataDelivery.isDataUnit(by)) return false
+            val atBuild = ChartDelivery.nodeAtBuild(node, ref.buildIndex) ?: return false
+            if (atBuild.chart == null && atBuild.table == null) return false
             return stagger == null || (stagger.ms <= 0 && stagger.totalMs == null)
         }
 

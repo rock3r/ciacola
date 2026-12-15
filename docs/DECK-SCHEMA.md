@@ -318,7 +318,7 @@ Common layout/transform properties on `NodeSpec`:
 ### `Build` (`builds` array on `NodeSpec`)
 
 Discriminated by `"kind"`:
-- `"enter"`: reveals the node at `beat` using `effect`, optional `direction`, `args`, `channels` (motion presets, see §5.1), `by` (`"whole"|"child"|"paragraph"|"word"|"character"`, or for charts `"series"|"set"|"elementInSeries"|"elementInSet"`, see §5.0), `stagger`, `perBeat` (charts: one piece per beat), `after`, `delayMs`, `durationMs`, `curve`.
+- `"enter"`: reveals the node at `beat` using `effect`, optional `direction`, `args`, `channels` (motion presets, see §5.1), `by` (`"whole"|"child"|"paragraph"|"word"|"character"`, for charts `"series"|"set"|"elementInSeries"|"elementInSet"`, or for tables `"row"|"column"|"cell"`, see §5.0), `stagger`, `perBeat` (charts and tables: one piece per beat), `after`, `delayMs`, `durationMs`, `curve`.
 - `"exit"`: hides/exits the node at `beat` (same timing/effect fields as `"enter"`). A node's builds on one beat run in list order, each after the one before it, so an `exit` followed by an `enter` on the same beat hides the node and brings it back (and an `enter` followed by an `exit` leaves it hidden).
 - `"emphasis"`: in-place emphasis at `beat` (e.g. `"jiggle"`), with the same fields as `"enter"` plus:
   - `repeat`: a whole number of iterations (default `1`), or `"loop"` to keep playing while the beat is held. With `by` delivery each piece repeats on its own after its stagger offset, so the track lasts its stagger span plus every iteration. Lint: `BUILD_REPEAT_INVALID` (below 1); any other value fails to load.
@@ -693,8 +693,15 @@ by wedge (lint `CHART_BY_COARSENED`), and anything else plays on the whole node
 (`BUILD_BY_UNSUPPORTED`). On an `enter`, `"perBeat": true` gives each piece its own beat from the
 build's `beat` on, like Keynote's one click per piece; lint `BUILD_PER_BEAT_BEATS` warns when the
 slide runs out of beats (the rest arrive on its last beat) and `BUILD_PER_BEAT_UNSUPPORTED` when the
-build has no chart unit. The semantics, sources and order rules are in
+build has no chart or table unit. The semantics, sources and order rules are in
 [Chart delivery](CHART-DELIVERY.md).
+
+Tables take three more units, `row`, `column` and `cell` (Keynote's By Row, By Column and By Cell).
+Each piece brings its own cells, with their fill, rules and text: rows top to bottom, columns left
+to right, or cells row by row. Each cell of a piece plays the build's layer effect, and the pieces
+follow one another unless a `stagger` spreads them. They apply to `enter` and `exit` builds with
+layer effects, and `perBeat` steps through them as it does for charts. Anything else plays on the
+whole node (`BUILD_BY_UNSUPPORTED`). See [Tables](TABLES.md).
 
 Silent coarsening at render time (no lint, because it depends on the fonts at hand):
 

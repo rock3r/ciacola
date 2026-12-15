@@ -1,0 +1,82 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TablePayload
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/** The table inspector writes header counts and banding on the base at beat 0 and as a change on later beats (#166). */
+@OptIn(ExperimentalTestApi::class)
+class TableInspectorTest {
+
+    @Test
+    fun `the Design pane shows a Table section whose checkbox turns banding off`() = runComposeUiTest {
+        val table = TablePayload(rows = listOf(listOf("Tool", "Cold"), listOf("Gradle", "41 s"), listOf("Maven", "63 s")), banded = true)
+        val doc = DeckDocument(id = "tables", slides = listOf(SlideSpec(id = "s1", nodes = listOf(NodeSpec(id = "t", table = table)))))
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        controller.selectNode("t")
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(388.dp, 4000.dp)) { DocumentElementInspectorUi(controller = controller) }
+            }
+        }
+        onNodeWithTag("ciacola-doc-table-section").assertExists()
+        onNodeWithText("3 rows × 2 columns").assertExists()
+        onNodeWithTag("ciacola-scrub-box-ciacola-table-headerRows", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-table-banded").performClick()
+        waitForIdle()
+        assertFalse(store.document.slides.single().nodes.single().table!!.banded)
+    }
+
+    @Test
+    fun `table fields edit the base on beat 0 and a change build on later beats`() {
+        val table = TablePayload(rows = listOf(listOf("Tool", "Cold"), listOf("Gradle", "41 s"), listOf("Maven", "63 s")))
+        val doc = DeckDocument(
+            id = "tables",
+            slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(NodeSpec(id = "t", table = table)))),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        fun node() = store.document.slides.first().nodes.first()
+
+        c.selectLocation("s1", 0)
+        c.selectNode("t")
+        assertTrue(c.setTableField("headerColumns", JsonPrimitive(1)))
+        assertTrue(c.setTableField("banded", JsonPrimitive(true)))
+        assertEquals(1, node().table?.headerColumns)
+        assertTrue(node().table?.banded == true)
+        assertEquals(table.rows, node().table?.rows, "only the edited fields change")
+        assertTrue(c.setTableField("banded", null))
+        assertFalse(node().table!!.banded, "clearing a field restores its default")
+
+        c.selectLocation("s1", 1)
+        c.selectNode("t")
+        c.editAllBuilds = false // This build, chosen explicitly.
+        assertTrue(c.setTableField("headerRows", JsonPrimitive(0)))
+        assertEquals(1, node().table?.headerRows, "beat 1 must not rewrite the base")
+        assertTrue(node().builds.filterIsInstance<Build.Change>().single { it.beat == 1 }.set.containsKey("table"))
+        assertEquals(0, JsonMergePatch.resolveNodeAtBeat(node(), 1).table?.headerRows)
+    }
+}

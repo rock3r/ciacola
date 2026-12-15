@@ -162,6 +162,9 @@ private fun ElementInspectorContent(
                         if (node.mark != null) {
                             DocumentMarkSection(controller = controller, node = node)
                         }
+                        if (node.table != null) {
+                            DocumentTableSection(controller = controller, node = node)
+                        }
                         // A connector's ends place it, and a mark sits on its text: their X/Y/W/H would be
                         // their container's, and editing them would move that container. Layout is for the
                         // other selected elements only.

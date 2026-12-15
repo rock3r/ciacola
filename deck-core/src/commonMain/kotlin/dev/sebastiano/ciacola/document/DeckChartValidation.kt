@@ -15,7 +15,7 @@ package dev.sebastiano.ciacola.document
  *
  * And for `perBeat` enter builds ([validatePerBeat]):
  *
- * - `BUILD_PER_BEAT_UNSUPPORTED`: `perBeat` without a chart unit that splits the node; the build
+ * - `BUILD_PER_BEAT_UNSUPPORTED`: `perBeat` without a chart or table unit that splits the node; the build
  *   plays on its own beat.
  * - `BUILD_PER_BEAT_BEATS`: the slide ends before the last piece's beat; the remaining pieces
  *   arrive on the last beat.
@@ -62,22 +62,22 @@ internal object DeckChartValidation {
         if (!build.perBeat) return
         // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
         val resolved = ChartDelivery.nodeAtBuild(node, buildIndex) ?: return
-        val chart = resolved.chart
-        if (chart == null || !ChartDelivery.isChartUnit(build.by) || !PieceDelivery.deliversPieces(effects.find(build.effect), build.by, resolved)) {
+        if (!DataDelivery.isDataUnit(build.by) || !PieceDelivery.deliversPieces(effects.find(build.effect), build.by, resolved)) {
             issues += warning(
                 "BUILD_PER_BEAT_UNSUPPORTED",
                 "$address/perBeat",
-                "'perBeat' steps through a chart's pieces with a chart 'by' unit; this build plays on beat ${build.beat}.",
+                "'perBeat' steps through the pieces of a chart or table with a chart or table 'by' unit; this build plays on beat ${build.beat}.",
             )
             return
         }
-        val pieces = ChartDelivery.dataPieces(chart, build.by).size
+        val noun = if (resolved.table != null) "table" else "chart"
+        val pieces = DataDelivery.dataPieces(resolved, build.by).size
         val missing = build.beat + pieces - 1 - lastBeat
         if (missing > 0) {
             issues += warning(
                 "BUILD_PER_BEAT_BEATS",
                 "$address/perBeat",
-                "The chart has $pieces pieces from beat ${build.beat}, so the slide needs $missing more " +
+                "The $noun has $pieces pieces from beat ${build.beat}, so the slide needs $missing more " +
                     "${if (missing == 1) "beat" else "beats"}; the remaining pieces arrive on its last beat.",
             )
         }

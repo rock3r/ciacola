@@ -2,11 +2,14 @@ package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
@@ -18,6 +21,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.TablePayload
+import dev.sebastiano.ciacola.effects.v2.BuildEffects
+import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
+import dev.sebastiano.ciacola.effects.v2.PieceContext
 import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
@@ -31,7 +38,8 @@ import org.jetbrains.skia.Surface
 
 /**
  * Frame-time budget for `table` nodes at 1920x1080 (#166): a full-stage 12x6 table under a layer
- * build (its alpha and scale change every frame, as `dissolve` or `zoom` drive them), and the worst
+ * build (its alpha and scale change every frame, as `dissolve` or `zoom` drive them), a `by: cell`
+ * build (every cell evaluates its own effect layer each frame), and the worst
  * case, the whole table recomposed and laid out again every frame with new cell text. Runs on the
  * host's GPU backend against the 60 fps budget when a hardware GPU is present, and on the CPU raster
  * backend as a software reference, like `ChartFrameBudgetBenchmarkTest`.
@@ -82,6 +90,22 @@ class TableFrameBudgetBenchmarkTest {
                 )
             },
             "relayout every frame" to { frame -> TableGrid(table(frame), look, Modifier.fillMaxSize()) },
+            // A `by: cell` build: each of the 72 cells evaluates its own effect layer every frame, in
+            // its graphics layer, as the deck draws a table build.
+            "by cell build" to { frame ->
+                val payload = remember { table(0) }
+                val time = remember { mutableFloatStateOf(0f) }
+                SideEffect { time.floatValue = frame / FRAMES.toFloat() }
+                val layer = remember {
+                    val context = EffectEvalContext(nodeBounds = Rect(0f, 0f, 1920f, 1080f))
+                    TableCellLayer { row, column ->
+                        val rank = row * 6 + column
+                        val p = ((time.floatValue * 80f - rank) / 8f).coerceIn(0f, 1f)
+                        BuildEffects.evaluateLayer("fadeMove", EffectBuildKind.Enter, p, context.copy(piece = PieceContext(rank, 72)))
+                    }
+                }
+                TableGrid(payload, look, Modifier.fillMaxSize(), layer)
+            },
         )
         val report = StringBuilder("\n=== table frame budget (1920x1080, 12x6 cells) ===\n")
         report.append("  GPU  : ${gpuProbe.description ?: "none (${gpuProbe.skipReason})"}\n")
