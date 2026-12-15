@@ -9,6 +9,8 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MarkPayload
+import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -210,6 +212,51 @@ class AxisFlightRenderTest {
             text("Slanted", mapOf("wght" to 250.0), italic = true, builds = listOf(axisChange(mapOf("wght" to 850.0)))),
         )
         assertIdentical("change-fake-italic", compare("change-fake-italic", doc) { seekSegment(valueStateIndex(0, 0), it) })
+    }
+
+    @Test
+    fun `a mark on interpolating text keeps the bounds of the live layout`() {
+        val word = text("Variable", mapOf("wght" to 200.0), builds = listOf(axisChange(mapOf("wght" to 900.0))))
+        val mark = NodeSpec(
+            id = "m",
+            mark = MarkPayload(anchor = word.id, start = 0, end = 8, color = "#FF0000", opacity = 1.0, shape = MarkStyles.SHAPE_RECT),
+        )
+        val doc = changeDoc(word).let { d -> d.copy(slides = d.slides.map { it.copy(nodes = listOf(mark) + it.nodes) }) }
+        fun bounds(enabled: Boolean): List<IntArray> {
+            AxisFlightText.enabled = enabled
+            return DocumentStageHarness(doc, initialConfig = config).use { h ->
+                fractions.map { f -> redBounds(h.seekSegment(h.valueStateIndex(0, 0), f)) }
+            }
+        }
+        AxisFlightText.resetCountersForTests()
+        val clonesOn = bounds(enabled = true)
+        assertEquals(0L, AxisFlightText.cloneFrames, "text a mark anchors must not draw from clones")
+        assertTrue(AxisFlightText.fallbackFrames > 0, "text a mark anchors must draw its live layout")
+        val live = bounds(enabled = false)
+        AxisFlightText.enabled = true
+        println("axis flight mark bounds: " + fractions.indices.joinToString { i -> "p=${fractions[i]} ${clonesOn[i].toList()} vs ${live[i].toList()}" })
+        fractions.indices.forEach { i ->
+            assertEquals(live[i].toList(), clonesOn[i].toList(), "mark bounds at p=${fractions[i]} differ from the live layout")
+        }
+        assertTrue(live.first()[2] - live.first()[0] < live.last()[2] - live.last()[0], "the mark must widen with the glyphs")
+    }
+
+    /** Left, top, right and bottom of the red mark pixels in [frame]. */
+    private fun redBounds(frame: RenderedFrame): IntArray {
+        val out = intArrayOf(Int.MAX_VALUE, Int.MAX_VALUE, -1, -1)
+        for (y in 0 until frame.height) {
+            for (x in 0 until frame.width) {
+                val p = frame.pixelRgba(x, y)
+                if (p[0] > 120 && p[1] < 80 && p[2] < 80) {
+                    out[0] = minOf(out[0], x)
+                    out[1] = minOf(out[1], y)
+                    out[2] = maxOf(out[2], x)
+                    out[3] = maxOf(out[3], y)
+                }
+            }
+        }
+        assertTrue(out[2] >= 0, "the mark must draw")
+        return out
     }
 
     @Test

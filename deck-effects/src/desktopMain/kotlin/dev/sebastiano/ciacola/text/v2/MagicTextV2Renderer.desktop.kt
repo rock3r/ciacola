@@ -415,6 +415,8 @@ class MagicTextV2Renderer(
         val lookaheadHolder = LocalLookaheadTextMetricsHolder.current
         // Marks anchored to this text read its glyphs from the layout drawn here.
         val glyphSink = LocalTextGlyphSink.current
+        // Clone frames report the axis-free anchor layout, so a mark would miss the moving glyphs.
+        val axisClones = glyphSink?.anchorsMarks != true
 
         Layout(
             modifier = modifier
@@ -436,7 +438,7 @@ class MagicTextV2Renderer(
                 .drawBehind {
                     onBeforeDrawPhaseForTest?.invoke()
                     try {
-                        drawDeferredV2(content(), hotCache, measurer, density, layoutDirection, config)
+                        drawDeferredV2(content(), hotCache, measurer, density, layoutDirection, config, axisClones)
                     } finally {
                         onAfterDrawPhaseForTest?.invoke()
                     }
@@ -455,6 +457,7 @@ class MagicTextV2Renderer(
                 density = density,
                 layoutDirection = layoutDirection,
                 config = config,
+                axisClones = axisClones,
             )
             if (isLookingAhead && lookaheadHolder != null) {
                 val effectiveMaxW = when (active) {
@@ -662,8 +665,9 @@ class MagicTextV2Renderer(
         density: Density,
         layoutDirection: LayoutDirection,
         config: MagicTextV2Config,
+        axisClones: Boolean = true,
     ): IntSize = when (active) {
-        is TextContentV2.Rest -> resolveRestFrame(active, hotCache, minW, maxW, measurer, density, layoutDirection, config).let {
+        is TextContentV2.Rest -> resolveRestFrame(active, hotCache, minW, maxW, measurer, density, layoutDirection, config, axisClones).let {
             if (it is AxisFlightFrame) it.size else (it as TextLayoutResult).size
         }
         is TextContentV2.Morph -> {
@@ -726,11 +730,12 @@ class MagicTextV2Renderer(
         density: Density,
         layoutDirection: LayoutDirection,
         config: MagicTextV2Config,
+        axisClones: Boolean,
     ) {
         val minW = hotCache.lastMinConstraintWidth
         val maxW = hotCache.lastConstraintWidth
         when (active) {
-            is TextContentV2.Rest -> when (val frame = resolveRestFrame(active, hotCache, minW, maxW, measurer, density, layoutDirection, config)) {
+            is TextContentV2.Rest -> when (val frame = resolveRestFrame(active, hotCache, minW, maxW, measurer, density, layoutDirection, config, axisClones)) {
                 is AxisFlightFrame -> frame.draw(this)
                 else -> MagicTextV2Drawing.run { drawRestParagraph(frame as TextLayoutResult) }
             }
@@ -775,7 +780,8 @@ class MagicTextV2Renderer(
 
     /**
      * The resting layout of [active], or an [AxisFlightFrame] when its axes are mid-interpolation
-     * and the paragraph can be drawn from typeface clones ([AxisFlightText]).
+     * and the paragraph can be drawn from typeface clones ([AxisFlightText]). Without [axisClones],
+     * an interpolating paragraph always gets its live layout.
      */
     private fun resolveRestFrame(
         active: TextContentV2.Rest,
@@ -786,9 +792,15 @@ class MagicTextV2Renderer(
         density: Density,
         layoutDirection: LayoutDirection,
         config: MagicTextV2Config,
+        axisClones: Boolean,
     ): Any {
+        val flight = active.axisFlight
+        if (flight != null && !axisClones) {
+            AxisFlightText.countFrame(drawnFromClones = false)
+            return hotCache.resolveRest(caches, flight.live(), active.characterDeliveryNode, maxW, measurer, density, layoutDirection, config, minW)
+        }
         val layout = hotCache.resolveRest(caches, active.content, active.characterDeliveryNode, maxW, measurer, density, layoutDirection, config, minW)
-        val flight = active.axisFlight ?: return layout
+        if (flight == null) return layout
         val frame = hotCache.axisFlight.frame(layout, flight.axes, config.fontResolver)
         AxisFlightText.countFrame(frame != null)
         return frame ?: hotCache.resolveRest(caches, flight.live(), active.characterDeliveryNode, maxW, measurer, density, layoutDirection, config, minW)

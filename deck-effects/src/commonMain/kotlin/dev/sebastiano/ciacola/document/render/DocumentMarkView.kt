@@ -61,6 +61,13 @@ class TextGlyphSink internal constructor(
     private val inspection: StageInspectionRegistry? = null,
     private val inspectionId: String? = null,
 ) {
+    /**
+     * Whether a mark reads this text's glyphs. A renderer must then report a layout that matches
+     * every frame it draws, not only the text at rest.
+     */
+    val anchorsMarks: Boolean
+        get() = registry != null && nodeIds.isNotEmpty()
+
     /** Called by the renderer after it measures: the layout it draws, in its own coordinates. */
     fun onLayout(layout: TextLayoutResult?) {
         if (registry != null) for (id in nodeIds) registry.recordGlyphLayout(id, layout, owner)
