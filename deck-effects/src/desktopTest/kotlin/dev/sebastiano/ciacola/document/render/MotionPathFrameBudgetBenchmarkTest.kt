@@ -109,7 +109,9 @@ class MotionPathFrameBudgetBenchmarkTest {
         val failures = mutableListOf<String>()
         for ((backendName, gpu) in backends) {
             val budgetMs = FrameBudgets.budgetMs(gpu)
-            val t = if (gpu == null) measure(doc, null) else gpu.withDirectContext { ctx -> measure(doc, ctx) }
+            // The scene and its GPU context live on the event thread, so Compose's delayed rect
+            // callbacks cannot run during a frame. Only the frames inside measure() are timed.
+            val t = onComposeUiThread { if (gpu == null) measure(doc, null) else gpu.withDirectContext { ctx -> measure(doc, ctx) } }
             report.append(
                 String.format(Locale.US, "  [%-6s] %-16s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, name, t.p50Ms, t.p95Ms, t.maxMs),
             )

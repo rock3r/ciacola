@@ -62,7 +62,7 @@ class RepeatRenderTest {
     private val background = 0xFF000000.toInt()
 
     /** Draws [content] once into a [w]×[h] raster surface at density 1 and returns the pixels. */
-    private fun renderOnce(w: Int, h: Int, content: @Composable () -> Unit): Bitmap {
+    private fun renderOnce(w: Int, h: Int, content: @Composable () -> Unit): Bitmap = onComposeUiThread {
         MagicTextV2TestSupport.ensureComposeRegistered()
         val surface = Surface.makeRasterN32Premul(w, h)
         val recomposer = FrameRecomposer(Dispatchers.Unconfined)
@@ -76,7 +76,7 @@ class RepeatRenderTest {
             val bitmap = Bitmap()
             bitmap.allocN32Pixels(w, h)
             surface.readPixels(bitmap, 0, 0)
-            return bitmap
+            bitmap
         } finally {
             scene.close()
             recomposer.close()
@@ -278,7 +278,9 @@ class RepeatRenderTest {
             // software, so it is a reference only: reported, never gated.
             val budget = FrameBudgets.GPU_BUDGET_MS
             for (case in cases) {
-                val times = if (gpu == null) measure(case, null) else gpu.withDirectContext { measure(case, it) }
+                // The scene and its GPU context live on the event thread, so Compose's delayed rect
+                // callbacks cannot run during a frame. Only the frames inside measure() are timed.
+                val times = onComposeUiThread { if (gpu == null) measure(case, null) else gpu.withDirectContext { measure(case, it) } }
                 report.append(
                     String.format(Locale.US, "  [%-6s] %-34s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, case.name, times[0], times[1], times[2]),
                 )

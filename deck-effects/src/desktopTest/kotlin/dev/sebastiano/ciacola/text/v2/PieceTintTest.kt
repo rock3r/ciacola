@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.PieceSchedule
 import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.TextTokenizer
+import dev.sebastiano.ciacola.document.render.onComposeUiThread
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import kotlin.test.AfterTest
@@ -199,7 +200,8 @@ class PieceTintTest {
         val gpuName = probeHardwareGpu(backend).description ?: return
         println("PieceTint layer comparison on $gpuName")
         // GPU text and filtering round a little differently from the CPU raster pipeline.
-        backend.withDirectContext { ctx -> compareColorPulse(gpu = ctx, tolerance = 2) }
+        // The GPU context and the scenes that draw with it live on the event thread.
+        onComposeUiThread { backend.withDirectContext { ctx -> compareColorPulse(gpu = ctx, tolerance = 2) } }
     }
 
     private fun compareColorPulse(gpu: DirectContext?, tolerance: Int) {
@@ -235,7 +237,8 @@ class PieceTintTest {
         times: List<Float>,
         args: EffectArgs = EffectArgs.Empty,
         gpu: DirectContext? = null,
-    ): List<ByteArray> {
+    ): List<ByteArray> = onComposeUiThread {
+        // On the event thread, so Compose's delayed rect callbacks cannot run during a frame.
         MagicTextV2TestSupport.ensureComposeRegistered()
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val config = MagicTextV2Config(fontResolver = resolver, stageSizeForEffects = Size(960f, 540f))
@@ -259,7 +262,7 @@ class PieceTintTest {
                     renderer.Text(content = { frames[frameIdx.intValue] })
                 }
             }
-            return frames.indices.map { i ->
+            frames.indices.map { i ->
                 frameIdx.intValue = i
                 Snapshot.sendApplyNotifications()
                 recomposer.performFrame(i * 16_666_667L)

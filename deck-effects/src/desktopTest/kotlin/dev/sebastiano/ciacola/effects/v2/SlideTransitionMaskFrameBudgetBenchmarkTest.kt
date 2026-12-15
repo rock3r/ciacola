@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import dev.sebastiano.ciacola.document.render.onComposeUiThread
 import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
@@ -70,7 +71,11 @@ class SlideTransitionMaskFrameBudgetBenchmarkTest {
         for ((backendName, gpu) in backends) {
             val budgetMs = FrameBudgets.budgetMs(gpu)
             for ((name, transition) in cases) {
-                val t = if (gpu == null) measure(transition, null) else gpu.withDirectContext { ctx -> measure(transition, ctx) }
+                // The scene and its GPU context live on the event thread, so Compose's delayed rect
+                // callbacks cannot run during a frame. Only the frames inside measure() are timed.
+                val t = onComposeUiThread {
+                    if (gpu == null) measure(transition, null) else gpu.withDirectContext { ctx -> measure(transition, ctx) }
+                }
                 report.append(
                     String.format(Locale.US, "  [%-6s] %-20s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, name, t.p50Ms, t.p95Ms, t.maxMs),
                 )
