@@ -32,8 +32,9 @@ data class InlineFormatStep(
  * own. Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this history while the
  * session is open, and the same steps become separate document undo steps when it ends ([history]).
  *
- * A format toggle at a collapsed caret changes nothing yet: it sets a pending typing style, and the
- * next text typed at that caret gets it.
+ * A format toggle, colour, size or font at a collapsed caret changes nothing yet: it sets a pending
+ * typing style, and the next text typed at that caret gets it, as in Keynote. A text style is for the
+ * whole block, so it is recorded even when the text is empty.
  */
 internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
 
@@ -50,6 +51,7 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
     private val undoStack = ArrayDeque<Snapshot>()
     private val redoStack = ArrayDeque<Snapshot>()
     private val pending = LinkedHashMap<TextFormatToggle, Boolean>()
+    private val pendingValues = LinkedHashMap<Class<out TextFormat>, TextFormat>()
     private var pendingCaret = -1
     private var typingCaret = -1
     private var typingDeletes = false
@@ -70,6 +72,9 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
 
     /** The pending typing style for [toggle] at [caret], or `null` when typing there keeps the text's own style. */
     fun pendingAt(toggle: TextFormatToggle, caret: Int): Boolean? = if (caret == pendingCaret) pending[toggle] else null
+
+    /** The pending colour, size or font of [kind] at [caret], or `null` when typing there keeps the text's own. */
+    fun pendingValueAt(kind: Class<out TextFormat>, caret: Int): TextFormat? = if (caret == pendingCaret) pendingValues[kind] else null
 
     /**
      * Records the [changes] one input made, from [textBefore] (with [selectionBefore]) to [textAfter].
@@ -92,23 +97,24 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         typingCaret = if (newLine) -1 else last.start + last.insertedText.length
         typingAtMs = now
         typingDeletes = deletes
-        if (pending.isNotEmpty()) {
+        if (pending.isNotEmpty() || pendingValues.isNotEmpty()) {
             val typed = real.singleOrNull()?.takeIf { it.start == pendingCaret && it.insertedText.isNotEmpty() }
             if (typed != null) {
                 val base = role()
-                for ((toggle, on) in pending) {
-                    formatSteps += InlineFormatStep(recordedEdits.size, textAfter, typed.start, typed.start + typed.insertedText.length, toggle.format(on), base)
+                val end = typed.start + typed.insertedText.length
+                for (format in pending.map { (toggle, on) -> toggle.format(on) } + pendingValues.values) {
+                    formatSteps += InlineFormatStep(recordedEdits.size, textAfter, typed.start, end, format, base)
                 }
             }
-            pending.clear()
-            pendingCaret = -1
+            clearPending()
         }
         version++
     }
 
     /** Records [format] on `[start, end)` of [text] as its own undo step. */
     fun format(text: String, selection: TextRange, start: Int, end: Int, format: TextFormat, role: TextRoleBase) {
-        if (start == end) return
+        // A text style is for the whole block: it is kept even when the block has no text yet.
+        if (start == end && format !is TextFormat.Style) return
         push(undoStack, Snapshot(text, selection, recordedEdits.toList(), formatSteps.toList()))
         redoStack.clear()
         formatSteps += InlineFormatStep(recordedEdits.size, text, start, end, format, role)
@@ -121,13 +127,32 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
      * already has it; a pending style equal to it is dropped.
      */
     fun togglePending(toggle: TextFormatToggle, caret: Int, applied: Boolean) {
-        if (caret != pendingCaret) {
-            pending.clear()
-            pendingCaret = caret
-        }
+        movePendingTo(caret)
         val on = !(pending[toggle] ?: applied)
         if (on == applied) pending.remove(toggle) else pending[toggle] = on
         endBurst()
+        version++ // The toolbar shows the pending style.
+    }
+
+    /** Sets a pending colour, size or font ([format]) at [caret]: the next text typed there gets it. */
+    fun setPending(format: TextFormat, caret: Int) {
+        movePendingTo(caret)
+        pendingValues[format.javaClass] = format
+        endBurst()
+        version++ // The toolbar shows the pending value.
+    }
+
+    private fun movePendingTo(caret: Int) {
+        if (caret != pendingCaret) {
+            clearPending()
+            pendingCaret = caret
+        }
+    }
+
+    private fun clearPending() {
+        pending.clear()
+        pendingValues.clear()
+        pendingCaret = -1
     }
 
     /**
@@ -150,8 +175,7 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         recordedEdits += target.edits
         formatSteps.clear()
         formatSteps += target.formats
-        pending.clear()
-        pendingCaret = -1
+        clearPending()
         endBurst()
         version++
         return target

@@ -348,7 +348,10 @@ object StudioActions {
     /** Adds an underline mark under the selected text, or under the text being edited (`⌥⇧⌘U` / `Ctrl+Alt+Shift+U`). */
     val AddUnderline: JewelAction = command("stage.addUnderline", "Add Underline", "Stage")
 
-    /** Makes the characters selected while editing text on the stage bold, or not bold (`⌘B` / `Ctrl+B`). */
+    /**
+     * Makes the characters selected while editing text on the stage bold, or not bold (`⌘B` / `Ctrl+B`).
+     * With a text element selected and not edited, it formats the whole text.
+     */
     val ToggleBold: JewelAction = command("text.toggleBold", "Bold", "Stage")
 
     /** Makes the characters selected while editing text on the stage italic, or not italic (`⌘I` / `Ctrl+I`). */
@@ -358,10 +361,17 @@ object StudioActions {
     val ToggleTextUnderline: JewelAction = command("text.toggleUnderline", "Underline", "Stage")
 
     /**
-     * The format keys of the in-place text editor. Only the editor binds them: with a collapsed caret
-     * they set the style the next typed text gets.
+     * Moves the keyboard to the floating text toolbar (`⌥F10` / `Alt+F10`, the toolbar key of common
+     * rich-text editors), from the text being edited or from a selected text element. `Esc` gives it back.
      */
-    val TextFormatting: List<JewelAction> = listOf(ToggleBold, ToggleItalic, ToggleTextUnderline)
+    val FocusTextToolbar: JewelAction = command("text.focusToolbar", "Focus the Text Toolbar", "Stage")
+
+    /**
+     * The format keys of text on the stage. The in-place editor binds them, where a collapsed caret
+     * sets the style the next typed text gets. The stage binds them too while one text element is
+     * selected and not edited: they then format its whole text.
+     */
+    val TextFormatting: List<JewelAction> = listOf(ToggleBold, ToggleItalic, ToggleTextUnderline, FocusTextToolbar)
 
     /** Plays or pauses the timeline from the stage in Edit mode (`Space`). */
     val PlayPause: JewelAction = command("stage.playPause", "Play or Pause the Timeline", "Stage")
@@ -642,6 +652,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.ToggleBold, stroke(Key.B, primary = true)),
                 define(StudioActions.ToggleItalic, stroke(Key.I, primary = true)),
                 define(StudioActions.ToggleTextUnderline, stroke(Key.U, primary = true)),
+                define(StudioActions.FocusTextToolbar, stroke(Key.F10, alt = true)),
                 define(StudioActions.PlayPause, stroke(Key.Spacebar)),
                 // Not ⌘M, which is Minimize on macOS.
                 define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true, shift = true)),

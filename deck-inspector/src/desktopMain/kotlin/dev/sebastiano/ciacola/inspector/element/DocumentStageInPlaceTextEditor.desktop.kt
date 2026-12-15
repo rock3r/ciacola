@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
+import dev.sebastiano.ciacola.document.TextFormat
 import dev.sebastiano.ciacola.document.TextFormatToggle
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRangeEdit
@@ -105,6 +106,9 @@ internal data class InPlaceEditStart(val nodeId: String, val pointPx: Offset)
  *   clipboard. It never draws and never takes the pointer.
  * - `⌘B`, `⌘I` and `⌘U` (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`) format the selected characters through
  *   [RichTextFormatEdits]; at a collapsed caret they set the style of the text typed next.
+ * - The floating [StageTextFormatToolbar] runs the same actions through [InPlaceFormatTarget], plus
+ *   colour, size, font and style on the selection (or the whole text at a collapsed caret). Moving the
+ *   keyboard into the toolbar (`⌥F10`) or into one of its pickers keeps the session open.
  * - [InPlaceTextSession] keeps the session's text and format edits in order, and its own
  *   `⌘Z` / `Ctrl+Z` history over both.
  * - The caret, the selection and the IME underline are drawn from the renderer's own layout
@@ -126,6 +130,8 @@ internal fun DocumentStageInPlaceTextEditor(
     onRestoreStageFocus: (() -> Unit)?,
     /** Called when a blur ends the session, so the stage does not take the keyboard back. */
     onBlurSave: () -> Unit = {},
+    /** The floating text toolbar, which formats this session through [InPlaceFormatTarget]. */
+    toolbar: StageTextToolbarState? = null,
 ) {
     val density = LocalDensity.current
     val windowInfo = LocalWindowInfo.current
@@ -145,6 +151,7 @@ internal fun DocumentStageInPlaceTextEditor(
     val column = remember(editingNodeId) { VerticalColumn() }
     // The field reports "not focused" once before it takes focus: only a later blur ends the session.
     val focusSeen = remember(editingNodeId) { booleanArrayOf(false) }
+    val textFocused = remember(editingNodeId) { booleanArrayOf(false) }
 
     // The weight and slant the node inherits from its theme role, so bold and italic toggle against what is drawn.
     fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
@@ -183,17 +190,42 @@ internal fun DocumentStageInPlaceTextEditor(
     fun redo() = restore(session.redo(state.text.toString(), state.selection))
 
     // ⌘B, ⌘I and ⌘U format the selected characters. At a collapsed caret they set the style of the text typed next.
+    // The text field drops its selection when it loses focus; the toolbar keeps formatting the one it had.
+    var heldSelection by remember { mutableStateOf<TextRange?>(null) }
+
+    // The toolbar's ⌘Z / ⇧⌘Z: the same history, stepped from the selection the toolbar holds, which then holds the result.
+    fun stepFromToolbar(step: (String, TextRange) -> InPlaceTextSession.Snapshot?) {
+        val snapshot = step(state.text.toString(), heldSelection ?: state.selection) ?: return
+        restore(snapshot)
+        if (heldSelection != null) heldSelection = snapshot.selection
+    }
+
     fun toggle(toggle: TextFormatToggle) {
         flushPreview() // The format applies to the text as it is now, last keystroke included.
         val payload = controller.inlineEditingPayload() ?: return
         if (payload.value.plainText != state.text.toString()) return
         val base = role(payload)
-        val sel = state.selection
+        val sel = heldSelection ?: state.selection
         if (sel.collapsed) {
             session.togglePending(toggle, sel.start, RichTextFormatEdits.isApplied(payload, sel.start, sel.start, toggle, base))
         } else {
             val format = RichTextFormatEdits.toggled(payload, sel.min, sel.max, toggle, base)
             session.format(state.text.toString(), sel, sel.min, sel.max, format, base)
+        }
+    }
+
+    // The toolbar's colour, size, font and style on the selection. At a collapsed caret, colour, size and
+    // font set the style of the next text typed (as the format keys do); a style is always for the whole block.
+    fun applyFormat(format: TextFormat) {
+        flushPreview()
+        val payload = controller.inlineEditingPayload() ?: return
+        val text = state.text.toString()
+        if (payload.value.plainText != text) return
+        val sel = heldSelection ?: state.selection
+        when {
+            format is TextFormat.Style -> session.format(text, sel, 0, text.length, format, role(payload))
+            sel.collapsed -> session.setPending(format, sel.start)
+            else -> session.format(text, sel, sel.min, sel.max, format, role(payload))
         }
     }
 
@@ -252,6 +284,44 @@ internal fun DocumentStageInPlaceTextEditor(
         }
     }
 
+    if (toolbar != null) {
+        val toggleSelection: (TextFormatToggle) -> Unit = { toggle(it) }
+        val frame by rememberUpdatedState(fallbackBoundsPx)
+        val target = remember(editingNodeId) {
+            object : InPlaceFormatTarget {
+                override val selection: TextRange get() = heldSelection ?: state.selection
+                override val revision: Int get() = session.version
+                override fun toggle(toggle: TextFormatToggle) = toggleSelection(toggle)
+                override fun apply(format: TextFormat) = applyFormat(format)
+                override fun pendingAt(toggle: TextFormatToggle): Boolean? = selection.let { session.pendingAt(toggle, it.start).takeIf { _ -> it.collapsed } }
+                override fun pendingValue(kind: Class<out TextFormat>): TextFormat? =
+                    selection.let { session.pendingValueAt(kind, it.start).takeIf { _ -> it.collapsed } }
+                override val hasTextFocus: Boolean get() = textFocused[0]
+                // From the toolbar the field has no selection of its own: step from the held one and keep holding the result.
+                override fun undo() = stepFromToolbar { text, sel -> session.undo(text, sel) }
+                override fun redo() = stepFromToolbar { text, sel -> session.redo(text, sel) }
+                override fun holdSelection() {
+                    heldSelection = state.selection
+                }
+                override fun focusText() {
+                    heldSelection?.let { held -> state.edit { selection = TextRange(held.start.coerceAtMost(length), held.end.coerceAtMost(length)) } }
+                    runCatching { focusRequester.requestFocus() }
+                }
+                override fun bounds(): Pair<Rect, Rect?>? {
+                    // Without the drawn text (no renderer yet), the node's frame stands in, as for the field itself.
+                    val text = textLayout() ?: return frame to null
+                    val coords = editorCoords ?: return frame to null
+                    val m = InPlaceTextGeometry.affineFrom { text.localToTarget(coords, it) } ?: return frame to null
+                    return InPlaceTextGeometry.mappedBounds(text.layout, m) to selectionBounds(text.layout, state.selection, m)
+                }
+            }
+        }
+        DisposableEffect(toolbar, target) {
+            toolbar.editor = target
+            onDispose { if (toolbar.editor === target) toolbar.editor = null }
+        }
+    }
+
     val current = textLayout()
     val matrix = editorCoords?.let { coords -> current?.let { t -> InPlaceTextGeometry.affineFrom { t.localToTarget(coords, it) } } }
     val boundsPx = if (current != null && matrix != null) InPlaceTextGeometry.mappedBounds(current.layout, matrix) else fallbackBoundsPx
@@ -276,7 +346,10 @@ internal fun DocumentStageInPlaceTextEditor(
                 // While the editor has focus, no window key binding runs on its keys (Space, the arrows,
                 // Backspace, Enter, ⌘Z…), except save, a clicker's start button and the two marks.
                 .yieldShortcutsToEditor(
-                    except = setOf(StudioActions.SaveEdit, StudioActions.ClickerStart, StudioActions.AddHighlight, StudioActions.AddUnderline),
+                    except = setOf(
+                        StudioActions.SaveEdit, StudioActions.ClickerStart, StudioActions.AddHighlight, StudioActions.AddUnderline,
+                        StudioActions.FocusTextToolbar,
+                    ),
                 )
                 // The field types a space from the KEY_TYPED event and lets the Space key-down bubble up.
                 // Keep it here, or the deck's story navigation moves to the next step.
@@ -293,10 +366,14 @@ internal fun DocumentStageInPlaceTextEditor(
                         .fillMaxSize()
                         .focusRequester(focusRequester)
                         .onFocusChanged { st ->
-                            controller.textInputHasFocus = st.isFocused
+                            textFocused[0] = st.isFocused
+                            controller.textInputHasFocus = st.isFocused || toolbar?.keepsSession() == true
                             if (st.isFocused) {
                                 focusSeen[0] = true
-                            } else if (focusSeen[0] && windowInfo.isWindowFocused && controller.inlineEditingNodeId == editingNodeId) {
+                                heldSelection = null
+                            } else if (focusSeen[0] && windowInfo.isWindowFocused && controller.inlineEditingNodeId == editingNodeId &&
+                                toolbar?.keepsSession() != true
+                            ) {
                                 // Focus moved elsewhere in this window (Tab, the inspector, the timeline): save,
                                 // and leave the keyboard where it went.
                                 onBlurSave()
@@ -338,6 +415,8 @@ internal fun DocumentStageInPlaceTextEditor(
                         .shortcut(StudioActions.ToggleBold, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Bold) }
                         .shortcut(StudioActions.ToggleItalic, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Italic) }
                         .shortcut(StudioActions.ToggleTextUnderline, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Underline) }
+                        // ⌥F10 / Alt+F10 moves the keyboard to the floating toolbar; its Esc gives it back here.
+                        .shortcut(StudioActions.FocusTextToolbar, enabled = toolbar != null, repeatPolicy = OnceUntilRelease) { toolbar?.focusToolbar() }
                         // The session's own history, not the field's, so format edits undo too.
                         .shortcut(StudioActions.Undo, onInvoke = ::undo)
                         .shortcut(StudioActions.Redo, onInvoke = ::redo)
@@ -456,6 +535,18 @@ private fun DrawScope.drawEditingChrome(
         drawLine(halo, top, bottom, strokeWidth = strokePx * 4f)
         drawLine(accent, top, bottom, strokeWidth = strokePx * 2f)
     }
+}
+
+/** The selection, or the caret when it is collapsed, mapped through [m] to the overlay's pixels. */
+private fun selectionBounds(layout: TextLayoutResult, selection: TextRange, m: Matrix): Rect {
+    val length = layout.layoutInput.text.length
+    val local = if (selection.collapsed) {
+        layout.getCursorRect(selection.end.coerceIn(0, length))
+    } else {
+        layout.getPathForRange(selection.min.coerceIn(0, length), selection.max.coerceIn(0, length)).getBounds()
+    }
+    val corners = listOf(local.topLeft, local.topRight, local.bottomRight, local.bottomLeft).map(m::map)
+    return Rect(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x }, corners.maxOf { it.y })
 }
 
 /** The column Up and Down keep, with the selection and text it belongs to. */

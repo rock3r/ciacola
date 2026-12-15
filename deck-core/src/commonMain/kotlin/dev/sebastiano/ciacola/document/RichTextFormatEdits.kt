@@ -20,7 +20,16 @@ sealed interface TextFormat {
 
     /** A font family name. `null` inherits the block's font. */
     data class Font(val value: String?) : TextFormat
+
+    /**
+     * A predefined text style of the deck theme (a typography role such as `title`). A style
+     * belongs to the whole block, so it always applies to the whole text. `null` is the default style.
+     */
+    data class Style(val value: String?) : TextFormat
 }
+
+/** Whether a range of characters has an on/off format: none of them, all of them, or some. */
+enum class FormatState { Off, On, Mixed }
 
 /** The on/off formats, which a shortcut or a toolbar button toggles. */
 enum class TextFormatToggle {
@@ -89,15 +98,51 @@ object RichTextFormatEdits {
         return true
     }
 
+    /**
+     * Whether the characters in `[start, end)` have [toggle]: [FormatState.On] when all of them do,
+     * [FormatState.Mixed] when only some do. An empty range answers as [isApplied] does.
+     */
+    fun stateOf(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): FormatState {
+        if (isApplied(payload, start, end, toggle, role)) return FormatState.On
+        if (start == end) return FormatState.Off
+        val any = valuesOver(payload, start, end) { run -> runHas(payload, run, toggle, role) }.contains(true)
+        return if (any) FormatState.Mixed else FormatState.Off
+    }
+
+    /**
+     * The distinct values that [pick] reads from the runs over `[start, end)`, in text order. A run
+     * that does not set the value gives what [pick] reads from a run with no attributes, so pass a
+     * lambda that falls back to the block's own value. An empty range reads the whole text.
+     */
+    fun <T> valuesOver(payload: TextPayload, start: Int, end: Int, pick: (TextRun) -> T): List<T> {
+        val runs = runsOf(payload.value)
+        val length = runs.sumOf { it.text.length }
+        val from = minOf(start, end).coerceIn(0, length)
+        val to = maxOf(start, end).coerceIn(0, length)
+        val (a, b) = if (from == to) 0 to length else from to to
+        val out = LinkedHashSet<T>()
+        var offset = 0
+        for (run in runs) {
+            val runStart = offset
+            offset += run.text.length
+            if (run.text.isEmpty() || offset <= a || runStart >= b) continue
+            out += pick(run)
+        }
+        if (out.isEmpty()) out += pick(TextRun(text = ""))
+        return out.toList()
+    }
+
     /** The format that toggles [toggle] on `[start, end)`: off when every character already has it. */
     fun toggled(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): TextFormat =
         toggle.format(on = !isApplied(payload, start, end, toggle, role))
 
     /**
      * Applies [format] to the characters in `[start, end)`. A range that covers the whole text is a
-     * whole-block edit ([applyToBlock]). An empty range changes nothing.
+     * whole-block edit ([applyToBlock]), and so is a [TextFormat.Style] on any range. An empty range
+     * changes nothing.
      */
     fun applyToRange(payload: TextPayload, start: Int, end: Int, format: TextFormat, role: TextRoleBase = TextRoleBase()): TextPayload {
+        if (format is TextFormat.Style) return applyToBlock(payload, format, role)
         val length = payload.value.plainText.length
         val from = minOf(start, end).coerceIn(0, length)
         val to = maxOf(start, end).coerceIn(0, length)
@@ -108,6 +153,8 @@ object RichTextFormatEdits {
 
     /** Applies [format] to the whole block: the payload field changes and the runs drop the same attribute. */
     fun applyToBlock(payload: TextPayload, format: TextFormat, role: TextRoleBase = TextRoleBase()): TextPayload {
+        // A new style changes what the runs inherit, so the runs are kept as they are.
+        if (format is TextFormat.Style) return payload.copy(style = format.value)
         val length = payload.value.plainText.length
         val updated = when (format) {
             is TextFormat.Bold -> {
@@ -121,6 +168,7 @@ object RichTextFormatEdits {
             is TextFormat.Color -> payload.copy(color = format.value, value = stripRuns(payload.value) { it.copy(color = null) })
             is TextFormat.Size -> payload.copy(size = format.value, value = stripRuns(payload.value) { it.copy(size = null) })
             is TextFormat.Font -> payload.copy(font = format.value, value = stripRuns(payload.value) { it.copy(font = null) })
+            is TextFormat.Style -> payload
         }
         // The block value changed, so run values that now equal it inherit again.
         return updated.copy(value = normalize(updated, runsOf(updated.value), role))
@@ -141,6 +189,20 @@ object RichTextFormatEdits {
         format: TextFormat,
         role: TextRoleBase = TextRoleBase(),
     ): DeckDocument = patchTextNode(document, slideId, nodeId, beat) { applyToRange(it, start, end, format, role) }
+
+    /**
+     * Applies [format] to the whole block of [nodeId] at [beat] ([applyToBlock]), also when its text is
+     * empty: the block fields keep the format for text typed later. Returns [document] itself when
+     * nothing changes.
+     */
+    fun formatBlockAt(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        beat: Int,
+        format: TextFormat,
+        role: TextRoleBase = TextRoleBase(),
+    ): DeckDocument = patchTextNode(document, slideId, nodeId, beat) { applyToBlock(it, format, role) }
 
     /** Writes the text fields that [transform] changes on [nodeId] at [beat]. Returns [document] itself when nothing changes. */
     private fun patchTextNode(
@@ -203,7 +265,28 @@ object RichTextFormatEdits {
         }
     }
 
-    private fun resolvedPayload(document: DeckDocument, slideId: String, nodeId: String, beat: Int): TextPayload? {
+    /**
+     * Applies [format] to the whole text of [nodeId] on every build step, for a block edit made with
+     * "All builds" while the text is selected but not being edited. Steps run in order, so a step that
+     * inherits the change from the step before writes nothing of its own. Each step formats its own
+     * whole text, whatever its text is, and compares bold and italic with its own role ([roleAt]).
+     */
+    fun formatBlockOnAllBeats(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        format: TextFormat,
+        roleAt: (TextPayload) -> TextRoleBase,
+    ): DeckDocument {
+        val beats = document.slides.firstOrNull { it.id == slideId }?.beats?.size ?: return document
+        return (0 until maxOf(beats, 1)).fold(document) { doc, beat ->
+            val payload = resolvedPayload(doc, slideId, nodeId, beat) ?: return@fold doc
+            patchTextNode(doc, slideId, nodeId, beat) { applyToBlock(it, format, roleAt(payload)) }
+        }
+    }
+
+    /** The text payload of [nodeId] as [beat] of [slideId] resolves it, or `null`. */
+    fun resolvedPayload(document: DeckDocument, slideId: String, nodeId: String, beat: Int): TextPayload? {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return null
         fun find(nodes: List<NodeSpec>): NodeSpec? = nodes.firstNotNullOfOrNull { if (it.id == nodeId) it else find(it.children) }
         val node = find(slide.nodes) ?: return null
@@ -219,6 +302,7 @@ object RichTextFormatEdits {
         if (before.color != after.color) fields["color"] = after.color?.let(::JsonPrimitive) ?: JsonNull
         if (before.size != after.size) fields["size"] = after.size?.let(::JsonPrimitive) ?: JsonNull
         if (before.font != after.font) fields["font"] = after.font?.let(::JsonPrimitive) ?: JsonNull
+        if (before.style != after.style) fields["style"] = after.style?.let(::JsonPrimitive) ?: JsonNull
         return if (fields.isEmpty()) null else JsonObject(fields)
     }
 
@@ -246,6 +330,7 @@ object RichTextFormatEdits {
         is TextFormat.Color -> run.copy(color = format.value)
         is TextFormat.Size -> run.copy(size = format.value)
         is TextFormat.Font -> run.copy(font = format.value)
+        is TextFormat.Style -> run
     }
 
     /** Bold keeps an inherited weight that is already bold (or already not bold); otherwise it is 700 or 400. */

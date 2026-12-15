@@ -12,6 +12,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentMarkOps
 import dev.sebastiano.ciacola.inspector.element.StageArrangeMath
+import dev.sebastiano.ciacola.inspector.element.StageTextToolbarKeys
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.PlayheadKeySource
 import dev.sebastiano.ciacola.timeline.playheadKeyBindings
@@ -244,6 +245,20 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
             keys.element.selectAllOnCurrentSlide()
         }
     },
+    // The floating text toolbar: ⌥F10 moves the keyboard into it, and ⌘B, ⌘I and ⌘U format the whole
+    // text of the one selected text element. The in-place editor binds the same keys for its session.
+    ObservedShortcut(
+        StudioActions.FocusTextToolbar,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.elementKeys && it.stageFocused && StageTextToolbarKeys.canFocusToolbar(it.element) },
+    ) { StageTextToolbarKeys.focusToolbar(it.element) },
+) + StageTextToolbarKeys.toggleActions.map { (action, toggle) ->
+    ObservedShortcut<StageKeys>(
+        action,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+        enabled = { it.arrangeKeys && StageTextToolbarKeys.canFormatSelection(it.element) },
+    ) { StageTextToolbarKeys.toggleOnSelection(it.element, toggle) }
+} + listOf(
     ObservedShortcut(StudioActions.NextSlide, enabled = { it.slideKeys }) { it.onStepSlide?.invoke(+1) },
     ObservedShortcut(StudioActions.PreviousSlide, enabled = { it.slideKeys }) { it.onStepSlide?.invoke(-1) },
     // Review mode: pin a comment at the stage selection.

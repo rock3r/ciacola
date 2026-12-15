@@ -238,6 +238,7 @@ object StudioShortcutReference {
             entry("Text on the stage", "Bold the selected characters, or the next text you type", ShortcutKeys.Bound(StudioActions.ToggleBold)),
             entry("Text on the stage", "Make the selected characters italic, or the next text you type", ShortcutKeys.Bound(StudioActions.ToggleItalic)),
             entry("Text on the stage", "Underline the selected characters, or the next text you type", ShortcutKeys.Bound(StudioActions.ToggleTextUnderline)),
+            entry("Text on the stage", "Move the keyboard to the text toolbar, and back with Esc", ShortcutKeys.Bound(StudioActions.FocusTextToolbar)),
             entry("Text on the stage", "Undo or redo inside the edit", ShortcutKeys.Bound(StudioActions.Undo), ShortcutKeys.Bound(StudioActions.Redo)),
             // DocumentKeyboardPolicy (interactive keyboard specimens).
             entry("Interactive specimens", "Give the keyboard to the focused specimen", key(Key.Enter)),

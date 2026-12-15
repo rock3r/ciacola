@@ -57,7 +57,8 @@ internal fun Modifier.elementInspectorPaneBindings(
  * The stage authoring keys of a [DocumentStageDirectEditOverlay] that owns them, as keymap bindings:
  * `Enter` edits the selected text, the arrows nudge the selection (by 10 with `Shift` or `Alt`, by 25
  * with both), `⌘A` selects everything on the slide, cut, copy, paste, duplicate, delete, bring forward,
- * send backward, bring to front and send to back (while [stageFocused]), `⇧⌘A` adds an animation, undo and redo, and `Esc`.
+ * send backward, bring to front and send to back (while [stageFocused]), `⇧⌘A` adds an animation, the text
+ * toolbar keys ([stageTextToolbarBindings]), undo and redo, and `Esc`.
  *
  * [enabled] is `false` while a text field or a keyboard specimen holds the keyboard. Studio's Story
  * window binds the same keys with its own state (`studioStageBindings`), so its overlay does not own them.
@@ -111,6 +112,7 @@ internal fun Modifier.elementStageBindings(
             val id = controller.selectedNodeId
             if (id != null) DocumentElementArrangeOps.hostCallbacksFor(controller)?.onAddAnimation?.invoke(id)
         }
+        .stageTextToolbarBindings(controller, enabled = free)
         .shortcut(StudioActions.Undo, enabled = free) { controller.performUndo() }
         .shortcut(StudioActions.Redo, enabled = free) { controller.performRedo() }
     val nudges = free && controller.canNudgeSelection()

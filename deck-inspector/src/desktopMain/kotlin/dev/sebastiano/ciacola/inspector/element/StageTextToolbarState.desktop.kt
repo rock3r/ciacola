@@ -1,0 +1,410 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.FormatState
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.RichTextFormatEdits
+import dev.sebastiano.ciacola.document.TextFormat
+import dev.sebastiano.ciacola.document.TextFormatToggle
+import dev.sebastiano.ciacola.document.TextRun
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextRoleBase
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
+import org.jetbrains.jewel.foundation.shortcut.shortcut
+
+/**
+ * What the floating text toolbar formats while text is edited on the stage: the open in-place
+ * session. [DocumentStageInPlaceTextEditor] provides it, so the toolbar runs the same actions as the
+ * editor's own keys, on the same session and its undo history.
+ */
+internal interface InPlaceFormatTarget {
+    /** The selection in the edited text. A collapsed selection is the caret. */
+    val selection: TextRange
+
+    /** Changes with every edit, format, undo, redo and pending style of the session, so the toolbar follows it. */
+    val revision: Int
+
+    /** Toggles [toggle] on the selection, or sets the style of the next typed text at the caret (`⌘B`, `⌘I`, `⌘U`). */
+    fun toggle(toggle: TextFormatToggle)
+
+    /** Applies [format] to the selection, or to the whole text when nothing is selected. One undo step. */
+    fun apply(format: TextFormat)
+
+    /** The pending style for [toggle] at the caret, or `null` when typing there keeps the text's style. */
+    fun pendingAt(toggle: TextFormatToggle): Boolean?
+
+    /** The pending colour, size or font of [kind] at a collapsed caret, or `null`. */
+    fun pendingValue(kind: Class<out TextFormat>): TextFormat?
+
+    /** The text block and the selection (the caret when collapsed), in the overlay's pixels. */
+    fun bounds(): Pair<Rect, Rect?>?
+
+    /** Gives the keyboard back to the edited text. */
+    fun focusText()
+
+    /** Whether the edited text holds the keyboard now. */
+    val hasTextFocus: Boolean
+
+    /** Steps back through the session's own history (`⌘Z`), as the text's own key does. */
+    fun undo()
+
+    /** Steps forward through the session's own history (`⇧⌘Z`). */
+    fun redo()
+
+    /** Keeps the current selection for the toolbar: the text field drops it when it loses focus. */
+    fun holdSelection()
+}
+
+/**
+ * The state of the floating text toolbar on one stage overlay (#162): what it formats, which of
+ * its pickers is open, and whether it holds the keyboard.
+ *
+ * While the toolbar or one of its pickers holds the keyboard, the in-place editor keeps its session
+ * open ([keepsSession]): moving to the toolbar is not leaving the text.
+ */
+@Stable
+internal class StageTextToolbarState(val controller: DocumentElementInspectorController) {
+    /** The open in-place session, or `null` when no text is edited. */
+    var editor: InPlaceFormatTarget? by mutableStateOf(null)
+
+    /** The picker whose popup is open, or `null`. */
+    var openPicker: TextToolbarPicker? by mutableStateOf(null)
+
+    /** Whether the toolbar holds the keyboard ([StudioActions.FocusTextToolbar]). */
+    var hasFocus: Boolean by mutableStateOf(false)
+        internal set
+
+    /** Whether the toolbar is on screen now. */
+    var isShown: Boolean by mutableStateOf(false)
+        internal set
+
+    /** Set while the keyboard moves into the toolbar, before the toolbar has it. */
+    internal var focusing: Boolean = false
+
+    /** Set while the toolbar gives the keyboard back, so its own blur does not end the session. */
+    internal var handingBack: Boolean = false
+
+    /** Where the toolbar takes the keyboard. */
+    val focusRequester: FocusRequester = FocusRequester()
+
+    /** Gives the keyboard back to the stage when the toolbar formats a selected element (no editor). */
+    internal var restoreStageFocus: (() -> Unit)? = null
+
+    /** Whether a blur of the in-place editor must keep its session: the keyboard went to the toolbar. */
+    fun keepsSession(): Boolean = focusing || hasFocus || openPicker != null
+
+    /** Moves the keyboard to the toolbar. Returns `false` when it is not shown. */
+    fun focusToolbar(): Boolean {
+        if (!isShown) return false
+        focusing = true
+        editor?.holdSelection()
+        val moved = runCatching { focusRequester.requestFocus() }.isSuccess
+        if (!moved) focusing = false
+        return moved
+    }
+
+    /** Gives the keyboard back to the text being edited, or to the stage. */
+    fun handBack() {
+        handingBack = true
+        try {
+            val target = editor
+            if (target != null) target.focusText() else restoreStageFocus?.invoke()
+        } finally {
+            handingBack = false
+        }
+    }
+
+    /** `⌘Z` while the toolbar has the keyboard: the session's history while editing, else the document's. */
+    fun undo() {
+        val target = editor
+        if (target != null) target.undo() else controller.performUndo()
+    }
+
+    /** `⇧⌘Z` while the toolbar has the keyboard: the session's history while editing, else the document's. */
+    fun redo() {
+        val target = editor
+        if (target != null) target.redo() else controller.performRedo()
+    }
+
+    /** Toggles [toggle]: on the editor's selection, or on the whole selected text element. One undo step. */
+    fun toggle(toggle: TextFormatToggle) {
+        val target = editor
+        if (target != null) target.toggle(toggle) else StageTextFormatOps.toggleBlock(controller, toggle)
+    }
+
+    /** Applies [format]: on the editor's selection (or its whole text), or on the whole selected element. One undo step. */
+    fun apply(format: TextFormat) {
+        val target = editor
+        if (target != null) target.apply(format) else StageTextFormatOps.applyToBlock(controller, format)
+    }
+}
+
+/** The pickers of the floating text toolbar, in toolbar order. */
+internal enum class TextToolbarPicker { Style, Font, Size, Color, Overflow }
+
+/**
+ * The toolbars on screen, one per element controller, so a host's keymap bindings (Studio's Story
+ * window binds its stage keys itself) can move the keyboard into the toolbar. A snapshot map, so a
+ * binding that reads it updates when a toolbar comes or goes.
+ */
+internal object StageTextToolbars {
+    private val toolbars = mutableStateMapOf<DocumentElementInspectorController, StageTextToolbarState>()
+
+    fun register(state: StageTextToolbarState) {
+        toolbars[state.controller] = state
+    }
+
+    fun unregister(state: StageTextToolbarState) {
+        if (toolbars[state.controller] === state) toolbars.remove(state.controller)
+    }
+
+    fun of(controller: DocumentElementInspectorController): StageTextToolbarState? = toolbars[controller]
+}
+
+/** The text toolbar actions a host binds: moving the keyboard into the toolbar, and formatting a selected element. */
+object StageTextToolbarKeys {
+    /** Whether the floating text toolbar of [controller] is on screen, so `⌥F10` can move the keyboard there. */
+    fun canFocusToolbar(controller: DocumentElementInspectorController): Boolean = StageTextToolbars.of(controller)?.isShown == true
+
+    /** Moves the keyboard to the floating text toolbar of [controller]. */
+    fun focusToolbar(controller: DocumentElementInspectorController): Boolean = StageTextToolbars.of(controller)?.focusToolbar() == true
+
+    /** Whether `⌘B`, `⌘I` and `⌘U` format the whole text of the selected element now (it is not being edited). */
+    fun canFormatSelection(controller: DocumentElementInspectorController): Boolean = StageTextFormatOps.blockTargetId(controller) != null
+
+    /** The keymap actions of the on/off formats that have a key, with the format each one toggles. */
+    val toggleActions: List<Pair<JewelAction, TextFormatToggle>> = listOf(
+        StudioActions.ToggleBold to TextFormatToggle.Bold,
+        StudioActions.ToggleItalic to TextFormatToggle.Italic,
+        StudioActions.ToggleTextUnderline to TextFormatToggle.Underline,
+    )
+
+    /** Toggles [toggle] on the whole text of the selected element. One undo step. */
+    fun toggleOnSelection(controller: DocumentElementInspectorController, toggle: TextFormatToggle): Boolean =
+        StageTextFormatOps.toggleBlock(controller, toggle)
+}
+
+/**
+ * Format edits on a selected text element that is not being edited: each one formats its whole
+ * text, writes the active build step (or every step with "All builds"), and is one undo step.
+ */
+internal object StageTextFormatOps {
+
+    /** The one selected text element on this build step that the toolbar formats whole, or `null`. */
+    fun blockTargetId(controller: DocumentElementInspectorController): String? {
+        if (controller.store.isReadOnly || controller.inlineEditingNodeId != null) return null
+        val id = controller.selectedNodeIds.singleOrNull() ?: return null
+        val slide = controller.activeSlide() ?: return null
+        val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
+        if (!JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) return null
+        return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text != null }
+    }
+
+    /** Toggles [toggle] on the whole text: off when all of it has it, else on. */
+    fun toggleBlock(controller: DocumentElementInspectorController, toggle: TextFormatToggle): Boolean =
+        formatBlock(controller, toggle.label) { payload, role -> RichTextFormatEdits.toggled(payload, 0, payload.value.plainText.length, toggle, role) }
+
+    /** Applies [format] to the whole text. */
+    fun applyToBlock(controller: DocumentElementInspectorController, format: TextFormat): Boolean =
+        formatBlock(controller, format.label) { _, _ -> format }
+
+    private fun formatBlock(
+        controller: DocumentElementInspectorController,
+        label: String,
+        formatFor: (TextPayload, TextRoleBase) -> TextFormat,
+    ): Boolean {
+        val nodeId = blockTargetId(controller) ?: return false
+        val slideId = controller.activeSlide()?.id ?: return false
+        val beat = controller.activeBeat
+        val allBuilds = controller.editAllBuilds && beat > 0
+        return controller.applyMutation(label, useActiveGesture = false) { doc ->
+            formatBlockIn(doc, slideId, nodeId, beat, allBuilds, formatFor)
+                .let { growFrameToFitText(it, slideId, nodeId, beat, allBuilds, controller.textHeightMeasurer) }
+        }
+    }
+
+    /**
+     * Formats the whole text of [nodeId] at [beat], or on every build step with [allBuilds]. The
+     * format is decided once, from the text at [beat], so a toggle does the same on every step.
+     */
+    fun formatBlockIn(
+        doc: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        beat: Int,
+        allBuilds: Boolean,
+        formatFor: (TextPayload, TextRoleBase) -> TextFormat,
+    ): DeckDocument {
+        val roles = documentTextRoles(doc)
+        val payload = RichTextFormatEdits.resolvedPayload(doc, slideId, nodeId, beat) ?: return doc
+        val format = formatFor(payload, roles(payload))
+        return if (allBuilds) {
+            RichTextFormatEdits.formatBlockOnAllBeats(doc, slideId, nodeId, format, roles)
+        } else {
+            // A whole-block edit, also on empty text: the block keeps the format for text typed later.
+            RichTextFormatEdits.formatBlockAt(doc, slideId, nodeId, beat, format, roles(payload))
+        }
+    }
+}
+
+/** The undo label of a toggle. */
+internal val TextFormatToggle.label: String
+    get() = when (this) {
+        TextFormatToggle.Bold -> "Bold"
+        TextFormatToggle.Italic -> "Italic"
+        TextFormatToggle.Underline -> "Underline"
+        TextFormatToggle.Strike -> "Strikethrough"
+    }
+
+/** The undo label of a format. */
+internal val TextFormat.label: String
+    get() = when (this) {
+        is TextFormat.Bold -> TextFormatToggle.Bold.label
+        is TextFormat.Italic -> TextFormatToggle.Italic.label
+        is TextFormat.Underline -> TextFormatToggle.Underline.label
+        is TextFormat.Strike -> TextFormatToggle.Strike.label
+        is TextFormat.Color -> "Text color"
+        is TextFormat.Size -> "Text size"
+        is TextFormat.Font -> "Font"
+        is TextFormat.Style -> "Text style"
+    }
+
+/**
+ * What the toolbar shows for the text it formats: the state of each on/off format, and every
+ * distinct colour, size and font over the range (more than one value is a mixed selection).
+ */
+internal data class TextToolbarValues(
+    val bold: FormatState,
+    val italic: FormatState,
+    val underline: FormatState,
+    val strike: FormatState,
+    val style: String?,
+    val colors: List<String?>,
+    val sizes: List<Double>,
+    val fonts: List<String?>,
+) {
+    fun stateOf(toggle: TextFormatToggle): FormatState = when (toggle) {
+        TextFormatToggle.Bold -> bold
+        TextFormatToggle.Italic -> italic
+        TextFormatToggle.Underline -> underline
+        TextFormatToggle.Strike -> strike
+    }
+
+    companion object {
+        /**
+         * The values over `[start, end)` of [payload]. An empty range is the caret: every format shows
+         * what typing there gets ([pendingAt] and [pendingValue] first, then the character before the
+         * caret, or the first one at the start).
+         */
+        fun of(
+            payload: TextPayload,
+            start: Int,
+            end: Int,
+            role: TextRoleBase,
+            blockSize: Double,
+            blockFont: String?,
+            pendingAt: (TextFormatToggle) -> Boolean? = { null },
+            pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
+        ): TextToolbarValues {
+            val length = payload.value.plainText.length
+            // What typing at a caret inherits: the character before it, or the first one at the start.
+            val (from, to) = when {
+                start != end || length == 0 -> start to end
+                start > 0 -> start - 1 to start
+                else -> 0 to 1
+            }
+            fun <T> values(kind: Class<out TextFormat>, pendingOf: (TextFormat) -> T, pick: (TextRun) -> T): List<T> {
+                val pendingFormat = if (start == end) pendingValue(kind) else null
+                return if (pendingFormat != null) listOf(pendingOf(pendingFormat)) else RichTextFormatEdits.valuesOver(payload, from, to, pick)
+            }
+            fun state(toggle: TextFormatToggle): FormatState {
+                if (start == end) {
+                    val on = pendingAt(toggle) ?: RichTextFormatEdits.isApplied(payload, start, end, toggle, role)
+                    return if (on) FormatState.On else FormatState.Off
+                }
+                return RichTextFormatEdits.stateOf(payload, start, end, toggle, role)
+            }
+            return TextToolbarValues(
+                bold = state(TextFormatToggle.Bold),
+                italic = state(TextFormatToggle.Italic),
+                underline = state(TextFormatToggle.Underline),
+                strike = state(TextFormatToggle.Strike),
+                style = payload.style,
+                colors = values(TextFormat.Color::class.java, { (it as TextFormat.Color).value ?: payload.color }) { it.color ?: payload.color },
+                sizes = values(TextFormat.Size::class.java, { (it as TextFormat.Size).value ?: blockSize }) { it.size ?: blockSize },
+                fonts = values(TextFormat.Font::class.java, { (it as TextFormat.Font).value ?: blockFont }) { it.font ?: blockFont },
+            )
+        }
+    }
+}
+
+/** What the toolbar shows for [payload] over `[start, end)`, with the size and font its role resolves to. */
+internal fun toolbarValuesFor(
+    doc: DeckDocument,
+    payload: TextPayload,
+    start: Int,
+    end: Int,
+    pendingAt: (TextFormatToggle) -> Boolean? = { null },
+    pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
+): TextToolbarValues {
+    val theme = resolveDeckTheme(doc)
+    val overrides = DocumentThemeResolver.resolveThemeSpec(doc).typography
+    val metrics = resolveTextMetrics(payload, theme, overrides)
+    val role = resolveTextRoleBase(payload, theme, overrides)
+    return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, pendingAt, pendingValue)
+}
+
+/**
+ * Where the toolbar goes, in the overlay's pixels. It never covers the text: above the text block,
+ * else below it. When the block leaves no room on either side (it fills the stage), the toolbar
+ * goes above the selection, else below it, else at the top. It always stays inside the stage, with
+ * [marginPx] to spare, and starts at the block's left edge.
+ */
+internal fun textToolbarOffset(block: Rect, selection: Rect?, toolbar: IntSize, stage: IntSize, gapPx: Int, marginPx: Int): IntOffset {
+    val w = toolbar.width
+    val h = toolbar.height
+    val maxX = (stage.width - w - marginPx).coerceAtLeast(marginPx)
+    val x = block.left.toInt().coerceIn(marginPx, maxX)
+    fun above(r: Rect): Int? = (r.top.toInt() - gapPx - h).takeIf { it >= marginPx }
+    fun below(r: Rect): Int? = (r.bottom.toInt() + gapPx).takeIf { it + h <= stage.height - marginPx }
+    val y = above(block) ?: below(block) ?: selection?.let { above(it) ?: below(it) } ?: marginPx
+    return IntOffset(x, y)
+}
+
+/**
+ * The stage's text toolbar keys while no text is edited: `⌥F10` / `Alt+F10` moves the keyboard into
+ * the floating toolbar, and `⌘B`, `⌘I` and `⌘U` format the whole text of the one selected text
+ * element. The in-place editor binds the same keys for its own session.
+ */
+internal fun Modifier.stageTextToolbarBindings(controller: DocumentElementInspectorController, enabled: Boolean): Modifier {
+    val formats = enabled && StageTextToolbarKeys.canFormatSelection(controller)
+    var bindings = shortcut(
+        StudioActions.FocusTextToolbar,
+        enabled = enabled && StageTextToolbarKeys.canFocusToolbar(controller),
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    ) { StageTextToolbarKeys.focusToolbar(controller) }
+    for ((action, toggle) in StageTextToolbarKeys.toggleActions) {
+        bindings = bindings.shortcut(action, enabled = formats, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+            StageTextToolbarKeys.toggleOnSelection(controller, toggle)
+        }
+    }
+    return bindings
+}

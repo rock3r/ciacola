@@ -221,7 +221,7 @@ internal fun InspectorColorRow(
 }
 
 @Composable
-private fun ColorPopoverContent(
+internal fun ColorPopoverContent(
     label: String,
     currentValue: String?,
     resolved: Color?,
