@@ -60,6 +60,18 @@ internal object VectorGlyphCoverage {
         (v + (matched - v) * STRENGTH).roundToInt().coerceIn(0, 255).toByte()
     }
 
+    /**
+     * Whether the coverage remap may sample and draw [runs]. Runs must be in an opaque colour, so
+     * that their alpha is pure coverage, and must have no background, which would swamp it. A
+     * translucent span would otherwise read as missing coverage and be corrected a second time.
+     */
+    fun remappable(runs: List<VectorGlyphRun>?): Boolean =
+        runs != null && runs.all { (it.argbColor ushr 24) == 0xFF && it.backgroundRect == null }
+
+    /** Whether every run a size-change move draws can take the coverage remap. */
+    fun remappable(asset: SizeMorphAsset): Boolean =
+        remappable(asset.fromVectorRuns) && (asset.toVectorRuns == null || remappable(asset.toVectorRuns))
+
     /** Adds the alpha of every pixel of an RGBA buffer to [histogram] (256 bins). */
     fun addAlphas(rgba: ByteArray, histogram: IntArray) {
         var i = 3
@@ -160,7 +172,7 @@ internal class CoverageSamples {
         fracX: Float,
         fracBaselineY: Float,
     ) {
-        fromOk = restBox != null && plain(runs) &&
+        fromOk = restBox != null && VectorGlyphCoverage.remappable(runs) &&
             renderOutlines(runs!!, layout, baselinePx, sx, sy, fracX, fracBaselineY, outlinesFrom)
     }
 
@@ -174,7 +186,7 @@ internal class CoverageSamples {
         fracX: Float,
         fracBaselineY: Float,
     ) {
-        toOk = restBox != null && plain(runs) &&
+        toOk = restBox != null && VectorGlyphCoverage.remappable(runs) &&
             renderOutlines(runs!!, layout, baselinePx, sx, sy, fracX, fracBaselineY, outlinesTo)
     }
 
@@ -189,9 +201,6 @@ internal class CoverageSamples {
             add(outlinesTo, remap.outlinesAtTo)
         }
     }
-
-    // Runs with a background colour are left out: the background would swamp the glyph coverage.
-    private fun plain(runs: List<VectorGlyphRun>?): Boolean = runs != null && runs.none { it.backgroundRect != null }
 
     private fun add(from: IntArray, into: IntArray) {
         for (v in 0..255) into[v] += from[v]

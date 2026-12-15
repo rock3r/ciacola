@@ -369,7 +369,11 @@ internal object JointGroupingPlanner {
             groups = if (remap == null) {
                 groups
             } else {
-                groups.map { g -> g.sizeMorphAsset?.let { g.copy(sizeMorphAsset = it.copy(coverageRemap = remap)) } ?: g }
+                // Moves with a translucent or backed run keep plain outlines, as before the remap.
+                groups.map { g ->
+                    val asset = g.sizeMorphAsset
+                    if (asset != null && VectorGlyphCoverage.remappable(asset)) g.copy(sizeMorphAsset = asset.copy(coverageRemap = remap)) else g
+                }
             },
             wholeParagraphCrossFade = false,
         )

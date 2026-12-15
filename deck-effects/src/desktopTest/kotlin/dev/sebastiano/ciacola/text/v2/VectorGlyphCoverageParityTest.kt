@@ -16,6 +16,8 @@ import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.text.v2.MagicTextV2Drawing.drawMorphFrame
 import kotlin.math.abs
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -135,6 +137,97 @@ class VectorGlyphCoverageParityTest {
         assertTrue(failures.isEmpty(), "Vector frames drift from the text at rest:\n${failures.joinToString("\n")}$report")
     }
 
+    /**
+     * A translucent span must keep its own transparency: its word stays out of the coverage samples
+     * and out of the remap layer, so it draws as plain outlines. The opaque words around it must
+     * gain as much as they do when every word is opaque.
+     */
+    @Test
+    fun translucentSpanKeepsItsTransparencyAndLeavesOpaqueWordsAlone() {
+        val resolver = MagicTextV2TestSupport.createBundledFontResolver()
+        val density = Density(2f)
+        val measurer = MagicTextV2TestSupport.createMeasurer(density)
+        val config = MagicTextV2Config(fontResolver = resolver)
+        val faded = Color.White.copy(alpha = 0.75f)
+
+        fun planFor(spanColor: Color): Pair<MorphPlanV2, TextContentV2.Morph> {
+            val text = buildAnnotatedString {
+                append("Design crisp ")
+                withStyle(SpanStyle(color = spanColor)) { append("wrapped") }
+                append(" italic typography")
+            }
+            val small = resolver.resolveTextStyle("Inter", TextStyle(color = Color.White, fontSize = 22.sp))
+            val large = resolver.resolveTextStyle("Inter", TextStyle(color = Color.White, fontSize = 56.sp))
+            val morph = TextContentV2.Morph(
+                StyledTextV2(text, small, maxWidthPx = 4000),
+                StyledTextV2(text, large, maxWidthPx = 4000),
+                MagicMorphBy.Word,
+                schedule = PieceScheduleV2(totalDurationMs = 800, slots = emptyMap()),
+                elapsedMs = 0f,
+                moveCurve = CurveV2.Linear,
+            )
+            return MagicTextV2Renderer().planMorph(morph, measurer, density, config = config) to morph
+        }
+
+        val (fadedPlan, fadedMorph) = planFor(faded)
+        val (opaquePlan, opaqueMorph) = planFor(Color.White)
+        val fadedGroup = fadedPlan.groups.single { group ->
+            group.sizeMorphAsset?.fromVectorRuns?.any { (it.argbColor ushr 24) < 0xFF } == true
+        }
+        assertNull(fadedGroup.sizeMorphAsset?.coverageRemap, "the translucent word must not join the coverage layer")
+        assertTrue(fadedPlan.groups.any { it.sizeMorphAsset?.coverageRemap != null }, "the opaque words must still be remapped")
+
+        // The translucent word's box at t=0, in canvas pixels, inset so no neighbour's ink falls inside.
+        val layout = fadedPlan.fromPartition.wholeLayout
+        val start = fadedPlan.fromPartition.wholeText.indexOf("wrapped")
+        val box = layout.getBoundingBox(start).let { first ->
+            val last = layout.getBoundingBox(start + "wrapped".length - 1)
+            IntArray(4).also {
+                it[0] = (32 + first.left).toInt() + 2
+                it[1] = (32 + layout.getLineTop(0)).toInt()
+                it[2] = (32 + last.right).toInt() - 2
+                it[3] = (32 + layout.getLineBottom(0)).toInt()
+            }
+        }
+        val w = fadedPlan.toPartition.wholeLayout.size.width + 64
+        val h = fadedPlan.toPartition.wholeLayout.size.height + 64
+        fun render(plan: MorphPlanV2, block: DrawScope.() -> Unit): ByteArray =
+            MagicTextV2TestSupport.renderCanvasToRgba(w, h, density) {
+                drawContext.transform.translate(32f, 32f)
+                block()
+            }
+        fun inBox(x: Int, y: Int) = x >= box[0] && x < box[2] && y >= box[1] && y < box[3]
+
+        val withRemap = render(fadedPlan) { drawMorphFrame(fadedPlan, fadedMorph, config) }
+        val plain = withoutRemap { render(fadedPlan) { drawMorphFrame(fadedPlan, fadedMorph, config) } }
+        var maxDelta = 0
+        for (y in box[1] until box[3]) for (x in box[0] until box[2]) {
+            val i = (y * w + x) * 4 + 3
+            maxDelta = maxOf(maxDelta, abs((withRemap[i].toInt() and 0xFF) - (plain[i].toInt() and 0xFF)))
+        }
+        assertEquals(0, maxDelta, "the translucent word must draw exactly as plain outlines")
+
+        // Ink-sum gain of the opaque words, outside the translucent word's box.
+        fun gain(plan: MorphPlanV2, morph: TextContentV2.Morph): Double {
+            fun ink(rgba: ByteArray): Long {
+                var sum = 0L
+                for (y in 0 until h) for (x in 0 until w) if (!inBox(x, y)) sum += rgba[(y * w + x) * 4 + 3].toInt() and 0xFF
+                return sum
+            }
+            val rest = ink(render(plan) { drawText(plan.fromPartition.wholeLayout) })
+            val remapped = ink(render(plan) { drawMorphFrame(plan, morph, config) })
+            val outlines = ink(withoutRemap { render(plan) { drawMorphFrame(plan, morph, config) } })
+            return 1.0 - abs(remapped - rest).toDouble() / abs(outlines - rest)
+        }
+        val fadedGain = gain(fadedPlan, fadedMorph)
+        val opaqueGain = gain(opaquePlan, opaqueMorph)
+        println("Opaque-word ink-sum gain: %.2f%% next to a translucent span, %.2f%% with every word opaque".format(fadedGain * 100, opaqueGain * 100))
+        assertTrue(
+            abs(fadedGain - opaqueGain) <= MAX_GAIN_SHIFT,
+            "a translucent span changed the opaque words' gain: %.2f%% vs %.2f%%".format(fadedGain * 100, opaqueGain * 100),
+        )
+    }
+
     private fun <T> withoutRemap(block: () -> T): T {
         VectorGlyphCoverage.enabled = false
         try {
@@ -164,5 +257,8 @@ class VectorGlyphCoverageParityTest {
         const val MAX_SOLID_GAP_DARK = 0.13
         const val MIN_SUM_GAIN = 0.14
         const val MIN_SOLID_GAIN = 0.08
+
+        // Leaving one word out of the pooled samples moves the tables a little, not the gain.
+        const val MAX_GAIN_SHIFT = 0.02
     }
 }
