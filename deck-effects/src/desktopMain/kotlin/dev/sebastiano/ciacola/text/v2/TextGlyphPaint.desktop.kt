@@ -227,7 +227,7 @@ internal object AuroraShader {
 
     /** The field for [glyph] seen from a piece at ([originX], [originY]), or `null` when unavailable. */
     fun make(glyph: GlyphPaint.Aurora, originX: Float, originY: Float): Shader? {
-        val effect = compileOrGetSkslEffect(SKSL).getOrNull() ?: return null
+        val effect = compileOrGetSkslEffect(SKSL, name = "TextGlyphAurora").getOrNull() ?: return null
         val colors = glyph.colors
         if (colors.isEmpty()) return null
         val builder = RuntimeShaderBuilder(effect)

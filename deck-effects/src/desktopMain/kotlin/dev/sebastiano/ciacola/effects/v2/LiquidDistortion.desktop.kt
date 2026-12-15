@@ -45,7 +45,7 @@ internal object LiquidDistortionFilter {
         input: ImageFilter?,
         crop: IRect? = null,
     ): ImageFilter? {
-        val effect = compileOrGetSkslEffect(SKSL).getOrNull() ?: return null
+        val effect = compileOrGetSkslEffect(SKSL, name = "LiquidDistortion").getOrNull() ?: return null
         val builder = RuntimeShaderBuilder(effect)
         return try {
             builder.uniform("uAmount", distortion.amountPx)
