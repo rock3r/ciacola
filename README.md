@@ -62,9 +62,12 @@ macOS; see [docs/DECK-FOUNDATION.md](docs/DECK-FOUNDATION.md) for Linux and Wind
 
 The log records crashes with their stack traces, and one line for each of these events: deck
 loads, saves and reloads after an external change; entering and leaving Present mode, with the
-screens and window bounds; the presenter view opening and closing; PDF and MP4 exports; review
+screens and window bounds; the presenter view opening and closing; frame-budget misses while
+presenting; PDF, MP4 and image exports; stills and clips captured for the command line; review
 requests and agent status changes; and Insights calibrations and warnings (the full Insights detail
 stays in `insights.log`). It never records slide text, speaker notes, comment text or API keys.
+As a last check, Studio masks credentials in every log line before it writes it, for example a
+`Bearer` token or an `api_key=` value inside an exception message.
 
 The default level is `INFO`. To raise it without rebuilding, set the `ciacola.log.level` system
 property or the `CIACOLA_LOG_LEVEL` environment variable to `TRACE`, `DEBUG`, `INFO`, `WARN` or
