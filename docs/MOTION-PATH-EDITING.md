@@ -58,6 +58,7 @@ position the path data is relative to.
 | Anchor | A filled square with a white outline. | Dragging it moves the point. Its own curve controls move with it, so the curve keeps its shape around the point. | Built |
 | Last anchor | Same as an anchor. | It is where the move ends. Dragging it also moves the build's end `frame`. | Built |
 | Curve control | A white circle with a coloured outline, joined to its anchor by a thin line. | Dragging it reshapes the curve. On a smooth point, the control on the other side turns with it and keeps its length. Shift keeps the control on its current direction. | Built |
+| Quadratic control (`Q`, `T`) | Same as a curve control, joined to both ends of its segment. | It belongs to both ends. Each smooth end turns the control on its other side. Shift keeps it on its direction from the segment's start. | Built |
 | Bend handle | A white circle halfway along a straight move. | Dragging it turns the straight move into a curve through the pointer, with the same start and end. | Built |
 
 Each handle takes presses within 12 dp of its centre, so its target is 24 dp wide. When targets
@@ -98,7 +99,7 @@ follows the rule that keys go to the most specific selection.
 Studio does not store a point type. It reads it from the geometry:
 
 - A point is **smooth** when it has a curve control on both sides, and the two controls lie on one
-  line through the point.
+  line through the point. A control can be cubic or quadratic, so a `T` join is smooth.
 - Every other point is a **corner**.
 
 This keeps the path plain SVG path data, so existing decks and `MotionPath` parsing keep working.

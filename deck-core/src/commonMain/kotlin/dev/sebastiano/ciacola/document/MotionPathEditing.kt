@@ -71,50 +71,78 @@ object MotionPathEditing {
     }
 
     /**
-     * Moves the curve control at [handleIndex] to [to]. When its anchor is smooth, the control on
-     * the other side turns to stay on one line with it and keeps its own length. With
-     * [keepOnTangent], the control slides only along its current direction from the anchor (Shift).
+     * Moves the curve control at [handleIndex] to [to]. When the anchor it belongs to is smooth,
+     * the control on the other side of that anchor turns to stay on one line with it and keeps its
+     * own length. With [keepOnTangent] (Shift), the control slides only along its current
+     * direction from its anchor.
+     *
+     * A cubic control belongs to one anchor: `c1` to the segment's start, `c2` to its end. A
+     * quadratic control is shared by both ends of its segment. Shift keeps it on its direction
+     * from the segment's start, and each smooth end turns its other control. Only the controls
+     * next to the dragged one change; nothing further along the path moves.
      */
     fun moveControl(path: MotionPath, handleIndex: Int, to: Point, keepOnTangent: Boolean = false): MotionPath? {
         val loc = locate(path, handleIndex) ?: return null
-        val seg = path.segments[loc.segmentIndex]
+        val i = loc.segmentIndex
+        val seg = path.segments[i]
+        val start = startOf(path, i)
         val out = path.segments.toMutableList()
         when (seg) {
             is Segment.Quad -> {
                 if (loc.local != 0) return null
-                out[loc.segmentIndex] = seg.copy(c = to)
-                return MotionPath.of(out)
+                val target = if (keepOnTangent) projectOnRay(start, seg.c, to) else to
+                out[i] = seg.copy(c = target)
+                mirrorAcross(path, out, anchor = start, moved = seg.c, target = target, oppositeSegment = i - 1, oppositeIsIn = true)
+                mirrorAcross(path, out, anchor = seg.end, moved = seg.c, target = target, oppositeSegment = i + 1, oppositeIsIn = false)
             }
-            is Segment.Cubic -> if (loc.local > 1) return null
+            is Segment.Cubic -> {
+                if (loc.local > 1) return null
+                val atStart = loc.local == 0
+                val anchor = if (atStart) start else seg.end
+                val current = if (atStart) seg.c1 else seg.c2
+                val target = if (keepOnTangent) projectOnRay(anchor, current, to) else to
+                out[i] = if (atStart) seg.copy(c1 = target) else seg.copy(c2 = target)
+                mirrorAcross(
+                    path, out, anchor = anchor, moved = current, target = target,
+                    oppositeSegment = if (atStart) i - 1 else i + 1, oppositeIsIn = atStart,
+                )
+            }
             else -> return null
-        }
-        // c1 belongs to the segment's start anchor; c2 to its end anchor.
-        val anchor = if (loc.local == 0) startOf(path, loc.segmentIndex) else seg.end
-        val current = if (loc.local == 0) seg.c1 else seg.c2
-        val target = if (keepOnTangent) projectOnRay(anchor, current, to) else to
-        val opposite = oppositeControl(path, loc.segmentIndex, loc.local)
-        val smooth = opposite != null && isSmoothAt(anchor, current, opposite.second)
-        out[loc.segmentIndex] = if (loc.local == 0) seg.copy(c1 = target) else seg.copy(c2 = target)
-        if (smooth && opposite != null) {
-            val (oppSegment, oppPoint) = opposite
-            val length = (oppPoint - anchor).length()
-            val dir = (anchor - target).normalized() ?: return MotionPath.of(out)
-            val mirrored = anchor + dir * length
-            val o = out[oppSegment] as Segment.Cubic
-            out[oppSegment] = if (oppSegment < loc.segmentIndex) o.copy(c2 = mirrored) else o.copy(c1 = mirrored)
         }
         return MotionPath.of(out)
     }
 
     /**
-     * Whether the anchor at [handleIndex] is smooth: it has a curve control on both sides, and the
-     * two lie on one line through it. Anything else is a corner.
+     * When [anchor] was smooth between [moved] and the control of [oppositeSegment] on its other
+     * side, turns that control to point away from [target], keeping its length. [oppositeIsIn]
+     * says whether that control is the opposite segment's incoming control (it ends at [anchor]).
+     */
+    private fun mirrorAcross(
+        path: MotionPath,
+        out: MutableList<Segment>,
+        anchor: Point,
+        moved: Point,
+        target: Point,
+        oppositeSegment: Int,
+        oppositeIsIn: Boolean,
+    ) {
+        val opp = path.segments.getOrNull(oppositeSegment) ?: return
+        val oppPoint = (if (oppositeIsIn) inControl(opp) else outControl(opp)) ?: return
+        if (!isSmoothAt(anchor, moved, oppPoint)) return
+        val dir = (anchor - target).normalized() ?: return
+        val mirrored = anchor + dir * (oppPoint - anchor).length()
+        out[oppositeSegment] = withControl(out[oppositeSegment], mirrored, incoming = oppositeIsIn)
+    }
+
+    /**
+     * Whether the anchor at [handleIndex] is smooth: it has a curve control on both sides (cubic or
+     * quadratic), and the two lie on one line through it. Anything else is a corner.
      */
     fun isSmooth(path: MotionPath, handleIndex: Int): Boolean {
         val (incoming, outgoing) = interiorAnchorSegments(path, handleIndex) ?: return false
-        val inSeg = path.segments[incoming] as? Segment.Cubic ?: return false
-        val outSeg = path.segments[outgoing] as? Segment.Cubic ?: return false
-        return isSmoothAt(inSeg.end, inSeg.c2, outSeg.c1)
+        val a = inControl(path.segments[incoming]) ?: return false
+        val b = outControl(path.segments[outgoing]) ?: return false
+        return isSmoothAt(path.segments[incoming].end, a, b)
     }
 
     /** Whether the anchor at [handleIndex] has a segment on both sides that smooth or corner can change. */
@@ -273,11 +301,24 @@ object MotionPathEditing {
 
     private fun isOrigin(loc: Location, seg: Segment): Boolean = loc.segmentIndex == 0 && seg is Segment.Move
 
-    /** The cubic control across the anchor from control [local] of segment [segmentIndex]. */
-    private fun oppositeControl(path: MotionPath, segmentIndex: Int, local: Int): Pair<Int, Point>? = if (local == 0) {
-        (path.segments.getOrNull(segmentIndex - 1) as? Segment.Cubic)?.let { segmentIndex - 1 to it.c2 }
-    } else {
-        (path.segments.getOrNull(segmentIndex + 1) as? Segment.Cubic)?.let { segmentIndex + 1 to it.c1 }
+    /** The control a segment arrives at its end with: a cubic's `c2` or a quadratic's `c`. */
+    private fun inControl(seg: Segment): Point? = when (seg) {
+        is Segment.Cubic -> seg.c2
+        is Segment.Quad -> seg.c
+        else -> null
+    }
+
+    /** The control a segment leaves its start with: a cubic's `c1` or a quadratic's `c`. */
+    private fun outControl(seg: Segment): Point? = when (seg) {
+        is Segment.Cubic -> seg.c1
+        is Segment.Quad -> seg.c
+        else -> null
+    }
+
+    private fun withControl(seg: Segment, p: Point, incoming: Boolean): Segment = when (seg) {
+        is Segment.Cubic -> if (incoming) seg.copy(c2 = p) else seg.copy(c1 = p)
+        is Segment.Quad -> seg.copy(c = p)
+        else -> seg
     }
 
     private fun isSmoothAt(anchor: Point, a: Point, b: Point): Boolean {
