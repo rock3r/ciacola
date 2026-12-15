@@ -298,7 +298,7 @@ internal fun DocumentTextSection(
         val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
         val axisFamily = textPayload.font ?: roleStyle?.font
         val axisItalic = textPayload.italic ?: roleStyle?.italic ?: false
-        val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.fonts) {
+        val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.id, controller.store.document.fonts) {
             controller.fontAxisCatalog.axesFor(axisFamily, axisItalic)
         }
         // When every selected node's face has a variable `wght` axis, the Weight axis slider below

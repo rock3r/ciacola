@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,5 +77,76 @@ class DeckFontReferencesTest {
 
         val declared = deck(textNode(setText("font" to JsonPrimitive("Roboto"))))
         assertTrue(DeckDocumentCodec.validate(declared).none { it.code == "UNKNOWN_FONT" })
+    }
+
+    @Test
+    fun anEmojiFamilyIsInUseWheneverTheDeckDrawsText() {
+        val emoji = BundledFontCatalog.NotoEmoji
+        val withText = deck(textNode()).let { it.copy(fonts = it.fonts + emoji) }
+        assertTrue(DeckFontRemoval.isInUse(withText, emoji.family), "text may fall back to the emoji face")
+
+        val noText = withText.copy(slides = listOf(SlideSpec(id = "s1", nodes = listOf(NodeSpec(id = "box", image = ImagePayload(src = "a.png"))))))
+        assertFalse(DeckFontRemoval.isInUse(noText, emoji.family), "nothing draws characters")
+    }
+
+    @Test
+    fun aParticleGlyphFamilyIsInUseAndChecked() {
+        val glyphs = NodeSpec(id = "p", particles = ParticlesPayload(look = ParticleLook(kind = ParticleLookKinds.GLYPH, glyphs = "*", font = "Fredoka")))
+        assertTrue(DeckFontRemoval.isInUse(deck(glyphs), "Fredoka"))
+
+        val patched = textNode().copy(
+            id = "p",
+            text = null,
+            particles = ParticlesPayload(look = ParticleLook(kind = ParticleLookKinds.GLYPH, glyphs = "*")),
+            builds = listOf(
+                Build.Change(
+                    beat = 1,
+                    set = JsonObject(mapOf("particles" to JsonObject(mapOf("look" to JsonObject(mapOf("font" to JsonPrimitive("Roboto"))))))),
+                ),
+            ),
+        )
+        assertTrue(DeckFontRemoval.isInUse(deck(patched), "Roboto"), "a build step patches the glyph font in")
+
+        val undeclared = deck(glyphs.copy(particles = glyphs.particles!!.copy(look = glyphs.particles!!.look.copy(font = "Papyrus"))))
+        assertTrue(DeckDocumentCodec.validate(undeclared).any { it.code == "UNKNOWN_FONT" && "Papyrus" in it.message })
+    }
+
+    /** One deck that uses every font-bearing field the walk knows; each family must be found once per place. */
+    @Test
+    fun theWalkFindsEveryFontBearingField() {
+        val families = listOf("Role", "Text", "Run", "Glyph", "PatchText", "PatchRun", "PatchGlyph", "Cycle", "MagicCycle", "Fallback", "Emoji")
+        val node = NodeSpec(
+            id = "t",
+            text = TextPayload(value = RichTextValue.Runs(listOf(TextRun("a", font = "Run"))), font = "Text"),
+            magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(effect = MotionPresetDeclarations.FONT_CYCLE, args = mapOf("fonts" to JsonPrimitive("MagicCycle")))),
+            builds = listOf(
+                Build.Enter(beat = 0, effect = MotionPresetDeclarations.FONT_CYCLE, args = mapOf("fonts" to JsonPrimitive("Cycle"))),
+                setText("font" to JsonPrimitive("PatchText")),
+                setText("value" to runsJson(TextRun("b", font = "PatchRun"))),
+            ),
+        )
+        val particles = NodeSpec(
+            id = "p",
+            particles = ParticlesPayload(look = ParticleLook(kind = ParticleLookKinds.GLYPH, glyphs = "*", font = "Glyph")),
+            builds = listOf(
+                Build.Change(
+                    beat = 1,
+                    set = JsonObject(mapOf("particles" to JsonObject(mapOf("look" to JsonObject(mapOf("font" to JsonPrimitive("PatchGlyph"))))))),
+                ),
+            ),
+        )
+        val doc = DeckDocument(
+            id = "all",
+            title = "All",
+            defaultTheme = "dark",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("code" to TextStyleOverride(font = "Role")))),
+            fonts = families.filter { it != "Emoji" }.map { DeckFontDeclaration(family = it, src = "fonts/$it.ttf") } +
+                DeckFontDeclaration(family = "Menlo", system = true, fallback = "Fallback") +
+                DeckFontDeclaration(family = "Emoji", src = "fonts/Emoji.ttf", role = DeckFontDeclaration.ROLE_EMOJI),
+            slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node, particles))),
+        )
+        val found = DeckFontReferences.of(doc).map { it.family }
+        assertEquals(families.toSet(), found.toSet() - "Menlo", "every field is walked: $found")
+        families.forEach { assertTrue(DeckFontRemoval.isInUse(doc, it), "$it is in use") }
     }
 }

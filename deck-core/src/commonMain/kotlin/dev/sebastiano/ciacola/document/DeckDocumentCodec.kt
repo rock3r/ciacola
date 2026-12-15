@@ -484,8 +484,8 @@ object DeckDocumentCodec {
             }
 
             // Validate payload-specific rules
+            issues += unknownFonts(DeckFontReferences.ofNode(node, addr), declaredFonts)
             node.text?.let { text ->
-                issues += unknownFonts(DeckFontReferences.ofText(node, addr), declaredFonts)
                 validateAxisTags(text.axes, addr, issues)
                 (text.value as? RichTextValue.Runs)?.runs?.forEach { run -> validateAxisTags(run.axes, addr, issues) }
                 text.morph?.let { morph ->
@@ -894,7 +894,7 @@ object DeckDocumentCodec {
             return
         }
 
-        issues += unknownFonts(DeckFontReferences.patchedText(beforeNode, afterNode, buildAddr), declaredFonts)
+        issues += unknownFonts(DeckFontReferences.patched(beforeNode, afterNode, buildAddr), declaredFonts)
         if (afterNode.opacity !in 0.0..1.0) {
             issues += loadError("OPACITY_OUT_OF_RANGE", buildAddr, "Patched opacity ${afterNode.opacity} must be in 0..1.")
         }

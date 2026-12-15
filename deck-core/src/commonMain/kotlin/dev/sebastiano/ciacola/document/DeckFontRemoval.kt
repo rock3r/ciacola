@@ -4,8 +4,8 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 
 /**
  * Removing a font family from a deck's `fonts`. The deck keeps a family while something still
- * names it, so a removal never leaves a theme role, text, build step, font cycle or system font
- * fallback pointing at a family the deck no longer declares.
+ * uses it, so a removal never leaves a theme role, text, glyph particles, build step, font cycle,
+ * system font fallback or emoji fallback without the family it needs.
  */
 object DeckFontRemoval {
     /** [document] without any face of [family]. */
@@ -13,9 +13,9 @@ object DeckFontRemoval {
         document.copy(fonts = document.fonts.filterNot { it.family == family })
 
     /**
-     * Whether removing [family] would leave a reference to it. Something names it
-     * ([DeckFontReferences]: theme roles, text, text a build step patches in, font cycles), or the
-     * deck's font checks report more broken fallbacks without it than with it.
+     * Whether removing [family] would leave something without its font: a field names it, or the
+     * renderer falls back to it ([DeckFontReferences] lists both), or the deck's font checks
+     * report more broken fallbacks without it than with it.
      */
     fun isInUse(document: DeckDocument, family: String): Boolean {
         if (document.fonts.none { it.family == family }) return false

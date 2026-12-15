@@ -191,7 +191,8 @@ private object SharedDeckFontResolverCache {
 actual fun rememberDocumentFontResolverHandle(
     document: DeckDocument,
     fontsDir: String?,
-): Any? = remember(document.fonts, fontsDir) {
+): Any? = remember(document.id, document.fonts, fontsDir) {
+    // The deck id picks the `<deckId>.assets/` folder, so two decks in one folder never share one.
     createDocumentFontResolver(document, fontsDir)
 }
 

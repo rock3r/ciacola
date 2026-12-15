@@ -1,6 +1,12 @@
 package dev.sebastiano.ciacola.document.render
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import java.io.File
@@ -8,6 +14,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -81,5 +88,24 @@ class DeckAssetsFontResolutionTest {
         } finally {
             outside.deleteRecursively()
         }
+    }
+
+    /** Two decks in one folder with the same declarations each get the resolver for their own assets folder. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun rememberedResolverFollowsTheDeckId() = runComposeUiTest {
+        embed("talk.assets/fonts/embedded/Embedded.ttf")
+        var document by mutableStateOf(doc("talk", "fonts/embedded/Embedded.ttf"))
+        var handle: Any? = null
+        setContent { handle = rememberDocumentFontResolverHandle(document, deckDir.absolutePath) }
+        waitForIdle()
+        val talk = assertNotNull(handle as? DeckFontResolver)
+        assertTrue(talk.resolveFamily("Embedded Face")?.faces.orEmpty().isNotEmpty(), "talk loads its own file")
+
+        document = doc("other", "fonts/embedded/Embedded.ttf")
+        waitForIdle()
+        val other = assertNotNull(handle as? DeckFontResolver)
+        assertNotSame(talk, other, "a new deck id gets a new resolver")
+        assertTrue(other.resolveFamily("Embedded Face")?.faces.isNullOrEmpty(), "other has no file in its assets folder")
     }
 }

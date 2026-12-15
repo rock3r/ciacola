@@ -86,8 +86,11 @@ text falls back to the default family, and lint reports a `FONT_FILE_NOT_FOUND` 
 the `src` and the deck folder.
 
 Validation reports `UNKNOWN_FONT` for a family the deck does not declare. It checks theme roles,
-text, inline runs, and text that a `change` build sets. Studio does not let you remove a font
-family that one of these, or a `fontCycle` effect's `fonts`, still uses.
+text, inline runs, glyph particles (`particles.look.font`), and those same node fields when a
+`change` build sets them. Studio does not let you remove a font family that one of these still
+uses. The same applies to a `fontCycle` effect's `fonts`, a system font's `fallback`, and a face
+with `role: "emoji"` while the deck draws any text. Charts, tables, code, connectors and specimens
+have no font field: they use theme typography roles.
 
 ---
 
