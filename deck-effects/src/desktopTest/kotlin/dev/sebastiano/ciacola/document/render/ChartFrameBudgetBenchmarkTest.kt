@@ -77,7 +77,11 @@ class ChartFrameBudgetBenchmarkTest {
             val budgetMs = FrameBudgets.budgetMs(gpu)
             for ((name, case) in cases) {
                 val (from, to) = case
-                val t = if (gpu == null) measure(from, to, null) else gpu.withDirectContext { ctx -> measure(from, to, ctx) }
+                // The scene and its GPU context live on the event thread, so Compose's delayed rect
+                // callbacks cannot run during a frame. Only the frames inside measureContent() are timed.
+                val t = onComposeUiThread {
+                    if (gpu == null) measure(from, to, null) else gpu.withDirectContext { ctx -> measure(from, to, ctx) }
+                }
                 report.append(
                     String.format(Locale.US, "  [%-6s] %-16s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, name, t.p50Ms, t.p95Ms, t.maxMs),
                 )
@@ -85,7 +89,9 @@ class ChartFrameBudgetBenchmarkTest {
             }
             for ((name, case) in pieceCases) {
                 val (chart, by) = case
-                val t = if (gpu == null) measurePieces(chart, by, null) else gpu.withDirectContext { ctx -> measurePieces(chart, by, ctx) }
+                val t = onComposeUiThread {
+                    if (gpu == null) measurePieces(chart, by, null) else gpu.withDirectContext { ctx -> measurePieces(chart, by, ctx) }
+                }
                 report.append(
                     String.format(Locale.US, "  [%-6s] %-16s | p50=%6.3f ms p95=%6.3f ms max=%7.3f ms\n", backendName, name, t.p50Ms, t.p95Ms, t.maxMs),
                 )

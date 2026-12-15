@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.render.onComposeUiThread
 import dev.sebastiano.ciacola.text.v2.FrameBudgets
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
@@ -132,10 +133,14 @@ class GlassLoupeFrameBudgetBenchmarkTest {
             // only: it re-rasterises the whole 1080p slide and runs the runtime shader in Skia's
             // software pipeline, so it is reported but never gated.
             val budgetMs = 16.67
-            val (times, recompositions) = if (gpu == null) {
-                measure(shape, maxWidth, aspectRatio, scale, null)
-            } else {
-                gpu.withDirectContext { ctx -> measure(shape, maxWidth, aspectRatio, scale, ctx) }
+            // The scene and its GPU context live on the event thread, so Compose's delayed rect
+            // callbacks cannot run during a frame. Only the frames inside measure() are timed.
+            val (times, recompositions) = onComposeUiThread {
+                if (gpu == null) {
+                    measure(shape, maxWidth, aspectRatio, scale, null)
+                } else {
+                    gpu.withDirectContext { ctx -> measure(shape, maxWidth, aspectRatio, scale, ctx) }
+                }
             }
             assertEquals(1, recompositions, "glass loupe ($backendName) must not recompose on frame updates")
             for ((phase, t) in times) {

@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextTokenizer
+import dev.sebastiano.ciacola.document.render.onComposeUiThread
 import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import java.util.Locale
@@ -144,10 +145,14 @@ class MotionPresetFrameBudgetBenchmarkTest {
             // looser software reference on the CPU raster backend.
             val budgetMs = FrameBudgets.budgetMs(gpu)
             for (fixture in fixtures) {
-                val t = if (gpu == null) {
-                    measure(fixture, null, config, density)
-                } else {
-                    gpu.withDirectContext { ctx -> measure(fixture, ctx, config, density) }
+                // The scene and its GPU context live on the event thread, so Compose's delayed rect
+                // callbacks cannot run during a frame. Only the frames inside measure() are timed.
+                val t = onComposeUiThread {
+                    if (gpu == null) {
+                        measure(fixture, null, config, density)
+                    } else {
+                        gpu.withDirectContext { ctx -> measure(fixture, ctx, config, density) }
+                    }
                 }
                 report.append(
                     String.format(
