@@ -134,4 +134,18 @@ class TablePieceRenderTest {
             assertLevels(listOf(full, full, full), h.jumpAndSettle(Storyboard.Index(0, 1)).rows(), "whole at rest")
         }
     }
+
+    @Test
+    fun `a change and an entrance by row on one beat animate the new cells`() {
+        // The change makes every row a header row, so the new cells are filled and the old ones are not.
+        val builds = """
+            { "kind": "change", "beat": 1, "durationMs": 100, "set": { "table": { "headerRows": 3 } } },
+            { "kind": "enter", "beat": 1, "effect": "dissolve", "by": "row", "durationMs": 1000, "curve": "linear" }
+        """
+        harness(builds, beats = 2, headerRows = 0).use { h ->
+            val late = h.seekSegment(h.valueStateIndex(0, 0), 0.9f).rows()
+            assertTrue(late[0] in full, "the first row is in, with the new fill: $late")
+            assertTrue(late.last() < late.first(), "the last row is still arriving: $late")
+        }
+    }
 }
