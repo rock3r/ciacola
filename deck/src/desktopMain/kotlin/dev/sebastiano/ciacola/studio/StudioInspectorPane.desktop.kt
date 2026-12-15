@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.StudioTab
+import dev.sebastiano.ciacola.ui.StudioTabStrip
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable

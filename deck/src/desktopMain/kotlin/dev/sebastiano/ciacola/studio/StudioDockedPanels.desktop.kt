@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.StudioTab
+import dev.sebastiano.ciacola.ui.StudioTabStrip
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.STUDIO_SPLITTER_KEY_STEP_DP
