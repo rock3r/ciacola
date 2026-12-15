@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
@@ -723,6 +724,7 @@ class DocumentElementInspectorController(
         targetSlideId: String? = null,
         targetBeat: Int? = null,
         live: Boolean = false,
+        carryFormats: Boolean = false, // All builds: also copy the edit's formatting to every build step.
         edit: (DeckDocument, String, String, Int) -> Pair<DeckDocument, List<ManualDelayRemapNotice>>,
     ): Boolean {
         if (nodeIds.isEmpty()) return false
@@ -746,6 +748,7 @@ class DocumentElementInspectorController(
                     updated to notices
                 } else {
                     DeckStructureEdits.applyWholeTextReplacement(doc, slideId, id, beat = 0, newText = finalText, allBeats = true)
+                        .let { (d, n) -> (if (carryFormats) RichTextFormatEdits.copyFormattingToAllBeats(updated, d, slideId, id, beat) else d) to n }
                 }
                 capturedNotices = capturedNotices + nextNotices
                 growFrameToFitText(next, slideId, id, beat, allBuilds, textHeightMeasurer)
@@ -1028,14 +1031,14 @@ class DocumentElementInspectorController(
      * Shows the open inline edit on the stage while typing: the same range edits the commit applies,
      * in one live gesture from the document at edit start. Commit and cancel both roll it back first.
      */
-    fun previewInlineTextEdits(capturedEdits: List<TextRangeEdit>, finalText: String): Boolean {
+    fun previewInlineTextEdits(capturedEdits: List<TextRangeEdit>, finalText: String, formats: List<InlineFormatStep> = emptyList()): Boolean {
         val id = inlineEditingNodeId ?: return false
         val oldText = inlineOriginalText
-        if (oldText == finalText) return cancelLiveTextEdit()
-        val edits = inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false }
+        if (oldText == finalText && formats.isEmpty()) return cancelLiveTextEdit()
+        val edits = if (formats.isEmpty()) inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false } else capturedEdits
         writingStagePreview = true
         try {
-            return commitInlineEditsInternal(id, oldText, finalText, inlineStartSlideId, inlineStartBeat, edits, live = true)
+            return commitInlineEditsInternal(id, oldText, finalText, inlineStartSlideId, inlineStartBeat, edits, live = true, formats)
         } finally {
             writingStagePreview = false
         }
@@ -1049,13 +1052,9 @@ class DocumentElementInspectorController(
         startBeat: Int,
         editsToApply: List<TextRangeEdit>,
         live: Boolean = false,
-    ): Boolean = applyTextEdits(listOf(id), targetSlideId = startSlideId, targetBeat = startBeat, live = live) { doc, slideId, nodeId, beat ->
-        applyInlineRangeEditsToDocument(
-            doc = doc, slideId = slideId, nodeId = nodeId, beat = beat,
-            oldText = oldText, finalText = finalText,
-            currentText = resolvedNodeText(doc, slideId, nodeId, beat),
-            editsToApply = editsToApply,
-        )
+        formats: List<InlineFormatStep> = emptyList(),
+    ): Boolean = applyTextEdits(listOf(id), startSlideId, startBeat, live, carryFormats = formats.isNotEmpty()) { doc, slideId, nodeId, beat ->
+        applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats)
     }
 
     /** Ends the inline edit and rolls back its stage preview, restoring the original text. */

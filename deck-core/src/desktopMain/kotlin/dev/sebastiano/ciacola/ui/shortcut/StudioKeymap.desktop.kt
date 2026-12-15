@@ -348,6 +348,21 @@ object StudioActions {
     /** Adds an underline mark under the selected text, or under the text being edited (`⌥⇧⌘U` / `Ctrl+Alt+Shift+U`). */
     val AddUnderline: JewelAction = command("stage.addUnderline", "Add Underline", "Stage")
 
+    /** Makes the characters selected while editing text on the stage bold, or not bold (`⌘B` / `Ctrl+B`). */
+    val ToggleBold: JewelAction = command("text.toggleBold", "Bold", "Stage")
+
+    /** Makes the characters selected while editing text on the stage italic, or not italic (`⌘I` / `Ctrl+I`). */
+    val ToggleItalic: JewelAction = command("text.toggleItalic", "Italic", "Stage")
+
+    /** Underlines the characters selected while editing text on the stage, or removes it (`⌘U` / `Ctrl+U`). */
+    val ToggleTextUnderline: JewelAction = command("text.toggleUnderline", "Underline", "Stage")
+
+    /**
+     * The format keys of the in-place text editor. Only the editor binds them: with a collapsed caret
+     * they set the style the next typed text gets.
+     */
+    val TextFormatting: List<JewelAction> = listOf(ToggleBold, ToggleItalic, ToggleTextUnderline)
+
     /** Plays or pauses the timeline from the stage in Edit mode (`Space`). */
     val PlayPause: JewelAction = command("stage.playPause", "Play or Pause the Timeline", "Stage")
 
@@ -384,7 +399,7 @@ object StudioActions {
      * playhead arrows, and the [PanelKeys]. The Resize Panel keys are listed from the registry.
      */
     val ListedByHand: List<JewelAction>
-        get() = Presenting + SaveEdit + Cancel + StageAuthoring + PanelKeys +
+        get() = Presenting + SaveEdit + Cancel + StageAuthoring + TextFormatting + PanelKeys +
             listOf(PlayheadPreviousStep, PlayheadNextStep)
 
     /**
@@ -624,6 +639,9 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.AddAnimation, stroke(Key.A, primary = true, shift = true)),
                 define(StudioActions.AddHighlight, stroke(Key.H, primary = true, shift = true, alt = true)),
                 define(StudioActions.AddUnderline, stroke(Key.U, primary = true, shift = true, alt = true)),
+                define(StudioActions.ToggleBold, stroke(Key.B, primary = true)),
+                define(StudioActions.ToggleItalic, stroke(Key.I, primary = true)),
+                define(StudioActions.ToggleTextUnderline, stroke(Key.U, primary = true)),
                 define(StudioActions.PlayPause, stroke(Key.Spacebar)),
                 // Not ⌘M, which is Minimize on macOS.
                 define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true, shift = true)),

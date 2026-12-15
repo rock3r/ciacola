@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,7 +59,13 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.MarkStyles
+import dev.sebastiano.ciacola.document.RichTextFormatEdits
+import dev.sebastiano.ciacola.document.TextFormatToggle
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRangeEdit
+import dev.sebastiano.ciacola.document.TextRoleBase
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageTextLayout
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
@@ -96,9 +101,12 @@ internal data class InPlaceEditStart(val nodeId: String, val pointPx: Offset)
  * [DocumentElementInspectorController.previewInlineTextEdits], so the text reflows in its real
  * font, size and layout.
  *
- * - A transparent Jewel [TextArea] owns the keyboard, the input method, the selection, the
- *   clipboard and the session's own `⌘Z` / `Ctrl+Z` history. It never draws and never takes the
- *   pointer.
+ * - A transparent Jewel [TextArea] owns the keyboard, the input method, the selection and the
+ *   clipboard. It never draws and never takes the pointer.
+ * - `⌘B`, `⌘I` and `⌘U` (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`) format the selected characters through
+ *   [RichTextFormatEdits]; at a collapsed caret they set the style of the text typed next.
+ * - [InPlaceTextSession] keeps the session's text and format edits in order, and its own
+ *   `⌘Z` / `Ctrl+Z` history over both.
  * - The caret, the selection and the IME underline are drawn from the renderer's own layout
  *   ([StageInspectionRegistry.textLayoutOf]), mapped through the stage zoom and the node's draw
  *   transform, so they match the glyphs on turned nodes and at any zoom.
@@ -124,7 +132,10 @@ internal fun DocumentStageInPlaceTextEditor(
     val accent = inspectorAccent()
     val halo = selectionHaloFor(LocalDeckTheme.current.colors.background)
     val state = remember(editingNodeId) { TextFieldState(controller.inlineOriginalText).apply { edit { placeCursorAtEnd() } } }
-    val recordedEdits = remember(editingNodeId) { mutableStateListOf<TextRangeEdit>() }
+    val session = remember(editingNodeId) { InPlaceTextSession() }
+    val document = controller.store.document
+    val deckTheme = remember(document.themes, document.defaultTheme) { resolveDeckTheme(document) }
+    val themeSpec = remember(document.themes, document.defaultTheme) { DocumentThemeResolver.resolveThemeSpec(document) }
     val focusRequester = remember(editingNodeId) { FocusRequester() }
     var editorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var hitCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -135,15 +146,20 @@ internal fun DocumentStageInPlaceTextEditor(
     // The field reports "not focused" once before it takes focus: only a later blur ends the session.
     val focusSeen = remember(editingNodeId) { booleanArrayOf(false) }
 
+    // The weight and slant the node inherits from its theme role, so bold and italic toggle against what is drawn.
+    fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
+        payload?.let { resolveTextRoleBase(it, deckTheme, themeSpec.typography) } ?: TextRoleBase()
+
     // Capture real UTF-16 edit ranges straight from the field, so marks and manual delays remap.
     val provenanceRecorder = remember(editingNodeId) {
         InputTransformation {
             val ch = changes
-            for (i in 0 until ch.changeCount) {
+            val edits = (0 until ch.changeCount).map { i ->
                 val orig = ch.getOriginalRange(i)
                 val now = ch.getRange(i)
-                recordedEdits += TextRangeEdit(orig.min, orig.length, asCharSequence().subSequence(now.min, now.max).toString())
+                TextRangeEdit(orig.min, orig.length, asCharSequence().subSequence(now.min, now.max).toString())
             }
+            session.recordInput(edits, originalText.toString(), originalSelection, asCharSequence().toString()) { role() }
         }
     }
 
@@ -151,7 +167,34 @@ internal fun DocumentStageInPlaceTextEditor(
 
     fun flushPreview() {
         if (controller.inlineEditingNodeId != editingNodeId) return
-        controller.previewInlineTextEdits(capturedEdits = recordedEdits.toList(), finalText = state.text.toString())
+        controller.previewInlineTextEdits(capturedEdits = session.edits.toList(), finalText = state.text.toString(), formats = session.formats.toList())
+    }
+
+    fun restore(snapshot: InPlaceTextSession.Snapshot?) {
+        snapshot ?: return
+        state.edit {
+            replace(0, length, snapshot.text)
+            selection = snapshot.selection
+        }
+    }
+
+    // ⌘Z / ⇧⌘Z step through the session's own history: typing bursts and format edits.
+    fun undo() = restore(session.undo(state.text.toString(), state.selection))
+    fun redo() = restore(session.redo(state.text.toString(), state.selection))
+
+    // ⌘B, ⌘I and ⌘U format the selected characters. At a collapsed caret they set the style of the text typed next.
+    fun toggle(toggle: TextFormatToggle) {
+        flushPreview() // The format applies to the text as it is now, last keystroke included.
+        val payload = controller.inlineEditingPayload() ?: return
+        if (payload.value.plainText != state.text.toString()) return
+        val base = role(payload)
+        val sel = state.selection
+        if (sel.collapsed) {
+            session.togglePending(toggle, sel.start, RichTextFormatEdits.isApplied(payload, sel.start, sel.start, toggle, base))
+        } else {
+            val format = RichTextFormatEdits.toggled(payload, sel.min, sel.max, toggle, base)
+            session.format(state.text.toString(), sel, sel.min, sel.max, format, base)
+        }
     }
 
     // Esc, ⌘⏎, Tab away or a click elsewhere: the typed text is kept, and the node stays selected.
@@ -163,7 +206,9 @@ internal fun DocumentStageInPlaceTextEditor(
 
     fun replaceSelection(text: String) {
         val sel = state.selection
-        recordedEdits += TextRangeEdit(sel.min, sel.length, text)
+        val before = state.text.toString()
+        val after = before.substring(0, sel.min) + text + before.substring(sel.max)
+        session.recordInput(listOf(TextRangeEdit(sel.min, sel.length, text)), before, sel, after) { role() }
         state.edit {
             replace(sel.min, sel.max, text)
             selection = TextRange(sel.min + text.length)
@@ -188,7 +233,6 @@ internal fun DocumentStageInPlaceTextEditor(
         onDispose { if (controller.inlineEditFlush === flush) controller.inlineEditFlush = null }
     }
     LaunchedEffect(editingNodeId) {
-        recordedEdits.clear()
         runCatching { focusRequester.requestFocus() }
         // A double-click selects the word under the pointer in the rendered layout.
         // The editor is placed after its first composition: wait for that layout pass.
@@ -201,7 +245,8 @@ internal fun DocumentStageInPlaceTextEditor(
         }
         // At most one preview write per frame: keystrokes that arrive within one frame are written
         // together at the start of the next. A save writes any pending keystroke first (flushPreview).
-        snapshotFlow { state.text.toString() }.conflate().collect {
+        // A format edit, an undo or a redo can leave the text as it was: the session's version tells them apart.
+        snapshotFlow { state.text.toString() to session.version }.conflate().collect {
             withFrameNanos { }
             flushPreview()
         }
@@ -290,6 +335,12 @@ internal fun DocumentStageInPlaceTextEditor(
                         .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::finish)
                         .shortcut(StudioActions.AddHighlight, repeatPolicy = OnceUntilRelease) { commitAndMark(MarkStyles.HIGHLIGHTER) }
                         .shortcut(StudioActions.AddUnderline, repeatPolicy = OnceUntilRelease) { commitAndMark(MarkStyles.UNDERLINE) }
+                        .shortcut(StudioActions.ToggleBold, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Bold) }
+                        .shortcut(StudioActions.ToggleItalic, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Italic) }
+                        .shortcut(StudioActions.ToggleTextUnderline, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Underline) }
+                        // The session's own history, not the field's, so format edits undo too.
+                        .shortcut(StudioActions.Undo, onInvoke = ::undo)
+                        .shortcut(StudioActions.Redo, onInvoke = ::redo)
                         // Esc leaves editing and keeps the change; the next Esc clears the selection.
                         .shortcut(StudioActions.Cancel, repeatPolicy = OnceUntilRelease, onInvoke = ::finish)
                         .testTag("ciacola-doc-inline-text-field"),

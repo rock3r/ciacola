@@ -1,0 +1,164 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import dev.sebastiano.ciacola.document.TextFormat
+import dev.sebastiano.ciacola.document.TextFormatToggle
+import dev.sebastiano.ciacola.document.TextRangeEdit
+import dev.sebastiano.ciacola.document.TextRoleBase
+
+/**
+ * One format edit made while editing text on the stage: [format] on `[start, end)` of [text], the
+ * session's text after its first [afterEdits] recorded edits. [role] is what the block inherits from
+ * its theme role, so bold and italic toggle against the weight and slant that are really drawn.
+ */
+data class InlineFormatStep(
+    val afterEdits: Int,
+    val text: String,
+    val start: Int,
+    val end: Int,
+    val format: TextFormat,
+    val role: TextRoleBase,
+)
+
+/**
+ * The working copy of an in-place text session (#162): the text edits and format edits made so far,
+ * in order, and the session's own undo history.
+ *
+ * Typing is undone in bursts: a burst ends when the caret jumps, after a pause, at a new line or at
+ * a format edit. A new line is a step of its own.
+ * Each format edit is its own step. `⌘Z` / `Ctrl+Z` steps back through this history while the session
+ * is open; after the session ends, the whole session is one document undo step.
+ *
+ * A format toggle at a collapsed caret changes nothing yet: it sets a pending typing style, and the
+ * next text typed at that caret gets it.
+ */
+internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
+
+    /** The session's state at one point of its history: what undo and redo put back. */
+    data class Snapshot(
+        val text: String,
+        val selection: TextRange,
+        val edits: List<TextRangeEdit>,
+        val formats: List<InlineFormatStep>,
+    )
+
+    private val recordedEdits = ArrayList<TextRangeEdit>()
+    private val formatSteps = ArrayList<InlineFormatStep>()
+    private val undoStack = ArrayDeque<Snapshot>()
+    private val redoStack = ArrayDeque<Snapshot>()
+    private val pending = LinkedHashMap<TextFormatToggle, Boolean>()
+    private var pendingCaret = -1
+    private var typingCaret = -1
+    private var typingAtMs = 0L
+
+    /** Every text edit recorded so far, as UTF-16 ranges of the text at that moment. */
+    val edits: List<TextRangeEdit> get() = recordedEdits
+
+    /** Every format edit so far, in order with [edits]. */
+    val formats: List<InlineFormatStep> get() = formatSteps
+
+    /** Changes with every recorded edit, format, undo and redo, so the stage preview follows format-only changes. */
+    var version: Int by mutableIntStateOf(0)
+        private set
+
+    val canUndo: Boolean get() = undoStack.isNotEmpty()
+    val canRedo: Boolean get() = redoStack.isNotEmpty()
+
+    /** The pending typing style for [toggle] at [caret], or `null` when typing there keeps the text's own style. */
+    fun pendingAt(toggle: TextFormatToggle, caret: Int): Boolean? = if (caret == pendingCaret) pending[toggle] else null
+
+    /**
+     * Records the [changes] one input made, from [textBefore] (with [selectionBefore]) to [textAfter].
+     * A pending typing style becomes a format edit on the text typed at its caret.
+     */
+    fun recordInput(changes: List<TextRangeEdit>, textBefore: String, selectionBefore: TextRange, textAfter: String, role: () -> TextRoleBase) {
+        val real = changes.filter { it.removedLength > 0 || it.insertedText.isNotEmpty() }
+        if (real.isEmpty()) return
+        val now = clockMs()
+        val first = real.first()
+        val newLine = real.any { '\n' in it.insertedText }
+        val continues = !newLine && typingCaret >= 0 && now - typingAtMs <= BURST_GAP_MS && real.size == 1 &&
+            (first.start == typingCaret || (first.insertedText.isEmpty() && first.start + first.removedLength == typingCaret))
+        if (!continues) push(undoStack, Snapshot(textBefore, selectionBefore, recordedEdits.toList(), formatSteps.toList()))
+        redoStack.clear()
+        recordedEdits += real
+        val last = real.last()
+        // A new line is a step of its own: the text typed after it starts the next burst.
+        typingCaret = if (newLine) -1 else last.start + last.insertedText.length
+        typingAtMs = now
+        if (pending.isNotEmpty()) {
+            val typed = real.singleOrNull()?.takeIf { it.start == pendingCaret && it.insertedText.isNotEmpty() }
+            if (typed != null) {
+                val base = role()
+                for ((toggle, on) in pending) {
+                    formatSteps += InlineFormatStep(recordedEdits.size, textAfter, typed.start, typed.start + typed.insertedText.length, toggle.format(on), base)
+                }
+            }
+            pending.clear()
+            pendingCaret = -1
+        }
+        version++
+    }
+
+    /** Records [format] on `[start, end)` of [text] as its own undo step. */
+    fun format(text: String, selection: TextRange, start: Int, end: Int, format: TextFormat, role: TextRoleBase) {
+        if (start == end) return
+        push(undoStack, Snapshot(text, selection, recordedEdits.toList(), formatSteps.toList()))
+        redoStack.clear()
+        formatSteps += InlineFormatStep(recordedEdits.size, text, start, end, format, role)
+        endBurst()
+        version++
+    }
+
+    /**
+     * Flips the pending typing style for [toggle] at [caret]. [applied] says whether the text there
+     * already has it; a pending style equal to it is dropped.
+     */
+    fun togglePending(toggle: TextFormatToggle, caret: Int, applied: Boolean) {
+        if (caret != pendingCaret) {
+            pending.clear()
+            pendingCaret = caret
+        }
+        val on = !(pending[toggle] ?: applied)
+        if (on == applied) pending.remove(toggle) else pending[toggle] = on
+        endBurst()
+    }
+
+    /** Steps back one burst or format edit. Returns the state to restore, or `null` when there is none. */
+    fun undo(text: String, selection: TextRange): Snapshot? = step(from = undoStack, to = redoStack, text, selection)
+
+    /** Steps forward again after [undo]. */
+    fun redo(text: String, selection: TextRange): Snapshot? = step(from = redoStack, to = undoStack, text, selection)
+
+    private fun step(from: ArrayDeque<Snapshot>, to: ArrayDeque<Snapshot>, text: String, selection: TextRange): Snapshot? {
+        val target = from.removeLastOrNull() ?: return null
+        push(to, Snapshot(text, selection, recordedEdits.toList(), formatSteps.toList()))
+        recordedEdits.clear()
+        recordedEdits += target.edits
+        formatSteps.clear()
+        formatSteps += target.formats
+        pending.clear()
+        pendingCaret = -1
+        endBurst()
+        version++
+        return target
+    }
+
+    private fun endBurst() {
+        typingCaret = -1
+    }
+
+    private fun push(stack: ArrayDeque<Snapshot>, snapshot: Snapshot) {
+        stack.addLast(snapshot)
+        if (stack.size > MAX_STEPS) stack.removeFirst()
+    }
+
+    private companion object {
+        /** A pause longer than this starts a new typing burst. */
+        const val BURST_GAP_MS = 1_000L
+        const val MAX_STEPS = 200
+    }
+}

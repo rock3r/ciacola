@@ -1,0 +1,249 @@
+package dev.sebastiano.ciacola.inspector.element
+
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.InternalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.KeyInjectionScope
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.CanonicalJson
+import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentCodec
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextRun
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * Format edits while editing text on the stage (#162, phase 2): `⌘B`, `⌘I` and `⌘U` on the selected
+ * characters, the pending style at a collapsed caret, the session's own undo history, and how the
+ * session lands in the document as one undo step.
+ */
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
+class InPlaceTextFormatTest {
+
+    private fun controller(beats: Int = 1, beat: Int = 0): DocumentElementInspectorController {
+        val doc = DeckDocument(
+            id = "in-place-format",
+            title = "In-place format",
+            themes = mapOf("dark" to DeckThemeSpec()),
+            defaultTheme = "dark",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = List(beats) { BeatSpec() },
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "s1:headline",
+                            frame = FrameSpec(x = 120.0, y = 120.0, w = 420.0, h = 80.0),
+                            text = TextPayload(value = RichTextValue.Plain("Initial")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        return DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)).apply { selectLocation("s1", beat) }
+    }
+
+    private fun DocumentElementInspectorController.headline(beat: Int = 0): TextPayload {
+        val node = store.document.slides.first().nodes.first { it.id == "s1:headline" }
+        return JsonMergePatch.resolveNodeAtBeat(node, beat).text!!
+    }
+
+    private fun ComposeUiTest.openEditor(controller: DocumentElementInspectorController) {
+        val stageFocus = FocusRequester()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    DocumentStageDirectEditOverlay(
+                        controller = controller,
+                        stageScale = 0.5f,
+                        onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } },
+                    ) {
+                        Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("test-stage-root"))
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        runOnIdle { controller.selectNode("s1:headline") }
+        waitForIdle()
+        onNodeWithTag("test-stage-root").requestFocus()
+        onNodeWithTag("test-stage-root").performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("s1:headline", controller.inlineEditingNodeId)
+        onNodeWithTag(FIELD).assertIsFocused()
+    }
+
+    private fun ComposeUiTest.keys(block: KeyInjectionScope.() -> Unit) {
+        onNodeWithTag(FIELD).performKeyInput(block)
+        waitForIdle()
+    }
+
+    private fun KeyInjectionScope.primary(key: Key, shift: Boolean = false) = withKeyDown(PrimaryModifierKey) {
+        if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+    }
+
+    /** Selects the last [count] characters, from a caret at the end. */
+    private fun KeyInjectionScope.selectBack(count: Int) = withKeyDown(Key.ShiftLeft) { repeat(count) { pressKey(Key.DirectionLeft) } }
+
+    @Test
+    fun boldOnTheSelectedCharactersShowsOnTheStageAndTheSessionIsOneUndoStep() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        onNodeWithTag(FIELD).performTextInput(" world")
+        waitForIdle()
+        keys { selectBack(5) }
+        keys { primary(Key.B) }
+
+        val expected = RichTextValue.Runs(listOf(TextRun(text = "Initial "), TextRun(text = "world", weight = 700)))
+        assertEquals(expected, controller.headline().value, "the stage shows the bold characters while editing")
+        assertTrue(controller.store.hasOpenTransaction, "nothing reaches the history while editing")
+
+        keys { pressKey(Key.Escape) }
+        assertNull(controller.inlineEditingNodeId)
+        assertEquals(expected, controller.headline().value, "Esc keeps the text and its formatting")
+
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value, "one undo takes back typing and formatting together")
+        assertFalse(controller.store.canUndo, "the session made exactly one undo step")
+    }
+
+    @Test
+    fun undoInsideTheSessionTakesBackTheFormatThenTheTypingAndRedoPutsThemBack() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        onNodeWithTag(FIELD).performTextInput(" world")
+        waitForIdle()
+        keys { selectBack(5) }
+        keys { primary(Key.I) }
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Initial "), TextRun(text = "world", italic = true))), controller.headline().value)
+
+        keys { primary(Key.Z) }
+        assertEquals(RichTextValue.Plain("Initial world"), controller.headline().value, "the first undo takes back the format only")
+        keys { primary(Key.Z) }
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value, "the next undo takes back the typing")
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "undo inside the session keeps editing")
+
+        keys { primary(Key.Z, shift = true) }
+        assertEquals(RichTextValue.Plain("Initial world"), controller.headline().value)
+        keys { primary(Key.Z, shift = true) }
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Initial "), TextRun(text = "world", italic = true))), controller.headline().value)
+    }
+
+    @Test
+    fun aToggleAtACollapsedCaretStylesTheTextTypedNext() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        keys { primary(Key.U) }
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value, "a toggle at the caret changes nothing yet")
+
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Initial"), TextRun(text = "!", underline = true))), controller.headline().value)
+
+        onNodeWithTag(FIELD).performTextInput("?")
+        waitForIdle()
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Initial"), TextRun(text = "!?", underline = true))),
+            controller.headline().value,
+            "typing on continues the underlined run",
+        )
+    }
+
+    @Test
+    fun boldOnEveryCharacterFormatsTheWholeBlockAndATogglesBackToPlain() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        keys { primary(Key.A) }
+        keys { primary(Key.B) }
+        assertEquals(TextPayload(value = RichTextValue.Plain("Initial"), weight = 700), controller.headline())
+
+        keys { primary(Key.B) }
+        assertEquals(TextPayload(value = RichTextValue.Plain("Initial")), controller.headline(), "a second toggle removes it again")
+    }
+
+    @Test
+    fun formattedTextSurvivesASaveAndLoadOfTheDeckFile() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        keys { selectBack(3) }
+        keys { primary(Key.B) }
+        keys { primary(Key.U) }
+        keys { pressKey(Key.Escape) }
+
+        val printed = CanonicalJson.print(controller.store.document)
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(printed), printed)
+        assertEquals(controller.store.document, decoded.document)
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700, underline = true))),
+            decoded.document.slides.single().nodes.single().text!!.value,
+        )
+    }
+
+    @Test
+    fun onALaterBuildStepWithAllBuildsTheFormatAppliesToEveryStep() = runComposeUiTest {
+        val controller = controller(beats = 2, beat = 1)
+        assertTrue(controller.editAllBuilds)
+        openEditor(controller)
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        keys { selectBack(1) }
+        keys { primary(Key.B) }
+        keys { pressKey(Key.Escape) }
+
+        val expected = RichTextValue.Runs(listOf(TextRun(text = "Initial"), TextRun(text = "!", weight = 700)))
+        assertEquals(expected, controller.headline(beat = 0).value, "All builds: the first step has the format too")
+        assertEquals(expected, controller.headline(beat = 1).value)
+    }
+
+    @Test
+    fun onALaterBuildStepWithThisBuildOnlyTheFormatStaysOnThatStep() = runComposeUiTest {
+        val controller = controller(beats = 2, beat = 1)
+        openEditor(controller)
+        runOnIdle { controller.editAllBuilds = false } // `This build`, chosen in the inspector for the selected node.
+        keys { selectBack(3) }
+        keys { primary(Key.B) }
+        keys { pressKey(Key.Escape) }
+
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline(beat = 0).value)
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700))), controller.headline(beat = 1).value)
+    }
+
+    private companion object {
+        const val FIELD = "ciacola-doc-inline-text-field"
+    }
+}

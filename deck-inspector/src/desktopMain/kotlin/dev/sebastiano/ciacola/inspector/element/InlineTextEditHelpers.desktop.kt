@@ -5,7 +5,10 @@ import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
+import dev.sebastiano.ciacola.document.RichTextFormatEdits
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRangeEdit
 
 internal fun rectOverlapArea(a: Rect, b: Rect): Float {
@@ -119,6 +122,54 @@ internal fun applyInlineRangeEditsToDocument(
         collectedNotices += notices
     }
     return current to collectedNotices
+}
+
+/**
+ * Applies a stage text session to [doc]: its text edits and its [formats], in the order they were
+ * made. Text edits between two format edits go through [applyInlineRangeEditsToDocument], so marks
+ * and manual fragment delays remap as before; each format edit then applies to the text as it was
+ * at that moment. With no format edits this is exactly [applyInlineRangeEditsToDocument].
+ */
+internal fun applyInlineSessionToDocument(
+    doc: DeckDocument,
+    slideId: String,
+    nodeId: String,
+    beat: Int,
+    oldText: String,
+    finalText: String,
+    edits: List<TextRangeEdit>,
+    formats: List<InlineFormatStep>,
+): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
+    var current = doc
+    var text = oldText
+    var used = 0
+    val notices = mutableListOf<ManualDelayRemapNotice>()
+    fun textTo(target: String, upTo: Int) {
+        val slice = edits.subList(used.coerceAtMost(upTo), upTo.coerceIn(0, edits.size))
+        val (next, found) = applyInlineRangeEditsToDocument(
+            doc = current, slideId = slideId, nodeId = nodeId, beat = beat,
+            oldText = text, finalText = target,
+            currentText = resolvedNodeText(current, slideId, nodeId, beat),
+            editsToApply = if (text == target) emptyList() else inlineEditsToApply(text, slice, target),
+        )
+        current = next
+        notices += found
+        text = target
+        used = upTo.coerceIn(0, edits.size)
+    }
+    for (step in formats) {
+        textTo(step.text, step.afterEdits)
+        current = RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, step.format, step.role)
+    }
+    textTo(finalText, edits.size)
+    return current to notices
+}
+
+/** The text payload of the node being edited on the stage, as it is now on the active build step (live preview included). */
+internal fun DocumentElementInspectorController.inlineEditingPayload(): TextPayload? {
+    val id = inlineEditingNodeId ?: return null
+    val node = DocumentThemeResolver.findNode(activeSlide()?.nodes ?: return null, id) ?: return null
+    return JsonMergePatch.resolveNodeAtBeat(node, activeBeat).text
 }
 
 /**

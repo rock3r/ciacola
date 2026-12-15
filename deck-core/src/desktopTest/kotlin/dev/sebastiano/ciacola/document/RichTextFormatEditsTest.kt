@@ -1,0 +1,203 @@
+package dev.sebastiano.ciacola.document
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
+
+/** Format edits on text payloads (#162): ranges across runs, whole blocks, toggles and the deck file. */
+class RichTextFormatEditsTest {
+
+    private val twoRuns = TextPayload(
+        value = RichTextValue.Runs(listOf(TextRun(text = "Hello ", italic = true), TextRun(text = "world", color = "accent"))),
+    )
+
+    @Test
+    fun `bold on a range that spans two runs splits both and keeps their own styles`() {
+        val bolded = RichTextFormatEdits.applyToRange(twoRuns, 3, 8, TextFormat.Bold(true))
+        assertEquals(
+            RichTextValue.Runs(
+                listOf(
+                    TextRun(text = "Hel", italic = true),
+                    TextRun(text = "lo ", italic = true, weight = 700),
+                    TextRun(text = "wo", color = "accent", weight = 700),
+                    TextRun(text = "rld", color = "accent"),
+                ),
+            ),
+            bolded.value,
+        )
+        assertEquals("Hello world", bolded.value.plainText)
+    }
+
+    @Test
+    fun `removing bold from the same range gives back the original runs`() {
+        val bolded = RichTextFormatEdits.applyToRange(twoRuns, 3, 8, TextFormat.Bold(true))
+        assertTrue(RichTextFormatEdits.isApplied(bolded, 3, 8, TextFormatToggle.Bold))
+        val toggled = RichTextFormatEdits.toggled(bolded, 3, 8, TextFormatToggle.Bold)
+        assertEquals(TextFormat.Bold(false), toggled)
+        assertEquals(twoRuns, RichTextFormatEdits.applyToRange(bolded, 3, 8, toggled))
+    }
+
+    @Test
+    fun `a toggle over mixed text turns the format on for all of it`() {
+        val partlyBold = RichTextFormatEdits.applyToRange(twoRuns, 0, 3, TextFormat.Bold(true))
+        assertFalse(RichTextFormatEdits.isApplied(partlyBold, 0, 8, TextFormatToggle.Bold))
+        assertEquals(TextFormat.Bold(true), RichTextFormatEdits.toggled(partlyBold, 0, 8, TextFormatToggle.Bold))
+        val all = RichTextFormatEdits.applyToRange(partlyBold, 0, 8, TextFormat.Bold(true))
+        val runs = assertIs<RichTextValue.Runs>(all.value).runs
+        assertEquals(listOf("Hello ", "wo", "rld"), runs.map { it.text }, "equal neighbours merge")
+        assertEquals(listOf(700, 700, null), runs.map { it.weight })
+    }
+
+    @Test
+    fun `italic underline and strike set and clear on a plain range`() {
+        val plain = TextPayload(value = RichTextValue.Plain("one two three"))
+        val italic = RichTextFormatEdits.applyToRange(plain, 4, 7, TextFormat.Italic(true))
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "one "), TextRun(text = "two", italic = true), TextRun(text = " three"))),
+            italic.value,
+        )
+        val underlined = RichTextFormatEdits.applyToRange(italic, 0, 7, TextFormat.Underline(true))
+        assertEquals(
+            RichTextValue.Runs(
+                listOf(TextRun(text = "one ", underline = true), TextRun(text = "two", italic = true, underline = true), TextRun(text = " three")),
+            ),
+            underlined.value,
+        )
+        val struck = RichTextFormatEdits.applyToRange(underlined, 8, 13, TextFormat.Strike(true))
+        assertTrue(RichTextFormatEdits.isApplied(struck, 8, 13, TextFormatToggle.Strike))
+        assertFalse(RichTextFormatEdits.isApplied(struck, 7, 13, TextFormatToggle.Strike))
+
+        // Clearing every format turns the text back into plain text.
+        val cleared = listOf<Triple<Int, Int, TextFormat>>(
+            Triple(4, 7, TextFormat.Italic(false)),
+            Triple(0, 7, TextFormat.Underline(false)),
+            Triple(8, 13, TextFormat.Strike(false)),
+        ).fold(struck) { p, (s, e, f) -> RichTextFormatEdits.applyToRange(p, s, e, f) }
+        assertEquals(plain, cleared)
+    }
+
+    @Test
+    fun `a range that covers the whole text formats the block`() {
+        val bold = RichTextFormatEdits.applyToRange(twoRuns, 0, 11, TextFormat.Bold(true))
+        assertEquals(700, bold.weight)
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Hello ", italic = true), TextRun(text = "world", color = "accent"))),
+            bold.value,
+            "the runs keep their other attributes and inherit the block's weight",
+        )
+        val colored = RichTextFormatEdits.applyToBlock(bold, TextFormat.Color("ink"))
+        assertEquals("ink", colored.color)
+        assertEquals(listOf(null, null), assertIs<RichTextValue.Runs>(colored.value).runs.map { it.color })
+    }
+
+    @Test
+    fun `whole-block bold removes the run weights and whole-block underline sets every run`() {
+        val partlyBold = RichTextFormatEdits.applyToRange(TextPayload(value = RichTextValue.Plain("ab cd")), 0, 2, TextFormat.Bold(true))
+        val block = RichTextFormatEdits.applyToBlock(partlyBold, TextFormat.Bold(true))
+        assertEquals(TextPayload(value = RichTextValue.Plain("ab cd"), weight = 700), block)
+
+        val underlined = RichTextFormatEdits.applyToBlock(block, TextFormat.Underline(true))
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "ab cd", underline = true))), underlined.value)
+        assertEquals(block, RichTextFormatEdits.applyToBlock(underlined, TextFormat.Underline(false)))
+    }
+
+    @Test
+    fun `bold and italic follow the weight and slant the theme role gives the block`() {
+        val title = TextPayload(value = RichTextValue.Plain("Big title"), style = "title")
+        val role = TextRoleBase(weight = 800, italic = false)
+        assertTrue(RichTextFormatEdits.isApplied(title, 0, 3, TextFormatToggle.Bold, role))
+        val unbolded = RichTextFormatEdits.applyToRange(title, 0, 3, TextFormat.Bold(false), role)
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Big", weight = 400), TextRun(text = " title"))), unbolded.value)
+        assertEquals(title, RichTextFormatEdits.applyToRange(unbolded, 0, 3, TextFormat.Bold(true), role))
+
+        // On the whole block, bold off writes a regular weight, and bold on again removes it.
+        val regular = RichTextFormatEdits.applyToBlock(title, TextFormat.Bold(false), role)
+        assertEquals(400, regular.weight)
+        assertEquals(title, RichTextFormatEdits.applyToBlock(regular, TextFormat.Bold(true), role))
+    }
+
+    @Test
+    fun `colour size and font apply to a range and drop values equal to the block`() {
+        val payload = TextPayload(value = RichTextValue.Plain("red text"), color = "ink", size = 40.0)
+        val red = RichTextFormatEdits.applyToRange(payload, 0, 3, TextFormat.Color("#FF0000"))
+        val sized = RichTextFormatEdits.applyToRange(red, 0, 3, TextFormat.Size(60.0))
+        val font = RichTextFormatEdits.applyToRange(sized, 4, 8, TextFormat.Font("Inter"))
+        assertEquals(
+            RichTextValue.Runs(
+                listOf(TextRun(text = "red", color = "#FF0000", size = 60.0), TextRun(text = " "), TextRun(text = "text", font = "Inter")),
+            ),
+            font.value,
+        )
+        // Setting the block's own colour on the range is the same as inheriting it.
+        val back = RichTextFormatEdits.applyToRange(font, 0, 3, TextFormat.Color("ink"))
+        assertEquals(listOf(null, null, null), assertIs<RichTextValue.Runs>(back.value).runs.map { it.color })
+    }
+
+    @Test
+    fun `an empty range changes nothing and asks about the character before the caret`() {
+        val bolded = RichTextFormatEdits.applyToRange(twoRuns, 0, 5, TextFormat.Bold(true))
+        assertSame(bolded, RichTextFormatEdits.applyToRange(bolded, 3, 3, TextFormat.Bold(false)))
+        assertTrue(RichTextFormatEdits.isApplied(bolded, 5, 5, TextFormatToggle.Bold), "typing after a bold character continues bold")
+        assertFalse(RichTextFormatEdits.isApplied(bolded, 6, 6, TextFormatToggle.Bold))
+        assertTrue(RichTextFormatEdits.isApplied(bolded, 0, 0, TextFormatToggle.Bold), "at the start, the first character decides")
+    }
+
+    @Test
+    fun `a format edit on a later build step goes into that step's change and keeps the text`() {
+        val doc = deck(TextPayload(value = RichTextValue.Plain("Hello world")), beats = 2)
+        val edited = RichTextFormatEdits.formatTextNode(doc, "s1", "t", beat = 1, start = 0, end = 5, format = TextFormat.Bold(true))
+        val node = edited.slides.single().nodes.single()
+        assertEquals(RichTextValue.Plain("Hello world"), node.text!!.value, "the base node is unchanged")
+        val atStep1 = JsonMergePatch.resolveNodeAtBeat(node, 1).text!!
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello", weight = 700), TextRun(text = " world"))), atStep1.value)
+        assertEquals("Hello world", atStep1.value.plainText)
+        assertSame(doc, RichTextFormatEdits.formatTextNode(doc, "s1", "t", beat = 0, start = 2, end = 2, format = TextFormat.Bold(true)))
+    }
+
+    @Test
+    fun `formatted text survives a save and load of the deck file`() {
+        val doc = deck(TextPayload(value = RichTextValue.Plain("Hello world")), beats = 1)
+        val edited = listOf<Triple<Int, Int, TextFormat>>(
+            Triple(0, 5, TextFormat.Bold(true)),
+            Triple(6, 11, TextFormat.Italic(true)),
+            Triple(3, 8, TextFormat.Underline(true)),
+            Triple(0, 11, TextFormat.Color("accent")),
+        ).fold(doc) { d, (s, e, f) -> RichTextFormatEdits.formatTextNode(d, "s1", "t", 0, s, e, f) }
+        val printed = CanonicalJson.print(edited)
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(printed), printed)
+        assertEquals(edited, decoded.document)
+        assertEquals(printed, CanonicalJson.print(decoded.document))
+        val text = decoded.document.slides.single().nodes.single().text!!
+        assertEquals("accent", text.color)
+        assertEquals("Hello world", text.value.plainText)
+        assertTrue("\"weight\": 700" in printed || "\"weight\":700" in printed, printed)
+    }
+
+    @Test
+    fun `copying formatting to all build steps writes the base and clears the step's own values`() {
+        val doc = deck(TextPayload(value = RichTextValue.Plain("Hello world")), beats = 2)
+        val formatted = RichTextFormatEdits.formatTextNode(doc, "s1", "t", beat = 1, start = 0, end = 5, format = TextFormat.Bold(true))
+        val copied = RichTextFormatEdits.copyFormattingToAllBeats(formatted, doc, "s1", "t", beat = 1)
+        val node = copied.slides.single().nodes.single()
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello", weight = 700), TextRun(text = " world"))), node.text!!.value)
+        assertEquals(node.text, JsonMergePatch.resolveNodeAtBeat(node, 1).text)
+        assertEquals(JsonPrimitive("Hello world"), JsonPrimitive(node.text!!.value.plainText))
+    }
+
+    private fun deck(text: TextPayload, beats: Int) = DeckDocument(
+        id = "format-edits",
+        defaultTheme = "dark",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+        slides = listOf(
+            SlideSpec(
+                id = "s1",
+                beats = List(beats) { BeatSpec() },
+                nodes = listOf(NodeSpec(id = "t", frame = FrameSpec(x = 100.0, y = 100.0, w = 800.0, h = 200.0), text = text)),
+            ),
+        ),
+    )
+}
