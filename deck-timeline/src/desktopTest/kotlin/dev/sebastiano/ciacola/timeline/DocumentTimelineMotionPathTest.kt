@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.MotionPath
+import dev.sebastiano.ciacola.document.MotionPathEditing
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
@@ -105,5 +106,77 @@ class DocumentTimelineMotionPathTest {
         assertTrue(store.document.change().alignToPath)
         store.undo()
         assertFalse(store.document.change().alignToPath)
+    }
+
+    private fun straightDoc() = doc().let { d ->
+        d.copy(slides = d.slides.map { slide -> slide.copy(nodes = slide.nodes.map { it.copy(builds = it.builds.map { b -> (b as Build.Change).copy(path = null) }) }) })
+    }
+
+    private fun carRef() = MotionPathBuildRef("s0", "car", 0)
+
+    @Test
+    fun `bending a straight move writes a curve with the same start and end`() {
+        val node = straightDoc().slides.single().nodes.single()
+        assertEquals(MotionPath.Point(200.0, 200.0), DocumentTimelineMotionPathEdits.straightMoveEnd(node, 0))
+        val bent = DocumentTimelineMotionPathEdits.bendStraightMove(straightDoc(), "s0", "car", 0, MotionPath.Point(150.0, 50.0))
+        val path = MotionPath.parse(bent.change().path!!)!!
+        assertEquals(MotionPath.Point(200.0, 200.0), path.end)
+        assertEquals(straightDoc().change().set, bent.change().set, "the end frame does not move")
+        assertTrue("MOTION_PATH_ENDPOINT_MISMATCH" !in DeckDocumentCodec.validate(bent).map { it.code })
+        // Once it has a path, the build is no longer a straight move.
+        assertNull(DocumentTimelineMotionPathEdits.straightMoveEnd(bent.slides.single().nodes.single(), 0))
+    }
+
+    @Test
+    fun `one drag is one undo step, and redo brings it back`() {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        val original = store.document.change()
+        val end = MotionPath.parse(original.path!!)!!.handles().last().index
+        assertTrue(controller.beginGesture(MOTION_PATH_EDIT_LABEL))
+        for (k in 1..5) {
+            controller.editMotionPath(carRef(), MOTION_PATH_EDIT_LABEL, useActiveGesture = true) {
+                MotionPathEditing.moveAnchor(it, end, MotionPath.Point(200.0 + k * 10, 200.0))
+            }
+        }
+        controller.commitActiveGesture()
+        val dragged = store.document.change()
+        assertEquals("M 0 0 C 100 0 250 100 250 200", dragged.path, "the end anchor carries its control")
+        assertEquals(JsonPrimitive(350.0), (dragged.set.getValue("frame") as JsonObject)["x"])
+        store.undo()
+        assertEquals(original, store.document.change(), "one undo restores the path and the end frame")
+        store.redo()
+        assertEquals(dragged, store.document.change())
+    }
+
+    @Test
+    fun `undo after a bend restores the straight move`() {
+        val store = DeckDocumentStore(straightDoc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        assertTrue(controller.beginGesture(MOTION_PATH_EDIT_LABEL))
+        controller.bendStraightMove(carRef(), MotionPath.Point(120.0, 60.0))
+        controller.bendStraightMove(carRef(), MotionPath.Point(150.0, 40.0))
+        controller.commitActiveGesture()
+        assertTrue(store.document.change().path != null)
+        store.undo()
+        assertNull(store.document.change().path)
+    }
+
+    @Test
+    fun `adding, removing and toggling points are single undo steps`() {
+        val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        val original = store.document.change().path
+        assertTrue(controller.editMotionPath(carRef(), "Add point") { MotionPathEditing.insertPoint(it, 1, 0.5) })
+        val added = MotionPath.parse(store.document.change().path!!)!!
+        val mid = MotionPathEditing.anchorIndexOf(added, 1)
+        assertTrue(controller.editMotionPath(carRef(), "Corner point") { MotionPathEditing.makeCorner(it, mid) })
+        assertFalse(MotionPathEditing.isSmooth(MotionPath.parse(store.document.change().path!!)!!, mid))
+        assertTrue(controller.editMotionPath(carRef(), "Smooth point") { MotionPathEditing.makeSmooth(it, mid) })
+        assertTrue(MotionPathEditing.isSmooth(MotionPath.parse(store.document.change().path!!)!!, mid))
+        assertTrue(controller.editMotionPath(carRef(), "Delete point") { MotionPathEditing.removePoint(it, mid) })
+        assertEquals(1, MotionPath.parse(store.document.change().path!!)!!.handles().count { it.isAnchor })
+        repeat(4) { store.undo() }
+        assertEquals(original, store.document.change().path, "four edits, four undo steps")
     }
 }

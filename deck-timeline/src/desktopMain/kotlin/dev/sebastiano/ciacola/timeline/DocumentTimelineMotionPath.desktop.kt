@@ -1,52 +1,23 @@
 package dev.sebastiano.ciacola.timeline
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MotionPath
+import dev.sebastiano.ciacola.document.MotionPathEditing
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PathAlignment
-import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
@@ -75,36 +46,82 @@ internal object DocumentTimelineMotionPathEdits {
         }
 
     /**
-     * Moves path point [handleIndex] (see [MotionPath.handles]) to [to], in path units. Moving the
-     * last anchor also moves the build's end `frame` (the ghost end position) and, when aligned,
-     * re-aims the end rotation.
+     * Moves path point [handleIndex] (see [MotionPath.handles]) to [to], in path units, on its
+     * own: no other point moves. Moving the last anchor also moves the build's end `frame`.
      */
     fun movePoint(doc: DeckDocument, slideId: String, nodeId: String, buildIndex: Int, handleIndex: Int, to: MotionPath.Point): DeckDocument =
+        editPath(doc, slideId, nodeId, buildIndex) { it.withPoint(handleIndex, MotionPath.Point(round2(to.x), round2(to.y))) }
+
+    /**
+     * Replaces the path of the `change` build at [buildIndex] with [transform] of it. When the end
+     * of the path moves, the build's end `frame` (the ghost end position) moves with it, and an
+     * aligned build re-aims its end rotation. A `null` transform leaves the document as it is.
+     */
+    fun editPath(
+        doc: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        transform: (MotionPath) -> MotionPath?,
+    ): DeckDocument = updateChange(doc, slideId, nodeId, buildIndex) { node, build ->
+        val path = build.path?.let(MotionPath::parse) ?: return@updateChange build
+        val edited = transform(path) ?: return@updateChange build
+        withPath(node, buildIndex, build, edited, syncEnd = edited.end != path.end)
+    }
+
+    /**
+     * The end of a straight move: how far the `change` build at [buildIndex] moves the node's
+     * `frame`, when it has no `path` yet. `null` when the build does not move the node.
+     */
+    fun straightMoveEnd(node: NodeSpec, buildIndex: Int): MotionPath.Point? {
+        val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return null
+        if (build.path != null) return null
+        return frameMoveEnd(node, buildIndex, build)
+    }
+
+    /**
+     * Bends the straight move of the `change` build at [buildIndex] so it passes through
+     * [through] (path units) halfway along: writes a cubic `path` that keeps the same start and
+     * end ([MotionPathEditing.bendStraight]). Called again in the same drag, it reshapes the bend.
+     */
+    fun bendStraightMove(doc: DeckDocument, slideId: String, nodeId: String, buildIndex: Int, through: MotionPath.Point): DeckDocument =
         updateChange(doc, slideId, nodeId, buildIndex) { node, build ->
-            val path = build.path?.let(MotionPath::parse) ?: return@updateChange build
-            val point = MotionPath.Point(round2(to.x), round2(to.y))
-            val moved = path.withPoint(handleIndex, point)
-            var set = build.set
-            val isEnd = path.handles().lastOrNull()?.index == handleIndex
-            if (isEnd) {
-                val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).frame
-                val frame = (set["frame"] as? JsonObject).orEmpty()
-                set = set.with(
-                    "frame",
-                    JsonObject(
-                        frame + mapOf(
-                            "x" to JsonPrimitive(round2((before?.x ?: 0.0) + moved.end.x)),
-                            "y" to JsonPrimitive(round2((before?.y ?: 0.0) + moved.end.y)),
-                        ),
-                    ),
-                )
-            }
-            if (build.alignToPath) {
-                val from = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).rotation
-                set = set.with("rotation", JsonPrimitive(round2(PathAlignment.alignedEndDeg(moved, from, build.alignOffset))))
-            }
-            build.copy(path = moved.toSvg(), set = set)
+            val end = frameMoveEnd(node, buildIndex, build) ?: return@updateChange build
+            withPath(node, buildIndex, build, MotionPathEditing.bendStraight(end, through), syncEnd = false)
         }
+
+    private fun frameMoveEnd(node: NodeSpec, buildIndex: Int, build: Build.Change): MotionPath.Point? {
+        val frame = build.set["frame"] as? JsonObject ?: return null
+        val x = (frame["x"] as? JsonPrimitive)?.doubleOrNull
+        val y = (frame["y"] as? JsonPrimitive)?.doubleOrNull
+        if (x == null && y == null) return null
+        val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).frame ?: return null
+        val dx = if (x == null) 0.0 else x - (before.x ?: return null)
+        val dy = if (y == null) 0.0 else y - (before.y ?: return null)
+        return if (dx == 0.0 && dy == 0.0) null else MotionPath.Point(dx, dy)
+    }
+
+    private fun withPath(node: NodeSpec, buildIndex: Int, build: Build.Change, path: MotionPath, syncEnd: Boolean): Build.Change {
+        var set = build.set
+        if (syncEnd) {
+            val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).frame
+            val frame = (set["frame"] as? JsonObject).orEmpty()
+            set = set.with(
+                "frame",
+                JsonObject(
+                    frame + mapOf(
+                        "x" to JsonPrimitive(round2((before?.x ?: 0.0) + path.end.x)),
+                        "y" to JsonPrimitive(round2((before?.y ?: 0.0) + path.end.y)),
+                    ),
+                ),
+            )
+        }
+        if (build.alignToPath) {
+            val from = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex).rotation
+            set = set.with("rotation", JsonPrimitive(round2(PathAlignment.alignedEndDeg(path, from, build.alignOffset))))
+        }
+        return build.copy(path = path.toSvg(), set = set)
+    }
 
     private fun JsonObject.with(key: String, value: JsonElement): JsonObject = JsonObject(this + (key to value))
 
@@ -135,14 +152,30 @@ internal fun DocumentTimelineController.setPathAlign(
     DocumentTimelineMotionPathEdits.setAlign(doc, ref.slideId, ref.nodeId, ref.buildIndex, align, offsetDeg)
 }
 
-internal fun DocumentTimelineController.movePathPoint(
-    ref: DocumentTimelineTrackRef.SlideBuildTrack,
-    handleIndex: Int,
-    to: MotionPath.Point,
+/** The `change` build whose motion path the stage editor shows. */
+internal data class MotionPathBuildRef(val slideId: String, val nodeId: String, val buildIndex: Int)
+
+/** Applies [transform] to the path of [ref]'s build, as one undo step or inside the active gesture. */
+internal fun DocumentTimelineController.editMotionPath(
+    ref: MotionPathBuildRef,
+    label: String,
     useActiveGesture: Boolean = false,
-): Boolean = applyDocumentMutation("Edit motion path", useActiveGesture) { doc ->
-    DocumentTimelineMotionPathEdits.movePoint(doc, ref.slideId, ref.nodeId, ref.buildIndex, handleIndex, to)
+    transform: (MotionPath) -> MotionPath?,
+): Boolean = applyDocumentMutation(label, useActiveGesture) { doc ->
+    DocumentTimelineMotionPathEdits.editPath(doc, ref.slideId, ref.nodeId, ref.buildIndex, transform)
 }
+
+/** Bends [ref]'s straight move through [through] (path units), inside the active gesture by default. */
+internal fun DocumentTimelineController.bendStraightMove(
+    ref: MotionPathBuildRef,
+    through: MotionPath.Point,
+    useActiveGesture: Boolean = true,
+): Boolean = applyDocumentMutation(MOTION_PATH_EDIT_LABEL, useActiveGesture) { doc ->
+    DocumentTimelineMotionPathEdits.bendStraightMove(doc, ref.slideId, ref.nodeId, ref.buildIndex, through)
+}
+
+/** The undo label of every drag on the motion path handles. */
+internal const val MOTION_PATH_EDIT_LABEL = "Edit motion path"
 
 /** `Path` section of the Animate inspector for a `change` build with a motion path. */
 @Composable
@@ -195,203 +228,3 @@ internal fun BuildPathInspectorSection(
         )
     }
 }
-
-/**
- * Draggable motion path handles over the stage for the selected `change` build with a path: the
- * path itself (dashed), anchors (squares) and curve controls (circles), at the node's centre as the
- * build starts. Only the handles take pointer input, so the rest of the stage stays clickable.
- * Nodes without an explicit root-level frame show no handles.
- */
-@Composable
-internal fun MotionPathStageHandles(controller: DocumentTimelineController) {
-    val ref = controller.selectedTrackRef() as? DocumentTimelineTrackRef.SlideBuildTrack ?: return
-    if (ref.slideId != controller.currentPresentedSlideId) return
-    val doc = controller.store.document
-    val slide = doc.slides.firstOrNull { it.id == ref.slideId } ?: return
-    val node = slide.nodes.firstOrNull { it.id == ref.nodeId } ?: return
-    val (_, path) = DocumentTimelineMotionPathEdits.pathBuild(node, ref.buildIndex) ?: return
-    val before = JsonMergePatch.resolveNodeBeforeBuild(node, ref.buildIndex).frame ?: return
-    val originX = (before.x ?: return) + (before.w ?: 0.0) / 2.0
-    val originY = (before.y ?: return) + (before.h ?: 0.0) / 2.0
-    val color = LocalDeckTheme.current.colors.motionPathPreview
-    val readOnly = controller.store.isReadOnly
-
-    val density = LocalDensity.current
-    val stageWidth = doc.stage.width.toFloat().coerceAtLeast(1f)
-    val stageHeight = doc.stage.height.toFloat().coerceAtLeast(1f)
-    // The overlay's size, as the last layout pass measured it, for the drag gestures. The drawing and
-    // the handles read their size in the draw and layout passes, so a resize does not recompose (#236).
-    val overlaySize = remember { MotionPathOverlaySize() }
-    fun screenFor(size: IntSize) = MotionPathScreen(density, size, stageWidth, stageHeight, originX, originY)
-
-    Box(Modifier.fillMaxSize().onSizeChanged { overlaySize.size = it }) {
-        Canvas(Modifier.fillMaxSize().testTag("ciacola-motion-path-overlay")) {
-            val screen = screenFor(IntSize(size.width.roundToInt(), size.height.roundToInt()))
-            val startScreen = screen.toScreen(MotionPath.Point(0.0, 0.0))
-            val samples = 96
-            val line = Path()
-            line.moveTo(startScreen.x, startScreen.y)
-            // Trace the path by its arc length so curves draw as they play.
-            val pts = pathScreenPoints(path, samples, screen::toScreen)
-            for (p in pts) line.lineTo(p.x, p.y)
-            drawPath(line, color, style = Stroke(width = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)))
-            for (h in path.handles()) {
-                if (!h.isAnchor) {
-                    // Control arms from the neighbouring anchors.
-                    val anchor = path.handles().firstOrNull { it.isAnchor && it.index > h.index }?.point
-                    if (anchor != null) drawLine(color.copy(alpha = 0.5f), screen.toScreen(h.point), screen.toScreen(anchor), strokeWidth = 1f)
-                }
-            }
-            drawCircle(color, radius = 5f, center = startScreen)
-        }
-
-        for (handle in path.handles()) {
-            // Keyed on the build too, so switching builds never reuses another build's handle.
-            key(ref.slideId, ref.nodeId, ref.buildIndex, handle.index) {
-                PathHandle(
-                    handle = handle,
-                    center = { size -> screenFor(size).toScreen(handle.point) },
-                    currentCenter = { screenFor(overlaySize.size).toScreen(handle.point) },
-                    color = color,
-                    enabled = !readOnly,
-                    onDragStart = { controller.beginGesture("Edit motion path") },
-                    onDrag = { screen ->
-                        val p = screenFor(overlaySize.size).toPath(screen)
-                        controller.movePathPoint(ref, handle.index, p, useActiveGesture = true)
-                    },
-                    onDragEnd = { controller.commitActiveGesture() },
-                )
-            }
-        }
-    }
-}
-
-/** The overlay's last measured size. The drag gestures read it; nothing composes from it. */
-private class MotionPathOverlaySize {
-    var size: IntSize = IntSize.Zero
-}
-
-/**
- * Maps path points to the pixels of an overlay of [size], and back. The size goes through dp, as
- * `BoxWithConstraints` gave it, so the points land on the same pixels.
- */
-private class MotionPathScreen(
-    density: Density,
-    size: IntSize,
-    stageWidth: Float,
-    stageHeight: Float,
-    private val originX: Double,
-    private val originY: Double,
-) {
-    private val scaleX = with(density) { size.width.toDp().toPx() } / stageWidth
-    private val scaleY = with(density) { size.height.toDp().toPx() } / stageHeight
-
-    fun toScreen(p: MotionPath.Point) = Offset(((originX + p.x) * scaleX).toFloat(), ((originY + p.y) * scaleY).toFloat())
-
-    fun toPath(screen: Offset) = MotionPath.Point(screen.x / scaleX - originX, screen.y / scaleY - originY)
-}
-
-/** Screen points along [path], tracing each segment (curves sampled) for the dashed preview. */
-private fun pathScreenPoints(path: MotionPath, samplesPerCurve: Int, toScreen: (MotionPath.Point) -> Offset): List<Offset> {
-    val out = ArrayList<Offset>()
-    var cur = MotionPath.Point(0.0, 0.0)
-    for (seg in path.segments) {
-        when (seg) {
-            is MotionPath.Segment.Move -> cur = seg.end
-            is MotionPath.Segment.Line, is MotionPath.Segment.Arc -> out += toScreen(seg.end)
-            is MotionPath.Segment.Quad -> for (k in 1..samplesPerCurve) {
-                val t = k.toDouble() / samplesPerCurve
-                val u = 1 - t
-                out += toScreen(
-                    MotionPath.Point(
-                        u * u * cur.x + 2 * u * t * seg.c.x + t * t * seg.end.x,
-                        u * u * cur.y + 2 * u * t * seg.c.y + t * t * seg.end.y,
-                    ),
-                )
-            }
-            is MotionPath.Segment.Cubic -> for (k in 1..samplesPerCurve) {
-                val t = k.toDouble() / samplesPerCurve
-                val u = 1 - t
-                out += toScreen(
-                    MotionPath.Point(
-                        u * u * u * cur.x + 3 * u * u * t * seg.c1.x + 3 * u * t * t * seg.c2.x + t * t * t * seg.end.x,
-                        u * u * u * cur.y + 3 * u * u * t * seg.c1.y + 3 * u * t * t * seg.c2.y + t * t * t * seg.end.y,
-                    ),
-                )
-            }
-        }
-        cur = seg.end
-    }
-    return out
-}
-
-@Composable
-private fun PathHandle(
-    handle: MotionPath.Handle,
-    center: (overlaySize: IntSize) -> Offset,
-    currentCenter: () -> Offset,
-    color: Color,
-    enabled: Boolean,
-    onDragStart: () -> Unit,
-    onDrag: (Offset) -> Unit,
-    onDragEnd: () -> Unit,
-) {
-    val sizeDp = 14.dp
-    val half = with(LocalDensity.current) { (sizeDp / 2).toPx() }
-    var dragAt by remember { mutableStateOf<Offset?>(null) }
-    val latestCenter by rememberUpdatedState(currentCenter)
-    // The gesture coroutine outlives recompositions: always call the current callbacks.
-    val latestOnDragStart by rememberUpdatedState(onDragStart)
-    val latestOnDrag by rememberUpdatedState(onDrag)
-    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
-    val shape = if (handle.isAnchor) RoundedCornerShape(2.dp) else CircleShape
-    Box(
-        Modifier
-            .pathHandleOffset(half) { size -> center(size) }
-            .size(sizeDp)
-            .background(if (handle.isAnchor) color else Color.White, shape)
-            .border(1.5.dp, if (handle.isAnchor) Color.White else color, shape)
-            .semantics { contentDescription = if (handle.isAnchor) "Motion path point ${handle.index}" else "Motion path curve handle ${handle.index}" }
-            .testTag("ciacola-motion-path-handle-${handle.index}")
-            .then(
-                if (!enabled) {
-                    Modifier
-                } else {
-                    Modifier.pointerInput(handle.index) {
-                        detectDragGestures(
-                            onDragStart = {
-                                dragAt = latestCenter()
-                                latestOnDragStart()
-                            },
-                            onDragEnd = {
-                                dragAt = null
-                                latestOnDragEnd()
-                            },
-                            onDragCancel = {
-                                dragAt = null
-                                latestOnDragEnd()
-                            },
-                        ) { change, amount ->
-                            change.consume()
-                            val next = (dragAt ?: latestCenter()) + amount
-                            dragAt = next
-                            latestOnDrag(next)
-                        }
-                    }
-                },
-            ),
-    )
-}
-
-/**
- * Centres a handle on [center] of the overlay that holds it, in the layout pass. The overlay's size
- * is the incoming max constraint, so the handle needs no subcomposition to know it (#236).
- */
-private fun Modifier.pathHandleOffset(half: Float, center: (overlaySize: IntSize) -> Offset): Modifier =
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        layout(placeable.width, placeable.height) {
-            val c = center(IntSize(constraints.maxWidth, constraints.maxHeight))
-            placeable.placeRelativeWithLayer((c.x - half).roundToInt(), (c.y - half).roundToInt())
-        }
-    }
