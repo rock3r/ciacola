@@ -14,7 +14,7 @@ Launch the desktop app from the repository root (Gradle automatically provisions
 ./gradlew :deck:run
 ```
 
-The app opens **Ciacola Foundation** (`foundation`) by default and remembers window geometry, open panels, and slide position in `.storyboard/`. Four canonical decks are included out of the box:
+The app opens **Ciacola Foundation** (`foundation`) by default and remembers window geometry, open panels, and slide position in the app config folder. Four canonical decks are included out of the box:
 
 - `foundation` — 5-slide sandbox exercising core typography, shaders, code morphs, and transitions
 - `shaders-quickie-2025` — 45 slides with live interactive SkSL teaching shaders

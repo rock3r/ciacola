@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.core.paths.storyboardStateDir
 import dev.sebastiano.ciacola.ui.DesktopClipboard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +30,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 
+/**
+ * The review queue of one deck, kept in [storyboardDir].
+ *
+ * The review settings ([configFile]) are app-scoped and live in the app config folder. When
+ * [configFile] does not exist yet, the store copies the `review-config.json` that earlier releases
+ * kept in [storyboardDir] ([legacyConfigFile]) on first read. It never writes or deletes that file.
+ */
 class ReviewCommentStore(
     val storyboardDir: Path = Path.of(".storyboard"),
     val workspaceRoot: Path = Path.of("").toAbsolutePath(),
@@ -40,6 +49,7 @@ class ReviewCommentStore(
     private val watcherDebounceMs: Long = ReviewStoryboardWatcher.DEFAULT_DEBOUNCE_MS,
     private val watcherFallbackPollIntervalMs: Long = ReviewStoryboardWatcher.DEFAULT_FALLBACK_POLL_INTERVAL_MS,
     private val useWatchService: Boolean = true,
+    val configFile: Path = CiacolaAppPaths.current().storyboardStateDir(storyboardDir).resolve(CONFIG_FILE_NAME),
 ) : AutoCloseable {
     internal val json = Json {
         prettyPrint = true
@@ -49,7 +59,7 @@ class ReviewCommentStore(
 
     val commentsFile: Path = storyboardDir.resolve("review-comments.json")
     val claimsFile: Path = storyboardDir.resolve(ReviewClaims.FILE_NAME)
-    val configFile: Path = storyboardDir.resolve("review-config.json")
+    val legacyConfigFile: Path = storyboardDir.resolve(CONFIG_FILE_NAME)
     val capturesDir: Path = storyboardDir.resolve("review-captures")
 
     val comments = SnapshotStateList<SlideReviewComment>()
@@ -90,8 +100,8 @@ class ReviewCommentStore(
     internal var appliedConfigWriteSeq: Long = 0L
 
     private val watcherLock = Any()
-    private var watcher: ReviewStoryboardWatcher? = null
-    private var closingWatcher: ReviewStoryboardWatcher? = null
+    private var watchers: List<ReviewStoryboardWatcher> = emptyList()
+    private var closingWatchers: List<ReviewStoryboardWatcher> = emptyList()
 
     internal var lastClaimsStat: TargetFileStat? = null
     internal var lastObservedStat: TargetFileStat? = null
@@ -215,47 +225,53 @@ class ReviewCommentStore(
     fun startWatching() {
         synchronized(watcherLock) {
             if (closed.get()) return
-            val existing = watcher
-            if (existing != null && !existing.isClosed) {
-                existing.resume()
+            val existing = watchers
+            if (existing.isNotEmpty() && existing.none { it.isClosed }) {
+                existing.forEach { it.resume() }
                 return
             }
-            val created = ReviewStoryboardWatcher(
-                targetDir = storyboardDir,
-                watchedFileNames = setOf(
-                    commentsFile.fileName.toString(),
-                    claimsFile.fileName.toString(),
-                    configFile.fileName.toString(),
-                ),
-                ioDispatcher = ioDispatcher,
-                debounceMs = watcherDebounceMs,
-                fallbackPollIntervalMs = watcherFallbackPollIntervalMs,
-                useWatchService = useWatchService,
-                onReconcile = {
-                    if (!closed.get()) {
-                        withContext(ioDispatcher) {
-                            synchronized(this@ReviewCommentStore) {
-                                reconcileFromDiskInternal()
-                            }
-                        }
-                    }
-                },
-            )
-            watcher = created
-            created.start(initiallyPaused = false)
+            existing.forEach { it.close() }
+            // The queue lives in storyboardDir, the settings in the app config folder: one watcher
+            // per folder. The legacy settings file is watched too, so a copy written there before
+            // the migration still shows up.
+            val watchedByDir = listOf(commentsFile, claimsFile, legacyConfigFile, configFile)
+                .groupBy({ it.toAbsolutePath().normalize().parent }, { it.fileName.toString() })
+            val created = watchedByDir.map { (dir, names) -> createWatcher(dir, names.toSet()) }
+            watchers = created
+            created.forEach { it.start(initiallyPaused = false) }
         }
     }
 
+    private fun createWatcher(dir: Path, fileNames: Set<String>): ReviewStoryboardWatcher =
+        ReviewStoryboardWatcher(
+            targetDir = dir,
+            watchedFileNames = fileNames,
+            ioDispatcher = ioDispatcher,
+            debounceMs = watcherDebounceMs,
+            fallbackPollIntervalMs = watcherFallbackPollIntervalMs,
+            useWatchService = useWatchService,
+            onReconcile = {
+                if (!closed.get()) {
+                    withContext(ioDispatcher) {
+                        synchronized(this@ReviewCommentStore) {
+                            reconcileFromDiskInternal()
+                        }
+                    }
+                }
+            },
+        )
+
     fun pauseWatching() {
         synchronized(watcherLock) {
-            watcher?.pause()
+            watchers.forEach { it.pause() }
         }
     }
 
     fun triggerImmediateRefresh() {
         if (closed.get()) return
-        val activeWatcher = synchronized(watcherLock) { watcher }
-        if (activeWatcher != null && !activeWatcher.isClosed) {
+        // Any one watcher reconciles the whole store, queue and settings alike.
+        val activeWatcher = synchronized(watcherLock) { watchers.firstOrNull { !it.isClosed } }
+        if (activeWatcher != null) {
             activeWatcher.triggerImmediate()
         } else {
             launchIo {
@@ -268,33 +284,33 @@ class ReviewCommentStore(
 
     fun stopWatching() {
         val current = synchronized(watcherLock) {
-            watcher.also {
-                if (it != null) closingWatcher = it
-                watcher = null
+            watchers.also {
+                if (it.isNotEmpty()) closingWatchers = it
+                watchers = emptyList()
             }
         }
-        current?.close()
+        current.forEach { it.close() }
     }
 
     internal suspend fun awaitWatcherStopped() {
         val targets = synchronized(watcherLock) {
-            listOfNotNull(watcher, closingWatcher)
+            watchers + closingWatchers
         }
         targets.forEach { it.awaitStopped() }
         synchronized(watcherLock) {
-            if (closingWatcher?.isActive != true) {
-                closingWatcher = null
+            if (closingWatchers.none { it.isActive }) {
+                closingWatchers = emptyList()
             }
         }
     }
 
     internal val isWatcherActive: Boolean
         get() = synchronized(watcherLock) {
-            watcher?.isActive == true || closingWatcher?.isActive == true
+            watchers.any { it.isActive } || closingWatchers.any { it.isActive }
         }
 
     internal val isWatcherRegistered: Boolean
-        get() = synchronized(watcherLock) { watcher?.isRegistered == true }
+        get() = synchronized(watcherLock) { watchers.isNotEmpty() && watchers.all { it.isRegistered } }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -904,6 +920,9 @@ class ReviewCommentStore(
 
     companion object {
         private val OPEN_STORES = AtomicInteger(0)
+
+        /** File name of the review settings, in the app config folder and in legacy `.storyboard/` folders. */
+        const val CONFIG_FILE_NAME: String = "review-config.json"
 
         /**
          * How many stores in this JVM are open: created and not yet [closed][close].

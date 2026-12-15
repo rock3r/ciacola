@@ -14,7 +14,7 @@ Launch the desktop app from the repository root (Gradle auto-provisions JetBrain
 ./gradlew :deck:run
 ```
 
-By default, Ciacola opens the **Ciacola Foundation** deck (`foundation`) in a 1280×720 window (remembering window size, open tools, and slide position in `.storyboard/session.json`).
+By default, Ciacola opens the **Ciacola Foundation** deck (`foundation`) in a 1280×720 window (remembering window size, open tools, and slide position in `session.json` in the app config folder; Studio copies an older `.storyboard/session.json` there once).
 
 Four canonical decks are included out of the box:
 

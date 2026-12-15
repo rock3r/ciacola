@@ -210,7 +210,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                             Tooltip(
                                 tooltip = {
                                     Text(
-                                        "Auto-populated from ${resolvedConv.sourceName} because .storyboard/review-config.json has a blank conversationId."
+                                        "Auto-populated from ${resolvedConv.sourceName} because review-config.json has a blank conversationId."
                                     )
                                 },
                             ) {

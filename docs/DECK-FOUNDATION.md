@@ -28,8 +28,8 @@ no sidecar override JSON files for authored slide content, no bake/snippet gener
 slide DSL: `<deckId>.deck.json` is the single source of truth for slides, beats, speaker notes,
 themes, palettes, fonts, node trees, builds, transitions, and loop periods. Intentional Insights
 design suppressions travel beside the deck in `<deckId>.insights-ignores.json` (`InsightsIgnoreStore`
-in `:deck-core`). `.storyboard/` holds only local ephemeral window/session preferences
-(`session.json` via `StudioSessionStore`) and slide review comments (`deck-review`).
+in `:deck-core`). `.storyboard/` holds only the per-deck review queue (`deck-review`): comments,
+claims, captures and the agent heartbeat.
 
 App-wide state lives outside the workspace in OS-native directories resolved by `CiacolaAppPaths`
 (`:deck-core`, IntelliJ-style layout). Directories are resolved, not created, until first write:
@@ -40,7 +40,13 @@ App-wide state lives outside the workspace in OS-native directories resolved by 
 | Linux (XDG) | `$XDG_CONFIG_HOME/ciacola` (`~/.config/ciacola`) | `$XDG_CACHE_HOME/ciacola` (`~/.cache/ciacola`) | `$XDG_STATE_HOME/ciacola/logs` (`~/.local/state/ciacola/logs`) | `$XDG_DATA_HOME/ciacola` (`~/.local/share/ciacola`) |
 | Windows | `%APPDATA%\Ciacola` | `%LOCALAPPDATA%\Ciacola\cache` | `%LOCALAPPDATA%\Ciacola\logs` | `%LOCALAPPDATA%\Ciacola\data` |
 
-`recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies. Insights stores
+`recoveryDir` is `<dataDir>/recovery` and holds `DeckFileSync` recovery copies. Studio keeps its
+session and layout preferences (`session.json`, `StudioSessionStore`) and the review settings
+(`review-config.json`, `ReviewCommentStore`) in `<configDir>/storyboards/<folder>-<hash>/`. There is
+one such folder for each `.storyboard/` folder, and one for each per-deck review folder, so two
+workspaces never share state. Earlier releases kept these two files in `.storyboard/`. On first
+read, Studio copies an old file to the new folder when the new file does not exist yet. It logs the
+two paths at INFO, never writes to the old file, and never deletes it. Insights stores
 provider/model settings in `<configDir>/insights.json`, disk-backed calibrated verdict cache entries
 in `<cacheDir>/insights-verdicts/`, and calibration/abstain logs in `<logDir>/insights.log`
 (credentials are resolved via loopback keyless mode, `op://`, key file paths, `!command`, or

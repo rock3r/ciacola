@@ -100,6 +100,7 @@ class ReviewStoreWatcherE2ETest {
             // 1. Externally create the nested storyboardDir + config + comments + claims.
             val writeStart1 = System.nanoTime()
             Files.createDirectories(storyboardDir)
+            Files.createDirectories(store.configFile.parent)
             store.configFile.writeText(json.encodeToString(ReviewConfig(conversationId = "conv-e2e")))
             store.commentsFile.writeText(json.encodeToString(listOf(sampleComment("rc-1"), sampleComment("rc-2"))))
             ReviewClaims.write(store.claimsFile, listOf(ReviewClaim("rc-1")))
@@ -586,6 +587,7 @@ class ReviewStoreWatcherE2ETest {
             store.awaitReady()
 
             // Another process (agent/CLI) rewrites review-config.json.
+            Files.createDirectories(store.configFile.parent)
             store.configFile.writeText("""{"conversationId":"external-edit"}""" + "\n")
             armed.set(true)
             val reconcile = launch(Dispatchers.Default) { store.reconcileFromDiskAsync() }

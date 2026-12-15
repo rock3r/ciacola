@@ -46,6 +46,8 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.core.paths.storyboardStateDir
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.StudioSessionStore
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
@@ -82,9 +84,18 @@ import org.jetbrains.jewel.ui.typography
 const val ACTIVE_DECK_SYSTEM_PROPERTY = "ciacola.deck"
 const val SESSION_FILE_NAME = "session.json"
 
-/** Returns the [StudioSessionStore] persisted under `<rootStoryboardDir>/session.json`. */
-fun studioSessionStore(rootStoryboardDir: Path): StudioSessionStore =
-    StudioSessionStore(rootStoryboardDir.resolve(SESSION_FILE_NAME))
+/**
+ * Returns the [StudioSessionStore] for the workspace whose `.storyboard` folder is
+ * [rootStoryboardDir]. The file lives in the app config folder ([storyboardStateDir]); the store
+ * migrates `<rootStoryboardDir>/session.json` from earlier releases on first read.
+ */
+fun studioSessionStore(
+    rootStoryboardDir: Path,
+    appPaths: CiacolaAppPaths = CiacolaAppPaths.current(),
+): StudioSessionStore = StudioSessionStore(
+    sessionFile = appPaths.storyboardStateDir(rootStoryboardDir).resolve(SESSION_FILE_NAME),
+    legacySessionFile = rootStoryboardDir.resolve(SESSION_FILE_NAME),
+)
 
 /**
  * Resolves the `.storyboard` storage directory for [deckId] (used strictly for slide review
@@ -119,17 +130,17 @@ fun resolveInitialDeckId(
     return DeckCatalog.byId(persisted, entries).id
 }
 
-/** Persists the active deck id to `.storyboard/session.json` via [StudioSessionStore]. */
+/** Persists the active deck id to `session.json` via [StudioSessionStore]. */
 fun persistActiveDeckId(rootStoryboardDir: Path, deckId: String) {
     runCatching {
         studioSessionStore(rootStoryboardDir).update { it.copy(activeDeckId = deckId) }
     }
 }
 
-/** Loads the persisted Studio Inspector right-sidebar width from `.storyboard/session.json`. */
+/** Loads the persisted Studio Inspector right-sidebar width from `session.json`. */
 fun loadPersistedInspectorWidthDp(rootStoryboardDir: Path): Float = runCatching {
     val store = studioSessionStore(rootStoryboardDir)
-    if (!java.nio.file.Files.isRegularFile(store.sessionFile)) {
+    if (!store.hasSavedSession()) {
         return@runCatching DEFAULT_STUDIO_INSPECTOR_WIDTH_DP
     }
     store.load().workspaceLayout.inspectorWidthDp
@@ -138,7 +149,7 @@ fun loadPersistedInspectorWidthDp(rootStoryboardDir: Path): Float = runCatching 
         ?: DEFAULT_STUDIO_INSPECTOR_WIDTH_DP
 }.getOrDefault(DEFAULT_STUDIO_INSPECTOR_WIDTH_DP)
 
-/** Persists the Studio Inspector right-sidebar width to `.storyboard/session.json`. */
+/** Persists the Studio Inspector right-sidebar width to `session.json`. */
 fun persistInspectorWidthDp(rootStoryboardDir: Path, widthDp: Float) {
     runCatching {
         val clamped = widthDp.coerceIn(MIN_STUDIO_INSPECTOR_WIDTH_DP, MAX_STUDIO_INSPECTOR_WIDTH_DP)
@@ -148,16 +159,16 @@ fun persistInspectorWidthDp(rootStoryboardDir: Path, widthDp: Float) {
     }
 }
 
-/** Loads where the divider above the Studio Speaker Notes sits from `.storyboard/session.json`. */
+/** Loads where the divider above the Studio Speaker Notes sits from `session.json`. */
 fun loadPersistedSpeakerNotesSplitFraction(rootStoryboardDir: Path): Float = runCatching {
     val store = studioSessionStore(rootStoryboardDir)
-    if (!java.nio.file.Files.isRegularFile(store.sessionFile)) {
+    if (!store.hasSavedSession()) {
         return@runCatching DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION
     }
     sanitizeSpeakerNotesSplitFraction(store.load().workspaceLayout.speakerNotesSplitFraction)
 }.getOrDefault(DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION)
 
-/** Persists where the divider above the Studio Speaker Notes sits to `.storyboard/session.json`. */
+/** Persists where the divider above the Studio Speaker Notes sits to `session.json`. */
 fun persistSpeakerNotesSplitFraction(rootStoryboardDir: Path, fraction: Float) {
     runCatching {
         val safe = sanitizeSpeakerNotesSplitFraction(fraction)
@@ -169,7 +180,7 @@ fun persistSpeakerNotesSplitFraction(rootStoryboardDir: Path, fraction: Float) {
 
 /**
  * Saves [workspace]'s inspector width, Speaker Notes split and collapsed sections to
- * `.storyboard/session.json` as they change.
+ * `session.json` as they change.
  */
 fun bindInspectorLayoutPersistence(workspace: StudioWorkspaceController, rootStoryboardDir: Path) {
     workspace.onInspectorWidthPersisted = { widthDp -> persistInspectorWidthDp(rootStoryboardDir, widthDp) }
@@ -178,7 +189,7 @@ fun bindInspectorLayoutPersistence(workspace: StudioWorkspaceController, rootSto
 }
 
 /**
- * Restores the warm-up notice position saved in `.storyboard/session.json` into [workspace], and saves
+ * Restores the warm-up notice position saved in `session.json` into [workspace], and saves
  * it there whenever the user moves or resets the notice.
  */
 fun bindWarmUpNoticePersistence(workspace: StudioWorkspaceController, rootStoryboardDir: Path) {
@@ -189,15 +200,15 @@ fun bindWarmUpNoticePersistence(workspace: StudioWorkspaceController, rootStoryb
     workspace.onWarmUpNoticePositionPersisted = { position -> persistWarmUpNoticePosition(rootStoryboardDir, position) }
 }
 
-/** Loads the warm-up notice position from `.storyboard/session.json`, or the default bottom-right corner. */
+/** Loads the warm-up notice position from `session.json`, or the default bottom-right corner. */
 fun loadPersistedWarmUpNoticePosition(rootStoryboardDir: Path): WarmUpNoticePosition = runCatching {
     val store = studioSessionStore(rootStoryboardDir)
-    if (!java.nio.file.Files.isRegularFile(store.sessionFile)) return@runCatching WarmUpNoticePosition.Default
+    if (!store.hasSavedSession()) return@runCatching WarmUpNoticePosition.Default
     val layout = store.load().workspaceLayout
     WarmUpNoticePosition(layout.warmUpNoticeX, layout.warmUpNoticeY).clamped()
 }.getOrDefault(WarmUpNoticePosition.Default)
 
-/** Saves the warm-up notice position to `.storyboard/session.json`. */
+/** Saves the warm-up notice position to `session.json`. */
 fun persistWarmUpNoticePosition(rootStoryboardDir: Path, position: WarmUpNoticePosition) {
     runCatching {
         val clamped = position.clamped()
@@ -210,13 +221,13 @@ fun persistWarmUpNoticePosition(rootStoryboardDir: Path, position: WarmUpNoticeP
 }
 
 /**
- * Restores the collapsed inspector sections saved in `.storyboard/session.json` into [sections], and
+ * Restores the collapsed inspector sections saved in `session.json` into [sections], and
  * saves them there whenever a section is collapsed or expanded.
  */
 fun bindInspectorSectionPersistence(sections: InspectorSectionState, rootStoryboardDir: Path) {
     val store = runCatching { studioSessionStore(rootStoryboardDir) }.getOrNull() ?: return
     runCatching {
-        if (java.nio.file.Files.isRegularFile(store.sessionFile)) {
+        if (store.hasSavedSession()) {
             sections.restore(store.load().workspaceLayout.collapsedInspectorSections)
         }
     }
@@ -229,17 +240,17 @@ fun bindInspectorSectionPersistence(sections: InspectorSectionState, rootStorybo
     }
 }
 
-/** Loads the persisted Presenter speaker-notes font size (in sp) from `.storyboard/session.json`. */
+/** Loads the persisted Presenter speaker-notes font size (in sp) from `session.json`. */
 fun loadPersistedPresenterNotesFontSizeSp(rootStoryboardDir: Path): Float = runCatching {
     val store = studioSessionStore(rootStoryboardDir)
-    if (!java.nio.file.Files.isRegularFile(store.sessionFile)) return@runCatching PresenterController.DEFAULT_NOTES_FONT_SP
+    if (!store.hasSavedSession()) return@runCatching PresenterController.DEFAULT_NOTES_FONT_SP
     store.load().workspaceLayout.presenterNotesFontSizeSp
         .takeIf { it.isFinite() }
         ?.coerceIn(PresenterController.MIN_NOTES_FONT_SP, PresenterController.MAX_NOTES_FONT_SP)
         ?: PresenterController.DEFAULT_NOTES_FONT_SP
 }.getOrDefault(PresenterController.DEFAULT_NOTES_FONT_SP)
 
-/** Persists the Presenter speaker-notes font size (in sp) to `.storyboard/session.json`. */
+/** Persists the Presenter speaker-notes font size (in sp) to `session.json`. */
 fun persistPresenterNotesFontSizeSp(rootStoryboardDir: Path, fontSizeSp: Float) {
     runCatching {
         val clamped = fontSizeSp.takeIf { it.isFinite() }
@@ -253,7 +264,7 @@ fun persistPresenterNotesFontSizeSp(rootStoryboardDir: Path, fontSizeSp: Float) 
 
 /**
  * Remembers the screens that show the slides and the presenter view for each set of connected
- * screens, in `.storyboard/session.json`. Reads once at creation; writes happen off the UI thread.
+ * screens, in `session.json`. Reads once at creation; writes happen off the UI thread.
  */
 internal class SessionPresentScreenMemory(
     private val rootStoryboardDir: Path,
@@ -262,7 +273,7 @@ internal class SessionPresentScreenMemory(
 ) : PresentScreenMemory {
     private val saved = runCatching {
         val store = studioSessionStore(rootStoryboardDir)
-        if (java.nio.file.Files.isRegularFile(store.sessionFile)) store.load().workspaceLayout else null
+        if (store.hasSavedSession()) store.load().workspaceLayout else null
     }.getOrNull()
     private val choices = java.util.concurrent.ConcurrentHashMap(saved?.presentScreenChoices.orEmpty())
     private val presenterChoices = java.util.concurrent.ConcurrentHashMap(saved?.presenterScreenChoices.orEmpty())

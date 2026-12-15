@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.review
 
 import androidx.compose.runtime.snapshots.Snapshot
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.migrateLegacyStateFile
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -94,7 +96,7 @@ internal fun ReviewCommentStore.writeConfigInternal(newConfig: ReviewConfig, exp
         val isLatest = synchronized(configLock) { configWriteSeq == expectedSeq }
         if (isLatest) {
             runCatching {
-                Files.createDirectories(storyboardDir)
+                Files.createDirectories(configFile.toAbsolutePath().normalize().parent)
                 writeAtomically(configFile, json.encodeToString(newConfig) + "\n")
                 lastConfigStat = TargetFileStat.readOrNull(configFile)
             }
@@ -333,6 +335,12 @@ internal fun ReviewCommentStore.persistCommentsInternal(
 }
 
 internal fun ReviewCommentStore.readConfigUpdateIfChangedInternal(force: Boolean = false): ReviewConfig? {
+    // One-time copy of the settings an earlier release kept in storyboardDir. An unreadable legacy
+    // file is not copied, so the store keeps its current settings, as before.
+    migrateLegacyStateFile(legacyConfigFile, configFile, CiacolaLoggers.Review) { raw ->
+        json.decodeFromString<ReviewConfig>(raw)
+        true
+    }
     val stat = TargetFileStat.readOrNull(configFile)
     if (stat == null) {
         lastConfigStat = null
