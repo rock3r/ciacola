@@ -68,9 +68,14 @@ internal object VectorGlyphCoverage {
     fun remappable(runs: List<VectorGlyphRun>?): Boolean =
         runs != null && runs.all { (it.argbColor ushr 24) == 0xFF && it.backgroundRect == null }
 
-    /** Whether every run a size-change move draws can take the coverage remap. */
+    /**
+     * Whether every run a size-change move draws can take the coverage remap. A move with its own
+     * target layout must have target runs too: without them the target draws as a raster mask
+     * (a shadow, say), whose coverage is already right.
+     */
     fun remappable(asset: SizeMorphAsset): Boolean =
-        remappable(asset.fromVectorRuns) && (asset.toVectorRuns == null || remappable(asset.toVectorRuns))
+        remappable(asset.fromVectorRuns) &&
+            (if (asset.toLargeLayout == null) asset.toVectorRuns == null else remappable(asset.toVectorRuns))
 
     /** Adds the alpha of every pixel of an RGBA buffer to [histogram] (256 bins). */
     fun addAlphas(rgba: ByteArray, histogram: IntArray) {

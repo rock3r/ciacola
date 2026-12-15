@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.text.v2
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -226,6 +228,55 @@ class VectorGlyphCoverageParityTest {
             abs(fadedGain - opaqueGain) <= MAX_GAIN_SHIFT,
             "a translucent span changed the opaque words' gain: %.2f%% vs %.2f%%".format(fadedGain * 100, opaqueGain * 100),
         )
+    }
+
+    @Test
+    fun rasterTargetWithShadowDrawsAsBeforeTheRemap() {
+        val resolver = MagicTextV2TestSupport.createBundledFontResolver()
+        val density = Density(2f)
+        val measurer = MagicTextV2TestSupport.createMeasurer(density)
+        val config = MagicTextV2Config(fontResolver = resolver)
+        val words = "Design crisp wrapped typography"
+        // The target adds a shadow, which glyph outlines cannot draw: its words fall back to raster.
+        val shadowed = buildAnnotatedString {
+            withStyle(SpanStyle(shadow = Shadow(Color.Black.copy(alpha = 0.5f), Offset(3f, 3f), 6f))) { append(words) }
+        }
+        val small = resolver.resolveTextStyle("Inter", TextStyle(color = Color.White, fontSize = 22.sp))
+        val large = resolver.resolveTextStyle("Inter", TextStyle(color = Color.White, fontSize = 56.sp))
+        val totalMs = 800
+        fun morphAt(elapsedMs: Float) = TextContentV2.Morph(
+            StyledTextV2(buildAnnotatedString { append(words) }, small, maxWidthPx = 4000),
+            StyledTextV2(shadowed, large, maxWidthPx = 4000),
+            MagicMorphBy.Word,
+            schedule = PieceScheduleV2(totalDurationMs = totalMs, slots = emptyMap()),
+            elapsedMs = elapsedMs,
+            moveCurve = CurveV2.Linear,
+        )
+        val plan = MagicTextV2Renderer().planMorph(morphAt(0f), measurer, density, config = config)
+        val moves = plan.groups.filter { it.sizeMorphAsset != null }
+        assertTrue(moves.isNotEmpty(), "the fixture must have size-change moves")
+        for (group in moves) {
+            val asset = group.sizeMorphAsset!!
+            assertTrue(asset.toLargeLayout != null && asset.toVectorRuns == null, "the target must fall back to raster")
+            assertNull(asset.coverageRemap, "a move with a raster target must not join the coverage layer")
+        }
+
+        val w = maxOf(plan.fromPartition.wholeLayout.size.width, plan.toPartition.wholeLayout.size.width) + 64
+        val h = maxOf(plan.fromPartition.wholeLayout.size.height, plan.toPartition.wholeLayout.size.height) + 64
+        fun render(morph: TextContentV2.Morph): ByteArray =
+            MagicTextV2TestSupport.renderCanvasToRgba(w, h, density) {
+                drawContext.transform.translate(32f, 32f)
+                drawMorphFrame(plan, morph, config)
+            }
+        // Mid cross-fade and the final raster target must match plain drawing pixel for pixel.
+        for (elapsed in floatArrayOf(totalMs * 0.5f, totalMs.toFloat())) {
+            val morph = morphAt(elapsed)
+            val withRemap = render(morph)
+            val plain = withoutRemap { render(morph) }
+            var maxDelta = 0
+            for (i in withRemap.indices) maxDelta = maxOf(maxDelta, abs((withRemap[i].toInt() and 0xFF) - (plain[i].toInt() and 0xFF)))
+            assertEquals(0, maxDelta, "the frame at ${elapsed}ms must draw exactly as before the remap")
+        }
     }
 
     private fun <T> withoutRemap(block: () -> T): T {
