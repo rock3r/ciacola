@@ -26,7 +26,8 @@ import kotlinx.serialization.json.JsonElement
  */
 @Immutable
 internal class TablePieceTrack(
-    val unit: DeliveryBy,
+    /** The piece unit, or `null` for a whole-table enter or exit that the node's own layer plays. */
+    val unit: DeliveryBy?,
     val kind: EffectBuildKind,
     val track: TrackPlan,
     private val effectId: String,
@@ -39,6 +40,8 @@ internal class TablePieceTrack(
 
     /** The layer of [piece] at clock time [t]. */
     fun layer(piece: String, t: Float, context: EffectEvalContext, reducedMotion: Boolean): LayerState {
+        // A whole-table build plays on the node's layer; the cells stay as they are.
+        if (unit == null) return LayerState.Identity
         val slot = slots[piece]
             ?: return when {
                 // An exit takes every piece; a piece no slot names was never there to take.
@@ -61,9 +64,10 @@ internal class TablePieceTrack(
 
 /**
  * What each cell of a table node draws: the layer of the piece it belongs to. [tracks] are the
- * segment's piece builds in play order; [restMask] holds back the pieces a `perBeat` enter has not
- * delivered yet. A cell follows the latest track that has started by `t`, or the first track
- * before any has.
+ * segment's enter and exit builds in play order, piece builds and whole-table builds alike;
+ * [restMask] holds back the pieces a `perBeat` enter has not delivered yet. A cell follows the
+ * latest track that has started by `t`, or the first track before any has, so a whole-table
+ * entrance after an exit by pieces brings every cell back.
  */
 @Immutable
 internal class TablePieceLayers(
@@ -75,7 +79,8 @@ internal class TablePieceLayers(
     fun layer(row: Int, column: Int, t: Float): LayerState {
         if (restMask != null && TableDelivery.pieceOf(row, column, restMask.unit) !in restMask.delivered) return LayerState.Hidden
         val active = tracks.lastOrNull { t >= it.track.startMs } ?: tracks.firstOrNull() ?: return LayerState.Identity
-        return active.layer(TableDelivery.pieceOf(row, column, active.unit), t, context, reducedMotion)
+        val unit = active.unit ?: return LayerState.Identity
+        return active.layer(TableDelivery.pieceOf(row, column, unit), t, context, reducedMotion)
     }
 }
 
@@ -102,11 +107,13 @@ internal fun tablePieceLayers(rawNode: NodeSpec, ctx: DocumentNodeRenderContext,
     val tracked = HashSet<Int>()
     if (activeBeat != null) {
         for ((index, build) in rawNode.builds.withIndex()) {
-            val piece = pieceTrack(rawNode, index, build, beat, ctx) ?: continue
+            val piece = pieceTrack(rawNode, index, build, beat, ctx) ?: wholeTrack(rawNode, index, build, ctx) ?: continue
             tracks += piece
-            tracked += index
+            if (piece.unit != null) tracked += index
         }
     }
+    // Without a piece build in the segment, the node's own layer plays everything.
+    if (tracks.none { it.unit != null }) tracks.clear()
     tracks.sortBy { it.track.startMs }
     val mask = restMask(rawNode, ctx, throughBeat = if (activeBeat == null) beat else beat - 1, skip = tracked)
     if (tracks.isEmpty() && mask == null) return null
@@ -140,6 +147,17 @@ private fun pieceTrack(rawNode: NodeSpec, index: Int, build: Build, beat: Int, c
     }
     val args = buildEffectArgs(rawArgs, direction, ctx.colorResolver, channels).withThemeTint(effect, ctx.colorResolver)
     return TablePieceTrack(by, effectKind, track, effect, args, pieces, pre)
+}
+
+/** A whole-table enter or exit playing in the segment, which hands the cells back to the node's layer. */
+private fun wholeTrack(rawNode: NodeSpec, index: Int, build: Build, ctx: DocumentNodeRenderContext): TablePieceTrack? {
+    val (kind, effectKind) = when (build) {
+        is Build.Enter -> TrackKind.Enter to EffectBuildKind.Enter
+        is Build.Exit -> TrackKind.Exit to EffectBuildKind.Exit
+        else -> return null
+    }
+    val track = ctx.segmentPlan.tracks.firstOrNull { it.kind == kind && it.nodeId == rawNode.id && it.buildIndex == index } ?: return null
+    return TablePieceTrack(null, effectKind, track, "", EffectArgs.Empty, emptyList(), emptySet())
 }
 
 private data class TableBuildArgs(

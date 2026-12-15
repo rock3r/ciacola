@@ -15,7 +15,7 @@ class TablePieceRenderTest {
      * A 480x270 stage with a 3x3 table whose cells are all header cells, so every cell is filled
      * with the theme surface (red) over a black background. Rows are 90 high, columns 160 wide.
      */
-    private fun harness(build: String, beats: Int): DocumentStageHarness {
+    private fun harness(build: String, beats: Int, headerRows: Int = 3): DocumentStageHarness {
         val json = """
             {
               "format": 1, "id": "table-pieces", "title": "Table pieces",
@@ -26,7 +26,7 @@ class TablePieceRenderTest {
                 "id": "s", "beats": [${List(beats) { "{}" }.joinToString()}],
                 "nodes": [{
                   "id": "t", "frame": { "x": 0, "y": 0, "w": 480, "h": 270 },
-                  "table": { "rows": [["", "", ""], ["", "", ""], ["", "", ""]], "headerRows": 3 },
+                  "table": { "rows": [["", "", ""], ["", "", ""], ["", "", ""]], "headerRows": $headerRows },
                   "builds": [$build]
                 }]
               }]
@@ -108,6 +108,30 @@ class TablePieceRenderTest {
             assertLevels(listOf(full, full, full), h.jumpAndSettle(Storyboard.Index(0, 0)).rows(), "whole before the exit")
             assertLevels(listOf(full, part, none), h.seekSegment(h.valueStateIndex(0, 0), 0.5f).rows(), "row 2 gone, row 1 leaving")
             assertLevels(listOf(none, none, none), h.jumpAndSettle(Storyboard.Index(0, 1)).rows(), "gone after the exit")
+        }
+    }
+
+    @Test
+    fun `a change shows its new cells from the moment it starts, not when the step settles`() {
+        // No header rows at first, so nothing is filled; the change makes every row a header row.
+        harness("""{ "kind": "change", "beat": 1, "durationMs": 1000, "set": { "table": { "headerRows": 3 } } }""", beats = 2, headerRows = 0).use { h ->
+            assertLevels(listOf(none, none, none), h.jumpAndSettle(Storyboard.Index(0, 0)).rows(), "no fill before the change")
+            assertLevels(listOf(full, full, full), h.seekSegment(h.valueStateIndex(0, 0), 0.5f).rows(), "the new cells while the change plays")
+            assertLevels(listOf(full, full, full), h.jumpAndSettle(Storyboard.Index(0, 1)).rows(), "the new cells at rest")
+        }
+    }
+
+    @Test
+    fun `a whole entrance after an exit by row brings the table back while it plays`() {
+        val builds = """
+            { "kind": "exit", "beat": 1, "effect": "dissolve", "by": "row", "durationMs": 500, "curve": "linear" },
+            { "kind": "enter", "beat": 1, "effect": "dissolve", "durationMs": 1000, "curve": "linear" }
+        """
+        harness(builds, beats = 2).use { h ->
+            // The exit plays 0..1500 ms, then the entrance 1500..2500 ms.
+            val late = h.seekSegment(h.valueStateIndex(0, 0), 0.9f).rows()
+            assertTrue(late.all { it in 100..250 }, "every row fades back in with the entrance: $late")
+            assertLevels(listOf(full, full, full), h.jumpAndSettle(Storyboard.Index(0, 1)).rows(), "whole at rest")
         }
     }
 }
