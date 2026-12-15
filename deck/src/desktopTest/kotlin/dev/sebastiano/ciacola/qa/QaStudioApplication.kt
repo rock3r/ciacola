@@ -442,6 +442,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 DeckCatalog.discoverEntries(decksDir).getOrNull(idx)?.let(::switchToDeck)
             }
             studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
+            studioWorkspace.isStageOverlayFocusedProvider = { reviewStageCoordinator.stageOverlayHasFocus }
             // As in the app (wireReviewAndWorkspaceCallbacks): a stage press takes the keyboard back.
             reviewStageCoordinator.claimFocusOnPressProvider = {
                 stagePressTakesKeyboard(studioWorkspace, reviewStageCoordinator)

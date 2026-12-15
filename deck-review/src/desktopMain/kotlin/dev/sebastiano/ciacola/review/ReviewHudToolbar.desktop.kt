@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.keepsActivationKeys
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.DefaultButton
@@ -116,6 +117,8 @@ internal fun BoxScope.ReviewHudToolbar(
             .background(globalColors.panelBackground.copy(alpha = 0.92f), toolbarShape)
             .border(1.dp, globalColors.borders.normal, toolbarShape)
             .padding(horizontal = 8.dp, vertical = 4.dp)
+            // Only buttons and toggles: Space and Enter activate the focused one, not Play or a slide step.
+            .keepsActivationKeys()
             .testTag("ciacola-hud-toolbar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

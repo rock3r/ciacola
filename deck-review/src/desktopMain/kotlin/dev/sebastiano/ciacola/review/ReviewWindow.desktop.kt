@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -372,7 +373,9 @@ private fun ReviewOuterWindowOverlay(
         }
         val agentConfigured = store.effectiveConversationId().isNotBlank()
         val pushAvailable = store.agentPushAvailable()
-        Box(Modifier.fillMaxSize()) {
+        DisposableEffect(coordinator) { onDispose { coordinator.stageOverlayHasFocus = false } }
+        // The HUD and the notice are controls of their own: Studio reads this and leaves them the keyboard.
+        Box(Modifier.fillMaxSize().onFocusChanged { coordinator.stageOverlayHasFocus = it.hasFocus }) {
             if (showHud) {
                 // A claimed comment is with an agent, not waiting for one: counting it as
                 // waiting is how the HUD offered to send work that was already under way.

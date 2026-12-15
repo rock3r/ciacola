@@ -19,6 +19,9 @@ internal const val AUTO_REVERSE_LABEL = "Auto-reverse"
 /** The accessible name of the manual stagger override icon. */
 internal const val MANUAL_OVERRIDE_LABEL = "Manual stagger override"
 
+/** The accessible name of the loop icon. */
+internal const val LOOP_LABEL = "Loop"
+
 /**
  * Marks an emphasis bar that plays back to its start after each pass. It is the IDE's two-way arrow
  * icon, not a text glyph, and carries its name for screen readers (#201).
@@ -42,6 +45,19 @@ internal fun TimelineManualOverrideIcon(trackId: String) {
         key = AllIconsKeys.Actions.Edit,
         contentDescription = MANUAL_OVERRIDE_LABEL,
         modifier = Modifier.size(14.dp).testTag("ciacola-track-manual-badge-$trackId"),
+    )
+}
+
+/**
+ * Marks the loop row in an opened loop's timeline. It is the IDE's refresh arrow, not a `⟳` text
+ * glyph, and carries its name for screen readers (#201).
+ */
+@Composable
+internal fun TimelineLoopIcon(modifier: Modifier = Modifier) {
+    Icon(
+        key = AllIconsKeys.Actions.Refresh,
+        contentDescription = LOOP_LABEL,
+        modifier = modifier.size(14.dp).testTag("ciacola-subcomp-track-loop-icon"),
     )
 }
 

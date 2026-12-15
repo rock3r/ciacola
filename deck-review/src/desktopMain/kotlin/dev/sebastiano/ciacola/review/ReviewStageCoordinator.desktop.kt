@@ -306,6 +306,13 @@ class ReviewStageCoordinator : ReviewStageBridge {
         internal set
 
     /**
+     * Whether a control of the HUD or the activity notice over the stage holds keyboard focus. These
+     * sit beside the stage, not in it, so Studio must not take the keyboard back from them.
+     */
+    var stageOverlayHasFocus: Boolean by mutableStateOf(false)
+        internal set
+
+    /**
      * Studio's command gate, so the Review window's own `F3` binding and View ▸ Review Inspect's
      * accelerator toggle inspect mode once per press; `null` runs the binding directly.
      */

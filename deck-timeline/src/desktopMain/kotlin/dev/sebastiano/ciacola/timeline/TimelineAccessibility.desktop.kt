@@ -80,6 +80,14 @@ internal fun Modifier.studioActivatableFocus(
 }
 
 /**
+ * Registers a stock Jewel control (a button or a combo box) as a keyboard-activatable studio control
+ * while it is focused, so `Space`/`Enter` reach it rather than Timeline Play/Pause. Unlike
+ * [studioActivatableFocus], it draws no ring of its own: Jewel already draws the control's focus.
+ */
+internal fun Modifier.studioActivatableControl(): Modifier =
+    this.then(StudioFocusRegistrationElement(StudioFocusRegistrationKind.Activatable))
+
+/**
  * Registers a text-input field (such as numeric Bezier inputs) so global studio shortcuts yield
  * printable keys, minus/plus, brackets, and cursor arrows while the user is typing.
  */

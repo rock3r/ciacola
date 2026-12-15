@@ -16,7 +16,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Auto-reverse and the manual stagger override are icons with accessible names, not glyphs (#201). */
+/** Auto-reverse, the manual stagger override and the loop row are icons with accessible names, not glyphs (#201). */
 @OptIn(ExperimentalTestApi::class)
 class TimelineTrackIconsTest {
 
@@ -36,6 +36,7 @@ class TimelineTrackIconsTest {
                     Column {
                         TimelineAutoReverseIcon(testTag = "reverse")
                         TimelineManualOverrideIcon("track")
+                        TimelineLoopIcon()
                         TimelineBarTooltipContent("Emphasis · Pulse · ×2", autoReverse = true, detail = "On click · 600 ms")
                     }
                 }
@@ -49,7 +50,11 @@ class TimelineTrackIconsTest {
                 onNodeWithTag("ciacola-track-manual-badge-track").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single(),
             )
             onNodeWithContentDescription(MANUAL_OVERRIDE_LABEL).assertExists()
-            for (glyph in listOf("⇄", "●")) {
+            assertEquals(
+                LOOP_LABEL,
+                onNodeWithTag("ciacola-subcomp-track-loop-icon").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single(),
+            )
+            for (glyph in listOf("⇄", "●", "⟳")) {
                 assertTrue(onAllNodesWithText(glyph, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), glyph)
             }
             assertTrue(onAllNodesWithText("M", useUnmergedTree = true).fetchSemanticsNodes().isEmpty(), "no M badge")

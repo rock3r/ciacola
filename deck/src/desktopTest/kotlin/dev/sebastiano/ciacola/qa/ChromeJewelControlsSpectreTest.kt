@@ -119,13 +119,16 @@ class ChromeJewelControlsSpectreTest {
                 assertEquals(tracksBefore.flipped(), toggleState("ciacola-app-bar-timeline"), "Space toggles Tracks")
                 assertEquals(ToggleableState.Off, toggleState("ciacola-app-bar-issues"), "the Issues button is a closed toggle")
 
-                // Review mode HUD: Inspect is a real toggle. (It does not keep the keyboard in this
-                // harness: the stage takes focus back, so the keyboard path is covered by the floating
-                // HUD's own test, ReviewHudToolbarSpectreTest.)
+                // Review mode HUD: Inspect is a real toggle that keeps the keyboard, so Space flips it.
+                // ChromeLeftoversSpectreTest covers Tab, Enter and the stage's focus reclaim.
                 onUi { studioWorkspace.switchMode(StudioMode.Review) }
                 settle()
                 automator.waitForNode(tag = "ciacola-review-mode-inspect", timeout = 5.seconds)
                 assertEquals(ToggleableState.On, toggleState("ciacola-review-mode-inspect"), "Review mode starts with Inspect on")
+                focusAndPress("ciacola-review-mode-inspect", KeyEvent.VK_SPACE)
+                assertEquals(ToggleableState.Off, toggleState("ciacola-review-mode-inspect"), "Space turns Inspect off")
+                focusAndPress("ciacola-review-mode-inspect", KeyEvent.VK_SPACE)
+                assertEquals(ToggleableState.On, toggleState("ciacola-review-mode-inspect"), "Space turns Inspect back on")
                 onUi { studioWorkspace.switchMode(StudioMode.Edit) }
                 settle()
 

@@ -3,8 +3,6 @@ package dev.sebastiano.ciacola.presenter
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -20,14 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -60,10 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.AdvanceDirection
 import dev.sebastiano.ciacola.ui.WindowRelativeWidth
-import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.measureWindowInset
 import dev.sebastiano.ciacola.ui.rememberWindowWidthClass
-import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -74,7 +67,6 @@ import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.ToggleableIconButton
-import org.jetbrains.jewel.ui.component.IconButton
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.PopupMenu
 import org.jetbrains.jewel.ui.component.Text
@@ -175,24 +167,18 @@ internal fun PresenterTopControlBar(
                             // slide label shows in full, the deck chip keeps a readable minimum before the
                             // scene title shrinks, and hides when even that minimum does not fit.
                             PresenterTitleSlots(modifier = Modifier.weight(1f, fill = false).alignByBaseline()) {
+                                // Plain toolbar text, not a bordered chip (#152).
                                 Tooltip(tooltip = { Text("Active deck: $deckTitle") }) {
-                                    Box(
+                                    Text(
+                                        text = deckTitle,
+                                        style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                        color = globalColors.text.info,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .border(1.dp, globalColors.borders.normal, RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    ) {
-                                        Text(
-                                            text = deckTitle,
-                                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                                            color = globalColors.text.normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .widthAtMostBarFraction(barWidth, windowInfo, DECK_TITLE_MAX_WIDTH_FRACTION)
-                                                .testTag("ciacola-presenter-deck-title"),
-                                        )
-                                    }
+                                            .widthAtMostBarFraction(barWidth, windowInfo, DECK_TITLE_MAX_WIDTH_FRACTION)
+                                            .testTag("ciacola-presenter-deck-title"),
+                                    )
                                 }
 
                                 // The deck title is always reachable here, also when its chip is hidden.
@@ -242,20 +228,21 @@ internal fun PresenterTopControlBar(
                                     },
                                     modifier = Modifier.alignByBaseline(),
                                 ) {
-                                    Box(
+                                    // A stock Jewel toolbar button with a warning icon, not a filled pill (#152):
+                                    // Jewel draws its hover, press and focus, and Space or Enter resumes.
+                                    ActionButton(
+                                        onClick = { controller.clearCurtain() },
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(palette.curtainActiveBg)
-                                            .border(1.dp, palette.curtainActiveBorder, RoundedCornerShape(4.dp))
-                                            .clickable { controller.clearCurtain() }
-                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                            .semantics { contentDescription = "$curtainLabel is on. Resume the live stage" }
                                             .testTag("ciacola-presenter-curtain-pill"),
                                     ) {
-                                        Text(
-                                            text = curtainLabel,
-                                            style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
-                                            color = palette.curtainActiveInk,
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(key = AllIconsKeys.General.Warning, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Text(
+                                                text = curtainLabel,
+                                                style = JewelTheme.typography.small.copy(fontWeight = FontWeight.SemiBold),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -635,18 +622,17 @@ private fun PaceStatusPill(
     palette: PresenterStatusPalette,
     modifier: Modifier = Modifier,
 ) {
-    val (accent, ink) = when (pace) {
-        PaceStatus.OnPace -> palette.onPace to palette.onPaceInk
-        PaceStatus.Tight -> palette.tight to palette.tightInk
-        PaceStatus.Over -> palette.over to palette.overInk
+    val ink = when (pace) {
+        PaceStatus.OnPace -> palette.onPaceInk
+        PaceStatus.Tight -> palette.tightInk
+        PaceStatus.Over -> palette.overInk
     }
 
+    // Plain status text in the pace colour, as IDE status text is, not a tinted pill (#152). The
+    // words say the pace too, so the colour is never the only cue.
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(accent.copy(alpha = 0.14f))
-            .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 4.dp, vertical = 3.dp)
             .semantics(mergeDescendants = true) {}
             .testTag("ciacola-presenter-pace-pill"),
         verticalAlignment = Alignment.CenterVertically,
@@ -893,6 +879,10 @@ private fun DisplayRoutingPopup(
     }
 }
 
+/**
+ * An icon-only Presenter button (step back and forward, notes font size): a stock Jewel
+ * [IconActionButton]. Jewel draws hover, press and focus; the icon carries the accessible name.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PresenterIconButton(
@@ -904,23 +894,13 @@ internal fun PresenterIconButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val focusRingColor = rememberAccessibleFocusRingColor()
-    var focused by remember { mutableStateOf(false) }
-    Tooltip(tooltip = { ShortcutTooltipContent(tooltip, shortcut) }) {
-        IconButton(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier
-                .size(26.dp)
-                .onFocusChanged { focused = it.isFocused }
-                .accessibleFocusRing(focused = focused, ringColor = focusRingColor, cornerRadius = 4.dp)
-                .testTag(testTag),
-        ) {
-            Icon(
-                key = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(14.dp),
-            )
-        }
-    }
+    IconActionButton(
+        key = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(26.dp).testTag(testTag),
+        iconModifier = Modifier.size(14.dp),
+        tooltip = { ShortcutTooltipContent(tooltip, shortcut) },
+    )
 }
