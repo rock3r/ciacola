@@ -52,6 +52,9 @@ internal data class SubpixelInkBox(
 
 internal object PieceInkBounds {
 
+    /** Transparent margin the measured bounds carry around the outermost ink pixel. */
+    const val SAFETY_HALO_PX: Float = INK_BOUNDS_SAFETY_HALO_PX
+
     fun measureNormalizedPieces(
         normPieces: List<AdmittedPiece>,
         pad: Int,
