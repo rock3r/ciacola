@@ -29,7 +29,6 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import org.jetbrains.skia.Canvas as SkiaCanvas
 import org.jetbrains.skia.Font as SkiaFont
-import org.jetbrains.skia.FontSlant
 import org.jetbrains.skia.Point
 import org.jetbrains.skia.TextBlob
 import org.jetbrains.skia.Typeface as SkiaTypeface
@@ -79,31 +78,6 @@ internal object AxisFlightText {
 
     /** Allowed difference, in pixels, between Compose's anchor metrics and the re-shaped ones. */
     internal const val TOLERANCE_PX: Float = 0.05f
-}
-
-/**
- * The italic slant and bold stroke that the paragraph fakes when its face lacks the requested style.
- * The rules match the paragraph's own: a slant when italic is asked of an upright face, and a bold
- * stroke when the weight is at least 600 and at least 200 above the face's weight.
- */
-internal class SyntheticStyle private constructor(private val skewX: Float, private val embolden: Boolean) {
-    fun applyTo(font: SkiaFont) {
-        font.skewX = skewX
-        font.isEmboldened = embolden
-    }
-
-    companion object {
-        private const val ITALIC_SKEW_X = -0.25f
-        private const val BOLD_MIN_WEIGHT = 600
-        private const val BOLD_MIN_WEIGHT_GAP = 200
-
-        fun of(face: SkiaTypeface, weight: FontWeight, style: FontStyle): SyntheticStyle {
-            val faceStyle = face.fontStyle
-            val italic = style == FontStyle.Italic && faceStyle.slant != FontSlant.ITALIC
-            val bold = weight.weight >= BOLD_MIN_WEIGHT && weight.weight - faceStyle.weight.value >= BOLD_MIN_WEIGHT_GAP
-            return SyntheticStyle(if (italic) ITALIC_SKEW_X else 0f, bold)
-        }
-    }
 }
 
 /** One frame of an axis-interpolating paragraph: its measured [size] and its glyphs. */
