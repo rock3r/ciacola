@@ -82,7 +82,12 @@ Studio and the CLI (`render-slides`, PDF and video export, and the lint backdrop
 `src` in this order: the app's bundled fonts, `<deckId>.assets/`, the deck folder, and then the
 same two places under `-Dciacola.decks.dir`. The folder name uses the deck `id`. A `src` that
 contains `..` is rejected, so a deck cannot read a file outside these folders. If no file is found,
-text falls back to the default family.
+text falls back to the default family, and lint reports a `FONT_FILE_NOT_FOUND` warning that names
+the `src` and the deck folder.
+
+Validation reports `UNKNOWN_FONT` for a family the deck does not declare. It checks theme roles,
+text, inline runs, and text that a `change` build sets. Studio does not let you remove a font
+family that one of these, or a `fontCycle` effect's `fonts`, still uses.
 
 ---
 

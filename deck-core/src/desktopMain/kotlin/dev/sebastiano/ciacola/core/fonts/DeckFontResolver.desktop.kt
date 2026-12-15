@@ -51,22 +51,27 @@ class ClasspathFontResourceLoader(
         return null
     }
 
+    /** Whether [load] would find [src], checked without reading the font. */
+    fun exists(src: String): Boolean {
+        val clean = cleanSrc(src) ?: return false
+        return classpathCandidates(clean).any { candidate -> loaders().any { it.getResource(candidate) != null } } ||
+            locateFile(clean) != null
+    }
+
+    private fun loaders(): List<ClassLoader> = listOfNotNull(Thread.currentThread().contextClassLoader, classLoader).distinct()
+
+    private fun classpathCandidates(clean: String): Set<String> = linkedSetOf(
+        clean,
+        if (clean.startsWith("fonts/")) clean else "fonts/$clean",
+        "composeResources/ciacola.deck.generated.resources/font/${clean.substringAfterLast('/')}",
+    )
+
     override fun load(src: String): ByteArray? {
         val clean = cleanSrc(src) ?: return null
-        val fileName = clean.substringAfterLast('/')
-        val candidates = linkedSetOf(
-            clean,
-            if (clean.startsWith("fonts/")) clean else "fonts/$clean",
-            "composeResources/ciacola.deck.generated.resources/font/$fileName",
-        )
-
         val defaultLoader = ClasspathFontResourceLoader::class.java.classLoader
-        val loaders = listOfNotNull(
-            Thread.currentThread().contextClassLoader,
-            classLoader,
-        ).distinct()
+        val loaders = loaders()
 
-        for (candidate in candidates) {
+        for (candidate in classpathCandidates(clean)) {
             if (classLoader === defaultLoader) {
                 classpathBytesCache[candidate]?.let { return it }
             }
