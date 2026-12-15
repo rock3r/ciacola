@@ -65,8 +65,8 @@ import kotlin.test.assertTrue
 
 /**
  * In-place text editing on the stage (#162, phase 1): the session's keys, how it ends, and how it
- * lands in the document. Enter types a new line; Esc leaves editing and keeps the change; the whole
- * session is one undo step; read-only decks never edit.
+ * lands in the document. Enter types a new line; Esc leaves editing and keeps the change; each action
+ * stays its own undo step after the session, as in Keynote; read-only decks never edit.
  */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class, ExperimentalJewelApi::class)
 class InPlaceTextEditorTest {
@@ -182,7 +182,7 @@ class InPlaceTextEditorTest {
     }
 
     @Test
-    fun theWholeSessionIsOneUndoStepAndUndoInsideStepsTheSessionHistory() = runComposeUiTest {
+    fun eachActionStaysItsOwnUndoStepAfterTheSessionAndUndoInsideStepsTheSessionHistory() = runComposeUiTest {
         val controller = controller()
         mountStage(controller)
         openWithEnter(controller)
@@ -206,11 +206,14 @@ class InPlaceTextEditorTest {
         assertNull(controller.inlineEditingNodeId)
         assertEquals("Initial one\n", controller.headline())
 
-        // After the session, one document undo takes the whole session back.
+        // After the session, each document undo takes back one action: the new line, then the typing.
         runOnIdle { controller.performUndo() }
         waitForIdle()
-        assertEquals("Initial", controller.headline(), "one undo step undoes the whole session")
-        assertFalse(controller.store.canUndo, "the session made exactly one undo step")
+        assertEquals("Initial one", controller.headline(), "the first undo takes back the new line")
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals("Initial", controller.headline(), "the next undo takes back the typing")
+        assertFalse(controller.store.canUndo, "the session made exactly two undo steps")
     }
 
     @Test

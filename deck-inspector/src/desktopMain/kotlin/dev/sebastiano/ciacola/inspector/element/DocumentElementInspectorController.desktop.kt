@@ -165,8 +165,8 @@ class DocumentElementInspectorController(
     var inlineOriginalText: String by mutableStateOf("")
         private set
     var swallowNextEnterKeyUp: Boolean by mutableStateOf(false)
-    /** Set by the in-place text editor: writes its last keystroke to the live preview before a save. */
-    internal var inlineEditFlush: (() -> Unit)? = null
+    /** Set by the in-place text editor: writes its last keystroke to the live preview, then returns the session's states, oldest first. */
+    internal var inlineEditFlush: (() -> List<InPlaceTextSession.Snapshot>)? = null
 
     /** Notices emitted when manual fragment delays are pruned after a text edit. */
     var remapNotices: List<ManualDelayRemapNotice> by mutableStateOf(emptyList())
@@ -723,6 +723,7 @@ class DocumentElementInspectorController(
         targetSlideId: String? = null,
         targetBeat: Int? = null,
         live: Boolean = false,
+        writesAllBuilds: Boolean = false, // All builds: [edit] already wrote every build step itself.
         edit: (DeckDocument, String, String, Int) -> Pair<DeckDocument, List<ManualDelayRemapNotice>>,
     ): Boolean {
         if (nodeIds.isEmpty()) return false
@@ -741,7 +742,7 @@ class DocumentElementInspectorController(
                 val (updated, notices) = edit(doc, slideId, id, beat)
                 // All builds: apply the resulting text across every beat, then remap every build's
                 // manual fragment delays once against each build's actual before/after text.
-                val finalText = if (allBuilds) resolvedNodeText(updated, slideId, id, beat) else null
+                val finalText = if (allBuilds && !writesAllBuilds) resolvedNodeText(updated, slideId, id, beat) else null
                 val (next, nextNotices) = if (finalText == null) {
                     updated to notices
                 } else {
@@ -955,8 +956,8 @@ class DocumentElementInspectorController(
         )
     }
 
-    private var inlineStartSlideId: String? = null
-    private var inlineStartBeat: Int = 0
+    internal var inlineStartSlideId: String? = null
+    internal var inlineStartBeat: Int = 0
 
     /** Starts inline stage text editing for a single selected text node present on the active beat. */
     fun startInlineEditForSelection(): Boolean =
@@ -1028,20 +1029,20 @@ class DocumentElementInspectorController(
      * Shows the open inline edit on the stage while typing: the same range edits the commit applies,
      * in one live gesture from the document at edit start. Commit and cancel both roll it back first.
      */
-    fun previewInlineTextEdits(capturedEdits: List<TextRangeEdit>, finalText: String): Boolean {
+    fun previewInlineTextEdits(capturedEdits: List<TextRangeEdit>, finalText: String, formats: List<InlineFormatStep> = emptyList()): Boolean {
         val id = inlineEditingNodeId ?: return false
         val oldText = inlineOriginalText
-        if (oldText == finalText) return cancelLiveTextEdit()
-        val edits = inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false }
+        if (oldText == finalText && formats.isEmpty()) return cancelLiveTextEdit()
+        val edits = if (formats.isEmpty()) inlineEditsToApply(oldText, capturedEdits, finalText).ifEmpty { return false } else capturedEdits
         writingStagePreview = true
         try {
-            return commitInlineEditsInternal(id, oldText, finalText, inlineStartSlideId, inlineStartBeat, edits, live = true)
+            return commitInlineEditsInternal(id, oldText, finalText, inlineStartSlideId, inlineStartBeat, edits, live = true, formats)
         } finally {
             writingStagePreview = false
         }
     }
 
-    private fun commitInlineEditsInternal(
+    internal fun commitInlineEditsInternal(
         id: String,
         oldText: String,
         finalText: String,
@@ -1049,13 +1050,12 @@ class DocumentElementInspectorController(
         startBeat: Int,
         editsToApply: List<TextRangeEdit>,
         live: Boolean = false,
-    ): Boolean = applyTextEdits(listOf(id), targetSlideId = startSlideId, targetBeat = startBeat, live = live) { doc, slideId, nodeId, beat ->
-        applyInlineRangeEditsToDocument(
-            doc = doc, slideId = slideId, nodeId = nodeId, beat = beat,
-            oldText = oldText, finalText = finalText,
-            currentText = resolvedNodeText(doc, slideId, nodeId, beat),
-            editsToApply = editsToApply,
-        )
+        formats: List<InlineFormatStep> = emptyList(),
+    ): Boolean {
+        val allBuilds = formats.isNotEmpty() && editAllBuilds && startBeat > 0 // Formats replay on each build step.
+        return applyTextEdits(listOf(id), startSlideId, startBeat, live, writesAllBuilds = allBuilds) { doc, slideId, nodeId, beat ->
+            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds)
+        }
     }
 
     /** Ends the inline edit and rolls back its stage preview, restoring the original text. */

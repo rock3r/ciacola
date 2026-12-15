@@ -2,11 +2,17 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextRange
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
+import dev.sebastiano.ciacola.document.RichTextFormatEdits
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRangeEdit
+import dev.sebastiano.ciacola.document.TextRoleBase
+import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 
 internal fun rectOverlapArea(a: Rect, b: Rect): Float {
     val w = minOf(a.right, b.right) - maxOf(a.left, b.left)
@@ -122,17 +128,120 @@ internal fun applyInlineRangeEditsToDocument(
 }
 
 /**
- * Ends an open stage text edit as Save does: its live preview becomes one undo step and the editor
- * closes. Every way out of the editor except its own Esc or Cancel calls this (a slide or step
- * change, another selection, an empty-stage click, a mode switch, closing Studio or the deck), so
- * typed text is never dropped.
+ * Applies a stage text session to [doc]: its text edits and its [formats], in the order they were
+ * made. Text edits between two format edits go through [applyInlineRangeEditsToDocument], so marks
+ * and manual fragment delays remap as before; each format edit then applies to the text as it was
+ * at that moment. With no format edits this is exactly [applyInlineRangeEditsToDocument].
+ *
+ * With [allBuilds], the session writes every build step itself. Typed text replaces the text on every
+ * step, as a typing-only "All builds" edit does. Each format edit is replayed on every step's own
+ * formatting ([RichTextFormatEdits.formatTextNodeOnAllBeats]), so only the attribute and the
+ * characters the user chose spread, and values that one build step sets for itself stay there.
+ */
+internal fun applyInlineSessionToDocument(
+    doc: DeckDocument,
+    slideId: String,
+    nodeId: String,
+    beat: Int,
+    oldText: String,
+    finalText: String,
+    edits: List<TextRangeEdit>,
+    formats: List<InlineFormatStep>,
+    allBuilds: Boolean = false,
+    // Each build step can set its own text style, so each one resolves the role it inherits.
+    roleAt: ((TextPayload) -> TextRoleBase)? = null,
+): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
+    val stepRoles by lazy { roleAt ?: documentTextRoles(doc) }
+    var current = doc
+    var text = oldText
+    var used = 0
+    val notices = mutableListOf<ManualDelayRemapNotice>()
+    fun textTo(target: String, upTo: Int) {
+        if (allBuilds) {
+            if (resolvedNodeText(current, slideId, nodeId, beat) != target) {
+                val (next, found) = DeckStructureEdits.applyWholeTextReplacement(current, slideId, nodeId, beat = 0, newText = target, allBeats = true)
+                current = next
+                notices += found
+            }
+            text = target
+            used = upTo.coerceIn(0, edits.size)
+            return
+        }
+        val slice = edits.subList(used.coerceAtMost(upTo), upTo.coerceIn(0, edits.size))
+        val (next, found) = applyInlineRangeEditsToDocument(
+            doc = current, slideId = slideId, nodeId = nodeId, beat = beat,
+            oldText = text, finalText = target,
+            currentText = resolvedNodeText(current, slideId, nodeId, beat),
+            editsToApply = if (text == target) emptyList() else inlineEditsToApply(text, slice, target),
+        )
+        current = next
+        notices += found
+        text = target
+        used = upTo.coerceIn(0, edits.size)
+    }
+    for (step in formats) {
+        textTo(step.text, step.afterEdits)
+        current = if (allBuilds) {
+            RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, step.format, stepRoles)
+        } else {
+            RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, step.format, step.role)
+        }
+    }
+    textTo(finalText, edits.size)
+    return current to notices
+}
+
+/** What a text payload inherits from its role in [doc]'s default theme, as the stage editor resolves it. */
+internal fun documentTextRoles(doc: DeckDocument): (TextPayload) -> TextRoleBase {
+    val theme = resolveDeckTheme(doc)
+    val overrides = DocumentThemeResolver.resolveThemeSpec(doc).typography
+    return { resolveTextRoleBase(it, theme, overrides) }
+}
+
+/** The text payload of the node being edited on the stage, as it is now on the active build step (live preview included). */
+internal fun DocumentElementInspectorController.inlineEditingPayload(): TextPayload? {
+    val id = inlineEditingNodeId ?: return null
+    val node = DocumentThemeResolver.findNode(activeSlide()?.nodes ?: return null, id) ?: return null
+    return JsonMergePatch.resolveNodeAtBeat(node, activeBeat).text
+}
+
+/**
+ * Ends an open stage text edit and keeps its changes, then closes the editor. Every way out of the
+ * editor calls this (Esc, a slide or step change, another selection, an empty-stage click, a mode
+ * switch, closing Studio or the deck), so typed text is never dropped.
+ *
+ * Each step of the session (a typing burst or a format edit) becomes its own document undo step, as
+ * in Keynote, so `⌘Z` after leaving takes back the last action, as it does while editing.
  */
 fun DocumentElementInspectorController.saveInlineTextEdit() {
     if (inlineEditingNodeId == null) return
-    inlineEditFlush?.invoke() // The keystroke typed in this frame is part of the session.
+    val history = inlineEditFlush?.invoke() // The keystroke typed in this frame is part of the session.
     when {
-        liveTextOwner == LiveTextOwner.Stage && isLiveTextEditOpen -> commitGesture() // Also closes the editor.
-        else -> cancelInlineTextEdit() // Unchanged text: nothing to save.
+        liveTextOwner != LiveTextOwner.Stage || !isLiveTextEditOpen -> cancelInlineTextEdit() // Unchanged text: nothing to save.
+        history == null -> commitGesture() // No editor to ask for its steps: the preview is one step. Also closes the editor.
+        else -> commitInlineSteps(history)
+    }
+}
+
+/**
+ * Rolls back the stage preview and closes the editor, then writes each step between two states of
+ * [history] as its own document edit. Each step replays only its own text edits and format edits
+ * on the document the previous step left, so marks and manual fragment delays remap step by step.
+ */
+private fun DocumentElementInspectorController.commitInlineSteps(history: List<InPlaceTextSession.Snapshot>) {
+    val id = inlineEditingNodeId ?: return
+    val slideId = inlineStartSlideId
+    val beat = inlineStartBeat
+    var previous = InPlaceTextSession.Snapshot(inlineOriginalText, TextRange.Zero, emptyList(), emptyList())
+    cancelInlineTextEdit()
+    for (state in history) {
+        val edits = state.edits.size
+        val formats = state.formats.size
+        if (edits < previous.edits.size || formats < previous.formats.size) continue // Not on this line of history.
+        if (edits == previous.edits.size && formats == previous.formats.size) continue
+        val steps = state.formats.subList(previous.formats.size, formats).map { it.copy(afterEdits = it.afterEdits - previous.edits.size) }
+        commitInlineEditsInternal(id, previous.text, state.text, slideId, beat, state.edits.subList(previous.edits.size, edits), formats = steps)
+        previous = state
     }
 }
 
