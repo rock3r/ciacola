@@ -639,24 +639,28 @@ internal object BuildEffectEdits {
      * [build] as a [kind] build of [decl]: its step, id, `after`, timing, curve and stagger stay. Its
      * direction and delivery unit stay where [decl] supports them. A new effect starts from its own
      * default arguments and drops the old one's channel overrides. Kind-only fields (an enter's `perBeat`, an emphasis's repeat)
-     * stay only within the same kind.
+     * stay only within the same kind. When [decl] cannot split the element into the old pieces, the
+     * build plays whole, and the stagger and `perBeat` that only pieces use go too (#486).
      */
     fun withEffect(build: Build, kind: Kind, decl: BuildEffectDeclaration, node: NodeSpec): Build {
         val sameEffect = DocumentTimelineAxisEdits.effectOf(build) == decl.id
         val direction = directionOf(build)?.takeIf { it in decl.supportedDirections }
         val args = if (sameEffect) argsOf(build) else emptyMap()
         val channels = if (sameEffect) channelsOf(build) else emptyMap()
-        val by = byOf(build).takeIf { PieceDelivery.unsupportedReason(decl, it, node, kind == Kind.Emphasis) == null } ?: DeliveryBy.Whole
+        val oldBy = byOf(build)
+        val by = oldBy.takeIf { PieceDelivery.unsupportedReason(decl, it, node, kind == Kind.Emphasis) == null } ?: DeliveryBy.Whole
+        val keepsPieces = by == oldBy
         val stagger = when (build) {
             is Build.Enter -> build.stagger
             is Build.Exit -> build.stagger
             is Build.Emphasis -> build.stagger
             else -> null
-        }
+        }?.takeIf { keepsPieces }
+        val perBeat = keepsPieces && (build as? Build.Enter)?.perBeat == true
         return when (kind) {
             Kind.Enter -> Build.Enter(
                 beat = build.beat, id = build.id, effect = decl.id, direction = direction, args = args, channels = channels,
-                by = by, stagger = stagger, perBeat = (build as? Build.Enter)?.perBeat ?: false, after = build.after,
+                by = by, stagger = stagger, perBeat = perBeat, after = build.after,
                 delayMs = build.delayMs, durationMs = build.durationMs, curve = build.curve,
             )
             Kind.Exit -> Build.Exit(

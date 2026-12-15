@@ -2,7 +2,9 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -10,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
@@ -21,6 +24,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -44,6 +48,14 @@ class ChangePropertiesInspectorTest {
 
     private fun DocumentTimelineController.set(): JsonObject = (build() as Build.Change).set
 
+    /** The build's bar on the timeline, as the timeline draws it from the document. */
+    private fun DocumentTimelineController.bar(): TimelineBlockBar {
+        val ref = snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.slideId == "s001" && it.nodeId == "s1:prose" }
+        return snapshot.snapshot.tracks.flatMap { it.blocks }.single { it.trackId == ref.trackId }
+    }
+
     private fun ComposeUiTest.show(set: JsonObject): DocumentTimelineController {
         val controller = TimelineFixtures.controller(deckWith(Build.Change(beat = 1, set = set, durationMs = 400)))
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
@@ -52,6 +64,8 @@ class ChangePropertiesInspectorTest {
             .single { it.slideId == "s001" && it.nodeId == "s1:prose" }
         controller.selectTrack(track.trackId)
         setKeymapContent {
+            // Studio's timeline follows the store this way, so an undo re-plans the bars too.
+            LaunchedEffect(controller) { controller.keepSnapshotInSync() }
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(420.dp, 1200.dp)) { DocumentTimelineMotionInspector(controller = controller) }
             }
@@ -169,5 +183,52 @@ class ChangePropertiesInspectorTest {
         show(JsonObject(emptyMap()))
         node("ciacola-change-empty").assertIsDisplayed()
         node("ciacola-change-add").assertIsDisplayed()
+    }
+
+    @Test
+    fun `dragging a value edits the document while the drag is held, and the drag is one undo step`() = runComposeUiTest {
+        val controller = show(buildJsonObject { put("scale", 1.2) })
+        val label = node("ciacola-scrub-label-change-scale-0")
+        label.performMouseInput {
+            moveTo(center)
+            press()
+            advanceEventTime(50)
+            repeat(4) {
+                moveBy(Offset(15f, 0f))
+                advanceEventTime(30)
+            }
+        }
+        waitForIdle()
+        val during = controller.set()["scale"]
+        assertNotEquals(JsonPrimitive(1.2), during, "the stage and the timeline read the edited value before the drag ends")
+
+        label.performMouseInput { release() }
+        waitForIdle()
+        runOnIdle { controller.store.undo() }
+        waitForIdle()
+        assertEquals(JsonPrimitive(1.2), controller.set()["scale"], "one undo restores the value before the drag")
+    }
+
+    @Test
+    fun `the timeline bar follows an effect switch and its undo`() = runComposeUiTest {
+        val controller = show(buildJsonObject { put("opacity", 0.5) })
+        val before = controller.bar()
+        assertEquals("Change", before.label)
+
+        node("ciacola-track-effect").performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-group-exit", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-effect-browser-exit-dissolve", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        val after = controller.bar()
+        assertEquals("Exit · Dissolve", after.label)
+        assertEquals(before.startMs, after.startMs, "the bar keeps its start")
+        assertEquals(before.durationMs, after.durationMs, "the bar keeps its length")
+
+        runOnIdle { controller.store.undo() }
+        waitForIdle()
+        assertEquals("Change", controller.bar().label)
     }
 }
