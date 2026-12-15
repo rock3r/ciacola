@@ -85,6 +85,27 @@ contains `..` is rejected, so a deck cannot read a file outside these folders. I
 text falls back to the default family, and lint reports a `FONT_FILE_NOT_FOUND` warning that names
 the `src` and the deck folder.
 
+Google Fonts families are embedded the same way, one folder per family. The embedder in deck-core
+(`GoogleFontEmbedder`) copies the unmodified `.ttf` files and the family's license file
+(`OFL.txt`, or `LICENSE.txt` for Apache families) into `<deckId>.assets/fonts/<slug>/`, where
+`<slug>` is the family's folder name in the `google/fonts` repository:
+
+```text
+talk.assets/fonts/bitter/Bitter[wght].ttf
+talk.assets/fonts/bitter/Bitter-Italic[wght].ttf
+talk.assets/fonts/bitter/OFL.txt
+```
+
+```json
+{ "family": "Bitter", "src": "fonts/bitter/Bitter[wght].ttf", "variable": true },
+{ "family": "Bitter", "src": "fonts/bitter/Bitter-Italic[wght].ttf", "italic": true, "variable": true }
+```
+
+Keep the license file with the fonts when you share the deck. The embedder downloads with no API
+key, from jsDelivr first and `raw.githubusercontent.com` second, at the commit that the offline
+catalog was generated from. It keeps a checked copy in the app cache folder (`fonts/<slug>/`), so
+the next deck that uses the family needs no download.
+
 Validation reports `UNKNOWN_FONT` for a family the deck does not declare. It checks theme roles,
 text, inline runs, glyph particles (`particles.look.font`), and those same node fields when a
 `change` build sets them. Studio does not let you remove a font family that one of these still
