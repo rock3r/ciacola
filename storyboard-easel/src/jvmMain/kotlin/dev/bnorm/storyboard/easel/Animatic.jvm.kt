@@ -66,10 +66,10 @@ fun AnimaticPersistenceEffect(
                 }
             }
         } catch (e: IOException) {
-            System.err.println("Storyboard: unable to initialize animatic state at $path: ${e.message}")
+            EaselLog.warn("Could not read the animatic state at {}: {}", path, e.toString())
             null
         } catch (e: SecurityException) {
-            System.err.println("Storyboard: permission denied reading animatic state at $path: ${e.message}")
+            EaselLog.warn("Permission denied reading the animatic state at {}: {}", path, e.toString())
             null
         }
 
@@ -97,9 +97,9 @@ private fun LaunchedStoryboardIndexWriter(animatic: Animatic, path: Path, format
                 path.writeText(text, options = arrayOf(WRITE, CREATE, TRUNCATE_EXISTING))
             }
         } catch (e: IOException) {
-            System.err.println("Storyboard: unable to persist animatic state to $path: ${e.message}")
+            EaselLog.warn("Could not save the animatic state to {}: {}", path, e.toString())
         } catch (e: SecurityException) {
-            System.err.println("Storyboard: permission denied persisting animatic state to $path: ${e.message}")
+            EaselLog.warn("Permission denied saving the animatic state to {}: {}", path, e.toString())
         }
     }
 }

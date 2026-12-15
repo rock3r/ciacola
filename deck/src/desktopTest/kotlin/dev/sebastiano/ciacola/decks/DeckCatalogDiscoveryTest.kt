@@ -2,14 +2,15 @@ package dev.sebastiano.ciacola.decks
 
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.core.logging.CiacolaLogging
+import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.discoverEntries
 import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
-import java.io.ByteArrayOutputStream
-import java.io.PrintStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -155,9 +156,14 @@ class DeckCatalogDiscoveryTest {
     @Test
     fun `byIdOrNull falls back to filename stem and discoverEntries warns on duplicate ids`() {
         val tmpDir = Files.createTempDirectory("ciacola-stem-and-dup-")
-        val originalErr = System.err
-        val errBuf = ByteArrayOutputStream()
         try {
+            val appPaths = CiacolaAppPaths.resolve(
+                property = mapOf(CiacolaAppPaths.LOG_DIR_PROPERTY to tmpDir.resolve("logs").toString())::get,
+                env = { null },
+                hostOs = CiacolaAppPaths.HostOs.MacOs,
+                userHome = tmpDir.resolve("user-home"),
+            )
+            val logFile = assertNotNull(CiacolaLogging.install(appPaths, console = false))
             Files.writeString(
                 tmpDir.resolve("my-file-name.deck.json"),
                 """{"format":1,"id":"internal-json-id","title":"Stem Fallback","slides":[{"id":"s1"}]}""",
@@ -169,20 +175,20 @@ class DeckCatalogDiscoveryTest {
                 StandardCharsets.UTF_8,
             )
 
-            System.setErr(PrintStream(errBuf, true, StandardCharsets.UTF_8))
             val entries = DeckCatalog.discoverEntries(tmpDir)
-            val stderr = errBuf.toString(StandardCharsets.UTF_8)
+            CiacolaLogging.shutdown()
+            val log = logFile.readText()
 
             val byId = DeckCatalog.byIdOrNull("internal-json-id", entries)
             val byStem = DeckCatalog.byIdOrNull("my-file-name", entries)
             assertNotNull(byId)
             assertEquals(byId, byStem, "Filename stem lookup must resolve the entry whose internal id differs")
             assertTrue(
-                stderr.contains("Warning: skipping duplicate deck id 'foundation'"),
-                "Expected duplicate id warning on stderr, got:\n$stderr",
+                log.contains("WARN  [") && log.contains("Skipping duplicate deck id 'foundation'"),
+                "Expected a duplicate id warning in the app log, got:\n$log",
             )
         } finally {
-            System.setErr(originalErr)
+            CiacolaLogging.resetToFallback()
             tmpDir.toFile().deleteRecursively()
         }
     }

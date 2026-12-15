@@ -34,7 +34,10 @@ import org.slf4j.LoggerFactory
 object CiacolaLogging {
     const val LOG_FILE_NAME: String = "ciacola.log"
 
-    /** The file rolls over when it grows past this size. */
+    /**
+     * The file rolls over when it grows past this size. Logback checks the size at most once a
+     * minute, so a burst of lines can take the file a little past it.
+     */
     const val MAX_FILE_SIZE: String = "5MB"
 
     /** Rolled-over files kept next to [LOG_FILE_NAME] (`ciacola.1.log` to `ciacola.<n>.log`). */

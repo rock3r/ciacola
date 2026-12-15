@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.TextUnit
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.EaselLog
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import java.io.ByteArrayOutputStream
@@ -153,7 +154,7 @@ class StoryboardPdfExporter(
             try {
                 doc.close()
             } catch (e: IOException) {
-                System.err.println("Storyboard: unable to close PDF document: ${e.message}")
+                EaselLog.warn("Could not close the PDF document: {}", e.toString())
             }
         }
     }

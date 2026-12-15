@@ -75,10 +75,10 @@ fun rememberWindowState(
                 }
             }
         } catch (e: IOException) {
-            System.err.println("Storyboard: unable to initialize window state at $path: ${e.message}")
+            EaselLog.warn("Could not read the window state at {}: {}", path, e.toString())
             WindowState(size = defaultSize)
         } catch (e: SecurityException) {
-            System.err.println("Storyboard: permission denied reading window state at $path: ${e.message}")
+            EaselLog.warn("Permission denied reading the window state at {}: {}", path, e.toString())
             WindowState(size = defaultSize)
         }
     }
@@ -103,9 +103,9 @@ private fun LaunchedStateWriter(state: WindowState?, path: Path, format: StringF
             }
             onWritten()
         } catch (e: IOException) {
-            System.err.println("Storyboard: unable to persist window state to $path: ${e.message}")
+            EaselLog.warn("Could not save the window state to {}: {}", path, e.toString())
         } catch (e: SecurityException) {
-            System.err.println("Storyboard: permission denied persisting window state to $path: ${e.message}")
+            EaselLog.warn("Permission denied saving the window state to {}: {}", path, e.toString())
         }
     }
 }
