@@ -1,0 +1,79 @@
+package dev.sebastiano.ciacola.core.paths
+
+import java.nio.charset.StandardCharsets
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.MessageDigest
+import org.slf4j.Logger
+
+/** Folder under [CiacolaAppPaths.configDir] that holds Studio state for each workspace folder. */
+const val STORYBOARD_STATE_DIR_NAME: String = "storyboards"
+
+private const val HASH_HEX_CHARS = 16
+private const val MAX_HINT_CHARS = 40
+
+/**
+ * The app-scoped folder for the Studio state that earlier releases kept in [storyboardDir], a
+ * workspace-local `.storyboard/` folder or one of its per-deck sub-folders.
+ *
+ * Each [storyboardDir] gets its own folder, so two workspaces (or two decks) never share state. The
+ * folder name is a readable hint plus a hash of the absolute path, for example
+ * `<configDir>/storyboards/ciacola-1a2b3c4d5e6f7a8b`.
+ */
+fun CiacolaAppPaths.storyboardStateDir(storyboardDir: Path): Path {
+    val normalized = storyboardDir.toAbsolutePath().normalize()
+    val hash = MessageDigest.getInstance("SHA-256")
+        .digest(normalized.toString().toByteArray(StandardCharsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+        .take(HASH_HEX_CHARS)
+    val hint = storyboardStateHint(normalized)
+    return configDir.resolve(STORYBOARD_STATE_DIR_NAME).resolve(if (hint.isEmpty()) hash else "$hint-$hash")
+}
+
+/** The parent folder name for a hidden folder such as `.storyboard/`, otherwise the folder's own name. */
+private fun storyboardStateHint(normalized: Path): String {
+    val name = normalized.fileName?.toString().orEmpty()
+    val raw = if (name.startsWith(".")) normalized.parent?.fileName?.toString().orEmpty() else name
+    return raw.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.', '_').take(MAX_HINT_CHARS)
+}
+
+/**
+ * Copies [legacyFile] to [targetFile] once, when [targetFile] does not exist yet and the text of
+ * [legacyFile] passes [isReadable]. Never deletes or changes [legacyFile], and never replaces a
+ * [targetFile] that appears in the meantime.
+ *
+ * Logs the move at INFO on [logger], with the two paths only.
+ *
+ * @return true when this call created [targetFile] from [legacyFile].
+ */
+fun migrateLegacyStateFile(
+    legacyFile: Path,
+    targetFile: Path,
+    logger: Logger,
+    isReadable: (String) -> Boolean,
+): Boolean {
+    if (Files.exists(targetFile) || !Files.isRegularFile(legacyFile)) return false
+    val text = runCatching { Files.readString(legacyFile, StandardCharsets.UTF_8) }.getOrNull() ?: return false
+    if (!runCatching { isReadable(text) }.getOrDefault(false)) return false
+    val target = targetFile.toAbsolutePath().normalize()
+    val parent = target.parent ?: return false
+    return runCatching {
+        Files.createDirectories(parent)
+        val tmp = Files.createTempFile(parent, ".${target.fileName}.", ".migrating")
+        try {
+            Files.writeString(tmp, text, StandardCharsets.UTF_8)
+            // No REPLACE_EXISTING: a target written since the check above wins over the old file.
+            Files.move(tmp, target)
+        } finally {
+            runCatching { Files.deleteIfExists(tmp) }
+        }
+        logger.info("Migrated {} to {}; the old file stays in place", legacyFile.toAbsolutePath().normalize(), target)
+        true
+    }.getOrElse { error ->
+        if (error !is FileAlreadyExistsException) {
+            logger.warn("Could not migrate {} to {}: {}", legacyFile.toAbsolutePath().normalize(), target, error.javaClass.simpleName)
+        }
+        false
+    }
+}

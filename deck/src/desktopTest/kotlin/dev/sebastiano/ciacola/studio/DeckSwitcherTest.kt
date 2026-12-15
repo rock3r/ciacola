@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -81,7 +82,8 @@ class DeckSwitcherTest {
             )
 
             persistActiveDeckId(rootDir, DeckCatalog.SHADERS_QUICKIE_ID)
-            assertTrue(Files.isRegularFile(rootDir.resolve(SESSION_FILE_NAME)))
+            assertTrue(Files.isRegularFile(studioSessionStore(rootDir).sessionFile))
+            assertFalse(Files.exists(rootDir.resolve(SESSION_FILE_NAME)), "session.json now lives in the app config folder")
             assertEquals(
                 DeckCatalog.SHADERS_QUICKIE_ID,
                 resolveInitialDeckId(rootDir, systemPropertyOverride = null),
