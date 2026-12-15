@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -21,11 +23,16 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontFamilySource
+import dev.sebastiano.ciacola.core.fonts.FontValidationSeverity
+import dev.sebastiano.ciacola.core.fonts.InstalledFontFamilies
+import dev.sebastiano.ciacola.core.fonts.validateFontDeclarations
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalInstalledFontFamilies
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -35,7 +42,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 
-/** The Font cycle section edits the effect's families as a list of declared deck fonts, never as typed text. */
+/**
+ * The Font cycle section edits the effect's families as an ordered list picked from the shared
+ * font picker, never as typed text. A built-in or installed family joins the deck's fonts in the
+ * same undo step.
+ */
 @OptIn(ExperimentalTestApi::class)
 class FontCycleInspectorTest {
 
@@ -65,6 +76,8 @@ class FontCycleInspectorTest {
     private fun DocumentTimelineController.fonts(): String? =
         BuildEffectEdits.argsOf(build())[FontCycleEdits.ARG]?.jsonPrimitive?.content
 
+    private val installed = InstalledFontFamilies { listOf("Avenir Next", ".SF NS", "Inter", "Fraunces") }
+
     private fun ComposeUiTest.show(build: Build): DocumentTimelineController {
         val controller = TimelineFixtures.controller(deckWith(build))
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
@@ -74,7 +87,9 @@ class FontCycleInspectorTest {
         controller.selectTrack(track.trackId)
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(420.dp, 900.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+                CompositionLocalProvider(LocalInstalledFontFamilies provides installed) {
+                    Box(Modifier.size(420.dp, 900.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+                }
             }
         }
         waitForIdle()
@@ -84,14 +99,13 @@ class FontCycleInspectorTest {
     private fun ComposeUiTest.node(tag: String) = onNodeWithTag(tag, useUnmergedTree = true).also { it.performScrollTo() }
 
     @Test
-    fun `add puts a declared family at the end and skips undeclared or repeated ones`() {
-        assertEquals(listOf("Inter"), FontCycleEdits.add(emptyList(), "Inter", declared))
-        assertEquals(listOf("Inter", "Fraunces"), FontCycleEdits.add(listOf("Inter"), "Fraunces", declared))
-        // An undeclared family is never written.
-        assertEquals(listOf("Inter"), FontCycleEdits.add(listOf("Inter"), "Comic Sans", declared))
+    fun `add puts a family at the end and skips a repeated one`() {
+        assertEquals(listOf("Inter"), FontCycleEdits.add(emptyList(), "Inter"))
+        assertEquals(listOf("Inter", "Fraunces"), FontCycleEdits.add(listOf("Inter"), "Fraunces"))
+        assertEquals(listOf("Inter", "Fraunces", "Avenir Next"), FontCycleEdits.add(listOf("Inter", "Fraunces"), "Avenir Next"))
         // The resolver treats `JetBrainsMono` as `JetBrains Mono`, so that is a repeat.
-        assertEquals(listOf("JetBrainsMono"), FontCycleEdits.add(listOf("JetBrainsMono"), "JetBrains Mono", declared))
-        assertEquals(listOf("Fraunces", "Inter"), FontCycleEdits.addable(declared, listOf("JetBrainsMono")))
+        assertEquals(listOf("JetBrainsMono"), FontCycleEdits.add(listOf("JetBrainsMono"), "JetBrains Mono"))
+        assertEquals(listOf("Inter"), FontCycleEdits.add(listOf("Inter"), " "))
     }
 
     @Test
@@ -102,21 +116,51 @@ class FontCycleInspectorTest {
         assertEquals(listOf("Inter", "Fraunces", "JetBrains Mono"), FontCycleEdits.move(list, 1, -1))
         assertEquals(list, FontCycleEdits.move(list, 0, -1))
         assertEquals(list, FontCycleEdits.move(list, 2, 1))
-        assertEquals(listOf("Fraunces", "Inter"), FontCycleEdits.replace(listOf("Fraunces", "Comic Sans"), 1, "Inter", declared))
-        // Replace never writes an undeclared family or a family another entry holds.
-        assertEquals(list, FontCycleEdits.replace(list, 0, "Comic Sans", declared))
-        assertEquals(list, FontCycleEdits.replace(list, 0, "Inter", declared))
+        assertEquals(listOf("Fraunces", "Inter"), FontCycleEdits.replace(listOf("Fraunces", "Comic Sans"), 1, "Inter"))
+        // Replace never writes a family another entry holds.
+        assertEquals(list, FontCycleEdits.replace(list, 0, "Inter"))
+        assertEquals(listOf("Inter", "JetBrains Mono"), FontCycleEdits.others(list, 0))
     }
 
     @Test
-    fun `an entry's picker offers declared families no other entry holds, plus its own undeclared family`() {
-        val list = listOf("Comic Sans", "Inter")
-        assertEquals(listOf("Fraunces", "JetBrains Mono", "Comic Sans"), FontCycleEdits.choicesFor(declared, list, 0))
-        assertEquals(listOf("Fraunces", "Inter", "JetBrains Mono"), FontCycleEdits.choicesFor(declared, list, 1))
-        // The shared choices match the Deck Theme Family picker.
+    fun `the pickers share the deck, built-in and installed families of the Theme picker`() {
         assertEquals(listOf("Fraunces", "Inter"), DeckFontFamilyChoices.choices(listOf("Fraunces", "Fraunces"), listOf("Inter")))
         assertTrue(DeckFontFamilyChoices.isDeclared("jetbrainsmono", declared))
         assertFalse(DeckFontFamilyChoices.isDeclared("Comic Sans", declared))
+        // Installed families leave out the deck's own, the bundled ones and hidden faces, sorted by name.
+        assertEquals(
+            listOf("Avenir Next", "Zapfino"),
+            DeckFontFamilyChoices.installedFamilies(listOf("Zapfino", ".SF NS", "Inter", "Fraunces", "Avenir Next", "avenir next", "Montserrat"), declared),
+        )
+    }
+
+    @Test
+    fun `applying a picked family declares it with the list edit, in one document change`() {
+        val doc = deckWith(fontCycle())
+        val build = { d: DeckDocument -> d.slides.first { it.id == "s001" }.nodes.first { it.id == "s1:prose" }.builds.single() }
+
+        // A family the deck declares adds nothing to the fonts.
+        val fromDeck = FontCycleEdits.applyTo(doc, "s001", "s1:prose", 0, listOf("Inter"), "Inter", FontFamilySource.Deck)
+        assertEquals(doc.fonts, fromDeck.fonts)
+        assertEquals(listOf("Inter"), FontCycleEdits.familiesOf(build(fromDeck)))
+
+        // An installed family becomes a system font that falls back to the deck's first bundled family.
+        val installed = FontCycleEdits.applyTo(doc, "s001", "s1:prose", 0, listOf("Inter", "Avenir Next"), "Avenir Next", FontFamilySource.Installed)
+        assertEquals(DeckFontDeclaration(family = "Avenir Next", system = true, fallback = "Fraunces"), installed.fonts.last())
+        assertEquals(doc.fonts.size + 1, installed.fonts.size)
+        assertEquals(listOf("Inter", "Avenir Next"), FontCycleEdits.familiesOf(build(installed)))
+        assertTrue(validateFontDeclarations(installed.fonts).none { it.severity == FontValidationSeverity.Error })
+
+        // With no bundled family in the deck, the fallback is Inter, and its faces are declared too.
+        val bare = doc.copy(fonts = emptyList())
+        val bareInstalled = FontCycleEdits.applyTo(bare, "s001", "s1:prose", 0, listOf("Avenir Next"), "Avenir Next", FontFamilySource.Installed)
+        assertEquals(DeckFontFamilyChoices.DEFAULT_SYSTEM_FALLBACK, bareInstalled.fonts.first().fallback)
+        assertTrue(bareInstalled.fonts.any { it.family == "Inter" && it.isBundled })
+        assertTrue(validateFontDeclarations(bareInstalled.fonts).none { it.severity == FontValidationSeverity.Error })
+
+        // A built-in family adds its bundled faces.
+        val builtIn = FontCycleEdits.applyTo(doc, "s001", "s1:prose", 0, listOf("Montserrat"), "Montserrat", FontFamilySource.BuiltIn)
+        assertEquals(DeckFontFamilyChoices.builtInDeclarations("Montserrat"), builtIn.fonts.drop(doc.fonts.size))
     }
 
     @Test
@@ -172,15 +216,53 @@ class FontCycleInspectorTest {
     }
 
     @Test
-    fun `the add picker lists only declared families that are not in the list yet`() = runComposeUiTest {
+    fun `the add picker groups the deck's families and disables the ones in the list`() = runComposeUiTest {
         val controller = show(fontCycle(mapOf("fonts" to JsonPrimitive("Inter"))))
         node("ciacola-track-font-cycle-add").assertIsEnabled().performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-track-font-cycle-add-Inter", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithTag("ciacola-track-font-cycle-add-Fraunces", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-track-font-cycle-add-default", useUnmergedTree = true).assertDoesNotExist()
+        // A family the list holds is shown, but cannot be added twice.
+        onNodeWithTag("ciacola-track-font-cycle-add-deck-Inter", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-track-font-cycle-add-deck-Fraunces", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals("Inter, Fraunces", controller.fonts())
         assertEquals("Add font family “Fraunces”", controller.store.undoLabel)
+        assertEquals(declared, controller.store.document.fonts.map { it.family })
+    }
+
+    @Test
+    fun `adding an installed family registers it with the deck in one undo step`() = runComposeUiTest {
+        val controller = show(fontCycle(mapOf("fonts" to JsonPrimitive("Inter"))))
+        val before = controller.store.document.fonts
+        node("ciacola-track-font-cycle-add").performClick()
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithTag("ciacola-track-font-cycle-add-installed-Avenir Next", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Hidden faces and families the deck declares are not offered as installed.
+        onNodeWithTag("ciacola-track-font-cycle-add-installed-.SF NS", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-track-font-cycle-add-installed-Fraunces", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-track-font-cycle-add-installed-Avenir Next", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("Inter, Avenir Next", controller.fonts())
+        assertEquals("Add font family “Avenir Next”", controller.store.undoLabel)
+        assertEquals(DeckFontDeclaration(family = "Avenir Next", system = true, fallback = "Fraunces"), controller.store.document.fonts.last())
+
+        // One undo takes back both the list entry and the declaration.
+        runOnIdle { controller.store.undo() }
+        waitForIdle()
+        assertEquals("Inter", controller.fonts())
+        assertEquals(before, controller.store.document.fonts)
+    }
+
+    @Test
+    fun `adding a built-in family declares its faces`() = runComposeUiTest {
+        val controller = show(fontCycle(mapOf("fonts" to JsonPrimitive("Inter"))))
+        node("ciacola-track-font-cycle-add").performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-track-font-cycle-add-builtin-Montserrat", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("Inter, Montserrat", controller.fonts())
+        assertTrue(controller.store.document.fonts.any { it.family == "Montserrat" && it.isBundled })
     }
 
     @Test
@@ -192,8 +274,10 @@ class FontCycleInspectorTest {
         // Picking a declared family replaces the undeclared one.
         node("ciacola-track-font-cycle-0-family").performClick()
         waitForIdle()
-        onNodeWithTag("ciacola-track-font-cycle-0-choice-Inter", useUnmergedTree = true).assertDoesNotExist()
-        onNodeWithTag("ciacola-track-font-cycle-0-choice-Fraunces", useUnmergedTree = true).performClick()
+        // The entry's own family stays listed; the other entry's family is listed but cannot be picked.
+        onNodeWithTag("ciacola-track-font-cycle-0-choice-deck-Comic Sans", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-track-font-cycle-0-choice-deck-Inter", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-track-font-cycle-0-choice-deck-Fraunces", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals("Fraunces, Inter", controller.fonts())
         assertEquals("Change font family to “Fraunces”", controller.store.undoLabel)
@@ -260,7 +344,7 @@ class FontCycleInspectorTest {
         list.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         onNodeWithTag("ciacola-track-font-cycle-1-popup", useUnmergedTree = true).assertExists()
-        onNodeWithTag("ciacola-track-font-cycle-1-choice-Fraunces", useUnmergedTree = true).performClick()
+        onNodeWithTag("ciacola-track-font-cycle-1-choice-deck-Fraunces", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals("Inter, Fraunces", controller.fonts())
 

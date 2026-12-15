@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
@@ -229,8 +230,8 @@ private fun ThemeTypeRoleEditor(
                         defaultLabel = "${base.font} (default)",
                         current = roleOverride?.font,
                         declaredFamilies = declaredFamilies,
-                        onPick = { family, builtIn ->
-                            val declare = if (builtIn && family != null) DeckFontFamilyChoices.builtInDeclarations(family) else emptyList()
+                        onPick = { family, source ->
+                            val declare = if (source == FontFamilySource.BuiltIn && family != null) DeckFontFamilyChoices.builtInDeclarations(family) else emptyList()
                             controller.setTypographyFamily(role, family, declare)
                         },
                         tagPrefix = "ciacola-doc-theme-typo-family-item",

@@ -1,55 +1,97 @@
 package dev.sebastiano.ciacola.ui
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontFamilySource
+import dev.sebastiano.ciacola.core.fonts.InstalledFontFamilies
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.MenuScope
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.separator
 
+/** The installed font families a font picker can offer. Tests provide a fixed list. */
+val LocalInstalledFontFamilies = staticCompositionLocalOf { InstalledFontFamilies.System }
+
 /**
- * The items of a font family picker, shared by the Deck Theme Type tab and the Design inspector's
- * Text section: the default entry, then `In this deck` (the families the deck declares, plus
- * [current] when the deck does not declare it), then `Built-in` (the bundled families the deck does
- * not declare yet).
+ * The installed families from [LocalInstalledFontFamilies], read off the UI thread. Empty until
+ * the first read finishes.
+ */
+@Composable
+fun rememberInstalledFontFamilies(): List<String> {
+    val source = LocalInstalledFontFamilies.current
+    var families by remember(source) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(source) {
+        families = if (source === InstalledFontFamilies.System) withContext(Dispatchers.Default) { source.families() } else source.families()
+    }
+    return families
+}
+
+/**
+ * The items of a font family picker, shared by the Deck Theme Type tab, the Design inspector's
+ * Text section and the Font cycle list of the Animate inspector. In order:
  *
- * [onPick] gets the family, or `null` for the default entry, and whether the family is built-in:
- * the caller then adds its faces to the deck in the same undo step.
+ * - the default entry, when [defaultLabel] is not `null`;
+ * - `In this deck`: the families the deck declares, plus [current] when the deck does not declare it;
+ * - `Built-in`: the bundled families the deck does not declare yet;
+ * - `Installed`: the families in [installedFamilies] that the deck does not declare and Ciacola
+ *   does not bundle. A caller that passes no installed families shows no such group.
+ *
+ * A family in [taken] (such as one another Font cycle entry holds) is listed but disabled.
+ * [onPick] gets the family, or `null` for the default entry, and the [FontFamilySource] it comes
+ * from: the caller then adds [DeckFontFamilyChoices.declarationsFor] to the deck in the same undo
+ * step. A new source joins as one more group here.
  */
 fun MenuScope.fontFamilyItems(
-    defaultLabel: String,
+    defaultLabel: String?,
     current: String?,
     declaredFamilies: List<String>,
-    onPick: (family: String?, builtIn: Boolean) -> Unit,
+    onPick: (family: String?, source: FontFamilySource) -> Unit,
     tagPrefix: String,
+    installedFamilies: List<String> = emptyList(),
+    taken: Collection<String> = emptyList(),
 ) {
-    selectableItem(selected = current == null, onClick = { if (current != null) onPick(null, false) }) {
-        Text(defaultLabel, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-default"))
+    fun isTaken(family: String) = family != current && taken.any { DeckFontFamilyChoices.sameFamily(it, family) }
+    var needsSeparator = false
+    if (defaultLabel != null) {
+        selectableItem(selected = current == null, onClick = { if (current != null) onPick(null, FontFamilySource.Deck) }) {
+            Text(defaultLabel, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-default"))
+        }
+        needsSeparator = true
     }
+
+    fun group(title: String, families: List<String>, source: FontFamilySource, tag: String) {
+        if (families.isEmpty()) return
+        if (needsSeparator) separator()
+        needsSeparator = true
+        fontGroupHeader(title)
+        for (family in families) {
+            selectableItem(
+                selected = current == family,
+                enabled = !isTaken(family),
+                onClick = { if (current != family) onPick(family, source) },
+            ) {
+                Text(family, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-$tag-$family"))
+            }
+        }
+    }
+
     val inDeck = DeckFontFamilyChoices.choices(declaredFamilies, listOfNotNull(current))
-    if (inDeck.isNotEmpty()) {
-        separator()
-        fontGroupHeader("In this deck")
-        for (family in inDeck) {
-            selectableItem(selected = current == family, onClick = { if (current != family) onPick(family, false) }) {
-                Text(family, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-deck-$family"))
-            }
-        }
-    }
-    val builtIn = DeckFontFamilyChoices.builtInFamilies(inDeck)
-    if (builtIn.isNotEmpty()) {
-        separator()
-        fontGroupHeader("Built-in")
-        for (family in builtIn) {
-            selectableItem(selected = false, onClick = { onPick(family, true) }) {
-                Text(family, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-builtin-$family"))
-            }
-        }
-    }
+    group("In this deck", inDeck, FontFamilySource.Deck, "deck")
+    group("Built-in", DeckFontFamilyChoices.builtInFamilies(inDeck), FontFamilySource.BuiltIn, "builtin")
+    group("Installed", DeckFontFamilyChoices.installedFamilies(installedFamilies, inDeck), FontFamilySource.Installed, "installed")
 }
 
 private fun MenuScope.fontGroupHeader(title: String) {

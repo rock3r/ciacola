@@ -25,13 +25,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorPickerButton
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.fontFamilyItems
+import dev.sebastiano.ciacola.ui.rememberInstalledFontFamilies
 import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
@@ -48,8 +52,9 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
  * Edits of the Font cycle effect's `fonts` argument: an ordered list of font families, stored as
  * one comma-separated string (`"Fraunces, Inter"`). The order is the cycle order.
  *
- * Every edit that picks a family only accepts a family the deck declares. A stored family the deck
- * does not declare stays in the list until the author removes it, but no edit writes a new one.
+ * A family picked from outside the deck (a built-in or an installed family) is declared in the
+ * deck in the same undo step as the list edit ([applyTo]). A stored family the deck does not
+ * declare stays in the list until the author removes or replaces it, but no edit writes a new one.
  */
 internal object FontCycleEdits {
     /** The argument that holds the families. */
@@ -80,31 +85,36 @@ internal object FontCycleEdits {
 
     private fun List<String>.holds(family: String): Boolean = any { DeckFontFamilyChoices.sameFamily(it, family) }
 
-    /** The declared families that [families] does not hold yet, in declaration order. */
-    fun addable(declared: List<String>, families: List<String>): List<String> =
-        DeckFontFamilyChoices.choices(declared).filter { !families.holds(it) }
+    /** The families of [families] other than the entry at [index]: a picker disables these. */
+    fun others(families: List<String>, index: Int): List<String> = families.filterIndexed { i, _ -> i != index }
 
-    /**
-     * The choices of the picker for the entry at [index]: the declared families that no other entry
-     * holds, plus the entry's own family when the deck does not declare it, so the picker still
-     * shows it.
-     */
-    fun choicesFor(declared: List<String>, families: List<String>, index: Int): List<String> {
-        val own = families.getOrNull(index) ?: return emptyList()
-        val others = families.filterIndexed { i, _ -> i != index }
-        val current = if (isDeclared(own, declared)) emptyList() else listOf(own)
-        return DeckFontFamilyChoices.choices(declared, current).filter { !others.holds(it) }
+    /** [families] with [family] at the end; unchanged when the list holds it already. */
+    fun add(families: List<String>, family: String): List<String> =
+        if (family.isBlank() || families.holds(family)) families else families + family
+
+    /** [families] with the entry at [index] set to [family]; unchanged when another entry holds it. */
+    fun replace(families: List<String>, index: Int, family: String): List<String> {
+        if (index !in families.indices || family.isBlank()) return families
+        if (others(families, index).holds(family)) return families
+        return families.toMutableList().also { it[index] = family }
     }
 
-    /** [families] with [family] at the end; unchanged when the deck does not declare it or the list holds it. */
-    fun add(families: List<String>, family: String, declared: List<String>): List<String> =
-        if (family !in declared || families.holds(family)) families else families + family
-
-    /** [families] with the entry at [index] set to [family]; unchanged for an undeclared or repeated family. */
-    fun replace(families: List<String>, index: Int, family: String, declared: List<String>): List<String> {
-        if (index !in families.indices || family !in declared) return families
-        if (families.filterIndexed { i, _ -> i != index }.holds(family)) return families
-        return families.toMutableList().also { it[index] = family }
+    /**
+     * [doc] with the families of the build at [buildIndex] set to [families]. When [picked] comes
+     * from outside the deck ([source]), its declarations join the deck's fonts too, so the whole
+     * edit is one undo step.
+     */
+    fun applyTo(
+        doc: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        buildIndex: Int,
+        families: List<String>,
+        picked: String? = null,
+        source: FontFamilySource = FontFamilySource.Deck,
+    ): DeckDocument {
+        val declared = if (picked == null) doc else doc.copy(fonts = doc.fonts + DeckFontFamilyChoices.declarationsFor(picked, source, doc.fonts))
+        return DocumentTimelineAxisEdits.updateBuild(declared, slideId, nodeId, buildIndex) { withFamilies(it, families) }
     }
 
     /** [families] without the entry at [index]. */
@@ -158,9 +168,10 @@ internal object FontCycleGrid {
 
 /**
  * `Font cycle` section of the Animate inspector for a Font cycle build: one row per font family,
- * in cycle order. Each row picks its family from the deck's declared fonts, and can move up, move
- * down or be removed. The rows are one Tab stop ([FontCycleGrid]); the Add font family picker below
- * them is the next Tab stop and adds a declared family at the end. Each change is one undo step.
+ * in cycle order. Each row picks its family from the shared font picker ([fontFamilyItems]), and
+ * can move up, move down or be removed. The rows are one Tab stop ([FontCycleGrid]); the Add font
+ * family picker below them is the next Tab stop and adds a family at the end. A built-in or
+ * installed family is declared in the deck by the same edit. Each change is one undo step.
  */
 @Composable
 internal fun BuildFontCycleInspectorSection(
@@ -173,6 +184,7 @@ internal fun BuildFontCycleInspectorSection(
     if (!FontCycleEdits.appliesTo(build)) return
     val families = FontCycleEdits.familiesOf(build)
     val declared = DeckFontFamilyChoices.declaredFamilies(doc.fonts)
+    val installed = rememberInstalledFontFamilies()
     val enabled = !controller.store.isReadOnly && LocalInspectorEnabled.current
     val roving = rememberRovingFocusState()
     val ringColor = rememberAccessibleFocusRingColor()
@@ -187,10 +199,10 @@ internal fun BuildFontCycleInspectorSection(
         runCatching { target.requestFocus() }
     }
 
-    fun commit(label: String, next: List<String>): Boolean {
+    fun commit(label: String, next: List<String>, picked: String? = null, source: FontFamilySource = FontFamilySource.Deck): Boolean {
         if (next == families) return false
         controller.applyDocumentMutation(label, useActiveGesture = false) { d ->
-            DocumentTimelineAxisEdits.updateBuild(d, ref.slideId, ref.nodeId, ref.buildIndex) { FontCycleEdits.withFamilies(it, next) }
+            FontCycleEdits.applyTo(d, ref.slideId, ref.nodeId, ref.buildIndex, next, picked, source)
         }
         return true
     }
@@ -243,15 +255,17 @@ internal fun BuildFontCycleInspectorSection(
                         count = families.size,
                         family = family,
                         isDeclared = FontCycleEdits.isDeclared(family, declared),
-                        choices = FontCycleEdits.choicesFor(declared, families, index),
+                        declared = declared,
+                        installed = installed,
+                        others = FontCycleEdits.others(families, index),
                         enabled = enabled,
                         roving = roving,
                         ringColor = ringColor,
                         pickerOpen = openPicker == index,
                         onPickerOpenChange = { open -> openPicker = if (open) index else -1 },
-                        onChange = { picked ->
+                        onChange = { picked, source ->
                             openPicker = -1
-                            commit("Change font family to “$picked”", FontCycleEdits.replace(families, index, picked, declared))
+                            commit("Change font family to “$picked”", FontCycleEdits.replace(families, index, picked), picked, source)
                         },
                         onMove = { column, delta -> move(index, column, delta) },
                         onRemove = { remove(index) },
@@ -259,7 +273,6 @@ internal fun BuildFontCycleInspectorSection(
                 }
             }
         }
-        val addable = FontCycleEdits.addable(declared, families)
         InspectorRow(if (families.isEmpty()) "Fonts" else "", labelStyle = studioLabelStyle()) {
             InspectorMenuComboBox(
                 labelContent = {
@@ -271,22 +284,25 @@ internal fun BuildFontCycleInspectorSection(
                         overflow = TextOverflow.Ellipsis,
                     )
                 },
-                enabled = enabled && addable.isNotEmpty(),
+                enabled = enabled,
                 modifier = Modifier.weight(1f).focusRequester(addFocus).testTag("ciacola-track-font-cycle-add"),
                 content = {
-                    for (family in addable) {
-                        selectableItem(
-                            selected = false,
-                            onClick = { commit("Add font family “$family”", FontCycleEdits.add(families, family, declared)) },
-                        ) {
-                            Text(family, style = studioLabelStyle(), modifier = Modifier.testTag("ciacola-track-font-cycle-add-$family"))
-                        }
-                    }
+                    fontFamilyItems(
+                        defaultLabel = null,
+                        current = null,
+                        declaredFamilies = declared,
+                        installedFamilies = installed,
+                        taken = families,
+                        onPick = { family, source ->
+                            if (family != null) commit("Add font family “$family”", FontCycleEdits.add(families, family), family, source)
+                        },
+                        tagPrefix = "ciacola-track-font-cycle-add",
+                    )
                 },
             )
         }
         Text(
-            text = fontCycleCaption(families, declared, addable),
+            text = fontCycleCaption(families, declared),
             style = studioCaptionStyle(),
             color = JewelTheme.globalColors.text.info,
             modifier = Modifier.testTag("ciacola-track-font-cycle-caption"),
@@ -306,13 +322,14 @@ internal fun fontCycleCellLabel(families: List<String>, index: Int): String {
 }
 
 /** The help line under the Font cycle list. */
-internal fun fontCycleCaption(families: List<String>, declared: List<String>, addable: List<String>): String = when {
-    declared.isEmpty() -> "This deck declares no fonts. Declare fonts in the deck to pick them here."
-    families.isEmpty() -> "Pick the fonts that the text cycles through, in order."
-    families.any { !FontCycleEdits.isDeclared(it, declared) } -> "A font that the deck does not declare draws in the text's own font. Remove it or pick a declared font."
-    addable.isEmpty() -> "The text cycles through every font the deck declares, in this order."
+internal fun fontCycleCaption(families: List<String>, declared: List<String>): String = when {
+    families.isEmpty() -> "Pick the fonts that the text cycles through, in order. A font from outside the deck is added to the deck."
+    families.any { !FontCycleEdits.isDeclared(it, declared) } -> "A font that the deck does not declare draws in the text's own font. Remove it or pick another font."
     else -> "The text cycles through these fonts, in this order."
 }
+
+/** The tallest a family picker grows before it scrolls: the installed group can hold hundreds of families. */
+private val FONT_PICKER_MAX_HEIGHT = 360.dp
 
 /** One family of the list: each control is a cell of the list's keyboard grid, never a Tab stop of its own. */
 @Composable
@@ -321,13 +338,15 @@ private fun FontCycleEntryRow(
     count: Int,
     family: String,
     isDeclared: Boolean,
-    choices: List<String>,
+    declared: List<String>,
+    installed: List<String>,
+    others: List<String>,
     enabled: Boolean,
     roving: RovingFocusState,
     ringColor: Color,
     pickerOpen: Boolean,
     onPickerOpenChange: (Boolean) -> Unit,
-    onChange: (String) -> Unit,
+    onChange: (family: String, source: FontFamilySource) -> Unit,
     onMove: (column: Int, delta: Int) -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -375,19 +394,19 @@ private fun FontCycleEntryRow(
                         true
                     },
                     horizontalAlignment = Alignment.Start,
+                    maxHeight = FONT_PICKER_MAX_HEIGHT,
                     popupProperties = PopupProperties(focusable = true),
                     modifier = Modifier.testTag("$tag-popup"),
                 ) {
-                    for (choice in choices) {
-                        selectableItem(
-                            selected = DeckFontFamilyChoices.sameFamily(choice, family),
-                            // Only a declared family is written; the current value is shown, not picked again.
-                            enabled = !DeckFontFamilyChoices.sameFamily(choice, family),
-                            onClick = { onChange(choice) },
-                        ) {
-                            Text(choice, style = studioLabelStyle(), modifier = Modifier.testTag("$tag-choice-$choice"))
-                        }
-                    }
+                    fontFamilyItems(
+                        defaultLabel = null,
+                        current = family,
+                        declaredFamilies = declared,
+                        installedFamilies = installed,
+                        taken = others,
+                        onPick = { picked, source -> if (picked != null) onChange(picked, source) },
+                        tagPrefix = "$tag-choice",
+                    )
                 }
             }
         }
