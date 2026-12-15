@@ -75,8 +75,12 @@ import dev.sebastiano.ciacola.theme.DeckTheme
 import dev.sebastiano.ciacola.theme.SlidePalette
 import kotlin.math.roundToInt
 
-/** Optional test observer invoked whenever a structural stack layout or node item composes. */
-internal val LocalNodeRecompositionObserver = compositionLocalOf<((String) -> Unit)?> { null }
+/**
+ * Optional test observer invoked whenever a structural stack layout (`stack:<slide>:<parent>`) or a
+ * node item (`node:<id>`) composes. Tests in other modules use it to check that an edit recomposes
+ * only the nodes it changes.
+ */
+val LocalNodeRecompositionObserver = compositionLocalOf<((String) -> Unit)?> { null }
 
 internal val EmptyChildDeliveriesProvider: () -> Map<String, ChildDeliveryOverride> = { emptyMap() }
 
@@ -129,6 +133,8 @@ internal data class DocumentNodeRenderContext(
     val connectorEndpointRemap: Map<String, String> = emptyMap(),
     /** Re-records the slide's nodes in the Studio inspection registry; `null` outside the Studio. */
     val stageRecordRefresher: StageNodeRecordRefresher? = null,
+    /** Ids of the texts a mark on the live slide anchors to; `null` reads them from [slide]. */
+    val markAnchorIds: Set<String>? = null,
 ) {
     /** Live [DeckClock] for callers that read it inside draw/layout/evaluation scopes. */
     val clock: DeckClock
@@ -257,6 +263,9 @@ internal fun DocumentStackChildrenLayout(
         parentAlreadyFading = parentAlreadyFading,
         parentCanDeliverChildren = parentCanDeliverChildren,
     )
+    // Evaluation and leaf nodes get a context that stays equal while an edit changes another node.
+    val stableInputs = remember { DocumentStableRenderInputs() }
+    val evalCtx = stableInputs.normalize(ctx)
     val evalHoldersById = remember { HashMap<String, NodeEvalCache>() }
     val evalHolders = ArrayList<NodeEvalCache>(descriptors.size)
     val activeIds = HashSet<String>(descriptors.size)
@@ -265,7 +274,7 @@ internal fun DocumentStackChildrenLayout(
         val id = desc.rawNode.id
         activeIds.add(id)
         val existing = evalHoldersById[id]
-        val holder = existing ?: NodeEvalCache(desc, ctx, density.density, deliveriesProviderOrNull).also {
+        val holder = existing ?: NodeEvalCache(desc, evalCtx, density.density, deliveriesProviderOrNull).also {
             evalHoldersById[id] = it
         }
         evalHolders += holder
@@ -275,7 +284,7 @@ internal fun DocumentStackChildrenLayout(
     }
     SideEffect {
         for (i in descriptors.indices) {
-            evalHolders[i].commit(descriptors[i], ctx, density.density, deliveriesProviderOrNull)
+            evalHolders[i].commit(descriptors[i], evalCtx, density.density, deliveriesProviderOrNull)
         }
     }
 
@@ -286,11 +295,9 @@ internal fun DocumentStackChildrenLayout(
                 val desc = descriptors[i]
                 val holder = evalHolders[i]
                 key(desc.rawNode.id) {
-                    val childCtx = if (desc.isGhostChild && !ctx.isGhostSubtree) {
-                        ctx.copy(isGhostSubtree = true)
-                    } else {
-                        ctx
-                    }
+                    // Only particles and zoom read other nodes of the deck: their subtrees keep the live context.
+                    val baseCtx = if (readsOtherNodes(desc.rawNode)) ctx else evalCtx
+                    val childCtx = if (desc.isGhostChild && !ctx.isGhostSubtree) baseCtx.copy(isGhostSubtree = true) else baseCtx
                     DocumentChildNodeItem(
                         desc = desc,
                         evalCache = holder,
@@ -787,7 +794,7 @@ internal fun DocumentNodeItem(
                 } else {
                     null
                 }
-                ProvideTextGlyphSink(rawNode.id, ctx.slide, reportLayoutForEditing = true) {
+                ProvideTextGlyphSink(rawNode.id, ctx.slide, reportLayoutForEditing = true, anchorIds = ctx.markAnchorIds) {
                 CompositionLocalProvider(LocalLookaheadTextMetricsHolder provides textMetricsHolder) {
                     DocumentTextPayloadView(
                         renderState = renderStateLambda,

@@ -84,9 +84,12 @@ internal fun Modifier.elementStageBindings(
         // Once per press: a held Enter must not commit the editor it opens, nor reopen it after a commit.
         .shortcut(
             StudioActions.EditText,
-            enabled = free && allowInlineEnter && controller.canStartInlineEditForSelection(),
+            enabled = free && allowInlineEnter && (controller.canStartInlineEditForSelection() || StageTextToolbarKeys.canExplainReadOnly(controller)),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-        ) { if (controller.startInlineEditForSelection()) controller.swallowNextEnterKeyUp = true }
+        ) {
+            // A read-only deck does not edit: Enter shows why, on the text.
+            if (controller.startInlineEditForSelection()) controller.swallowNextEnterKeyUp = true else StageTextToolbarKeys.explainReadOnly(controller)
+        }
         .arrange(StudioActions.DeleteElements, hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(controller) }
         .arrange(StudioActions.CutElements, hasSelection) { DocumentElementArrangeOps.cutSelectedNodes(controller) }
         .arrange(StudioActions.CopyElements, hasSelection) { DocumentElementArrangeOps.copySelectedNodes(controller) }

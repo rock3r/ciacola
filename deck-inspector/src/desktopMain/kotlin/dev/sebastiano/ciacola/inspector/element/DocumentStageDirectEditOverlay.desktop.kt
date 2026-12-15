@@ -634,7 +634,10 @@ fun DocumentStageDirectEditOverlay(
                                 shift -> controller.selectNode(hitNode.id, additive = true)
                                 isDoubleTap && hitNode.text != null -> {
                                     inPlaceEditStart = InPlaceEditStart(hitNode.id, down.position)
-                                    controller.startInlineTextEdit(hitNode.id)
+                                    if (!controller.startInlineTextEdit(hitNode.id) && controller.store.isReadOnly) {
+                                        controller.selectNode(hitNode.id)
+                                        textToolbar.readOnlyNoticeFor = hitNode.id
+                                    }
                                 }
                                 else -> controller.selectNode(hitNode.id)
                             }
@@ -693,14 +696,16 @@ fun DocumentStageDirectEditOverlay(
             )
         }
 
+        val nodeBoundsPx: (String) -> Rect? = { id -> resolvedNodes.firstOrNull { it.id == id }?.let { nodeStageRect(it, safeScale) }?.scaled(safeScale) }
         StageTextFormatToolbar(
             state = textToolbar,
             stageSize = overlaySizePx,
             enabled = !editBlocked && marqueeStage == null,
-            nodeBoundsPx = { id -> resolvedNodes.firstOrNull { it.id == id }?.let { nodeStageRect(it, safeScale) }?.scaled(safeScale) },
+            nodeBoundsPx = nodeBoundsPx,
             onRestoreStageFocus = { latestRestoreStageFocus?.invoke() },
             onBlurSave = { blurEndedEdit = true },
         )
+        StageReadOnlyNotice(textToolbar, stageSize = overlaySizePx, nodeBoundsPx = nodeBoundsPx)
 
         if (controller.remapNotices.isNotEmpty()) {
             val warning = JewelTheme.globalColors.outlines.warning

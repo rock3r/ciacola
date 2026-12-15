@@ -98,8 +98,8 @@ class InPlaceTextGeometryTest {
         val second = wrapped.getLineStart(1)
         val inside = second + 2
 
-        assertEquals(second, InPlaceTextGeometry.lineEdge(wrapped, inside, toEnd = false), "the drawn line's start, not the text's")
-        val end = InPlaceTextGeometry.lineEdge(wrapped, inside, toEnd = true)
+        assertEquals(second, InPlaceTextGeometry.lineEdge(wrapped, inside, InPlaceTextGeometry.LineEdge.Start), "the drawn line's start, not the text's")
+        val end = InPlaceTextGeometry.lineEdge(wrapped, inside, InPlaceTextGeometry.LineEdge.End)
         assertEquals(wrapped.getLineEnd(1, visibleEnd = true), end, "the drawn line's visible end")
         assertTrue(end < wrapped.getLineStart(2), "the end stays on the drawn line, before the wrap")
         assertTrue(words[end] == ' ', "the end stops before the space where the line wraps")
@@ -110,15 +110,15 @@ class InPlaceTextGeometryTest {
         fun key(k: Key, meta: Boolean = false, ctrl: Boolean = false, alt: Boolean = false, mac: Boolean) =
             InPlaceTextGeometry.lineEdgeKey(k, meta, ctrl, alt, mac)
 
-        // macOS: ⌘← and ⌘→; Home and End go to the start and end of the whole text there.
-        assertFalse(assertNotNull(key(Key.DirectionLeft, meta = true, mac = true)))
-        assertTrue(assertNotNull(key(Key.DirectionRight, meta = true, mac = true)))
+        // macOS: ⌘← and ⌘→ go to the visual edges; Home and End go to the start and end of the whole text there.
+        assertEquals(InPlaceTextGeometry.LineEdge.Left, key(Key.DirectionLeft, meta = true, mac = true))
+        assertEquals(InPlaceTextGeometry.LineEdge.Right, key(Key.DirectionRight, meta = true, mac = true))
         assertNull(key(Key.MoveHome, mac = true))
         assertNull(key(Key.DirectionLeft, mac = true))
         assertNull(key(Key.DirectionLeft, meta = true, alt = true, mac = true))
-        // Linux and Windows: Home and End; Ctrl+Home and Ctrl+End go to the start and end of the text.
-        assertFalse(assertNotNull(key(Key.MoveHome, mac = false)))
-        assertTrue(assertNotNull(key(Key.MoveEnd, mac = false)))
+        // Linux and Windows: Home and End, by logical order; Ctrl+Home and Ctrl+End go to the start and end of the text.
+        assertEquals(InPlaceTextGeometry.LineEdge.Start, key(Key.MoveHome, mac = false))
+        assertEquals(InPlaceTextGeometry.LineEdge.End, key(Key.MoveEnd, mac = false))
         assertNull(key(Key.MoveHome, ctrl = true, mac = false))
         assertNull(key(Key.DirectionLeft, meta = true, mac = false))
     }

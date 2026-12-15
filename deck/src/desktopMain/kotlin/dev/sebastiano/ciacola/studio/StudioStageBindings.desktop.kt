@@ -203,11 +203,11 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         enabled = {
             it.stageKeys && it.picking && !it.workspace.inlineEditBlockedProvider() &&
-                it.element.canStartInlineEditForSelection()
+                (it.element.canStartInlineEditForSelection() || StageTextToolbarKeys.canExplainReadOnly(it.element))
         },
     ) {
-        // The editor swallows this press's repeats until its release.
-        if (it.element.startInlineEditForSelection()) it.element.swallowNextEnterKeyUp = true
+        // The editor swallows this press's repeats until its release. A read-only deck shows why it does not edit.
+        if (it.element.startInlineEditForSelection()) it.element.swallowNextEnterKeyUp = true else StageTextToolbarKeys.explainReadOnly(it.element)
     },
     arrange(StudioActions.DeleteElements, { it.hasSelection }) { e, _ -> DocumentElementArrangeOps.deleteSelectedNodes(e) },
     arrange(StudioActions.CutElements, { it.hasSelection }) { e, _ -> DocumentElementArrangeOps.cutSelectedNodes(e) },

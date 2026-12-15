@@ -116,11 +116,13 @@ internal fun ProvideTextGlyphSink(
     outgoing: SlideSpec? = null,
     outgoingId: String = nodeId,
     reportLayoutForEditing: Boolean = false,
+    /** The mark anchors of [slide] when the caller already has them. */
+    anchorIds: Set<String>? = null,
     content: @Composable () -> Unit,
 ) {
-    val ids = remember(slide, outgoing, nodeId, outgoingId) {
+    val ids = remember(slide, outgoing, nodeId, outgoingId, anchorIds) {
         buildList {
-            if (nodeId in markAnchorIds(slide)) add(nodeId)
+            if (nodeId in (anchorIds ?: markAnchorIds(slide))) add(nodeId)
             if (outgoing != null && outgoingId !in this && outgoingId in markAnchorIds(outgoing)) add(outgoingId)
         }
     }

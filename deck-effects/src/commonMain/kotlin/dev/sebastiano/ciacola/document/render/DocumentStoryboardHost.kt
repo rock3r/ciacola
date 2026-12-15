@@ -169,8 +169,8 @@ internal class DocumentRenderCache(
     private val segmentPlans = HashMap<Pair<String, Int>, SegmentPlan>()
     private val transitionPlans = HashMap<Pair<String, String>, SegmentPlan>()
     private val matchedPairsCache = HashMap<Pair<String, String>, List<MatchedPair>>()
-    private val resolvedAtBeatCache = HashMap<Triple<String, String, Int>, NodeSpec>()
-    private val resolvedAfterBuildCache = HashMap<Triple<String, String, Int>, NodeSpec>()
+    private val resolvedAtBeatCache = HashMap<Triple<String, String, Int>, Pair<NodeSpec, NodeSpec>>()
+    private val resolvedAfterBuildCache = HashMap<Triple<String, String, Int>, Pair<NodeSpec, NodeSpec>>()
 
     val movableSpecimenSlotKeys: Map<MovableSpecimenKey, String> by lazy {
         computeMovableSpecimenSlotMap(
@@ -222,12 +222,12 @@ internal class DocumentRenderCache(
     }
 
     fun resolveNodeAtBeat(slideId: String, rawNode: NodeSpec, beat: Int): NodeSpec =
-        resolvedAtBeatCache.getOrPut(Triple(slideId, rawNode.id, beat)) {
+        resolvedAtBeatCache.resolvedFor(Triple(slideId, rawNode.id, beat), rawNode) {
             JsonMergePatch.resolveNodeAtBeat(rawNode, beat)
         }
 
     fun resolveNodeAfterBuild(slideId: String, rawNode: NodeSpec, buildIndex: Int): NodeSpec =
-        resolvedAfterBuildCache.getOrPut(Triple(slideId, rawNode.id, buildIndex)) {
+        resolvedAfterBuildCache.resolvedFor(Triple(slideId, rawNode.id, buildIndex), rawNode) {
             JsonMergePatch.resolveNodeAfterBuild(rawNode, buildIndex)
         }
 }
@@ -920,11 +920,14 @@ private fun DocumentSlideSceneBody(
         }
     }
 
-    val resolveNodeAtBeatFn: (NodeSpec, Int) -> NodeSpec = remember(slide.id, renderCache) {
-        { rawNode, beat -> renderCache.resolveNodeAtBeat(slide.id, rawNode, beat) }
+    // The functions outlive one cache (see resolvedFor), so untouched nodes keep an equal render context.
+    val latestRenderCache = remember(slide.id) { arrayOfNulls<DocumentRenderCache>(1) }
+    latestRenderCache[0] = renderCache
+    val resolveNodeAtBeatFn: (NodeSpec, Int) -> NodeSpec = remember(slide.id) {
+        { rawNode, beat -> latestRenderCache[0]!!.resolveNodeAtBeat(slide.id, rawNode, beat) }
     }
-    val resolveNodeAfterBuildFn: (NodeSpec, Int) -> NodeSpec = remember(slide.id, renderCache) {
-        { rawNode, bIdx -> renderCache.resolveNodeAfterBuild(slide.id, rawNode, bIdx) }
+    val resolveNodeAfterBuildFn: (NodeSpec, Int) -> NodeSpec = remember(slide.id) {
+        { rawNode, bIdx -> latestRenderCache[0]!!.resolveNodeAfterBuild(slide.id, rawNode, bIdx) }
     }
 
     val recordRefresher = rememberStageNodeRecordRefresher(slide.id, currentBeatIndex)
