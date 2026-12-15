@@ -134,35 +134,49 @@ class ReviewPopupScreenPositionTest {
             ownerShowing = true
 
             val owner = assertNotNull(ownerWindow) as JFrame
-            val overlay = assertNotNull(overlayBounds)
-            val targetPx = Offset(overlay.width * 720f / 1920f, overlay.height * 270f / 1080f)
-            val expectedPx = expectedTopLeftPx(targetPx, density)
-            // AWT works in points: overlay pixels divided by the window density.
-            val expectedX = expectedPx.x / density
-            val expectedY = expectedPx.y / density
+
+            // The window can still move or change size after it is showing. Under load, the system
+            // window manager has moved it to x = 0 and narrowed it from 900 to 720 points after the
+            // popup opened. The popup follows the new layout, so each check computes the expected place
+            // from the layout of that moment, and only once the overlay has caught up with the window.
+            fun expectedOffset(): Offset? {
+                val overlay = overlayBounds ?: return null
+                val content = owner.contentPane.size
+                val overlaySettled = abs(overlay.width / density - content.width) <= 1f &&
+                    abs(overlay.height / density - content.height) <= 1f
+                if (!overlaySettled) return null
+                val targetPx = Offset(overlay.width * 720f / 1920f, overlay.height * 270f / 1080f)
+                // AWT works in points: overlay pixels divided by the window density.
+                return expectedTopLeftPx(targetPx, density) / density
+            }
 
             // AWT can report the dialog in the screen corner for a few milliseconds after Jewel moves it:
             // a move event from when the dialog was first shown arrives late. Wait for the dialog to
-            // reach the expected place, and keep each place it reported for the failure message.
-            val reported = mutableListOf<Point>()
-            fun popupOffset(): Point? {
-                val popupWindow = popupWindowOf(owner)?.takeIf { it.width > 1 && it.height > 1 } ?: return null
+            // reach the expected place, and keep each check that missed for the failure message.
+            val misses = mutableListOf<String>()
+            fun popupIsNextToTarget(): Boolean {
+                val popupWindow = popupWindowOf(owner)?.takeIf { it.width > 1 && it.height > 1 } ?: return false
+                val expected = expectedOffset() ?: return false
                 val contentOrigin = owner.contentPane.locationOnScreen
                 val popupOrigin = popupWindow.locationOnScreen
-                return Point(popupOrigin.x - contentOrigin.x, popupOrigin.y - contentOrigin.y)
-                    .also { if (reported.lastOrNull() != it) reported += it }
+                val actual = Point(popupOrigin.x - contentOrigin.x, popupOrigin.y - contentOrigin.y)
+                val near = abs(actual.x - expected.x) <= 4f && abs(actual.y - expected.y) <= 4f
+                if (!near) {
+                    val miss = "at (${actual.x}, ${actual.y}), expected about (${expected.x.toInt()}, " +
+                        "${expected.y.toInt()}), window ${owner.x},${owner.y} ${owner.width} x ${owner.height}"
+                    if (misses.lastOrNull() != miss) misses += miss
+                }
+                return near
             }
-            fun Point.isNearExpected() = abs(x - expectedX) <= 4f && abs(y - expectedY) <= 4f
             val placed = runCatching {
                 waitUntil(conditionDescription = "the popup is next to its target", timeoutMillis = 5_000) {
-                    popupOffset()?.isNearExpected() == true
+                    popupIsNextToTarget()
                 }
             }.isSuccess
             assertTrue(
                 placed,
-                "Expected the popup at about (${expectedX.toInt()}, ${expectedY.toInt()}) points from the window " +
-                    "content's top-left corner, but within 5 seconds it was only at " +
-                    "${reported.joinToString { "(${it.x}, ${it.y})" }.ifEmpty { "no measured place" }}. " +
+                "Within 5 seconds the popup never reached its target. Places in points from the window " +
+                    "content's top-left corner: ${misses.joinToString("; ").ifEmpty { "no measured place" }}. " +
                     "Density $density.",
             )
         } finally {
