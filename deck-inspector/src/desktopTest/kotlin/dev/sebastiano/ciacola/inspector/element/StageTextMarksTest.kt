@@ -15,6 +15,11 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -270,6 +275,21 @@ class StageTextMarksTest {
         waitForIdle()
         assertEquals(listOf(MarkPayload(anchor = HEADLINE, start = 0, end = 7, style = MarkStyles.STRIKE)), controller.marks())
         assertEquals(HEADLINE, controller.inlineEditingNodeId)
+    }
+
+    @Test
+    fun theMarksMenuTellsScreenReadersWhichMarksAreOn() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        select(0, 7)
+        toggleFromMenu(MarkStyles.HIGHLIGHTER)
+
+        onNodeWithTag("$TOOLBAR-marks").performClick()
+        waitForIdle()
+        // The menu item is the selectable node that holds the label.
+        fun item(style: String) = onNode(isSelectable() and hasAnyDescendant(hasTestTag("$TOOLBAR-mark-choice-$style")), useUnmergedTree = true)
+        item(MarkStyles.HIGHLIGHTER).assertIsSelected()
+        item(MarkStyles.BOX).assertIsNotSelected()
     }
 
     private companion object {

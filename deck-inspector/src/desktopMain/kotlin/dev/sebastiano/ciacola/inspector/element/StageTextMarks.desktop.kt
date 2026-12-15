@@ -57,12 +57,17 @@ internal object StageTextMarks {
         }
     }
 
-    /** The Marks menu: one checkable item per style, with its key from the keymap when it has one. */
+    /**
+     * The Marks menu: one checkable item per style, with its key from the keymap when it has one.
+     * An item that is on is `selected`, so a screen reader says so. Jewel draws nothing for a
+     * selected menu item, so the item also shows the stock check icon, as the timeline View menu does.
+     */
     fun MenuScope.items(isOn: (String) -> Boolean, onToggle: (String) -> Unit) {
         for ((style, name) in styles) {
+            val on = isOn(style)
             selectableItem(
-                selected = false,
-                iconKey = if (isOn(style)) AllIconsKeys.Actions.Checked else null,
+                selected = on,
+                iconKey = if (on) AllIconsKeys.Actions.Checked else null,
                 keybinding = action(style)?.let(StudioKeymap.Default::shortcutText)?.let { setOf(it) },
                 onClick = { onToggle(style) },
             ) {
