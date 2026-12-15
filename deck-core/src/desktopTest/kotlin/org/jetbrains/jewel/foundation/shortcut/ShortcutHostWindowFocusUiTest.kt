@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import java.awt.Panel
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent as AwtKeyEvent
@@ -110,9 +111,10 @@ internal class ShortcutHostWindowFocusUiTest {
         }
     }
 
+    // Tests that drive an offscreen scene run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @OptIn(ExperimentalComposeUiApi::class, InternalJewelApi::class)
     @Test
-    fun `an unfocused modeless dialog sharing the host does not take keys from the focused main window`() {
+    fun `an unfocused modeless dialog sharing the host does not take keys from the focused main window`(): Unit = OffscreenSceneThread.invokeAndWait {
         // Each window has its own scene, so each keeps its own focused node, as two real windows do.
         val mainWindow =
             object : WindowInfo {
@@ -208,7 +210,7 @@ internal class ShortcutHostWindowFocusUiTest {
 
     @OptIn(ExperimentalComposeUiApi::class, InternalJewelApi::class)
     @Test
-    fun `popup overlay overrides focused main window even when popup WindowInfo is unfocused and modeless dialog is open`() {
+    fun `popup overlay overrides focused main window even when popup WindowInfo is unfocused and modeless dialog is open`(): Unit = OffscreenSceneThread.invokeAndWait {
         val mainWindow =
             object : WindowInfo {
                 override var isWindowFocused: Boolean by mutableStateOf(true)
@@ -315,7 +317,7 @@ internal class ShortcutHostWindowFocusUiTest {
 
     @OptIn(ExperimentalComposeUiApi::class, InternalJewelApi::class)
     @Test
-    fun `popup owned by unfocused modeless dialog does not steal commands, claims, or cross-surface handlers from focused main window`() {
+    fun `popup owned by unfocused modeless dialog does not steal commands, claims, or cross-surface handlers from focused main window`(): Unit = OffscreenSceneThread.invokeAndWait {
         val mainWindow =
             object : WindowInfo {
                 override var isWindowFocused: Boolean by mutableStateOf(true)
@@ -422,7 +424,7 @@ internal class ShortcutHostWindowFocusUiTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun `unfocused modeless dialog does not steal raw key claims from focused main window`() {
+    fun `unfocused modeless dialog does not steal raw key claims from focused main window`(): Unit = OffscreenSceneThread.invokeAndWait {
         val mainWindow =
             object : WindowInfo {
                 override var isWindowFocused: Boolean by mutableStateOf(true)
@@ -488,7 +490,7 @@ internal class ShortcutHostWindowFocusUiTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun `clearing active window focus during dispatch resets OnceUntilRelease even when an unfocused dialog keeps subtree focus`() {
+    fun `clearing active window focus during dispatch resets OnceUntilRelease even when an unfocused dialog keeps subtree focus`(): Unit = OffscreenSceneThread.invokeAndWait {
         val mainWindow =
             object : WindowInfo {
                 override var isWindowFocused: Boolean by mutableStateOf(true)

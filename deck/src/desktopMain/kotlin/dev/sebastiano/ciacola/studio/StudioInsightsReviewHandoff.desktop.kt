@@ -11,6 +11,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.DeckTextRendererProvider
@@ -209,6 +210,11 @@ internal fun resolveIssueCaptureThemeName(
     return if (diagnosed != null && diagnosed in document.themes) diagnosed else activeThemeName
 }
 
+/**
+ * Renders one beat of [document] offscreen. The scene runs on the AWT event thread, where Compose
+ * runs its delayed layout-rect callbacks (see [OffscreenSceneThread]); callers on that thread run
+ * it in place.
+ */
 internal fun renderIssueStageBitmapInProcess(
     document: DeckDocument,
     themeName: String,
@@ -219,6 +225,20 @@ internal fun renderIssueStageBitmapInProcess(
     beatIndex: Int,
     widthPx: Int? = null,
     heightPx: Int? = null,
+): ImageBitmap? = OffscreenSceneThread.invokeAndWait {
+    renderIssueStageBitmapOnSceneThread(document, themeName, specimens, assetsRootDir, fontsDir, sceneIndex, beatIndex, widthPx, heightPx)
+}
+
+private fun renderIssueStageBitmapOnSceneThread(
+    document: DeckDocument,
+    themeName: String,
+    specimens: DeckSpecimenRegistry,
+    assetsRootDir: String?,
+    fontsDir: String?,
+    sceneIndex: Int,
+    beatIndex: Int,
+    widthPx: Int?,
+    heightPx: Int?,
 ): ImageBitmap? = runCatching {
     val captureSize = if (widthPx != null && heightPx != null) {
         IntSize(widthPx.coerceAtLeast(1), heightPx.coerceAtLeast(1))

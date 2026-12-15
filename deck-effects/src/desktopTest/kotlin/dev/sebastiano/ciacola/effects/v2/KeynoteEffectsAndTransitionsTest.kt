@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import kotlin.math.abs
 import kotlin.math.max
@@ -179,7 +180,7 @@ class KeynoteEffectsAndTransitionsTest {
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun ensureComposeRegistered() {
+    private fun ensureComposeRegistered() = OffscreenSceneThread.invokeAndWait {
         val scene = ImageComposeScene(width = 1, height = 1, density = Density(1f)) {}
         try {
             scene.render(0L)
@@ -569,7 +570,8 @@ class KeynoteEffectsAndTransitionsTest {
 
     @OptIn(ExperimentalComposeUiApi::class)
     private fun verifyApplyContentEffectComposeModifier() {
-        fun renderModifierFrame(effectId: String, kind: EffectBuildKind, progress: Float): ByteArray {
+        // Offscreen scenes run on the AWT event thread, with Compose's layout-rect callbacks.
+        fun renderModifierFrame(effectId: String, kind: EffectBuildKind, progress: Float): ByteArray = OffscreenSceneThread.invokeAndWait {
             val scene = ImageComposeScene(width = 320, height = 200, density = Density(2f)) {
                 Box(Modifier.fillMaxSize()) {
                     Box(
@@ -583,7 +585,7 @@ class KeynoteEffectsAndTransitionsTest {
             }
             try {
                 scene.render(0L)
-                return readImageRgba(scene.render(16_000_000L))
+                readImageRgba(scene.render(16_000_000L))
             } finally {
                 scene.close()
             }
@@ -725,7 +727,7 @@ class KeynoteEffectsAndTransitionsTest {
             transition: SlideTransitionV2,
             p: Float,
             withContentBadges: Boolean,
-        ): ByteArray {
+        ): ByteArray = OffscreenSceneThread.invokeAndWait {
             val scene = ImageComposeScene(width = w, height = h, density = Density(1f)) {
                 RenderSlideTransitionForTest(
                     transition = transition,
@@ -736,7 +738,7 @@ class KeynoteEffectsAndTransitionsTest {
             try {
                 scene.render(0L)
                 val img = scene.render(16_000_000L)
-                return readImageRgba(img)
+                readImageRgba(img)
             } finally {
                 scene.close()
             }

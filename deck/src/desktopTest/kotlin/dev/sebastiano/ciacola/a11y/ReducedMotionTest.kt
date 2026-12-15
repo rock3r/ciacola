@@ -36,6 +36,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.ScenePreview
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
@@ -332,18 +333,21 @@ class ReducedMotionTest {
             reducedMotion = true,
         )
 
-        val scene = ImageComposeScene(
-            width = 320,
-            height = 180,
-            density = reducedDeck.format.density,
-            coroutineContext = Dispatchers.Unconfined,
-        ) {
-            ScenePreview(reducedDeck, Storyboard.Index(0, 0))
-        }
-        try {
-            scene.render(0L).close()
-        } finally {
-            scene.close()
+        // The scene runs on the AWT event thread, with Compose's layout-rect callbacks.
+        OffscreenSceneThread.invokeAndWait {
+            val scene = ImageComposeScene(
+                width = 320,
+                height = 180,
+                density = reducedDeck.format.density,
+                coroutineContext = Dispatchers.Unconfined,
+            ) {
+                ScenePreview(reducedDeck, Storyboard.Index(0, 0))
+            }
+            try {
+                scene.render(0L).close()
+            } finally {
+                scene.close()
+            }
         }
         assertTrue(observedReduced, "Offscreen ImageComposeScene must observe LocalReducedMotion == true")
 

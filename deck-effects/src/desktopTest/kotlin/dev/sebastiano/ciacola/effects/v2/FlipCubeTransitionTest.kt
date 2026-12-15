@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.TransformOrigin
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -102,7 +103,7 @@ class FlipCubeTransitionTest {
      * returns the colour class along the centre line in the direction of travel: 'A', 'B' or '.'.
      */
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun cubeLine(direction: EffectDirection8, p: Float): String {
+    private fun cubeLine(direction: EffectDirection8, p: Float): String = OffscreenSceneThread.invokeAndWait {
         val w = 320
         val h = 200
         val comp = composeSlideTransition(SlideTransitionV2.Cube(direction, linear), p, Size(w.toFloat(), h.toFloat()))
@@ -123,7 +124,7 @@ class FlipCubeTransitionTest {
             val pixels = scene.render(16_000_000L).toComposeImageBitmap().toPixelMap()
             val vertical = direction == EffectDirection8.BottomToTop || direction == EffectDirection8.TopToBottom
             val n = if (vertical) h else w
-            return buildString {
+            buildString {
                 for (i in 0 until n) {
                     val c = if (vertical) pixels[w / 2, i] else pixels[i, h / 2]
                     append(
@@ -155,9 +156,10 @@ class FlipCubeTransitionTest {
         }
     }
 
+    // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun `cube faces turn away from the viewer, so their far edges are narrower`() {
+    fun `cube faces turn away from the viewer, so their far edges are narrower`(): Unit = OffscreenSceneThread.invokeAndWait {
         val w = 320
         val h = 200
         for (d in listOf(EffectDirection8.RightToLeft, EffectDirection8.LeftToRight, EffectDirection8.BottomToTop, EffectDirection8.TopToBottom)) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
 import kotlin.math.abs
 import kotlin.test.Test
@@ -31,8 +32,9 @@ import org.jetbrains.skia.RuntimeShaderBuilder
 @OptIn(ExperimentalComposeUiApi::class)
 class ContentEffectBuilderReuseTest {
 
+    // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @Test
-    fun `animated content effect creates one shader builder and never recomposes`() {
+    fun `animated content effect creates one shader builder and never recomposes`(): Unit = OffscreenSceneThread.invokeAndWait {
         val progress = mutableFloatStateOf(0.05f)
         var compositions = 0
         val scene = ImageComposeScene(width = 320, height = 200, density = Density(2f)) {
@@ -109,7 +111,8 @@ class ContentEffectBuilderReuseTest {
         }
     }
 
-    private fun renderScene(effect: () -> Modifier, drive: (render: () -> Unit) -> Unit): ByteArray {
+    // Offscreen scenes run on the AWT event thread, with Compose's layout-rect callbacks.
+    private fun renderScene(effect: () -> Modifier, drive: (render: () -> Unit) -> Unit): ByteArray = OffscreenSceneThread.invokeAndWait {
         var time = 0L
         var last: SkiaImage? = null
         val scene = ImageComposeScene(width = 320, height = 200, density = Density(2f)) {
@@ -129,7 +132,7 @@ class ContentEffectBuilderReuseTest {
                 last = scene.render(time)
                 time += 16_666_667L
             }
-            return readImageRgba(last!!)
+            readImageRgba(last!!)
         } finally {
             last?.close()
             scene.close()

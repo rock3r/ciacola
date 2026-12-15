@@ -83,8 +83,9 @@ class DocumentZeroRecompositionPerfTest {
         }
     }
 
+    // Tests that drive an offscreen scene run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @Test
-    fun buildAnimationAndChangeProduceZeroPerFrameNodeRecompositionsAcross24Frames() {
+    fun buildAnimationAndChangeProduceZeroPerFrameNodeRecompositionsAcross24Frames(): Unit = onComposeUiThread {
         val doc = DeckDocument(
             id = "perf-build-test",
             title = "Perf Build Test",
@@ -228,7 +229,7 @@ class DocumentZeroRecompositionPerfTest {
     }
 
     @Test
-    fun textMorphWithRoundedSurfaceProducesZeroPerFrameTextAndNodeRecompositions() {
+    fun textMorphWithRoundedSurfaceProducesZeroPerFrameTextAndNodeRecompositions(): Unit = onComposeUiThread {
         val doc = DeckDocument(
             id = "perf-text-morph",
             title = "Perf Text Morph",
@@ -373,7 +374,7 @@ class DocumentZeroRecompositionPerfTest {
     }
 
     @Test
-    fun magicMoveCrossSlideProducesZeroPerFrameNodeAndOverlayRecompositions() {
+    fun magicMoveCrossSlideProducesZeroPerFrameNodeAndOverlayRecompositions(): Unit = onComposeUiThread {
         val doc = DeckDocument(
             id = "perf-magic-move",
             title = "Perf Magic Move",
@@ -550,7 +551,7 @@ class DocumentZeroRecompositionPerfTest {
     }
 
     @Test
-    fun magicMoveTravellingStackWithUnmatchedChildrenProducesZeroPerFrameRecompositions() {
+    fun magicMoveTravellingStackWithUnmatchedChildrenProducesZeroPerFrameRecompositions(): Unit = onComposeUiThread {
         val doc = DeckDocument(
             id = "perf-magic-move-stack",
             title = "Perf Magic Move Stack",
@@ -715,7 +716,7 @@ class DocumentZeroRecompositionPerfTest {
     }
 
     @Test
-    fun deferredPayloadsAnimateSurfaceConnectorAndImageWithZeroRecompositions() {
+    fun deferredPayloadsAnimateSurfaceConnectorAndImageWithZeroRecompositions(): Unit = onComposeUiThread {
         val tempRoot: File = Files.createTempDirectory("perf-deferred-payloads-assets").toFile()
         val assetsDir = File(tempRoot, "perf-deferred-payloads.assets").apply { mkdirs() }
         val badgePng = BufferedImage(60, 60, BufferedImage.TYPE_INT_ARGB).apply {
@@ -984,7 +985,7 @@ class DocumentZeroRecompositionPerfTest {
     }
 
     @Test
-    fun chartAndZoomZeroRecompositionDuringPlayback() {
+    fun chartAndZoomZeroRecompositionDuringPlayback(): Unit = onComposeUiThread {
         val doc = DeckDocument(
             id = "perf-chart-zoom",
             title = "Perf Chart and Zoom",

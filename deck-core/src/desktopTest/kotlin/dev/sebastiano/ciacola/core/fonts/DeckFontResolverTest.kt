@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.core.fonts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.text.Text
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
@@ -42,11 +43,9 @@ class DeckFontResolverTest {
 
     private val testDensity = Density(2f)
     private val testMeasurer: TextMeasurer by lazy {
-        val scene = ImageComposeScene(width = 1, height = 1, density = Density(1f)) {}
-        try {
-            scene.render(0L)
-        } finally {
-            scene.close()
+        OffscreenSceneThread.invokeAndWait {
+            val scene = ImageComposeScene(width = 1, height = 1, density = Density(1f)) {}
+            try { scene.render(0L) } finally { scene.close() }
         }
         TextMeasurer(
             defaultFontFamilyResolver = createFontFamilyResolver(),
@@ -145,13 +144,11 @@ class DeckFontResolverTest {
         // Obtain the real Compose Desktop FontFamily.Resolver via ImageComposeScene so we test the
         // exact FontListFontFamily lookup + Skia Typeface variation instantiation path used at runtime.
         lateinit var composeResolver: FontFamily.Resolver
-        val probeScene = ImageComposeScene(width = 16, height = 16, density = Density(1f)) {
-            composeResolver = LocalFontFamilyResolver.current
-        }
-        try {
-            probeScene.render()
-        } finally {
-            probeScene.close()
+        OffscreenSceneThread.invokeAndWait {
+            val probeScene = ImageComposeScene(width = 16, height = 16, density = Density(1f)) {
+                composeResolver = LocalFontFamilyResolver.current
+            }
+            try { probeScene.render() } finally { probeScene.close() }
         }
 
         // 1. Hanken Grotesk: wght 100..900 upright + italic
@@ -1110,7 +1107,8 @@ class DeckFontResolverTest {
         assertEquals(sample, decoded)
     }
 
-    private fun renderTextPixels(text: String, style: TextStyle): ByteArray {
+    // Offscreen scenes run on the AWT event thread, with Compose's layout-rect callbacks.
+    private fun renderTextPixels(text: String, style: TextStyle): ByteArray = OffscreenSceneThread.invokeAndWait {
         val width = 320
         val height = 120
         val scene = ImageComposeScene(
@@ -1126,7 +1124,7 @@ class DeckFontResolverTest {
                 Text(text = text, style = style)
             }
         }
-        return try {
+        try {
             val image = scene.render(0L)
             try {
                 val bitmap = Bitmap()

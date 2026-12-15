@@ -11,6 +11,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckTextRendererProvider
@@ -88,27 +89,30 @@ class ShadersVisualBugsRegressionProofTest {
 
         val animatic: Animatic get() = _animatic
 
-        val scene: ImageComposeScene = ImageComposeScene(
-            width = width,
-            height = height,
-            density = Density(1f, 1f),
-            coroutineContext = Dispatchers.Unconfined,
-        ) {
-            _scope = rememberCoroutineScope()
-            val session = RenderSession.forVideo(doc)
-            val storyboard = buildDocumentStoryboard(
-                session = session,
-                config = DocumentRenderConfig(
-                    baseDensity = 1f,
-                    specimens = specimens,
-                ),
-            )
-            CiacolaJewelTheme(isDark = false) {
-                DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
-                    val a = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
-                    _animatic = a
-                    Box(Modifier.fillMaxSize()) {
-                        Easel(a, mode = SceneMode.Preview)
+        // Every scene call runs on the AWT event thread, with Compose's layout-rect callbacks.
+        val scene: ImageComposeScene = OffscreenSceneThread.invokeAndWait {
+            ImageComposeScene(
+                width = width,
+                height = height,
+                density = Density(1f, 1f),
+                coroutineContext = Dispatchers.Unconfined,
+            ) {
+                _scope = rememberCoroutineScope()
+                val session = RenderSession.forVideo(doc)
+                val storyboard = buildDocumentStoryboard(
+                    session = session,
+                    config = DocumentRenderConfig(
+                        baseDensity = 1f,
+                        specimens = specimens,
+                    ),
+                )
+                CiacolaJewelTheme(isDark = false) {
+                    DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
+                        val a = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
+                        _animatic = a
+                        Box(Modifier.fillMaxSize()) {
+                            Easel(a, mode = SceneMode.Preview)
+                        }
                     }
                 }
             }
@@ -118,7 +122,7 @@ class ShadersVisualBugsRegressionProofTest {
             settle(4)
         }
 
-        fun renderStep(stepNanos: Long = 10_000_000L): RenderedFrame {
+        fun renderStep(stepNanos: Long = 10_000_000L): RenderedFrame = OffscreenSceneThread.invokeAndWait {
             clockNanos += stepNanos
             val img = scene.render(clockNanos)
             try {
@@ -128,7 +132,7 @@ class ShadersVisualBugsRegressionProofTest {
                 assertTrue(img.readPixels(bmp, 0, 0), "Failed to read Skia Image pixels")
                 val bytes = bmp.readPixels(info, width * 4, 0, 0) ?: ByteArray(width * height * 4)
                 bmp.close()
-                return RenderedFrame(width, height, bytes)
+                RenderedFrame(width, height, bytes)
             } finally {
                 img.close()
             }
@@ -148,18 +152,18 @@ class ShadersVisualBugsRegressionProofTest {
             assertTrue(job.isCompleted, "Animatic job did not complete within 400 steps")
         }
 
-        fun jumpAndSettle(index: Storyboard.Index): RenderedFrame {
+        fun jumpAndSettle(index: Storyboard.Index): RenderedFrame = OffscreenSceneThread.invokeAndWait {
             val job = _scope.launch { _animatic.jumpTo(index) }
             drainJob(job)
-            return settle(4)
+            settle(4)
         }
 
-        fun seekSegment(fromStateIndex: Int, fraction: Float): RenderedFrame {
+        fun seekSegment(fromStateIndex: Int, fraction: Float): RenderedFrame = OffscreenSceneThread.invokeAndWait {
             val job = _scope.launch {
                 _animatic.seekToSegment(fromStateIndex, fraction, rebuildScene = true)
             }
             drainJob(job)
-            return renderStep(1_000_000L)
+            renderStep(1_000_000L)
         }
 
         fun valueStateIndex(sceneIdx: Int, beatIdx: Int): Int =
@@ -180,9 +184,7 @@ class ShadersVisualBugsRegressionProofTest {
                 it.sceneIndex == sceneIdx && it.isBoundaryStart
             }.stateIndex
 
-        override fun close() {
-            scene.close()
-        }
+        override fun close() = OffscreenSceneThread.invokeAndWait { scene.close() }
     }
 
     private fun measureInk(

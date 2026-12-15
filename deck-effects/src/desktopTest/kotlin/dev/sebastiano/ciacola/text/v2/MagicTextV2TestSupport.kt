@@ -10,6 +10,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
 import dev.sebastiano.ciacola.core.fonts.ClasspathFontResourceLoader
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
@@ -35,12 +36,15 @@ internal object MagicTextV2TestSupport {
     @OptIn(ExperimentalComposeUiApi::class)
     fun ensureComposeRegistered() {
         if (composeRegistered) return
-        val scene = ImageComposeScene(width = 1, height = 1, density = Density(1f)) {}
-        try {
-            scene.render(0L)
-            composeRegistered = true
-        } finally {
-            scene.close()
+        // Offscreen scenes run on the AWT event thread, with Compose's layout-rect callbacks.
+        OffscreenSceneThread.invokeAndWait {
+            val scene = ImageComposeScene(width = 1, height = 1, density = Density(1f)) {}
+            try {
+                scene.render(0L)
+                composeRegistered = true
+            } finally {
+                scene.close()
+            }
         }
     }
 

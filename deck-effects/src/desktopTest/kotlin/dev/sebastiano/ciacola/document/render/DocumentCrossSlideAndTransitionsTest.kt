@@ -443,8 +443,9 @@ class DocumentCrossSlideAndTransitionsTest {
         }
     }
 
+    // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @Test
-    fun concurrentScenePreviewNeverClobbersLiveEaselSceneZIndexAndLegacySlideLayersUnchanged() {
+    fun concurrentScenePreviewNeverClobbersLiveEaselSceneZIndexAndLegacySlideLayersUnchanged(): Unit = onComposeUiThread {
         // 1. Concurrent Easel (mid-Reveal AOverB) + ScenePreview sharing the SAME Storyboard!
         val doc = DeckDocument(
             id = "concurrent-preview",

@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.decks
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import dev.sebastiano.ciacola.studio.StudioPlaybackPerformanceTracker
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.awt.EventQueue
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.charset.StandardCharsets
@@ -243,17 +245,23 @@ class DeckPlaybackPerformanceIntegrationTest {
 
     @Test
     fun gpuPlaybackRendererFallsBackToRasterWhenNoContext() {
+        val composedOnEventThread = mutableListOf<Boolean>()
         val selection = createPlaybackFrameRenderer(
             requested = PlaybackBackend.Gpu,
             widthPx = 64,
             heightPx = 64,
             density = androidx.compose.ui.unit.Density(1f),
             gpuContextFactory = { error("no GPU here") },
-        ) {}
+        ) {
+            SideEffect { composedOnEventThread += EventQueue.isDispatchThread() }
+        }
         selection.renderer.use { renderer ->
+            renderer.hasInvalidations()
             renderer.renderFrame(0L)
             assertEquals("raster", renderer.label)
         }
+        // The raster scene races Compose's event-thread layout callbacks unless it runs there too.
+        assertTrue(composedOnEventThread.isNotEmpty() && composedOnEventThread.all { it }, "$composedOnEventThread")
         assertTrue(selection.fallbackReason.orEmpty().contains("no GPU here"), selection.fallbackReason.toString())
         assertEquals(PlaybackBackend.Gpu, PlaybackBackend.parse(" GPU "))
     }

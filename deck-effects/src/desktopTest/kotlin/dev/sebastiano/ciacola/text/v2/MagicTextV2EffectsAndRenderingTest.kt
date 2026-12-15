@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
 import com.sun.management.ThreadMXBean
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.text.magic.MorphBy as MagicMorphBy
 import dev.sebastiano.ciacola.EffectCall
 import dev.sebastiano.ciacola.StyledText
@@ -114,11 +115,12 @@ class MagicTextV2EffectsAndRenderingTest {
         config: MagicTextV2Config,
         density: Density,
         captureMidRgba: Boolean = false,
-    ): ProductionRunResult = if (gpu == null) {
-        runProductionSceneOn(fixtureName, backend, null, frames, config, density, captureMidRgba)
-    } else {
-        gpu.withDirectContext { ctx ->
-            runProductionSceneOn(fixtureName, backend, ctx, frames, config, density, captureMidRgba)
+    ): ProductionRunResult = OffscreenSceneThread.invokeAndWait {
+        // The scene runs on the AWT event thread, where Compose runs its layout-rect callbacks.
+        if (gpu == null) {
+            runProductionSceneOn(fixtureName, backend, null, frames, config, density, captureMidRgba)
+        } else {
+            gpu.withDirectContext { ctx -> runProductionSceneOn(fixtureName, backend, ctx, frames, config, density, captureMidRgba) }
         }
     }
 
@@ -1292,18 +1294,16 @@ class MagicTextV2EffectsAndRenderingTest {
             for (elapsed in listOf(0f, 400f, 800f)) {
                 var measured = IntSize.Zero
                 val sampleMorph = wrappedMorph.copy(elapsedMs = elapsed)
-                val scene = ImageComposeScene(width = 1280, height = 720, density = density) {
-                    renderer.TextNode(
-                        content = { sampleMorph },
-                        modifier = Modifier.onSizeChanged { measured = it },
-                        config = config,
-                    )
-                }
-                try {
-                    scene.render(0L)
-                    sizes += measured
-                } finally {
-                    scene.close()
+                OffscreenSceneThread.invokeAndWait {
+                    val scene = ImageComposeScene(width = 1280, height = 720, density = density) {
+                        renderer.TextNode(content = { sampleMorph }, modifier = Modifier.onSizeChanged { measured = it }, config = config)
+                    }
+                    try {
+                        scene.render(0L)
+                        sizes += measured
+                    } finally {
+                        scene.close()
+                    }
                 }
             }
             assertTrue(

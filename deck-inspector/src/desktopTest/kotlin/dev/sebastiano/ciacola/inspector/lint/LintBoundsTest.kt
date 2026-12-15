@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,8 +35,9 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class LintBoundsTest {
 
+    // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @Test
-    fun centeredSubtitleOnScaledFixedSizeStageMapsAccuratelyInside1920x1080() {
+    fun centeredSubtitleOnScaledFixedSizeStageMapsAccuratelyInside1920x1080(): Unit = OffscreenSceneThread.invokeAndWait {
         var stageRootCoords: LayoutCoordinates? = null
         // Viewport is 768x432 (0.4x of 1920x1080), mirroring a live Studio preview pane where
         // FixedSize scales a 1920x1080 Density(2f) stage down to fit the viewport.

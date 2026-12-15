@@ -32,6 +32,7 @@ import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.ScenePreview
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.rememberAnimatic
@@ -710,7 +711,8 @@ class DeckClockAndSpecimensTest {
         assertFalse(probeExporter.isExporting)
 
         @OptIn(ExperimentalComposeUiApi::class)
-        fun runVideoSession(): Pair<List<ByteArray>, List<Long>> {
+        // The scene runs on the AWT event thread, with Compose's layout-rect callbacks.
+        fun runVideoSession(): Pair<List<ByteArray>, List<Long>> = OffscreenSceneThread.invokeAndWait {
             val session = RenderSession.forVideo(exportDoc)
             val loopTrace = mutableListOf<Long>()
             val frames = mutableListOf<ByteArray>()
@@ -768,7 +770,7 @@ class DeckClockAndSpecimensTest {
                 bitmap.close()
                 scene.close()
             }
-            return frames to loopTrace
+            frames to loopTrace
         }
 
         val (frames1, trace1) = runVideoSession()
