@@ -259,7 +259,8 @@ internal object StageTextFormatOps {
         return if (allBuilds) {
             RichTextFormatEdits.formatBlockOnAllBeats(doc, slideId, nodeId, format, roles)
         } else {
-            RichTextFormatEdits.formatTextNode(doc, slideId, nodeId, beat, 0, payload.value.plainText.length, format, roles(payload))
+            // A whole-block edit, also on empty text: the block keeps the format for text typed later.
+            RichTextFormatEdits.formatBlockAt(doc, slideId, nodeId, beat, format, roles(payload))
         }
     }
 }

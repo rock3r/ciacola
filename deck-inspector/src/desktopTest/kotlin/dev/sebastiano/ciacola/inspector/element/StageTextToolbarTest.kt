@@ -125,6 +125,26 @@ class StageTextToolbarTest {
     }
 
     @Test
+    fun anEmptySelectedTextKeepsEachBlockFormatForTheTextTypedLater() = runComposeUiTest {
+        val controller = controller(text = RichTextValue.Plain(""))
+        controller.selectNode("s1:headline")
+        assertTrue(StageTextFormatOps.applyToBlock(controller, TextFormat.Font("JetBrains Mono")))
+        assertTrue(StageTextFormatOps.applyToBlock(controller, TextFormat.Size(64.0)))
+        assertTrue(StageTextFormatOps.applyToBlock(controller, TextFormat.Color("accent")))
+        assertTrue(StageTextFormatOps.toggleBlock(controller, TextFormatToggle.Bold))
+        assertTrue(StageTextFormatOps.toggleBlock(controller, TextFormatToggle.Italic))
+        val block = TextPayload(value = RichTextValue.Plain(""), weight = 700, italic = true, color = "accent", size = 64.0, font = "JetBrains Mono")
+        assertEquals(block, controller.headline(), "each format is a block attribute of the empty text")
+
+        // Text typed later in the editor carries them.
+        openEditor(controller)
+        typeAtCaret("Hi")
+        keys { pressKey(Key.Escape) }
+        assertNull(controller.inlineEditingNodeId)
+        assertEquals(block.copy(value = RichTextValue.Plain("Hi")), controller.headline())
+    }
+
+    @Test
     fun aBlockToggleOverMixedTextTurnsTheFormatOnForAllOfIt() {
         val controller = controller(text = RichTextValue.Runs(listOf(TextRun(text = "Hello", italic = true), TextRun(text = " world"))))
         controller.selectNode("s1:headline")

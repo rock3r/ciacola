@@ -190,6 +190,20 @@ object RichTextFormatEdits {
         role: TextRoleBase = TextRoleBase(),
     ): DeckDocument = patchTextNode(document, slideId, nodeId, beat) { applyToRange(it, start, end, format, role) }
 
+    /**
+     * Applies [format] to the whole block of [nodeId] at [beat] ([applyToBlock]), also when its text is
+     * empty: the block fields keep the format for text typed later. Returns [document] itself when
+     * nothing changes.
+     */
+    fun formatBlockAt(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        beat: Int,
+        format: TextFormat,
+        role: TextRoleBase = TextRoleBase(),
+    ): DeckDocument = patchTextNode(document, slideId, nodeId, beat) { applyToBlock(it, format, role) }
+
     /** Writes the text fields that [transform] changes on [nodeId] at [beat]. Returns [document] itself when nothing changes. */
     private fun patchTextNode(
         document: DeckDocument,

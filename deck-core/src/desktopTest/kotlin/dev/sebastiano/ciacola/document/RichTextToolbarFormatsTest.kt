@@ -74,6 +74,28 @@ class RichTextToolbarFormatsTest {
         }
     }
 
+    @Test
+    fun `a whole-block format on one build step also formats empty text and is unchanged on other text`() {
+        val formats = listOf(TextFormat.Font("JetBrains Mono"), TextFormat.Size(64.0), TextFormat.Color("accent"), TextFormat.Bold(true), TextFormat.Italic(true))
+        val empty = deck(TextPayload(value = RichTextValue.Plain("")), beats = 1)
+        val formatted = formats.fold(empty) { doc, format -> RichTextFormatEdits.formatBlockAt(doc, "s1", "t", beat = 0, format = format) }
+        val text = formatted.slides.single().nodes.single().text!!
+        assertEquals(TextPayload(value = RichTextValue.Plain(""), weight = 700, italic = true, color = "accent", size = 64.0, font = "JetBrains Mono"), text)
+
+        // On text, it is the same as formatting the range over the whole text.
+        val partly = deck(partlyBold, beats = 2)
+        val length = partlyBold.value.plainText.length
+        for (beat in 0..1) {
+            for (format in formats) {
+                assertEquals(
+                    RichTextFormatEdits.formatTextNode(partly, "s1", "t", beat, 0, length, format),
+                    RichTextFormatEdits.formatBlockAt(partly, "s1", "t", beat, format),
+                    "$format on build step $beat",
+                )
+            }
+        }
+    }
+
     private fun deck(text: TextPayload, beats: Int) = DeckDocument(
         id = "toolbar-formats",
         defaultTheme = "dark",
