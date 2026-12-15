@@ -84,6 +84,32 @@ class SkslCompileLogTest {
     }
 
     @Test
+    fun `two shader ids with the same broken source each log once`() {
+        compileOrGetSkslEffect(brokenSksl, name = "test:first-id")
+        compileOrGetSkslEffect(brokenSksl, name = "test:second-id")
+        compileOrGetSkslEffect(brokenSksl, name = "test:first-id")
+        compileOrGetSkslEffect(brokenSksl, name = "test:second-id")
+
+        val lines = compileLines()
+        assertEquals(2, lines.size, "Expected one warning per shader id, got:\n$lines")
+        assertEquals(1, lines.count { "SkSL shader 'test:first-id'" in it }, lines.toString())
+        assertEquals(1, lines.count { "SkSL shader 'test:second-id'" in it }, lines.toString())
+    }
+
+    @Test
+    fun `validating first does not hide the later named warning`() {
+        validateSkslShader(brokenSksl)
+        compileOrGetSkslEffect(brokenSksl, name = "test:after-validate")
+        compileOrGetSkslEffect(brokenSksl, name = "test:after-validate")
+
+        val lines = compileLines()
+        val tag = SkslCompileLog.sourceTag(brokenSksl)
+        assertEquals(2, lines.size, "Expected the hash warning and the named warning, got:\n$lines")
+        assertEquals(1, lines.count { "SkSL shader '$tag'" in it }, lines.toString())
+        assertEquals(1, lines.count { "SkSL shader 'test:after-validate'" in it }, lines.toString())
+    }
+
+    @Test
     fun `a shader without a name is logged by a hash of its source`() {
         compileOrGetSkslEffect(brokenSksl)
 

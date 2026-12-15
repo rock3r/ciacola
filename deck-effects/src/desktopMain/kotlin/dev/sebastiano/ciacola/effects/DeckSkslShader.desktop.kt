@@ -59,14 +59,21 @@ internal object CompiledDeckSkslCache {
     }
 
     fun getOrCompile(sksl: String, name: String?): Result<RuntimeEffect> {
-        var freshFailure: Throwable? = null
+        var fresh = false
         val result = synchronized(lock) {
             cache[sksl] ?: runCatching { RuntimeEffect.makeForShader(sksl) }.also { compiled ->
                 cache[sksl] = compiled
-                freshFailure = compiled.exceptionOrNull()
+                fresh = true
             }
         }
-        freshFailure?.let { SkslCompileLog.failed(name ?: SkslCompileLog.sourceTag(sksl), it) }
+        val failure = result.exceptionOrNull() ?: return result
+        // The cache is keyed by source, so a cached failure can reach a caller with a name that
+        // was never logged. A named caller always reports; the log drops repeats of a name and
+        // error. An unnamed caller reports only a fresh failure, so a cache hit never hashes.
+        when {
+            name != null -> SkslCompileLog.failed(name, failure)
+            fresh -> SkslCompileLog.failed(SkslCompileLog.sourceTag(sksl), failure)
+        }
         return result
     }
 
