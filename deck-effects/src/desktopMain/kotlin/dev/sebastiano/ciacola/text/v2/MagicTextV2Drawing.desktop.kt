@@ -22,7 +22,6 @@ import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.LiquidDistortionFilter
 import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.effects.v2.PieceContext
-import dev.sebastiano.ciacola.effects.v2.skiaMatrix
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -415,6 +414,7 @@ internal object MagicTextV2Drawing {
             return
         }
 
+        val batch = beginBatch()
         for (i in 0 until timings.size) {
             val timing = timings[i]
             val piece = timing.piece
@@ -441,8 +441,20 @@ internal object MagicTextV2Drawing {
                 args = eff.args,
                 curve = eff.curve ?: timing.curve,
             )
-            drawPieceWithLayerState(piece, layerState)
+            batch.draw(piece.layout, piece.originX, piece.originY, layerState, piece.verifiedInkBounds, null)
         }
+        batch.end()
+    }
+
+    /** This thread's [PieceLayerBatch], started on this scope's canvas. */
+    private fun DrawScope.beginBatch(): PieceLayerBatch {
+        val batch = PieceLayerBatch.get()
+        drawIntoCanvas { canvas ->
+            batch.begin(canvas) { layout, originX, originY, state, ink, override, allowTint ->
+                drawLayoutWithLayerState(layout, originX, originY, state, ink, override, allowTint)
+            }
+        }
+        return batch
     }
 
     /**
@@ -470,6 +482,7 @@ internal object MagicTextV2Drawing {
         val whole = plan.partition.wholeLayout
         val textBounds = Rect(0f, 0f, whole.size.width.toFloat(), whole.size.height.toFloat())
 
+        val batch = beginBatch()
         for (i in 0 until count) {
             val timing = timings[i]
             val piece = timing.piece
@@ -501,7 +514,7 @@ internal object MagicTextV2Drawing {
                 AxisPiecePainter.prepare(piece, layerState.axisOffsets, this, config.fontResolver, layerState.scramble)
             }
             if (axisPaint == null) {
-                drawPieceWithLayerState(piece, layerState)
+                batch.draw(piece.layout, piece.originX, piece.originY, layerState, piece.verifiedInkBounds, null)
             } else {
                 // Varying an axis or scrambling changes the ink, so the verified rest bounds no longer
                 // apply. Bound the layer generously instead of leaving it unbounded: a full-stage layer
@@ -509,16 +522,10 @@ internal object MagicTextV2Drawing {
                 val w = piece.layout.size.width.toFloat()
                 val h = piece.layout.size.height.toFloat()
                 val padX = maxOf(h, w * 0.5f)
-                drawLayoutWithLayerState(
-                    layout = piece.layout,
-                    originX = piece.originX,
-                    originY = piece.originY,
-                    state = layerState,
-                    verifiedInkBounds = SkiaRect.makeLTRB(-padX, -h, w + padX, h * 2f),
-                    paintOverride = axisPaint,
-                )
+                batch.draw(piece.layout, piece.originX, piece.originY, layerState, SkiaRect.makeLTRB(-padX, -h, w + padX, h * 2f), axisPaint)
             }
         }
+        batch.end()
     }
 
     private fun DrawScope.drawDissolveBuildFrame(
@@ -830,6 +837,7 @@ internal object MagicTextV2Drawing {
         state: LayerState,
         verifiedInkBounds: SkiaRect? = null,
         paintOverride: PieceGlyphRuns? = null,
+        allowTint: Boolean = true,
     ) {
         val alpha = state.alpha.coerceIn(0f, 1f)
         if (alpha <= 0.0005f) return
@@ -841,17 +849,10 @@ internal object MagicTextV2Drawing {
 
         val pieceW = layout.size.width.toFloat().coerceAtLeast(1f)
         val pieceH = layout.size.height.toFloat().coerceAtLeast(1f)
-        val pivotX = pieceW * state.transformOrigin.pivotFractionX
-        val pivotY = pieceH * state.transformOrigin.pivotFractionY
 
         val needsLayer = alpha < 0.999f || state.blurRadiusPx > 0.05f || state.colorMatrix != null ||
             state.distortion != null
         val perspective = state.perspective
-        val hasTransform = state.translationX != 0f ||
-            state.translationY != 0f ||
-            state.scaleX != 1f ||
-            state.scaleY != 1f ||
-            state.rotationZ != 0f
 
         drawIntoCanvas { canvas ->
             val native = canvas.nativeCanvas
@@ -870,23 +871,7 @@ internal object MagicTextV2Drawing {
                         true,
                     )
                 }
-                if (perspective != null) {
-                    // In-plane rotation and scale first, then the 3D placement, which also carries the
-                    // translation so it shrinks with depth like the piece does.
-                    native.translate(originX + pivotX, originY + pivotY)
-                    native.concat(perspective.skiaMatrix(state.translationX, state.translationY))
-                    if (state.rotationZ != 0f) native.rotate(state.rotationZ)
-                    if (state.scaleX != 1f || state.scaleY != 1f) native.scale(state.scaleX, state.scaleY)
-                    native.translate(-pivotX, -pivotY)
-                } else {
-                    native.translate(originX + state.translationX, originY + state.translationY)
-                }
-                if (perspective == null && hasTransform && (state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f)) {
-                    native.translate(pivotX, pivotY)
-                    if (state.rotationZ != 0f) native.rotate(state.rotationZ)
-                    if (state.scaleX != 1f || state.scaleY != 1f) native.scale(state.scaleX, state.scaleY)
-                    native.translate(-pivotX, -pivotY)
-                }
+                PieceTransform.apply(native, state, originX, originY, pieceW, pieceH)
 
                 when (val clip = state.clip) {
                     EffectClip.None -> Unit
@@ -911,7 +896,7 @@ internal object MagicTextV2Drawing {
                 }
                 if (!needsLayer) {
                     TextGlyphPainter.paint(canvas, layout, state.glyphPaint, originX, originY, verifiedInkBounds, paintOverride)
-                } else if (colorMatrix != null &&
+                } else if (colorMatrix != null && allowTint &&
                     PieceTint.draw(canvas, layout, verifiedInkBounds, colorMatrix, alpha, reusableLayerPaint.get())
                 ) {
                     // Drawn from a cached raster with the matrix as a colour filter: no layer per piece.

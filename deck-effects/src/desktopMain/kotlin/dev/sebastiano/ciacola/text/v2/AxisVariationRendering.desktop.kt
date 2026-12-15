@@ -423,82 +423,78 @@ internal object AxisPiecePainter {
         val firstSwapped = if (swapped == 0) Int.MAX_VALUE else candidates[candidates.size - swapped]
         // Resolved once per frame: a handful of families, each looked up by name.
         val swapFaces = if (swapped == 0) emptyList() else scramble.fonts.map(swapFace)
-        val layout = piece.layout
-        val cells = Array(raw.length) { layout.getBoundingBox(it) }
+        val cells = GlyphMetricsCache.cells(piece.layout)
         val alpha = (argb ushr 24) and 0xFF
         val dimArgb = (((alpha * scramble.dim.coerceIn(0f, 1f)) + 0.5f).toInt().coerceIn(0, 255) shl 24) or (argb and 0xFFFFFF)
-
-        return PieceGlyphRuns paint@{ canvas, stroke ->
-            SkiaFont(typeface, sizePx).use { font ->
+        val substitutes = ScrambleGlyphs.cached(typeface, scramble.characters)
+            ?: SkiaFont(typeface, sizePx).use { font ->
                 configure(font, raster)
-                val substitutes = ScrambleGlyphs.available(font, typeface, scramble.characters)
-                SkiaPaint().use { paint ->
-                    paint.isAntiAlias = true
-                    for (i in raw.indices) {
-                        val c = raw[i]
-                        if (c.isWhitespace()) continue
-                        val cell = cells[i]
-                        val isScrambled = i >= firstScrambled && substitutes.isNotEmpty()
-                        val swapTypeface = if (i >= firstSwapped) swapFaces.getOrNull(scramble.fontIndex(i)) else null
-                        val drawFont = if (swapTypeface != null && swapTypeface !== typeface) {
-                            SkiaFont(swapTypeface, sizePx).also { configure(it, raster) }
-                        } else {
-                            font
-                        }
-                        try {
-                            var glyph = if (isScrambled) {
-                                substitutes.pickFitting(cell.width / sizePx) { scramble.substituteIndex(i, it) }
-                            } else {
-                                drawFont.getUTF32Glyph(c.code)
-                            }
-                            var glyphFont = drawFont
-                            if (drawFont !== font && glyph.toInt() == 0) {
-                                glyph = font.getUTF32Glyph(c.code)
-                                glyphFont = font
-                            } else if (drawFont !== font && isScrambled) {
-                                // Substitute ids come from the piece's own face.
-                                glyphFont = font
-                            }
-                            val isSubstituted = isScrambled || glyphFont !== font
-                            var baselineY = baselineLocal
-                            if (glyphFont !== font) {
-                                // Families differ in proportions and in where they sit on the
-                                // baseline: match the swapped glyph's ink height and ink bottom to
-                                // the piece's own glyph for the same character.
-                                val own = font.getBounds(shortArrayOf(font.getUTF32Glyph(c.code)))[0]
-                                val swapped = glyphFont.getBounds(shortArrayOf(glyph))[0]
-                                if (own.height > 0f && swapped.height > 0f) {
-                                    val scale = quantizeScale((own.height / swapped.height).coerceIn(MIN_SWAP_SCALE, MAX_SWAP_SCALE))
-                                    glyphFont.size = sizePx * scale
-                                    baselineY += own.bottom - swapped.bottom * scale
-                                }
-                            }
-                            val advance = glyphFont.getWidths(shortArrayOf(glyph))[0]
-                            // A substitute wider than the cell it replaces (W, M, @ in place of an i,
-                            // or a wider family) is condensed to fit, so neighbours never overlap.
-                            // Rounded down to a few steps: each distinct scale is its own glyph cache
-                            // entry, and a per-cell scale would churn that cache every frame.
-                            val squeeze = if (isSubstituted && advance > cell.width && cell.width > 0f) {
-                                (floor(cell.width / advance * SCALE_STEPS) / SCALE_STEPS).coerceAtLeast(1f / SCALE_STEPS)
-                            } else {
-                                1f
-                            }
-                            glyphFont.scaleX = squeeze
-                            // Locked glyphs sit where the paragraph put them unless an axis changed their
-                            // advance; substitutes and varied glyphs centre in the resting cell.
-                            val x = if (!isSubstituted && !moved) cell.left else cell.left + (cell.width - advance * squeeze) / 2f
-                            val blob = TextBlob.makeFromPos(shortArrayOf(glyph), arrayOf(Point(x, baselineY)), glyphFont)
-                            glyphFont.scaleX = 1f
-                            if (blob == null) continue
-                            PieceGlyphRuns.drawBlob(canvas, blob, if (isScrambled) dimArgb else argb, stroke, fill = paint)
-                            blob.close()
-                        } finally {
-                            if (drawFont !== font) drawFont.close()
-                        }
-                    }
-                }
+                ScrambleGlyphs.available(font, typeface, scramble.characters)
+            }
+
+        // Face 0 is the piece's own; swapped families follow, each once.
+        val faces = ArrayList<SkiaTypeface>(1 + swapFaces.size)
+        faces += typeface
+        val swapIndex = IntArray(swapFaces.size) { k ->
+            val face = swapFaces[k]
+            when {
+                face == null || face === typeface -> 0
+                else -> faces.indexOfFirst { it === face }.takeIf { it >= 0 } ?: faces.size.also { faces += face }
             }
         }
+        val placed = ScrambleGlyphPlacement.Builder(faces, raster, raw.length)
+        for (i in raw.indices) {
+            val c = raw[i]
+            if (c.isWhitespace()) continue
+            val cell = cells[i]
+            val isScrambled = i >= firstScrambled && substitutes.isNotEmpty()
+            val swapFace = if (i >= firstSwapped) swapIndex.getOrNull(scramble.fontIndex(i)) ?: 0 else 0
+            var glyph = if (isScrambled) {
+                substitutes.pickFitting(cell.width / sizePx) { scramble.substituteIndex(i, it) }
+            } else {
+                faces[swapFace].getUTF32Glyph(c.code)
+            }
+            var glyphFace = swapFace
+            if (swapFace != 0 && glyph.toInt() == 0) {
+                glyph = typeface.getUTF32Glyph(c.code)
+                glyphFace = 0
+            } else if (swapFace != 0 && isScrambled) {
+                // Substitute ids come from the piece's own face.
+                glyphFace = 0
+            }
+            val isSubstituted = isScrambled || glyphFace != 0
+            var baselineY = baselineLocal
+            var glyphSize = sizePx
+            if (glyphFace != 0) {
+                // Families differ in proportions and in where they sit on the baseline: match the
+                // swapped glyph's ink height and ink bottom to the piece's own glyph for the same
+                // character.
+                val own = GlyphMetricsCache.metrics(typeface, sizePx, raster, typeface.getUTF32Glyph(c.code))
+                val swappedInk = GlyphMetricsCache.metrics(faces[glyphFace], sizePx, raster, glyph)
+                val ownHeight = own[3] - own[1]
+                val swappedHeight = swappedInk[3] - swappedInk[1]
+                if (ownHeight > 0f && swappedHeight > 0f) {
+                    val scale = quantizeScale((ownHeight / swappedHeight).coerceIn(MIN_SWAP_SCALE, MAX_SWAP_SCALE))
+                    glyphSize = sizePx * scale
+                    baselineY += own[3] - swappedInk[3] * scale
+                }
+            }
+            val advance = GlyphMetricsCache.metrics(faces[glyphFace], glyphSize, raster, glyph)[4]
+            // A substitute wider than the cell it replaces (W, M, @ in place of an i, or a wider
+            // family) is condensed to fit, so neighbours never overlap. Rounded down to a few
+            // steps: each distinct scale is its own glyph cache entry, and a per-cell scale would
+            // churn that cache every frame.
+            val squeeze = if (isSubstituted && advance > cell.width && cell.width > 0f) {
+                (floor(cell.width / advance * SCALE_STEPS) / SCALE_STEPS).coerceAtLeast(1f / SCALE_STEPS)
+            } else {
+                1f
+            }
+            // Locked glyphs sit where the paragraph put them unless an axis changed their advance;
+            // substitutes and varied glyphs centre in the resting cell.
+            val x = if (!isSubstituted && !moved) cell.left else cell.left + (cell.width - advance * squeeze) / 2f
+            placed.add(glyphFace, glyph, glyphSize, squeeze, x, baselineY, if (isScrambled) dimArgb else argb)
+        }
+        return placed.build()
     }
 
     /** Bounds on how far a swapped family's glyph is scaled to match the piece's own ink height. */
@@ -691,6 +687,10 @@ internal object ScrambleGlyphs {
         synchronized(lock) { singleGlyphs[key] = glyph ?: NOT_SINGLE }
         return glyph
     }
+
+    /** The substitutes [available] found earlier for [typeface] and [characters], if any. */
+    fun cached(typeface: SkiaTypeface, characters: String): GlyphSet? =
+        synchronized(lock) { cache[typeface.uniqueId to characters] }
 
     fun available(font: SkiaFont, typeface: SkiaTypeface, characters: String): GlyphSet {
         val key = typeface.uniqueId to characters
