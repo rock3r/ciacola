@@ -8,7 +8,9 @@ import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -36,8 +38,9 @@ data class GoogleFontEmbedResult(val fonts: List<EmbeddedGoogleFont>, val commit
  * deck in one [DeckDocumentStore] edit, so one undo removes them. Undo leaves the copied files in
  * place, so redo needs no download.
  *
- * Fonts are never subset or changed. When any step fails, the embedder removes the folders it
- * created or put back the ones it replaced, so the deck is as it was.
+ * Fonts are never subset or changed, and a font folder that is already in the deck is never changed
+ * or deleted, so undo always finds the files that the earlier document names. When any step fails,
+ * the embedder removes the folders it created, so the deck is as it was.
  */
 class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
     /**
@@ -112,14 +115,12 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
                     throw GoogleFontsException(GoogleFontsException.Reason.Rejected, error.message ?: "The fonts cannot be applied to this deck.", error)
                 }
                 if (after == before) {
-                    installs.forEach { it.keep() }
                     return GoogleFontEmbedResult(fonts, committed = false)
                 }
                 if (!store.edit(label) { GoogleFontDeckEdit.apply(it, declarations, roles, themeName) }) {
                     val reason = store.lastRejectedEditErrors.firstOrNull()?.message ?: "the deck is read-only or the result would not load"
                     throw GoogleFontsException(GoogleFontsException.Reason.Rejected, "The deck did not accept the fonts: $reason")
                 }
-                installs.forEach { it.keep() }
                 return GoogleFontEmbedResult(fonts, committed = true)
             } catch (error: Throwable) {
                 discard()
@@ -127,16 +128,19 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
             }
         }
 
-        /** Removes the folders [prepare] created and puts back the ones it replaced. */
+        /** Removes the folders [prepare] created. Folders that were already there are left as they were. */
         fun discard() {
             installs.asReversed().forEach { it.rollBack() }
         }
     }
 
     /**
-     * Copies the files of [cached] to `<deckId>.assets/fonts/<slug>/` and builds the declarations. A
-     * folder that already holds exactly these files is reused; one with other files is replaced as
-     * a whole, and kept aside until the edit is committed.
+     * Copies the files of [cached] to `<deckId>.assets/fonts/<slug>/` and builds the declarations.
+     *
+     * A folder that already holds exactly these files is reused. The embedder never changes or
+     * deletes a folder that is already there, because the deck's undo history can still point at its
+     * files. When `<slug>/` holds other files, the family goes to the first free folder of
+     * `<slug>-<revision>/`, `<slug>-<revision>-2/`, and so on.
      */
     @OptIn(ExperimentalPathApi::class)
     private fun install(cached: CachedGoogleFont, location: GoogleFontsDeckLocation): Install {
@@ -145,18 +149,32 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
         val assets = GoogleFontsPathGuard.resolveInside(deckDir, "${GoogleFontsPathGuard.requireDeckId(location.deckId)}.assets")
         val fontsRoot = GoogleFontsPathGuard.resolveInside(createDirectories(assets), FONTS_DIR_NAME)
         createDirectories(fontsRoot)
-        val target = GoogleFontsPathGuard.resolveInside(fontsRoot, slug)
         val wanted = cached.manifest.fonts + cached.manifest.license
-        val declarations = declarationsFor(cached, slug)
-        val font = EmbeddedGoogleFont(cached.family, target, declarations, cached.fromNetwork)
-
-        val matches = Files.isDirectory(target) && wanted.all { entry ->
-            runCatching { verifyFile(GoogleFontsPathGuard.resolveInside(target, entry.name), entry, isFont = entry != cached.manifest.license) }
+        fun holdsExactly(dir: Path) = wanted.all { entry ->
+            runCatching { verifyFile(GoogleFontsPathGuard.resolveInside(dir, entry.name), entry, isFont = entry != cached.manifest.license) }
                 .getOrDefault(false)
         }
-        if (matches) return Install(font, created = null, backup = null)
 
-        val staging = GoogleFontsPathGuard.resolveInside(fontsRoot, ".$slug.partial-${UUID.randomUUID()}")
+        val revision = cached.manifest.revision.take(REVISION_SUFFIX_LENGTH)
+        val candidates = sequenceOf(slug, "$slug-$revision") + (2..MAX_FOLDER_ATTEMPTS).asSequence().map { "$slug-$revision-$it" }
+        var folder: String? = null
+        for (name in candidates) {
+            val dir = GoogleFontsPathGuard.resolveInside(fontsRoot, name)
+            if (Files.isDirectory(dir) && holdsExactly(dir)) {
+                return Install(EmbeddedGoogleFont(cached.family, dir, declarationsFor(cached, name), cached.fromNetwork), created = null)
+            }
+            if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+                folder = name
+                break
+            }
+        }
+        folder ?: throw GoogleFontsException(
+            GoogleFontsException.Reason.Disk,
+            "Could not find a free folder for ${cached.family.family} in $fontsRoot. Remove unused font folders and try again.",
+        )
+        val target = GoogleFontsPathGuard.resolveInside(fontsRoot, folder)
+
+        val staging = GoogleFontsPathGuard.resolveInside(fontsRoot, ".$folder.partial-${UUID.randomUUID()}")
         try {
             createDirectories(staging)
             for (entry in wanted) {
@@ -170,38 +188,39 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
                     throw GoogleFontsException(GoogleFontsException.Reason.Integrity, "The copy of ${entry.name} in the deck does not match the downloaded file.")
                 }
             }
-            val backup = swapInDirectory(fontsRoot, slug, staging)
-            return Install(font, created = target, backup = backup)
+            try {
+                Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE)
+            } catch (error: IOException) {
+                throw diskError("Could not move the new files into $target.", error)
+            }
+            return Install(EmbeddedGoogleFont(cached.family, target, declarationsFor(cached, folder), cached.fromNetwork), created = target)
         } catch (error: Throwable) {
             runCatching { staging.deleteRecursively() }
             throw error
         }
     }
 
-    /** One declaration per font file of [cached], built from the font bytes. */
-    private fun declarationsFor(cached: CachedGoogleFont, slug: String): List<DeckFontDeclaration> =
+    /** One declaration per font file of [cached], built from the font bytes, with `src` in `fonts/<folder>/`. */
+    private fun declarationsFor(cached: CachedGoogleFont, folder: String): List<DeckFontDeclaration> =
         cached.manifest.fonts.map { entry ->
             val bytes = Files.readAllBytes(cached.dir.resolve(entry.name))
-            declarationFor(cached.family.family, "$FONTS_DIR_NAME/$slug/${entry.name}", bytes, cached.manifest.faces[entry.name])
+            declarationFor(cached.family.family, "$FONTS_DIR_NAME/$folder/${entry.name}", bytes, cached.manifest.faces[entry.name])
         }
 
-    /** A folder this embed put in the deck, and the folder it replaced, until the edit is done. */
+    /** A folder this embed put in the deck ([created]), or `null` when it reused one, until the edit is done. */
     @OptIn(ExperimentalPathApi::class)
-    internal class Install(val font: EmbeddedGoogleFont, private val created: Path?, private val backup: Path?) {
-        fun keep() {
-            backup?.let { runCatching { it.deleteRecursively() } }
-        }
-
+    internal class Install(val font: EmbeddedGoogleFont, private val created: Path?) {
         fun rollBack() {
-            val target = created ?: return
-            runCatching { target.deleteRecursively() }
-            backup?.let { runCatching { Files.move(it, target) } }
+            created?.let { runCatching { it.deleteRecursively() } }
         }
     }
 
     companion object {
         /** The folder inside `<deckId>.assets/` that holds one folder per family. */
         const val FONTS_DIR_NAME: String = "fonts"
+
+        private const val REVISION_SUFFIX_LENGTH = 8
+        private const val MAX_FOLDER_ATTEMPTS = 50
 
         /** An embedder that downloads with [HttpGoogleFontsTransport] at [catalog]'s revision into the app cache. */
         fun forCatalog(catalog: GoogleFontsCatalog, transport: GoogleFontsTransport = HttpGoogleFontsTransport()): GoogleFontEmbedder =

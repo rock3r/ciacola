@@ -251,7 +251,7 @@ class GoogleFontEmbedderTest {
     }
 
     @Test
-    fun `a rejected edit removes the copied files and restores a replaced folder`() {
+    fun `a rejected edit removes the copied files and leaves an existing folder alone`() {
         val fake = variableFamily()
         fake.serveFrom(transport, "jsdelivr")
         val old = deckFontDir("testserif").also { Files.createDirectories(it) }
@@ -270,6 +270,52 @@ class GoogleFontEmbedderTest {
         assertEquals(GoogleFontsException.Reason.Rejected, error.reason)
         assertEquals(listOf("keep.txt"), old.listDirectoryEntries().map { it.name })
         assertEquals(listOf("testserif"), location.assetsDir.resolve("fonts").listDirectoryEntries().map { it.name })
+    }
+
+    @Test
+    fun `an existing folder with other files is never replaced so undo still finds its files`() {
+        val fake = variableFamily()
+        fake.serveFrom(transport, "jsdelivr")
+        val old = deckFontDir("testserif").also { Files.createDirectories(it) }
+        val oldFont = dev.sebastiano.ciacola.core.fonts.SyntheticTtfBuilder.buildTtf(familyName = "Test Serif", os2WeightClass = 700)
+        Files.write(old.resolve("TestSerif-Bold.ttf"), oldFont)
+        val doc = deck().copy(
+            fonts = deck().fonts + DeckFontDeclaration(family = "Test Serif", src = "fonts/testserif/TestSerif-Bold.ttf", weight = 700),
+        )
+        val store = store(doc)
+
+        val result = embedder().embed(store, location, listOf(fake.family))
+
+        val newDir = deckFontDir("testserif-01234567")
+        assertEquals(newDir, result.fonts.single().dir)
+        assertTrue(store.document.fonts.filter { it.family == "Test Serif" }.all { it.src!!.startsWith("fonts/testserif-01234567/") })
+        assertContentEquals(fake.license, Files.readAllBytes(newDir.resolve("OFL.txt")))
+        store.undo()
+        assertEquals(doc, store.document)
+        assertContentEquals(oldFont, Files.readAllBytes(old.resolve("TestSerif-Bold.ttf")))
+        store.redo()
+        assertTrue(Files.isRegularFile(newDir.resolve(fake.fonts.keys.first())))
+
+        // A later embed of the same files reuses the new folder.
+        val again = embedder().prepare(location, listOf(fake.family))
+        assertEquals(newDir, again.fonts.single().dir)
+        assertEquals(listOf("testserif", "testserif-01234567"), location.assetsDir.resolve("fonts").listDirectoryEntries().map { it.name }.sorted())
+    }
+
+    @Test
+    fun `replacing a family keeps its emoji role`() {
+        val fake = variableFamily(name = "Noto Emoji", slug = "notoemoji")
+        fake.serveFrom(transport, "jsdelivr")
+        val doc = deck().copy(
+            fonts = deck().fonts + DeckFontDeclaration(family = "Noto Emoji", src = "fonts/NotoEmoji-VariableFont_wght.ttf", variable = true, role = "emoji"),
+        )
+        val store = store(doc)
+
+        embedder().embed(store, location, listOf(fake.family))
+
+        val emoji = store.document.fonts.filter { it.family == "Noto Emoji" }
+        assertEquals(2, emoji.size)
+        assertTrue(emoji.all { it.role == DeckFontDeclaration.ROLE_EMOJI && it.src!!.startsWith("fonts/notoemoji/") })
     }
 
     @Test

@@ -31,8 +31,9 @@ object GoogleFontDeckEdit {
      * [roles] mapped to its family in the theme [themeName].
      *
      * Each family in [declarations] replaces every declaration of the same family that the deck has
-     * (as the font resolver matches names), so a family is never both system and bundled. Other
-     * declarations keep their order; the new faces go at the end.
+     * (as the font resolver matches names), so a family is never both system and bundled. The new
+     * faces keep the `role` of the faces they replace, such as `emoji`. Other declarations keep
+     * their order; the new faces go at the end.
      *
      * [themeName] defaults to the deck's default theme, or to its only theme. Throws
      * [IllegalArgumentException] when [roles] is not empty and there is no such theme, or when a
@@ -46,7 +47,12 @@ object GoogleFontDeckEdit {
     ): DeckDocument {
         val replaced = declarations.keys
         val kept = document.fonts.filter { face -> replaced.none { DeckFontFamilyChoices.sameFamily(it, face.family) } }
-        val fonts = kept + declarations.values.flatten()
+        // A replaced family keeps its role, so an emoji fallback family stays the emoji fallback.
+        val added = declarations.flatMap { (family, faces) ->
+            val role = document.fonts.firstOrNull { DeckFontFamilyChoices.sameFamily(it.family, family) && it.role != null }?.role
+            if (role == null) faces else faces.map { if (it.role == null) it.copy(role = role) else it }
+        }
+        val fonts = kept + added
         val withFonts = document.copy(fonts = fonts)
         if (roles.isEmpty()) return withFonts
 
