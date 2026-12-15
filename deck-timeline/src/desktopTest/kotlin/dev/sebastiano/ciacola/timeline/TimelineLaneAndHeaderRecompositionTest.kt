@@ -110,9 +110,10 @@ class TimelineLaneAndHeaderRecompositionTest {
             assertEquals(0, counts.getValue(StudioCompositionProbe.TimelineTrackRowContent), "track rows, $name")
         }
         assertEquals(0, rowHover.getValue(StudioCompositionProbe.TimelineHeaderBand), "header band, row hover")
-        // The band still culls its ticks and seams in composition, so it recomposes at most once per scroll or zoom step.
-        assertTrue(scroll.getValue(StudioCompositionProbe.TimelineHeaderBand) <= SCROLL_STEPS, "header band, scroll")
-        assertTrue(zoom.getValue(StudioCompositionProbe.TimelineHeaderBand) <= ZOOM_STEPS, "header band, zoom")
+        // The band recomposes only when a tick or a seam comes into view or leaves it, not on every
+        // scroll or zoom step (TimelinePlaybackRecompositionTest counts those changes exactly).
+        assertTrue(scroll.getValue(StudioCompositionProbe.TimelineHeaderBand) < SCROLL_STEPS, "header band, scroll")
+        assertTrue(zoom.getValue(StudioCompositionProbe.TimelineHeaderBand) < ZOOM_STEPS, "header band, zoom")
         // Only the hovered seam changing recomposes the band, never a spring frame: it was 580 before #226.
         assertTrue(headerHover.getValue(StudioCompositionProbe.TimelineHeaderBand) <= HOVER_STEPS, "header band, seam hover")
     }

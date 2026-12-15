@@ -50,6 +50,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -766,9 +767,45 @@ private fun transportNowMs(controller: DocumentTimelineController): Int {
     return (controller.subCompositionScrubMillis ?: 0L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 }
 
+/** Where the playhead is, for the transport bar's readout: inside a loop, the loop's own place. */
+private fun transportPlayheadLocation(
+    controller: DocumentTimelineController,
+    docSnapshot: DocumentTimelineSnapshot,
+    nowMs: Int,
+): TimelinePlayheadLocation = timelinePlayheadLocation(
+    snapshot = docSnapshot.snapshot,
+    timeMs = nowMs,
+    activeSubLoopId = controller.activeSubCompLoopId,
+    fallbackIndex = Storyboard.Index(
+        sceneIndex = controller.currentPresentedSceneIndex,
+        frameIndex = controller.currentPresentedBeatIndex,
+    ),
+    sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
+    playCurrentSlideOnly = controller.playCurrentSlideOnly,
+)
+
+/** The readout's text: the time in the ruler's format for this timeline (the loop's own, inside a loop) and the place. */
+private fun transportReadoutText(
+    controller: DocumentTimelineController,
+    docSnapshot: DocumentTimelineSnapshot,
+    compact: Boolean,
+): String {
+    val nowMs = transportNowMs(controller)
+    val readoutTotalMs = controller.activeSubCompLoopRef()?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
+    val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
+    val label = transportPlayheadLocation(controller, docSnapshot, nowMs).readoutLabel()
+    return if (compact) {
+        "$readoutTime · ${label.substringBefore(" ·").substringBefore(" →")}"
+    } else {
+        "$readoutTime · $label"
+    }
+}
+
 /**
- * The [PlayheadReadout] of the transport bar. It is the only part of the bar that reads the
- * playhead, so moving the playhead recomposes this scope and not the bar.
+ * The [PlayheadReadout] of the transport bar. The time changes on every frame of playback or a
+ * scrub, so the readout's text reads the playhead in the layout and draw phases. Composition reads
+ * only the place in words, which changes at build steps and slides, so playback recomposes nothing
+ * here between those (#226).
  */
 @Composable
 private fun TransportPlayheadReadout(
@@ -777,50 +814,29 @@ private fun TransportPlayheadReadout(
     compact: Boolean,
     onGoToSlide: (() -> Unit)?,
 ) {
-    val activeSubLoopId = controller.activeSubCompLoopId
-    val nowMs = transportNowMs(controller)
-    val fallbackIndex = Storyboard.Index(
-        sceneIndex = controller.currentPresentedSceneIndex,
-        frameIndex = controller.currentPresentedBeatIndex,
-    )
-    val playheadLocation = timelinePlayheadLocation(
-        snapshot = docSnapshot.snapshot,
-        timeMs = nowMs,
-        activeSubLoopId = activeSubLoopId,
-        fallbackIndex = fallbackIndex,
-        sceneBeatsCountProvider = { sIdx -> docSnapshot.snapshot.slides.getOrNull(sIdx)?.beatCount ?: 1 },
-        playCurrentSlideOnly = controller.playCurrentSlideOnly,
-    )
-    // The readout uses the ruler's time format for this timeline (the loop's own, inside a loop).
-    val readoutTotalMs = controller.activeSubCompLoopRef()?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
-    val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
-    PlayheadReadout(
-        text = if (compact) {
-            "$readoutTime · ${playheadLocation.readoutLabel().substringBefore(" ·").substringBefore(" →")}"
-        } else {
-            "$readoutTime · ${playheadLocation.readoutLabel()}"
-        },
-        description = "Playhead · ${playheadLocation.description()}",
-        onGoToSlide = onGoToSlide,
-    )
+    StudioCompositionProbe.composed(StudioCompositionProbe.TimelinePlayheadReadout)
+    val description by remember(controller, docSnapshot) {
+        derivedStateOf {
+            "Playhead · ${transportPlayheadLocation(controller, docSnapshot, transportNowMs(controller)).description()}"
+        }
+    }
+    val text = remember(controller, docSnapshot, compact) { { transportReadoutText(controller, docSnapshot, compact) } }
+    PlayheadReadout(text = text, description = description, onGoToSlide = onGoToSlide)
 }
 
 /**
  * The playhead readout: plain toolbar text (time and place) with a tooltip saying where the playhead
  * is in words. With [onGoToSlide] it is also a stock Jewel toolbar button that opens Go to Slide, so
- * Jewel draws its hover, press and focus.
+ * Jewel draws its hover, press and focus. [text] is read when the text measures and draws.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PlayheadReadout(text: String, description: String, onGoToSlide: (() -> Unit)?) {
+private fun PlayheadReadout(text: () -> String, description: String, onGoToSlide: (() -> Unit)?) {
     val colors = JewelTheme.globalColors
+    // The same style and colour that a Jewel Text with this style and colour resolves to.
+    val textStyle = studioLabelStyle().copy(fontFeatureSettings = "tnum").merge(TextStyle(color = colors.text.normal))
     val readoutText: @Composable () -> Unit = {
-        Text(
-            text = text,
-            style = studioLabelStyle().copy(fontFeatureSettings = "tnum"),
-            color = colors.text.normal,
-            maxLines = 1,
-        )
+        Box(Modifier.timelineLiveText(textStyle, text))
     }
     Tooltip(
         tooltip = {

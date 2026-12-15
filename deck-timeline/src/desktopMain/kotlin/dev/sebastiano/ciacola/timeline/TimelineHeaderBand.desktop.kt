@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -154,8 +155,12 @@ internal fun TimelineHeaderBand(
     val totalMs = docSnapshot.snapshot.totalDurationMs.coerceAtLeast(1)
     val activeScene = controller.currentPresentedSceneIndex
     val selection = controller.selection
-    val showScrubber = slides.size > 1 && viewport.contentWidthDp > viewport.viewportWidthDp(surface) * 1.05f &&
-        viewport.viewportWidthDp(surface) > 0f
+    // Derived, so a zoom recomposes the band only when the scrubber comes or goes (#226).
+    val showScrubber by remember(viewport, surface, slides) {
+        derivedStateOf {
+            slides.size > 1 && viewport.contentWidthDp > viewport.viewportWidthDp(surface) * 1.05f && viewport.viewportWidthDp(surface) > 0f
+        }
+    }
     val segmentsHeight = if (showScrubber) HEADER_BAND_HEIGHT - SCRUBBER_HEIGHT else HEADER_BAND_HEIGHT
 
     val latestSlides by rememberUpdatedState(slides)
@@ -707,9 +712,16 @@ internal fun TimelineHeaderBand(
         val askAgent = LocalReviewAgentRequester.current
         val windowToken = LocalWindowInfo.current
         val tickHalfPx = with(density) { (BEAT_TICK_HIT_WIDTH / 2).toPx() }
-        for (beat in beats) {
-            val x = viewport.xForTime(beat.startMs.toFloat(), surface)
-            if (x < -tickHalfPx || x > widthPx + tickHalfPx) continue
+        // Only the ticks in view are composed. Which ticks are in view is a derived state, and each tick
+        // reads its place in the layout and draw phases, so a scroll or zoom recomposes the band only
+        // when a tick comes into view or leaves it (#226).
+        val visibleBeats by remember(beats, viewport, surface, widthPx, tickHalfPx) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                beats.filter { viewport.xForTime(it.startMs.toFloat(), surface) in -tickHalfPx..(widthPx + tickHalfPx) }
+            }
+        }
+        for (beat in visibleBeats) {
+            val x = { viewport.xForTime(beat.startMs.toFloat(), surface) }
             val info = beat.info
             val isSel = selectedBeat?.slideId == info.slideId && selectedBeat.beatIndex == info.beatIndex
             val slideTitle = slides.firstOrNull { it.sceneIndex == info.sceneIndex }?.title ?: "Slide ${info.sceneIndex + 1}"
@@ -728,17 +740,18 @@ internal fun TimelineHeaderBand(
             val tickVisualHalfPx = with(density) { (if (isSel) 1.5.dp else 1.dp).toPx() }
             fun overlapsActiveTransition(tr: HeaderBandEntry.Transition?): Boolean {
                 val (pillLeft, pillRight) = activeTransitionPillSpan(tr) ?: return false
-                return x + tickVisualHalfPx >= pillLeft && x - tickVisualHalfPx <= pillRight
+                return x() + tickVisualHalfPx >= pillLeft && x() - tickVisualHalfPx <= pillRight
             }
-            val coveredByActiveTransition =
+            val coveredByActiveTransition = {
                 overlapsActiveTransition(transitionsByToScene[info.sceneIndex]) ||
                     overlapsActiveTransition(transitionsByFromScene[info.sceneIndex])
+            }
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
             val tickCoords = remember(info.slideId, info.beatIndex) { arrayOfNulls<LayoutCoordinates>(1) }
             // Keyed: ticks are composed in a culled loop, so a positional state could move to another tick.
             val tickMenu = remember(info.slideId, info.beatIndex) { ContextMenuState() }
             Box(
-                Modifier.offset { IntOffset((x - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)
+                Modifier.offset { IntOffset((x() - tickHalfPx).roundToInt(), 0) }.width(BEAT_TICK_HIT_WIDTH).height(segmentsHeight)
                     .onPlaced { tickCoords[0] = it },
             ) {
             CiacolaContextMenuArea(
@@ -766,15 +779,13 @@ internal fun TimelineHeaderBand(
                     ) {
                         // Ruler-style tick in the lower part of the band so it never strikes through labels;
                         // the selected beat gets a taller accent marker.
-                        if (!coveredByActiveTransition) {
-                            Box(
-                                Modifier
-                                    .drawWithContent { if (!coveredByPoppedSquircle()) drawContent() }
-                                    .width(if (isSel) 3.dp else 2.dp)
-                                    .height(if (isSel) 10.dp else 6.dp)
-                                    .background(if (isSel) accent else colors.text.info.copy(alpha = 0.9f)),
-                            )
-                        }
+                        Box(
+                            Modifier
+                                .drawWithContent { if (!coveredByActiveTransition() && !coveredByPoppedSquircle()) drawContent() }
+                                .width(if (isSel) 3.dp else 2.dp)
+                                .height(if (isSel) 10.dp else 6.dp)
+                                .background(if (isSel) accent else colors.text.info.copy(alpha = 0.9f)),
+                        )
                     }
                 }
             }
@@ -839,20 +850,27 @@ internal fun TimelineHeaderBand(
         }
 
         // 3. Transition joins: centered >=12.dp hit areas with Hand cursor, hover spring, and contextual tooltips.
-        for (t in transitions) {
+        // Only the seams in view are composed, as for the ticks above. The cull allows for the widest
+        // hit area a seam can get, and each seam reads its place and width in the layout phase (#226).
+        fun seamSpanPx(t: HeaderBandEntry.Transition): Float =
+            viewport.xForTime(t.endMs.toFloat(), surface) - viewport.xForTime(t.startMs.toFloat(), surface)
+        fun seamMidX(t: HeaderBandEntry.Transition): Float = viewport.xForTime((t.startMs + t.endMs) / 2f, surface)
+        val visibleTransitions by remember(transitions, viewport, surface, widthPx, minHitPx, addSquirclePx) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                transitions.filter { t ->
+                    val widestW = seamSpanPx(t).coerceAtLeast(maxOf(minHitPx, if (!t.hasActiveTransition()) addSquirclePx else minHitPx))
+                    seamMidX(t) + widestW / 2f >= 0f && seamMidX(t) - widestW / 2f <= widthPx
+                }
+            }
+        }
+        for (t in visibleTransitions) {
             val hasTr = t.hasActiveTransition()
-            val midMs = (t.startMs + t.endMs) / 2f
-            val midX = viewport.xForTime(midMs, surface)
-            val x0 = viewport.xForTime(t.startMs.toFloat(), surface)
-            val x1 = viewport.xForTime(t.endMs.toFloat(), surface)
             // The popped `+` widens an empty seam's hit area. The spring is read in the layout phase only,
-            // so it does not recompose the band; the cull allows for the widest the area can get (#226).
+            // so it does not recompose the band (#226).
             fun hitWidthPx(): Float {
                 val poppedW = if (!hasTr && emptyPopProgress(t.key) > 0.05f) addSquirclePx else minHitPx
-                return (x1 - x0).coerceAtLeast(maxOf(minHitPx, poppedW))
+                return seamSpanPx(t).coerceAtLeast(maxOf(minHitPx, poppedW))
             }
-            val widestW = (x1 - x0).coerceAtLeast(maxOf(minHitPx, if (!hasTr) addSquirclePx else minHitPx))
-            if (midX + widestW / 2f < 0f || midX - widestW / 2f > widthPx) continue
             val tooltipText = headerTransitionLabel(t)
             DisposableEffect(t.key) {
                 onDispose {
@@ -864,7 +882,7 @@ internal fun TimelineHeaderBand(
             val pillMenu = remember(t.key) { ContextMenuState() }
             Box(
                 Modifier
-                    .offset { IntOffset((midX - hitWidthPx() / 2f).roundToInt(), 0) }
+                    .offset { IntOffset((seamMidX(t) - hitWidthPx() / 2f).roundToInt(), 0) }
                     .timelineWidthPx { hitWidthPx() }
                     .height(segmentsHeight)
                     .onPlaced { pillCoords[0] = it },
