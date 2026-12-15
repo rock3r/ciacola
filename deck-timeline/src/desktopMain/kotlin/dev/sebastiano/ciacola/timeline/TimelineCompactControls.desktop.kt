@@ -15,10 +15,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.intui.standalone.styling.Slim
 import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.styling.ButtonMetrics
+import org.jetbrains.jewel.ui.component.styling.ButtonStyle
 import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonMetrics
 import org.jetbrains.jewel.ui.component.styling.SegmentedControlButtonStyle
+import org.jetbrains.jewel.ui.theme.outlinedButtonStyle
 import org.jetbrains.jewel.ui.theme.segmentedControlButtonStyle
 import org.jetbrains.jewel.ui.typography
 
@@ -49,9 +53,10 @@ internal fun studioAccentColor(): Color = JewelTheme.globalColors.outlines.focus
 internal fun timelineHoverTint(): Color = studioAccentColor().copy(alpha = 0.10f)
 
 /**
- * A secondary command in an inspector or timeline pane: a stock Jewel [OutlinedButton] (#152).
- * [editsDeck] is `false` for a command that only navigates or changes the view, which stays usable
- * on a read-only deck; a command that edits the deck is disabled there.
+ * A secondary command in an inspector or timeline pane: a stock Jewel [OutlinedButton] in Jewel's
+ * slim metrics, so it is as tall as the 24 dp inspector rows around it (#152). [editsDeck] is
+ * `false` for a command that only navigates or changes the view, which stays usable on a read-only
+ * deck; a command that edits the deck is disabled there.
  */
 @Composable
 internal fun CompactTextButton(
@@ -65,10 +70,27 @@ internal fun CompactTextButton(
     OutlinedButton(
         onClick = onClick,
         enabled = enabled && (!editsDeck || LocalInspectorEnabled.current),
+        style = rememberSlimOutlinedButtonStyle(),
         textStyle = studioLabelStyle(),
         modifier = modifier.testTag(tag),
     ) {
         Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The theme's outlined button style in Jewel's stock slim metrics (24 dp tall, 60 dp minimum width).
+ * Only the metrics change; the colours and focus outline stay the theme's own.
+ */
+@Composable
+internal fun rememberSlimOutlinedButtonStyle(): ButtonStyle {
+    val base = JewelTheme.outlinedButtonStyle
+    return remember(base) {
+        ButtonStyle(
+            colors = base.colors,
+            metrics = ButtonMetrics.Slim.outlined(focusOutlineExpand = base.metrics.focusOutlineExpand),
+            focusOutlineAlignment = base.focusOutlineAlignment,
+        )
     }
 }
 
