@@ -58,11 +58,26 @@ internal object CompiledDeckSkslCache {
             size > MAX_COMPILED_SKSL_CACHE_ENTRIES
     }
 
-    fun getOrCompile(sksl: String): Result<RuntimeEffect> = synchronized(lock) {
-        cache[sksl] ?: runCatching { RuntimeEffect.makeForShader(sksl) }.also { compiled ->
-            cache[sksl] = compiled
+    fun getOrCompile(sksl: String, name: String?): Result<RuntimeEffect> {
+        var fresh = false
+        val result = synchronized(lock) {
+            cache[sksl] ?: runCatching { RuntimeEffect.makeForShader(sksl) }.also { compiled ->
+                cache[sksl] = compiled
+                fresh = true
+            }
         }
+        val failure = result.exceptionOrNull() ?: return result
+        // The cache is keyed by source, so a cached failure can reach a caller with a name that
+        // was never logged. A named caller always reports; the log drops repeats of a name and
+        // error. An unnamed caller reports only a fresh failure, so a cache hit never hashes.
+        when {
+            name != null -> SkslCompileLog.failed(name, failure)
+            fresh -> SkslCompileLog.failed(SkslCompileLog.sourceTag(sksl), failure)
+        }
+        return result
     }
+
+    fun clearForTesting() = synchronized(lock) { cache.clear() }
 
     fun sizeForTesting(): Int = synchronized(lock) { cache.size }
 }
@@ -157,9 +172,12 @@ private class CachedShaderHolder(val effect: RuntimeEffect) {
  * Compiles [sksl] via Skia [RuntimeEffect.makeForShader] and caches the resulting [Result] keyed
  * by source string (bounded to [MAX_COMPILED_SKSL_CACHE_ENTRIES] LRU entries) so repeated
  * compositions reuse the same compiled [RuntimeEffect] instance.
+ *
+ * A compile failure writes one warning to the app log, named by [name] (or by a short hash of the
+ * source when [name] is null). The log never gets the shader source.
  */
-fun compileOrGetSkslEffect(sksl: String): Result<RuntimeEffect> =
-    CompiledDeckSkslCache.getOrCompile(sksl)
+fun compileOrGetSkslEffect(sksl: String, name: String? = null): Result<RuntimeEffect> =
+    CompiledDeckSkslCache.getOrCompile(sksl, name)
 
 private val SKSL_BLOCK_COMMENT_REGEX = Regex("""/\*[\s\S]*?\*/""")
 private val SKSL_LINE_COMMENT_REGEX = Regex("""//[^\r\n]*""")
@@ -220,7 +238,7 @@ actual fun DeckSkslShader(
     LocalShaderUniformObserver.current?.invoke(id, LinkedHashMap(uniformScope.boundValues))
     val uniformNamesVersion = uniformScope.namesVersion
 
-    val compileResult = remember(sksl) { compileOrGetSkslEffect(sksl) }
+    val compileResult = remember(sksl) { compileOrGetSkslEffect(sksl, name = id) }
     val effect = compileResult.getOrNull()
     val compileError = compileResult.exceptionOrNull()?.let { err ->
         err.message ?: err::class.simpleName ?: "Unknown SkSL compilation failure"

@@ -111,7 +111,7 @@ internal actual class GlassLensEffectCache actual constructor() {
     actual fun effectFor(uniforms: GlassLensUniforms): RenderEffect? {
         if (uniforms.thickness <= 0f) return null
         if (uniforms == lastKey) return effect
-        val b = builder ?: RuntimeShaderBuilder(compileOrGetSkslEffect(GlassLensSksl).getOrThrow()).also { builder = it }
+        val b = builder ?: RuntimeShaderBuilder(compileOrGetSkslEffect(GlassLensSksl, name = "GlassLens").getOrThrow()).also { builder = it }
         b.uniform("uCenter", uniforms.centerX, uniforms.centerY)
         b.uniform("uHalfSize", uniforms.halfWidth, uniforms.halfHeight)
         b.uniform("uCornerRadius", uniforms.cornerRadius)

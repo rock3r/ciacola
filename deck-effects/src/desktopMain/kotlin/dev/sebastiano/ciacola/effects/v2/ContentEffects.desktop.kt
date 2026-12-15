@@ -539,7 +539,7 @@ fun renderContentEffectImage(
     try {
         val sksl = ContentEffectShaders.skslFor(effectId)
             ?: error("Effect '$effectId' is not a Content-tier SkSL effect")
-        val runtimeEffect = compileOrGetSkslEffect(sksl).getOrThrow()
+        val runtimeEffect = compileOrGetSkslEffect(sksl, name = effectId).getOrThrow()
         val builder = RuntimeShaderBuilder(runtimeEffect)
         try {
             val contentShader = sourceImage.makeShader(
@@ -618,7 +618,7 @@ fun Modifier.applyContentEffect(
     }
 
     val sksl = ContentEffectShaders.skslFor(effectId) ?: return this
-    compileOrGetSkslEffect(sksl).getOrNull() ?: return this
+    compileOrGetSkslEffect(sksl, name = effectId).getOrNull() ?: return this
 
     return applyContentEffectDynamic(
         effectIdProvider = { effectId },
@@ -785,7 +785,7 @@ private fun GraphicsLayerScope.applyContentEffectLayer(
 
     val p = if (curve != null) curve.sample(rawP).coerceIn(0f, 1f) else rawP
     val sksl = ContentEffectShaders.skslFor(effectId)
-    val effect = sksl?.let { compileOrGetSkslEffect(it).getOrNull() }
+    val effect = sksl?.let { compileOrGetSkslEffect(it, name = effectId).getOrNull() }
     if (effect == null) {
         alpha = 1f
         renderEffect = null
