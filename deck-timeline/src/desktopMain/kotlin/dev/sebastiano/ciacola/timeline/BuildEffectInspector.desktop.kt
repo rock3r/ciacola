@@ -306,14 +306,15 @@ private fun EffectPickerField(
             )
         }
         if (open) {
-            // Axis effects need every face the text draws in at this build to have the axis.
+            // Axis effects need every face the text draws in at this build to have the axis. A
+            // Change is checked as the element is before it, because the new effect replaces it.
             val doc = controller.store.document
             val themeName = controller.activeThemeName
             val unavailable = remember(doc, themeName, node, ref.buildIndex, controller.fontAxisCatalog) {
                 EffectAvailability.reasons(
                     doc = doc,
                     themeName = themeName,
-                    node = DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex),
+                    node = EffectAvailability.nodeForPicker(node, ref.buildIndex),
                     effects = controller.effects.all,
                     catalog = controller.fontAxisCatalog,
                 )

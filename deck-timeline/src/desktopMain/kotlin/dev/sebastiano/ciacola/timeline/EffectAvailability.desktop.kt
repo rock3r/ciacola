@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.AxisEffects
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectDeclaration
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -33,6 +34,20 @@ internal object EffectAvailability {
      * applied, since a new build goes after the builds already on its beat.
      */
     fun nodeAtBeat(node: NodeSpec, beat: Int): NodeSpec = JsonMergePatch.resolveNodeAtBeat(node, beat)
+
+    /**
+     * [node] as the effect picker of build [buildIndex] must check it. An effect build plays on the
+     * element as [DocumentTimelineAxisEdits.nodeAtBuild] resolves it. A Change build is different:
+     * picking an effect replaces the Change and drops its patch, so the new effect plays on the
+     * element as it is before the build (#486). A Change to a variable font must not enable an axis
+     * effect that the static font before it cannot play, and the reverse.
+     */
+    fun nodeForPicker(node: NodeSpec, buildIndex: Int): NodeSpec =
+        if (node.builds.getOrNull(buildIndex) is Build.Change) {
+            JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
+        } else {
+            DocumentTimelineAxisEdits.nodeAtBuild(node, buildIndex)
+        }
 
     /** [unavailableReason] for every axis effect of [effects], so a picker looks each one up once. */
     fun reasons(
