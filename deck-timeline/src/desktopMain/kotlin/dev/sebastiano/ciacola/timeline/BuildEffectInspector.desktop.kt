@@ -48,7 +48,9 @@ import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.jetbrains.jewel.ui.component.Link
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.icon.IconKey
 
@@ -82,7 +84,20 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
                 val pick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit = { nextKind, next ->
                     edit("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}") { BuildEffectEdits.withEffect(it, nextKind, next, node) }
                 }
-                EffectPickerField(controller, ref, node, build, kind, effect, pick)
+                val label = "${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}"
+                // A Change on step 0 never animates (it is the slide's resting state), so it is offered from step 1.
+                val toChange: (() -> Unit)? = if (build.beat > 0) {
+                    {
+                        controller.applyDocumentMutation("Turn animation into a Change", useActiveGesture = false) { doc ->
+                            DocumentTimelineMutationSupport.updateNodeOnSlide(doc, ref.slideId, ref.nodeId) {
+                                BuildChangeEdits.withBuildAsChange(it, ref.buildIndex)
+                            }
+                        }
+                    }
+                } else {
+                    null
+                }
+                EffectPickerField(controller, ref, node, build, kind, effect, label, pick, onTurnIntoChange = toChange)
             }
             val directions = BuildEffectEdits.orderedDirections(decl)
             if (directions.isNotEmpty()) {
@@ -131,9 +146,10 @@ internal fun BuildEffectInspectorSection(controller: DocumentTimelineController,
 }
 
 /**
- * A Change build's Effect section. A Change has no effect to pick: it moves the element from one
- * state to the next. The section names what changes, offers the one choice a text change has (the
- * unit that Magic Move matches between the old and the new text), and the build's start.
+ * A Change build's Effect section. A Change moves the element from one state to the next. The
+ * section names what changes, as a picker that can replace the change with an effect (#486). It
+ * offers the one choice a text change has (the unit that Magic Move matches between the old and
+ * the new text), and the build's start. [BuildChangePropertiesSection] edits what changes.
  */
 @Composable
 private fun BuildChangeInspectorSection(
@@ -145,10 +161,23 @@ private fun BuildChangeInspectorSection(
     InspectorSection(title = "Effect", testTag = "ciacola-animate-section-track-effect") {
         Column(modifier = Modifier.fillMaxWidth()) {
             InspectorRow("Effect", labelStyle = studioLabelStyle()) {
-                Text(
-                    text = TimelineDisplayNames.changeLabel(build),
-                    style = studioLabelStyle(),
-                    modifier = Modifier.testTag("ciacola-track-change-summary"),
+                // Picking an effect replaces the change: the build keeps its step, start, timing and curve.
+                EffectPickerField(
+                    controller = controller,
+                    ref = ref,
+                    node = node,
+                    build = build,
+                    kind = BuildEffectEdits.Kind.Exit,
+                    effect = null,
+                    label = TimelineDisplayNames.changeLabel(build),
+                    onPick = { nextKind, next ->
+                        controller.applyDocumentMutation("Set effect to ${TimelineDisplayNames.humanizeId(next.id)}", useActiveGesture = false) { doc ->
+                            DocumentTimelineAxisEdits.updateBuild(doc, ref.slideId, ref.nodeId, ref.buildIndex) {
+                                BuildEffectEdits.withEffect(it, nextKind, next, node)
+                            }
+                        }
+                    },
+                    labelTag = "ciacola-track-change-summary",
                 )
             }
             if (ref.isTextMorph) {
@@ -175,6 +204,7 @@ private fun BuildChangeInspectorSection(
             BuildStartRow(controller, ref)
         }
     }
+    BuildChangePropertiesSection(controller, ref, node, build)
 }
 
 /** Edits and names for a Change build's options. */
@@ -203,6 +233,27 @@ internal object BuildChangeEdits {
      * [node] with build [buildIndex] matching by [by]. The build's morph becomes the effective
      * morph with only the unit changed, so inherited phases, stagger and stopwords still apply.
      */
+    /**
+     * [node] with build [buildIndex] turned into a Change that keeps its step, id, start, timing and
+     * curve. It sets the element's opacity before the build, so it moves nothing until the author
+     * edits or adds a property, as a Change added from the add menu does.
+     */
+    fun withBuildAsChange(node: NodeSpec, buildIndex: Int): NodeSpec {
+        val build = node.builds.getOrNull(buildIndex) ?: return node
+        if (build is Build.Change) return node
+        val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
+        val change = Build.Change(
+            beat = build.beat,
+            id = build.id,
+            set = JsonObject(mapOf("opacity" to JsonPrimitive(before.opacity))),
+            after = build.after,
+            delayMs = build.delayMs,
+            durationMs = build.durationMs,
+            curve = build.curve,
+        )
+        return node.copy(builds = node.builds.toMutableList().also { it[buildIndex] = change })
+    }
+
     fun withMorphBy(node: NodeSpec, buildIndex: Int, by: MorphBy): NodeSpec {
         val build = node.builds.getOrNull(buildIndex) as? Build.Change ?: return node
         val updated = build.copy(morph = effectiveMorph(node, buildIndex).copy(by = by))
@@ -223,12 +274,14 @@ private fun EffectPickerField(
     node: NodeSpec,
     build: Build,
     kind: BuildEffectEdits.Kind,
-    effect: String,
+    effect: String?,
+    label: String,
     onPick: (BuildEffectEdits.Kind, BuildEffectDeclaration) -> Unit,
+    labelTag: String? = null,
+    onTurnIntoChange: (() -> Unit)? = null,
 ) {
     var open by remember(ref.trackId) { mutableStateOf(false) }
     val enabled = LocalInspectorEnabled.current
-    val label = "${kind.name} · ${TimelineDisplayNames.effectName(effect, exit = kind == BuildEffectEdits.Kind.Exit)}"
     Box(Modifier.fillMaxWidth()) {
         InspectorPickerButton(
             onClick = { open = !open },
@@ -244,17 +297,24 @@ private fun EffectPickerField(
                 }
                 .testTag("ciacola-track-effect"),
         ) {
-            Text(label, style = studioLabelStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(
+                label,
+                style = studioLabelStyle(),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).then(if (labelTag != null) Modifier.testTag(labelTag) else Modifier),
+            )
         }
         if (open) {
-            // Axis effects need every face the text draws in at this build to have the axis.
+            // Axis effects need every face the text draws in at this build to have the axis. A
+            // Change is checked as the element is before it, because the new effect replaces it.
             val doc = controller.store.document
             val themeName = controller.activeThemeName
             val unavailable = remember(doc, themeName, node, ref.buildIndex, controller.fontAxisCatalog) {
                 EffectAvailability.reasons(
                     doc = doc,
                     themeName = themeName,
-                    node = DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex),
+                    node = EffectAvailability.nodeForPicker(node, ref.buildIndex),
                     effects = controller.effects.all,
                     catalog = controller.fontAxisCatalog,
                 )
@@ -268,12 +328,25 @@ private fun EffectPickerField(
                 rootTag = "ciacola-effect-browser",
                 horizontalAlignment = Alignment.End,
                 onPick = { nextKind, decl ->
-                    if (nextKind != kind || decl.id != effect) onPick(nextKind, decl)
+                    if (effect == null || nextKind != kind || decl.id != effect) onPick(nextKind, decl)
                     controller.playChosenBuild(ref.slideId, ref.nodeId, ref.buildIndex)
                 },
                 onDismiss = { open = false },
                 unavailableReason = { _, decl -> unavailable[decl.id] },
                 previewBy = BuildEffectEdits.byOf(build),
+                footer = onTurnIntoChange?.let { turn ->
+                    {
+                        // A Change is not an effect, so it is offered beside the list, as in the add menu.
+                        Link(
+                            text = "Turn into a Change animation",
+                            onClick = {
+                                open = false
+                                turn()
+                            },
+                            modifier = Modifier.testTag("ciacola-effect-browser-to-change"),
+                        )
+                    }
+                },
                 stagePreview = { entry ->
                     val next = BuildEffectEdits.withEffect(build, entry.kind, entry.declaration, node)
                     StageEffectPreview(ref.slideId, ref.nodeId, ref.buildIndex, next, stageSweepMs(next))

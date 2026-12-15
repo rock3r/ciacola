@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performKeyInput
@@ -520,7 +521,9 @@ class TimelineUxPolishTest {
             }
         }
         waitForIdle()
-        fun left(node: androidx.compose.ui.test.SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.left
+        // Each control is scrolled into view first: the pane clips what lies below it (#486 made it longer).
+        fun left(node: androidx.compose.ui.test.SemanticsNodeInteraction) =
+            node.also { it.performScrollTo() }.fetchSemanticsNode().boundsInRoot.left
         val column = left(onNodeWithTag("ciacola-scrub-label-track-delay", useUnmergedTree = true))
         assertEquals(column, left(onNodeWithText("Shape", useUnmergedTree = true)), "Shape")
         assertEquals(column, left(onNodeWithText("Order", useUnmergedTree = true)), "Order")
