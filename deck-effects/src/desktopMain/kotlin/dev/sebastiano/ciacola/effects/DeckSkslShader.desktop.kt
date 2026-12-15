@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
@@ -67,6 +68,22 @@ internal object CompiledDeckSkslCache {
 }
 
 private val loggedUnknownShaderUniforms: MutableSet<String> = Collections.synchronizedSet(HashSet())
+
+private const val MAX_SHADER_ERROR_SUMMARY_LENGTH = 160
+
+/**
+ * The first line of [err]'s message, cut to [MAX_SHADER_ERROR_SUMMARY_LENGTH] characters, for the
+ * app log. A Skia message can quote shader code, so the log never gets more than this summary.
+ */
+internal fun shaderErrorSummary(err: Throwable): String {
+    val firstLine = err.message?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+    val summary = firstLine ?: err::class.simpleName ?: "Unknown error"
+    return if (summary.length <= MAX_SHADER_ERROR_SUMMARY_LENGTH) {
+        summary
+    } else {
+        summary.take(MAX_SHADER_ERROR_SUMMARY_LENGTH) + "…"
+    }
+}
 
 private class CachedShaderHolder(val effect: RuntimeEffect) {
     val builder = RuntimeShaderBuilder(effect)
@@ -104,7 +121,12 @@ private class CachedShaderHolder(val effect: RuntimeEffect) {
             } catch (err: Throwable) {
                 val msg = "Uniform '$name' failed on shader '$shaderId': ${err.message ?: err::class.simpleName}"
                 if (loggedUnknownShaderUniforms.add("$shaderId::$name")) {
-                    System.err.println(msg)
+                    CiacolaLoggers.Effects.warn(
+                        "Uniform '{}' failed on shader '{}': {}",
+                        name,
+                        shaderId,
+                        shaderErrorSummary(err),
+                    )
                 }
                 onUniformError(msg)
             }
@@ -213,10 +235,14 @@ actual fun DeckSkslShader(
                 null
             } else {
                 val msg = "Unknown SkSL uniform(s) on '$id': ${undeclared.joinToString(", ")}"
-                for (name in undeclared) {
-                    if (loggedUnknownShaderUniforms.add("$id::$name")) {
-                        System.err.println(msg)
-                    }
+                // Log each unknown name once per shader; the list holds uniform names only.
+                val newlyUnknown = undeclared.filter { loggedUnknownShaderUniforms.add("$id::$it") }
+                if (newlyUnknown.isNotEmpty()) {
+                    CiacolaLoggers.Effects.warn(
+                        "Unknown SkSL uniform(s) on shader '{}': {}",
+                        id,
+                        newlyUnknown.joinToString(", "),
+                    )
                 }
                 msg
             }

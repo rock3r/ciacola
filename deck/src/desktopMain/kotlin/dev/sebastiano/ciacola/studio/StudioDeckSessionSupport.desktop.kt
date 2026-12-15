@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -41,7 +42,10 @@ const val DECK_SWITCH_PROBE_PROPERTY = "ciacola.deckSwitchProbe"
 /** Optional file the deck switch probe appends its timing lines to. */
 const val DECK_SWITCH_PROBE_OUT_PROPERTY = "ciacola.deckSwitchProbeOut"
 
-/** Logs every interactive deck switch timing to stderr when `true`. */
+/**
+ * Logs every interactive deck switch timing at INFO when `true`; without it the timing goes to the
+ * app log at DEBUG only.
+ */
 const val DECK_SWITCH_LOG_PROPERTY = "ciacola.logDeckSwitch"
 
 private const val DECK_FILE_SUFFIX = ".deck.json"
@@ -96,8 +100,15 @@ class DeckSwitchTimer(private val nanoClock: () -> Long = System::nanoTime) {
         startedAt = null
         lastTiming = timing
         history += timing
-        if (System.getProperty(DECK_SWITCH_LOG_PROPERTY).toBoolean() || System.getProperty(DECK_SWITCH_PROBE_PROPERTY) != null) {
-            System.err.println(timing.formatLine())
+        val requested = System.getProperty(DECK_SWITCH_LOG_PROPERTY).toBoolean() ||
+            System.getProperty(DECK_SWITCH_PROBE_PROPERTY) != null
+        // One line per switch, never per frame. INFO only when asked for: routine switches are noise.
+        if (requested) {
+            CiacolaLoggers.Deck.info("{}", timing.formatLine())
+        } else {
+            CiacolaLoggers.Deck.debug("{}", timing.formatLine())
+        }
+        if (requested) {
             System.getProperty(DECK_SWITCH_PROBE_OUT_PROPERTY)?.let { out ->
                 runCatching {
                     Files.writeString(

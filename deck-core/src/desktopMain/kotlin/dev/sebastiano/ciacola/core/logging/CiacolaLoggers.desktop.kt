@@ -26,6 +26,9 @@ object CiacolaLoggers {
     /** Insights checks; the full audit trail stays in `insights.log`. */
     val Insights: Logger = LoggerFactory.getLogger("dev.sebastiano.ciacola.Insights")
 
+    /** Stage effects such as SkSL shaders. Never log the shader source: it is deck content. */
+    val Effects: Logger = LoggerFactory.getLogger("dev.sebastiano.ciacola.Effects")
+
     /** Milliseconds since [startNanos], a [System.nanoTime] reading. */
     fun elapsedMs(startNanos: Long): Long = (System.nanoTime() - startNanos) / 1_000_000L
 }
