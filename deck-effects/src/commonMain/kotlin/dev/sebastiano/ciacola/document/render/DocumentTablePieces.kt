@@ -77,7 +77,7 @@ internal class TablePieceLayers(
     private val reducedMotion: Boolean,
 ) {
     fun layer(row: Int, column: Int, t: Float): LayerState {
-        if (restMask != null && TableDelivery.pieceOf(row, column, restMask.unit) !in restMask.delivered) return LayerState.Hidden
+        if (restMask != null && restMask.holdsBack(TableDelivery.pieceOf(row, column, restMask.unit))) return LayerState.Hidden
         val active = tracks.lastOrNull { t >= it.track.startMs } ?: tracks.firstOrNull() ?: return LayerState.Identity
         val unit = active.unit ?: return LayerState.Identity
         return active.layer(TableDelivery.pieceOf(row, column, unit), t, context, reducedMotion)
@@ -86,7 +86,10 @@ internal class TablePieceLayers(
 
 /** The pieces of a `perBeat` enter in [unit] that are in place; the others are hidden. */
 @Immutable
-internal data class TableRestMask(val unit: DeliveryBy, val delivered: Set<String>)
+internal data class TableRestMask(val unit: DeliveryBy, val planned: Set<String>, val delivered: Set<String>) {
+    /** True for a piece the entrance planned but has not delivered yet. A piece a later change adds shows. */
+    fun holdsBack(piece: String): Boolean = piece in planned && piece !in delivered
+}
 
 /** The beat whose segment is playing on [slideId], or `null` at rest. */
 private fun activeTableBeat(segment: DocSegment, slideId: String): Int? = when {
@@ -197,7 +200,7 @@ private fun restMask(rawNode: NodeSpec, ctx: DocumentNodeRenderContext, throughB
                 if (!build.perBeat || index in skip || !TableDelivery.isTableUnit(build.by)) continue
                 val pieces = deliveredPieces(rawNode, index, build, build.by, ctx) ?: continue
                 val count = if (throughBeat >= lastBeat) pieces.size else (throughBeat - build.beat + 1).coerceIn(0, pieces.size)
-                if (count < pieces.size) mask = TableRestMask(build.by, pieces.take(count).toSet())
+                if (count < pieces.size) mask = TableRestMask(build.by, pieces.toSet(), pieces.take(count).toSet())
             }
             is Build.Exit -> mask = null
             else -> Unit

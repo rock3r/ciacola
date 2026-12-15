@@ -148,4 +148,43 @@ class TablePieceRenderTest {
             assertTrue(late.last() < late.first(), "the last row is still arriving: $late")
         }
     }
+
+    @Test
+    fun `perBeat holds back only the rows its entrance planned, not a row a later change adds`() {
+        val json = """
+            {
+              "format": 1, "id": "table-rest", "title": "Table rest",
+              "stage": { "width": 480, "height": 270 },
+              "themes": { "t": { "colors": { "background": "#000000", "foreground": "#000000", "surface": "#FF0000", "border": "#000000" } } },
+              "defaultTheme": "t",
+              "slides": [{
+                "id": "s", "beats": [{}, {}, {}, {}, {}],
+                "nodes": [{
+                  "id": "t", "frame": { "x": 0, "y": 0, "w": 480, "h": 270 },
+                  "table": { "rows": [[""], [""], [""]], "headerRows": 4 },
+                  "builds": [
+                    { "kind": "enter", "beat": 1, "effect": "dissolve", "by": "row", "perBeat": true, "durationMs": 300, "curve": "linear" },
+                    { "kind": "change", "beat": 2, "durationMs": 100, "set": { "table": { "rows": [[""], [""], [""], [""]] } } }
+                  ]
+                }]
+              }]
+            }
+        """.trimIndent()
+        // Four rows of 67.5 units each once the change adds the last one.
+        fun RenderedFrame.fourRows() = List(4) { r ->
+            var sum = 0
+            var n = 0
+            for (y in (r * 67.5 + 10).toInt() until (r * 67.5 + 57).toInt()) for (x in 40 until 440) {
+                sum += pixelRgba(x, y)[0]
+                n++
+            }
+            sum / n
+        }
+        DocumentStageHarness(assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(json)).document).use { h ->
+            val two = h.jumpAndSettle(Storyboard.Index(0, 2)).fourRows()
+            assertLevels(listOf(full, full, none, full), two, "beat 2: the third planned row waits, the added row shows")
+            val three = h.jumpAndSettle(Storyboard.Index(0, 3)).fourRows()
+            assertLevels(listOf(full, full, full, full), three, "beat 3: every row shows")
+        }
+    }
 }
