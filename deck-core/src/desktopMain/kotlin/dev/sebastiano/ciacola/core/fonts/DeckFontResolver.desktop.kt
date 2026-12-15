@@ -24,6 +24,9 @@ fun interface FontResourceLoader {
  * Default resource loader reading bundled `.ttf` bytes from the JVM classpath (with fallback to
  * optional filesystem roots and `:deck-core`'s Compose resources path for `Inter` / `JetBrainsMono`).
  *
+ * A `src` path never leaves its root: a path with a `..` segment loads nothing, and a filesystem
+ * candidate must stay inside the fallback directory it was resolved against.
+ *
  * Immutable classpath font resources are memoized process-wide so multi-deck sessions and tests
  * never allocate duplicate multi-megabyte `.ttf` byte arrays.
  */
@@ -32,8 +35,24 @@ class ClasspathFontResourceLoader(
     private val fallbackDirectories: List<File> = emptyList(),
 ) : FontResourceLoader {
 
+    /**
+     * The file on disk that [load] reads for [src], or `null` when [src] resolves only on the
+     * classpath, or not at all. Only the fallback directories are searched.
+     */
+    fun locateFile(src: String): File? {
+        val clean = cleanSrc(src) ?: return null
+        val fileName = clean.substringAfterLast('/')
+        for (dir in fallbackDirectories) {
+            for (candidate in listOf(clean, fileName)) {
+                val file = containedFile(dir, candidate) ?: continue
+                if (file.isFile) return file
+            }
+        }
+        return null
+    }
+
     override fun load(src: String): ByteArray? {
-        val clean = src.removePrefix("/")
+        val clean = cleanSrc(src) ?: return null
         val fileName = clean.substringAfterLast('/')
         val candidates = linkedSetOf(
             clean,
@@ -62,18 +81,25 @@ class ClasspathFontResourceLoader(
             }
         }
 
-        for (dir in fallbackDirectories) {
-            val direct = File(dir, clean)
-            if (direct.isFile) return direct.readBytes()
-            val byFileName = File(dir, fileName)
-            if (byFileName.isFile) return byFileName.readBytes()
-        }
-
-        return null
+        return locateFile(clean)?.readBytes()
     }
 
     private companion object {
         private val classpathBytesCache = ConcurrentHashMap<String, ByteArray>()
+
+        /** [src] without a leading slash, or `null` when it is blank or has a `..` segment. */
+        fun cleanSrc(src: String): String? {
+            val clean = src.trim().removePrefix("/")
+            if (clean.isEmpty() || clean.split('/', '\\').any { it == ".." }) return null
+            return clean
+        }
+
+        /** [relative] inside [dir], or `null` when it would resolve outside [dir]. */
+        fun containedFile(dir: File, relative: String): File? {
+            val root = dir.toPath().toAbsolutePath().normalize()
+            val resolved = runCatching { root.resolve(relative).normalize() }.getOrNull() ?: return null
+            return if (resolved.startsWith(root) && resolved != root) resolved.toFile() else null
+        }
     }
 }
 

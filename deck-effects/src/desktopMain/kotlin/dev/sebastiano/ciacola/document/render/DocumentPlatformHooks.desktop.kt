@@ -195,22 +195,44 @@ actual fun rememberDocumentFontResolverHandle(
     createDocumentFontResolver(document, fontsDir)
 }
 
+/**
+ * The shared font resolver for [document]'s declared fonts, or `null` when it declares none.
+ *
+ * A declared `src` such as `fonts/bitter/Bitter[wght].ttf` resolves, in order, inside
+ * `<fontsDir>/<deckId>.assets/`, inside [fontsDir] itself, the same two places under
+ * `-Dciacola.decks.dir`, and then on the classpath. A `src` never resolves outside those roots.
+ * [fontsDir] is the folder that holds the `.deck.json`, so Studio, the headless CLI, the linter
+ * and every export load the same files.
+ */
 fun createDocumentFontResolver(
     document: DeckDocument,
     fontsDir: String? = null,
 ): DeckFontResolver? = if (document.fonts.isEmpty()) {
     null
 } else {
-    val fallbackDirs = buildList {
-        if (!fontsDir.isNullOrBlank()) add(File(fontsDir))
-        val decksProp = System.getProperty("ciacola.decks.dir")
-        if (!decksProp.isNullOrBlank()) add(File(decksProp))
-    }
     SharedDeckFontResolverCache.getOrCreate(
         declarations = document.fonts,
-        fallbackDirs = fallbackDirs,
+        fallbackDirs = documentFontDirectories(document.id, fontsDir),
     )
 }
+
+/** The folders a deck's declared font files load from, in search order: see [createDocumentFontResolver]. */
+fun documentFontDirectories(deckId: String, fontsDir: String?): List<File> = buildList {
+    fun addRoot(dir: File) {
+        if (deckId.isNotBlank()) add(File(dir, "$deckId.assets"))
+        add(dir)
+    }
+    if (!fontsDir.isNullOrBlank()) addRoot(File(fontsDir))
+    val decksProp = System.getProperty("ciacola.decks.dir")
+    if (!decksProp.isNullOrBlank()) addRoot(File(decksProp))
+}.distinctBy { it.absolutePath }
+
+/**
+ * The file on disk that a declared font [src] of [document] loads from, or `null` when it loads
+ * from the classpath (a built-in font) or is missing.
+ */
+fun documentFontFile(document: DeckDocument, fontsDir: String?, src: String): File? =
+    ClasspathFontResourceLoader(fallbackDirectories = documentFontDirectories(document.id, fontsDir)).locateFile(src)
 
 actual fun Modifier.applyDocumentLayerState(state: LayerState, fadeUnbounded: Boolean, overflow: NodeVisualOverflow): Modifier =
     this.applyLayerState(state, fadeUnbounded, overflow)
