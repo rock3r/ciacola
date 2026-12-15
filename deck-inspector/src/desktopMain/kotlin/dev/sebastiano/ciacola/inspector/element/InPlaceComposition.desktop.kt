@@ -10,13 +10,12 @@ import dev.sebastiano.ciacola.document.TextRangeEdit
  * input method, or the macOS accent popup, shows before the user confirms it.
  *
  * The stage draws the composed text and underlines it from the renderer's own layout. The text is
- * not final until the input method commits it, so a session that ends during a composition drops
- * the composed text instead of writing it to the deck.
+ * not final until the input method commits it. The editor keeps a checkpoint of the session from
+ * before the composition began ([InPlaceTextSession.Checkpoint]): a session that ends, or any other
+ * action taken, during a composition rolls back to it, so the deck and the undo history are as if
+ * the composition never began. A committed composition becomes one plain edit.
  */
 internal object InPlaceComposition {
-    /** The text without its [composition], and the edit that removes it. */
-    data class Dropped(val text: String, val edit: TextRangeEdit)
-
     /** One straight underline piece, in the text's own space. */
     data class Segment(val from: Offset, val to: Offset)
 
@@ -41,15 +40,6 @@ internal object InPlaceComposition {
         if (suffix > 0 && Character.isLowSurrogate(inserted[inserted.length - suffix])) suffix--
         if (prefix == 0 && suffix == 0) return edit
         return TextRangeEdit(edit.start + prefix, removed.length - prefix - suffix, inserted.substring(prefix, inserted.length - suffix))
-    }
-
-    /** What dropping [composition] from [text] leaves, or `null` when nothing is being composed. */
-    fun dropped(text: String, composition: TextRange?): Dropped? {
-        composition ?: return null
-        val start = composition.min.coerceIn(0, text.length)
-        val end = composition.max.coerceIn(0, text.length)
-        if (start == end) return null
-        return Dropped(text.removeRange(start, end), TextRangeEdit(start, end - start, ""))
     }
 
     /**

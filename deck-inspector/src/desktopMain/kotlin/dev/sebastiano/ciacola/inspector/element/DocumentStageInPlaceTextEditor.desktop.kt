@@ -57,6 +57,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.MarkEdits
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.TextFormat
@@ -157,9 +158,29 @@ internal fun DocumentStageInPlaceTextEditor(
     fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
         payload?.let { resolveTextRoleBase(it, deckTheme, themeSpec.typography) } ?: TextRoleBase()
 
+    // The session just before the current input method composition began (see settleComposition).
+    val compositionStart = remember(editingNodeId) { arrayOfNulls<InPlaceTextSession.Checkpoint>(1) }
+
+    // A composition that the input method committed becomes one plain edit, as if its text was typed:
+    // its provisional steps leave the history. Called before anything else reads or changes the session.
+    fun settleCommitted(text: String) {
+        val start = compositionStart[0]?.takeIf { it.composed } ?: return
+        compositionStart[0] = null
+        session.rollBack(start)
+        MarkEdits.diff(start.text, text)?.let { session.recordInput(listOf(it), start.text, start.selection, text) { role() } }
+    }
+
     // Capture real UTF-16 edit ranges straight from the field, so marks and manual delays remap.
     val provenanceRecorder = remember(editingNodeId) {
         InputTransformation {
+            // This runs before the edit lands, so the state still has the composition as it was.
+            val start = compositionStart[0]
+            if (state.composition != null && start != null) {
+                session.markComposed(start)
+            } else {
+                settleCommitted(originalText.toString())
+                compositionStart[0] = session.checkpoint(originalText.toString(), originalSelection)
+            }
             val ch = changes
             val edits = (0 until ch.changeCount).map { i ->
                 val orig = ch.getOriginalRange(i)
@@ -172,6 +193,21 @@ internal fun DocumentStageInPlaceTextEditor(
     }
 
     fun textLayout(): StageTextLayout? = registry?.textLayoutOf(editingNodeId)
+
+    // An input method's composition (Japanese kana, the macOS accent popup) is not text yet. The stage
+    // shows it while it is composed. Anything else that uses the session first settles it: an open
+    // composition is thrown away, with the text it replaced and its steps in the history, as if it never
+    // began; a committed one becomes one plain edit.
+    fun settleComposition() {
+        val start = compositionStart[0]
+        if (state.composition == null || start == null) return settleCommitted(state.text.toString())
+        compositionStart[0] = null
+        session.rollBack(start)
+        state.edit {
+            replace(0, length, start.text)
+            selection = start.selection
+        }
+    }
 
     fun flushPreview() {
         if (controller.inlineEditingNodeId != editingNodeId) return
@@ -187,8 +223,14 @@ internal fun DocumentStageInPlaceTextEditor(
     }
 
     // ⌘Z / ⇧⌘Z step through the session's own history: typing bursts and format edits.
-    fun undo() = restore(session.undo(state.text.toString(), state.selection))
-    fun redo() = restore(session.redo(state.text.toString(), state.selection))
+    fun undo() {
+        settleComposition()
+        restore(session.undo(state.text.toString(), state.selection))
+    }
+    fun redo() {
+        settleComposition()
+        restore(session.redo(state.text.toString(), state.selection))
+    }
 
     // ⌘B, ⌘I and ⌘U format the selected characters. At a collapsed caret they set the style of the text typed next.
     // The text field drops its selection when it loses focus; the toolbar keeps formatting the one it had.
@@ -196,12 +238,14 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // The toolbar's ⌘Z / ⇧⌘Z: the same history, stepped from the selection the toolbar holds, which then holds the result.
     fun stepFromToolbar(step: (String, TextRange) -> InPlaceTextSession.Snapshot?) {
+        settleComposition()
         val snapshot = step(state.text.toString(), heldSelection ?: state.selection) ?: return
         restore(snapshot)
         if (heldSelection != null) heldSelection = snapshot.selection
     }
 
     fun toggle(toggle: TextFormatToggle) {
+        settleComposition()
         flushPreview() // The format applies to the text as it is now, last keystroke included.
         val payload = controller.inlineEditingPayload() ?: return
         if (payload.value.plainText != state.text.toString()) return
@@ -218,6 +262,7 @@ internal fun DocumentStageInPlaceTextEditor(
     // The toolbar's colour, size, font and style on the selection. At a collapsed caret, colour, size and
     // font set the style of the next text typed (as the format keys do); a style is always for the whole block.
     fun applyFormat(format: TextFormat) {
+        settleComposition()
         flushPreview()
         val payload = controller.inlineEditingPayload() ?: return
         val text = state.text.toString()
@@ -230,25 +275,15 @@ internal fun DocumentStageInPlaceTextEditor(
         }
     }
 
-    // An input method's composition (Japanese kana, the macOS accent popup) is not text yet. The stage
-    // shows it while it is composed, but a session that ends first drops it instead of keeping it.
-    fun dropComposition() {
-        val composing = InPlaceComposition.dropped(state.text.toString(), state.composition) ?: return
-        session.recordInput(listOf(composing.edit), state.text.toString(), state.selection, composing.text) { role() }
-        state.edit {
-            replace(composing.edit.start, composing.edit.oldEnd, "")
-            selection = TextRange(composing.edit.start)
-        }
-    }
-
     // Esc, ⌘⏎, Tab away or a click elsewhere: the typed text is kept, and the node stays selected.
     fun finish() {
         if (controller.inlineEditingNodeId != editingNodeId) return
-        controller.saveInlineTextEdit() // Through the flush below, which drops a composition first.
+        controller.saveInlineTextEdit() // Through the flush below, which settles a composition first.
         latestRestore?.invoke()
     }
 
     fun replaceSelection(text: String) {
+        settleComposition()
         val sel = state.selection
         val before = state.text.toString()
         val after = before.substring(0, sel.min) + text + before.substring(sel.max)
@@ -266,6 +301,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // A deck mark over the selection (the whole text at a collapsed caret): on, or off when one covers it. One session step.
     fun toggleMarkOnSelection(style: String) {
+        settleComposition() // The mark covers what the selection was before any thrown-away composition.
         flushPreview()
         val payload = controller.inlineEditingPayload() ?: return
         val text = state.text.toString()
@@ -277,7 +313,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // Any way out of the session (a slide or node change, a mode switch) first writes the last keystroke.
     DisposableEffect(controller, editingNodeId) {
-        val flush: () -> List<InPlaceTextSession.Snapshot> = { dropComposition(); flushPreview(); session.history(state.text.toString()) }
+        val flush: () -> List<InPlaceTextSession.Snapshot> = { settleComposition(); flushPreview(); session.history(state.text.toString()) }
         controller.inlineEditFlush = flush
         onDispose { if (controller.inlineEditFlush === flush) controller.inlineEditFlush = null }
     }

@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.TextRangeEdit
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -123,16 +122,6 @@ class InPlaceBidiTextTest {
         val covered = segments.sumOf { (it.to.x - it.from.x).toDouble() }
         val glyphs = (2 until 6).sumOf { layout.getBoundingBox(it).width.toDouble() }
         assertEquals(glyphs, covered, 1.0, "the underline covers the drawn glyphs and nothing between them")
-    }
-
-    @Test
-    fun endingASessionDuringACompositionDropsTheComposedText() {
-        val dropped = InPlaceComposition.dropped("Initialにほ", TextRange(7, 9))
-
-        assertEquals("Initial", dropped?.text)
-        assertEquals(TextRangeEdit(7, 2, ""), dropped?.edit)
-        assertNull(InPlaceComposition.dropped("Initial", null), "no composition, nothing to drop")
-        assertNull(InPlaceComposition.dropped("Initial", TextRange(3)), "an empty composition, nothing to drop")
     }
 
     @Test

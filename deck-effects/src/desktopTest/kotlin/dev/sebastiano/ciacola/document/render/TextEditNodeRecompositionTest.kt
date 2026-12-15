@@ -100,6 +100,33 @@ class TextEditNodeRecompositionTest {
     }
 
     @Test
+    fun aMarkOnATextInsideNestedContainersReachesThatText() {
+        // The text sits in a row inside a stack, so two nested stacks hand it on.
+        fun nested(base: DeckDocument): DeckDocument {
+            val inner = NodeSpec(
+                id = "outer",
+                frame = FrameSpec(100.0, 800.0, 800.0, 200.0),
+                stack = ContainerPayload(
+                    children = listOf(
+                        NodeSpec(id = "row", row = ContainerPayload(children = listOf(NodeSpec(id = "deep", text = TextPayload(value = RichTextValue.Plain("Deep text")))))),
+                    ),
+                ),
+            )
+            return base.copy(slides = base.slides.map { it.copy(nodes = it.nodes + inner) })
+        }
+        val base = nested(doc("Hello"))
+        val marked = base.copy(
+            slides = base.slides.map { slide ->
+                slide.copy(nodes = slide.nodes + NodeSpec(id = "m", mark = MarkPayload(anchor = "deep", start = 0, end = 4)))
+            },
+        )
+
+        val delta = recomposedBySwap(base, marked)
+
+        assertTrue("node:deep" in delta.keys, "A mark added after the first render must reach a nested text: $delta")
+    }
+
+    @Test
     fun aZoomInsideARowStillRedrawsWhenTheSlideItShowsChanges() {
         fun withZoom(text: String): DeckDocument {
             val base = doc(text)

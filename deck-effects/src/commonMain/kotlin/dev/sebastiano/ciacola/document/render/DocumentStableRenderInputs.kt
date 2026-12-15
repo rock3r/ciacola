@@ -18,7 +18,10 @@ import dev.sebastiano.ciacola.document.SlideSpec
  * this keeps the previous objects.
  *
  * Mark anchors do depend on the slide's nodes, so [normalize] also stores them in
- * [DocumentNodeRenderContext.markAnchorIds], read from the current slide.
+ * [DocumentNodeRenderContext.markAnchorIds], read from the current slide. A nested stack gets its
+ * parent's stable slide, which can be older than its nodes, so it keeps the anchors its parent
+ * already read instead of reading them again. They are the only value read from the slide's nodes:
+ * evaluation, code and chart nodes read only its id, beats, settled beat and transition.
  */
 internal class DocumentStableRenderInputs {
     private var lastDocument: DeckDocument? = null
@@ -31,8 +34,10 @@ internal class DocumentStableRenderInputs {
     fun normalize(ctx: DocumentNodeRenderContext): DocumentNodeRenderContext {
         val document = document(ctx.document)
         val slide = slide(ctx.slide)
-        if (document === ctx.document && slide === ctx.slide && ctx.markAnchorIds === stableAnchorIds) return ctx
-        return ctx.copy(document = document, slide = slide, markAnchorIds = stableAnchorIds)
+        // A nested stack: the parent read the anchors from its live slide. Never replace them.
+        val anchors = ctx.markAnchorIds ?: stableAnchorIds
+        if (document === ctx.document && slide === ctx.slide && ctx.markAnchorIds === anchors) return ctx
+        return ctx.copy(document = document, slide = slide, markAnchorIds = anchors)
     }
 
     private fun document(document: DeckDocument): DeckDocument {
