@@ -209,7 +209,7 @@ fun lintFixOptions(issue: DocumentLintIssue): List<LintFixOption> {
                 TextOverflowFixes.FIT_FRAME ->
                     LintFixOption(id, "Fit frame to text", "Make it a text box, so the frame grows with its text")
                 TextOverflowFixes.SHRINK_TEXT ->
-                    LintFixOption(id, "Shrink text to fit", "Set the font size to the largest size that fits the frame")
+                    LintFixOption(id, "Reduce font size to fit", "Set the font size once to the largest size that fits the frame")
                 else -> null
             }
         }
@@ -242,7 +242,7 @@ internal fun lintFixUndoLabel(issue: DocumentLintIssue, fixId: String, document:
     val name = quoted(lintNodeName(document, issue.slideId, issue.nodeId))
     return when (fixId) {
         TextOverflowFixes.FIT_FRAME -> "Fit $name frame to text"
-        TextOverflowFixes.SHRINK_TEXT -> "Shrink $name text to fit"
+        TextOverflowFixes.SHRINK_TEXT -> "Reduce $name font size to fit"
         else -> "Fix issue"
     }
 }

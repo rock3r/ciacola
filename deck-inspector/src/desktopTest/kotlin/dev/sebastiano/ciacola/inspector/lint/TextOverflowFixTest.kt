@@ -29,8 +29,8 @@ import kotlinx.coroutines.runBlocking
 
 /**
  * The quick fixes for `TEXT_EXCEEDS_FRAME`: `Fit frame to text` makes the frame a text box, and
- * `Shrink text to fit` sets the largest font size that fits, never below the stage minimum. Each is
- * one undo step named after the element, and each clears the issue and the stage marker.
+ * `Reduce font size to fit` sets the largest font size that fits, never below the stage minimum.
+ * Each is one undo step named after the element, and each clears the issue and the stage marker.
  */
 class TextOverflowFixTest {
 
@@ -83,7 +83,7 @@ class TextOverflowFixTest {
     fun `an overflowing frame offers both fixes when a smaller size fits`() {
         val issue = overflowIssues(deck(shrinkable)).single()
         val options = lintFixOptions(issue)
-        assertEquals(listOf("Fit frame to text", "Shrink text to fit"), options.map { it.label })
+        assertEquals(listOf("Fit frame to text", "Reduce font size to fit"), options.map { it.label })
         assertEquals("Choose how to fix it", lintFixDescription(issue))
     }
 
@@ -119,7 +119,7 @@ class TextOverflowFixTest {
     }
 
     @Test
-    fun `shrink text to fit sets the largest size that fits, as one named undo step, and clears the issue`() {
+    fun `reduce font size to fit sets the largest size that fits, as one named undo step, and clears the issue`() {
         val store = DeckDocumentStore(deck(shrinkable), initialLoad = DeckLoadState.Loaded)
         val lint = DocumentDeckLintController(store)
         val issue = overflowIssues(store.document).single()
@@ -135,7 +135,7 @@ class TextOverflowFixTest {
         assertEquals(0.0, overflowOf(fixed), "the stage marker is gone")
         val oneUp = fixed.text!!.copy(size = size + 1.0, lineHeight = fixed.text!!.lineHeight)
         assertTrue(tools.measurer.heightAt(oneUp, 700.0) > 170.0, "one size up would not fit: $size is the largest")
-        assertEquals(listOf("Shrink “Opening headline” text to fit"), store.undoHistoryLabels())
+        assertEquals(listOf("Reduce “Opening headline” font size to fit"), store.undoHistoryLabels())
         assertTrue(lint.allIssues.none { it.id == issue.id })
         assertTrue(overflowIssues(store.document).isEmpty(), "a new check finds nothing")
 
