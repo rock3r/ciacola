@@ -5,12 +5,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -198,5 +203,87 @@ class FontCycleInspectorTest {
         node("ciacola-track-font-cycle-0-remove").performClick()
         waitForIdle()
         assertEquals("Inter", controller.fonts())
+    }
+
+    @Test
+    fun `the grid skips disabled buttons and lands next to a removed or moved family`() {
+        // Three rows: the first Move up and the last Move down are disabled.
+        assertFalse(FontCycleGrid.isCellEnabled(FontCycleGrid.cell(0, FontCycleGrid.UP), 3))
+        assertTrue(FontCycleGrid.isCellEnabled(FontCycleGrid.cell(0, FontCycleGrid.DOWN), 3))
+        assertFalse(FontCycleGrid.isCellEnabled(FontCycleGrid.cell(2, FontCycleGrid.DOWN), 3))
+        assertFalse(FontCycleGrid.isCellEnabled(FontCycleGrid.cell(3, FontCycleGrid.PICKER), 3))
+        // After Remove: the picker of the row that took its place, the new last row, or nothing.
+        assertEquals(FontCycleGrid.cell(1, FontCycleGrid.PICKER), FontCycleGrid.afterRemove(1, 2))
+        assertEquals(FontCycleGrid.cell(1, FontCycleGrid.PICKER), FontCycleGrid.afterRemove(2, 2))
+        assertNull(FontCycleGrid.afterRemove(0, 0))
+        // After a move: the same button on the new row, or its picker once that button is disabled.
+        assertEquals(FontCycleGrid.cell(1, FontCycleGrid.DOWN), FontCycleGrid.afterMove(0, FontCycleGrid.DOWN, 1, 3))
+        assertEquals(FontCycleGrid.cell(2, FontCycleGrid.PICKER), FontCycleGrid.afterMove(1, FontCycleGrid.DOWN, 1, 3))
+        assertEquals("Move Inter up", fontCycleCellLabel(listOf("Fraunces", "Inter"), FontCycleGrid.cell(1, FontCycleGrid.UP)))
+    }
+
+    @Test
+    fun `the list is one Tab stop where arrows move inside, Enter acts, and Tab leaves to Add font family`() = runComposeUiTest {
+        val controller = show(fontCycle(mapOf("fonts" to JsonPrimitive("Fraunces, Inter, JetBrains Mono"))))
+        val list = node("ciacola-track-font-cycle-list")
+        list.requestFocus()
+        waitForIdle()
+        list.assertIsFocused()
+
+        // Right from the first picker skips the disabled Move up and lands on Move down.
+        list.performKeyInput { pressKey(Key.DirectionRight) }
+        list.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("Inter, Fraunces, JetBrains Mono", controller.fonts())
+        // The highlight follows the family: Enter moves it down again.
+        list.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("Inter, JetBrains Mono, Fraunces", controller.fonts())
+        assertEquals("Move font family “Fraunces” down", controller.store.undoLabel)
+
+        // Move down of the last row is disabled, so the highlight is on its picker; Right reaches Move up.
+        list.performKeyInput { pressKey(Key.DirectionRight) }
+        list.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("Inter, Fraunces, JetBrains Mono", controller.fonts())
+
+        // Right twice reaches Remove of the same row; the keyboard stays in the list after it.
+        list.performKeyInput { pressKey(Key.DirectionRight) }
+        list.performKeyInput { pressKey(Key.DirectionRight) }
+        list.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("Inter, JetBrains Mono", controller.fonts())
+        assertEquals("Remove font family “Fraunces”", controller.store.undoLabel)
+        node("ciacola-track-font-cycle-list").assertIsFocused()
+
+        // Enter on a picker opens its menu.
+        list.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        onNodeWithTag("ciacola-track-font-cycle-1-popup", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-track-font-cycle-1-choice-Fraunces", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("Inter, Fraunces", controller.fonts())
+
+        // Tab leaves the list for Add font family.
+        node("ciacola-track-font-cycle-list").requestFocus()
+        waitForIdle()
+        node("ciacola-track-font-cycle-list").performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        node("ciacola-track-font-cycle-add").assertIsFocused()
+    }
+
+    @Test
+    fun `removing the last family gives the keyboard to Add font family`() = runComposeUiTest {
+        val controller = show(fontCycle(mapOf("fonts" to JsonPrimitive("Inter"))))
+        val list = node("ciacola-track-font-cycle-list")
+        list.requestFocus()
+        waitForIdle()
+        // One row: Move up and Move down are disabled, so Right goes straight to Remove.
+        list.performKeyInput { pressKey(Key.DirectionRight) }
+        list.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertNull(controller.fonts())
+        onNodeWithTag("ciacola-track-font-cycle-list", useUnmergedTree = true).assertDoesNotExist()
+        node("ciacola-track-font-cycle-add").assertIsFocused()
     }
 }

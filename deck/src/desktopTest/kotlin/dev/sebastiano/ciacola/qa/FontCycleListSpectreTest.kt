@@ -35,8 +35,8 @@ import org.junit.Rule
  * The Font cycle section of a Font cycle build in a real Studio window, in the dark and the light
  * chrome. The list starts with a family the deck does not declare: it shows with a marker and can
  * be removed. Add font family offers only declared fonts; Esc closes its popup and gives the
- * keyboard back to the picker; Shift+Tab then reaches the last row's Move up button, and Space
- * moves that family up. Every change is one undo step.
+ * keyboard back to the picker. The rows are one Tab stop: the arrow keys move between the pickers
+ * and buttons inside it, skipping disabled buttons, and Enter acts. Every change is one undo step.
  *
  * A crop of the Animate pane goes to the QA evidence directory; each path is printed as
  * `FONT_CYCLE_EVIDENCE`.
@@ -186,21 +186,31 @@ class FontCycleListSpectreTest {
             }
             waitFocused("ciacola-track-font-cycle-add", "the Add picker keeps the keyboard after Esc")
 
-            // Shift+Tab walks back to the last row's Remove, then its Move up (Move down is disabled).
+            // The rows are one Tab stop: Shift+Tab from Add lands on the list, not on a button inside it.
             key(KeyEvent.VK_TAB, KeyEvent.VK_SHIFT)
-            waitFocused("ciacola-track-font-cycle-2-remove", "Shift+Tab reaches Remove of the last row")
-            key(KeyEvent.VK_TAB, KeyEvent.VK_SHIFT)
-            waitFocused("ciacola-track-font-cycle-2-up", "Shift+Tab reaches Move up of the last row")
-            key(KeyEvent.VK_SPACE)
-            assertEquals("Comic Sans, Fredoka, Inter", fonts(), "Space on Move up moves Fredoka up")
+            waitFocused("ciacola-track-font-cycle-list", "Shift+Tab from Add reaches the font list")
+            // End goes to the last row's Remove; Left skips its disabled Move down and reaches Move up.
+            key(KeyEvent.VK_END)
+            key(KeyEvent.VK_LEFT)
+            key(KeyEvent.VK_ENTER)
+            assertEquals("Comic Sans, Fredoka, Inter", fonts(), "Enter on Move up moves Fredoka up")
             assertEquals("Move font family “Fredoka” up", store.undoLabel)
 
-            // The undeclared family can be removed.
-            automator.click(scrollIntoView("ciacola-track-font-cycle-0-remove"))
-            settle()
+            // One Tab leaves the whole list for Add font family.
+            key(KeyEvent.VK_TAB)
+            waitFocused("ciacola-track-font-cycle-add", "one Tab leaves the font list for Add")
+
+            // Back in the list, the undeclared family is removed with the keyboard and the list keeps the keyboard.
+            key(KeyEvent.VK_TAB, KeyEvent.VK_SHIFT)
+            waitFocused("ciacola-track-font-cycle-list", "Shift+Tab returns to the font list")
+            key(KeyEvent.VK_HOME)
+            key(KeyEvent.VK_RIGHT)
+            key(KeyEvent.VK_RIGHT)
+            key(KeyEvent.VK_ENTER)
             assertEquals("Fredoka, Inter", fonts())
             assertEquals("Remove font family “Comic Sans”", store.undoLabel)
             assertTrue(automator.findByText("Not declared", exact = true).isEmpty(), "no undeclared family is left")
+            waitFocused("ciacola-track-font-cycle-list", "the font list keeps the keyboard after Remove")
             scrollIntoView("ciacola-track-font-cycle-add")
             paneCrop("font-cycle-$theme-2-edited")
 
