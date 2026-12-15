@@ -49,6 +49,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -167,6 +168,10 @@ internal val EDIT_STAGE_INSET = 8.dp
 const val DEFAULT_TIMELINE_SPLIT_FRACTION: Float = 0.66f
 internal const val MIN_SPLIT_FRACTION: Float = 0.28f
 internal const val MAX_SPLIT_FRACTION: Float = 0.82f
+
+/** Saveable-state keys of the docked bottom panel's two tab bodies: the timeline tracks and the alternate tab (Issues). */
+private const val TIMELINE_DOCK_TAB_KEY = "timeline"
+private const val ALTERNATE_DOCK_TAB_KEY = "alternate"
 
 /**
  * Storyboard [EaselWindow] hosting the analytical document-backed Timeline Studio, docked in the
@@ -517,6 +522,10 @@ class DocumentTimelineWindow(
         val alternate = alternateBottomContent
         val dockLeading = bottomDockHeaderLeading
         val showSplit = alternate != null || timelineExpanded
+        // Only the shown tab's body is composed, and none while the dock is collapsed, so a hidden tab
+        // does no work. Each body keeps its saveable state (its scroll position) here while it is
+        // hidden, and gets it back when it shows again.
+        val dockTabStates = rememberSaveableStateHolder()
         // One stage box at one place in the composition for both layouts, so opening the tracks or
         // the Issues tab only resizes the stage and never builds the slide again.
         val focusRingColor = rememberAccessibleFocusRingColor()
@@ -622,18 +631,22 @@ class DocumentTimelineWindow(
                         }
                     }
                     Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
-                    Box(Modifier.fillMaxWidth().weight(1f)) { alternate() }
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        dockTabStates.SaveableStateProvider(ALTERNATE_DOCK_TAB_KEY) { alternate() }
+                    }
                 }
             } else {
-                DocumentTimelineStudioPanel(
-                    controller = controller,
-                    onGoToSlide = onGoToSlide,
-                    surface = TimelineSurface.Docked,
-                    showInlineInspector = showInlineInspector,
-                    leadingToolbarContent = leadingToolbarContent,
-                    headerLeadingContent = dockLeading,
-                    onToggleExpanded = ::toggleTimelineExpanded,
-                )
+                dockTabStates.SaveableStateProvider(TIMELINE_DOCK_TAB_KEY) {
+                    DocumentTimelineStudioPanel(
+                        controller = controller,
+                        onGoToSlide = onGoToSlide,
+                        surface = TimelineSurface.Docked,
+                        showInlineInspector = showInlineInspector,
+                        leadingToolbarContent = leadingToolbarContent,
+                        headerLeadingContent = dockLeading,
+                        onToggleExpanded = ::toggleTimelineExpanded,
+                    )
+                }
             }
         }
     }
