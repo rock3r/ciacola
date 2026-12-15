@@ -138,13 +138,7 @@ private fun TintColorRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = if (value != null) "• $label" else label,
-            style = studioLabelStyle(),
-            color = JewelTheme.globalColors.text.normal,
-            maxLines = 1,
-            modifier = Modifier.width(88.dp),
-        )
+        ModifiedLabel(label = label, modified = value != null, enabled = enabled, tag = "ciacola-$tag", onReset = onReset)
         val swatch = value?.let { ParamResolver.parseHexColorOrNull(it) }
         Box(
             modifier = Modifier

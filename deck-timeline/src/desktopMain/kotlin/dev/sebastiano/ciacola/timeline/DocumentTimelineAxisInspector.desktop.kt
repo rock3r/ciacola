@@ -20,8 +20,10 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.core.fonts.VariationAxisRange
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.ModifiedDot
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
@@ -217,14 +219,7 @@ private fun AxisSliderRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = if (modified) "• $label" else label,
-                style = studioLabelStyle(),
-                color = JewelTheme.globalColors.text.normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(88.dp),
-            )
+            ModifiedLabel(label = label, modified = modified, enabled = enabled, tag = "ciacola-$tag", onReset = onReset)
             Slider(
                 value = value.toFloat().coerceIn(valueRange.start, valueRange.endInclusive),
                 valueRange = valueRange,
@@ -249,5 +244,27 @@ private fun AxisSliderRow(
                 CompactTextButton("Reset", onReset, "ciacola-$tag-reset")
             }
         }
+    }
+}
+
+/**
+ * The 88 dp label of an Axis or Tint row: the inspector's [ModifiedDot] when [modified] (click to
+ * reset), then the [label]. The dot keeps its column when the value is unset, so labels line up (#201).
+ */
+@Composable
+internal fun ModifiedLabel(label: String, modified: Boolean, enabled: Boolean, tag: String, onReset: () -> Unit) {
+    Row(
+        modifier = Modifier.width(88.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(InspectorRowDefaults.Gap),
+    ) {
+        ModifiedDot(modified = modified, label = label, tag = tag, onReset = if (enabled) onReset else null)
+        Text(
+            text = label,
+            style = studioLabelStyle(),
+            color = JewelTheme.globalColors.text.normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

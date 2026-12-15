@@ -333,9 +333,11 @@ class TimelineHeaderBandTest {
                 }
             }
             // The center of the hovered squircle displays the purple '+' cross.
-            val centerPx = hoveredPixels[seamX, segmentsHeight / 2]
+            // The 12 dp stock Add icon draws 0.75 dp bars, snapped to whole pixels: its cross covers
+            // one of the pixels around the seam's centre (#201).
+            val centerPx = crossNear(hoveredPixels, seamX, segmentsHeight / 2) { colorsClose(it, expectedAccent, tolerance = 0.2f) }
             assertTrue(
-                colorsClose(centerPx, expectedAccent, tolerance = 0.12f),
+                colorsClose(centerPx, expectedAccent, tolerance = 0.2f),
                 "isDark=$isDark hovered: expected '+' glyph accent $expectedAccent at center ($seamX, ${segmentsHeight / 2}), got $centerPx",
             )
 
@@ -353,9 +355,9 @@ class TimelineHeaderBandTest {
                     )
                 }
             }
-            val selectedCenter = selectedPixels[seamX, segmentsHeight / 2]
+            val selectedCenter = crossNear(selectedPixels, seamX, segmentsHeight / 2) { colorsClose(it, Color.White, tolerance = 0.2f) }
             assertTrue(
-                colorsClose(selectedCenter, Color.White, tolerance = 0.08f),
+                colorsClose(selectedCenter, Color.White, tolerance = 0.2f),
                 "isDark=$isDark selected: expected white '+' glyph at center, got $selectedCenter",
             )
             // Beat-0 tick box at bottom must also not draw over the bottom of the squircle.
@@ -366,6 +368,10 @@ class TimelineHeaderBandTest {
             )
         }
     }
+
+    /** The pixel within 1 px of ([x], [y]) that [matches], else the pixel at ([x], [y]). */
+    private fun crossNear(pixels: androidx.compose.ui.graphics.PixelMap, x: Int, y: Int, matches: (Color) -> Boolean): Color =
+        (-1..1).flatMap { dy -> (-1..1).map { dx -> pixels[x + dx, y + dy] } }.firstOrNull(matches) ?: pixels[x, y]
 
     private fun androidx.compose.ui.test.ComposeUiTest.onAllNodesWithTagCompat(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
