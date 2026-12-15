@@ -46,6 +46,9 @@ data class TablePayload(
 
     companion object {
         const val DEFAULT_TEXT_SIZE: Double = 28.0
+
+        /** One line of cell text is this many times the text size, in slide units. */
+        const val LINE_HEIGHT_FACTOR: Double = 1.2
     }
 }
 

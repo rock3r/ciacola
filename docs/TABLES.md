@@ -29,7 +29,7 @@ A table is a list of rows. Each row is a list of cell strings.
 | `headerColumns` | `0` | How many columns at the start are header columns |
 | `columnWidths` | equal | Relative column widths. `[2, 1, 1]` makes the first column twice as wide as each of the others |
 | `columnAlign` | `"start"` | Text alignment per column: `"start"`, `"center"` or `"end"` |
-| `textSize` | `28` | Cell text size in slide units |
+| `textSize` | `28` | Cell text size in slide units. One line of text is 1.2 times this size |
 | `banded` | `false` | Fills every second body row, so long rows are easier to follow |
 | `textColor` | `foreground` | Cell text colour: a theme token or hex |
 | `headerFill` | `surface` | Fill behind header rows and header columns |
@@ -82,7 +82,7 @@ table as authored and as each `change` build that sets `table` leaves it.
 | `TABLE_HEADER_RANGE` | `headerRows` or `headerColumns` is negative, or larger than the table |
 | `TABLE_BAD_TEXT_SIZE` | `textSize` is zero, negative or not finite. The table uses `28` |
 | `TABLE_BAD_COLOR` | A colour field is neither hex nor a theme token. The default colour is used |
-| `TABLE_ROWS_TOO_TIGHT` | The frame gives each row less height than one line of text, so the text is cut |
+| `TABLE_ROWS_TOO_TIGHT` | The frame gives each row less height than one line of text (1.2 times `textSize`), so the text is cut |
 
 ## Delivery
 

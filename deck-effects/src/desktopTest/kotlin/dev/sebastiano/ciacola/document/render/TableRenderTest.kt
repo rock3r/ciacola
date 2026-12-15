@@ -7,16 +7,19 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.TableAlign
 import dev.sebastiano.ciacola.document.TablePayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -24,15 +27,23 @@ import kotlin.test.assertTrue
 class TableRenderTest {
 
     /** A 480x270 stage with a full-stage 3x3 table: rows are 90 high, columns 160 wide. */
-    private fun deck(background: String, foreground: String, table: String, builds: String = "[]") = """
+    private fun deck(
+        background: String,
+        foreground: String,
+        table: String,
+        builds: String = "[]",
+        slideExtra: String = "",
+        extraNodes: String = "",
+    ) = """
         {
           "format": 1, "id": "table-test", "title": "Table test",
           "stage": { "width": 480, "height": 270 },
+          "palettes": { "p": { "ink": "#000000", "surface": "#0000FF", "border": "#FFFF00" } },
           "themes": { "t": { "colors": { "background": "$background", "foreground": "$foreground", "surface": "#FF0000", "border": "#00FF00" } } },
           "defaultTheme": "t",
           "slides": [{
-            "id": "s", "beats": [{}, {}],
-            "nodes": [{
+            "id": "s", "beats": [{}, {}],$slideExtra
+            "nodes": [$extraNodes{
               "id": "t", "frame": { "x": 0, "y": 0, "w": 480, "h": 270 },
               "table": $table,
               "builds": $builds
@@ -129,5 +140,54 @@ class TableRenderTest {
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
         assertEquals("Gradle", layouts.single().layoutInput.text.text)
+    }
+
+    @Test
+    fun `a change shows its new cells as soon as it starts, also when another build makes the step longer`() {
+        val builds = """[{ "kind": "change", "beat": 1, "durationMs": 400, "set": { "table": { "rows": [["Head A", "Head B", "Head C"], ["", "", ""], ["", "WWWW", ""]] } } }]"""
+        // An empty 1x1 table that enters over 2 s makes the step run long after the change.
+        val longer = """{ "id": "pad", "frame": { "x": 0, "y": 0, "w": 1, "h": 1 }, "table": { "rows": [[""]] }, "builds": [{ "kind": "enter", "beat": 1, "effect": "dissolve", "durationMs": 2000 }] }, """
+        val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck("#000000", "#FFFFFF", """{ "rows": $cells }""", builds, extraNodes = longer))).document
+        DocumentStageHarness(doc).use { h ->
+            val early = h.seekSegment(h.valueStateIndex(0, 0), 0.25f)
+            assertEquals(0, early.count(0, 100, 160, 175, white), "the change has started at 500 ms, so the first body cell is already empty")
+        }
+    }
+
+    @Test
+    fun `a slide palette sets the default text, surface and border of a table`() {
+        val frame = render(deck("#808080", "#FFFFFF", """{ "rows": $cells }""", slideExtra = """ "palette": "p","""))
+        assertTrue(frame.count(4, 4, 476, 86, Triple(0, 0, 255)) > 20_000, "the header row uses the palette surface")
+        assertEquals(0, frame.count(0, 0, 480, 270, red), "not the theme surface")
+        assertTrue(frame.count(0, 175, 480, 185, Triple(255, 255, 0)) > 200, "rules use the palette border")
+        assertEquals(0, frame.count(0, 0, 480, 270, green), "not the theme border")
+        assertTrue(frame.count(0, 100, 160, 175, black) > 50, "body text uses the palette ink")
+        assertEquals(0, frame.count(0, 100, 160, 175, white), "not the theme foreground")
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun `12-unit text on two lines fits a 30-unit row at any display density`() = runComposeUiTest {
+        val doc = DeckDocument(id = "line-height", slides = emptyList())
+        val theme = resolveDeckTheme(doc, null)
+        val resolver = DocumentColorResolver(themeSpec = null, baseTheme = theme)
+        val table = TablePayload(rows = listOf(listOf("WWWW WWWW")), headerRows = 0, textSize = 12.0)
+        for (d in listOf(1f, 2f)) {
+            val density = Density(d)
+            val look = tableLook(table, theme, resolver, density)
+            // One line is 12 * 1.2 = 14.4 units, so two lines need 28.8 of the 30 the row has.
+            assertEquals(12f * TablePayload.LINE_HEIGHT_FACTOR.toFloat(), with(density) { look.text.lineHeight.toPx() }, 0.01f, "line height at density $d")
+        }
+        setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val look = tableLook(table, theme, resolver, density)
+            // 70 units wide: the two words wrap onto two lines.
+            with(density) { TableGrid(table, look, Modifier.size(70f.toDp(), 30f.toDp())) }
+        }
+        val layouts = mutableListOf<TextLayoutResult>()
+        onNodeWithText("WWWW WWWW").fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        val layout = layouts.single()
+        assertEquals(2, layout.lineCount, "the text wraps onto two lines")
+        assertFalse(layout.hasVisualOverflow, "both lines fit the row: ${layout.size}")
     }
 }

@@ -21,9 +21,6 @@ internal object DeckTableValidation {
     private val SHORT_HEX: Regex = Regex("^#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4})$")
     private val FUNCTIONAL: Regex = Regex("^rgba?\\(.*\\)$")
 
-    /** A row needs at least this many slide units per unit of text size to hold one line. */
-    private const val MIN_LINE_HEIGHT_FACTOR = 1.2
-
     fun validate(node: NodeSpec, table: TablePayload, address: String, issues: MutableList<DocumentIssue>) {
         check(table, node.frame?.h, "$address/table", issues)
         for ((index, build) in node.builds.withIndex()) {
@@ -89,7 +86,7 @@ internal object DeckTableValidation {
             }
         }
         val size = textSize?.takeIf { it.isFinite() && it > 0.0 } ?: TablePayload.DEFAULT_TEXT_SIZE
-        if (frameHeight != null && frameHeight / table.rows.size < size * MIN_LINE_HEIGHT_FACTOR) {
+        if (frameHeight != null && frameHeight / table.rows.size < size * TablePayload.LINE_HEIGHT_FACTOR) {
             issues += warning(
                 "TABLE_ROWS_TOO_TIGHT",
                 address,

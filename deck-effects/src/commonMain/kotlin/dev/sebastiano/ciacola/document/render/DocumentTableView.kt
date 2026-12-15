@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,17 +55,28 @@ internal data class TableLook(
  */
 internal fun tableLook(table: TablePayload, theme: DeckTheme, colors: DocumentColorResolver, density: Density): TableLook {
     val c = theme.colors
-    val textColor = colors.resolve(table.textColor, c.foreground)
+    // The defaults go through the resolver too, so a slide palette replaces them.
+    val foreground = colors.resolveToken("foreground") ?: c.foreground
+    val surface = colors.resolveToken("surface") ?: c.surface
+    val border = colors.resolveToken("border") ?: c.border
+    val textColor = colors.resolve(table.textColor, foreground)
     val size = table.textSize?.takeIf { it.isFinite() && it > 0.0 } ?: TablePayload.DEFAULT_TEXT_SIZE
+    // Slide units are layout pixels: divide by density and font scale so the text is `size` px
+    // and one line is `size * LINE_HEIGHT_FACTOR` px on every display.
+    val unit = density.density * density.fontScale
     val base = theme.defaultContentTextStyle().merge(
-        TextStyle(color = textColor, fontSize = (size / (density.density * density.fontScale)).sp),
+        TextStyle(
+            color = textColor,
+            fontSize = (size / unit).sp,
+            lineHeight = (size * TablePayload.LINE_HEIGHT_FACTOR / unit).sp,
+        ),
     )
     return TableLook(
         text = base.copy(fontWeight = FontWeight.Normal),
         headerText = base.copy(fontWeight = FontWeight.Bold),
-        headerFill = colors.resolve(table.headerFill, c.surface),
-        bandFill = colors.resolve(table.bandFill, c.surface.copy(alpha = c.surface.alpha * 0.5f)),
-        line = colors.resolve(table.lineColor, c.border),
+        headerFill = colors.resolve(table.headerFill, surface),
+        bandFill = colors.resolve(table.bandFill, surface.copy(alpha = surface.alpha * 0.5f)),
+        line = colors.resolve(table.lineColor, border),
         padding = (size * CELL_PADDING).toFloat(),
     )
 }
@@ -96,8 +109,8 @@ internal fun tableRowHeights(rows: Int, height: Int): IntArray {
 
 /**
  * Draws a `table` node: a grid of cells inside the node's frame, each with its fill, its rule and
- * its text. Cell text uses the deck's text drawing (so PDF export keeps it as text). Nothing reads
- * the clock here, so a table at rest never recomposes.
+ * its text. Cell text uses the deck's text drawing (so PDF export keeps it as text). Only a
+ * [payloadProvider] reads the clock, so a table at rest never recomposes.
  */
 @Composable
 internal fun DocumentTablePayloadView(
@@ -105,10 +118,14 @@ internal fun DocumentTablePayloadView(
     payload: TablePayload,
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
+    payloadProvider: (() -> TablePayload)? = null,
 ) {
     val density = LocalDensity.current
-    val look = remember(payload, ctx.theme, ctx.colorResolver, density) { tableLook(payload, ctx.theme, ctx.colorResolver, density) }
-    TableGrid(payload, look, modifier.testTag("doc-table-$nodeId"))
+    // During a `change` that sets `table`, the live payload switches when the change starts. The
+    // derived state recomposes only when the payload itself changes, not on every frame.
+    val live by remember(payload, payloadProvider) { derivedStateOf { payloadProvider?.invoke() ?: payload } }
+    val look = remember(live, ctx.theme, ctx.colorResolver, density) { tableLook(live, ctx.theme, ctx.colorResolver, density) }
+    TableGrid(live, look, modifier.testTag("doc-table-$nodeId"))
 }
 
 @Composable
