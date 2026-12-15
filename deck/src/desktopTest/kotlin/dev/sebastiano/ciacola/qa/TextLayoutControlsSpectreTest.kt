@@ -80,7 +80,8 @@ class TextLayoutControlsSpectreTest {
                 val box = autofit() ?: return false
                 return box.height > 1 && box.y > pane.y && box.y + box.height + 40 <= visibleBottom()
             }
-            for (attempt in 1..40) {
+            // About 10 points a notch: a short window needs many notches to reach the Text section.
+            for (attempt in 1..150) {
                 if (rowsShow()) break
                 wheel.mouseMove(pane.centerX.roundToInt(), (pane.y + pane.height / 3))
                 wheel.mouseWheel(1)

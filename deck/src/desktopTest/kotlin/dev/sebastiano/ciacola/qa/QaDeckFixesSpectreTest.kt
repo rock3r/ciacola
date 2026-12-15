@@ -6,7 +6,9 @@ import androidx.compose.ui.window.WindowPosition
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Dimension
 import java.awt.Point
+import java.awt.Toolkit
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,6 +16,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import org.junit.Rule
 
 class QaDeckFixesSpectreTest {
@@ -243,9 +246,30 @@ class QaDeckFixesSpectreTest {
         )
         with(studio) {
             settle()
+            // macOS shrinks a window to the usable area of the screen it lands on. The test Mac can have
+            // a short display, a narrow 720-point display, or a second display to the left that takes the
+            // negative X. Under load the system can also move the window to another screen a moment after
+            // it shows. So each check reads the window and its screen at that moment: the size to keep is
+            // the requested 1440x920 within the usable area of that screen, not the 800x600 fallback.
+            val seen = mutableListOf<String>()
+            suspend fun keepsRequestedSize(): Boolean = runOnEdt {
+                val config = window.graphicsConfiguration
+                val insets = Toolkit.getDefaultToolkit().getScreenInsets(config)
+                val screen = config.bounds
+                val usable = Dimension(screen.width - insets.left - insets.right, screen.height - insets.top - insets.bottom)
+                val size = window.size
+                val ok = size.width >= minOf(1440, usable.width) - 40 && size.height >= minOf(920, usable.height) - 40
+                val state = "window ${window.x},${window.y} ${size.width}x${size.height} on a screen with usable " +
+                    "${usable.width}x${usable.height}"
+                if (!ok && seen.lastOrNull() != state) seen += state
+                ok
+            }
+            var kept = keepsRequestedSize()
+            repeat(25) { if (!kept) { delay(200); kept = keepsRequestedSize() } }
             assertTrue(
-                window.width >= 1400 && window.height >= 880,
-                "Expected window launched with negative X to retain ~1440x920 size instead of 800x600, got ${window.width}x${window.height}",
+                kept,
+                "Expected window launched with negative X to keep the requested 1440x920 within the usable area of " +
+                    "its screen instead of falling back to 800x600, but within 5 seconds it was: ${seen.joinToString("; ")}",
             )
         }
     }

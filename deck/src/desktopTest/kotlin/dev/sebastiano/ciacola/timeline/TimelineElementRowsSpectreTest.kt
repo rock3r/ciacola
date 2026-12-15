@@ -142,8 +142,11 @@ class TimelineElementRowsSpectreTest {
                 val titleRow = checkNotNull(automator.findOneByTestTag("ciacola-doc-track-row-$change"))
                 val cardRow = checkNotNull(automator.findOneByTestTag("ciacola-doc-track-row-doc:s1:b1:card:0"))
                 // The title's row is taller: it holds the Exit, Move and Enter bars under the Change bar.
-                assertEquals(56, checkNotNull(titleRow.boundsOnScreen).height, "Title row height")
-                assertTrue(checkNotNull(cardRow.boundsOnScreen).height < 56, "Card row has no phase bars")
+                // Measure in dp from the window bounds: screen bounds round the top down and the bottom
+                // up, so a row that starts on an odd pixel of a 2x display reads one point taller.
+                fun heightDp(row: AutomatorNode): Double = row.boundsInWindow.height / pixelScale()
+                assertEquals(56.0, heightDp(titleRow), 0.01, "Title row height")
+                assertTrue(heightDp(cardRow) < 56.0, "Card row has no phase bars")
                 assertNull(
                     automator.findOneByTestTag("ciacola-timeline-expanded-text-$change"),
                     "No word rows until a word is placed by hand",

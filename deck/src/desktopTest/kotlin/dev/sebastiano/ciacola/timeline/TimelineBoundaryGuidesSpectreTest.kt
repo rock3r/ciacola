@@ -85,8 +85,17 @@ class TimelineBoundaryGuidesSpectreTest {
         val scale = image.width.toDouble() / layerWidth
         val laneStartPx = ((controller.viewport.layerColumnWidthDp + 5f) * scale).toFloat()
         val laneLeftPx = floor((list.x - origin.x) * scale + laneStartPx).toInt()
-        // A few points above the bottom of the list, where no row and no bar covers the guides.
-        val sampleY = ((list.y + list.height - 6 - origin.y) * scale).roundToInt()
+        // A few points above the bottom of the list, where no row and no bar covers the guides. On a
+        // short window the rows fill the list down to its bottom, so use the top of the last row
+        // instead: the lane keeps 4 dp clear above its bars there.
+        val listBottom = list.y + list.height
+        val rows = automator.allNodes()
+            .filter { it.testTag?.startsWith("ciacola-doc-track-row-") == true }
+            .mapNotNull { it.boundsOnScreen }
+            .filter { it.height > 1 && it.y + 2 < listBottom - 2 }
+        val lastRowBottom = rows.maxOfOrNull { it.y + it.height } ?: list.y
+        val sampleYPt = if (listBottom - lastRowBottom >= 10) listBottom - 6 else rows.maxOf { it.y } + 2
+        val sampleY = ((sampleYPt - origin.y) * scale).roundToInt()
         return Probe(image, laneLeftPx, sampleY)
     }
 

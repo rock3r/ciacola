@@ -91,7 +91,8 @@ class NumericFieldNameAndScrubSpectreTest {
         val keys = inputFor(window)
         val over = checkNotNull(automator.findOneByTestTag(overTag)?.centerOnScreen) { "no $overTag" }
         keys.mouseMove(over.x, over.y)
-        repeat(30) {
+        // About 10 points a notch: a short window needs many notches to reach the Repeat section.
+        repeat(120) {
             val node = automator.findOneByTestTag(tag)?.boundsOnScreen
             if (node != null && node.height > 4) {
                 // One more notch so the field is not at the very edge.

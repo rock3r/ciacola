@@ -132,3 +132,11 @@ private fun Window.describe(): String {
 internal val WINDOW_DISPOSE_TIMEOUT: Duration = 10.seconds
 private val EDT_STEP_TIMEOUT: Duration = 5.seconds
 private const val DISPOSE_POLL_MS = 50L
+
+/**
+ * The part of the main screen that windows can use, in AWT points: the screen without the menu bar
+ * and the Dock. Tests that place several windows use it so the windows fit on a small display too.
+ * macOS moves or shrinks a window that does not fit, and it can then cover another test window.
+ */
+internal fun usableScreenBounds(): java.awt.Rectangle =
+    java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
