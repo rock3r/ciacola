@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeKind
@@ -285,8 +286,8 @@ internal fun DocumentTextSection(
                         defaultLabel = THEME_DEFAULT_FONT,
                         current = textPayload.font,
                         declaredFamilies = deckFamilies,
-                        onPick = { family, builtIn ->
-                            val declare = if (builtIn && family != null) DeckFontFamilyChoices.builtInDeclarations(family) else emptyList()
+                        onPick = { family, source ->
+                            val declare = if (source == FontFamilySource.BuiltIn && family != null) DeckFontFamilyChoices.builtInDeclarations(family) else emptyList()
                             controller.setTextFont(family, declare)
                         },
                         tagPrefix = "ciacola-doc-text-font-item",

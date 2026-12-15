@@ -1,6 +1,8 @@
 package dev.sebastiano.ciacola.qa
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.InstalledFontFamilies
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -34,7 +36,8 @@ import org.junit.Rule
 /**
  * The Font cycle section of a Font cycle build in a real Studio window, in the dark and the light
  * chrome. The list starts with a family the deck does not declare: it shows with a marker and can
- * be removed. Add font family offers only declared fonts; Esc closes its popup and gives the
+ * be removed. Add font family is the shared font picker: it adds a deck font, and an installed
+ * family that it declares in the deck in the same undo step. Esc closes its popup and gives the
  * keyboard back to the picker. The rows are one Tab stop: the arrow keys move between the pickers
  * and buttons inside it, skipping disabled buttons, and Enter acts. Every change is one undo step.
  *
@@ -134,6 +137,36 @@ class FontCycleListSpectreTest {
         settle()
     }
 
+    /**
+     * Opens Add font family and picks the installed [family]. The installed group can be long, so
+     * the wheel scrolls the popup until the item sits inside it.
+     */
+    private suspend fun QaStudio.pickInstalled(family: String) {
+        // A click while a popup closes can open nothing, so the click retries.
+        for (attempt in 1..3) {
+            automator.click(scrollIntoView("ciacola-track-font-cycle-add"))
+            settle()
+            if (runCatching { automator.waitForNode(text = "Installed", timeout = 2.seconds) }.isSuccess) break
+            delay(300)
+        }
+        val wheel = inputFor(window)
+        repeat(300) {
+            val popup = checkNotNull(automator.findOneByTestTag("Jewel.ComboBox.Popup")?.boundsOnScreen) { "Add popup is open" }
+            val item = automator.findByText(family, exact = true).firstOrNull()
+            val box = item?.boundsOnScreen
+            if (item != null && box != null && box.y >= popup.y && box.y + box.height <= popup.y + popup.height) {
+                automator.click(item)
+                settle()
+                return
+            }
+            wheel.mouseMove(popup.x + popup.width / 2, popup.y + popup.height / 2)
+            wheel.mouseWheel(if (box == null || box.y > popup.y) 3 else -3)
+            delay(40)
+            settle()
+        }
+        error("$family never scrolled into the Add popup")
+    }
+
     private suspend fun QaStudio.key(code: Int, vararg modifiers: Int) {
         val keys = inputFor(window)
         modifiers.forEach { keys.keyPress(it); delay(30) }
@@ -176,6 +209,23 @@ class FontCycleListSpectreTest {
             assertEquals("Comic Sans, Inter, Fredoka", fonts())
             assertEquals("Add font family “Fredoka”", store.undoLabel)
 
+            // An installed family is added and declared as a system font, in one undo step.
+            val declaredBefore = store.document.fonts
+            val installed = DeckFontFamilyChoices.installedFamilies(
+                InstalledFontFamilies.System.families(),
+                DeckFontFamilyChoices.declaredFamilies(declaredBefore),
+            ).first()
+            pickInstalled(installed)
+            assertEquals("Comic Sans, Inter, Fredoka, $installed", fonts())
+            assertEquals("Add font family “$installed”", store.undoLabel)
+            assertEquals(DeckFontDeclaration(family = installed, system = true, fallback = "Inter"), store.document.fonts.last())
+            scrollIntoView("ciacola-track-font-cycle-add")
+            paneCrop("font-cycle-$theme-2-installed")
+            onUi { store.undo() }
+            settle()
+            assertEquals("Comic Sans, Inter, Fredoka", fonts(), "one undo takes the installed family out of the list")
+            assertEquals(declaredBefore, store.document.fonts, "the same undo takes back its declaration")
+
             // Esc closes the Add popup and gives the keyboard back to the picker.
             automator.click(scrollIntoView("ciacola-track-font-cycle-add"))
             settle()
@@ -212,7 +262,7 @@ class FontCycleListSpectreTest {
             assertTrue(automator.findByText("Not declared", exact = true).isEmpty(), "no undeclared family is left")
             waitFocused("ciacola-track-font-cycle-list", "the font list keeps the keyboard after Remove")
             scrollIntoView("ciacola-track-font-cycle-add")
-            paneCrop("font-cycle-$theme-2-edited")
+            paneCrop("font-cycle-$theme-3-edited")
 
             onUi { store.undo() }
             settle()
