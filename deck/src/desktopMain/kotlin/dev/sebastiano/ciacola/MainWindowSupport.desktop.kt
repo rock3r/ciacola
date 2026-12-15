@@ -55,7 +55,7 @@ import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorder
 import dev.sebastiano.ciacola.studio.OverviewSlideProviders
 import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
-import dev.sebastiano.ciacola.studio.StudioBottomDockTabStrip
+import dev.sebastiano.ciacola.studio.StudioBottomDockTabs
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
 import dev.sebastiano.ciacola.studio.StudioMenus
@@ -357,25 +357,8 @@ internal fun rememberMainTimelineWindow(
     }
 
     var timelineWindowHolder by remember { mutableStateOf<DocumentTimelineWindow?>(null) }
-    val showBottomDockTabs = studioWorkspace.issuesDockOpen || timelineWindowHolder?.timelineExpanded == true
-    val bottomDockTabs: (@Composable () -> Unit)? = if (showBottomDockTabs) {
-        {
-            StudioBottomDockTabStrip(
-                issuesActive = studioWorkspace.issuesDockOpen,
-                errorCount = lintController.errorCount,
-                warningCount = lintController.warningCount,
-                onSelectTimeline = {
-                    studioWorkspace.issuesDockOpen = false
-                    timelineWindowHolder?.timelineExpanded = true
-                },
-                onSelectIssues = {
-                    studioWorkspace.issuesDockOpen = true
-                },
-            )
-        }
-    } else {
-        null
-    }
+    // The tabs stay in the header band when the dock collapses (#152).
+    val bottomDockTabs: @Composable () -> Unit = remember(studioWorkspace, lintController) { { StudioBottomDockTabs(studioWorkspace, lintController) } }
     val timelineWindow = rememberDocumentTimelineWindow(
         controller = timelineController,
         currentPresetProvider = { currentPreset },

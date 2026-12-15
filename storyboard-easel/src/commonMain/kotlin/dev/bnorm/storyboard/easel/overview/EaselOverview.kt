@@ -62,6 +62,26 @@ class OverviewQuickJumpField(
 val LocalOverviewQuickJumpField = compositionLocalOf<(@Composable (OverviewQuickJumpField) -> Unit)?> { null }
 
 /**
+ * What a replacement `Strip | Grid` control gets from the overview. The control shows [isGridMode]
+ * and calls [onSelectGridMode] when the user picks a layout. [onSelectGridMode] only changes the
+ * layout: it never moves the focus, so a keyboard user keeps the control. After a pointer click, the
+ * control calls [focusSlides] to give the keyboard to the slides, as the default control does. Tag the
+ * two options `easel-overview-strip-toggle` and `easel-overview-grid-toggle` for tests.
+ */
+@Stable
+class OverviewLayoutToggle(
+    val isGridMode: Boolean,
+    val onSelectGridMode: (Boolean) -> Unit,
+    val focusSlides: () -> Unit,
+)
+
+/**
+ * Optional replacement for the overview's `Strip | Grid` control, so an app can use its own design
+ * system's segmented control.
+ */
+val LocalOverviewLayoutToggle = compositionLocalOf<(@Composable (OverviewLayoutToggle) -> Unit)?> { null }
+
+/**
  * Optional wrapper around each Overview grid card, given the card's scene index: a host uses it to
  * give the card a right-click menu.
  */

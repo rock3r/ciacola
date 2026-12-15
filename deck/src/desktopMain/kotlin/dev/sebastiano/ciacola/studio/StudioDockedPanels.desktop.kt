@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintPanel
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.timeline.DocumentTransportIconButton
@@ -103,6 +104,25 @@ fun StudioBottomDockTabStrip(
         // transport controls share the row, so the strip takes only the width its tabs need.
         modifier = modifier.width(IntrinsicSize.Max).padding(horizontal = 2.dp),
         tabHeight = 26.dp,
+    )
+}
+
+/**
+ * The docked bottom panel's `Timeline | Issues` tabs, wired to [workspace]. The window shows them in
+ * the header band too when the panel collapses (#152), so either tab is one click away. Collapsed,
+ * the band is the timeline's, so Timeline is the selected tab, and choosing it shows the tracks.
+ */
+@Composable
+fun StudioBottomDockTabs(workspace: StudioWorkspaceController, lintController: DocumentDeckLintController) {
+    StudioBottomDockTabStrip(
+        issuesActive = workspace.issuesDockOpen,
+        errorCount = lintController.errorCount,
+        warningCount = lintController.warningCount,
+        onSelectTimeline = {
+            workspace.issuesDockOpen = false
+            workspace.timelineWindow?.timelineExpanded = true
+        },
+        onSelectIssues = { workspace.issuesDockOpen = true },
     )
 }
 

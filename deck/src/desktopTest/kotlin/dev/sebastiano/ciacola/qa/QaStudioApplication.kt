@@ -58,7 +58,7 @@ import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
-import dev.sebastiano.ciacola.studio.StudioBottomDockTabStrip
+import dev.sebastiano.ciacola.studio.StudioBottomDockTabs
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
 import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
 import dev.sebastiano.ciacola.studio.StudioIssuesDock
@@ -561,25 +561,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                     }
                 }
             }
-            val showBottomDockTabs = studioWorkspace.issuesDockOpen || studioWindowHolder?.timelineExpanded == true
-            val bottomDockTabs: (@Composable () -> Unit)? = if (showBottomDockTabs) {
-                {
-                    StudioBottomDockTabStrip(
-                        issuesActive = studioWorkspace.issuesDockOpen,
-                        errorCount = lintController.errorCount,
-                        warningCount = lintController.warningCount,
-                        onSelectTimeline = {
-                            studioWorkspace.issuesDockOpen = false
-                            studioWindowHolder?.timelineExpanded = true
-                        },
-                        onSelectIssues = {
-                            studioWorkspace.issuesDockOpen = true
-                        },
-                    )
-                }
-            } else {
-                null
-            }
+            // As in the app: the tabs stay in the header band when the dock collapses (#152).
+            val bottomDockTabs: @Composable () -> Unit = remember(studioWorkspace, lintController) { { StudioBottomDockTabs(studioWorkspace, lintController) } }
 
             val studioWindow = rememberDocumentTimelineWindow(
                 controller = timelineController,

@@ -344,8 +344,8 @@ internal fun EaselOverviewInternal(
         OverviewChromeBar(
             slideBadgeText = formatOverviewStatus(currentIndex.sceneIndex, slideCount, currentIndex.frameIndex, beatCount),
             isGridMode = isGridMode,
-            onSelectGridMode = { grid ->
-                isGridMode = grid
+            onSelectGridMode = { grid -> isGridMode = grid },
+            onFocusSlides = {
                 if (!quickJumpOpen) {
                     runCatching { overviewFocusRequester.requestFocus() }
                 }

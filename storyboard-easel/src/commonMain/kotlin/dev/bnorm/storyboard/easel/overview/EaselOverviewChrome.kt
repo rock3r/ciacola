@@ -74,6 +74,7 @@ internal fun OverviewChromeBar(
     slideBadgeText: String,
     isGridMode: Boolean,
     onSelectGridMode: (Boolean) -> Unit,
+    onFocusSlides: () -> Unit,
     quickJumpOpen: Boolean,
     quickJumpQuery: String,
     onOpenQuickJump: () -> Unit,
@@ -114,27 +115,38 @@ internal fun OverviewChromeBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .height(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.dp, style.border, RoundedCornerShape(6.dp))
-                        .padding(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    OverviewModeSegment(
-                        label = "Strip",
-                        selected = !isGridMode,
-                        onClick = { onSelectGridMode(false) },
-                        modifier = Modifier.testTag("easel-overview-strip-toggle"),
-                    )
-                    OverviewModeSegment(
-                        label = "Grid",
-                        selected = isGridMode,
-                        onClick = { onSelectGridMode(true) },
-                        modifier = Modifier.testTag("easel-overview-grid-toggle"),
-                    )
+                val customToggle = LocalOverviewLayoutToggle.current
+                if (customToggle != null) {
+                    customToggle(OverviewLayoutToggle(isGridMode, onSelectGridMode, onFocusSlides))
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, style.border, RoundedCornerShape(6.dp))
+                            .padding(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        OverviewModeSegment(
+                            label = "Strip",
+                            selected = !isGridMode,
+                            onClick = {
+                                onSelectGridMode(false)
+                                onFocusSlides()
+                            },
+                            modifier = Modifier.testTag("easel-overview-strip-toggle"),
+                        )
+                        OverviewModeSegment(
+                            label = "Grid",
+                            selected = isGridMode,
+                            onClick = {
+                                onSelectGridMode(true)
+                                onFocusSlides()
+                            },
+                            modifier = Modifier.testTag("easel-overview-grid-toggle"),
+                        )
+                    }
                 }
 
                 if (quickJumpOpen) {
