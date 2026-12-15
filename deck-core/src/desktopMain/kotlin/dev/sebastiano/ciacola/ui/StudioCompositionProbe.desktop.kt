@@ -34,6 +34,9 @@ object StudioCompositionProbe {
     /** The Timeline transport bar (Play, the readout's neighbours, zoom), each time it composes or recomposes. */
     const val TimelineTransportBar: String = "timeline-transport-bar"
 
+    /** The Timeline transport bar's playhead readout (time and place), each time it composes or recomposes. */
+    const val TimelinePlayheadReadout: String = "timeline-playhead-readout"
+
     /** One item of the Timeline track list, each time it composes or recomposes. */
     const val TimelineTrackListItem: String = "timeline-track-list-item"
 
