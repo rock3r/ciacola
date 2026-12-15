@@ -6,7 +6,8 @@ package dev.sebastiano.ciacola.core.fonts
  *
  * Only families the deck declares are explicit choices. A value that names a family the deck does
  * not declare stays listed, after the declared ones, so the picker still shows what the document
- * holds. The picker never offers an undeclared family as a new choice.
+ * holds. The picker never offers an undeclared family as a new choice, except a built-in one
+ * ([builtInFamilies]): picking it also adds its faces ([builtInDeclarations]) to the deck.
  */
 object DeckFontFamilyChoices {
     /** [declaredFamilies] without repeats, then each of [currentFamilies] the deck does not declare. */
@@ -14,6 +15,21 @@ object DeckFontFamilyChoices {
         addAll(declaredFamilies.distinct())
         for (family in currentFamilies) if (family !in this) add(family)
     }
+
+    /**
+     * The families bundled with Ciacola ([BundledFontCatalog]) that [declaredFamilies] does not name
+     * yet, in catalog order. The emoji fallback family is not a text face, so it is never listed.
+     */
+    fun builtInFamilies(declaredFamilies: List<String>): List<String> =
+        BundledFontCatalog.AllBundled
+            .filter { it.role != DeckFontDeclaration.ROLE_EMOJI }
+            .map { it.family }
+            .distinct()
+            .filter { !isDeclared(it, declaredFamilies) }
+
+    /** Every face of the bundled [family], ready to add to a deck's `fonts`; empty if it is not bundled. */
+    fun builtInDeclarations(family: String): List<DeckFontDeclaration> =
+        BundledFontCatalog.AllBundled.filter { it.family == family }
 
     /** The distinct families [fonts] declares, in declaration order. */
     fun declaredFamilies(fonts: List<DeckFontDeclaration>): List<String> = fonts.map { it.family }.distinct()

@@ -64,6 +64,34 @@ Bundled families available in `deck/src/desktopMain/resources/fonts/`:
 - `Nanum Pen Script` (weight 400)
 - `Noto Emoji` (variable `wght`, emoji role)
 
+### Deck-embedded fonts
+
+A deck can carry its own font files. Put them in the deck's assets folder, next to the deck file,
+and declare each face in `fonts`:
+
+```text
+talk.deck.json
+talk.assets/fonts/Display-Regular.ttf
+```
+
+```json
+{ "family": "Display", "src": "fonts/Display-Regular.ttf", "weight": 400 }
+```
+
+Studio and the CLI (`render-slides`, PDF and video export, and the lint backdrop renderer) look up
+`src` in this order: the app's bundled fonts, `<deckId>.assets/`, the deck folder, and then the
+same two places under `-Dciacola.decks.dir`. The folder name uses the deck `id`. A `src` that
+contains `..` is rejected, so a deck cannot read a file outside these folders. If no file is found,
+text falls back to the default family, and lint reports a `FONT_FILE_NOT_FOUND` warning that names
+the `src` and the deck folder.
+
+Validation reports `UNKNOWN_FONT` for a family the deck does not declare. It checks theme roles,
+text, inline runs, glyph particles (`particles.look.font`), and those same node fields when a
+`change` build sets them. Studio does not let you remove a font family that one of these still
+uses. The same applies to a `fontCycle` effect's `fonts`, a system font's `fallback`, and a face
+with `role: "emoji"` while the deck draws any text. Charts, tables, code, connectors and specimens
+have no font field: they use theme typography roles.
+
 ---
 
 ## 2. `SlideSpec` & `BeatSpec`

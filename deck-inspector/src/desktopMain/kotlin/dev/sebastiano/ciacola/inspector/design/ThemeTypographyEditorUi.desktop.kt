@@ -39,6 +39,7 @@ import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
+import dev.sebastiano.ciacola.ui.fontFamilyItems
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
@@ -51,7 +52,6 @@ import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.ListItemState
 import org.jetbrains.jewel.ui.component.Text
-import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.theme.simpleListItemStyle
 
@@ -89,6 +89,7 @@ internal fun ThemeTypographyEditorSection(
     val modifiedRoles = remember(themeSpec) { modifiedTypographyRoles(themeSpec) }
     ThemeTypeRoleList(controller, themeSpec, modifiedRoles)
     ThemeTypeRoleEditor(controller, themeSpec, modifiedRoles)
+    ThemeDeckFontsSection(controller)
 }
 
 /**
@@ -210,9 +211,7 @@ private fun ThemeTypeRoleEditor(
             }
         },
     ) {
-        val familyOptions = remember(fonts, roleOverride?.font) {
-            typeFamilyChoices(fonts.map { it.family }, roleOverride?.font)
-        }
+        val declaredFamilies = remember(fonts) { DeckFontFamilyChoices.declaredFamilies(fonts) }
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
             ModifiedDot(
                 modified = resolved.font != base.font,
@@ -226,17 +225,16 @@ private fun ThemeTypeRoleEditor(
                 enabled = writable,
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-typo-family"),
                 content = {
-                    selectableItem(
-                        selected = roleOverride?.font == null,
-                        onClick = { controller.setTypographyFamily(role, null) },
-                    ) { Text("${base.font} (default)", style = inspectorBodyStyle()) }
-                    if (familyOptions.isNotEmpty()) separator()
-                    for (family in familyOptions) {
-                        selectableItem(
-                            selected = roleOverride?.font == family,
-                            onClick = { controller.setTypographyFamily(role, family) },
-                        ) { Text(family, style = inspectorBodyStyle()) }
-                    }
+                    fontFamilyItems(
+                        defaultLabel = "${base.font} (default)",
+                        current = roleOverride?.font,
+                        declaredFamilies = declaredFamilies,
+                        onPick = { family, builtIn ->
+                            val declare = if (builtIn && family != null) DeckFontFamilyChoices.builtInDeclarations(family) else emptyList()
+                            controller.setTypographyFamily(role, family, declare)
+                        },
+                        tagPrefix = "ciacola-doc-theme-typo-family-item",
+                    )
                 },
             )
         }

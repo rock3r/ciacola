@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeKind
@@ -59,6 +60,7 @@ import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import dev.sebastiano.ciacola.ui.wholeDigitsFor
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
+import dev.sebastiano.ciacola.ui.fontFamilyItems
 import dev.sebastiano.ciacola.ui.ParamRowEditor
 import dev.sebastiano.ciacola.ui.ParamSpecRows
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
@@ -68,13 +70,11 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlin.math.roundToInt
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.IconActionButton
-import org.jetbrains.jewel.ui.component.separator
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextArea
@@ -271,31 +271,26 @@ internal fun DocumentTextSection(
             )
         }
 
-        // The deck's own fonts (the renderer resolves only these), plus the node's font if it is not one of them.
+        // The deck's own fonts (the renderer resolves only these), the node's font if it is not one
+        // of them, then the built-in families: picking one also declares it, in the same undo step.
         val deckFonts = controller.store.document.fonts
-        val fontOptions = remember(deckFonts, textPayload.font) {
-            buildList {
-                addAll(deckFonts.map { it.family }.distinct())
-                textPayload.font?.let { if (it !in this) add(it) }
-            }
-        }
+        val deckFamilies = remember(deckFonts) { DeckFontFamilyChoices.declaredFamilies(deckFonts) }
         InspectorLabeledRow("Font") {
             InspectorMenuComboBox(
                 labelContent = { Text(textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
                 modifier = Modifier.fillMaxWidth().height(InspectorTokens.RowHeight).testTag("ciacola-doc-text-font-dropdown"),
                 content = {
-                    selectableItem(
-                        selected = textPayload.font == null,
-                        onClick = { controller.setTextProperty("font", JsonNull) },
-                    ) { Text(THEME_DEFAULT_FONT, style = inspectorBodyStyle()) }
-                    if (fontOptions.isNotEmpty()) separator()
-                    for (fontName in fontOptions) {
-                        selectableItem(
-                            selected = textPayload.font == fontName,
-                            onClick = { controller.setTextProperty("font", JsonPrimitive(fontName)) },
-                        ) { Text(fontName, style = inspectorBodyStyle()) }
-                    }
+                    fontFamilyItems(
+                        defaultLabel = THEME_DEFAULT_FONT,
+                        current = textPayload.font,
+                        declaredFamilies = deckFamilies,
+                        onPick = { family, builtIn ->
+                            val declare = if (builtIn && family != null) DeckFontFamilyChoices.builtInDeclarations(family) else emptyList()
+                            controller.setTextFont(family, declare)
+                        },
+                        tagPrefix = "ciacola-doc-text-font-item",
+                    )
                 },
             )
         }
@@ -303,7 +298,7 @@ internal fun DocumentTextSection(
         val roleStyle = textPayload.style?.let { themeSpec.typography[it] }
         val axisFamily = textPayload.font ?: roleStyle?.font
         val axisItalic = textPayload.italic ?: roleStyle?.italic ?: false
-        val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.fonts) {
+        val nodeAxes = remember(axisFamily, axisItalic, controller.store.document.id, controller.store.document.fonts) {
             controller.fontAxisCatalog.axesFor(axisFamily, axisItalic)
         }
         // When every selected node's face has a variable `wght` axis, the Weight axis slider below

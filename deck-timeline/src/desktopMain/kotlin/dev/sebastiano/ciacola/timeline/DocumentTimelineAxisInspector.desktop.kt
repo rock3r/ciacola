@@ -84,7 +84,7 @@ internal fun BuildAxesInspectorSection(
     if (!isChange && !DocumentTimelineAxisEdits.isAxisPreset(effect)) return
     val themeName = controller.activeThemeName
     val (family, italic) = DocumentTimelineAxisEdits.textFace(doc, themeName, DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex)) ?: return
-    val allAxes = remember(family, italic, doc.fonts) { controller.fontAxisCatalog.axesFor(family, italic) }
+    val allAxes = remember(family, italic, doc.id, doc.fonts) { controller.fontAxisCatalog.axesFor(family, italic) }
     val axes = FontAxes.editableAxes(allAxes)
     if (axes.isEmpty()) return
     val readOnly = controller.store.isReadOnly

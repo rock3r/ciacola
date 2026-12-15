@@ -484,19 +484,10 @@ object DeckDocumentCodec {
             }
 
             // Validate payload-specific rules
+            issues += unknownFonts(DeckFontReferences.ofNode(node, addr), declaredFonts)
             node.text?.let { text ->
-                if (text.font != null && declaredFonts.isNotEmpty() && text.font !in declaredFonts) {
-                    issues += lintError("UNKNOWN_FONT", addr, "Text node references undeclared font '${text.font}'.")
-                }
                 validateAxisTags(text.axes, addr, issues)
-                if (text.value is RichTextValue.Runs) {
-                    for (run in text.value.runs) {
-                        if (run.font != null && declaredFonts.isNotEmpty() && run.font !in declaredFonts) {
-                            issues += lintError("UNKNOWN_FONT", addr, "Text run references undeclared font '${run.font}'.")
-                        }
-                        validateAxisTags(run.axes, addr, issues)
-                    }
-                }
+                (text.value as? RichTextValue.Runs)?.runs?.forEach { run -> validateAxisTags(run.axes, addr, issues) }
                 text.morph?.let { morph ->
                     validatePhases(morph.phases, "$addr/morph", issues)
                     validateStagger(morph.stagger, "$addr/morph", isTextContext = true, issues = issues)
@@ -535,6 +526,7 @@ object DeckDocumentCodec {
                 specimens = specimens,
                 effects = effects,
                 addr = addr,
+                declaredFonts = declaredFonts,
                 issues = issues,
             )
 
@@ -666,6 +658,7 @@ object DeckDocumentCodec {
         specimens: DeckSpecimenRegistry,
         effects: BuildEffectRegistry,
         addr: String,
+        declaredFonts: Set<String>,
         issues: MutableList<DocumentIssue>,
     ) {
         val seenBuildIds = hashSetOf<String>()
@@ -740,6 +733,7 @@ object DeckDocumentCodec {
                         buildIdx = buildIdx,
                         buildAddr = buildAddr,
                         specimens = specimens,
+                        declaredFonts = declaredFonts,
                         issues = issues,
                     )
                     if (kind == NodeKind.Code) {
@@ -853,6 +847,7 @@ object DeckDocumentCodec {
         buildIdx: Int,
         buildAddr: String,
         specimens: DeckSpecimenRegistry,
+        declaredFonts: Set<String>,
         issues: MutableList<DocumentIssue>,
     ) {
         for (key in build.set.keys) {
@@ -899,6 +894,7 @@ object DeckDocumentCodec {
             return
         }
 
+        issues += unknownFonts(DeckFontReferences.patched(beforeNode, afterNode, buildAddr), declaredFonts)
         if (afterNode.opacity !in 0.0..1.0) {
             issues += loadError("OPACITY_OUT_OF_RANGE", buildAddr, "Patched opacity ${afterNode.opacity} must be in 0..1.")
         }
@@ -1080,6 +1076,10 @@ object DeckDocumentCodec {
 
     private fun loadError(code: String, address: String, message: String) =
         DocumentIssue(IssueSeverity.LoadError, code, address, message)
+
+    /** An `UNKNOWN_FONT` error for each reference to a family the deck does not declare. Off for a deck with no fonts. */
+    private fun unknownFonts(references: List<DeckFontReference>, declared: Set<String>): List<DocumentIssue> =
+        references.filter { declared.isNotEmpty() && it.family !in declared }.map { lintError("UNKNOWN_FONT", it.address, it.message) }
 
     private fun lintError(code: String, address: String, message: String) =
         DocumentIssue(IssueSeverity.LintError, code, address, message)
