@@ -6,13 +6,18 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.render.DocumentTextFitter
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
+import dev.sebastiano.ciacola.document.render.documentTextFitter
 import dev.sebastiano.ciacola.document.render.documentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.element.textFrameOverflow
 import java.nio.file.Path
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+
+/** The text measurer and fitter of one theme, fonts and deck folder (see [DocumentTextOverflowLint.sharedTextFitTools]). */
+internal class TextFitTools(val measurer: DocumentTextHeightMeasurer, val fitter: DocumentTextFitter)
 
 /**
  * `TEXT_EXCEEDS_FRAME` (#284): a text area with a fixed height whose text lays out taller than the
@@ -33,7 +38,8 @@ internal class DocumentTextOverflowLint(
     private val reported = HashSet<String>()
 
     // Looked up on first use, so a slide without fixed-height text pays nothing.
-    private val measurer: DocumentTextHeightMeasurer by lazy { sharedMeasurer(document, themeName, deckDir) }
+    private val tools: TextFitTools by lazy { sharedTextFitTools(document, themeName, deckDir) }
+    private val measurer: DocumentTextHeightMeasurer get() = tools.measurer
 
     /** The issue for [entry] at [beat], or `null` when its text fits or the node was already reported. */
     fun check(entry: LaidOutNode, beat: Int): DocumentLintIssue? {
@@ -60,6 +66,7 @@ internal class DocumentTextOverflowLint(
             detail = "The text needs ${needed.roundToInt()} units of height, but the frame is ${height.roundToInt()} " +
                 "units tall. Make the frame taller, switch it to a text box, or turn on Shrink text to fit.",
             stageBounds = entry.bounds,
+            fixes = TextOverflowFixes.offeredFixes(node, measurer, tools.fitter),
         )
     }
 
@@ -73,22 +80,24 @@ internal class DocumentTextOverflowLint(
 
         private const val MAX_MEASURERS = 8
         private const val MAX_HEIGHTS = 4_096
-        private val measurers = LinkedHashMap<MeasurerKey, DocumentTextHeightMeasurer>()
+        private val measurers = LinkedHashMap<MeasurerKey, TextFitTools>()
 
         /**
-         * One measurer per theme, fonts and deck folder, shared by every slide and every check, so a
-         * full-deck check builds the font resolver once. Each keeps the heights it measured. It is
-         * locked while it measures, because a text measurer is not safe to share between threads.
+         * One measurer and one fitter per theme, fonts and deck folder, shared by every slide, every
+         * check and the quick fixes, so a full-deck check builds the font resolver once. The measurer
+         * keeps the heights it measured. Each is locked while it measures, because a text measurer is
+         * not safe to share between threads.
          */
         @OptIn(InternalComposeUiApi::class)
-        private fun sharedMeasurer(document: DeckDocument, themeName: String, deckDir: Path?): DocumentTextHeightMeasurer {
+        internal fun sharedTextFitTools(document: DeckDocument, themeName: String, deckDir: Path?): TextFitTools {
             val key = MeasurerKey(document.themes, themeName, document.fonts, deckDir)
             synchronized(measurers) {
                 measurers[key]?.let { return it }
                 // A headless check (the agent CLI) may run before any window starts Compose's text engine.
                 registerSkikoComposeImplementation()
                 val themed = document.copy(defaultTheme = themeName)
-                val raw = documentTextHeightMeasurer(themed, createDocumentFontResolver(themed, deckDir?.toString()))
+                val fonts = createDocumentFontResolver(themed, deckDir?.toString())
+                val raw = documentTextHeightMeasurer(themed, fonts)
                 val heights = HashMap<Pair<TextPayload, Double>, Double>()
                 val shared = DocumentTextHeightMeasurer { payload, width ->
                     synchronized(heights) {
@@ -96,9 +105,12 @@ internal class DocumentTextOverflowLint(
                         heights.getOrPut(payload to width) { raw.heightAt(payload, width) }
                     }
                 }
+                val rawFitter = documentTextFitter(themed, fonts, themeName)
+                val fitter = DocumentTextFitter { payload, width, height ->
+                    synchronized(rawFitter) { rawFitter.fit(payload, width, height) }
+                }
                 if (measurers.size >= MAX_MEASURERS) measurers.remove(measurers.keys.first())
-                measurers[key] = shared
-                return shared
+                return TextFitTools(shared, fitter).also { measurers[key] = it }
             }
         }
     }

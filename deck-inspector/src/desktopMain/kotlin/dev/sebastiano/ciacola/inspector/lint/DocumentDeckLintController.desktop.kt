@@ -705,14 +705,16 @@ class DocumentDeckLintController(
     }
 
     /**
-     * Applies the automatic fix for [issue] (see [lintFixDescription]) as ONE undo step at the
-     * issue's beat, then drops the issue from the list. Returns `false` when there is no fix.
+     * Applies the automatic fix [fixId] for [issue] (see [lintFixOptions]; its first fix when `null`)
+     * as ONE undo step at the issue's beat, then drops the issue from the list. Returns `false` when
+     * there is no such fix, or it can no longer help.
      */
-    fun fixIssue(issue: DocumentLintIssue): Boolean {
+    fun fixIssue(issue: DocumentLintIssue, fixId: String? = null): Boolean {
         if (store.isReadOnly) return false
         val nodeId = issue.nodeId ?: return false
-        val patch = lintFixPatch(issue, store.document) ?: return false
-        val ok = store.edit("Fix issue") { doc ->
+        val fix = fixId ?: lintFixOptions(issue).firstOrNull()?.id ?: return false
+        val patch = lintFixPatch(issue, store.document, fix, deckDir) ?: return false
+        val ok = store.edit(lintFixUndoLabel(issue, fix, store.document)) { doc ->
             val anchorBeats = doc.slides.firstOrNull { it.id == issue.slideId }
                 ?.let { JsonMergePatch.referencedNodeAnchorBeats(it, nodeId) }
                 .orEmpty()

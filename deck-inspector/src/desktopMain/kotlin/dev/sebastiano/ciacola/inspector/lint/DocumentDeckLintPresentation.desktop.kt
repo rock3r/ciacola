@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.InspectorDisplayNames
+import java.nio.file.Path
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -67,6 +68,7 @@ data class LintIssueRowModel(
     val sentence: String,
     val fixDescription: String?,
     val hidden: Boolean,
+    val fixes: List<LintFixOption> = emptyList(),
 )
 
 /** One slide group of the Issues list with its ready-made rows. */
@@ -91,6 +93,7 @@ fun lintGroupModels(
                     sentence = plainLintSentence(issue, document),
                     fixDescription = lintFixDescription(issue),
                     hidden = isHidden(issue),
+                    fixes = lintFixOptions(issue),
                 )
             },
         )
@@ -187,24 +190,84 @@ internal fun namesForQuotedNodeIds(detail: String, document: DeckDocument?, slid
     }
 }
 
+/**
+ * One automatic fix the Issues panel offers for an issue. [label] names it in the `Fix` menu when an
+ * issue has more than one fix, and [description] says what it does.
+ */
+@Immutable
+data class LintFixOption(val id: String, val label: String, val description: String)
+
+/** The id of the one fix an issue code offers by itself (see [lintFixDescription]). */
+internal const val DEFAULT_LINT_FIX: String = "fix"
+
+/** The automatic fixes for [issue], best first, or none. */
+fun lintFixOptions(issue: DocumentLintIssue): List<LintFixOption> {
+    if (issue.nodeId == null) return emptyList()
+    if (issue.code == DocumentTextOverflowLint.CODE) {
+        return issue.fixes.mapNotNull { id ->
+            when (id) {
+                TextOverflowFixes.FIT_FRAME ->
+                    LintFixOption(id, "Fit frame to text", "Make it a text box, so the frame grows with its text")
+                TextOverflowFixes.SHRINK_TEXT ->
+                    LintFixOption(id, "Shrink text to fit", "Set the font size to the largest size that fits the frame")
+                else -> null
+            }
+        }
+    }
+    return lintStandardFixDescription(issue)?.let { listOf(LintFixOption(DEFAULT_LINT_FIX, "Fix", it)) }.orEmpty()
+}
+
 /** Short tooltip describing what `Fix` will do, or `null` when the issue has no automatic fix. */
-fun lintFixDescription(issue: DocumentLintIssue): String? = when {
-    issue.nodeId == null -> null
-    issue.code == "STAGE_OUT_OF_BOUNDS" -> "Move it back inside the slide"
-    issue.code == "SAFE_AREA_BLEED" -> "Move it inside the safe margin"
-    issue.code == "LOW_CONTRAST" -> "Use the theme\u2019s foreground text color"
+fun lintFixDescription(issue: DocumentLintIssue): String? {
+    val options = lintFixOptions(issue)
+    return when (options.size) {
+        0 -> null
+        1 -> options.single().description
+        else -> "Choose how to fix it"
+    }
+}
+
+private fun lintStandardFixDescription(issue: DocumentLintIssue): String? = when (issue.code) {
+    "STAGE_OUT_OF_BOUNDS" -> "Move it back inside the slide"
+    "SAFE_AREA_BLEED" -> "Move it inside the safe margin"
+    "LOW_CONTRAST" -> "Use the theme\u2019s foreground text color"
     else -> null
+}
+
+/**
+ * The undo label for applying fix [fixId] to [issue]. A text overflow fix names the element by its
+ * display name; the other fixes keep `Fix issue`.
+ */
+internal fun lintFixUndoLabel(issue: DocumentLintIssue, fixId: String, document: DeckDocument?): String {
+    val name = quoted(lintNodeName(document, issue.slideId, issue.nodeId))
+    return when (fixId) {
+        TextOverflowFixes.FIT_FRAME -> "Fit $name frame to text"
+        TextOverflowFixes.SHRINK_TEXT -> "Shrink $name text to fit"
+        else -> "Fix issue"
+    }
 }
 
 /**
  * Computes the beat-aware merge patch that fixes [issue], or `null` when there is no automatic fix
  * (or the node is not found). Pure; applied by [DocumentDeckLintController.fixIssue].
  */
-internal fun lintFixPatch(issue: DocumentLintIssue, document: DeckDocument): JsonObject? {
+internal fun lintFixPatch(
+    issue: DocumentLintIssue,
+    document: DeckDocument,
+    fixId: String = DEFAULT_LINT_FIX,
+    deckDir: Path? = null,
+): JsonObject? {
     val nodeId = issue.nodeId ?: return null
     val slide = document.slides.firstOrNull { it.id == issue.slideId } ?: return null
     val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return null
     val node = JsonMergePatch.resolveNodeAtBeat(base, issue.beatIndex)
+    if (issue.code == DocumentTextOverflowLint.CODE) {
+        if (fixId !in issue.fixes) return null
+        val themeName = issue.themeName ?: DocumentThemeResolver.resolveActiveThemeName(document)
+        val tools = DocumentTextOverflowLint.sharedTextFitTools(document, themeName, deckDir)
+        return TextOverflowFixes.patch(fixId, node, tools.measurer, tools.fitter)
+    }
+    if (fixId != DEFAULT_LINT_FIX) return null
     return when (issue.code) {
         "STAGE_OUT_OF_BOUNDS", "SAFE_AREA_BLEED" -> {
             if (DocumentElementArrangeOps.isFlowChild(slide, nodeId)) return null
