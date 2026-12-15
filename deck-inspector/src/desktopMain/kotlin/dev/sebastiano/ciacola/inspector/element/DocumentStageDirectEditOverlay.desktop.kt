@@ -190,6 +190,7 @@ fun DocumentStageDirectEditOverlay(
     var inPlaceEditStart by remember { mutableStateOf<InPlaceEditStart?>(null) }
     // A blur that ended the session left the keyboard where the user put it.
     var blurEndedEdit by remember { mutableStateOf(false) }
+    val textToolbar = remember(controller) { StageTextToolbarState(controller) }
 
     val latestSafeScale by rememberUpdatedState(safeScale)
     val latestResolvedNodes by rememberUpdatedState(resolvedNodes)
@@ -688,8 +689,17 @@ fun DocumentStageDirectEditOverlay(
                 start = inPlaceEditStart,
                 onRestoreStageFocus = { latestRestoreStageFocus?.invoke() },
                 onBlurSave = { blurEndedEdit = true },
+                toolbar = textToolbar,
             )
         }
+
+        StageTextFormatToolbar(
+            state = textToolbar,
+            stageSize = overlaySizePx,
+            enabled = !editBlocked && marqueeStage == null,
+            nodeBoundsPx = { id -> resolvedNodes.firstOrNull { it.id == id }?.let { nodeStageRect(it, safeScale) }?.scaled(safeScale) },
+            onRestoreStageFocus = { latestRestoreStageFocus?.invoke() },
+        )
 
         if (controller.remapNotices.isNotEmpty()) {
             val warning = JewelTheme.globalColors.outlines.warning

@@ -128,6 +128,7 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         val on = !(pending[toggle] ?: applied)
         if (on == applied) pending.remove(toggle) else pending[toggle] = on
         endBurst()
+        version++ // The toolbar shows the pending style.
     }
 
     /**

@@ -1,0 +1,5 @@
+<!-- Ciacola text format icon, drawn on the IntelliJ new UI 16x16 grid. Apache License 2.0. -->
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M4.5 2.5H8.75C10.1307 2.5 11.25 3.61929 11.25 5C11.25 6.38071 10.1307 7.5 8.75 7.5H4.5V2.5Z" stroke="#6C707E" stroke-width="1.6" stroke-linejoin="round"/>
+<path d="M4.5 7.5H9.25C10.7688 7.5 12 8.73122 12 10.25C12 11.7688 10.7688 13 9.25 13H4.5V7.5Z" stroke="#6C707E" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>
