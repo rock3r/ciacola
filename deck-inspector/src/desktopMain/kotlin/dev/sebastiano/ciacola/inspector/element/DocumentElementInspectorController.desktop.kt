@@ -425,12 +425,14 @@ class DocumentElementInspectorController(
     /**
      * Applies a distinct patch per node in ONE document edit (one undo step), honouring the active
      * beat and the `All builds` toggle, or the slide, build and toggle captured in [at].
+     * [prepare] edits the document first, in the same step.
      */
     fun applyPatchesToNodes(
         label: String,
         patches: Map<String, JsonObject>,
         useActiveGesture: Boolean = false,
         at: NodeEditTarget? = null,
+        prepare: (DeckDocument) -> DeckDocument = { it },
     ): Boolean {
         if (patches.isEmpty()) return false
         val slideId = at?.slideId ?: activeSlide()?.id ?: return false
@@ -438,7 +440,7 @@ class DocumentElementInspectorController(
         val allBuilds = at?.allBuilds ?: (editAllBuilds && beat > 0)
         return applyMutation(label, useActiveGesture) { doc ->
             val slide = doc.slides.firstOrNull { it.id == slideId }
-            patches.entries.fold(doc) { acc, (id, patch) ->
+            patches.entries.fold(prepare(doc)) { acc, (id, patch) ->
                 val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
                 DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
                     when {

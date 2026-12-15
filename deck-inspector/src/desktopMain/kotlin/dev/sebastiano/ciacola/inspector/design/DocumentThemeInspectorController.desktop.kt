@@ -5,12 +5,14 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckFontRemoval
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.EditTransaction
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
@@ -102,6 +104,9 @@ class DocumentThemeInspectorController(
 
     /** Looks up the `fvar` axes of a role's font, so the Type section only offers axes the face has. */
     var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
+
+    /** Draws the deck's fonts in their own face and finds their files, for the Deck fonts list. */
+    var deckFontFaces: DeckFontFaces = DeckFontFaces.None
 
     var selectedPaletteName: String? by mutableStateOf(store.document.palettes.keys.firstOrNull())
 
@@ -419,17 +424,32 @@ class DocumentThemeInspectorController(
 
     /**
      * Sets the font family of [role]. `null` clears the role's own family, so it uses the theme's
-     * default family again.
+     * default family again. The faces in [declare] (a built-in family the deck does not declare
+     * yet) join the deck's fonts in the same undo step.
      */
-    fun setTypographyFamily(role: String, family: String?): Boolean {
+    fun setTypographyFamily(role: String, family: String?, declare: List<DeckFontDeclaration> = emptyList()): Boolean {
         val current = currentThemeSpec().typography[role]?.font
         if (current == family) return false
-        return mutateActiveTheme("Change typography $role font") { theme ->
-            val existing = theme.typography[role] ?: TextStyleOverride()
+        val key = activeThemeName
+        return applyMutation("Change typography $role font", useActiveGesture = false) { doc ->
+            val theme = doc.themes[key] ?: DocumentThemeResolver.resolveThemeSpec(doc, key)
             val next = LinkedHashMap(theme.typography)
-            next[role] = existing.copy(font = family)
-            theme.copy(typography = next)
+            next[role] = (theme.typography[role] ?: TextStyleOverride()).copy(font = family)
+            doc.copy(
+                fonts = doc.fonts + declare.filter { it !in doc.fonts },
+                themes = LinkedHashMap(doc.themes).apply { put(key, theme.copy(typography = next)) },
+                defaultTheme = doc.defaultTheme ?: key,
+            )
         }
+    }
+
+    /** Whether removing [family] from the deck's fonts would leave something naming it. */
+    fun isDeckFontInUse(family: String): Boolean = DeckFontRemoval.isInUse(store.document, family)
+
+    /** Removes every face of [family] from the deck's fonts, in one undo step, when nothing names it. */
+    fun removeDeckFont(family: String): Boolean {
+        if (store.document.fonts.none { it.family == family } || isDeckFontInUse(family)) return false
+        return applyMutation("Remove font $family", useActiveGesture = false) { DeckFontRemoval.withoutFamily(it, family) }
     }
 
     // ── Light / Dark preview ─────────────────────────────────────────────────────────────────────
