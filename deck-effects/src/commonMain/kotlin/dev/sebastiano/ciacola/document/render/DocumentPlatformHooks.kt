@@ -37,11 +37,19 @@ import dev.sebastiano.ciacola.theme.DeckTheme
  */
 @Immutable
 sealed interface DocumentTextRenderState {
-    /** Resting paragraph: single `drawText(wholeLayout)`. */
+    /**
+     * Resting paragraph: single `drawText(wholeLayout)`.
+     *
+     * [axesInFlight] marks a payload whose `axes` are part way through a whole-run interpolation
+     * (a `change` build or a Magic Move). The platform renderer may then lay the text out without
+     * those axes and draw its glyphs at the interpolated coordinates, instead of building a font
+     * family for every step.
+     */
     @Immutable
     data class Rest(
         val payload: TextPayload,
         val characterDeliveryNode: Boolean = false,
+        val axesInFlight: Boolean = false,
     ) : DocumentTextRenderState
 
     /** Active morph between [from] and [to] at [elapsedMs] using [schedule]. */

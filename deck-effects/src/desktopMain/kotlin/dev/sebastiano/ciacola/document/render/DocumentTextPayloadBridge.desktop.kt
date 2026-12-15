@@ -56,6 +56,8 @@ import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.rootSegment
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.text.v2.AxisFlightText
+import dev.sebastiano.ciacola.text.v2.AxisFlightV2
 import dev.sebastiano.ciacola.text.v2.DeckTextRendererV2
 import dev.sebastiano.ciacola.text.v2.EffectCallV2
 import dev.sebastiano.ciacola.text.v2.LocalMagicTextV2Config
@@ -518,8 +520,9 @@ private class DeferredTextPayloadHolder {
         return when (state) {
             is DocumentTextRenderState.Rest -> {
                 val isCharNode = state.characterDeliveryNode || state.payload.morph?.by == MorphBy.Character
-                val styled = getOrBuildStyledA(state.payload, liveMaxW)
-                TextContentV2.Rest(content = styled, characterDeliveryNode = isCharNode)
+                val flight = axisFlightFor(state, liveMaxW)
+                val styled = getOrBuildStyledA(if (flight != null) state.payload.copy(axes = emptyMap()) else state.payload, liveMaxW)
+                TextContentV2.Rest(content = styled, characterDeliveryNode = isCharNode, axisFlight = flight)
             }
 
             is DocumentTextRenderState.Morph -> {
@@ -610,12 +613,27 @@ private class DeferredTextPayloadHolder {
         }
     }
 
+    /**
+     * The glyph-clone draw for a resting payload whose axes are mid-interpolation, or `null` to lay
+     * it out with its axes as usual. The paragraph is then built without the payload's axes (a
+     * settled family that every frame of the interpolation shares), and the renderer draws its
+     * glyphs at the merged paragraph coordinates. Only plain single-style text qualifies here; the
+     * renderer checks the rest and calls [AxisFlightV2.live] when it cannot draw the paragraph.
+     */
+    private fun axisFlightFor(state: DocumentTextRenderState.Rest, liveMaxW: Int): AxisFlightV2? {
+        val payload = state.payload
+        if (!state.axesInFlight || !AxisFlightText.enabled || fontResolver == null) return null
+        if (payload.axes.isEmpty() || payload.value !is RichTextValue.Plain || payload.shrinksToFit) return null
+        val themeAxes = payload.style?.let { themeTypography[it] }?.axes.orEmpty()
+        return AxisFlightV2(FontAxes.merge(themeAxes, payload.axes)) { getOrBuildStyledB(payload, liveMaxW) }
+    }
+
     fun resolveGenericContent(): TextContent {
         val v2 = resolveV2Content()
         val state = checkNotNull(renderStateProvider).invoke()
         return when (v2) {
             is TextContentV2.Rest -> TextContent.Rest(
-                text = v2.content.toPublicStyledText(),
+                text = (v2.axisFlight?.live?.invoke() ?: v2.content).toPublicStyledText(),
                 characterDeliveryNode = v2.characterDeliveryNode,
             )
             is TextContentV2.Morph -> {

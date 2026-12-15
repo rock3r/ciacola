@@ -141,6 +141,22 @@ data class EffectCallV2(
 )
 
 /**
+ * Paragraph-level variable font [axes] for one frame of a whole-run axis interpolation.
+ *
+ * [live] builds the same paragraph with the axes applied through derived font families. It is only
+ * called when the paragraph cannot be drawn from glyph clones (mixed styles, wrapping that the axes
+ * would change, right-to-left text, and similar). Equality ignores [live], which is a function of
+ * the same payload as [axes].
+ */
+class AxisFlightV2(val axes: Map<String, Double>, val live: () -> StyledTextV2) {
+    override fun equals(other: Any?): Boolean = other is AxisFlightV2 && other.axes == axes
+
+    override fun hashCode(): Int = axes.hashCode()
+
+    override fun toString(): String = "AxisFlightV2(axes=$axes)"
+}
+
+/**
  * Clean renderer input seam for `MagicText v2`.
  */
 @Immutable
@@ -155,6 +171,13 @@ sealed interface TextContentV2 {
          * rest and in motion.
          */
         val characterDeliveryNode: Boolean = false,
+        /**
+         * Variable font axes part way through a whole-run interpolation. When set, [content] is the
+         * paragraph without those axes: the renderer lays it out once and draws its glyphs at
+         * [AxisFlightV2.axes] with typeface clones, falling back to [AxisFlightV2.live] when the
+         * paragraph cannot be drawn that way.
+         */
+        val axisFlight: AxisFlightV2? = null,
     ) : TextContentV2
 
     /** Active morph between [from] and [to] at canonical [elapsedMs]. */

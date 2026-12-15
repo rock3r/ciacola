@@ -120,6 +120,16 @@ class DeckFontResolver(
     val axisFamilyCacheSize: Int
         get() = synchronized(axisFamilyLock) { axisFamilies.size }
 
+    /**
+     * Compose [FontFamily] instances [withAxes] has built since this resolver was created. Each one
+     * loads its own native typeface in Compose's font cache, which never releases it, so animation
+     * must not add to this count every frame.
+     */
+    val derivedAxisFamilyCount: Int
+        get() = derivedAxisFamilies.get()
+
+    private val derivedAxisFamilies = java.util.concurrent.atomic.AtomicInteger()
+
     /** All validation and load-time lint issues recorded while resolving [declarations]. */
     val issues: List<FontValidationIssue>
         get() = mutableIssues.toList()
@@ -522,6 +532,7 @@ class DeckFontResolver(
             face.copy(composeFont = font, axisCoordinates = applied)
         }
         if (!changed || derivedFonts.isEmpty()) return base
+        derivedAxisFamilies.incrementAndGet()
         return base.copy(fontFamily = FontFamily(derivedFonts), faces = derivedFaces)
     }
 
@@ -784,6 +795,10 @@ class DeckFontResolver(
 
         /** Upper bound on memoized static-axis family variants per resolver. */
         const val MAX_AXIS_FAMILIES: Int = 64
+
+        /** Native typefaces the process-wide bundled face registry holds, for diagnostics and tests. */
+        val bundledFaceTypefaceCount: Int
+            get() = BundledTypefaceRegistry.faceCount
 
         internal fun computeVariableWeightSteps(
             minWeight: Int,
