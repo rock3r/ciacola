@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ScaleValue
@@ -12,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -124,5 +126,43 @@ class ChangePropertyEditsTest {
         val n = node(JsonObject(emptyMap())).copy(offset = Vec2(4.0, 6.0), scale = ScaleValue.NonUniform(1.0, 2.0))
         assertEquals(buildJsonObject { put("x", 4.0); put("y", 6.0) }, ChangePropertyEdits.withAdded(n, n.lastIndex, Property.Offset).change.set["offset"])
         assertEquals(buildJsonObject { put("x", 1.0); put("y", 2.0) }, ChangePropertyEdits.withAdded(n, n.lastIndex, Property.Scale).change.set["scale"])
+    }
+
+    @Test
+    fun addingAFrameFieldToAFrameResetKeepsTheOtherFieldsReset() {
+        val n = node(buildJsonObject { put("frame", JsonNull) })
+        assertEquals(listOf("Frame"), ChangePropertyEdits.otherNames(n.change))
+        assertTrue(Property.X in ChangePropertyEdits.addable(n, n.lastIndex))
+
+        val withX = ChangePropertyEdits.withAdded(n, n.lastIndex, Property.X)
+        assertEquals(
+            buildJsonObject { put("x", 100.0); put("y", JsonNull); put("w", JsonNull); put("h", JsonNull) },
+            withX.change.set["frame"],
+        )
+        assertEquals(FrameSpec(x = 100.0), JsonMergePatch.resolveNodeAfterBuild(withX, withX.lastIndex).frame)
+        // Only X has a row; the other fields stay reset and show as a read-only Frame row.
+        assertEquals(listOf(Property.X), ChangePropertyEdits.editable(withX.change))
+        assertEquals(listOf("Frame"), ChangePropertyEdits.otherNames(withX.change))
+        assertTrue(Property.Y in ChangePropertyEdits.addable(withX, withX.lastIndex))
+
+        val moved = ChangePropertyEdits.withValue(withX, withX.lastIndex, Property.X, 0, 240.0)
+        assertEquals(FrameSpec(x = 240.0), JsonMergePatch.resolveNodeAfterBuild(moved, moved.lastIndex).frame)
+    }
+
+    @Test
+    fun removingTheAddedFrameFieldRestoresTheFrameReset() {
+        val n = node(buildJsonObject { put("opacity", 0); put("frame", JsonNull) })
+        val withX = ChangePropertyEdits.withAdded(n, n.lastIndex, Property.X)
+        val back = ChangePropertyEdits.withRemoved(withX, withX.lastIndex, Property.X)
+        assertEquals(n.change.set, back.change.set)
+        assertEquals(
+            JsonMergePatch.resolveNodeAfterBuild(n, n.lastIndex),
+            JsonMergePatch.resolveNodeAfterBuild(back, back.lastIndex),
+        )
+
+        // A frame patch that resets only some fields is not a whole reset: it stays as written.
+        val partial = node(buildJsonObject { put("frame", buildJsonObject { put("x", 10); put("y", JsonNull) }) })
+        val noX = ChangePropertyEdits.withRemoved(partial, partial.lastIndex, Property.X)
+        assertEquals(buildJsonObject { put("y", JsonNull) }, noX.change.set["frame"])
     }
 }

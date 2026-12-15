@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.ui.InspectorNumberFormat
 import kotlin.math.roundToLong
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -19,6 +20,10 @@ import kotlinx.serialization.json.JsonPrimitive
  * inspector are display values: opacity and scale in percent, lengths in stage units, rotation in
  * degrees. Offset and scale are pairs: the document reads them only as a whole `{x, y}`, so the
  * inspector adds, edits and removes both values together.
+ *
+ * A frame reset (`"frame": null`) stays a reset for the fields the author does not touch. Adding X
+ * to it writes `{"x": 100, "y": null, "w": null, "h": null}`, and removing X again restores the
+ * reset.
  */
 internal object ChangePropertyEdits {
 
@@ -67,7 +72,8 @@ internal object ChangePropertyEdits {
             when (key) {
                 in PLAIN_KEYS, in PAIR_KEYS -> Unit
                 FRAME -> {
-                    val extra = (value as? JsonObject)?.filterKeys { it !in FRAME_FIELDS }
+                    // Frame fields reset to `null` have no row: they stay visible as a read-only Frame row.
+                    val extra = (value as? JsonObject)?.filter { (k, v) -> k !in FRAME_FIELDS || v is JsonNull }
                     // A frame that is not an object (a reset to `null`) is not a field edit either.
                     if (value !is JsonObject) rest[key] = value else if (!extra.isNullOrEmpty()) rest[key] = JsonObject(extra)
                 }
@@ -102,7 +108,7 @@ internal object ChangePropertyEdits {
      */
     fun withAdded(node: NodeSpec, buildIndex: Int, property: Property): NodeSpec {
         val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
-        return updateChange(node, buildIndex) { set -> write(set, property, displayValues(before, property)) }
+        return updateChange(node, buildIndex) { set -> write(set, property, displayValues(before, property), before) }
     }
 
     /** [node] with build [buildIndex] setting value [index] of [property] to the display value [value]. */
@@ -110,24 +116,40 @@ internal object ChangePropertyEdits {
         val current = values(node, buildIndex, property).toMutableList()
         if (index !in current.indices) return node
         current[index] = value.coerceIn(property.range)
-        return updateChange(node, buildIndex) { set -> write(set, property, current) }
+        val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
+        return updateChange(node, buildIndex) { set -> write(set, property, current, before) }
     }
 
-    /** [node] with build [buildIndex] no longer setting [property]. An emptied frame patch goes too. */
-    fun withRemoved(node: NodeSpec, buildIndex: Int, property: Property): NodeSpec = updateChange(node, buildIndex) { set ->
-        val next = LinkedHashMap(set)
-        if (property.key == FRAME) {
-            val frame = (set[FRAME] as? JsonObject)?.let { LinkedHashMap(it) } ?: return@updateChange set
-            frame.remove(property.fields.single())
-            if (frame.isEmpty()) next.remove(FRAME) else next[FRAME] = JsonObject(frame)
-        } else {
-            next.remove(property.key)
+    /**
+     * [node] with build [buildIndex] no longer setting [property]. An emptied frame patch goes too.
+     * When the frame patch is left resetting every other field the element had before the build, it
+     * goes back to one whole-frame reset, as it was before the field was added.
+     */
+    fun withRemoved(node: NodeSpec, buildIndex: Int, property: Property): NodeSpec {
+        val before = JsonMergePatch.resolveNodeBeforeBuild(node, buildIndex)
+        return updateChange(node, buildIndex) { set ->
+            val next = LinkedHashMap(set)
+            if (property.key == FRAME) {
+                val field = property.fields.single()
+                val frame = (set[FRAME] as? JsonObject)?.let { LinkedHashMap(it) } ?: return@updateChange set
+                frame.remove(field)
+                val wholeReset = frame.isNotEmpty() && frame.values.all { it is JsonNull } &&
+                    priorFrame(before).keys.all { it == field || it in frame }
+                when {
+                    frame.isEmpty() -> next.remove(FRAME)
+                    wholeReset -> next[FRAME] = JsonNull
+                    else -> next[FRAME] = JsonObject(frame)
+                }
+            } else {
+                next.remove(property.key)
+            }
+            JsonObject(next)
         }
-        JsonObject(next)
     }
 
+    /** A frame field counts as set only with a value: a field reset to `null` is not a number to edit. */
     private fun isSet(set: JsonObject, property: Property): Boolean = when (property.key) {
-        FRAME -> (set[FRAME] as? JsonObject)?.containsKey(property.fields.single()) == true
+        FRAME -> (set[FRAME] as? JsonObject)?.get(property.fields.single()).let { it != null && it !is JsonNull }
         else -> set.containsKey(property.key)
     }
 
@@ -149,16 +171,24 @@ internal object ChangePropertyEdits {
         }
     }
 
-    /** [set] with [property] written from its display [values]: stored units, rounded as the field shows them. */
-    private fun write(set: JsonObject, property: Property, values: List<Double>): JsonObject {
+    /** The frame fields [node] has, as JSON: the prior state a frame reset expands against. */
+    private fun priorFrame(node: NodeSpec): JsonObject =
+        JsonObject(FRAME_FIELDS.mapNotNull { f -> frameField(node, f)?.let { f to JsonPrimitive(it) } }.toMap())
+
+    /**
+     * [set] with [property] written from its display [values]: stored units, rounded as the field
+     * shows them. [before] is the element before the build: a frame field added to a frame reset
+     * keeps the other fields reset instead of bringing back their earlier values.
+     */
+    private fun write(set: JsonObject, property: Property, values: List<Double>, before: NodeSpec): JsonObject {
         val next = LinkedHashMap(set)
         when (property) {
             Property.Opacity -> next[property.key] = JsonPrimitive(round(values[0] / 100.0, 2))
             Property.Rotation -> next[property.key] = JsonPrimitive(round(values[0], 1))
             Property.X, Property.Y, Property.Width, Property.Height -> {
-                val frame = (set[FRAME] as? JsonObject)?.let { LinkedHashMap(it) } ?: LinkedHashMap()
-                frame[property.fields.single()] = JsonPrimitive(round(values[0], 1))
-                next[FRAME] = JsonObject(frame)
+                val delta = JsonObject(mapOf(FRAME to JsonObject(mapOf(property.fields.single() to JsonPrimitive(round(values[0], 1))))))
+                val prior = JsonObject(mapOf(FRAME to priorFrame(before)))
+                return JsonMergePatch.composeSetPatch(set, delta, priorState = prior)
             }
             Property.Offset -> next[property.key] = pair(round(values[0], 1), round(values[1], 1))
             Property.Scale -> {
