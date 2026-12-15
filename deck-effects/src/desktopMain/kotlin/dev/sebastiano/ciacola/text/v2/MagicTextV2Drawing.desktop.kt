@@ -926,7 +926,7 @@ internal object MagicTextV2Drawing {
                     }
                     try {
                         // Empirically verified bounds (expanded for blur) or null unbounded: never clips.
-                        native.saveLayer(layerBounds, paint)
+                        native.saveLayer(if (PieceLayerBatch.unboundedLayersForTests) null else layerBounds, paint)
                         try {
                             if (snapped) native.translate(-snapX, -snapY)
                             TextGlyphPainter.paint(canvas, layout, state.glyphPaint, originX, originY, verifiedInkBounds, paintOverride)

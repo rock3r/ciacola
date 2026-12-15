@@ -51,6 +51,7 @@ class PieceLayerBatchRenderTest {
     fun restore() {
         PieceLayerBatch.enabled = true
         LayerSnap.enabled = true
+        PieceLayerBatch.unboundedLayersForTests = false
         PieceTint.layerOnlyForTests = false
         PieceTint.clearForTests()
     }
@@ -99,9 +100,24 @@ class PieceLayerBatchRenderTest {
         bound = LIQUID_CHARACTER_BOUND,
     )
 
-    // Scaled pieces with a colour matrix share a layer, and a few glyph edges round differently.
-    // The cached tint raster takes over from the layer once a piece holds still, which this
-    // test's repeated frames do: force the layer path.
+    // Scaled pieces with a colour matrix share a layer. A layer's integer origin can move a scaled
+    // glyph into the neighbouring quarter-pixel position, and a shared layer starts somewhere else
+    // than each piece's own layer. Started at the same origin, both draw the same pixels; against
+    // the bounded separate layers, one glyph can sit a quarter pixel over. The cached tint raster
+    // takes over from the layer once a piece holds still, which this test's repeated frames do:
+    // force the layer path.
+    @Test
+    fun `fromDarkness matches separate layers at the same origin`() {
+        PieceTint.layerOnlyForTests = true
+        assertBatchedMatches(BuildEffects.FROM_DARKNESS, reference = Reference.SameOrigin)
+    }
+
+    @Test
+    fun `fromDarkness by character matches separate layers at the same origin`() {
+        PieceTint.layerOnlyForTests = true
+        assertBatchedMatches(BuildEffects.FROM_DARKNESS, by = DeliveryBy.Character, reference = Reference.SameOrigin)
+    }
+
     @Test
     fun fromDarkness() {
         PieceTint.layerOnlyForTests = true
@@ -252,11 +268,15 @@ class PieceLayerBatchRenderTest {
         Separate,
 
         /** One layer per piece without [LayerSnap], as earlier versions drew ripples. */
-        Unsnapped;
+        Unsnapped,
+
+        /** One layer per piece, with every layer, shared or not, starting at the canvas origin. */
+        SameOrigin;
 
         fun select(shared: Boolean) {
             PieceLayerBatch.enabled = shared
-            LayerSnap.enabled = shared || this == Separate
+            LayerSnap.enabled = shared || this != Unsnapped
+            PieceLayerBatch.unboundedLayersForTests = this == SameOrigin
         }
     }
 
@@ -267,18 +287,26 @@ class PieceLayerBatchRenderTest {
         }
     }
 
-    // Measured on CPU and Metal, worst frame of the six, with tolerance 2 (1200 x 420 frame).
+    // Worst frame of the six, tolerance 2, 1200 x 420 frame. Measured on macOS (CPU raster and
+    // Metal) and on Linux (CPU raster, FreeType); other platforms use the Linux bounds. Each
+    // bound adds a little headroom to the measured value.
     private companion object {
-        /** Measured: 50,911 pixels over tolerance (Metal, t = 0.25), max delta 130 (t = 0.5), at ripple edges. */
-        val LIQUID_BOUND = Bound(maxPixelsOverTolerance = 52_000, maxDelta = 135)
+        val isMac = System.getProperty("os.name").orEmpty().startsWith("Mac")
 
-        /** Measured: 6,957 pixels over tolerance (Metal, t = 0.5), max delta 146 (t = 0.8), at ripple edges. */
-        val LIQUID_CHARACTER_BOUND = Bound(maxPixelsOverTolerance = 7_200, maxDelta = 150)
+        /** macOS: 50,911 px (Metal, t = 0.25), max delta 130. Linux: 52,022 px, max delta 153 (t = 0.5). */
+        val LIQUID_BOUND = if (isMac) Bound(52_000, 135) else Bound(54_000, 160)
 
-        /** Measured: 22 pixels over tolerance, max delta 4 (t = 0.08, CPU and Metal). */
-        val FROM_DARKNESS_BOUND = Bound(maxPixelsOverTolerance = 30, maxDelta = 6)
+        /** macOS: 6,957 px (Metal, t = 0.5), max delta 146 (t = 0.8). Linux: 7,489 px (t = 0.5), max delta 111. */
+        val LIQUID_CHARACTER_BOUND = if (isMac) Bound(7_200, 150) else Bound(7_800, 120)
 
-        /** Measured: no pixel over tolerance. Same bound as by word. */
-        val FROM_DARKNESS_CHARACTER_BOUND = Bound(maxPixelsOverTolerance = 30, maxDelta = 6)
+        /**
+         * One glyph a quarter pixel over. macOS: 22 px, max delta 4 (t = 0.08). Linux: 103 px, max
+         * delta 115 (t = 0.95), all inside one "2". Bounded and unbounded separate layers differ by
+         * exactly the same pixels.
+         */
+        val FROM_DARKNESS_BOUND = if (isMac) Bound(30, 6) else Bound(120, 125)
+
+        /** Measured: no pixel over tolerance on either platform. */
+        val FROM_DARKNESS_CHARACTER_BOUND = Bound(10, 6)
     }
 }

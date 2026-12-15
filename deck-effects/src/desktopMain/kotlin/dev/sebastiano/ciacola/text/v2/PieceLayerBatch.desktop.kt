@@ -141,9 +141,11 @@ internal object LayerSnap {
  * across the text, and [LayerSnap] puts both the shared and the separate layers on whole pixels,
  * so the filter sees the same field and the same glyphs either way.
  *
- * Pieces that also scale share a layer only for a colour matrix (from darkness). That is not exact:
- * a scaled glyph's edge can round a little differently in a shared layer (a few pixels by a few
- * levels). Other scaled pieces, rotation and 3D placement keep their own layer, as do a clip, a
+ * Pieces that also scale share a layer only for a colour matrix (from darkness). That is not exact.
+ * A layer's integer origin can move a scaled glyph into the neighbouring quarter-pixel position, and
+ * a shared layer starts somewhere else than each piece's own layer, so now and then one glyph sits
+ * a quarter pixel over. Started at the same origin, shared and separate layers draw the same
+ * pixels. Other scaled pieces, rotation and 3D placement keep their own layer, as do a clip, a
  * blur and unverified ink bounds. A batch of one draws exactly as before.
  */
 internal class PieceLayerBatch {
@@ -427,7 +429,7 @@ internal class PieceLayerBatch {
                 )
                 native.translate(-snap[0], -snap[1])
             } else {
-                native.saveLayer(rectOf(layerUnion), layerPaint)
+                native.saveLayer(if (unboundedLayersForTests) null else rectOf(layerUnion), layerPaint)
             }
         }
         try {
@@ -566,6 +568,14 @@ internal class PieceLayerBatch {
         /** Lets scaled pieces with a colour matrix share a layer, which moves a few edge pixels. */
         @Volatile
         internal var scaledColourSharing: Boolean = true
+
+        /**
+         * Opens every piece layer, shared or not, without bounds. A layer's integer origin can move
+         * a scaled glyph into the neighbouring sub-pixel position, so tests use this to compare
+         * shared and separate layers that start at the same origin.
+         */
+        @Volatile
+        internal var unboundedLayersForTests: Boolean = false
 
         @Volatile
         internal var batchedPiecesForTests: Int = 0
