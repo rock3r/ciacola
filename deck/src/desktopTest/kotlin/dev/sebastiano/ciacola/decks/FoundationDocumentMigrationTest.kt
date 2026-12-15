@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.sp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
@@ -416,13 +417,15 @@ class FoundationDocumentMigrationTest {
         )
 
         lateinit var composeResolver: FontFamily.Resolver
-        val probe = ImageComposeScene(width = 16, height = 16, density = Density(2f)) {
-            composeResolver = LocalFontFamilyResolver.current
-        }
-        try {
-            probe.render()
-        } finally {
-            probe.close()
+        OffscreenSceneThread.invokeAndWait {
+            val probe = ImageComposeScene(width = 16, height = 16, density = Density(2f)) {
+                composeResolver = LocalFontFamilyResolver.current
+            }
+            try {
+                probe.render()
+            } finally {
+                probe.close()
+            }
         }
 
         val hanken = assertNotNull(resolver.resolveFamily("Hanken Grotesk"))
@@ -447,7 +450,8 @@ class FoundationDocumentMigrationTest {
     private fun renderStoryboardBeat(
         storyboard: Storyboard,
         targetIndex: Storyboard.Index,
-    ): ByteArray {
+    ): ByteArray = OffscreenSceneThread.invokeAndWait {
+        // The scene runs on the AWT event thread, with Compose's layout-rect callbacks.
         lateinit var animaticRef: dev.bnorm.storyboard.easel.Animatic
         val scene = ImageComposeScene(width = 1920, height = 1080, density = Density(2f)) {
             val animatic = rememberAnimatic(initialIndex = targetIndex, storyboard = { storyboard })
@@ -465,7 +469,7 @@ class FoundationDocumentMigrationTest {
             val bmp = Bitmap()
             bmp.allocPixels(ImageInfo(1920, 1080, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL))
             assertTrue(skiaImg.readPixels(bmp, 0, 0))
-            return bmp.readPixels(bmp.imageInfo, 1920 * 4, 0, 0)!!
+            bmp.readPixels(bmp.imageInfo, 1920 * 4, 0, 0)!!
         } finally {
             scene.close()
         }

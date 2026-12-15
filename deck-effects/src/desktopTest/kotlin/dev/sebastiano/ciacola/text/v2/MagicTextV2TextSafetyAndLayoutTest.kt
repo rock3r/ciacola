@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.text.v2
 
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.text.magic.MagicTextDiff
 
 import androidx.compose.foundation.layout.Box
@@ -66,9 +67,10 @@ class MagicTextV2TextSafetyAndLayoutTest {
     // and additive BlendMode.PLUS color cross-fade 0% luminance dip.
     // -------------------------------------------------------------------------
 
+    // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun restIsPixelIdenticalToBasicTextAndColorCrossFadeHasZeroLuminanceDip() {
+    fun restIsPixelIdenticalToBasicTextAndColorCrossFadeHasZeroLuminanceDip(): Unit = OffscreenSceneThread.invokeAndWait {
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val baseStyle = resolver.resolveTextStyle(
             familyName = "Inter",
@@ -1239,44 +1241,47 @@ class MagicTextV2TextSafetyAndLayoutTest {
         val unrotatedText = "MagicText v2 single semantics node across twenty distinct words one two three four five"
         val rotatedText = "Rotated headline fifteen degrees selectable"
 
-        val checkScene = ImageComposeScene(width = 960, height = 540, density = Density(1f)) {
-            Box(Modifier.fillMaxSize()) {
-                renderer.TextNode(
-                    content = { TextContentV2.Rest(StyledTextV2(AnnotatedString(unrotatedText), style, maxWidthPx = 800)) },
-                    modifier = Modifier.offset(40.dp, 40.dp),
-                    config = config,
-                )
-                renderer.TextNode(
-                    content = {
-                        TextContentV2.Morph(
-                            from = StyledTextV2(AnnotatedString("Alpha Beta Gamma"), style, maxWidthPx = 400),
-                            to = StyledTextV2(AnnotatedString("Gamma Delta Alpha"), style, maxWidthPx = 400),
-                            by = MorphBy.Word,
-                            schedule = PieceScheduleV2(500, emptyMap()),
-                            elapsedMs = 250f,
-                        )
-                    },
-                    modifier = Modifier.offset(40.dp, 200.dp),
-                    config = config,
-                )
+        // The check scene runs on the AWT event thread, with Compose's layout-rect callbacks.
+        OffscreenSceneThread.invokeAndWait {
+            val checkScene = ImageComposeScene(width = 960, height = 540, density = Density(1f)) {
+                Box(Modifier.fillMaxSize()) {
+                    renderer.TextNode(
+                        content = { TextContentV2.Rest(StyledTextV2(AnnotatedString(unrotatedText), style, maxWidthPx = 800)) },
+                        modifier = Modifier.offset(40.dp, 40.dp),
+                        config = config,
+                    )
+                    renderer.TextNode(
+                        content = {
+                            TextContentV2.Morph(
+                                from = StyledTextV2(AnnotatedString("Alpha Beta Gamma"), style, maxWidthPx = 400),
+                                to = StyledTextV2(AnnotatedString("Gamma Delta Alpha"), style, maxWidthPx = 400),
+                                by = MorphBy.Word,
+                                schedule = PieceScheduleV2(500, emptyMap()),
+                                elapsedMs = 250f,
+                            )
+                        },
+                        modifier = Modifier.offset(40.dp, 200.dp),
+                        config = config,
+                    )
+                }
             }
-        }
-        try {
-            checkScene.render(0L)
-            checkScene.render(16_000_000L)
-            val textNodes = checkScene.semanticsOwners
-                .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
-                .filter { it.config.getOrNull(SemanticsActions.GetTextLayoutResult) != null }
+            try {
+                checkScene.render(0L)
+                checkScene.render(16_000_000L)
+                val textNodes = checkScene.semanticsOwners
+                    .flatMap { it.getAllSemanticsNodes(mergingEnabled = false) }
+                    .filter { it.config.getOrNull(SemanticsActions.GetTextLayoutResult) != null }
 
-            assertEquals(2, textNodes.size, "Expected strictly 2 semantics nodes (1 per TextNode, 0 per token)")
-            for (node in textNodes) {
-                assertNotNull(node.config.getOrNull(SemanticsProperties.Text))
-                val out = mutableListOf<TextLayoutResult>()
-                node.config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!.invoke(out)
-                assertEquals(1, out.size, "GetTextLayoutResult must return target whole-paragraph layout")
+                assertEquals(2, textNodes.size, "Expected strictly 2 semantics nodes (1 per TextNode, 0 per token)")
+                for (node in textNodes) {
+                    assertNotNull(node.config.getOrNull(SemanticsProperties.Text))
+                    val out = mutableListOf<TextLayoutResult>()
+                    node.config.getOrNull(SemanticsActions.GetTextLayoutResult)!!.action!!.invoke(out)
+                    assertEquals(1, out.size, "GetTextLayoutResult must return target whole-paragraph layout")
+                }
+            } finally {
+                checkScene.close()
             }
-        } finally {
-            checkScene.close()
         }
 
         val board = Storyboard.build(

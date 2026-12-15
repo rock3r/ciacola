@@ -11,6 +11,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
@@ -158,7 +159,8 @@ class ShadersSpecimensRenderTest {
         width: Int = WIDTH,
         height: Int = HEIGHT,
         content: @Composable () -> Unit,
-    ): RenderedFrame {
+    ): RenderedFrame = OffscreenSceneThread.invokeAndWait {
+        // The scene runs on the AWT event thread, with Compose's layout-rect callbacks.
         val scene = ImageComposeScene(
             width = width,
             height = height,
@@ -167,7 +169,7 @@ class ShadersSpecimensRenderTest {
         ) {
             content()
         }
-        return try {
+        try {
             val image = scene.render(0L)
             try {
                 if (dumpName != null) {
@@ -343,8 +345,9 @@ class ShadersSpecimensRenderTest {
         }
     }
 
+    // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @Test
-    fun animatedSpecimensSurviveLiveSequentialRecompositionFramesWithoutNativeLeakOrCrash() {
+    fun animatedSpecimensSurviveLiveSequentialRecompositionFramesWithoutNativeLeakOrCrash(): Unit = OffscreenSceneThread.invokeAndWait {
         for ((ref, periodMs) in ShadersSpecimenIds.animatedPeriodsMs) {
             var currentLoopMs by mutableLongStateOf(0L)
             val scene = ImageComposeScene(

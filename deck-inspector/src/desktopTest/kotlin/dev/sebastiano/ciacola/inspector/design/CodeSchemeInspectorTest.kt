@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -636,7 +637,7 @@ class CodeSchemeInspectorTest {
         themeName: String,
         isDarkJewel: Boolean,
         outFile: File,
-    ) {
+    ): Unit = OffscreenSceneThread.invokeAndWait {
         val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
         val controller = DocumentThemeInspectorController(store, initialThemeName = themeName)
         val scene = ImageComposeScene(width = 380, height = 820, density = Density(1f)) {

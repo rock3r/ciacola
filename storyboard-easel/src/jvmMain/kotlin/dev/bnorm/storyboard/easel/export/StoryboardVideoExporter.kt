@@ -383,7 +383,8 @@ class StoryboardVideoExporter(
                 holdDurationForState = holdDurationForState,
             )
         }
-        return estimateTotalFrames(storyboard, fps, holdFramesPerBeat)
+        // Like the export itself, the measurement scene runs on the AWT event thread.
+        return OffscreenSceneThread.run { estimateTotalFrames(storyboard, fps, holdFramesPerBeat) }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)

@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import java.awt.Panel
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent as AwtKeyEvent
@@ -322,9 +323,10 @@ internal class ShortcutHostFocusMoveLatchUiTest {
         assertFalse("moving focus outside the resolver root must clear the pending chord", host.isAwaitingSecondStroke)
     }
 
+    // Offscreen scenes run on the AWT event thread, where Compose runs its layout-rect callbacks.
     @OptIn(ExperimentalComposeUiApi::class)
     @Test
-    fun `unfocused dialog gaining focus outside dispatch does not cancel deferred reset for active window`() {
+    fun `unfocused dialog gaining focus outside dispatch does not cancel deferred reset for active window`(): Unit = OffscreenSceneThread.invokeAndWait {
         val mainWindow =
             object : WindowInfo {
                 override var isWindowFocused: Boolean by mutableStateOf(true)

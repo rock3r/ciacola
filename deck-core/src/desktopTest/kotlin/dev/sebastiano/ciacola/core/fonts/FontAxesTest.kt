@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,11 +30,10 @@ class FontAxesTest {
     private val density = Density(1f)
 
     private val measurer: TextMeasurer by lazy {
-        val scene = ImageComposeScene(width = 1, height = 1, density = density) {}
-        try {
-            scene.render(0L)
-        } finally {
-            scene.close()
+        // Offscreen scenes run on the AWT event thread, with Compose's layout-rect callbacks.
+        OffscreenSceneThread.invokeAndWait {
+            val scene = ImageComposeScene(width = 1, height = 1, density = density) {}
+            try { scene.render(0L) } finally { scene.close() }
         }
         TextMeasurer(
             defaultFontFamilyResolver = createFontFamilyResolver(),
@@ -57,13 +57,11 @@ class FontAxesTest {
 
     private fun composeFontResolver(): FontFamily.Resolver {
         lateinit var resolver: FontFamily.Resolver
-        val scene = ImageComposeScene(width = 16, height = 16, density = density) {
-            resolver = LocalFontFamilyResolver.current
-        }
-        try {
-            scene.render()
-        } finally {
-            scene.close()
+        OffscreenSceneThread.invokeAndWait {
+            val scene = ImageComposeScene(width = 16, height = 16, density = density) {
+                resolver = LocalFontFamilyResolver.current
+            }
+            try { scene.render() } finally { scene.close() }
         }
         return resolver
     }

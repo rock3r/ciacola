@@ -11,6 +11,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.LocalRenderSession
@@ -108,7 +109,8 @@ class JewelAndNjptSpecimensRenderTest {
         backdrop: Color = Color(0xFF29223A),
         dumpName: String? = null,
         content: @Composable () -> Unit,
-    ): RenderedFrame {
+    ): RenderedFrame = OffscreenSceneThread.invokeAndWait {
+        // The scene runs on the AWT event thread, with Compose's layout-rect callbacks.
         val scene = ImageComposeScene(
             width = width,
             height = height,
@@ -139,7 +141,7 @@ class JewelAndNjptSpecimensRenderTest {
                 val bitmap = Bitmap.makeFromImage(image)
                 try {
                     val bytes = requireNotNull(bitmap.readPixels()) { "Skia bitmap readPixels() returned null" }
-                    return RenderedFrame(width = width, height = height, rgbaBytes = bytes)
+                    RenderedFrame(width = width, height = height, rgbaBytes = bytes)
                 } finally {
                     bitmap.close()
                 }

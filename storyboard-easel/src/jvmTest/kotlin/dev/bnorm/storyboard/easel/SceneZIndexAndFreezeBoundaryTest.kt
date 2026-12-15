@@ -27,6 +27,7 @@ import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -114,7 +115,8 @@ class SceneZIndexAndFreezeBoundaryTest {
         initialIndex: Storyboard.Index,
         direction: AdvanceDirection,
         easelSceneZIndexOverride: ((Storyboard.Index) -> Float)? = storyboard.sceneZIndex,
-    ): Triple<Int, Int, Int> {
+    ): Triple<Int, Int, Int> = OffscreenSceneThread.run {
+        // The scene runs on the AWT event thread, with Compose's layout-rect callbacks.
         var animatic: Animatic? = null
         var scope: CoroutineScope? = null
         val scene = ImageComposeScene(
@@ -161,7 +163,7 @@ class SceneZIndexAndFreezeBoundaryTest {
                         image.close()
                     }
                 }
-                return checkNotNull(sampled) { "Did not reach mid-transition live frame (liveFrames=$liveFrames)" }
+                checkNotNull(sampled) { "Did not reach mid-transition live frame (liveFrames=$liveFrames)" }
             } finally {
                 job.cancel()
             }
@@ -273,73 +275,76 @@ class SceneZIndexAndFreezeBoundaryTest {
             }
         }
 
-        var animatic: Animatic? = null
-        var scope: CoroutineScope? = null
-        val scene = ImageComposeScene(
-            width = 320,
-            height = 180,
-            density = Density(1f),
-            coroutineContext = Dispatchers.Unconfined,
-        ) {
-            scope = rememberCoroutineScope()
-            val a = rememberAnimatic(storyboard = { deck })
-            animatic = a
-            Easel(a, mode = SceneMode.Story, modifier = Modifier.fillMaxSize())
-        }
-        try {
-            var tick = 0L
-            fun stepNanos(): Long = (tick++) * 16_666_667L
-
-            val liveFrame = scene.render(stepNanos())
-            try {
-                assertEquals(Triple(0, 255, 0), liveFrame.centerRgb(), "Live stage must show Green decorator overlay")
-            } finally {
-                liveFrame.close()
-            }
-
-            assertNotNull(observedTransitionInDecorator, "Decorator must observe mount-local LocalStoryboardTransition")
-            assertEquals(960f, observedDecoratorWidthDp, "Decorator must run inside FixedSize 1920px @ 2x = 960.dp width")
-            assertEquals(540f, observedDecoratorHeightDp, "Decorator must run inside FixedSize 1080px @ 2x = 540.dp height")
-            val firstDecoratorIdx = events.indexOf("decorator")
-            val firstZIndexIdx = events.indexOfFirst { it.startsWith("zIndex:") }
-            assertTrue(
-                firstDecoratorIdx in 0 until firstZIndexIdx,
-                "Decorator must compose before sceneZIndex is evaluated (events=$events)",
-            )
-
-            // Verify freeze boundary: trigger a scrub (which captures presentedFrame including
-            // the Green decorator overlay and sets scrubSettling = true). Flip live overlayColor to
-            // Magenta while frozen; the rendered stage must still display Green from frozenFrame!
-            val activeAnimatic = checkNotNull(animatic)
-            val activeScope = checkNotNull(scope)
-            val scrubJob = activeScope.launch {
-                activeAnimatic.seekToSegment(fromStateIndex = 1, fraction = 0.5f, rebuildScene = true)
+        // Both scenes run on the AWT event thread, with Compose's layout-rect callbacks.
+        OffscreenSceneThread.invokeAndWait {
+            var animatic: Animatic? = null
+            var scope: CoroutineScope? = null
+            val scene = ImageComposeScene(
+                width = 320,
+                height = 180,
+                density = Density(1f),
+                coroutineContext = Dispatchers.Unconfined,
+            ) {
+                scope = rememberCoroutineScope()
+                val a = rememberAnimatic(storyboard = { deck })
+                animatic = a
+                Easel(a, mode = SceneMode.Story, modifier = Modifier.fillMaxSize())
             }
             try {
-                var sawFrozenGreen = false
-                var guard = 0
-                while (!scrubJob.isCompleted && guard++ < 30) {
-                    if (activeAnimatic.scrubSettling) {
-                        overlayColor = Color.Magenta
-                    }
-                    val frame = scene.render(stepNanos())
-                    try {
-                        if (activeAnimatic.scrubSettling && frame.centerRgb() == Triple(0, 255, 0)) {
-                            sawFrozenGreen = true
-                        }
-                    } finally {
-                        frame.close()
-                    }
+                var tick = 0L
+                fun stepNanos(): Long = (tick++) * 16_666_667L
+
+                val liveFrame = scene.render(stepNanos())
+                try {
+                    assertEquals(Triple(0, 255, 0), liveFrame.centerRgb(), "Live stage must show Green decorator overlay")
+                } finally {
+                    liveFrame.close()
                 }
+
+                assertNotNull(observedTransitionInDecorator, "Decorator must observe mount-local LocalStoryboardTransition")
+                assertEquals(960f, observedDecoratorWidthDp, "Decorator must run inside FixedSize 1920px @ 2x = 960.dp width")
+                assertEquals(540f, observedDecoratorHeightDp, "Decorator must run inside FixedSize 1080px @ 2x = 540.dp height")
+                val firstDecoratorIdx = events.indexOf("decorator")
+                val firstZIndexIdx = events.indexOfFirst { it.startsWith("zIndex:") }
                 assertTrue(
-                    sawFrozenGreen,
-                    "Decorator overlay pixels must be captured inside Easel's freeze boundary during scrubSettling",
+                    firstDecoratorIdx in 0 until firstZIndexIdx,
+                    "Decorator must compose before sceneZIndex is evaluated (events=$events)",
                 )
+
+                // Verify freeze boundary: trigger a scrub (which captures presentedFrame including
+                // the Green decorator overlay and sets scrubSettling = true). Flip live overlayColor to
+                // Magenta while frozen; the rendered stage must still display Green from frozenFrame!
+                val activeAnimatic = checkNotNull(animatic)
+                val activeScope = checkNotNull(scope)
+                val scrubJob = activeScope.launch {
+                    activeAnimatic.seekToSegment(fromStateIndex = 1, fraction = 0.5f, rebuildScene = true)
+                }
+                try {
+                    var sawFrozenGreen = false
+                    var guard = 0
+                    while (!scrubJob.isCompleted && guard++ < 30) {
+                        if (activeAnimatic.scrubSettling) {
+                            overlayColor = Color.Magenta
+                        }
+                        val frame = scene.render(stepNanos())
+                        try {
+                            if (activeAnimatic.scrubSettling && frame.centerRgb() == Triple(0, 255, 0)) {
+                                sawFrozenGreen = true
+                            }
+                        } finally {
+                            frame.close()
+                        }
+                    }
+                    assertTrue(
+                        sawFrozenGreen,
+                        "Decorator overlay pixels must be captured inside Easel's freeze boundary during scrubSettling",
+                    )
+                } finally {
+                    scrubJob.cancel()
+                }
             } finally {
-                scrubJob.cancel()
+                scene.close()
             }
-        } finally {
-            scene.close()
         }
 
         // Concurrent-mount isolation check: two Easels mounting the same
@@ -355,29 +360,31 @@ class SceneZIndexAndFreezeBoundaryTest {
         ) {
             scene(frames = listOf(0)) { Box(Modifier.size(10.dp)) }
         }
-        val dualScene = ImageComposeScene(
-            width = 128,
-            height = 64,
-            density = Density(1f),
-            coroutineContext = Dispatchers.Unconfined,
-        ) {
-            val a1 = rememberAnimatic(storyboard = { isolationDeck })
-            val a2 = rememberAnimatic(storyboard = { isolationDeck })
-            Easel(a1, mode = SceneMode.Preview)
-            Easel(a2, mode = SceneMode.Preview)
-        }
-        try {
-            dualScene.render(0L).close()
-            assertEquals(2, transitionsByMount.size, "Expected two mount compositions")
-            assertNotNull(transitionsByMount[0])
-            assertNotNull(transitionsByMount[1])
-            assertNotSame(
-                transitionsByMount[0],
-                transitionsByMount[1],
-                "Concurrent Easel mounts must observe independent mount-local transitions",
-            )
-        } finally {
-            dualScene.close()
+        OffscreenSceneThread.invokeAndWait {
+            val dualScene = ImageComposeScene(
+                width = 128,
+                height = 64,
+                density = Density(1f),
+                coroutineContext = Dispatchers.Unconfined,
+            ) {
+                val a1 = rememberAnimatic(storyboard = { isolationDeck })
+                val a2 = rememberAnimatic(storyboard = { isolationDeck })
+                Easel(a1, mode = SceneMode.Preview)
+                Easel(a2, mode = SceneMode.Preview)
+            }
+            try {
+                dualScene.render(0L).close()
+                assertEquals(2, transitionsByMount.size, "Expected two mount compositions")
+                assertNotNull(transitionsByMount[0])
+                assertNotNull(transitionsByMount[1])
+                assertNotSame(
+                    transitionsByMount[0],
+                    transitionsByMount[1],
+                    "Concurrent Easel mounts must observe independent mount-local transitions",
+                )
+            } finally {
+                dualScene.close()
+            }
         }
     }
 }

@@ -20,6 +20,7 @@ import dev.bnorm.storyboard.AdvanceDirection
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckTextRendererProvider
@@ -280,12 +281,13 @@ class DeckVisualRenderingRegressionTest {
         }
     }
 
+    // Each render helper runs its scene on the AWT event thread, with Compose's layout-rect callbacks.
     private fun renderDeckSliceAtRest(
         doc: dev.sebastiano.ciacola.document.DeckDocument,
         specimens: dev.sebastiano.ciacola.document.DeckSpecimenRegistry,
         index: Storyboard.Index,
         darkJewel: Boolean,
-    ): ByteArray {
+    ): ByteArray = OffscreenSceneThread.invokeAndWait {
         val session = RenderSession.forVideo(doc)
         val storyboard = buildDocumentStoryboard(
             session = session,
@@ -312,7 +314,7 @@ class DeckVisualRenderingRegressionTest {
             scene.render(16_000_000L)
             scene.render(32_000_000L)
             val img = scene.render(48_000_000L)
-            return imageToRgba(img, 1920, 1080)
+            imageToRgba(img, 1920, 1080)
         } finally {
             scene.close()
         }
@@ -324,7 +326,7 @@ class DeckVisualRenderingRegressionTest {
         fromIndex: Storyboard.Index,
         elapsedMs: Long,
         darkJewel: Boolean,
-    ): ByteArray {
+    ): ByteArray = OffscreenSceneThread.invokeAndWait {
         val session = RenderSession.forVideo(doc)
         val storyboard = buildDocumentStoryboard(
             session = session,
@@ -372,7 +374,7 @@ class DeckVisualRenderingRegressionTest {
             }
             val img = scene.render(nowNs)
             job.cancel()
-            return imageToRgba(img, 1920, 1080)
+            imageToRgba(img, 1920, 1080)
         } finally {
             scene.close()
         }

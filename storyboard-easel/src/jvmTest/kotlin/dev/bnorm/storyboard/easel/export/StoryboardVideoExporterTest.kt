@@ -20,6 +20,7 @@ import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
+import java.awt.EventQueue
 import java.io.IOException
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
@@ -361,6 +362,7 @@ class StoryboardVideoExporterTest {
             val fps = 60
             val measurementObservedIndices = mutableListOf<Long?>()
             val measurementObservedFps = mutableListOf<Int?>()
+            val measurementOnEventThread = mutableListOf<Boolean>()
             var inMeasurement = true
 
             val counterDeck = Storyboard.build(
@@ -373,6 +375,7 @@ class StoryboardVideoExporterTest {
                     if (inMeasurement) {
                         measurementObservedIndices += emittedIndex
                         measurementObservedFps += exportFps
+                        measurementOnEventThread += EventQueue.isDispatchThread()
                     }
                     val offsetX by transition.animateDp(
                         transitionSpec = { tween(durationMillis = 100, easing = LinearEasing) },
@@ -450,6 +453,8 @@ class StoryboardVideoExporterTest {
                 measurementObservedFps.all { it == null },
                 "Measurement pass must not set LocalExportFps, saw $measurementObservedFps",
             )
+            // The measurement scene races Compose's event-thread layout callbacks unless it runs there too.
+            assertTrue(measurementOnEventThread.all { it }, "Measurement must compose on the AWT event thread")
 
             // 2) Full export: every emitted frame must observe strictly sequential 0, 1, ..., N-1
             // despite initial settle and scrubSettling discarded frames between beats and scenes.

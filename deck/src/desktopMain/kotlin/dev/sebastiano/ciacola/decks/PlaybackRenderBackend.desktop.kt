@@ -112,6 +112,10 @@ internal class OffscreenGpuContext(
     }
 }
 
+/**
+ * Renders with a plain [ImageComposeScene]. Like [GpuPlaybackFrameRenderer], it runs every scene
+ * call on the AWT event thread, where Compose runs the scene's delayed layout-rect callbacks.
+ */
 @OptIn(ExperimentalComposeUiApi::class)
 private class RasterPlaybackFrameRenderer(
     widthPx: Int,
@@ -119,27 +123,29 @@ private class RasterPlaybackFrameRenderer(
     density: Density,
     content: @Composable () -> Unit,
 ) : PlaybackFrameRenderer {
-    private val scene = ImageComposeScene(
-        width = widthPx,
-        height = heightPx,
-        density = density,
-        coroutineContext = Dispatchers.Unconfined,
-        content = content,
-    )
+    private val scene = OffscreenSceneThread.invokeAndWait {
+        ImageComposeScene(
+            width = widthPx,
+            height = heightPx,
+            density = density,
+            coroutineContext = Dispatchers.Unconfined,
+            content = content,
+        )
+    }
 
     override val label: String = PlaybackBackend.Raster.id
 
-    override fun hasInvalidations(): Boolean = scene.hasInvalidations()
+    override fun hasInvalidations(): Boolean = OffscreenSceneThread.invokeAndWait { scene.hasInvalidations() }
 
-    override fun renderFrame(nanoTime: Long): Long {
+    override fun renderFrame(nanoTime: Long): Long = OffscreenSceneThread.invokeAndWait {
         val t0 = System.nanoTime()
         val image = scene.render(nanoTime)
         val workNanos = System.nanoTime() - t0
         image.close()
-        return workNanos
+        workNanos
     }
 
-    override fun close() = scene.close()
+    override fun close() = OffscreenSceneThread.invokeAndWait { scene.close() }
 }
 
 /**
