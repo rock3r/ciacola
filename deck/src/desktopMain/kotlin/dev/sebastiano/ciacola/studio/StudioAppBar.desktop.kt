@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -755,6 +757,7 @@ internal fun AppBarButton(
 ) {
     val activation = rememberPointerActivationTracker(onRestoreStageFocus)
     val modifier = Modifier
+        .clipDrawingToBounds()
         .trackPointerActivation(activation)
         .height(AppBarButtonHeight)
         .semantics { contentDescription = tooltip }
@@ -771,6 +774,21 @@ internal fun AppBarButton(
             }
         }
     }
+}
+
+/**
+ * Clips everything drawn inside this element to its bounds, without a graphics layer.
+ *
+ * A disabled Jewel button greys its content with an SkSL image filter on a saved layer. Skia cannot
+ * tell that this filter leaves transparent pixels transparent, so it runs the filter over the whole
+ * clip, which is the whole window unless something clips it. With GPU rendering that costs little.
+ * With software rendering (Linux and Windows machines without a usable GPU, and the packaging CI
+ * runners) each disabled App Bar button ran the filter over every window pixel on every frame. That
+ * doubled the Studio frame time and made the AOT training run time out. The clip keeps the filter
+ * to the button.
+ */
+internal fun Modifier.clipDrawingToBounds(): Modifier = drawWithContent {
+    clipRect { this@drawWithContent.drawContent() }
 }
 
 /** The App Bar buttons' height: a 16dp icon with Jewel's toolbar padding. */
