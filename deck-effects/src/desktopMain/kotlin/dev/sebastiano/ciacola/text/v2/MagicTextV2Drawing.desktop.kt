@@ -52,6 +52,7 @@ import org.jetbrains.skia.Rect as SkiaRect
  */
 internal object MagicTextV2Drawing {
     private val reusableLayerPaint: ThreadLocal<SkiaPaint> = ThreadLocal.withInitial { SkiaPaint() }
+    private val rippleSnap: ThreadLocal<FloatArray> = ThreadLocal.withInitial { FloatArray(2) }
     private val reusablePlusPaint: ThreadLocal<SkiaPaint> = ThreadLocal.withInitial {
         SkiaPaint().apply { blendMode = SkiaBlendMode.PLUS }
     }
@@ -904,7 +905,13 @@ internal object MagicTextV2Drawing {
                     val paint = reusableLayerPaint.get()
                     paint.reset()
                     setLayerAlphaZeroAlloc(paint, alpha)
-                    val imageFilter = buildPieceImageFilter(state, originX, originY, verifiedInkBounds, pieceW, pieceH)
+                    // A ripple layer sits on whole pixels (see LayerSnap); the glyphs stay put.
+                    val snap = rippleSnap.get()
+                    val snapped = state.distortion != null && LayerSnap.wholePixelShift(native, snap)
+                    val snapX = if (snapped) snap[0] else 0f
+                    val snapY = if (snapped) snap[1] else 0f
+                    if (snapped) native.translate(snapX, snapY)
+                    val imageFilter = buildPieceImageFilter(state, originX, originY, verifiedInkBounds, pieceW, pieceH, snapX, snapY)
                     paint.imageFilter = imageFilter
                     val nonTranslationTransform = state.scaleX != 1f || state.scaleY != 1f || state.rotationZ != 0f ||
                         perspective != null
@@ -915,11 +922,13 @@ internal object MagicTextV2Drawing {
                         // width, so both widen the layer like a blur.
                         val strokeReach = (state.glyphPaint as? GlyphPaint.Outline)?.strokeWidthPx ?: 0f
                         PieceInkBounds.expandForBlur(verifiedInkBounds, state.blurRadiusPx + (state.distortion?.amountPx ?: 0f) + strokeReach)
+                            ?.let { if (snapped) SkiaRect.makeLTRB(it.left - snapX, it.top - snapY, it.right - snapX, it.bottom - snapY) else it }
                     }
                     try {
                         // Empirically verified bounds (expanded for blur) or null unbounded: never clips.
                         native.saveLayer(layerBounds, paint)
                         try {
+                            if (snapped) native.translate(-snapX, -snapY)
                             TextGlyphPainter.paint(canvas, layout, state.glyphPaint, originX, originY, verifiedInkBounds, paintOverride)
                         } finally {
                             native.restore()
@@ -1007,6 +1016,8 @@ internal object MagicTextV2Drawing {
         inkBounds: SkiaRect?,
         pieceW: Float,
         pieceH: Float,
+        snapX: Float = 0f,
+        snapY: Float = 0f,
     ): ImageFilter? {
         val blur = if (state.blurRadiusPx > 0.05f) {
             val sigma = state.blurRadiusPx * 0.57735f
@@ -1029,13 +1040,14 @@ internal object MagicTextV2Drawing {
         // slack on every side before the ripple's own reach.
         val ink = inkBounds ?: SkiaRect.makeLTRB(-pieceH, -pieceH, pieceW + pieceH, pieceH * 2f)
         val reach = PieceInkBounds.expandForBlur(ink, state.blurRadiusPx + distortion.amountPx) ?: ink
+        // The layer may sit [snapX], [snapY] off the piece's own origin; the field moves with it.
         val crop = IRect.makeLTRB(
-            floor(reach.left).toInt(),
-            floor(reach.top).toInt(),
-            ceil(reach.right).toInt(),
-            ceil(reach.bottom).toInt(),
+            floor(reach.left - snapX).toInt(),
+            floor(reach.top - snapY).toInt(),
+            ceil(reach.right - snapX).toInt(),
+            ceil(reach.bottom - snapY).toInt(),
         )
-        val liquid = LiquidDistortionFilter.make(distortion, originX, originY, base, crop) ?: return base
+        val liquid = LiquidDistortionFilter.make(distortion, originX + snapX, originY + snapY, base, crop) ?: return base
         base?.close()
         return liquid
     }

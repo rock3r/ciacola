@@ -32,6 +32,9 @@ import org.jetbrains.skia.Surface
  * each open their own. Every preset whose pieces can share a layer renders a busy paragraph, word
  * by word and all at once, at several points of its build, with sharing on and off, on the CPU
  * raster backend and on the host's GPU backend when it has one.
+ *
+ * Two presets accept a small, bounded difference, and their cases state it: liquid puts its ripple
+ * layers on whole pixels ([LayerSnap]), and from darkness shares layers between scaled pieces.
  */
 class PieceLayerBatchRenderTest {
 
@@ -44,10 +47,10 @@ class PieceLayerBatchRenderTest {
     @AfterTest
     fun restore() {
         PieceLayerBatch.enabled = true
+        LayerSnap.enabled = true
         PieceTint.layerOnlyForTests = false
         PieceTint.clearForTests()
     }
-
 
     @Test
     fun fontCycle() = assertBatchedMatches(
@@ -68,26 +71,48 @@ class PieceLayerBatchRenderTest {
     fun `colorPulse with the tint raster`() =
         assertBatchedMatches(MotionPresetDeclarations.COLOR_PULSE, kind = EffectBuildKind.Emphasis, expectBatches = null)
 
-    // The presets below keep one layer per piece: sharing one would move pixels. The ripple
-    // depends on where each piece's layer sits inside a pixel, a scaled piece can round its glyphs
-    // differently, and the GPU resamples a piece's own layer under perspective. These cases check
-    // that the frames still match the per-piece path exactly.
+    // Liquid's shared ripple layer equals its separate ripple layers exactly: both sit on whole
+    // pixels. Against the unsnapped layers of earlier versions, the ripple's edge pixels move a
+    // little; the bound below is that measured difference, rounded up.
 
     @Test
-    fun `liquid keeps its own layers`() =
-        assertBatchedMatches(MotionPresetDeclarations.LIQUID, expectBatches = false)
+    fun liquid() = assertBatchedMatches(MotionPresetDeclarations.LIQUID)
 
     @Test
-    fun `liquid by character keeps its own layers`() =
-        assertBatchedMatches(MotionPresetDeclarations.LIQUID, by = DeliveryBy.Character, expectBatches = false)
+    fun `liquid by character`() = assertBatchedMatches(MotionPresetDeclarations.LIQUID, by = DeliveryBy.Character)
 
+    @Test
+    fun `liquid against unsnapped layers`() = assertBatchedMatches(
+        MotionPresetDeclarations.LIQUID,
+        reference = Reference.Unsnapped,
+        bound = LIQUID_BOUND,
+    )
+
+    @Test
+    fun `liquid by character against unsnapped layers`() = assertBatchedMatches(
+        MotionPresetDeclarations.LIQUID,
+        by = DeliveryBy.Character,
+        reference = Reference.Unsnapped,
+        bound = LIQUID_CHARACTER_BOUND,
+    )
+
+    // Scaled pieces with a colour matrix share a layer, and a few glyph edges round differently.
     // The cached tint raster takes over from the layer once a piece holds still, which this
     // test's repeated frames do: force the layer path.
     @Test
-    fun `fromDarkness keeps its own layers`() {
+    fun fromDarkness() {
         PieceTint.layerOnlyForTests = true
-        assertBatchedMatches(BuildEffects.FROM_DARKNESS, expectBatches = false)
+        assertBatchedMatches(BuildEffects.FROM_DARKNESS, bound = FROM_DARKNESS_BOUND)
     }
+
+    @Test
+    fun `fromDarkness by character`() {
+        PieceTint.layerOnlyForTests = true
+        assertBatchedMatches(BuildEffects.FROM_DARKNESS, by = DeliveryBy.Character, bound = FROM_DARKNESS_CHARACTER_BOUND)
+    }
+
+    // Drum and flip keep one layer per piece: under perspective the GPU resamples a piece's own
+    // layer differently from a shared one.
 
     @Test
     fun `drum keeps its own layers`() = assertBatchedMatches(MotionPresetDeclarations.DRUM, expectBatches = false)
@@ -104,6 +129,8 @@ class PieceLayerBatchRenderTest {
         kind: EffectBuildKind = EffectBuildKind.Enter,
         by: DeliveryBy = DeliveryBy.Word,
         expectBatches: Boolean? = true,
+        reference: Reference = Reference.Separate,
+        bound: Bound = Bound.EXACT,
     ) {
         PieceTint.clearForTests()
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
@@ -141,13 +168,13 @@ class PieceLayerBatchRenderTest {
         val gpuAvailable = probeHardwareGpu(gpu).description != null
         val before = PieceLayerBatch.batchedPiecesForTests
         for (t in times) {
-            compare(effectId, "CPU", t) { batched ->
-                PieceLayerBatch.enabled = batched
+            compare(effectId, "CPU", t, bound) { batched ->
+                reference.select(batched)
                 MagicTextV2TestSupport.renderCanvasToRgba(w, h, density, block = frame(t))
             }
             if (gpuAvailable) {
-                compare(effectId, gpu.label, t) { batched ->
-                    PieceLayerBatch.enabled = batched
+                compare(effectId, gpu.label, t, bound) { batched ->
+                    reference.select(batched)
                     gpu.withDirectContext { ctx ->
                         val surface = Surface.makeRenderTarget(ctx, false, ImageInfo.makeN32Premul(w, h))
                             ?: error("no GPU render target")
@@ -170,7 +197,7 @@ class PieceLayerBatchRenderTest {
         }
     }
 
-    private fun compare(effectId: String, backend: String, t: Float, render: (batched: Boolean) -> ByteArray) {
+    private fun compare(effectId: String, backend: String, t: Float, bound: Bound, render: (batched: Boolean) -> ByteArray) {
         // Each side twice, so a cache filled by the first draw (the tint raster) cannot differ.
         render(false)
         val separate = render(false)
@@ -178,6 +205,45 @@ class PieceLayerBatchRenderTest {
         val shared = render(true)
         assertTrue(MagicTextV2TestSupport.countInkPixels(separate) > 0 || t < 0.1f, "$effectId at $t ($backend) drew nothing")
         val diff = MagicTextV2TestSupport.compareRgba(separate, shared, tolerance = 2)
-        assertEquals(0, diff.differingPixelsOverTol, "$effectId at $t ($backend): shared layers differ, max delta ${diff.maxDelta}")
+        assertTrue(
+            diff.differingPixelsOverTol <= bound.maxPixelsOverTolerance && diff.maxDelta <= bound.maxDelta,
+            "$effectId at $t ($backend): ${diff.differingPixelsOverTol} pixels over tolerance 2, max delta ${diff.maxDelta}; allowed $bound",
+        )
+    }
+
+    /** What the shared frame is compared with. */
+    enum class Reference {
+        /** One layer per piece, as drawn now. */
+        Separate,
+
+        /** One layer per piece without [LayerSnap], as earlier versions drew ripples. */
+        Unsnapped;
+
+        fun select(shared: Boolean) {
+            PieceLayerBatch.enabled = shared
+            LayerSnap.enabled = shared || this == Separate
+        }
+    }
+
+    /** At most [maxPixelsOverTolerance] pixels may differ by more than 2 levels, none by more than [maxDelta]. */
+    data class Bound(val maxPixelsOverTolerance: Int, val maxDelta: Int) {
+        companion object {
+            val EXACT = Bound(maxPixelsOverTolerance = 0, maxDelta = 255)
+        }
+    }
+
+    // Measured on CPU and Metal, worst frame of the six, with tolerance 2 (1200 x 420 frame).
+    private companion object {
+        /** Measured: 50,911 pixels over tolerance (Metal, t = 0.25), max delta 130 (t = 0.5), at ripple edges. */
+        val LIQUID_BOUND = Bound(maxPixelsOverTolerance = 52_000, maxDelta = 135)
+
+        /** Measured: 6,957 pixels over tolerance (Metal, t = 0.5), max delta 146 (t = 0.8), at ripple edges. */
+        val LIQUID_CHARACTER_BOUND = Bound(maxPixelsOverTolerance = 7_200, maxDelta = 150)
+
+        /** Measured: 22 pixels over tolerance, max delta 4 (t = 0.08, CPU and Metal). */
+        val FROM_DARKNESS_BOUND = Bound(maxPixelsOverTolerance = 30, maxDelta = 6)
+
+        /** Measured: no pixel over tolerance. Same bound as by word. */
+        val FROM_DARKNESS_CHARACTER_BOUND = Bound(maxPixelsOverTolerance = 30, maxDelta = 6)
     }
 }
