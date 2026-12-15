@@ -32,6 +32,7 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.MorphBy
+import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
@@ -473,8 +474,8 @@ internal object BuildEffectEdits {
 
     /**
      * Arguments with their own row here: colours belong to the Tint section, an axis preset's to
-     * Axis, and an aurora's colour list to Colors. The aurora's older single `fade` shows as its
-     * fade in and fade out.
+     * Axis, an aurora's colour list to Colors, and a font cycle's families to Font cycle. The
+     * aurora's older single `fade` shows as its fade in and fade out.
      */
     fun editableArgs(decl: BuildEffectDeclaration): List<ParamSpec<*>> {
         val axisArgs = if (DocumentTimelineAxisEdits.isAxisPreset(decl.id)) DocumentTimelineAxisEdits.axisUnitArgs(decl.id) + "axis" else emptyList()
@@ -483,7 +484,8 @@ internal object BuildEffectEdits {
         } else {
             emptyList()
         }
-        return decl.args.filter { it !is ParamSpec.ColorParam && it.name !in axisArgs && it.name !in auroraArgs }
+        val fontCycleArgs = if (decl.id == MotionPresetDeclarations.FONT_CYCLE) listOf(FontCycleEdits.ARG) else emptyList()
+        return decl.args.filter { it !is ParamSpec.ColorParam && it.name !in axisArgs && it.name !in auroraArgs && it.name !in fontCycleArgs }
     }
 
     /** [build]'s arguments as the rows show them (an aurora's `fade` as its fade in and out). */

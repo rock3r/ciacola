@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
@@ -66,10 +67,8 @@ private val TYPE_WEIGHT_CHOICES = listOf(300, 400, 500, 600, 700, 800, 900)
  * default family is never an explicit choice: the `(default)` entry covers it, and writing it out
  * would name a font the deck may not declare.
  */
-internal fun typeFamilyChoices(declaredFamilies: List<String>, roleFamily: String?): List<String> = buildList {
-    addAll(declaredFamilies.distinct())
-    if (roleFamily != null && roleFamily !in this) add(roleFamily)
-}
+internal fun typeFamilyChoices(declaredFamilies: List<String>, roleFamily: String?): List<String> =
+    DeckFontFamilyChoices.choices(declaredFamilies, listOfNotNull(roleFamily))
 
 /** A role's family, size and weight in one short line, such as `Inter · 60 · 600`. */
 internal fun typeRoleSummary(style: ResolvedTypographyStyle): String {

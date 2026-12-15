@@ -989,6 +989,7 @@ private fun SelectedTrackInspectorSection(
         BuildAxesInspectorSection(controller = controller, ref = ref)
         BuildTintInspectorSection(controller = controller, ref = ref)
         BuildColorListInspectorSection(controller = controller, ref = ref)
+        BuildFontCycleInspectorSection(controller = controller, ref = ref)
         BuildRepeatInspectorSection(controller = controller, ref = ref)
         BuildPathInspectorSection(controller = controller, ref = ref)
     }
