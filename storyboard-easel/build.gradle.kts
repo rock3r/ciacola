@@ -36,6 +36,7 @@ kotlin {
                 implementation(libs.filekit.core)
                 implementation(libs.filekit.compose)
                 implementation(libs.pdfbox)
+                implementation(libs.slf4j.api)
             }
         }
 

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola
 
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.resolveDefaultDecksDirectory
 import java.nio.charset.StandardCharsets
@@ -285,8 +286,10 @@ internal fun discoverDocumentDeckEntries(
         val (parsedId, parsedTitle) = readDeckIdAndTitle(file)
         val entryId = parsedId ?: stem
         if (!seenIds.add(entryId)) {
-            System.err.println(
-                "Warning: skipping duplicate deck id '$entryId' at ${file.toAbsolutePath().normalize()}",
+            CiacolaLoggers.Deck.warn(
+                "Skipping duplicate deck id '{}' at {}",
+                entryId,
+                file.toAbsolutePath().normalize(),
             )
             continue
         }
