@@ -29,6 +29,7 @@ import org.jetbrains.skia.FontEdging
 import org.jetbrains.skia.FontFeature as SkiaFontFeature
 import org.jetbrains.skia.FontHinting
 import org.jetbrains.skia.FontMgr
+import org.jetbrains.skia.FontSlant
 import org.jetbrains.skia.FontStyle as SkiaFontStyle
 import org.jetbrains.skia.FontVariation as SkiaFontVariation
 import org.jetbrains.skia.Path as SkiaPath
@@ -329,6 +330,9 @@ internal object VectorGlyphOutlineBuilder {
                         val spaceGid = typeface.getUTF32Glyph(' '.code)
                         val nbspGid = typeface.getUTF32Glyph(0x00A0)
                         val outlines = ArrayList<VectorGlyphOutline>(glyphs.size)
+                        // Shaping is done, so the synthetic style changes only the outlines and
+                        // never the glyph positions.
+                        applySyntheticStyle(font, typeface, weight, fontStyle)
                         for (gi in glyphs.indices) {
                             val gid = glyphs[gi]
                             val gx = sliceOriginX + positions[gi * 2] + gi * letterSpacingPx
@@ -347,6 +351,9 @@ internal object VectorGlyphOutlineBuilder {
                                 gp.close()
                             }
                         }
+
+                        font.skewX = 0f
+                        font.isEmboldened = false
 
                         val totalWidth = lineWidth +(glyphs.size - 1).coerceAtLeast(0) * letterSpacingPx
                         val metrics = font.metrics
@@ -413,6 +420,29 @@ internal object VectorGlyphOutlineBuilder {
             shaper.close()
         }
     }
+
+    /**
+     * Gives [font] the synthetic slant and bold that the paragraph renderer adds when the resolved
+     * [typeface] has no face for the requested [style] or [weight], so the outlines keep the look
+     * of the text at rest. The rules match Skia's paragraph shaper: a skew of -1/4 when italic is
+     * requested from a face that is not italic, and emboldening when the requested weight is at
+     * least 600 and at least 200 above the face's own weight.
+     *
+     * Skia applies the skew around each glyph's baseline origin, which is also the origin of the
+     * outlines here, so each glyph keeps its position.
+     */
+    internal fun applySyntheticStyle(font: SkiaFont, typeface: SkiaTypeface, weight: FontWeight, style: FontStyle) {
+        val faceStyle = typeface.fontStyle
+        val fakeItalic = style == FontStyle.Italic && faceStyle.slant != FontSlant.ITALIC
+        val fakeBold = weight.weight >= SYNTHETIC_BOLD_MIN_WEIGHT &&
+            weight.weight - faceStyle.weight.value >= SYNTHETIC_BOLD_MIN_WEIGHT_GAP
+        font.skewX = if (fakeItalic) SYNTHETIC_ITALIC_SKEW_X else 0f
+        font.isEmboldened = fakeBold
+    }
+
+    private const val SYNTHETIC_ITALIC_SKEW_X = -0.25f
+    private const val SYNTHETIC_BOLD_MIN_WEIGHT = 600
+    private const val SYNTHETIC_BOLD_MIN_WEIGHT_GAP = 200
 
     /**
      * Shapes one style slice and hands its glyphs, pen positions (x, y pairs) and advance to
