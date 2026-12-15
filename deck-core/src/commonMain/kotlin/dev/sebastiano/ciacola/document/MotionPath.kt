@@ -183,7 +183,10 @@ class MotionPath private constructor(val segments: List<Segment>) {
         private const val CURVE_STEPS = 48
         private val TOKEN = Regex("[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
 
-        private fun pointCount(seg: Segment): Int = when (seg) {
+        /** A path made of [segments], as Studio's path editing builds them (see [MotionPathEditing]). */
+        fun of(segments: List<Segment>): MotionPath = MotionPath(segments)
+
+        internal fun pointCount(seg: Segment): Int = when (seg) {
             is Segment.Quad -> 2
             is Segment.Cubic -> 3
             else -> 1

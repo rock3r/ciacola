@@ -1,0 +1,160 @@
+# Motion path editing on the stage
+
+Authors shape a motion path by dragging it on the stage in Edit mode. Studio shows the path of the
+selected element and saves every drag as one undo step. This note says how the editor behaves and
+why. It covers issue #375.
+
+The first part of the work is built: the stage shows the path when the element is selected, and
+the author can drag points, drag curve controls and bend a straight move. Adding and removing
+points, the point type menu, keyboard nudging, Magic Move paths and drag feedback are designed
+here and come in a later change. The status column in each table says which is which.
+
+## How other apps do it
+
+Studio follows the two presentation apps that authors know. The table lists what each one does,
+as their documentation describes it. "Not documented" means the page does not say; it does not
+mean the app lacks the feature.
+
+| Behaviour | Keynote ("Move" action) | PowerPoint (Motion Paths, Edit Points) |
+|---|---|---|
+| Show the path | Select the object. If the end copy is hidden, click the red diamond below the object. | Select the path's dashed line, then choose Edit Points from its context menu. |
+| Start and end | The object is the start. A transparent copy (the "ghost") is the end. Both can be dragged. | Green and red arrowheads mark the start and the end. Both can be dragged. |
+| Curve the path | Drag the white dots on the line. | Drag a point or one of its handles. |
+| Add a point | Not documented. | Right-click a segment and choose Add Point. |
+| Remove a point | Not documented. | Right-click a point and choose Delete Point. |
+| Point types | Not documented. | Smooth Point, Straight Point and Corner Point, from the point's context menu. On a smooth point, the two handles move together. On a corner point, they move on their own. |
+
+Sources (read on 2026-12-15):
+
+- Apple, Keynote User Guide for Mac, "Animate objects to move on a slide":
+  <https://support.apple.com/guide/keynote/tanf96d92cb6/mac>
+- Indezine, "Edit Points in Motion Paths of Animations in PowerPoint 2016 for Windows":
+  <https://www.indezine.com/products/powerpoint/learn/animationsandtransitions/2016/motion-paths-edit-points.html>
+- Microsoft Q&A answer on Shift and Alt while dragging a point's handles (community answer, not
+  checked against the app): <https://learn.microsoft.com/en-us/answers/a/10969044>
+- Apple, Motion User Guide, adding a point by double-clicking a path (Apple's motion graphics app,
+  which uses the same gesture): <https://support.apple.com/guide/motion/motn14748beb/mac>
+
+## Showing the path
+
+| Rule | Status |
+|---|---|
+| Selecting one element on the stage shows its path. The author does not need to select a timeline row first. | Built |
+| The path shown is the selected timeline row's build when that row is a move of this element. Otherwise it is the element's first `change` build with a `path`, or else its first `change` build that moves its `frame`. | Built |
+| With no element selected on the stage, the selected timeline row's path shows, as before. | Built |
+| Several selected elements show no path. Elements without a move show no path. | Built |
+| The path shows only for the slide on stage, only in Edit mode, and never in Present, Review, the Overview or an export. | Built |
+| A read-only deck shows the path without handles. | Built |
+
+Studio draws the path from the element's centre at the moment the build starts. This is the
+position the path data is relative to.
+
+## Points and handles
+
+| Item | How it looks | How it behaves | Status |
+|---|---|---|---|
+| Start | A small dot. | It is the element itself. It cannot be dragged on the path. | Built |
+| Path | A dashed line in the deck theme's `motionPathPreview` colour. | Curves draw as curves. Arcs draw as straight lines, as they count for the direction of travel. | Built |
+| Anchor | A filled square with a white outline. | Dragging it moves the point. Its own curve controls move with it, so the curve keeps its shape around the point. | Built |
+| Last anchor | Same as an anchor. | It is where the move ends. Dragging it also moves the build's end `frame`. | Built |
+| Curve control | A white circle with a coloured outline, joined to its anchor by a thin line. | Dragging it reshapes the curve. On a smooth point, the control on the other side turns with it and keeps its length. Shift keeps the control on its current direction. | Built |
+| Bend handle | A white circle halfway along a straight move. | Dragging it turns the straight move into a curve through the pointer, with the same start and end. | Built |
+
+Each handle takes presses within 12 dp of its centre, so its target is 24 dp wide. When targets
+overlap, an anchor wins over a control, and a control wins over the bend handle. A control that
+sits on its own anchor is hidden, so the anchor stays easy to grab.
+
+A press that misses every handle goes to the stage as before. The author can still select, move
+and resize the element. A press on a handle without a drag of at least 3 dp changes nothing.
+
+Studio draws the whole editor with one modifier node. It reads the document only when it draws
+or handles a pointer event. A drag redraws the editor but does not recompose the stage, and
+playback does not run its draw code.
+
+## Bending a straight move
+
+A `change` build that moves the element's `frame` but has no `path` shows a straight dashed line.
+Dragging its bend handle writes a `path` with one cubic curve. The curve passes through the pointer
+halfway along. Its two controls sit at one third and two thirds of the straight line, both moved by
+the same amount, so the bend is even. The `frame` end does not change. One undo restores the
+straight move.
+
+## Adding and removing points
+
+| Action | Gesture | Result | Status |
+|---|---|---|---|
+| Add a point | Double-click the path. | Studio splits the segment at the nearest point on it. The path keeps its exact shape, and the new point is smooth. | Model built, gesture planned |
+| Select a point | Click an anchor. | The point shows as selected. Clicking empty stage or pressing Esc clears it. | Planned |
+| Remove a point | Select it, then press Delete or Backspace. Also "Delete Point" in its context menu. | Studio joins the two segments around it. The joined segment keeps the outer controls. Two straight segments join into one straight segment. | Model built, gesture planned |
+
+Studio cannot remove the last anchor, because it is the end of the move. Arcs stay read-only
+apart from their end point: a point next to an arc cannot be added or removed.
+
+While a path point is selected, Delete and Backspace remove the point, not the element. This
+follows the rule that keys go to the most specific selection.
+
+## Smooth and corner points
+
+Studio does not store a point type. It reads it from the geometry:
+
+- A point is **smooth** when it has a curve control on both sides, and the two controls lie on one
+  line through the point.
+- Every other point is a **corner**.
+
+This keeps the path plain SVG path data, so existing decks and `MotionPath` parsing keep working.
+
+| Action | Result | Status |
+|---|---|---|
+| "Smooth Point" in the point's context menu | Both controls move onto the line through the point, parallel to the line between its neighbours, one third of the way to each. Straight segments next to it become curves that pass through the same points. | Model built, menu planned |
+| "Corner Point" in the point's context menu | Both controls go back onto the point, so the path turns there at once. Each control can then be pulled out on its own. | Model built, menu planned |
+| Shift while dragging a control | The control slides along its current direction only. | Built |
+
+The menu uses PowerPoint's names. Studio has no Straight Point type, because a corner point with
+its controls pulled in already gives straight sides.
+
+## Undo
+
+- One drag is one undo step. The drag opens a gesture when the pointer has moved 3 dp, updates it
+  on each move, and commits it on release (`beginGesture`, `commitActiveGesture`).
+- Adding a point, removing a point and changing a point type are one undo step each.
+- ⌘Z (Ctrl+Z on Linux and Windows) is the only undo. The editor has no undo button of its own.
+- Esc during a drag cancels it, as for every other stage drag. The rest of that drag changes
+  nothing.
+
+## Keyboard nudging (planned)
+
+With a path point selected and the stage focused, the arrow keys move the point by one stage unit,
+and Shift with an arrow moves it by ten. These are the same keys and steps as element nudging, read
+from the `StudioKeymap` registry, so hints never hardcode them. Each key press is one undo step,
+as for element nudging. Without a selected point, the arrows nudge the element as before.
+
+## Start and end positions
+
+- The path is relative to the element's position when the build starts. The start point is always
+  `0 0`, so the element never jumps at the start.
+- The last anchor is the end of the move. Dragging it updates the build's `frame` `x` and `y`, so
+  the path and the end frame always agree, and lint `MOTION_PATH_ENDPOINT_MISMATCH` stays quiet.
+- When the build aligns to the path, every edit also re-aims the end rotation (as the inspector
+  already does), so lint `PATH_ALIGN_END_ROTATION` stays quiet.
+- Moving the element itself on the stage moves where the path starts, because the path is
+  relative.
+
+## Later work for #375
+
+These parts of the issue are not built yet:
+
+1. The gestures for adding, selecting and removing points, the point type menu, and keyboard
+   nudging, as described above.
+2. Paths for Magic Move elements on the stage. The document field already exists
+   (`transition.elements[id].path`, see `docs/DECK-SCHEMA.md`); the stage shows it but cannot edit
+   it yet.
+3. Feedback while dragging: the element's ghost at the playhead position on the path, and snapping
+   handles to the stage guides.
+
+## Open questions
+
+| Question | Default chosen |
+|---|---|
+| Should a selected timeline row for another build of the same element switch the path shown? | Yes, when that row is a move. A row for a build that does not move shows the element's first move. |
+| Should the end of a straight move be draggable before it has a path? | No. The end is drawn as a dot. Authors move the end by moving the ghost frame or with the bend handle first. |
+| Should "Corner Point" keep the controls where they are instead of pulling them in? | Pull them in, as vector editors do, because a stored point type would add a document field. |

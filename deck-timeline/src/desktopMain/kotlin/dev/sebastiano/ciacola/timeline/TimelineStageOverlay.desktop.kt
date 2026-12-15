@@ -113,7 +113,7 @@ fun DocumentTimelineStageOverlay(
     if (!enabled) return
     if (LocalOverviewOpen.current || LocalPresentingFullscreen.current) return
     if (LocalSceneMode.current != SceneMode.Story) return
-    MotionPathStageHandles(controller)
+    MotionPathStageEditor(controller, stageSelectedNodeIds)
 
     val rawHoveredRef = controller.hoveredTrackId?.let { controller.snapshot.trackRefsByTrackId[it] }
     if (rawHoveredRef != null &&
