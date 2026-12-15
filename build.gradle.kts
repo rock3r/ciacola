@@ -24,7 +24,11 @@ import org.jetbrains.dokka.gradle.engine.parameters.VisibilityModifier
 import org.jetbrains.kotlin.gradle.dsl.JvmDefaultMode
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnPlugin
+import org.jetbrains.kotlin.gradle.targets.js.yarn.YarnRootExtension
 import org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget
+import org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnPlugin
+import org.jetbrains.kotlin.gradle.targets.wasm.yarn.WasmYarnRootExtension
 
 plugins {
     alias(libs.plugins.kotlin.jvm) apply false
@@ -156,6 +160,40 @@ fun dumpAndKillWorkerProcesses(marker: String, toolchainHome: File?) {
     }
     if (handles.isEmpty()) {
         System.err.println("[TEST-TIMEOUT] found no worker process with marker $marker to kill")
+    }
+}
+
+// Pin npm packages in the Kotlin/JS and Kotlin/Wasm test tooling to their first versions without
+// known security advisories. Yarn applies these resolutions when it writes the lockfiles in
+// kotlin-js-store. Yarn also installs a resolved package that nothing depends on, so each list holds
+// only packages that its lockfile needs. After a change here, regenerate the lockfiles with
+// kotlinUpgradeYarnLock and kotlinWasmUpgradeYarnLock.
+//
+// The JS lockfile holds mocha 11.7.5 and its dependencies. diff, glob, minimatch, and
+// serialize-javascript move to a newer major version than mocha requests. glob 14 no longer
+// depends on foreground-child, so cross-spawn leaves the lockfile.
+val jsYarnResolutions = mapOf(
+    "diff" to "8.0.3",
+    "glob" to "14.0.6",
+    "js-yaml" to "4.3.2",
+    "minimatch" to "11.0.8",
+    "serialize-javascript" to "7.1.3",
+)
+
+// The Wasm lockfile holds only ws, which the Kotlin/Wasm Node.js runner uses.
+val wasmYarnResolutions = mapOf(
+    "ws" to "8.23.0",
+)
+
+plugins.withType<YarnPlugin> {
+    extensions.configure<YarnRootExtension> {
+        jsYarnResolutions.forEach { (name, version) -> resolution(name, version) }
+    }
+}
+
+plugins.withType<WasmYarnPlugin> {
+    extensions.configure<WasmYarnRootExtension> {
+        wasmYarnResolutions.forEach { (name, version) -> resolution(name, version) }
     }
 }
 
