@@ -63,10 +63,13 @@ internal data class MotionPathHit(val kind: Kind, val handleIndex: Int, val poin
 
 /**
  * Picks the build whose path the stage shows, on the presented slide:
- * - the node is the one node selected on the stage, or else the node of the selected timeline row;
- * - the build is the selected timeline row when it is that node's path or move, or else the
- *   node's first `change` build with a `path`, or else its first `change` build that moves it.
+ * - one element selected on the stage: that element;
+ * - nothing selected on the stage: the element of the selected timeline row;
+ * - several elements selected on the stage, or several timeline rows selected: no path, so a drag
+ *   can never edit one path while several things look selected.
  *
+ * The build is the selected timeline row when it is that element's path or move, or else the
+ * element's first `change` build with a `path`, or else its first `change` build that moves it.
  * Only top-level nodes with an explicit frame get a path (as before), and a build that neither
  * moves the node nor has a path shows nothing.
  */
@@ -76,11 +79,13 @@ internal fun motionPathEditTarget(
     selectedTrack: DocumentTimelineTrackRef?,
     stageSelectedNodeIds: Set<String>,
     readOnly: Boolean,
+    severalTimelineRows: Boolean = false,
 ): MotionPathEditTarget? {
+    if (stageSelectedNodeIds.size > 1 || severalTimelineRows) return null
     val slideId = presentedSlideId ?: return null
     val slide = doc.slides.firstOrNull { it.id == slideId } ?: return null
     val track = (selectedTrack as? DocumentTimelineTrackRef.SlideBuildTrack)?.takeIf { it.slideId == slideId }
-    val nodeId = stageSelectedNodeIds.singleOrNull() ?: track?.nodeId ?: return null
+    val nodeId = stageSelectedNodeIds.firstOrNull() ?: track?.nodeId ?: return null
     val node = slide.nodes.firstOrNull { it.id == nodeId } ?: return null
     fun hasPath(i: Int) = DocumentTimelineMotionPathEdits.pathBuild(node, i) != null
     fun isStraight(i: Int) = DocumentTimelineMotionPathEdits.straightMoveEnd(node, i) != null
@@ -179,20 +184,34 @@ internal interface MotionPathEditorActions {
     fun end()
 }
 
-private class ControllerMotionPathActions(private val controller: DocumentTimelineController) : MotionPathEditorActions {
+/**
+ * The path a drag writes when the pointer is at [to]. It is computed from [start], the path as the
+ * gesture began, never from the path the previous event wrote. So the result depends only on where
+ * the pointer is, not on how many events the drag took: the Shift direction, the smooth mirror and
+ * the controls an anchor carries all come from the path the author grabbed.
+ */
+internal fun motionPathDragResult(start: MotionPath, hit: MotionPathHit, to: MotionPath.Point, keepOnTangent: Boolean): MotionPath? =
+    when (hit.kind) {
+        MotionPathHit.Kind.Anchor -> MotionPathEditing.moveAnchor(start, hit.handleIndex, to)
+        MotionPathHit.Kind.Control -> MotionPathEditing.moveControl(start, hit.handleIndex, to, keepOnTangent)
+        MotionPathHit.Kind.Bend -> null
+    }
+
+internal class ControllerMotionPathActions(private val controller: DocumentTimelineController) : MotionPathEditorActions {
     override fun begin(): Boolean = controller.beginGesture(MOTION_PATH_EDIT_LABEL)
 
     override fun isActive(): Boolean = controller.hasActiveGesture
 
     override fun drag(target: MotionPathEditTarget, hit: MotionPathHit, to: MotionPath.Point, keepOnTangent: Boolean) {
-        when (hit.kind) {
-            MotionPathHit.Kind.Bend -> controller.bendStraightMove(target.ref, to)
-            MotionPathHit.Kind.Anchor -> controller.editMotionPath(target.ref, MOTION_PATH_EDIT_LABEL, useActiveGesture = true) {
-                MotionPathEditing.moveAnchor(it, hit.handleIndex, to)
-            }
-            MotionPathHit.Kind.Control -> controller.editMotionPath(target.ref, MOTION_PATH_EDIT_LABEL, useActiveGesture = true) {
-                MotionPathEditing.moveControl(it, hit.handleIndex, to, keepOnTangent)
-            }
+        // [target] is the snapshot taken when the press landed, so its path is the gesture's start.
+        val start = target.path
+        if (hit.kind == MotionPathHit.Kind.Bend || start == null) {
+            // A bend is computed from the build's frame, which the bend never changes.
+            controller.bendStraightMove(target.ref, to)
+            return
+        }
+        controller.editMotionPath(target.ref, MOTION_PATH_EDIT_LABEL, useActiveGesture = true) {
+            motionPathDragResult(start, hit, to, keepOnTangent)
         }
     }
 
@@ -222,6 +241,7 @@ internal fun MotionPathStageEditor(
                 selectedTrack = controller.selectedTrackRef(),
                 stageSelectedNodeIds = selection.value,
                 readOnly = controller.store.isReadOnly,
+                severalTimelineRows = controller.hasMultiRowSelection,
             )
         }
     }

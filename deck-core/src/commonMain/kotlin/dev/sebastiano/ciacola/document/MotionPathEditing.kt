@@ -14,6 +14,10 @@ import kotlin.math.hypot
  * Points are addressed by their handle index ([MotionPath.handles]). The start of the path is the
  * node itself and is never edited here. Arcs stay read-only apart from their end point. Every
  * operation returns `null` when it does not apply, so a caller can leave the document untouched.
+ *
+ * During a drag, pass the path as it was when the gesture began, on every event, never the path the
+ * previous event wrote. The Shift direction, the smooth mirror and the controls an anchor carries
+ * then come from the path the author grabbed, and the result depends only on where the pointer is.
  */
 object MotionPathEditing {
 

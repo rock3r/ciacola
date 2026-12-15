@@ -313,4 +313,14 @@ class MotionPathEditingTest {
             }
         }
     }
+
+    @Test
+    fun `Shift from the start path keeps the tangent after the control reaches its anchor`() {
+        val start = parse("M 0 0 C 100 0 200 100 200 200")
+        val c1 = start.handles().first().index
+        for (probe in listOf(Point(-10.0, 20.0), Point(-20.0, 30.0))) {
+            val moved = assertNotNull(MotionPathEditing.moveControl(start, c1, probe, keepOnTangent = true))
+            assertEquals(Point(0.0, 0.0), (moved.segments[1] as Segment.Cubic).c1, "clamped on the anchor for $probe")
+        }
+    }
 }

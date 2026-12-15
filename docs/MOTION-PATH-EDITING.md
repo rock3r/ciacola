@@ -42,7 +42,8 @@ Sources (read on 2026-12-15):
 | Selecting one element on the stage shows its path. The author does not need to select a timeline row first. | Built |
 | The path shown is the selected timeline row's build when that row is a move of this element. Otherwise it is the element's first `change` build with a `path`, or else its first `change` build that moves its `frame`. | Built |
 | With no element selected on the stage, the selected timeline row's path shows, as before. | Built |
-| Several selected elements show no path. Elements without a move show no path. | Built |
+| Several elements selected on the stage, or several timeline rows selected, show no path. A drag can then never edit one path while several things look selected. | Built |
+| Elements without a move show no path. | Built |
 | The path shows only for the slide on stage, only in Edit mode, and never in Present, Review, the Overview or an export. | Built |
 | A read-only deck shows the path without handles. | Built |
 
@@ -117,6 +118,9 @@ its controls pulled in already gives straight sides.
 
 - One drag is one undo step. The drag opens a gesture when the pointer has moved 3 dp, updates it
   on each move, and commits it on release (`beginGesture`, `commitActiveGesture`).
+- Each move computes the path from the path as the drag began, not from the previous move. So the
+  result depends only on where the pointer is: the Shift direction, the smooth mirror and the
+  controls an anchor carries never drift, even when a control passes over its anchor.
 - Adding a point, removing a point and changing a point type are one undo step each.
 - ⌘Z (Ctrl+Z on Linux and Windows) is the only undo. The editor has no undo button of its own.
 - Esc during a drag cancels it, as for every other stage drag. The rest of that drag changes
