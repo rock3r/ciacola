@@ -508,7 +508,13 @@ internal fun DocumentTravellingOverlayNode(
         NodeKind.Zoom -> DocumentZoomPayloadView(payload = baseNode.zoom!!, ctx = ctx, modifier = overlayTransformMod)
         NodeKind.Chart -> DocumentChartPayloadView(rawNode = pair.rawToNode, payload = baseNode.chart!!, ctx = ctx, modifier = overlayTransformMod)
         NodeKind.Mark -> StaticMarkView(baseNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, overlayTransformMod)
-        NodeKind.Table -> DocumentTablePayloadView(rawNode = pair.rawToNode, payload = baseNode.table!!, ctx = ctx, modifier = overlayTransformMod)
+        NodeKind.Table -> DocumentTablePayloadView(
+            rawNode = pair.rawToNode,
+            payload = baseNode.table!!,
+            ctx = ctx,
+            modifier = overlayTransformMod,
+            resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } },
+        )
         null -> Unit
     }
 }

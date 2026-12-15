@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeliveryBy
@@ -69,14 +70,32 @@ internal class TablePieceTrack(
  * latest track that has started by `t`, or the first track before any has, so a whole-table
  * entrance after an exit by pieces brings every cell back. An exit leaves hidden the cells that
  * were hidden when it started.
+ *
+ * [nodeBounds] gives the node's bounds as the node's own evaluator resolves them (after every
+ * `change` that moved or resized it), so size-dependent effects such as `rise` travel the same
+ * distance by pieces as on the whole node. It is read when a cell draws.
  */
 @Immutable
 internal class TablePieceLayers(
     private val tracks: List<TablePieceTrack>,
     private val restMask: TableRestMask?,
-    private val context: EffectEvalContext,
+    private val baseContext: EffectEvalContext,
+    private val nodeBounds: () -> Rect,
     private val reducedMotion: Boolean,
 ) {
+    // Cells of one frame share the bounds: build the context once per change of bounds.
+    private var lastBounds: Rect? = null
+    private var lastContext: EffectEvalContext = baseContext
+
+    private fun context(): EffectEvalContext {
+        val bounds = nodeBounds()
+        if (bounds != lastBounds) {
+            lastBounds = bounds
+            lastContext = baseContext.copy(nodeBounds = bounds)
+        }
+        return lastContext
+    }
+
     fun layer(row: Int, column: Int, t: Float): LayerState {
         if (restMask != null && restMask.holdsBack(TableDelivery.pieceOf(row, column, restMask.unit))) return LayerState.Hidden
         if (tracks.isEmpty()) return LayerState.Identity
@@ -95,7 +114,7 @@ internal class TablePieceLayers(
             if (before.alpha <= 0f) return LayerState.Hidden
         }
         val unit = track.unit ?: return LayerState.Identity
-        return track.layer(TableDelivery.pieceOf(row, column, unit), t, context, reducedMotion)
+        return track.layer(TableDelivery.pieceOf(row, column, unit), t, context(), reducedMotion)
     }
 }
 
@@ -116,9 +135,15 @@ private fun activeTableBeat(segment: DocSegment, slideId: String): Int? = when {
 /**
  * The piece layers of [rawNode] for the current segment, or `null` when the table draws whole (the
  * node's own layer then plays its builds). It does not read the clock: the layers read it when a
- * cell draws.
+ * cell draws. [resolvedNode] is the node as its evaluator resolves it at the current time; effect
+ * bounds come from it, as for the whole node ([estimateNodeBounds]).
  */
-internal fun tablePieceLayers(rawNode: NodeSpec, ctx: DocumentNodeRenderContext, density: Float): TablePieceLayers? {
+internal fun tablePieceLayers(
+    rawNode: NodeSpec,
+    ctx: DocumentNodeRenderContext,
+    density: Float,
+    resolvedNode: () -> NodeSpec,
+): TablePieceLayers? {
     val activeBeat = activeTableBeat(ctx.structuralClock.segment, ctx.slide.id)
     val beat = activeBeat ?: ctx.beatIndex
     val tracks = ArrayList<TablePieceTrack>()
@@ -135,13 +160,9 @@ internal fun tablePieceLayers(rawNode: NodeSpec, ctx: DocumentNodeRenderContext,
     tracks.sortBy { it.track.startMs }
     val mask = restMask(rawNode, ctx, throughBeat = if (activeBeat == null) beat else beat - 1, skip = tracked)
     if (tracks.isEmpty() && mask == null) return null
-    val context = EffectEvalContext(
-        nodeBounds = estimateNodeBounds(rawNode, ctx.stageSize),
-        stageSize = ctx.stageSize,
-        density = density,
-        reducedMotion = ctx.reducedMotion,
-    )
-    return TablePieceLayers(tracks, mask, context, ctx.reducedMotion)
+    val context = EffectEvalContext(stageSize = ctx.stageSize, density = density, reducedMotion = ctx.reducedMotion)
+    val stageSize = ctx.stageSize
+    return TablePieceLayers(tracks, mask, context, { estimateNodeBounds(resolvedNode(), stageSize) }, ctx.reducedMotion)
 }
 
 private fun pieceTrack(rawNode: NodeSpec, index: Int, build: Build, beat: Int, ctx: DocumentNodeRenderContext): TablePieceTrack? {

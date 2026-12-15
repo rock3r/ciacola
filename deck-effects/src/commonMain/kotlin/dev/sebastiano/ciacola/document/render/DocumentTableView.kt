@@ -116,7 +116,8 @@ internal fun tableRowHeights(rows: Int, height: Int): IntArray {
  *
  * A build `by: row`, `column` or `cell` gives each cell the layer of its piece
  * ([tablePieceLayers]). Cells read the clock in their layer only, so a build does not recompose
- * the table on each frame.
+ * the table on each frame. [resolvedNodeProvider] gives the node as its evaluator resolves it, after
+ * every `change` before now: piece effects take their bounds from it. Without it they use [rawNode].
  */
 @Composable
 internal fun DocumentTablePayloadView(
@@ -125,6 +126,7 @@ internal fun DocumentTablePayloadView(
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
     payloadProvider: (() -> TablePayload)? = null,
+    resolvedNodeProvider: (() -> NodeSpec)? = null,
 ) {
     val density = LocalDensity.current
     // During a `change` that sets `table`, the live payload switches when the change starts. The
@@ -142,7 +144,8 @@ internal fun DocumentTablePayloadView(
         ctx.stageSize,
         ctx.colorResolver,
         density.density,
-    ) { tablePieceLayers(rawNode, ctx, density.density) }
+        resolvedNodeProvider,
+    ) { tablePieceLayers(rawNode, ctx, density.density, resolvedNodeProvider ?: { rawNode }) }
     val cellLayer = remember(layers, ctx.clockProvider) {
         layers?.let { l -> TableCellLayer { row, column -> l.layer(row, column, ctx.clockProvider().t) } }
     }
