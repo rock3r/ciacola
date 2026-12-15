@@ -1,0 +1,137 @@
+package dev.sebastiano.ciacola.timeline
+
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.BuildEffectDeclaration
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
+import dev.sebastiano.ciacola.document.BuildRepeat
+import dev.sebastiano.ciacola.document.ChartPayload
+import dev.sebastiano.ciacola.document.ChartSeries
+import dev.sebastiano.ciacola.document.ChartType
+import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.TextPayload
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/**
+ * Switching a build's effect keeps what the new effect can use and drops only what it cannot (#486):
+ * the step, start, delay, duration and curve always stay; the direction, delivery unit, stagger and
+ * `perBeat` stay while the new effect supports them.
+ */
+class BuildEffectSwitchTest {
+
+    private val registry = BuildEffectRegistry.Standard
+    private fun decl(id: String): BuildEffectDeclaration = checkNotNull(registry.find(id)) { "$id is declared" }
+
+    private val curve = Curve.Bezier(0.2, 0.0, 0.0, 1.0)
+
+    private val text = NodeSpec(
+        id = "line",
+        frame = FrameSpec(x = 0.0, y = 0.0, w = 600.0, h = 100.0),
+        text = TextPayload(value = RichTextValue.Plain("One two three"), style = "body"),
+    )
+
+    private val chart = NodeSpec(
+        id = "bars",
+        frame = FrameSpec(x = 0.0, y = 0.0, w = 600.0, h = 400.0),
+        chart = ChartPayload(type = ChartType.Bar, categories = listOf("A", "B", "C"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0)))),
+    )
+
+    @Test
+    fun `start, delay, duration and curve stay across every kind`() {
+        val enter = Build.Enter(beat = 2, id = "b", effect = "fadeMove", after = "title", delayMs = 120, durationMs = 700, curve = curve)
+        for (kind in BuildEffectEdits.Kind.entries) {
+            val target = if (kind == BuildEffectEdits.Kind.Emphasis) "jiggle" else "dissolve"
+            val next = BuildEffectEdits.withEffect(enter, kind, decl(target), text)
+            assertEquals(2, next.beat, "$kind keeps the step")
+            assertEquals("b", next.id, "$kind keeps the id")
+            assertEquals("title", next.after, "$kind keeps the start")
+            assertEquals(120, next.delayMs, "$kind keeps the delay")
+            assertEquals(700, next.durationMs, "$kind keeps the duration")
+            assertEquals(curve, next.curve, "$kind keeps the curve")
+        }
+    }
+
+    @Test
+    fun `a Change replaced by an effect keeps its start and timing, and an effect turned into a Change keeps them too`() {
+        val change = Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.3) }, after = "title", delayMs = 50, durationMs = 400, curve = curve)
+        val exit = assertIs<Build.Exit>(BuildEffectEdits.withEffect(change, BuildEffectEdits.Kind.Exit, decl("dissolve"), text))
+        assertEquals(listOf<Any?>(1, "title", 50, 400, curve), listOf(exit.beat, exit.after, exit.delayMs, exit.durationMs, exit.curve))
+
+        val node = text.copy(builds = listOf(exit))
+        val back = assertIs<Build.Change>(BuildChangeEdits.withBuildAsChange(node, 0).builds.single())
+        assertEquals(listOf<Any?>(1, "title", 50, 400, curve), listOf(back.beat, back.after, back.delayMs, back.durationMs, back.curve))
+        assertEquals(JsonPrimitive(1.0), back.set["opacity"], "the new Change starts where the element is")
+    }
+
+    @Test
+    fun `a direction stays only when the new effect declares it`() {
+        val enter = Build.Enter(beat = 1, effect = "fadeMove", direction = "up")
+        assertEquals("up", BuildEffectEdits.directionOf(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Exit, decl("moveIn"), text)))
+        assertNull(BuildEffectEdits.directionOf(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Exit, decl("dissolve"), text)))
+    }
+
+    @Test
+    fun `arguments stay for the same effect and start from the new effect's defaults otherwise`() {
+        val args = mapOf("distance" to JsonPrimitive(200.0))
+        val enter = Build.Enter(beat = 1, effect = "fadeMove", args = args)
+        assertEquals(args, BuildEffectEdits.argsOf(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Exit, decl("fadeMove"), text)))
+        assertEquals(emptyMap(), BuildEffectEdits.argsOf(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Exit, decl("moveIn"), text)))
+    }
+
+    @Test
+    fun `a piece unit and its stagger stay while the new effect can split the element`() {
+        val stagger = Stagger(ms = 60)
+        val enter = Build.Enter(beat = 1, effect = "fadeMove", by = DeliveryBy.Word, stagger = stagger)
+        val exit = assertIs<Build.Exit>(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Exit, decl("dissolve"), text))
+        assertEquals(DeliveryBy.Word, exit.by)
+        assertEquals(stagger, exit.stagger)
+    }
+
+    @Test
+    fun `an effect that paints the whole element drops the piece unit and the stagger that only pieces use`() {
+        val enter = Build.Enter(beat = 1, effect = "fadeMove", by = DeliveryBy.Word, stagger = Stagger(ms = 60))
+        val whole = assertIs<Build.Enter>(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Enter, decl("trace"), text))
+        assertEquals(DeliveryBy.Whole, whole.by)
+        assertNull(whole.stagger)
+    }
+
+    @Test
+    fun `a stagger on a whole build stays as the author wrote it`() {
+        val stagger = Stagger(ms = 60)
+        val enter = Build.Enter(beat = 1, effect = "fadeMove", stagger = stagger)
+        assertEquals(stagger, assertIs<Build.Enter>(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Enter, decl("trace"), text)).stagger)
+    }
+
+    @Test
+    fun `perBeat stays while the chart still splits and goes when the new effect plays the chart whole`() {
+        val enter = Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true)
+        val split = assertIs<Build.Enter>(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Enter, decl("fadeMove"), chart))
+        assertEquals(DeliveryBy.Set, split.by)
+        assertTrue(split.perBeat)
+
+        val whole = assertIs<Build.Enter>(BuildEffectEdits.withEffect(enter, BuildEffectEdits.Kind.Enter, decl("trace"), chart))
+        assertEquals(DeliveryBy.Whole, whole.by)
+        assertFalse(whole.perBeat, "perBeat needs chart pieces, which a whole build does not have")
+    }
+
+    @Test
+    fun `an emphasis's repeat stays only while the build is an emphasis`() {
+        val emphasis = Build.Emphasis(beat = 1, effect = "jiggle", repeat = BuildRepeat.Count(3), autoReverse = true)
+        val again = assertIs<Build.Emphasis>(BuildEffectEdits.withEffect(emphasis, BuildEffectEdits.Kind.Emphasis, decl("jiggle"), text))
+        assertEquals(BuildRepeat.Count(3), again.repeat)
+        assertTrue(again.autoReverse)
+        assertIs<Build.Exit>(BuildEffectEdits.withEffect(emphasis, BuildEffectEdits.Kind.Exit, decl("dissolve"), text))
+    }
+}
