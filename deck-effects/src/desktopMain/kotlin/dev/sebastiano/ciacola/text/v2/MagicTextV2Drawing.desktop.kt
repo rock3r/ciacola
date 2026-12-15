@@ -105,9 +105,14 @@ internal object MagicTextV2Drawing {
 
         val stageSize = config.stageSizeForEffects
         val groups = plan.groups
+        val coverage = VectorCoverageBatch.get()
+        coverage.begin(this, elapsedMs)
 
         for (gIdx in 0 until groups.size) {
             val group = groups[gIdx]
+            // Size-change moves queue for a shared coverage layer; anything else draws in order.
+            if (group.kind == DrawableGroupKind.Move && coverage.add(group)) continue
+            coverage.flush()
             when (group.kind) {
                 DrawableGroupKind.Move -> drawMoveGroup(group, elapsedMs)
 
@@ -183,9 +188,10 @@ internal object MagicTextV2Drawing {
                 DrawableGroupKind.CrossFadeInPlace -> drawCrossFadeInPlaceGroup(group, elapsedMs)
             }
         }
+        coverage.end()
     }
 
-    private fun DrawScope.drawMoveGroup(
+    internal fun DrawScope.drawMoveGroup(
         group: DrawableGroup,
         elapsedMs: Float,
     ) {

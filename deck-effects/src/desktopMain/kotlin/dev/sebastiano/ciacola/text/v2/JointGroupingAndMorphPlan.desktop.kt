@@ -62,6 +62,8 @@ data class SizeMorphAsset(
     val fromScaleY: Float,
     val toScaleY: Float,
     val additiveLayerBounds: SkiaRect? = null,
+    /** Coverage tables that match the vector frames' ink to the text at rest (#56), shared by the plan. */
+    val coverageRemap: VectorCoverageRemap? = null,
 )
 
 /**
@@ -260,6 +262,7 @@ internal object JointGroupingPlanner {
         }
 
         val groups = ArrayList<DrawableGroup>(components.size)
+        val coverageRemap = VectorCoverageRemap()
         var groupId = 0
         for ((_, pair) in components) {
             val (sIndices, dIndices) = pair
@@ -318,6 +321,7 @@ internal object JointGroupingPlanner {
                         measurer = measurer,
                         density = density,
                         fontResolver = fontResolver,
+                        coverageRemap = coverageRemap,
                     )
                 }
             }
@@ -357,11 +361,20 @@ internal object JointGroupingPlanner {
             )
         }
 
+        val remap = coverageRemap.finish()
         return MorphPlanV2(
             fromPartition = fromPartition,
             toPartition = toPartition,
             matches = matches,
-            groups = groups,
+            groups = if (remap == null) {
+                groups
+            } else {
+                // Moves with a translucent or backed run keep plain outlines, as before the remap.
+                groups.map { g ->
+                    val asset = g.sizeMorphAsset
+                    if (asset != null && VectorGlyphCoverage.remappable(asset)) g.copy(sizeMorphAsset = asset.copy(coverageRemap = remap)) else g
+                }
+            },
             wholeParagraphCrossFade = false,
         )
     }
@@ -408,6 +421,7 @@ internal object JointGroupingPlanner {
         measurer: TextMeasurer,
         density: Density,
         fontResolver: DeckFontResolver?,
+        coverageRemap: VectorCoverageRemap,
     ): SizeMorphAsset {
         val largeSp = maxOf(fromPiece.dominantFontSizeSp, toPiece.dominantFontSizeSp)
         val largePx = largeSp * density.density * density.fontScale
@@ -462,8 +476,10 @@ internal object JointGroupingPlanner {
         val toFracY = toPiece.originY - floor(toPiece.originY)
         val toFracBaseY = toPiece.paintedBaselineY - floor(toPiece.paintedBaselineY)
 
-        val fromSmallBox = PieceInkBounds.measureLayoutSubpixelInkBox(fromPiece.layout, fromFracX, fromFracY)
-        val toSmallBox = PieceInkBounds.measureLayoutSubpixelInkBox(toPiece.layout, toFracX, toFracY)
+        // Coverage samples for the remap; the text at rest comes from the calibration's own renders.
+        val coverage = if (CoverageSamples.sampleable(fromPartition, toPartition)) CoverageSamples() else null
+        val fromSmallBox = PieceInkBounds.measureLayoutSubpixelInkBox(fromPiece.layout, fromFracX, fromFracY, coverage?.restFrom)
+        val toSmallBox = PieceInkBounds.measureLayoutSubpixelInkBox(toPiece.layout, toFracX, toFracY, coverage?.restTo)
         val fromVecAtFromScale = if (fromVectorRuns != null) {
             PieceInkBounds.measureVectorRunsSubpixelInkBox(
                 runs = fromVectorRuns,
@@ -505,6 +521,11 @@ internal object JointGroupingPlanner {
                 scaledVectorBox = fromVecAtToScale,
                 nominalScale = nomToScale,
             )
+            coverage?.run {
+                sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
+                sampleTo(toSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitToSx, fitToSy, toFracX, toFracBaseY)
+                commitTo(coverageRemap)
+            }
             return SizeMorphAsset(
                 largeSizeSp = largeSp,
                 fromLargeLayout = fromLargeLayout,
@@ -584,6 +605,11 @@ internal object JointGroupingPlanner {
             scaledVectorBox = toVecAtToScale,
             nominalScale = nomToScale,
         )
+        coverage?.run {
+            sampleFrom(fromSmallBox, fromVectorRuns, fromLargeLayout, fromLargeBaseline, fitFromSx, fitFromSy, fromFracX, fromFracBaseY)
+            sampleTo(toSmallBox, toVectorRuns, toLargeLayout, toLargeBaseline, fitToSx, fitToSy, toFracX, toFracBaseY)
+            commitTo(coverageRemap)
+        }
 
         val pad = ceil(largePx * 0.4f).toInt().coerceIn(32, 256)
         val fromBounds = PieceInkBounds.measureSingleLayoutInkBounds(fromLargeLayout, pad)

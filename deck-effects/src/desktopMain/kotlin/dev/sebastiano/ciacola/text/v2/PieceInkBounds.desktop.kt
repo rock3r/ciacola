@@ -237,12 +237,14 @@ internal object PieceInkBounds {
     /**
      * Measures the subpixel 50%-coverage ink bounding box `(left, top, right, bottom)` of [layout]
      * in layout-local coordinates at the piece's exact fractional pixel phase `(fracX, fracY)`
-     * once at plan time for size-changing `Move` groups.
+     * once at plan time for size-changing `Move` groups. When given, [alphaHistogram] (256 bins)
+     * also receives the alpha of every pixel of that render.
      */
     fun measureLayoutSubpixelInkBox(
         layout: TextLayoutResult,
         fracX: Float = 0f,
         fracY: Float = 0f,
+        alphaHistogram: IntArray? = null,
     ): SubpixelInkBox? {
         val pad = 24
         val ox = pad.toFloat() + fracX
@@ -267,6 +269,7 @@ internal object PieceInkBounds {
             if (!bmp.allocPixels(info) || !surface.readPixels(bmp, 0, 0)) return null
             val rgba = bmp.readPixels(info, w * 4, 0, 0) ?: return null
             if (rgba.size != w * h * 4) return null
+            alphaHistogram?.let { VectorGlyphCoverage.addAlphas(rgba, it) }
             computeSubpixelInkBox(rgba, w, h, ox, oy)
         } catch (_: Throwable) {
             null
