@@ -5,6 +5,9 @@ package dev.sebastiano.ciacola.ui.shortcut
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
 import dev.bnorm.storyboard.easel.toNumPadKey
+import java.awt.AWTEvent
+import java.awt.EventQueue
+import java.awt.event.KeyEvent
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.DefaultJewelActionRegistry
 import org.jetbrains.jewel.foundation.shortcut.InMemoryJewelKeymap
@@ -17,6 +20,8 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.JewelKeymap
 import org.jetbrains.skiko.hostOs
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
 /**
  * Every Studio command that has a menu entry or a default keyboard binding, declared once.
@@ -69,7 +74,12 @@ object StudioActions {
     /** Shows or hides the Review panel window (View ▸ Review Panel, and the window key handlers). */
     val ReviewPanel: JewelAction = toggle("view.reviewPanel", "Review Panel", "Review")
     val PresenterView: JewelAction = toggle("view.presenter", "Presenter View", "View")
-    val ReviewInspect: JewelAction = toggle("view.reviewInspect", "Toggle Review Mode", "View")
+    /**
+     * Switches to Review mode, or from Review mode back to Edit (`F3`). View ▸ Review Mode only
+     * switches to Review. The Inspect toggle on the stage, which decides whether a click starts a
+     * comment, is a different control and has no key.
+     */
+    val SwitchReviewEdit: JewelAction = command("view.switchReviewEdit", "Switch Between Review and Edit", "View")
     val ReducedMotion: JewelAction = toggle("view.reducedMotion", "Reduced Motion", "View")
     val PauseAmbientLoops: JewelAction = toggle("view.pauseLoops", "Pause Ambient Loops", "View")
     val Fullscreen: JewelAction = toggle("view.fullscreen", "Fullscreen", "View")
@@ -517,7 +527,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.PresentMode, stroke(Key.P, primary = true, shift = true)),
                 // The second keys avoid macOS system chords (⌥⌘D Dock, ⌥⌘H Hide Others, ⌥⌘W Close All).
                 panel(StudioActions.PresenterView, Key.F2, stroke(Key.N, primary = true, alt = true)),
-                panel(StudioActions.ReviewInspect, Key.F3, stroke(Key.C, primary = true, alt = true)),
+                panel(StudioActions.SwitchReviewEdit, Key.F3, stroke(Key.C, primary = true, alt = true)),
                 panel(StudioActions.ReviewPanel, Key.F4, stroke(Key.C, primary = true, alt = true, shift = true)),
                 panel(StudioActions.Timeline, Key.F9, stroke(Key.T, primary = true, alt = true)),
                 panel(StudioActions.DetachedTimeline, Key.F6, stroke(Key.T, primary = true, alt = true, shift = true)),
@@ -714,61 +724,48 @@ fun JewelKeyStroke.toKeyShortcut(): KeyShortcut =
     KeyShortcut(key = key, ctrl = ctrl, meta = meta, alt = alt, shift = shift)
 
 /**
- * Runs each Studio command once per physical key press.
+ * Runs each Studio command at most once per key event. A menu click always runs.
  *
- * A menu-bar accelerator and the window's keymap binding can both see the same key press (the
- * macOS screen menu bar handles accelerators natively, ahead of Compose). Commands invoked from
- * both routes go through [run], and an invocation is dropped only when it is the other route's
- * echo of the same press, which arrives within [windowNanos], far shorter than a person can click
- * a menu item and then press its shortcut (or the other way round):
- * - a menu invocation is an echo when the keyboard ran the action within [windowNanos] and no key
- *   was released since ([onKeyReleased], for a caller that sees key releases).
- * - a keyboard invocation is an echo when a menu accelerator ran the action within [windowNanos].
- * Repeated invocations from one route always run.
+ * Studio menu items show the keymap's keys as accelerators, and each window's keymap bindings handle
+ * the same keys. For one key press only one of the two runs. The focused Compose content sees the
+ * key first. When a binding runs, Compose consumes the key event, and Swing then skips the
+ * accelerators of the menu bar. The macOS screen menu bar works the same way: while a Java window is
+ * the key window, the native menu ignores a key that matches an item and leaves the key event to
+ * Java (`CMenuItem.handleAction` in the JetBrains Runtime).
+ *
+ * The gate guards that rule without any timing. It drops a run only while AWT dispatches the same
+ * key event that already ran [run] for the same action. A menu click is a mouse event (or the native
+ * menu's action event), never a key event, so it always runs, however soon it follows a key press.
+ * Each auto-repeat is a new key event, so it runs too. Calls that are not on the AWT event thread
+ * see no current event and always run.
  */
 class StudioCommandGate(
-    private val windowNanos: Long = DEFAULT_WINDOW_NANOS,
-    private val clock: () -> Long = System::nanoTime,
+    private val currentEvent: () -> AWTEvent? = EventQueue::getCurrentEvent,
 ) {
+    /** The route that asks to run a command. It names the dropped route in the log. */
     enum class Origin { Keyboard, Menu }
 
-    private var heldKeyboardAction: JewelActionId? = null
-    private var heldKeyboardAtNanos: Long = 0L
-    private var lastMenuAction: JewelActionId? = null
-    private var lastMenuAtNanos: Long = 0L
+    private var keyEvent: KeyEvent? = null
+    private val actionsRunInKeyEvent = mutableSetOf<JewelActionId>()
 
-    /** Runs [block] for [action] from [origin] unless it echoes the other route's run; returns whether it ran. */
+    /** Runs [block] for [action] from [origin] unless the current key event already ran [action]; returns whether it ran. */
     fun run(action: JewelActionId, origin: Origin, block: () -> Unit): Boolean {
-        val now = clock()
-        when (origin) {
-            Origin.Menu -> {
-                if (action == heldKeyboardAction && now - heldKeyboardAtNanos < windowNanos) {
-                    heldKeyboardAction = null
-                    return false
-                }
-                lastMenuAction = action
-                lastMenuAtNanos = now
+        val event = currentEvent() as? KeyEvent
+        if (event != null) {
+            if (event !== keyEvent) {
+                keyEvent = event
+                actionsRunInKeyEvent.clear()
             }
-
-            Origin.Keyboard -> {
-                if (action == lastMenuAction && now - lastMenuAtNanos < windowNanos) {
-                    lastMenuAction = null
-                    return false
-                }
-                heldKeyboardAction = action
-                heldKeyboardAtNanos = now
+            if (!actionsRunInKeyEvent.add(action)) {
+                logger.warn("Dropped a second run of {} from {} for one key press", action, origin)
+                return false
             }
         }
         block()
         return true
     }
 
-    /** A key went up: the press that ran a keyboard command is over, so later menu invocations are clicks. */
-    fun onKeyReleased() {
-        heldKeyboardAction = null
-    }
-
-    companion object {
-        const val DEFAULT_WINDOW_NANOS: Long = 250_000_000L
+    private companion object {
+        val logger: Logger = LoggerFactory.getLogger(StudioCommandGate::class.java)
     }
 }

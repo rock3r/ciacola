@@ -115,7 +115,7 @@ The Studio shell organizes deck editing around three modes in the centered App B
 
 ## 4. Reviewing Slides
 
-- **`F3`** switches to `Review` mode, and back to `Edit`. In `Review` mode a click on the stage starts a comment, and a small bar at the top right of the stage shows a hint while the slide has no comments, the **Inspect** toggle (turn it off to click pins only), and **Open panel** (`F4`). Outside `Review` mode, hold **`Ctrl`** and **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
+- **View ▸ Switch Between Review and Edit** (`F3`) switches to `Review` mode, and from `Review` back to `Edit`. **View ▸ Review Mode** (`⇧⌘R` / `Ctrl+Shift+R`) only switches to `Review`, like the other two mode items. In `Review` mode a click on the stage starts a comment, and a small bar at the top right of the stage shows a hint while the slide has no comments, the **Inspect** toggle, and **Open panel** (`F4`). Turn **Inspect** off to click pins only. It has no key, and it does not change the mode. Outside `Review` mode, hold **`Ctrl`** and **`Ctrl+Click`** (or **`Ctrl+Drag`**) anywhere on the stage to pin a comment to that slide and position.
 - In `Review` mode, press **`C`** or **`⇧⌘M`** (`Ctrl+Shift+M`) to pin a comment at the selected element. In the comment composer, **`⌘↩`** (`Ctrl+Enter`) sends and **`⇧⌘↩`** (`Ctrl+Shift+Enter`) queues.
 - To ask your coding agent to change one element from any mode, right-click it on the stage or in Layers and choose **Ask Agent…**, use **Edit → Ask Agent…**, or press **`⌥⌘M`** (`Ctrl+Alt+M`). The comment composer opens, aimed at that element.
 - A dot in the App Bar shows your agent's status. Green means listening, blue means working, grey means seen earlier, an empty circle means no agent has connected, and red means a request needs your attention. Hover the dot for the status, such as **Agent working on 1 request** or **No agent, 1 waiting**, and an explanation. Click it to ask the agent, copy a setup prompt that gets an agent listening, or open the Review panel.
@@ -165,7 +165,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | View | Review Mode | `⇧⌘R` | `Ctrl+Shift+R` |
 | View | Present Mode | `⇧⌘P` | `Ctrl+Shift+P` |
 | View | Presenter View | `⌥⌘N` / `F2` | `F2` |
-| View | Toggle Review Mode | `⌥⌘C` / `F3` | `F3` |
+| View | Switch Between Review and Edit | `⌥⌘C` / `F3` | `F3` |
 | View | Timeline Tracks | `⌥⌘T` / `F9` | `F9` |
 | View | Detached Timeline | `⌥⇧⌘T` / `F6` | `F6` |
 | View | Deck Theme | `⌥⌘E` / `F7` | `F7` |

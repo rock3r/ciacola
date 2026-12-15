@@ -268,7 +268,13 @@ private fun MenuScope.ViewItems(
     ToggleItem(workspace, StudioActions.Overview, workspace.overviewOpen, withShortcut, workspace::toggleOverview)
     Separator()
     WindowToggleItem(workspace, StudioActions.PresenterView, workspace.isPresenterOpenProvider, withShortcut, workspace.onTogglePresenter)
-    WindowToggleItem(workspace, StudioActions.ReviewInspect, workspace.isReviewInspectOnProvider, withShortcut, workspace.onToggleReviewInspect)
+    // A command, not a toggle: Review Mode above already shows the mode with its radio mark.
+    CommandItem(
+        workspace,
+        StudioActions.SwitchReviewEdit,
+        enabled = workspace.onToggleReviewInspect != null,
+        withShortcut = withShortcut,
+    ) { workspace.onToggleReviewInspect?.invoke() }
     WindowToggleItem(workspace, StudioActions.ReviewPanel, workspace.isReviewPanelOpenProvider, withShortcut, workspace.onToggleReviewPanel)
     Separator()
     sections.stageWindowItems(this)
@@ -315,8 +321,8 @@ internal fun MenuScope.CommandItem(
 
 /**
  * A toggle whose state another window also changes with its own key binding (the Presenter window
- * closes itself on `F2`; the Review window toggles inspect mode on `F3`). It sets the state the item
- * asks for instead of flipping it, so a press that both routes see ends in the state it asked for.
+ * closes itself on `F2`). It sets the state the item asks for instead of flipping it, so the item
+ * never undoes a change that the other window made a moment before.
  */
 @Composable
 private fun MenuScope.WindowToggleItem(

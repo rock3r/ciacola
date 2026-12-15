@@ -4,6 +4,10 @@ package dev.sebastiano.ciacola.ui.shortcut
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
+import java.awt.AWTEvent
+import java.awt.event.KeyEvent
+import java.awt.event.MouseEvent
+import javax.swing.JPanel
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelActionId
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -226,32 +230,39 @@ class StudioKeymapTest {
     }
 
     @Test
-    fun commandGateDropsTheOtherRoutesEchoOfOneKeyPress() {
-        var now = 0L
-        val gate = StudioCommandGate(windowNanos = 100, clock = { now })
+    fun commandGateRunsAnActionOncePerKeyEvent() {
+        val source = JPanel()
+        fun keyPress() = KeyEvent(source, KeyEvent.KEY_PRESSED, 0L, 0, KeyEvent.VK_F8, KeyEvent.CHAR_UNDEFINED)
+        var current: AWTEvent? = null
+        val gate = StudioCommandGate(currentEvent = { current })
         var runs = 0
-        val id = StudioActions.Timeline.id
+        val id = StudioActions.Issues.id
 
+        // One key press: the binding runs, and an accelerator that saw the same key event does not.
+        current = keyPress()
         assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ })
-        now = 10
-        assertFalse(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "accelerator echo of the same press")
-        assertEquals(1, runs)
+        assertFalse(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "the same key event runs the action once")
+        assertTrue(gate.run(StudioActions.Timeline.id, StudioCommandGate.Origin.Keyboard) { runs++ }, "another action runs")
+        assertEquals(2, runs)
 
-        now = 20
-        assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "a second press runs")
-        now = 25
-        assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "same-route repeats always run")
-        gate.onKeyReleased()
-        now = 30
-        assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "a menu click after the key is released runs")
-        now = 500
-        assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "a later menu click runs")
-        now = 510
-        assertFalse(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "key echo of a menu accelerator")
-        now = 700
-        assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "a later key press runs")
-        assertEquals(6, runs)
+        // A menu click is a mouse event: it runs at once after the key press, with no wait and no key release.
+        current = MouseEvent(source, MouseEvent.MOUSE_RELEASED, 0L, 0, 1, 1, 1, false, MouseEvent.BUTTON1)
+        assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "a menu click right after the key runs")
+        assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "a second click runs")
+        // A click sent off the event thread, or by Swing's doClick in an invocation event, runs too.
+        current = null
+        assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ })
+        assertEquals(5, runs)
+
+        // Each new key event (a second press or an auto-repeat) runs, whichever route sees it first.
+        current = keyPress()
+        assertTrue(gate.run(id, StudioCommandGate.Origin.Menu) { runs++ }, "a key that only the menu bar sees runs")
+        assertFalse(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ })
+        current = keyPress()
+        assertTrue(gate.run(id, StudioCommandGate.Origin.Keyboard) { runs++ }, "an auto-repeat runs")
+        assertEquals(7, runs)
     }
+
     @Test
     fun primaryUpAndDownStepOneSlideWithOneActionEach() {
         for (keymap in listOf(linux, mac)) {
@@ -378,7 +389,7 @@ class StudioKeymapTest {
     fun panelTogglesListANoFnChordFirstOnMacAndKeepTheirFunctionKey() {
         val panels = mapOf(
             StudioActions.PresenterView to Key.F2,
-            StudioActions.ReviewInspect to Key.F3,
+            StudioActions.SwitchReviewEdit to Key.F3,
             StudioActions.ReviewPanel to Key.F4,
             StudioActions.DetachedTimeline to Key.F6,
             StudioActions.DeckTheme to Key.F7,

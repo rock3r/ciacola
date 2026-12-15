@@ -118,8 +118,8 @@ class SlideReviewWindow(
         }
         val appliedCount = store.comments.count { it.status == ReviewCommentStatus.Applied }
 
-        // Inspect mode and the Review panel are View ▸ Review Inspect and View ▸ Review Panel, with
-        // their keys; this menu keeps the review-only settings and commands.
+        // Switching to Review mode and the Review panel are in the View menu, with their keys; this
+        // menu keeps the review-only settings and commands.
         CheckboxItem(
             text = "Show Stage Pins & Toolbar",
             checked = stageCoordinator.showStageBadges,
@@ -322,9 +322,9 @@ private fun ReviewOuterWindowOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            // F3 toggles Review inspect while a text field keeps the Studio command bindings off; otherwise
-            // the window's own ReviewInspect binding is the nearer one and runs instead.
-            .shortcut(StudioActions.ReviewInspect, enabled = coordinator.isExternalTextInputActiveProvider()) {
+            // F3 switches between Review and Edit while a text field keeps the Studio command bindings off; otherwise
+            // the window's own SwitchReviewEdit binding is the nearer one and runs instead.
+            .shortcut(StudioActions.SwitchReviewEdit, enabled = coordinator.isExternalTextInputActiveProvider()) {
                 coordinator.toggleInspectModeFromKeyboard()
             }
             // Esc closes the comment composer (keeping its draft) or the selected pin's popup.

@@ -86,7 +86,7 @@ internal fun reviewCommentHint(reviewModeActive: Boolean): String {
     return if (reviewModeActive) {
         "Click any element or press $pinKeys to comment."
     } else {
-        "${StudioKeymap.Default.labelWithShortcut("Switch to Review mode", StudioActions.ReviewInspect)}, then click any element or press $pinKeys to comment."
+        "${StudioKeymap.Default.labelWithShortcut("Switch to Review mode", StudioActions.SwitchReviewEdit)}, then click any element or press $pinKeys to comment."
     }
 }
 
@@ -141,8 +141,8 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
         modifier = Modifier
             .fillMaxSize()
             .background(globalColors.panelBackground)
-            // F3 toggles Review inspect; with it on, C or ⇧⌘M / Ctrl+Shift+M pins a comment at the selection.
-            .shortcut(StudioActions.ReviewInspect) { windowController.stageCoordinator.toggleInspectModeFromKeyboard() }
+            // F3 switches between Review and Edit; in Review, C or ⇧⌘M / Ctrl+Shift+M pins a comment at the selection.
+            .shortcut(StudioActions.SwitchReviewEdit) { windowController.stageCoordinator.toggleInspectModeFromKeyboard() }
             .reviewPinCommentBinding(windowController.stageCoordinator, scope),
     ) {
         ReviewToolbar(

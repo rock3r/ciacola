@@ -15,6 +15,7 @@ import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
+import javax.swing.JCheckBoxMenuItem
 import javax.swing.JComponent
 import javax.swing.JFrame
 import javax.swing.JMenu
@@ -43,8 +44,9 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
  *
  * It checks that each command has one menu item in the whole menu bar (the Theme and Linter menus
  * included), that View ▸ Issues shows the key from the keymap registry, and that each key of Issues
- * and the menu item each open and close the Issues panel once. It saves the open menus as images in
- * both deck themes.
+ * and the menu item each open and close the Issues panel once, also when the click comes straight
+ * after the key. It checks the name of the `F3` command and saves the open menus as images in both
+ * deck themes.
  *
  * Arguments: the folder for the menu images. The JVM exits with 0 when every check passes. Otherwise
  * it prints the failure and exits with 1.
@@ -130,16 +132,31 @@ private class MenuBarKeymapRun(private val shots: File) {
             assertTrue(waitUntil { !issuesShown() }, "${stroke.displayText()} closes the Issues panel")
         }
 
-        // The menu item does the same, and the item's tick follows the panel. StudioCommandGate drops a
-        // menu run that comes within 250 ms of the same key's run as that key's echo, and no person
-        // clicks a menu item that fast after a key, so the click waits.
-        delay(1_000)
+        // The menu item does the same, and the item's tick follows the panel.
         onEdt { issuesItem.doClick(0) }
         assertTrue(waitUntil { issuesShown() }, "View ▸ Issues opens the Issues panel")
         assertTrue(waitUntil { onEdt { issuesItem.isSelected } }, "View ▸ Issues is ticked while the panel is open")
-        delay(1_000)
         onEdt { issuesItem.doClick(0) }
         assertTrue(waitUntil { !issuesShown() }, "View ▸ Issues closes the Issues panel")
+
+        // A menu click straight after the key runs, with no wait in between.
+        val firstStroke = strokes.first()
+        focusStage()
+        pressKey(firstStroke)
+        onEdt { issuesItem.doClick(0) }
+        delay(500)
+        assertFalse(issuesShown(), "${firstStroke.displayText()} opens Issues, and the click straight after closes it")
+        assertFalse(onEdt { issuesItem.isSelected }, "View ▸ Issues is not ticked once the click closed the panel")
+
+        // The F3 command is named for what it does, apart from View ▸ Review Mode, and is not a toggle.
+        val switchItem = onEdt { checkNotNull(item(bar, "View", StudioActions.SwitchReviewEdit.title)) }
+        assertFalse(switchItem is JCheckBoxMenuItem, "Switch Between Review and Edit has no tick")
+        assertEquals(
+            keymap.strokeFor(StudioActions.SwitchReviewEdit)?.toAwtKeyStroke(),
+            onEdt { switchItem.accelerator },
+            "Switch Between Review and Edit shows the registry key",
+        )
+        assertTrue(all.none { it.second.text == "Toggle Review Mode" }, "The old name is gone")
 
         // View ▸ Pause Ambient Loops flips once per click.
         val loops = onEdt { checkNotNull(item(bar, "View", StudioActions.PauseAmbientLoops.title)) }

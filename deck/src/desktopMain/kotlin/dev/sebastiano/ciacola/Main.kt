@@ -743,8 +743,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
         currentMotionModeProvider = { motionMode },
         systemReducedMotionProvider = { systemReducedMotion },
         onSelectMotionMode = onSelectMotionMode,
-        isEditorShownProvider = { studioWorkspace.isDesignEditorVisible },
-        onToggleEditor = { studioWorkspace.toggleDesignSystemEditor() },
         onPickDeckFileToCopyThemes = ::pickDeckFileForCopyThemes,
         onPickCodeSchemeFile = ::pickCodeSchemeFile,
     )
