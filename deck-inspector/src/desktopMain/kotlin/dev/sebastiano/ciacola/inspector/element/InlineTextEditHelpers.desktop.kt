@@ -129,6 +129,11 @@ internal fun applyInlineRangeEditsToDocument(
  * made. Text edits between two format edits go through [applyInlineRangeEditsToDocument], so marks
  * and manual fragment delays remap as before; each format edit then applies to the text as it was
  * at that moment. With no format edits this is exactly [applyInlineRangeEditsToDocument].
+ *
+ * With [allBuilds], the session writes every build step itself. Typed text replaces the text on every
+ * step, as a typing-only "All builds" edit does. Each format edit is replayed on every step's own
+ * formatting ([RichTextFormatEdits.formatTextNodeOnAllBeats]), so only the attribute and the
+ * characters the user chose spread, and values that one build step sets for itself stay there.
  */
 internal fun applyInlineSessionToDocument(
     doc: DeckDocument,
@@ -139,12 +144,23 @@ internal fun applyInlineSessionToDocument(
     finalText: String,
     edits: List<TextRangeEdit>,
     formats: List<InlineFormatStep>,
+    allBuilds: Boolean = false,
 ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
     var current = doc
     var text = oldText
     var used = 0
     val notices = mutableListOf<ManualDelayRemapNotice>()
     fun textTo(target: String, upTo: Int) {
+        if (allBuilds) {
+            if (resolvedNodeText(current, slideId, nodeId, beat) != target) {
+                val (next, found) = DeckStructureEdits.applyWholeTextReplacement(current, slideId, nodeId, beat = 0, newText = target, allBeats = true)
+                current = next
+                notices += found
+            }
+            text = target
+            used = upTo.coerceIn(0, edits.size)
+            return
+        }
         val slice = edits.subList(used.coerceAtMost(upTo), upTo.coerceIn(0, edits.size))
         val (next, found) = applyInlineRangeEditsToDocument(
             doc = current, slideId = slideId, nodeId = nodeId, beat = beat,
@@ -159,7 +175,11 @@ internal fun applyInlineSessionToDocument(
     }
     for (step in formats) {
         textTo(step.text, step.afterEdits)
-        current = RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, step.format, step.role)
+        current = if (allBuilds) {
+            RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, step.format, step.role)
+        } else {
+            RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, step.format, step.role)
+        }
     }
     textTo(finalText, edits.size)
     return current to notices

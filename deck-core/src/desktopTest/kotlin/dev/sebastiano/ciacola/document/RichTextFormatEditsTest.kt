@@ -6,7 +6,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlinx.serialization.json.JsonPrimitive
 
 /** Format edits on text payloads (#162): ranges across runs, whole blocks, toggles and the deck file. */
 class RichTextFormatEditsTest {
@@ -177,15 +176,60 @@ class RichTextFormatEditsTest {
         assertTrue("\"weight\": 700" in printed || "\"weight\":700" in printed, printed)
     }
 
-    @Test
-    fun `copying formatting to all build steps writes the base and clears the step's own values`() {
+    /** Plain "Hello world" on the base; build step 1 colours "Hello" red for itself. */
+    private fun redFirstWordOnBuildOne(): DeckDocument {
         val doc = deck(TextPayload(value = RichTextValue.Plain("Hello world")), beats = 2)
-        val formatted = RichTextFormatEdits.formatTextNode(doc, "s1", "t", beat = 1, start = 0, end = 5, format = TextFormat.Bold(true))
-        val copied = RichTextFormatEdits.copyFormattingToAllBeats(formatted, doc, "s1", "t", beat = 1)
-        val node = copied.slides.single().nodes.single()
-        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello", weight = 700), TextRun(text = " world"))), node.text!!.value)
-        assertEquals(node.text, JsonMergePatch.resolveNodeAtBeat(node, 1).text)
-        assertEquals(JsonPrimitive("Hello world"), JsonPrimitive(node.text!!.value.plainText))
+        return RichTextFormatEdits.formatTextNode(doc, "s1", "t", beat = 1, start = 0, end = 5, format = TextFormat.Color(RED))
+    }
+
+    private fun DeckDocument.valueAt(beat: Int): RichTextValue =
+        JsonMergePatch.resolveNodeAtBeat(slides.single().nodes.single(), beat).text!!.value
+
+    private fun assertAllBuildsFormatKeepsTheRedOnItsOwnStep(format: TextFormat, formatted: TextRun) {
+        val doc = redFirstWordOnBuildOne()
+        val edited = RichTextFormatEdits.formatTextNodeOnAllBeats(doc, "s1", "t", "Hello world", start = 6, end = 11, format = format)
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Hello "), formatted)),
+            edited.valueAt(0),
+            "the first build step gets the format and no red",
+        )
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Hello", color = RED), TextRun(text = " "), formatted)),
+            edited.valueAt(1),
+            "build step 1 gets the format and keeps its own red",
+        )
+    }
+
+    @Test
+    fun `bold with all builds keeps another step's own colour on that step`() =
+        assertAllBuildsFormatKeepsTheRedOnItsOwnStep(TextFormat.Bold(true), TextRun(text = "world", weight = 700))
+
+    @Test
+    fun `italic with all builds keeps another step's own colour on that step`() =
+        assertAllBuildsFormatKeepsTheRedOnItsOwnStep(TextFormat.Italic(true), TextRun(text = "world", italic = true))
+
+    @Test
+    fun `underline with all builds keeps another step's own colour on that step`() =
+        assertAllBuildsFormatKeepsTheRedOnItsOwnStep(TextFormat.Underline(true), TextRun(text = "world", underline = true))
+
+    @Test
+    fun `bold with this build changes only that step`() {
+        val doc = redFirstWordOnBuildOne()
+        val edited = RichTextFormatEdits.formatTextNode(doc, "s1", "t", beat = 1, start = 6, end = 11, format = TextFormat.Bold(true))
+        assertEquals(RichTextValue.Plain("Hello world"), edited.valueAt(0), "the first build step is untouched")
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Hello", color = RED), TextRun(text = " "), TextRun(text = "world", weight = 700))),
+            edited.valueAt(1),
+        )
+    }
+
+    @Test
+    fun `a format with all builds skips a step whose text differs`() {
+        val doc = deck(TextPayload(value = RichTextValue.Plain("Hello world")), beats = 2)
+        val other = DeckStructureEdits.applyWholeTextReplacement(doc, "s1", "t", beat = 1, newText = "Goodbye world").first
+        val edited = RichTextFormatEdits.formatTextNodeOnAllBeats(other, "s1", "t", "Hello world", start = 0, end = 5, format = TextFormat.Bold(true))
+        assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Hello", weight = 700), TextRun(text = " world"))), edited.valueAt(0))
+        assertEquals(RichTextValue.Plain("Goodbye world"), edited.valueAt(1), "other characters there, so no format")
     }
 
     private fun deck(text: TextPayload, beats: Int) = DeckDocument(
@@ -200,4 +244,8 @@ class RichTextFormatEditsTest {
             ),
         ),
     )
+
+    private companion object {
+        const val RED = "#FF0000"
+    }
 }

@@ -25,7 +25,6 @@ import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.ParamSpec
-import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
@@ -724,7 +723,7 @@ class DocumentElementInspectorController(
         targetSlideId: String? = null,
         targetBeat: Int? = null,
         live: Boolean = false,
-        carryFormats: Boolean = false, // All builds: also copy the edit's formatting to every build step.
+        writesAllBuilds: Boolean = false, // All builds: [edit] already wrote every build step itself.
         edit: (DeckDocument, String, String, Int) -> Pair<DeckDocument, List<ManualDelayRemapNotice>>,
     ): Boolean {
         if (nodeIds.isEmpty()) return false
@@ -743,12 +742,11 @@ class DocumentElementInspectorController(
                 val (updated, notices) = edit(doc, slideId, id, beat)
                 // All builds: apply the resulting text across every beat, then remap every build's
                 // manual fragment delays once against each build's actual before/after text.
-                val finalText = if (allBuilds) resolvedNodeText(updated, slideId, id, beat) else null
+                val finalText = if (allBuilds && !writesAllBuilds) resolvedNodeText(updated, slideId, id, beat) else null
                 val (next, nextNotices) = if (finalText == null) {
                     updated to notices
                 } else {
                     DeckStructureEdits.applyWholeTextReplacement(doc, slideId, id, beat = 0, newText = finalText, allBeats = true)
-                        .let { (d, n) -> (if (carryFormats) RichTextFormatEdits.copyFormattingToAllBeats(updated, d, slideId, id, beat) else d) to n }
                 }
                 capturedNotices = capturedNotices + nextNotices
                 growFrameToFitText(next, slideId, id, beat, allBuilds, textHeightMeasurer)
@@ -1053,8 +1051,11 @@ class DocumentElementInspectorController(
         editsToApply: List<TextRangeEdit>,
         live: Boolean = false,
         formats: List<InlineFormatStep> = emptyList(),
-    ): Boolean = applyTextEdits(listOf(id), startSlideId, startBeat, live, carryFormats = formats.isNotEmpty()) { doc, slideId, nodeId, beat ->
-        applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats)
+    ): Boolean {
+        val allBuilds = formats.isNotEmpty() && editAllBuilds && startBeat > 0 // Formats replay on each build step.
+        return applyTextEdits(listOf(id), startSlideId, startBeat, live, writesAllBuilds = allBuilds) { doc, slideId, nodeId, beat ->
+            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds)
+        }
     }
 
     /** Ends the inline edit and rolls back its stage preview, restoring the original text. */

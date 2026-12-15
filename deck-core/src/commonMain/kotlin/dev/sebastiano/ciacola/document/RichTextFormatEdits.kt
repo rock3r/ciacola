@@ -159,21 +159,28 @@ object RichTextFormatEdits {
     }
 
     /**
-     * Gives the text node [nodeId] in [target] the formatting it has at [beat] in [formatted], on
-     * every build step: the base node changes and the build steps drop their own values for the same
-     * fields. Both documents must hold the same text there. Used when an edit applies to all builds.
+     * Applies one format edit to the text node [nodeId] on every build step, for an edit made with
+     * "All builds". Each step gets the same operation (the same attribute on the same characters) on
+     * its own formatting, so values that a build step sets for itself, such as a colour on another
+     * word, stay on that step only. Steps run in order, so a step that inherits the text gets the
+     * change from the step before it and writes nothing of its own. A step whose plain text is not
+     * [text] is skipped, because the offsets would point at other characters there.
      */
-    fun copyFormattingToAllBeats(formatted: DeckDocument, target: DeckDocument, slideId: String, nodeId: String, beat: Int): DeckDocument {
-        val want = resolvedPayload(formatted, slideId, nodeId, beat) ?: return target
-        val have = resolvedPayload(target, slideId, nodeId, beat) ?: return target
-        if (want.value.plainText != have.value.plainText) return target
-        val patch = payloadPatch(have, want) ?: return target
-        val slide = target.slides.firstOrNull { it.id == slideId } ?: return target
-        val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
-        val nodes = slide.nodes.map { root ->
-            rewrite(root) { if (it.id == nodeId) JsonMergePatch.applyToAllBeats(it, JsonObject(mapOf("text" to patch)), anchorBeats) else it }
+    fun formatTextNodeOnAllBeats(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        text: String,
+        start: Int,
+        end: Int,
+        format: TextFormat,
+        role: TextRoleBase = TextRoleBase(),
+    ): DeckDocument {
+        val beats = document.slides.firstOrNull { it.id == slideId }?.beats?.size ?: return document
+        return (0 until maxOf(beats, 1)).fold(document) { doc, beat ->
+            if (resolvedPayload(doc, slideId, nodeId, beat)?.value?.plainText != text) doc
+            else formatTextNode(doc, slideId, nodeId, beat, start, end, format, role)
         }
-        return target.copy(slides = target.slides.map { if (it.id == slideId) it.copy(nodes = nodes) else it })
     }
 
     private fun resolvedPayload(document: DeckDocument, slideId: String, nodeId: String, beat: Int): TextPayload? {
