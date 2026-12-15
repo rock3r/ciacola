@@ -14,14 +14,29 @@ import ch.qos.logback.core.LayoutBase
 object LogRedaction {
     const val MASK: String = "<redacted>"
 
+    /** Names whose value is a secret, followed by an optional closing quote and `:` or `=`. */
+    private const val SECRET_KEY =
+        """(?i)\b((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password)""" +
+            """["']?\s*[:=]\s*)"""
+
+    /** Characters that end an unquoted value. */
+    private const val VALUE_END = """\s,;"'&()\[\]{}"""
+
     private val rules: List<Pair<Regex, String>> = listOf(
-        // "Bearer <token>", in a header or anywhere else.
-        Regex("""(?i)\b(Bearer\s+)[^\s,;"'()\[\]{}]+""") to "$1$MASK",
-        // "api_key=…", "apiKey: …", "access_token=…", "password=…", "secret: …", "Authorization: …".
+        // "Authorization: <scheme> <credential>" for any scheme (Basic, Bearer, Digest, Token, …),
+        // or a bare credential. The scheme goes too, so nothing of the credential is left.
         Regex(
-            """(?i)\b((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password|""" +
-                """authorization|x-api-key)["']?\s*[:=]\s*["']?)(?!Bearer\b|<redacted>)[^\s,;"'&()\[\]{}]+""",
-        ) to "$1$MASK",
+            """(?i)\b(authorization["']?\s*[:=]\s*)(["']?)(?:[A-Za-z][\w.+-]*\s+)?(?!<redacted>)[^$VALUE_END]+""",
+        ) to "$1$2$MASK",
+        // "Bearer <token>" anywhere else.
+        Regex("""(?i)\b(Bearer\s+)(?!<redacted>)[^$VALUE_END]+""") to "$1$MASK",
+        // Quoted values, through their closing quote: password="a b c", 'secret': 'x', "apiKey": "y".
+        Regex(SECRET_KEY + """"(?:[^"\\\n]|\\.)*"""") to "$1\"$MASK\"",
+        Regex(SECRET_KEY + """'(?:[^'\\\n]|\\.)*'""") to "$1'$MASK'",
+        // A quote that never closes (a cut-off message): mask to the end of the line.
+        Regex(SECRET_KEY + """(["'])(?!<redacted>)[^\n]*""") to "$1$2$MASK",
+        // Unquoted values: api_key=…, password: …, access_token=…
+        Regex(SECRET_KEY + """(?!["']|<redacted>)[^$VALUE_END]+""") to "$1$MASK",
         // Key shapes that are secret wherever they appear.
         Regex("""\bsk-[A-Za-z0-9_-]{16,}""") to MASK,
         Regex("""\bgh[pousr]_[A-Za-z0-9]{20,}""") to MASK,
