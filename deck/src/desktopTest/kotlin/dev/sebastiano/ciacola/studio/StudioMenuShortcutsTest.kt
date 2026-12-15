@@ -33,9 +33,11 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.awt.event.InputEvent
+import javax.swing.JCheckBoxMenuItem
 import javax.swing.JMenu
 import javax.swing.JMenuBar
 import javax.swing.JMenuItem
+import javax.swing.JRadioButtonMenuItem
 import javax.swing.KeyStroke
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -47,8 +49,8 @@ import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 
 /**
  * The Studio menu bar, read from a real [JMenuBar]: one item per command, no key written into a
- * title, the Edit menu's element commands enabled only when they have something to act on, and an
- * accelerator that runs once when the stage's key binding sees the same press.
+ * title, the Edit menu's element commands enabled only when they have something to act on, a key
+ * press that runs its command once, and a menu click that runs however soon it follows the key.
  */
 @OptIn(ExperimentalTestApi::class)
 class StudioMenuShortcutsTest {
@@ -131,7 +133,7 @@ class StudioMenuShortcutsTest {
             StudioActions.DeckTheme,
             StudioActions.Issues,
             StudioActions.PresenterView,
-            StudioActions.ReviewInspect,
+            StudioActions.SwitchReviewEdit,
             StudioActions.ReviewPanel,
         )) {
             assertTrue(panel.title in view, "View lists ${panel.title}: $view")
@@ -144,6 +146,45 @@ class StudioMenuShortcutsTest {
         waitForIdle()
         assertEquals(StudioInspectorTab.Animate, ws.activeTab, "Add Transition… opens the Animate tab")
         assertNotNull(ws.timelineController.transitionPickerRequest, "and asks the transition's Type picker to open")
+    }
+
+    @Test
+    fun reviewModeAndTheF3SwitchHaveNamesThatSayWhatEachDoes() = runComposeUiTest {
+        val ws = workspace()
+        ws.onToggleReviewInspect = ws::toggleReviewMode
+        val bar = JMenuBar()
+        setContent {
+            ws.timelineWindow = rememberDocumentTimelineWindow(controller = ws.timelineController, initialDocked = true)
+            val parent = rememberCompositionContext()
+            DisposableEffect(Unit) {
+                val composition = bar.setContent(parent) { StudioMenus(ws, actions, sections) }
+                onDispose { composition.dispose() }
+            }
+        }
+        waitForIdle()
+        val view = items(bar.menu("View")).map { it.second.text }
+        assertTrue("Toggle Review Mode" !in view, "The old name is gone: $view")
+        assertEquals("Switch Between Review and Edit", StudioActions.SwitchReviewEdit.title)
+
+        // View ▸ Review Mode is one of the three mode radios and only switches to Review.
+        val reviewMode = bar.item("View", StudioActions.ReviewMode.title)
+        assertTrue(reviewMode is JRadioButtonMenuItem, "Review Mode is a mode radio")
+        // The F3 item is a command with no tick of its own, and its key comes from the registry.
+        val switch = bar.item("View", StudioActions.SwitchReviewEdit.title)
+        assertFalse(switch is JCheckBoxMenuItem || switch is JRadioButtonMenuItem, "the F3 item is a plain command")
+        val f3 = assertNotNull(ws.keymap.strokeFor(StudioActions.SwitchReviewEdit))
+        assertEquals(f3.key.nativeKeyCode, switch.accelerator?.keyCode, "the F3 item shows its registry key")
+
+        assertEquals(StudioMode.Edit, ws.mode)
+        runOnIdle { switch.doClick() }
+        waitForIdle()
+        assertEquals(StudioMode.Review, ws.mode, "the F3 item switches to Review")
+        runOnIdle { reviewMode.doClick() }
+        waitForIdle()
+        assertEquals(StudioMode.Review, ws.mode, "Review Mode keeps Review")
+        runOnIdle { switch.doClick() }
+        waitForIdle()
+        assertEquals(StudioMode.Edit, ws.mode, "the F3 item switches back to Edit")
     }
 
     @Test
@@ -185,7 +226,7 @@ class StudioMenuShortcutsTest {
     }
 
     @Test
-    fun aMenuAcceleratorAndTheStageBindingRunOncePerPress() = runComposeUiTest {
+    fun aKeyPressRunsOnceAndAMenuClickRightAfterItRuns() = runComposeUiTest {
         val ws = workspace()
         ws.isStageFocusedProvider = { true }
         val bar = JMenuBar()
@@ -210,18 +251,20 @@ class StudioMenuShortcutsTest {
         waitForIdle()
         val before = assertNotNull(ws.elementController.activeSlide()).nodes.size
 
-        // The macOS menu bar runs the accelerator, and the window's key binding sees the same press.
-        runOnIdle { bar.item("Edit", "Duplicate").doClick() }
+        // The stage's key binding takes the press and duplicates once.
         onNodeWithTag("stage").performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.D) } }
         waitForIdle()
         assertEquals(before + 1, assertNotNull(ws.elementController.activeSlide()).nodes.size, "one press duplicates once")
 
-        // A later press is a new command.
-        mainClock.advanceTimeBy(1_000)
-        Thread.sleep(300)
+        // A click on Edit ▸ Duplicate straight after the key, with no wait, is a new command and runs.
+        runOnIdle { bar.item("Edit", "Duplicate").doClick() }
+        waitForIdle()
+        assertEquals(before + 2, assertNotNull(ws.elementController.activeSlide()).nodes.size, "a menu click right after runs")
+
+        // And a key press straight after the click runs too.
         onNodeWithTag("stage").performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.D) } }
         waitForIdle()
-        assertEquals(before + 2, assertNotNull(ws.elementController.activeSlide()).nodes.size)
+        assertEquals(before + 3, assertNotNull(ws.elementController.activeSlide()).nodes.size)
     }
 
     @Test

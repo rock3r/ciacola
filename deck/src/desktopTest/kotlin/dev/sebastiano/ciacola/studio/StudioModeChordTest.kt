@@ -79,7 +79,8 @@ class StudioModeChordTest {
         waitForIdle()
         assertEquals(StudioMode.Present, workspace.mode)
 
-        // While Ctrl+Shift+E is held, the View menu's accelerator echo of that press must not run again.
+        // A menu click right after Ctrl+Shift+E runs, even while the keys are still held: it is not
+        // the key's event, so the command gate never drops it.
         stage.performKeyInput {
             keyDown(Key.CtrlLeft)
             keyDown(Key.ShiftLeft)
@@ -87,24 +88,17 @@ class StudioModeChordTest {
         }
         waitForIdle()
         assertEquals(StudioMode.Edit, workspace.mode)
-        var echoed = false
+        var clicked = false
         runOnIdle {
-            workspace.runCommand(StudioActions.EditMode, StudioCommandGate.Origin.Menu) { echoed = true }
+            workspace.runCommand(StudioActions.EditMode, StudioCommandGate.Origin.Menu) { clicked = true }
         }
-        assertEquals(false, echoed)
+        assertEquals(true, clicked)
         stage.performKeyInput {
             keyUp(Key.E)
             keyUp(Key.ShiftLeft)
             keyUp(Key.CtrlLeft)
         }
         waitForIdle()
-
-        // Once the key is released, a real menu click runs even straight away.
-        var clicked = false
-        runOnIdle {
-            workspace.runCommand(StudioActions.EditMode, StudioCommandGate.Origin.Menu) { clicked = true }
-        }
-        assertEquals(true, clicked)
 
         // Presenter readiness labels read their keys from the keymap.
         assertEquals(listOf("Review Mode (F3)"), runOnIdle { workspace.openAuthoringToolLabels(true) }.takeLast(1))
@@ -153,7 +147,7 @@ class StudioModeChordTest {
     }
 
     @Test
-    fun f1AndCtrlSlashOpenKeyboardShortcutsOnceEvenWithAMenuEcho() = runComposeUiTest {
+    fun f1AndCtrlSlashOpenKeyboardShortcutsAndAMenuClickRightAfterRuns() = runComposeUiTest {
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens
         lateinit var workspace: StudioWorkspaceController
@@ -188,23 +182,18 @@ class StudioModeChordTest {
         }
         waitForIdle()
         assertEquals(true, workspace.shortcutsDialogOpen)
-        // The Help menu's accelerator echo of that held press is dropped by the command gate.
+        // A Help menu click right after that press runs, even with the keys still held.
         runOnIdle { workspace.shortcutsDialogOpen = false }
-        var echoed = false
+        var clicked = false
         runOnIdle {
-            workspace.runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Menu) { echoed = true }
+            workspace.runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Menu) { clicked = true }
         }
-        assertEquals(false, echoed)
+        assertEquals(true, clicked, "A Help menu click right after the key runs")
         stage.performKeyInput {
             keyUp(Key.Slash)
             keyUp(Key.CtrlLeft)
         }
         waitForIdle()
-        var clicked = false
-        runOnIdle {
-            workspace.runCommand(StudioActions.KeyboardShortcuts, StudioCommandGate.Origin.Menu) { clicked = true }
-        }
-        assertEquals(true, clicked, "A real Help menu click after the key is released runs")
     }
 
     @Test

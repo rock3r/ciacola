@@ -838,8 +838,6 @@ class DocumentThemeInspectorWindow(
     currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
     systemReducedMotionProvider: () -> Boolean = { false },
     onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
-    isEditorShownProvider: () -> Boolean = { false },
-    onToggleEditor: () -> Unit = {},
     onPickDeckFileToCopyThemes: (() -> Path?)? = null,
     onPickCodeSchemeFile: (() -> Path?)? = null,
 ) : EaselWindow {
@@ -852,8 +850,6 @@ class DocumentThemeInspectorWindow(
         mutableStateOf(currentMotionModeProvider, referentialEqualityPolicy())
     var systemReducedMotionProvider: () -> Boolean by mutableStateOf(systemReducedMotionProvider, referentialEqualityPolicy())
     var onSelectMotionMode: (ReducedMotionMode) -> Unit by mutableStateOf(onSelectMotionMode, referentialEqualityPolicy())
-    var isEditorShownProvider: () -> Boolean by mutableStateOf(isEditorShownProvider, referentialEqualityPolicy())
-    var onToggleEditor: () -> Unit by mutableStateOf(onToggleEditor, referentialEqualityPolicy())
     var onPickDeckFileToCopyThemes: (() -> Path?)? by mutableStateOf(onPickDeckFileToCopyThemes, referentialEqualityPolicy())
     var onPickCodeSchemeFile: (() -> Path?)? by mutableStateOf(onPickCodeSchemeFile, referentialEqualityPolicy())
 
@@ -916,8 +912,6 @@ fun rememberDocumentThemeInspectorWindow(
     currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
     systemReducedMotionProvider: () -> Boolean = { false },
     onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
-    isEditorShownProvider: () -> Boolean = { false },
-    onToggleEditor: () -> Unit = {},
     onPickDeckFileToCopyThemes: (() -> Path?)? = null,
     onPickCodeSchemeFile: (() -> Path?)? = null,
 ): DocumentThemeInspectorWindow {
@@ -928,8 +922,6 @@ fun rememberDocumentThemeInspectorWindow(
             currentMotionModeProvider = currentMotionModeProvider,
             systemReducedMotionProvider = systemReducedMotionProvider,
             onSelectMotionMode = onSelectMotionMode,
-            isEditorShownProvider = isEditorShownProvider,
-            onToggleEditor = onToggleEditor,
             onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes,
             onPickCodeSchemeFile = onPickCodeSchemeFile,
         )
@@ -941,8 +933,6 @@ fun rememberDocumentThemeInspectorWindow(
         write(currentMotionModeProvider) { window.currentMotionModeProvider = it }
         write(systemReducedMotionProvider) { window.systemReducedMotionProvider = it }
         write(onSelectMotionMode) { window.onSelectMotionMode = it }
-        write(isEditorShownProvider) { window.isEditorShownProvider = it }
-        write(onToggleEditor) { window.onToggleEditor = it }
         write(onPickDeckFileToCopyThemes) { window.onPickDeckFileToCopyThemes = it }
         write(onPickCodeSchemeFile) { window.onPickCodeSchemeFile = it }
     }

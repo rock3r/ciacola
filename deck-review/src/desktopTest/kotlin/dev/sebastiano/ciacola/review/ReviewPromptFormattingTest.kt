@@ -20,8 +20,8 @@ class ReviewPromptFormattingTest {
         )
         val outside = reviewCommentHint(reviewModeActive = false)
         // The only modifier hint is the host OS's own comment shortcut (⇧⌘M on macOS, Ctrl+Shift+M elsewhere).
-        // Besides the comment keys, only Review Inspect's own keymap key may appear.
-        val inspectKey = StudioKeymap.Default.shortcutText(StudioActions.ReviewInspect).orEmpty()
+        // Besides the comment keys, only the keymap key of Switch Between Review and Edit may appear.
+        val inspectKey = StudioKeymap.Default.shortcutText(StudioActions.SwitchReviewEdit).orEmpty()
         val withoutCommentKey = outside.replace(commentKey, "").replace(inspectKey, "")
         assertFalse(
             withoutCommentKey.contains("Ctrl") || withoutCommentKey.contains("⌘"),

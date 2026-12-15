@@ -292,9 +292,6 @@ class StudioWorkspaceController(
     /** Whether the Review panel window is open, for View ▸ Review Panel. */
     var isReviewPanelOpenProvider: () -> Boolean = { false }
 
-    /** Whether Review mode is on, for View ▸ Toggle Review Mode. */
-    var isReviewInspectOnProvider: () -> Boolean = { false }
-
     var onToggleDockedTimeline: (() -> Unit)? = null
     var onToggleDetachedTimeline: (() -> Unit)? = null
     var onSelectDeckByIndex: ((Int) -> Unit)? = null
@@ -950,12 +947,12 @@ class StudioWorkspaceController(
         if (isTimelineTracksOpen) add(StudioActions.Timeline)
         if (isDesignEditorVisible) add(StudioActions.DeckTheme)
         if (isLinterVisible) add(StudioActions.Issues)
-        if (reviewInspectOpen) add(StudioActions.ReviewInspect)
+        if (reviewInspectOpen) add(StudioActions.SwitchReviewEdit)
     }.map { action -> keymap.labelWithShortcut(readinessName(action), action) }
 
     /** `F3` is a toggle, but the readiness list names what is open: Review mode. */
     private fun readinessName(action: JewelAction): String =
-        if (action == StudioActions.ReviewInspect) "Review Mode" else action.title
+        if (action == StudioActions.SwitchReviewEdit) "Review Mode" else action.title
 
     /** Detaches the timeline into its own window, or docks it back in the main window (`F6`). */
     fun toggleDetachedTimeline() {

@@ -313,8 +313,8 @@ class ReviewStageCoordinator : ReviewStageBridge {
         internal set
 
     /**
-     * Studio's command gate, so the Review window's own `F3` binding and View ▸ Review Inspect's
-     * accelerator toggle inspect mode once per press; `null` runs the binding directly.
+     * Studio's command gate, so one `F3` press runs the Review window's own binding at most once;
+     * `null` runs the binding directly.
      */
     var commandGate: StudioCommandGate? = null
 
@@ -327,7 +327,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
     /** Toggles inspect mode (or runs [keyboardToggleOverride]) from a key binding, through [commandGate]. */
     fun toggleInspectModeFromKeyboard() {
         val toggle = keyboardToggleOverride ?: { inspectModeEnabled = !inspectModeEnabled }
-        commandGate?.run(StudioActions.ReviewInspect.id, StudioCommandGate.Origin.Keyboard, toggle) ?: toggle()
+        commandGate?.run(StudioActions.SwitchReviewEdit.id, StudioCommandGate.Origin.Keyboard, toggle) ?: toggle()
     }
 
     override fun registerTarget(

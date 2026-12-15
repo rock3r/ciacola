@@ -140,9 +140,10 @@ internal fun BoxScope.ReviewHudToolbar(
             onToggle = onToggleInspectMode,
             testTag = "ciacola-hud-toggle-inspect",
             tooltip = {
+                // Inspect has no key: F3 switches between Review and Edit, not Inspect.
                 ShortcutTooltipContent(
-                    "Toggle Inspect Mode",
-                    keymap.shortcutText(StudioActions.ReviewInspect),
+                    "Inspect",
+                    shortcut = null,
                     detail = "Or $reviewClickModifierLabel any slide element",
                 )
             },

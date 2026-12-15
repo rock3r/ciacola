@@ -18,7 +18,7 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
  * - A clicker's start button: `F5` / `Shift+F5`, or `⌘⏎` / `Ctrl+Enter` when its Next button is held.
  *   It toggles between Present and Edit and works even while a text field has focus, unless a
  *   focused editor binds `⌘⏎` to save.
- * - `F2` Presenter View, `F3` Review Inspect, `F4` Review Panel, `F9` / `F6` docked or detached
+ * - `F2` Presenter View, `F3` Switch Between Review and Edit, `F4` Review Panel, `F9` / `F6` docked or detached
  *   timeline, `F7` Deck Theme, `F8` Issues (each also on an `⌥⌘` chord on macOS), `⌥⌘I` / `Ctrl+Alt+I`
  *   Inspector, the Overview, Keyboard Shortcuts, Add Build Step, Add Transition and the slide
  *   operations (Edit mode only),
@@ -72,7 +72,7 @@ private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> =
         it.switchMode(if (it.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
     },
     command(StudioActions.PresenterView) { it.onTogglePresenter?.invoke() },
-    command(StudioActions.ReviewInspect) { it.onToggleReviewInspect?.invoke() },
+    command(StudioActions.SwitchReviewEdit) { it.onToggleReviewInspect?.invoke() },
     command(StudioActions.ReviewPanel) { it.onToggleReviewPanel?.invoke() },
     command(StudioActions.Timeline) { it.toggleStudioTimeline() },
     command(StudioActions.DetachedTimeline) { it.toggleDetachedTimeline() },
