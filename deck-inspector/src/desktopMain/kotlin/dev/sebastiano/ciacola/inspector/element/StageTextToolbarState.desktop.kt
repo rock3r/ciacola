@@ -48,6 +48,12 @@ internal interface InPlaceFormatTarget {
     /** Applies [format] to the selection, or to the whole text when nothing is selected. One undo step. */
     fun apply(format: TextFormat)
 
+    /** Turns the deck mark [style] on or off over the selection ([StageTextMarks]). One undo step. */
+    fun toggleMark(style: String)
+
+    /** Whether a deck mark of [style] covers the selection ([StageTextMarks]). */
+    fun markOn(style: String): Boolean
+
     /** The pending style for [toggle] at the caret, or `null` when typing there keeps the text's style. */
     fun pendingAt(toggle: TextFormatToggle): Boolean?
 
@@ -155,10 +161,23 @@ internal class StageTextToolbarState(val controller: DocumentElementInspectorCon
         val target = editor
         if (target != null) target.apply(format) else StageTextFormatOps.applyToBlock(controller, format)
     }
+
+    /** Toggles the deck mark [style]: over the editor's selection, or over the whole selected element. One undo step. */
+    fun toggleMark(style: String) {
+        val target = editor
+        if (target != null) target.toggleMark(style) else StageTextMarks.toggleBlock(controller, style)
+    }
+
+    /** Whether a deck mark of [style] covers the editor's selection, or any of the selected element's text. */
+    fun markOn(style: String): Boolean {
+        editor?.let { return it.markOn(style) }
+        val id = StageTextFormatOps.blockTargetId(controller) ?: return false
+        return StageTextMarks.isOn(controller, id, style, 0, 0)
+    }
 }
 
 /** The pickers of the floating text toolbar, in toolbar order. */
-internal enum class TextToolbarPicker { Style, Font, Size, Color, Overflow }
+internal enum class TextToolbarPicker { Style, Font, Size, Color, Marks, Overflow }
 
 /**
  * The toolbars on screen, one per element controller, so a host's keymap bindings (Studio's Story

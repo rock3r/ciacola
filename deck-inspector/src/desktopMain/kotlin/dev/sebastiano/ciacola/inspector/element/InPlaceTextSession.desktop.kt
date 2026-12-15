@@ -13,15 +13,20 @@ import dev.sebastiano.ciacola.document.TextRoleBase
  * One format edit made while editing text on the stage: [format] on `[start, end)` of [text], the
  * session's text after its first [afterEdits] recorded edits. [role] is what the block inherits from
  * its theme role, so bold and italic toggle against the weight and slant that are really drawn.
+ * A deck mark toggle has [mark] instead of a [format].
  */
 data class InlineFormatStep(
     val afterEdits: Int,
     val text: String,
     val start: Int,
     val end: Int,
-    val format: TextFormat,
+    val format: TextFormat?,
     val role: TextRoleBase,
+    val mark: InlineMarkToggle? = null,
 )
+
+/** A deck mark of [style] turned on or off over a step's range: see [StageTextMarks]. */
+data class InlineMarkToggle(val style: String, val on: Boolean)
 
 /**
  * The working copy of an in-place text session (#162): the text edits and format edits made so far,
@@ -118,6 +123,18 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         push(undoStack, Snapshot(text, selection, recordedEdits.toList(), formatSteps.toList()))
         redoStack.clear()
         formatSteps += InlineFormatStep(recordedEdits.size, text, start, end, format, role)
+        endBurst()
+        version++
+    }
+
+    /**
+     * Records turning the [style] mark on or off ([on]) over `[start, end)` of [text] as its own undo
+     * step. An empty range stands for the whole text.
+     */
+    fun mark(text: String, selection: TextRange, start: Int, end: Int, style: String, on: Boolean, role: TextRoleBase) {
+        push(undoStack, Snapshot(text, selection, recordedEdits.toList(), formatSteps.toList()))
+        redoStack.clear()
+        formatSteps += InlineFormatStep(recordedEdits.size, text, start, end, null, role, InlineMarkToggle(style, on))
         endBurst()
         version++
     }

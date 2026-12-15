@@ -252,10 +252,15 @@ internal fun DocumentStageInPlaceTextEditor(
         state.edit { selection = TextRange(range.start.coerceIn(0, length), range.end.coerceIn(0, length)) }
     }
 
-    fun commitAndMark(style: String) {
-        val selection = state.selection
-        finish()
-        DocumentMarkOps.addMark(controller, style, editingNodeId, selection.min, selection.max)
+    // A deck mark over the selection (the whole text at a collapsed caret): on, or off when one covers it. One session step.
+    fun toggleMarkOnSelection(style: String) {
+        flushPreview()
+        val payload = controller.inlineEditingPayload() ?: return
+        val text = state.text.toString()
+        if (payload.value.plainText != text) return
+        val sel = heldSelection ?: state.selection
+        val on = !StageTextMarks.isOn(controller, editingNodeId, style, sel.min, sel.max)
+        session.mark(text, sel, sel.min, sel.max, style, on, role(payload))
     }
 
     // Any way out of the session (a slide or node change, a mode switch) first writes the last keystroke.
@@ -293,6 +298,8 @@ internal fun DocumentStageInPlaceTextEditor(
                 override val revision: Int get() = session.version
                 override fun toggle(toggle: TextFormatToggle) = toggleSelection(toggle)
                 override fun apply(format: TextFormat) = applyFormat(format)
+                override fun toggleMark(style: String) = toggleMarkOnSelection(style)
+                override fun markOn(style: String): Boolean = selection.let { StageTextMarks.isOn(controller, editingNodeId, style, it.min, it.max) }
                 override fun pendingAt(toggle: TextFormatToggle): Boolean? = selection.let { session.pendingAt(toggle, it.start).takeIf { _ -> it.collapsed } }
                 override fun pendingValue(kind: Class<out TextFormat>): TextFormat? =
                     selection.let { session.pendingValueAt(kind, it.start).takeIf { _ -> it.collapsed } }
@@ -410,8 +417,8 @@ internal fun DocumentStageInPlaceTextEditor(
                         // that opened the editor stays held without typing into it.
                         .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease) { replaceSelection("\n") }
                         .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::finish)
-                        .shortcut(StudioActions.AddHighlight, repeatPolicy = OnceUntilRelease) { commitAndMark(MarkStyles.HIGHLIGHTER) }
-                        .shortcut(StudioActions.AddUnderline, repeatPolicy = OnceUntilRelease) { commitAndMark(MarkStyles.UNDERLINE) }
+                        .shortcut(StudioActions.AddHighlight, repeatPolicy = OnceUntilRelease) { toggleMarkOnSelection(MarkStyles.HIGHLIGHTER) }
+                        .shortcut(StudioActions.AddUnderline, repeatPolicy = OnceUntilRelease) { toggleMarkOnSelection(MarkStyles.UNDERLINE) }
                         .shortcut(StudioActions.ToggleBold, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Bold) }
                         .shortcut(StudioActions.ToggleItalic, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Italic) }
                         .shortcut(StudioActions.ToggleTextUnderline, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Underline) }

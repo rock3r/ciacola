@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckStructureEdits
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MarkEdits
 import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
 import dev.sebastiano.ciacola.document.TextPayload
@@ -137,6 +138,7 @@ internal fun applyInlineRangeEditsToDocument(
  * step, as a typing-only "All builds" edit does. Each format edit is replayed on every step's own
  * formatting ([RichTextFormatEdits.formatTextNodeOnAllBeats]), so only the attribute and the
  * characters the user chose spread, and values that one build step sets for itself stay there.
+ * A mark toggle adds or removes `mark` elements ([MarkEdits.setMark]) on the text as it was then.
  */
 internal fun applyInlineSessionToDocument(
     doc: DeckDocument,
@@ -181,10 +183,14 @@ internal fun applyInlineSessionToDocument(
     }
     for (step in formats) {
         textTo(step.text, step.afterEdits)
-        current = if (allBuilds) {
-            RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, step.format, stepRoles)
-        } else {
-            RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, step.format, step.role)
+        val mark = step.mark
+        val format = step.format
+        current = when {
+            // A mark is its own element: one mark serves every build step. The text edits after it remap it.
+            mark != null -> MarkEdits.setMark(current, slideId, nodeId, mark.style, step.start, step.end, mark.on, beat) ?: current
+            format == null -> current
+            allBuilds -> RichTextFormatEdits.formatTextNodeOnAllBeats(current, slideId, nodeId, step.text, step.start, step.end, format, stepRoles)
+            else -> RichTextFormatEdits.formatTextNode(current, slideId, nodeId, beat, step.start, step.end, format, step.role)
         }
     }
     textTo(finalText, edits.size)
