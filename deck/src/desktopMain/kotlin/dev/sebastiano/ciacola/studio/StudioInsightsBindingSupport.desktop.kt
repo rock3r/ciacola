@@ -62,8 +62,8 @@ fun rememberStudioInsightsController(
 
 /**
  * Remembers the Issues window with its audit, cancel and copy-error feedback wired to Insights, and
- * its shown state and toggle wired to [workspace]. The window takes them as arguments, so Studio's
- * root does not set them on the window while composing (#228).
+ * its Insights Settings item wired to [workspace]. The window takes them as arguments, so Studio's
+ * root does not set them on the window while composing (#228). View ▸ Issues shows and hides it.
  */
 @Composable
 fun rememberStudioDeckLintWindow(
@@ -81,8 +81,6 @@ fun rememberStudioDeckLintWindow(
     isDarkProvider = isDarkProvider,
     currentSlideIndexProvider = currentSlideIndexProvider,
     onJumpToIssue = onJumpToIssue,
-    isLinterShownProvider = { workspace.isLinterVisible },
-    onToggleLinter = { workspace.toggleDeckLinter() },
     commandBindings = commandBindings,
     onExternalCheckDeck = { scope -> insightsController.checkDeck(scope) },
     onExternalCheckSlide = { scope, slideIndex -> insightsController.checkSlide(scope, slideIndex) },

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,14 +24,19 @@ import androidx.compose.ui.window.setContent
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorWindow
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
+import dev.sebastiano.ciacola.theme.ReducedMotionMode
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import java.awt.event.InputEvent
 import javax.swing.JMenu
 import javax.swing.JMenuBar
 import javax.swing.JMenuItem
+import javax.swing.KeyStroke
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -216,5 +222,82 @@ class StudioMenuShortcutsTest {
         onNodeWithTag("stage").performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.D) } }
         waitForIdle()
         assertEquals(before + 2, assertNotNull(ws.elementController.activeSlide()).nodes.size)
+    }
+
+    @Test
+    fun theThemeAndLinterMenusLeaveTheirPanelAndLoopTogglesToView() = runComposeUiTest {
+        val ws = workspace()
+        var loopToggles = 0
+        var motionMode = ReducedMotionMode.System
+        val menuActions = StudioMenuActions(
+            onOpenDeck = {},
+            onExportPdf = {},
+            onExportVideo = {},
+            onExportSlideImage = {},
+            isExporting = false,
+            reducedMotion = false,
+            onToggleReducedMotion = {},
+            ambientLoopsPaused = false,
+            onToggleAmbientLoopsPaused = { loopToggles++ },
+        )
+        val lintWindow = DocumentDeckLintWindow(controller = ws.lintController)
+        val themeWindow = DocumentThemeInspectorWindow(controller = ws.themeController, onSelectMotionMode = { motionMode = it })
+        val realSections = StudioMenuSections(
+            stageWindowItems = {},
+            deckItems = {},
+            showItems = {},
+            timelineItems = {},
+            reviewItems = {},
+            themeItems = { with(themeWindow) { Menu() } },
+            linterItems = { with(lintWindow) { Menu() } },
+            insightsSettingsItem = {},
+            inspectorTabItems = {},
+        )
+        val bar = JMenuBar()
+        setContent {
+            ws.timelineWindow = rememberDocumentTimelineWindow(controller = ws.timelineController, initialDocked = true)
+            val parent = rememberCompositionContext()
+            DisposableEffect(Unit) {
+                val composition = bar.setContent(parent) { StudioMenus(ws, menuActions, realSections) }
+                onDispose { composition.dispose() }
+            }
+        }
+        waitForIdle()
+        val all = (0 until bar.menuCount).flatMap { items(bar.getMenu(it)) }
+        val titles = all.map { it.second.text }
+        val repeated = titles.groupBy { it }.filterValues { it.size > 1 }.keys
+        assertTrue(repeated.isEmpty(), "Each command has one menu item, with the Theme and Linter menus in: $repeated in $titles")
+
+        // The Linter menu keeps its checks; showing the panel is View ▸ Issues.
+        val linter = all.filter { it.first.startsWith("Deck ▸ Linter ▸ ") }.map { it.second.text }
+        assertTrue(linter.isNotEmpty() && linter.none { "Linter" in it || "Issues" in it }, "Linter lists only its checks: $linter")
+        val issues = bar.item("View", StudioActions.Issues.title)
+        val issuesKey = assertNotNull(ws.keymap.strokeFor(StudioActions.Issues), "Issues has a registry key")
+        var modifiers = 0
+        if (issuesKey.ctrl) modifiers = modifiers or InputEvent.CTRL_DOWN_MASK
+        if (issuesKey.meta) modifiers = modifiers or InputEvent.META_DOWN_MASK
+        if (issuesKey.alt) modifiers = modifiers or InputEvent.ALT_DOWN_MASK
+        if (issuesKey.shift) modifiers = modifiers or InputEvent.SHIFT_DOWN_MASK
+        val expected = KeyStroke.getKeyStroke(issuesKey.key.nativeKeyCode, modifiers)
+        assertEquals(expected, issues.accelerator, "View ▸ Issues shows the registry key")
+        assertTrue(issues.isEnabled)
+        assertFalse(ws.issuesDockOpen)
+        runOnIdle { issues.doClick() }
+        waitForIdle()
+        assertTrue(ws.issuesDockOpen, "View ▸ Issues opens the Issues panel")
+
+        // Pause Ambient Loops is only in View, with the registry action's title.
+        val loops = all.filter { it.second.text == StudioActions.PauseAmbientLoops.title }
+        assertEquals(listOf("View ▸ ${StudioActions.PauseAmbientLoops.title}"), loops.map { it.first })
+        runOnIdle { loops.single().second.doClick() }
+        waitForIdle()
+        assertEquals(1, loopToggles, "View ▸ Pause Ambient Loops runs its action once")
+
+        // The motion setting stays in Theme ▸ Motion, named apart from View ▸ Reduced Motion.
+        val motion = all.filter { it.first.startsWith("Deck ▸ Theme ▸ Motion ▸ ") }.map { it.second.text }
+        assertEquals(listOf("Follow System (Full)", "Always Full Motion", "Always Reduced Motion"), motion)
+        runOnIdle { bar.item("Deck", "Always Reduced Motion").doClick() }
+        waitForIdle()
+        assertEquals(ReducedMotionMode.Reduced, motionMode)
     }
 }

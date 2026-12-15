@@ -830,16 +830,14 @@ private fun ThemePalettesEditorSection(
 
 /**
  * Standalone [EaselWindow] hosting [DocumentThemeInspectorUi] (`F7`) and the `Theme` menu bar
- * (document theme selector + reduced motion & ambient loop controls).
+ * (document theme selector and the motion setting).
  */
 class DocumentThemeInspectorWindow(
     controller: DocumentThemeInspectorController,
     isDarkProvider: () -> Boolean = { true },
     currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
     systemReducedMotionProvider: () -> Boolean = { false },
-    ambientLoopsPausedProvider: () -> Boolean = { false },
     onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
-    onToggleAmbientLoopsPaused: (Boolean) -> Unit = {},
     isEditorShownProvider: () -> Boolean = { false },
     onToggleEditor: () -> Unit = {},
     onPickDeckFileToCopyThemes: (() -> Path?)? = null,
@@ -853,10 +851,7 @@ class DocumentThemeInspectorWindow(
     var currentMotionModeProvider: () -> ReducedMotionMode by
         mutableStateOf(currentMotionModeProvider, referentialEqualityPolicy())
     var systemReducedMotionProvider: () -> Boolean by mutableStateOf(systemReducedMotionProvider, referentialEqualityPolicy())
-    var ambientLoopsPausedProvider: () -> Boolean by mutableStateOf(ambientLoopsPausedProvider, referentialEqualityPolicy())
     var onSelectMotionMode: (ReducedMotionMode) -> Unit by mutableStateOf(onSelectMotionMode, referentialEqualityPolicy())
-    var onToggleAmbientLoopsPaused: (Boolean) -> Unit by
-        mutableStateOf(onToggleAmbientLoopsPaused, referentialEqualityPolicy())
     var isEditorShownProvider: () -> Boolean by mutableStateOf(isEditorShownProvider, referentialEqualityPolicy())
     var onToggleEditor: () -> Unit by mutableStateOf(onToggleEditor, referentialEqualityPolicy())
     var onPickDeckFileToCopyThemes: (() -> Path?)? by mutableStateOf(onPickDeckFileToCopyThemes, referentialEqualityPolicy())
@@ -880,28 +875,23 @@ class DocumentThemeInspectorWindow(
         Separator()
         Menu("Motion") {
             val motionMode = currentMotionModeProvider()
-            val sysLabel = if (systemReducedMotionProvider()) "System (Reduced)" else "System (Full)"
+            // The setting behind View ▸ Reduced Motion, which flips between the two "Always" choices.
+            // Pause Ambient Loops is View ▸ Pause Ambient Loops; each command has one menu item.
+            val sysLabel = if (systemReducedMotionProvider()) "Follow System (Reduced)" else "Follow System (Full)"
             RadioButtonItem(
                 text = sysLabel,
                 selected = motionMode == ReducedMotionMode.System,
                 onClick = { onSelectMotionMode(ReducedMotionMode.System) },
             )
             RadioButtonItem(
-                text = "Full Motion",
+                text = "Always Full Motion",
                 selected = motionMode == ReducedMotionMode.Full,
                 onClick = { onSelectMotionMode(ReducedMotionMode.Full) },
             )
             RadioButtonItem(
-                text = "Reduced Motion",
+                text = "Always Reduced Motion",
                 selected = motionMode == ReducedMotionMode.Reduced,
                 onClick = { onSelectMotionMode(ReducedMotionMode.Reduced) },
-            )
-            Separator()
-            val paused = ambientLoopsPausedProvider()
-            CheckboxItem(
-                text = "Pause Ambient Loops",
-                checked = paused,
-                onCheckedChange = { onToggleAmbientLoopsPaused(it) },
             )
         }
         // The Theme & Palette inspector is View ▸ Deck Theme, with its keys.
@@ -925,9 +915,7 @@ fun rememberDocumentThemeInspectorWindow(
     isDarkProvider: () -> Boolean = { true },
     currentMotionModeProvider: () -> ReducedMotionMode = { ReducedMotionMode.System },
     systemReducedMotionProvider: () -> Boolean = { false },
-    ambientLoopsPausedProvider: () -> Boolean = { false },
     onSelectMotionMode: (ReducedMotionMode) -> Unit = {},
-    onToggleAmbientLoopsPaused: (Boolean) -> Unit = {},
     isEditorShownProvider: () -> Boolean = { false },
     onToggleEditor: () -> Unit = {},
     onPickDeckFileToCopyThemes: (() -> Path?)? = null,
@@ -939,9 +927,7 @@ fun rememberDocumentThemeInspectorWindow(
             isDarkProvider = isDarkProvider,
             currentMotionModeProvider = currentMotionModeProvider,
             systemReducedMotionProvider = systemReducedMotionProvider,
-            ambientLoopsPausedProvider = ambientLoopsPausedProvider,
             onSelectMotionMode = onSelectMotionMode,
-            onToggleAmbientLoopsPaused = onToggleAmbientLoopsPaused,
             isEditorShownProvider = isEditorShownProvider,
             onToggleEditor = onToggleEditor,
             onPickDeckFileToCopyThemes = onPickDeckFileToCopyThemes,
@@ -954,9 +940,7 @@ fun rememberDocumentThemeInspectorWindow(
         write(isDarkProvider) { window.isDarkProvider = it }
         write(currentMotionModeProvider) { window.currentMotionModeProvider = it }
         write(systemReducedMotionProvider) { window.systemReducedMotionProvider = it }
-        write(ambientLoopsPausedProvider) { window.ambientLoopsPausedProvider = it }
         write(onSelectMotionMode) { window.onSelectMotionMode = it }
-        write(onToggleAmbientLoopsPaused) { window.onToggleAmbientLoopsPaused = it }
         write(isEditorShownProvider) { window.isEditorShownProvider = it }
         write(onToggleEditor) { window.onToggleEditor = it }
         write(onPickDeckFileToCopyThemes) { window.onPickDeckFileToCopyThemes = it }
