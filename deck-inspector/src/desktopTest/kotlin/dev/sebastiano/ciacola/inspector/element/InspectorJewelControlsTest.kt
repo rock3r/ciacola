@@ -2,9 +2,6 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -13,6 +10,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyDescendant
@@ -29,6 +27,7 @@ import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -37,7 +36,8 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
-import dev.sebastiano.ciacola.inspector.design.InspectorSegmented
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorUi
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -209,29 +209,61 @@ class InspectorJewelControlsTest {
     }
 
     @Test
-    fun theDeckThemeSegmentedAdapterIsAJewelSegmentedControl() = runComposeUiTest {
-        var chosen by mutableStateOf("stageDark")
+    fun theDeckThemeBasePresetIsAJewelSegmentedControl() = runComposeUiTest {
+        // One theme: the Deck Theme inspector shows its Base preset row.
+        val store = DeckDocumentStore(
+            DeckDocument(
+                id = "base-preset",
+                title = "Base preset",
+                defaultTheme = "dark",
+                themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+                slides = listOf(SlideSpec(id = "s1")),
+            ),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        val controller = DocumentThemeInspectorController(store)
         setKeymapContent {
-            CiacolaJewelTheme(isDark = false) {
-                Box(Modifier.size(300.dp, 60.dp)) {
-                    InspectorSegmented(
-                        options = listOf("stageDark", "keynoteLight"),
-                        selected = chosen,
-                        label = { if (it == "stageDark") "Dark" else "Light" },
-                        testTag = { "preset-$it" },
-                        onSelect = { chosen = it },
-                    )
-                }
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(420.dp, 900.dp)) { DocumentThemeInspectorUi(controller = controller) }
             }
         }
         waitForIdle()
-        segment("preset-stageDark").assertIsSelected()
-        segmentsHolding("preset-stageDark").requestFocus()
+        val dark = "ciacola-doc-theme-preset-stageDark"
+        val light = "ciacola-doc-theme-preset-keynoteLight"
+        fun preset(): String = store.document.themes.getValue("dark").preset
+        segment(dark).assertIsSelected()
+        segment(light).assertIsNotSelected()
+        // The selection is in the semantics, never in a segment's name.
+        for (tag in listOf(dark, light)) {
+            val names = segment(tag).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
+            assertTrue(names.none { it.contains("selected", ignoreCase = true) }, "$tag names: $names")
+        }
+
+        // Focus goes to the whole control (one Tab stop) and changes no selection, so the focus
+        // outline and the selected segment are two different things.
+        segmentsHolding(dark).requestFocus()
         waitForIdle()
-        segmentsHolding("preset-stageDark").performKeyInput { pressKey(Key.DirectionRight) }
+        segmentsHolding(dark).assertIsFocused()
+        segment(dark).assertIsSelected()
+        segment(light).assertIsNotSelected()
+        assertEquals("stageDark", preset())
+
+        // The arrows move the selection inside the control.
+        segmentsHolding(dark).performKeyInput { pressKey(Key.DirectionRight) }
         waitForIdle()
-        assertEquals("keynoteLight", chosen)
-        segment("preset-keynoteLight").assertIsSelected()
-        segment("preset-stageDark").assertIsNotSelected()
+        assertEquals("keynoteLight", preset())
+        segment(light).assertIsSelected()
+        segment(dark).assertIsNotSelected()
+        segmentsHolding(dark).performKeyInput { pressKey(Key.DirectionLeft) }
+        waitForIdle()
+        assertEquals("stageDark", preset())
+        segment(dark).assertIsSelected()
+
+        // A click picks a preset too.
+        segment(light).performClick()
+        waitForIdle()
+        assertEquals("keynoteLight", preset())
+        segment(light).assertIsSelected()
+        segment(dark).assertIsNotSelected()
     }
 }

@@ -271,13 +271,17 @@ fun DocumentThemeInspectorUi(
             if (visibility.showBasePreset) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Base", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor())
-                    InspectorSegmented(
+                    // Jewel's segmented control (#152): one Tab stop, and the arrows pick the preset.
+                    InspectorChoiceControl(
                         options = listOf("stageDark", "keynoteLight"),
                         selected = listOf("stageDark", "keynoteLight").firstOrNull { themeSpec.preset.equals(it, ignoreCase = true) },
                         label = ::themePresetLabel,
-                        testTag = { "ciacola-doc-theme-preset-$it" },
                         onSelect = { controller.setThemePreset(it) },
                         modifier = Modifier.width(140.dp),
+                        tag = { "ciacola-doc-theme-preset-$it" },
+                        textStyle = inspectorBodyStyle(),
+                        segmentedButtonStyle = rememberInspectorRowSegmentedStyle(),
+                        tagSegmentsForWindowTests = true,
                     )
                 }
             }
