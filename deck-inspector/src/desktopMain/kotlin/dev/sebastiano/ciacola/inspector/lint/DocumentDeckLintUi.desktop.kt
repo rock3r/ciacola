@@ -351,7 +351,8 @@ private fun IssuesPanelRoot(
                                         onJumpToIssue?.invoke(issue)
                                     },
                                     fixDescription = row.fixDescription,
-                                    onFix = { controller.fixIssue(issue) },
+                                    fixes = row.fixes,
+                                    onFix = { fixId -> controller.fixIssue(issue, fixId) },
                                     onSendToReview = onSendToReview?.let { handler ->
                                         { editBeforeSending ->
                                             controller.selectedIssueId = issue.id
@@ -675,7 +676,8 @@ private fun LintIssueRow(
     altModifierHeldProvider: () -> Boolean,
     onShow: () -> Unit,
     fixDescription: String?,
-    onFix: () -> Unit,
+    fixes: List<LintFixOption>,
+    onFix: (fixId: String) -> Unit,
     onSendToReview: ((editBeforeSending: Boolean) -> Unit)?,
     hidden: Boolean = false,
     onHide: () -> Unit,
@@ -699,10 +701,11 @@ private fun LintIssueRow(
     var actionChildFocused by remember { mutableStateOf(false) }
     var menuExpanded by remember(issue.id) { mutableStateOf(false) }
     var menuAltHeld by remember(issue.id) { mutableStateOf(false) }
+    var fixMenuExpanded by remember(issue.id) { mutableStateOf(false) }
     val moreInteraction = remember { MutableInteractionSource() }
     val moreFocused by moreInteraction.collectIsFocusedAsState()
     // Row actions (`Show`, `Fix`, `⋯`) appear only for the hovered, selected or focused row.
-    val revealOptionalActions = rowHovered || selected || rowFocused || actionChildFocused || moreFocused || menuExpanded
+    val revealOptionalActions = rowHovered || selected || rowFocused || actionChildFocused || moreFocused || menuExpanded || fixMenuExpanded
 
     val contextItems: () -> List<ContextMenuItem> = {
         buildList {
@@ -718,8 +721,11 @@ private fun LintIssueRow(
             } else if (isInsight) {
                 add(ContextMenuItem("Hide") { onHide() })
             }
-            if (fixDescription != null) {
-                add(ContextMenuItem("Fix") { onFix() })
+            // One fix reads `Fix`; several are listed by name.
+            if (fixes.size == 1) {
+                add(ContextMenuItem("Fix") { onFix(fixes.single().id) })
+            } else {
+                fixes.forEach { fix -> add(ContextMenuItem(fix.label) { onFix(fix.id) }) }
             }
             add(ContextMenuItem("Show on slide") { onShow() })
         }
@@ -749,14 +755,19 @@ private fun LintIssueRow(
                 )
             }
         }
-        if (fixDescription != null && revealOptionalActions) {
-            InspectorTooltip(fixDescription) {
-                LintRowButton(
-                    label = "Fix",
-                    testTag = "ciacola-doc-lint-fix-${issue.id}",
-                    onFocusedChanged = { actionChildFocused = it },
-                    onClick = onFix,
-                )
+        if (fixDescription != null && fixes.isNotEmpty() && revealOptionalActions) {
+            Box {
+                InspectorTooltip(fixDescription) {
+                    LintRowButton(
+                        label = "Fix",
+                        testTag = "ciacola-doc-lint-fix-${issue.id}",
+                        onFocusedChanged = { actionChildFocused = it },
+                        onClick = { if (fixes.size == 1) onFix(fixes.single().id) else fixMenuExpanded = !fixMenuExpanded },
+                    )
+                }
+                if (fixMenuExpanded) {
+                    LintFixMenu(issue.id, fixes, onDismiss = { fixMenuExpanded = false }, onFix = onFix)
+                }
             }
         }
         if (hidden) {
@@ -903,6 +914,36 @@ private fun LintIssueRow(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { actions() }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The `Fix` menu of an issue with more than one fix: each fix by name, as in IntelliJ's quick-fix list. */
+@Composable
+private fun LintFixMenu(issueId: String, fixes: List<LintFixOption>, onDismiss: () -> Unit, onFix: (String) -> Unit) {
+    PopupMenu(
+        onDismissRequest = {
+            onDismiss()
+            true
+        },
+        horizontalAlignment = Alignment.Start,
+        popupProperties = PopupProperties(focusable = true),
+        modifier = Modifier.widthIn(min = 190.dp).testTag("ciacola-doc-lint-fix-menu-$issueId"),
+    ) {
+        fixes.forEach { fix ->
+            selectableItem(
+                selected = false,
+                onClick = {
+                    onDismiss()
+                    onFix(fix.id)
+                },
+            ) {
+                Text(
+                    text = fix.label,
+                    style = JewelTheme.typography.regular,
+                    modifier = Modifier.testTag("ciacola-doc-lint-fix-option-${fix.id}-$issueId"),
+                )
             }
         }
     }

@@ -62,6 +62,8 @@ data class DocumentLintIssue(
     val detail: String,
     val stageBounds: Rect = Rect.Zero,
     val evaluatedContentFingerprint: String? = null,
+    /** Ids of the quick fixes this issue offers beyond its code's own (see [lintFixOptions]), best first. */
+    val fixes: List<String> = emptyList(),
 )
 
 @Immutable

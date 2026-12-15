@@ -60,6 +60,7 @@ import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.isWidthlessTextBox
 import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
@@ -315,9 +316,10 @@ internal fun DocumentStackChildrenLayout(
                 desc.settledNode
             }
             val frame = resolvedNode.frame
-            val hasExplicitPos = frame?.x != null || frame?.y != null
-            val xPx = (frame?.x ?: 0.0).roundToInt()
-            val yPx = (frame?.y ?: 0.0).roundToInt()
+            val position = frame.explicitPosition
+            val hasExplicitPos = position != null
+            val xPx = (position?.x ?: 0.0).roundToInt()
+            val yPx = (position?.y ?: 0.0).roundToInt()
             val wPx = frame?.w?.roundToInt()?.coerceAtLeast(0)
             val hPx = resolvedNode.layoutFrameHeight?.roundToInt()?.coerceAtLeast(0)
 
