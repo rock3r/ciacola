@@ -144,7 +144,7 @@ In Studio, the inspector's Zoom section edits a zoom node's Target, Shows (first
 
 ## 3. `NodeSpec` & Payloads
 
-Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, `chart`, or `mark`).
+Every `NodeSpec` has `id: String` (unique within the slide or document) and **exactly one** payload object (`text`, `code`, `shape`, `image`, `connector`, `specimen`, `stack`, `row`, `column`, `loupe`, `particles`, `zoom`, `chart`, `mark`, or `table`).
 
 A node may also carry `name: String?`, the author's name for the element (`"name": "Key line"`). Studio shows it in the Layers tree, and wherever else it names the element, instead of the name it makes from the content. A blank or missing `name` falls back to that content name. Studio writes it with the Layers tree's **Rename** (`Shift+F6`). It is not an id: it need not be unique, and nothing refers to a node by its name.
 
@@ -302,6 +302,14 @@ Common layout/transform properties on `NodeSpec`:
     - Lint warnings. A broken mark draws nothing and never stops the deck. `MARK_UNKNOWN_ANCHOR`: no node with the `anchor` id is on the slide. `MARK_ANCHOR_NOT_TEXT`: the anchor is not a `text` node. `MARK_RANGE_INVALID`: the range is empty, inverted or starts past the text; a range whose `end` only runs past the text is clamped and still draws. `MARK_UNKNOWN_STYLE` and `MARK_UNKNOWN_SHAPE`: a value this version does not know. `MARK_IN_FLOW_CONTAINER`: the mark sits in a `row` or `column`, where it would take a slot; keep marks at the top level of the slide.
     - Studio: select a text and use **Add Highlight** or **Add Underline** (Stage menu, context menu or keyboard). While you edit the text inline, the same commands mark the selected characters. Otherwise they mark the whole text, and the inspector's From and To fields set the range.
     - A worked example (a highlighter that wraps across lines and two underlines, each on its own beat) lives in [`docs/decks/text-marks.deck.json`](decks/text-marks.deck.json).
+13. **`table` (`TablePayload`)**: a grid of text cells. `{ "rows": [["Build", "Time"], ["Gradle", "41 s"]] }`
+    - `rows` holds the cells row by row. A row with fewer cells than the widest row has empty cells at its end.
+    - `headerRows` (default `1`) and `headerColumns` (default `0`) mark header cells, drawn in bold on `headerFill`. `columnWidths` sets relative column widths (equal when empty). `columnAlign` sets `"start"` (default), `"center"` or `"end"` per column. `textSize` is the cell text size in slide units (default `28`). `banded: true` fills every second body row with `bandFill`.
+    - Colours are theme tokens or hex. Each one defaults to a theme role, so a table reads in light and dark themes: `textColor` is `foreground`, `headerFill` is `surface`, `bandFill` is `surface` at half opacity and `lineColor` (the rules between rows) is `border`.
+    - Every row has the same height, the frame height divided by the number of rows. Text is centred vertically, wraps, and ends with an ellipsis when it does not fit. Cell text is drawn as text, so PDF export keeps it selectable.
+    - A `change` build that sets `table` shows the new cells when it starts. `set` is a merge patch, so give the complete new `rows` list.
+    - Lint warnings, on the table as authored and as each `change` leaves it: `TABLE_EMPTY`, `TABLE_RAGGED`, `TABLE_COLUMNS_LENGTH`, `TABLE_BAD_WIDTH`, `TABLE_HEADER_RANGE`, `TABLE_BAD_TEXT_SIZE`, `TABLE_BAD_COLOR` and `TABLE_ROWS_TOO_TIGHT` (the frame gives a row less height than one line of text). The design, colours and lint rules are in [Tables](TABLES.md).
+    - A worked example (a build-time table that fades in) is the last slide of [`docs/decks/charts.deck.json`](decks/charts.deck.json).
 
 ---
 

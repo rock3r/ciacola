@@ -116,6 +116,7 @@ fun nodeTypeLabel(node: NodeSpec): String = when {
     node.loupe != null -> "Loupe"
     node.particles != null -> "Particles"
     node.zoom != null -> "Zoom"
+    node.table != null -> "Table"
     else -> "Element"
 }
 
@@ -161,6 +162,9 @@ fun contentDisplayName(node: NodeSpec, specimenLabel: String? = null): String {
     }
     if (node.particles != null) {
         return "Particles"
+    }
+    node.table?.let { table ->
+        return if (table.rows.isEmpty()) "Table" else "Table · ${table.rows.size} × ${table.columnCount}"
     }
     node.specimen?.let { specimenPayload ->
         val explicit = specimenLabel?.trim()?.takeIf { it.isNotEmpty() }

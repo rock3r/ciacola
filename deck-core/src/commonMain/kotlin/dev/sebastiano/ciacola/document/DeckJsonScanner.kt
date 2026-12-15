@@ -42,6 +42,10 @@ internal object DeckJsonScanner {
             "preRollMs", "beatMs", "stillMs", "clip", "look", "emitters", "fields", "physics",
         ),
         NodeKind.Chart to setOf("type", "categories", "series", "colors", "labelSize"),
+        NodeKind.Table to setOf(
+            "rows", "headerRows", "headerColumns", "columnWidths", "columnAlign", "textSize", "banded",
+            "textColor", "headerFill", "bandFill", "lineColor",
+        ),
         NodeKind.Mark to setOf(
             "anchor", "start", "end", "style", "color", "opacity", "shape", "extent", "padding", "thickness", "offset", "seed",
         ),

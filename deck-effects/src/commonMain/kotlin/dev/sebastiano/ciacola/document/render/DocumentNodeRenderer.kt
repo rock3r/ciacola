@@ -918,6 +918,7 @@ internal fun DocumentNodeItem(
             )
             NodeKind.Zoom -> DocumentZoomPayloadView(payload = settledNode.zoom!!, ctx = nodeCtx, modifier = nodeModifier)
             NodeKind.Chart -> DocumentChartPayloadView(rawNode = rawNode, payload = settledNode.chart!!, ctx = nodeCtx, modifier = nodeModifier)
+            NodeKind.Table -> DocumentTablePayloadView(nodeId = rawNode.id, payload = settledNode.table!!, ctx = nodeCtx, modifier = nodeModifier)
             NodeKind.Mark -> {
                 val settledMark = settledNode.mark!!
                 DocumentMarkPayloadView(
