@@ -60,6 +60,7 @@ class AxisFlightRenderTest {
         align: String? = null,
         tracking: Double? = null,
         lineHeight: Double? = null,
+        italic: Boolean? = null,
         frame: FrameSpec = FrameSpec(x = 20.0, y = 20.0, w = 560.0, h = 180.0),
         builds: List<Build> = emptyList(),
     ) = NodeSpec(
@@ -74,6 +75,7 @@ class AxisFlightRenderTest {
             align = align,
             tracking = tracking,
             lineHeight = lineHeight,
+            italic = italic,
         ),
         builds = builds,
     )
@@ -200,6 +202,14 @@ class AxisFlightRenderTest {
         assertEquals(0L, AxisFlightText.cloneFrames, "a custom line height must not use the clone path")
         assertTrue(AxisFlightText.fallbackFrames > 0, "the live layout must draw the interpolating frames")
         assertTrue(frames.isNotEmpty())
+    }
+
+    @Test
+    fun `synthetic italic draws the same pixels as the live layout`() {
+        val doc = changeDoc(
+            text("Slanted", mapOf("wght" to 250.0), italic = true, builds = listOf(axisChange(mapOf("wght" to 850.0)))),
+        )
+        assertIdentical("change-fake-italic", compare("change-fake-italic", doc) { seekSegment(valueStateIndex(0, 0), it) })
     }
 
     @Test

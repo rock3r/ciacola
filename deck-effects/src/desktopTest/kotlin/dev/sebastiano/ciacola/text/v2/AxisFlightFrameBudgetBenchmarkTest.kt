@@ -10,6 +10,11 @@ import androidx.compose.ui.platform.FrameRecomposer
 import androidx.compose.ui.scene.CanvasLayersComposeScene
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.platform.Font as PlatformFont
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
@@ -73,10 +78,42 @@ class AxisFlightFrameBudgetBenchmarkTest {
         operator fun get(k: Int): TextContentV2 = frames[k].value
     }
 
+    /**
+     * Frames of a `wdth` change over one fixed Roboto face (`wght` 400, upright) asked for [style].
+     * The face lacks the requested weight or slant, so every paragraph fakes it.
+     */
+    private class SyntheticFrames(text: AnnotatedString, widths: List<Double>, style: TextStyle, clones: Boolean) {
+        private val bytes = java.io.File(MagicTextV2TestSupport.bundledFontsDir(), "Roboto-VariableFont_wdth_wght.ttf").readBytes()
+
+        private fun family(wdth: Double) = FontFamily(
+            PlatformFont(
+                identity = "axis-flight-synthetic:wdth$wdth",
+                data = bytes,
+                weight = FontWeight.Normal,
+                style = FontStyle.Normal,
+                variationSettings = FontVariation.Settings(FontVariation.weight(400), FontVariation.width(wdth.toFloat())),
+            ),
+        )
+
+        private val anchor = StyledTextV2(text, style.copy(fontFamily = family(widths.first())), maxWidthPx = 1820)
+        private val frames = widths.map { w ->
+            lazy {
+                val live = lazy { StyledTextV2(text, style.copy(fontFamily = family(w)), maxWidthPx = 1820) }
+                if (clones) TextContentV2.Rest(anchor, axisFlight = AxisFlightV2(mapOf("wdth" to w)) { live.value }) else TextContentV2.Rest(live.value)
+            }
+        }
+
+        operator fun get(k: Int): TextContentV2 = frames[k].value
+    }
+
     private class Timed(val coldMs: List<Double>, val warmMs: List<Double>, val pixels: Map<Int, ByteArray>)
 
     @OptIn(InternalComposeUiApi::class)
-    private fun play(frames: Frames, config: MagicTextV2Config, gpu: DirectContext?, capture: Set<Int>): Timed {
+    private fun play(frames: Frames, config: MagicTextV2Config, gpu: DirectContext?, capture: Set<Int>): Timed =
+        play({ frames[it] }, config, gpu, capture)
+
+    @OptIn(InternalComposeUiApi::class)
+    private fun play(frames: (Int) -> TextContentV2, config: MagicTextV2Config, gpu: DirectContext?, capture: Set<Int>): Timed {
         val renderer = MagicTextV2Renderer()
         val index = mutableIntStateOf(0)
         val surface = if (gpu != null) {
@@ -101,7 +138,7 @@ class AxisFlightFrameBudgetBenchmarkTest {
         }
         val pixels = HashMap<Int, ByteArray>()
         try {
-            scene.setContent { renderer.TextNode(content = { frames[index.intValue] }, modifier = Modifier, config = config) }
+            scene.setContent { renderer.TextNode(content = { frames(index.intValue) }, modifier = Modifier, config = config) }
             val cold = (0..STEPS).map { render(it) }
             val warm = (0..STEPS).map { k ->
                 render(k).also {
@@ -202,23 +239,70 @@ class AxisFlightFrameBudgetBenchmarkTest {
             val last = pixels.getValue(false).getValue(capture.max())
             assertTrue(first.indices.count { first[it] != last[it] } > 1000, "$name: the change must visibly alter the glyphs")
             for (k in capture.sorted()) {
-                val live = pixels.getValue(false).getValue(k)
-                val clones = pixels.getValue(true).getValue(k)
-                var maxDelta = 0
-                var differing = 0
-                var i = 0
-                while (i < live.size) {
-                    var d = 0
-                    for (c in 0 until 4) d = maxOf(d, abs((live[i + c].toInt() and 0xFF) - (clones[i + c].toInt() and 0xFF)))
-                    if (d > 0) differing++
-                    maxDelta = maxOf(maxDelta, d)
-                    i += 4
-                }
+                val (maxDelta, differing) = diff(pixels.getValue(false).getValue(k), pixels.getValue(true).getValue(k))
                 lines.append(String.format(Locale.US, "  [%-5s] step %3d (wght %.2f): max delta %d, differing pixels %d\n", name, k, axes[k]["wght"], maxDelta, differing))
                 assertEquals(0, differing, "$name step $k: clone frame differs from the live layout (max delta $maxDelta)")
             }
         }
         println(lines)
+    }
+
+    @Test
+    fun syntheticItalicAndBoldMatchTheLiveLayout() {
+        MagicTextV2TestSupport.ensureComposeRegistered()
+        val gpuBackend = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
+        val probe = probeHardwareGpu(gpuBackend)
+        val backends = buildList<Pair<String, GpuBackend?>> {
+            if (probe.description != null) add(gpuBackend.label to gpuBackend)
+            add("CPU" to null)
+        }
+        val widths = (0..STEPS).map { k -> round((100.0 - 25.0 * k / STEPS) * 100.0) / 100.0 }
+        val capture = listOf(0.05, 0.2, 0.37, 0.5, 0.71, 0.93).map { (it * STEPS).toInt() }.toSet()
+        val base = TextStyle(color = Color.White, fontSize = 72.sp)
+        val styles = listOf(
+            "italic" to base.copy(fontStyle = FontStyle.Italic),
+            "bold" to base.copy(fontWeight = FontWeight.ExtraBold),
+        )
+        val lines = StringBuilder("\n=== synthetic style parity, clones vs live layout ===\n")
+        for ((styleName, style) in styles) {
+            for ((name, gpu) in backends) {
+                val pixels = listOf(false, true).associateWith { clones ->
+                    val frames = SyntheticFrames(text, widths, style, clones)
+                    val config = MagicTextV2Config(fontResolver = resolver())
+                    AxisFlightText.resetCountersForTests()
+                    onComposeUiThread {
+                        if (gpu == null) play({ frames[it] }, config, null, capture)
+                        else gpu.withDirectContext { play({ frames[it] }, config, it, capture) }
+                    }.pixels.also {
+                        if (clones) {
+                            assertTrue(AxisFlightText.cloneFrames > 0, "$styleName/$name: the clone path must draw the frames")
+                            assertEquals(0L, AxisFlightText.fallbackFrames, "$styleName/$name: the clone path fell back to a live layout")
+                        }
+                    }
+                }
+                for (k in capture.sorted()) {
+                    val (maxDelta, differing) = diff(pixels.getValue(false).getValue(k), pixels.getValue(true).getValue(k))
+                    lines.append(String.format(Locale.US, "  [%-6s %-5s] step %3d (wdth %.2f): max delta %d, differing pixels %d\n", styleName, name, k, widths[k], maxDelta, differing))
+                    assertEquals(0, differing, "$styleName/$name step $k: clone frame differs from the live layout (max delta $maxDelta)")
+                }
+            }
+        }
+        println(lines)
+    }
+
+    /** The largest channel delta and the number of differing pixels between two RGBA buffers. */
+    private fun diff(a: ByteArray, b: ByteArray): Pair<Int, Int> {
+        var maxDelta = 0
+        var differing = 0
+        var i = 0
+        while (i < a.size) {
+            var d = 0
+            for (c in 0 until 4) d = maxOf(d, abs((a[i + c].toInt() and 0xFF) - (b[i + c].toInt() and 0xFF)))
+            if (d > 0) differing++
+            maxDelta = maxOf(maxDelta, d)
+            i += 4
+        }
+        return maxDelta to differing
     }
 
     private fun p(values: List<Double>, q: Double): Double = values.sorted().let { it[(it.size * q).toInt().coerceAtMost(it.lastIndex)] }
