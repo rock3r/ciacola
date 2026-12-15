@@ -211,6 +211,7 @@ object DocumentMotionEvaluator {
         var resolvedNode = if (isRestingOnSlide) toNode else fromNode
         var motionPathDelta = Offset.Zero
         var textMorphState: DocumentTextRenderState.Morph? = null
+        var axesInFlight = false
         var specimenParamProgress = if (isRestingOnSlide) 1f else 0f
         var fromSpecParams = fromNode.specimen?.params.orEmpty()
         var toSpecParams: Map<String, JsonElement>? = if (toBeat != fromBeat) toNode.specimen?.params else null
@@ -253,6 +254,7 @@ object DocumentMotionEvaluator {
                             toSpecParams = finalTarget.specimen?.params
                         }
                         textMorphState = buildChangeTextMorphState(rawNode, fromNode.text, finalTarget.text, lastChange, track, clock)
+                        axesInFlight = fromNode.text?.axes != finalTarget.text?.axes
                     }
                 } else {
                     var currentState = fromNode
@@ -310,6 +312,7 @@ object DocumentMotionEvaluator {
                             specimenParamProgress = easedP
                         }
                         textMorphState = buildChangeTextMorphState(rawNode, currentState.text, targetAfterThis.text, change, track, clock)
+                        axesInFlight = currentState.text?.axes != targetAfterThis.text?.axes
                         val aligned = alignedPathRotation(change, easedP, currentState.rotation, targetAfterThis.rotation, hasMotionPath)
                         currentState = if (aligned != null) interpolated.copy(rotation = aligned) else interpolated
                         break
@@ -468,6 +471,7 @@ object DocumentMotionEvaluator {
             textMorphState ?: textBuildState ?: DocumentTextRenderState.Rest(
                 payload = resolvedTextPayload,
                 characterDeliveryNode = charDelivery,
+                axesInFlight = axesInFlight,
             )
         } else {
             null
@@ -729,6 +733,7 @@ object DocumentMotionEvaluator {
             return DocumentTextRenderState.Rest(
                 payload = restPayloadAlongMove(fromTxt, toTxt, moveTrack, transitionSpec, clock),
                 characterDeliveryNode = charDelivery,
+                axesInFlight = fromTxt.axes != toTxt.axes,
             )
         }
 

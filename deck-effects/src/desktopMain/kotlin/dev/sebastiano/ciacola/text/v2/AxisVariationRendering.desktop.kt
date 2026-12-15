@@ -110,7 +110,18 @@ internal object AxisVariationCache {
             coordinates += axis.tag to quantized
         }
         if (!moved) return null
+        return lookup(rest, coordinates)
+    }
 
+    /**
+     * Returns [rest] cloned at exactly [coordinates] (every axis of the face, in `fvar` order), from
+     * the same bounded LRU as [withOffsets] but without quantizing. Callers pass coordinates that are
+     * already on a coarse grid (whole-run axis interpolation snaps its progress), so the set of
+     * distinct values stays small, and the LRU bounds it either way.
+     */
+    fun at(rest: SkiaTypeface, coordinates: List<Pair<String, Float>>): SkiaTypeface? = lookup(rest, coordinates)
+
+    private fun lookup(rest: SkiaTypeface, coordinates: List<Pair<String, Float>>): SkiaTypeface? {
         val key = Key(rest.uniqueId, coordinates)
         synchronized(lock) {
             clones[key]?.let {

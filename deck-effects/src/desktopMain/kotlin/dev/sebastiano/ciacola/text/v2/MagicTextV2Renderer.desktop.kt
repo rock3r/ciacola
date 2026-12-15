@@ -76,6 +76,7 @@ class MagicTextV2Renderer(
         var lastRestStyled: StyledTextV2? = null
         var lastRestCharNode: Boolean = false
         var cachedRestLayout: TextLayoutResult? = null
+        val axisFlight = AxisFlightPainter()
 
         // Structural Morph fields
         var lastMorphFrom: StyledTextV2? = null
@@ -662,9 +663,9 @@ class MagicTextV2Renderer(
         layoutDirection: LayoutDirection,
         config: MagicTextV2Config,
     ): IntSize = when (active) {
-        is TextContentV2.Rest -> hotCache.resolveRest(
-            caches, active.content, active.characterDeliveryNode, maxW, measurer, density, layoutDirection, config, minW,
-        ).size
+        is TextContentV2.Rest -> resolveRestFrame(active, hotCache, minW, maxW, measurer, density, layoutDirection, config).let {
+            if (it is AxisFlightFrame) it.size else (it as TextLayoutResult).size
+        }
         is TextContentV2.Morph -> {
             if (skipMorphPlanInLookahead) {
                 measureMorphLookaheadSize(
@@ -729,11 +730,9 @@ class MagicTextV2Renderer(
         val minW = hotCache.lastMinConstraintWidth
         val maxW = hotCache.lastConstraintWidth
         when (active) {
-            is TextContentV2.Rest -> {
-                val layout = hotCache.resolveRest(
-                    caches, active.content, active.characterDeliveryNode, maxW, measurer, density, layoutDirection, config, minW,
-                )
-                MagicTextV2Drawing.run { drawRestParagraph(layout) }
+            is TextContentV2.Rest -> when (val frame = resolveRestFrame(active, hotCache, minW, maxW, measurer, density, layoutDirection, config)) {
+                is AxisFlightFrame -> frame.draw(this)
+                else -> MagicTextV2Drawing.run { drawRestParagraph(frame as TextLayoutResult) }
             }
             is TextContentV2.Morph -> {
                 val plan = hotCache.resolveMorph(
@@ -772,6 +771,27 @@ class MagicTextV2Renderer(
                 MagicTextV2Drawing.run { drawBuildFrame(plan, active, config) }
             }
         }
+    }
+
+    /**
+     * The resting layout of [active], or an [AxisFlightFrame] when its axes are mid-interpolation
+     * and the paragraph can be drawn from typeface clones ([AxisFlightText]).
+     */
+    private fun resolveRestFrame(
+        active: TextContentV2.Rest,
+        hotCache: NodeHotCache,
+        minW: Int,
+        maxW: Int,
+        measurer: TextMeasurer,
+        density: Density,
+        layoutDirection: LayoutDirection,
+        config: MagicTextV2Config,
+    ): Any {
+        val layout = hotCache.resolveRest(caches, active.content, active.characterDeliveryNode, maxW, measurer, density, layoutDirection, config, minW)
+        val flight = active.axisFlight ?: return layout
+        val frame = hotCache.axisFlight.frame(layout, flight.axes, config.fontResolver)
+        AxisFlightText.countFrame(frame != null)
+        return frame ?: hotCache.resolveRest(caches, flight.live(), active.characterDeliveryNode, maxW, measurer, density, layoutDirection, config, minW)
     }
 
     private fun measureMorphLookaheadSize(

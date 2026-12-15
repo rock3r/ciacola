@@ -137,6 +137,10 @@ internal object SkiaTypefaceCache {
 
     private val byIdentity = ConcurrentHashMap<String, CachedTypeface>()
 
+    /** Typefaces loaded by font identity, one per distinct Compose font ever resolved here. */
+    val size: Int
+        get() = byIdentity.size
+
     fun resolve(
         fontFamily: FontFamily?,
         weight: FontWeight,

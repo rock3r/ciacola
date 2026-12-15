@@ -232,6 +232,10 @@ internal object BundledTypefaceRegistry {
     private val faceTypefaces = ConcurrentHashMap<Key, Any>() // Typeface or UNAVAILABLE
     private val UNAVAILABLE = Any()
 
+    /** Per-face typefaces held, one per distinct face and axis coordinates ever rendered. */
+    val faceCount: Int
+        get() = faceTypefaces.size
+
     fun typefaceFor(face: ResolvedFontFace, rawBytes: ByteArray?): Typeface? {
         if (face.origin != FontOrigin.Bundled) return null
         val inspection = face.inspection ?: return null
