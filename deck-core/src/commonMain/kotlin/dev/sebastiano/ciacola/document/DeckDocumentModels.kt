@@ -372,6 +372,14 @@ data class TextPayload(
 /** The frame height layout uses for this node: `null` for a text box, whose height follows its text. */
 val NodeSpec.layoutFrameHeight: Double? get() = if (text?.isTextBox == true) null else frame?.h
 
+/**
+ * Where a node with this frame sits in its parent, or `null` when the frame gives no position and
+ * the parent places it by its `align`. Either coordinate alone positions the node, and the other one
+ * is then 0, as the renderer places it.
+ */
+val FrameSpec?.explicitPosition: Vec2?
+    get() = if (this == null || (x == null && y == null)) null else Vec2(x ?: 0.0, y ?: 0.0)
+
 /** True for a text box without `frame.w`: it is one line, as wide as its text. */
 val NodeSpec.isWidthlessTextBox: Boolean get() = text?.isTextBox == true && frame?.w == null
 

@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
@@ -209,12 +210,67 @@ class TextOverflowFixTest {
         assertEquals(0.0, overflowOf(fixed))
     }
 
-    /** Where [local] (from the frame's top-left, in its own axes) is drawn, for a frame [height] tall turned about its centre. */
+    @Test
+    fun `a turned or stretched frame with one coordinate keeps its text where it is drawn`() {
+        val frames = mapOf(
+            "only x" to FrameSpec(x = 300.0, y = null, w = 700.0, h = 170.0),
+            "only y" to FrameSpec(x = null, y = 300.0, w = 700.0, h = 170.0),
+        )
+        val transforms = mapOf<String, (NodeSpec) -> NodeSpec>(
+            "turned 90" to { it.copy(rotation = 90.0) },
+            "stretched 1.5" to { it.copy(scale = ScaleValue.NonUniform(1.0, 1.5)) },
+        )
+        for ((frameName, frame) in frames) for ((transformName, transform) in transforms) {
+            for (align in listOf(null, TextVerticalAligns.MIDDLE, TextVerticalAligns.BOTTOM)) {
+                val what = "$frameName, $transformName, align ${align ?: "top"}"
+                val area = transform(shrinkable.copy(frame = frame, text = shrinkable.text!!.copy(verticalAlign = align)))
+                val store = DeckDocumentStore(deck(area), initialLoad = DeckLoadState.Loaded)
+                val issue = overflowIssues(store.document).single()
+                val textHeight = tools.measurer.heightAt(area.text!!.copy(layout = TextLayouts.BOX, verticalAlign = null), 700.0)
+                val shift = when (align) {
+                    TextVerticalAligns.MIDDLE -> (170.0 - textHeight) / 2.0
+                    TextVerticalAligns.BOTTOM -> 170.0 - textHeight
+                    else -> 0.0
+                }
+                val before = drawnAt(area, 170.0, Offset(0f, shift.toFloat()))
+
+                assertTrue(DocumentDeckLintController(store).fixIssue(issue, TextOverflowFixes.FIT_FRAME), what)
+
+                val fixed = store.node("headline")
+                val after = drawnAt(fixed, textHeight, Offset.Zero)
+                assertEquals(before.x, after.x, 0.6f, "$what: x of the text's corner (before $before, after $after)")
+                assertEquals(before.y, after.y, 0.6f, "$what: y of the text's corner (before $before, after $after)")
+                if (transformName == "stretched 1.5" && frame.x == null) {
+                    assertNull(fixed.frame?.x, "$what: a coordinate the fix does not move stays out")
+                }
+                assertEquals(0.0, overflowOf(fixed), what)
+            }
+        }
+    }
+
+    @Test
+    fun `a frame placed by its parent's alignment gets no position`() {
+        val turned = shrinkable.copy(frame = FrameSpec(w = 700.0, h = 170.0), rotation = 90.0)
+        val store = DeckDocumentStore(deck(turned), initialLoad = DeckLoadState.Loaded)
+        val patch = assertNotNull(lintFixPatch(overflowIssues(store.document).single(), store.document, TextOverflowFixes.FIT_FRAME))
+        val frame = patch["frame"] as? kotlinx.serialization.json.JsonObject
+        assertFalse(frame?.containsKey("x") == true || frame?.containsKey("y") == true, "patch: $patch")
+    }
+
+    /**
+     * Where [local] (from the frame's top-left, in its own axes) is drawn, for a frame [height] tall
+     * turned and scaled about its centre. A missing coordinate is 0, as the renderer places it.
+     */
     private fun drawnAt(node: NodeSpec, height: Double, local: Offset): Offset {
         val f = node.frame!!
-        val pivot = Offset((f.x!! + f.w!! / 2).toFloat(), (f.y!! + height / 2).toFloat())
-        val p = Offset(f.x!!.toFloat(), f.y!!.toFloat()) + local - pivot
+        val x = f.x ?: 0.0
+        val y = f.y ?: 0.0
+        val pivot = Offset((x + f.w!! / 2).toFloat(), (y + height / 2).toFloat())
+        val p = Offset(x.toFloat(), y.toFloat()) + local - pivot
+        val sx = (node.scale?.scaleX ?: 1.0).toFloat()
+        val sy = (node.scale?.scaleY ?: 1.0).toFloat()
+        val q = Offset(p.x * sx, p.y * sy)
         val r = node.rotation * PI / 180.0
-        return pivot + Offset((p.x * cos(r) - p.y * sin(r)).toFloat(), (p.x * sin(r) + p.y * cos(r)).toFloat())
+        return pivot + Offset((q.x * cos(r) - q.y * sin(r)).toFloat(), (q.x * sin(r) + q.y * cos(r)).toFloat())
     }
 }

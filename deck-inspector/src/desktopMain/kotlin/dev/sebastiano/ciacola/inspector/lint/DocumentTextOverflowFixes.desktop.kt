@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.RichTextValueEdits
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.document.render.DocumentTextFitter
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
@@ -73,23 +74,36 @@ internal object TextOverflowFixes {
      * The text box [node] becomes. Its text stays where it is drawn: the box starts where the text
      * starts (see [switchedToTextBox]), and for a turned or scaled frame the position moves so the
      * turned box lands on the text too, not just its unturned frame.
+     *
+     * A frame with only one coordinate is placed with the other at 0 (see [explicitPosition]), so
+     * the fix works from that position and writes the missing coordinate only when it changes. A
+     * frame with neither is placed by its parent's alignment and keeps no position.
      */
     private fun fitFramePatch(node: NodeSpec, text: TextPayload, measurer: DocumentTextHeightMeasurer): JsonObject? {
         val frame = node.frame ?: return null
         val width = frame.w ?: return null
         val areaHeight = frame.h ?: return null
         val textHeight = measurer.heightAt(text.copy(layout = TextLayouts.BOX, verticalAlign = null, autofit = null), width)
-        val level = node.switchedToTextBox(textHeight)
+        val position = frame.explicitPosition
+        val placed = position?.let { frame.copy(x = it.x, y = it.y) } ?: frame
+        val level = node.copy(frame = placed).switchedToTextBox(textHeight)
         // How far down the box's top edge sits from the area's, in the frame's own axes.
-        val shift = (level.frame?.y ?: 0.0) - (frame.y ?: 0.0)
-        val turned = turnedBoxPosition(node, frame, areaHeight, textHeight, shift)
-        val after = if (turned == null) level else level.copy(frame = level.frame?.copy(x = turned.first, y = turned.second))
+        val shift = (level.frame?.y ?: 0.0) - (placed.y ?: 0.0)
+        val turned = turnedBoxPosition(node, placed, areaHeight, textHeight, shift)
+        val levelFrame = level.frame ?: return null
+        val moved = if (turned == null) levelFrame else levelFrame.copy(x = turned.first, y = turned.second)
+        // A coordinate the author left out stays out unless the fix moves it.
+        val afterFrame = moved.copy(
+            x = moved.x.takeUnless { frame.x == null && it == placed.x },
+            y = moved.y.takeUnless { frame.y == null && it == placed.y },
+        )
+        val after = level.copy(frame = afterFrame)
         val base = textLayoutSwitchPatch(node, after) ?: return null
-        if (after.frame?.x == frame.x) return base
+        if (afterFrame.x == frame.x) return base
         return buildJsonObject {
             base.forEach { (key, value) ->
                 if (key == "frame") {
-                    put(key, JsonObject(value.jsonObject + ("x" to JsonPrimitive(after.frame?.x))))
+                    put(key, JsonObject(value.jsonObject + ("x" to JsonPrimitive(afterFrame.x))))
                 } else {
                     put(key, value)
                 }
