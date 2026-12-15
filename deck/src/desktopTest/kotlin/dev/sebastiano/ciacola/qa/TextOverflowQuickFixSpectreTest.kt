@@ -26,7 +26,7 @@ import org.junit.Rule
 /**
  * In a real Studio window, dark and light, the two quick fixes for a text frame whose text does not
  * fit are applied from the Issues panel: `Fix` opens a menu, `Fit frame to text` makes the first
- * frame a text box and `Shrink text to fit` makes the second frame's text smaller. Each fix is one
+ * frame a text box and `Reduce font size to fit` makes the second frame's text smaller. Each fix is one
  * undo step named after the element, and each removes the issue row and the stage marker.
  *
  * Crops of the Issues panel and of the stage around each frame are saved before and after each fix.
@@ -98,12 +98,12 @@ class TextOverflowQuickFixSpectreTest {
             assertNull(left.frame?.h)
             assertEquals("Fit “Opening headline” frame to text", store.undoHistoryLabels().last())
 
-            applyFix(themeName, nodeId = "right", fixId = "shrink-text", optionLabel = "Shrink text to fit")
+            applyFix(themeName, nodeId = "right", fixId = "shrink-text", optionLabel = "Reduce font size to fit")
             val right = store.document.slides.single().nodes.single { it.id == "right" }
             val size = checkNotNull(right.text?.size)
             assertTrue(size < 72.0 && size >= 28.0, "the second frame's text shrank to $size")
             assertEquals(170.0, right.frame?.h, "the second frame keeps its height")
-            assertEquals("Shrink “Closing headline” text to fit", store.undoHistoryLabels().last())
+            assertEquals("Reduce “Closing headline” font size to fit", store.undoHistoryLabels().last())
             assertEquals(2, store.undoHistoryLabels().size, "one undo step per fix")
             assertTrue(lintController.issues.none { it.code == OverflowCode })
         }
@@ -128,7 +128,7 @@ class TextOverflowQuickFixSpectreTest {
         awtClick(fix.centerOnScreen)
         val menu = checkNotNull(automator.waitForNode(tag = "ciacola-doc-lint-fix-menu-$issueId", timeout = 8.seconds).boundsOnScreen)
         saveCrop("before", "$themeName-$fixId-menu", Rectangle(menu.x - 120, menu.y - 60, menu.width + 240, menu.height + 120))
-        // The menu item merges its text; the inspector's own `Shrink text to fit` box must not be picked.
+        // The menu item merges its text; only pick the option inside the open menu.
         val option = automator.findByText(optionLabel, exact = true).first { node ->
             node.boundsOnScreen?.let { menu.contains(it.x + it.width / 2, it.y + it.height / 2) } == true
         }
