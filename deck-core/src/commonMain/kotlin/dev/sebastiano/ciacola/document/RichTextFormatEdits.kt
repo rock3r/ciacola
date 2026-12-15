@@ -140,6 +140,15 @@ object RichTextFormatEdits {
         end: Int,
         format: TextFormat,
         role: TextRoleBase = TextRoleBase(),
+    ): DeckDocument = patchTextNode(document, slideId, nodeId, beat) { applyToRange(it, start, end, format, role) }
+
+    /** Writes the text fields that [transform] changes on [nodeId] at [beat]. Returns [document] itself when nothing changes. */
+    private fun patchTextNode(
+        document: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        beat: Int,
+        transform: (TextPayload) -> TextPayload,
     ): DeckDocument {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: return document
         val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
@@ -148,8 +157,7 @@ object RichTextFormatEdits {
             rewrite(root) { node ->
                 if (node.id != nodeId || node.text == null) return@rewrite node
                 val before = JsonMergePatch.resolveNodeAtBeat(node, beat).text ?: return@rewrite node
-                val after = applyToRange(before, start, end, format, role)
-                val patch = payloadPatch(before, after) ?: return@rewrite node
+                val patch = payloadPatch(before, transform(before)) ?: return@rewrite node
                 changed = true
                 JsonMergePatch.applyEditAtBeat(node, beat, JsonObject(mapOf("text" to patch)), anchorBeats)
             }
@@ -164,7 +172,10 @@ object RichTextFormatEdits {
      * its own formatting, so values that a build step sets for itself, such as a colour on another
      * word, stay on that step only. Steps run in order, so a step that inherits the text gets the
      * change from the step before it and writes nothing of its own. A step whose plain text is not
-     * [text] is skipped, because the offsets would point at other characters there.
+     * [text] is skipped, because the offsets would point at other characters there. A skipped step
+     * keeps exactly the formatting it had: when an earlier step writes a field that it would inherit
+     * (a whole-text bold sets `weight`, for example), the skipped step gets its old value back as its
+     * own override. Every text field works this way: weight, italic, colour, size, font and the runs.
      *
      * A build step can change the text's style, so [roleAt] resolves what each step inherits from its
      * own payload there. Bold and italic then compare against that step's role, not the edited one's.
@@ -181,9 +192,14 @@ object RichTextFormatEdits {
     ): DeckDocument {
         val beats = document.slides.firstOrNull { it.id == slideId }?.beats?.size ?: return document
         return (0 until maxOf(beats, 1)).fold(document) { doc, beat ->
-            val payload = resolvedPayload(doc, slideId, nodeId, beat)
-            if (payload == null || payload.value.plainText != text) doc
-            else formatTextNode(doc, slideId, nodeId, beat, start, end, format, roleAt(payload))
+            val payload = resolvedPayload(doc, slideId, nodeId, beat) ?: return@fold doc
+            if (payload.value.plainText == text) {
+                formatTextNode(doc, slideId, nodeId, beat, start, end, format, roleAt(payload))
+            } else {
+                // Skipped: pin what this step showed before the edit, so nothing it inherits changes it.
+                val before = resolvedPayload(document, slideId, nodeId, beat) ?: return@fold doc
+                patchTextNode(doc, slideId, nodeId, beat) { before }
+            }
         }
     }
 

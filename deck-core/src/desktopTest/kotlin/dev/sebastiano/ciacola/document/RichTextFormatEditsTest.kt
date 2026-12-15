@@ -298,6 +298,69 @@ class RichTextFormatEditsTest {
         }
     }
 
+    /** "Hello" on step 0, then each later step's text from [texts] (a change only where it differs). */
+    private fun helloSteps(vararg texts: String): DeckDocument {
+        var doc = deck(TextPayload(value = RichTextValue.Plain("Hello")), beats = texts.size + 1)
+        texts.forEachIndexed { i, text ->
+            if (text != resolved(doc, i).value.plainText) doc = DeckStructureEdits.applyWholeTextReplacement(doc, "s1", "t", beat = i + 1, newText = text).first
+        }
+        return doc
+    }
+
+    private fun resolved(doc: DeckDocument, beat: Int): TextPayload =
+        JsonMergePatch.resolveNodeAtBeat(doc.slides.single().nodes.single(), beat).text!!
+
+    private fun DeckDocument.formatAllOfHello(format: TextFormat): DeckDocument =
+        RichTextFormatEdits.formatTextNodeOnAllBeats(this, "s1", "t", "Hello", start = 0, end = 5, format = format) { TextRoleBase() }
+
+    @Test
+    fun `whole-text bold with all builds leaves a skipped step as it was`() {
+        val doc = helloSteps("Hello", "Goodbye")
+        val edited = doc.formatAllOfHello(TextFormat.Bold(true))
+        assertEquals(700, resolved(edited, 0).weight, "the edit becomes the block weight")
+        assertEquals(700, resolved(edited, 1).weight)
+        assertEquals(resolved(doc, 2), resolved(edited, 2), "Goodbye keeps exactly its old formatting")
+        val decoded = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(CanonicalJson.print(edited))).document
+        assertEquals(resolved(doc, 2), resolved(decoded, 2), "the pinned step survives a save and load")
+    }
+
+    @Test
+    fun `whole-text italic with all builds leaves a skipped step as it was`() {
+        val doc = helloSteps("Hello", "Goodbye")
+        val edited = doc.formatAllOfHello(TextFormat.Italic(true))
+        assertEquals(true, resolved(edited, 0).italic)
+        assertEquals(true, resolved(edited, 1).italic)
+        assertEquals(resolved(doc, 2), resolved(edited, 2))
+    }
+
+    @Test
+    fun `every inherited block field stays off a skipped step`() {
+        val doc = helloSteps("Goodbye")
+        for (format in listOf(TextFormat.Color(RED), TextFormat.Size(120.0), TextFormat.Font("Inter"), TextFormat.Underline(true))) {
+            val edited = doc.formatAllOfHello(format)
+            assertTrue(resolved(edited, 0) != resolved(doc, 0), "$format reaches the first step")
+            assertEquals(resolved(doc, 1), resolved(edited, 1), "$format stays off the skipped step")
+        }
+    }
+
+    @Test
+    fun `whole-text bold with all builds and no skipped step only sets the block weight`() {
+        val doc = helloSteps("Hello")
+        val edited = doc.formatAllOfHello(TextFormat.Bold(true))
+        assertEquals(TextPayload(value = RichTextValue.Plain("Hello"), weight = 700), resolved(edited, 0))
+        assertEquals(resolved(edited, 0), resolved(edited, 1))
+        assertEquals(doc.slides.single().nodes.single().builds, edited.slides.single().nodes.single().builds, "no build step gets its own override")
+    }
+
+    @Test
+    fun `a skipped step in the middle stays as it was and the steps after it still get the format`() {
+        val doc = helloSteps("Goodbye", "Hello")
+        val edited = doc.formatAllOfHello(TextFormat.Bold(true))
+        assertEquals(700, resolved(edited, 0).weight)
+        assertEquals(resolved(doc, 1), resolved(edited, 1), "the middle step keeps its old formatting")
+        assertEquals(TextPayload(value = RichTextValue.Plain("Hello"), weight = 700), resolved(edited, 2), "the last step is bold again")
+    }
+
     private fun deck(text: TextPayload, beats: Int) = DeckDocument(
         id = "format-edits",
         defaultTheme = "dark",
