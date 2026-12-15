@@ -71,28 +71,20 @@ class ChromeLeftoversSpectreTest {
                 press(KeyEvent.VK_ENTER)
                 val afterNext = onUi { controller.currentPresentedBeatIndex to controller.currentPresentedSceneIndex }
                 assertTrue(afterNext != beforeNext, "Enter on the focused Next button steps: $beforeNext -> $afterNext")
-                focus("ciacola-doc-timeline-playhead-readout")
-                saveCrop("$theme-playhead-readout-focused.png", checkNotNull(tagBounds("ciacola-doc-timeline-playhead-readout")))
-                assertEquals(
-                    "Button",
-                    onEdt { unmergedNode("ciacola-doc-timeline-playhead-readout")?.config?.getOrNull(SemanticsProperties.Role)?.toString() },
-                    "the readout is a button",
-                )
-
-                // An opened loop's header, when the sample deck has a loop.
-                val loop = onUi { controller.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>().firstOrNull() }
-                if (loop != null) {
-                    onUi { controller.enterLoopSubComp(loop.loopId) }
-                    settle()
-                    tagBounds("ciacola-subcomp-track-label")?.let { saveCrop("$theme-loop-header.png", it, padding = 40) }
-                    assertTrue(allText().none { "⟳" in it }, "the loop row draws no '⟳' glyph")
-                    onUi { controller.exitLoopSubComp() }
-                    settle()
+                // The readout is a button only where Go to Slide exists (the app, not this harness);
+                // TimelineReadoutTest covers the button. Here it is plain text with no ring.
+                val readout = "ciacola-doc-timeline-playhead-readout"
+                saveCrop("$theme-playhead-readout.png", checkNotNull(tagBounds(readout)))
+                if (onEdt { unmergedNode(readout)?.config?.getOrNull(SemanticsActions.RequestFocus) } != null) {
+                    focus(readout)
+                    saveCrop("$theme-playhead-readout-focused.png", checkNotNull(tagBounds(readout)))
+                    assertEquals("Button", onEdt { unmergedNode(readout)?.config?.getOrNull(SemanticsProperties.Role)?.toString() }, "the readout is a button")
                 }
 
                 // Each surface runs even when an earlier one fails, so every crop is saved.
                 val failures = mutableListOf<String>()
                 for ((name, section) in listOf<Pair<String, suspend () -> Unit>>(
+                    "Loop header" to { loopHeaderHasNoGlyph(theme) },
                     "Presenter" to { presenterButtonsAreStock(theme) },
                     "Review HUD" to { reviewHudKeepsTheKeyboard(theme) },
                 )) {
@@ -107,6 +99,21 @@ class ChromeLeftoversSpectreTest {
             }
         } finally {
             studio.close()
+        }
+    }
+
+    /** An opened loop's header, when the sample deck has a loop: an icon, not a text glyph. */
+    private suspend fun QaStudio.loopHeaderHasNoGlyph(theme: String) {
+        val loop = onUi { controller.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>().firstOrNull() }
+            ?: return
+        onUi { controller.enterLoopSubComp(loop.loopId) }
+        settle()
+        try {
+            tagBounds("ciacola-subcomp-track-label")?.let { saveCrop("$theme-loop-header.png", it, padding = 40) }
+            assertTrue(allText().none { "⟳" in it }, "the loop row draws no '⟳' glyph")
+        } finally {
+            onUi { controller.exitLoopSubComp() }
+            settle()
         }
     }
 
@@ -126,8 +133,10 @@ class ChromeLeftoversSpectreTest {
         assertEquals(true, isFocused(inspect), "the Inspect toggle keeps the keyboard after the mode settles")
 
         assertEquals(ToggleableState.On, toggleState(inspect), "Review mode starts with Inspect on")
+        val slideBefore = onUi { controller.currentPresentedSceneIndex to controller.currentPresentedBeatIndex }
         press(KeyEvent.VK_SPACE)
         assertEquals(ToggleableState.Off, toggleState(inspect), "Space turns Inspect off")
+        assertEquals(slideBefore, onUi { controller.currentPresentedSceneIndex to controller.currentPresentedBeatIndex }, "Space on the toggle does not step the slide")
         assertEquals(true, isFocused(inspect), "the toggle keeps the keyboard after Space")
         press(KeyEvent.VK_ENTER)
         assertEquals(ToggleableState.On, toggleState(inspect), "Enter turns Inspect on")

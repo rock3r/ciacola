@@ -199,3 +199,12 @@ fun Modifier.keepsPlayheadArrows(): Modifier = PlayheadKeyScope.ArrowActions.fol
  */
 fun Modifier.keepsPlayheadSpace(): Modifier =
     shortcut(StudioActions.PlayPause, enabled = false, blocksOuterBindings = true, onInvoke = {})
+
+/**
+ * Keeps `Space` and `Enter` for the focused control in a part of a window that holds only buttons,
+ * toggles and menus and sits over a stage that steps slides with them (Review mode). Neither play
+ * and pause nor the presenting step ([StudioActions.Continue]) takes them. Same ordering rule as
+ * [keepsPlayheadArrows].
+ */
+fun Modifier.keepsActivationKeys(): Modifier = keepsPlayheadSpace()
+    .shortcut(StudioActions.Continue, enabled = false, blocksOuterBindings = true, onInvoke = {})

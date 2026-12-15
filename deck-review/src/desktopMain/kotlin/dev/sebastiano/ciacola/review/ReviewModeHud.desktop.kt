@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.keepsActivationKeys
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.OutlinedButton
@@ -66,6 +67,9 @@ internal fun BoxScope.StudioReviewModeHud(
             .background(globalColors.panelBackground.copy(alpha = 0.92f), shape)
             .border(1.dp, globalColors.borders.normal, shape)
             .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            // Only buttons and toggles: Space and Enter activate the focused one. In Review mode
+            // they would otherwise play or step the slide.
+            .keepsActivationKeys()
             .testTag("ciacola-review-mode-hud"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
