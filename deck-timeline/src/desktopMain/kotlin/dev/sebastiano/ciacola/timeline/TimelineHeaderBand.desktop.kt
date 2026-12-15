@@ -46,10 +46,11 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -95,6 +96,8 @@ import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
+import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import org.jetbrains.jewel.ui.painter.rememberResourcePainterProvider
 
 internal val HEADER_BAND_HEIGHT = 22.dp
 private val SCRUBBER_HEIGHT = 5.dp
@@ -104,6 +107,12 @@ internal val ADD_BEAT_SIZE = 18.dp
 internal val TRANSITION_MIN_HIT_WIDTH = 12.dp
 internal val TRANSITION_PILL_GAP = 2.dp
 private val TRANSITION_ADD_SQUIRCLE_SIZE = 18.dp
+
+/** The stock Add icon inside a popped add-transition squircle: 12 dp, so the cross keeps a margin inside the 18 dp squircle. */
+private val TRANSITION_ADD_ICON_SIZE = 12.dp
+
+/** Where the cross of Jewel's Add icon sits across its box: 7.5 of 16 units. */
+private const val ADD_ICON_CROSS_FRACTION = 7.5f / 16f
 private val TRANSITION_SEAM_HALF_SQUEEZE = 10.dp
 
 /**
@@ -794,6 +803,9 @@ internal fun TimelineHeaderBand(
 
         // 2b. Popped `+` add-transition squircles rendered above both the playhead line and beat ticks,
         // with an opaque backing fill so translucent purple never lets lines underneath bleed through.
+        // The `+` is Jewel's stock Add icon, the same one as the Add Build Step button, drawn smaller (#201).
+        val addIcon by rememberResourcePainterProvider(AllIconsKeys.General.Add).getPainter()
+        val addIconPx = with(density) { TRANSITION_ADD_ICON_SIZE.toPx() }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -840,12 +852,13 @@ internal fun TimelineHeaderBand(
                     style = Stroke(width = (if (isSel) 1.5f else 1.25f) * density.density),
                 )
                 val plusAlpha = pop.coerceIn(0f, 1f)
-                val arm = 3.5f * density.density * clampedPop.coerceAtMost(1.08f)
-                val cy = segPx / 2f
-                val plusColor = (if (isSel) Color.White else transitionAccent).copy(alpha = plusAlpha)
-                val strokeW = 1.5f * density.density
-                drawLine(plusColor, Offset(midX - arm, cy), Offset(midX + arm, cy), strokeWidth = strokeW, cap = StrokeCap.Round)
-                drawLine(plusColor, Offset(midX, cy - arm), Offset(midX, cy + arm), strokeWidth = strokeW, cap = StrokeCap.Round)
+                val iconPx = addIconPx * clampedPop.coerceAtMost(1f)
+                val plusColor = if (isSel) Color.White else transitionAccent
+                // The icon's cross sits at 7.5 of its 16 units: put that on the seam, on whole pixels so it stays crisp.
+                val crossAt = iconPx * ADD_ICON_CROSS_FRACTION
+                translate(left = (midX - crossAt).roundToInt().toFloat(), top = (segPx / 2f - crossAt).roundToInt().toFloat()) {
+                    with(addIcon) { draw(Size(iconPx, iconPx), alpha = plusAlpha, colorFilter = ColorFilter.tint(plusColor)) }
+                }
             }
         }
 
