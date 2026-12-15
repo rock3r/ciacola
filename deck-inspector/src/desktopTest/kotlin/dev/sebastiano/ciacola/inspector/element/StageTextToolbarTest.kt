@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -229,14 +230,18 @@ class StageTextToolbarTest {
         val stageFocus = FocusRequester()
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(width.dp, height.dp)) {
-                    DocumentStageDirectEditOverlay(
-                        controller = controller,
-                        stageScale = 0.5f,
-                        onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } },
-                    ) {
-                        Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag(STAGE))
+                Column {
+                    Box(Modifier.size(width.dp, height.dp)) {
+                        DocumentStageDirectEditOverlay(
+                            controller = controller,
+                            stageScale = 0.5f,
+                            onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } },
+                        ) {
+                            Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag(STAGE))
+                        }
                     }
+                    // A control outside the stage that takes the keyboard but has no text, as the timeline header.
+                    Box(Modifier.size(80.dp, 24.dp).focusable().testTag(OTHER))
                 }
             }
         }
@@ -402,6 +407,86 @@ class StageTextToolbarTest {
         waitForIdle()
         assertNull(controller.inlineEditingNodeId, "leaving the toolbar for elsewhere ends the edit")
         assertEquals("InitXial", controller.headline().value.plainText, "and keeps the text")
+    }
+
+    private fun ComposeUiTest.typeThenFocusToolbar(controller: DocumentElementInspectorController) {
+        openEditor(controller)
+        typeAtCaret("!")
+        keys { focusToolbar() }
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        assertEquals("s1:headline", controller.inlineEditingNodeId)
+    }
+
+    private fun ComposeUiTest.settleFrames() {
+        repeat(3) {
+            mainClock.advanceTimeByFrame()
+            waitForIdle()
+        }
+    }
+
+    @Test
+    fun tabFromTheToolbarToAnotherControlSavesTheEditAndLeavesTheKeyboardThere() = runComposeUiTest {
+        val controller = controller()
+        typeThenFocusToolbar(controller)
+        keys(TOOLBAR) { pressKey(Key.Tab) }
+        settleFrames()
+        onNodeWithTag(OTHER).assertIsFocused()
+        assertNull(controller.inlineEditingNodeId, "Tab out of the toolbar ends the edit")
+        assertEquals("Initial!", controller.headline().value.plainText, "and keeps the text")
+        onNodeWithTag(STAGE).assertIsNotFocused()
+    }
+
+    @Test
+    fun aClickFromTheToolbarToAnotherControlSavesTheEditAndLeavesTheKeyboardThere() = runComposeUiTest {
+        val controller = controller()
+        typeThenFocusToolbar(controller)
+        // A press on a control focuses it; this box has no press handling, so focus it as the press would.
+        onNodeWithTag(OTHER).requestFocus()
+        settleFrames()
+        onNodeWithTag(OTHER).assertIsFocused()
+        assertNull(controller.inlineEditingNodeId, "leaving the toolbar for another control ends the edit")
+        assertEquals("Initial!", controller.headline().value.plainText)
+        onNodeWithTag(STAGE).assertIsNotFocused()
+    }
+
+    @Test
+    fun aPickerOpenedFromTheKeyboardForASelectedElementReturnsToTheToolbar() = runComposeUiTest {
+        val controller = controller()
+        showStage(controller)
+        onNodeWithTag(STAGE).requestFocus()
+        keys(STAGE) { focusToolbar() }
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        // Style is the first control: Enter opens its list.
+        keys(TOOLBAR) { pressKey(Key.Enter) }
+        onNodeWithTag("$TOOLBAR-style-popup").assertExists()
+        onNodeWithTag("$TOOLBAR-style-choice-title", useUnmergedTree = true).performClick()
+        settleFrames()
+        assertEquals("title", controller.headline().style)
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        assertTrue(controller.textInputHasFocus, "the stage keys stay off while the toolbar has the keyboard")
+        keys(TOOLBAR) { pressKey(Key.Escape) }
+        onNodeWithTag(STAGE).assertIsFocused()
+        assertFalse(controller.textInputHasFocus, "Esc gives the keyboard back to the stage")
+    }
+
+    @Test
+    fun aPickerOpenedFromTheKeyboardWhileEditingKeepsTheEdit() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        keys { selectBack(3) }
+        keys { focusToolbar() }
+        keys(TOOLBAR) { pressKey(Key.Enter) }
+        onNodeWithTag("$TOOLBAR-style-popup").assertExists()
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "the open list keeps the edit")
+        onNodeWithTag("$TOOLBAR-style-choice-title", useUnmergedTree = true).performClick()
+        settleFrames()
+        assertEquals("title", controller.headline().style)
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "the choice keeps the edit")
+        // The keyboard comes back to the toolbar it opened the list from; Esc then gives it to the text.
+        onNodeWithTag(TOOLBAR).assertIsFocused()
+        keys(TOOLBAR) { pressKey(Key.Escape) }
+        onNodeWithTag(FIELD).assertIsFocused()
+        assertEquals("s1:headline", controller.inlineEditingNodeId)
     }
 
     @Test
@@ -612,5 +697,6 @@ class StageTextToolbarTest {
         const val FIELD = "ciacola-doc-inline-text-field"
         const val STAGE = "test-stage-root"
         const val TOOLBAR = "ciacola-text-toolbar"
+        const val OTHER = "test-other-control"
     }
 }

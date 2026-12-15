@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -179,6 +180,8 @@ internal fun StageTextFormatToolbar(
     enabled: Boolean,
     nodeBoundsPx: (String) -> Rect?,
     onRestoreStageFocus: (() -> Unit)?,
+    /** Called when the toolbar's blur ends the edit, so the stage leaves the keyboard where it went (as the editor's own blur). */
+    onBlurSave: () -> Unit = {},
 ) {
     val controller = state.controller
     state.restoreStageFocus = onRestoreStageFocus
@@ -232,6 +235,7 @@ internal fun StageTextFormatToolbar(
     val ring = rememberAccessibleFocusRingColor()
     val windowInfo = LocalWindowInfo.current
     val scope = rememberCoroutineScope()
+    val latestOnBlurSave by rememberUpdatedState(onBlurSave)
     val items = textToolbarItems(with(density) { stageSize.width.toDp() }.value - 2 * with(density) { margin.toDp() }.value)
     val overflowed = TEXT_TOOLBAR_OVERFLOW_ORDER.filter { it !in items }.mapNotNull { it.picker }
 
@@ -282,7 +286,10 @@ internal fun StageTextFormatToolbar(
                         scope.launch {
                             withFrameNanos { }
                             val backInText = state.editor?.hasTextFocus == true
-                            if (!backInText && !state.keepsSession() && controller.inlineEditingNodeId == editingId) controller.saveInlineTextEdit()
+                            if (!backInText && !state.keepsSession() && controller.inlineEditingNodeId == editingId) {
+                                latestOnBlurSave()
+                                controller.saveInlineTextEdit()
+                            }
                         }
                     }
                 }

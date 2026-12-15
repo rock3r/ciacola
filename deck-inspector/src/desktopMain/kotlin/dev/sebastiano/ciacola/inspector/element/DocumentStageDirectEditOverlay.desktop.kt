@@ -699,6 +699,7 @@ fun DocumentStageDirectEditOverlay(
             enabled = !editBlocked && marqueeStage == null,
             nodeBoundsPx = { id -> resolvedNodes.firstOrNull { it.id == id }?.let { nodeStageRect(it, safeScale) }?.scaled(safeScale) },
             onRestoreStageFocus = { latestRestoreStageFocus?.invoke() },
+            onBlurSave = { blurEndedEdit = true },
         )
 
         if (controller.remapNotices.isNotEmpty()) {
