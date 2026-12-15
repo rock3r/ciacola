@@ -277,8 +277,11 @@ internal class PieceLayerBatch {
         null -> false
     }
 
+    // The same rule as the per-piece path: the cached raster has no ripple or blur, so a piece
+    // with either must draw through its layer filter.
     private fun isTintCandidate(state: LayerState, override: PieceGlyphRuns?): Boolean =
-        state.colorMatrix != null && override == null && state.glyphPaint == null
+        state.colorMatrix != null && override == null && state.glyphPaint == null &&
+            state.distortion == null && state.blurRadiusPx <= 0.05f
 
     private fun alphaByteOf(state: LayerState): Int =
         (state.alpha.coerceIn(0f, 1f) * 255f + 0.5f).toInt().coerceIn(0, 255)

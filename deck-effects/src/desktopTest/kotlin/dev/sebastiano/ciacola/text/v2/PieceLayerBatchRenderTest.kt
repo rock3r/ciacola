@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.MotionChannelNames
+import dev.sebastiano.ciacola.document.MotionChannelSpec
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextTokenizer
@@ -19,6 +21,7 @@ import dev.sebastiano.ciacola.effects.v2.BuildEffects
 import dev.sebastiano.ciacola.effects.v2.CurveV2
 import dev.sebastiano.ciacola.effects.v2.EffectArgs
 import dev.sebastiano.ciacola.effects.v2.EffectBuildKind
+import dev.sebastiano.ciacola.effects.v2.MotionPresets
 import dev.sebastiano.ciacola.text.v2.MagicTextV2Renderer.Companion.drawBuildFrame
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -120,19 +123,41 @@ class PieceLayerBatchRenderTest {
     @Test
     fun `flip keeps its own layers`() = assertBatchedMatches(MotionPresetDeclarations.FLIP, expectBatches = false)
 
+    // A ripple with a tint (a `channels` override) must keep its ripple: the cached tint raster
+    // has none, so a rippling piece never takes it, shared or not.
+    @Test
+    fun `liquid with a tint keeps its ripple`() {
+        val tinted = liquidWithTint(amount = 0.2)
+        assertBatchedMatches(MotionPresetDeclarations.LIQUID, args = tinted)
+        val flat = liquidWithTint(amount = 0.0)
+        PieceTint.clearForTests()
+        val rippling = renderTwice(frameFor(MotionPresetDeclarations.LIQUID, tinted)(0.25f))
+        val still = renderTwice(frameFor(MotionPresetDeclarations.LIQUID, flat)(0.25f))
+        val diff = MagicTextV2TestSupport.compareRgba(still, rippling, tolerance = 2)
+        assertTrue(diff.differingPixelsOverTol > 1_000, "the ripple is missing: only ${diff.differingPixelsOverTol} pixels moved")
+    }
+
+    private fun liquidWithTint(amount: Double): EffectArgs = EffectArgs.of(
+        "amount" to amount.toFloat(),
+        MotionPresets.CHANNELS_ARG to mapOf(MotionChannelNames.TINT to MotionChannelSpec(from = 0.6, to = 0.6)),
+    )
+
+    private fun renderTwice(block: DrawScope.() -> Unit): ByteArray {
+        // The second draw is the one the cached tint raster could take over.
+        MagicTextV2TestSupport.renderCanvasToRgba(w, h, density, block = block)
+        return MagicTextV2TestSupport.renderCanvasToRgba(w, h, density, block = block)
+    }
+
     @Test
     fun `scramble by character`() = assertBatchedMatches(MotionPresetDeclarations.SCRAMBLE, by = DeliveryBy.Character)
 
-    private fun assertBatchedMatches(
+    /** Plans [effectId] over the test text and returns the frame drawer for a build time `0..1`. */
+    private fun frameFor(
         effectId: String,
-        args: EffectArgs = EffectArgs.Empty,
+        args: EffectArgs,
         kind: EffectBuildKind = EffectBuildKind.Enter,
         by: DeliveryBy = DeliveryBy.Word,
-        expectBatches: Boolean? = true,
-        reference: Reference = Reference.Separate,
-        bound: Bound = Bound.EXACT,
-    ) {
-        PieceTint.clearForTests()
+    ): (Float) -> (DrawScope.() -> Unit) {
         val resolver = MagicTextV2TestSupport.createBundledFontResolver()
         val measurer = MagicTextV2TestSupport.createMeasurer(density)
         val renderer = MagicTextV2Renderer()
@@ -160,10 +185,20 @@ class PieceLayerBatchRenderTest {
         )
         val plan = renderer.planBuild(build, measurer, density, config = config)
         assertTrue(plan.partition.admitted && plan.pieceTimings.size > 10, "$effectId must render per piece")
+        return { t -> { drawBuildFrame(plan, build.copy(elapsedMs = durationMs * t), config) } }
+    }
 
-        val frame: (Float) -> (DrawScope.() -> Unit) = { t ->
-            { drawBuildFrame(plan, build.copy(elapsedMs = durationMs * t), config) }
-        }
+    private fun assertBatchedMatches(
+        effectId: String,
+        args: EffectArgs = EffectArgs.Empty,
+        kind: EffectBuildKind = EffectBuildKind.Enter,
+        by: DeliveryBy = DeliveryBy.Word,
+        expectBatches: Boolean? = true,
+        reference: Reference = Reference.Separate,
+        bound: Bound = Bound.EXACT,
+    ) {
+        PieceTint.clearForTests()
+        val frame = frameFor(effectId, args, kind, by)
         val gpu = GpuBackend.forHost(System.getProperty("os.name").orEmpty())
         val gpuAvailable = probeHardwareGpu(gpu).description != null
         val before = PieceLayerBatch.batchedPiecesForTests
