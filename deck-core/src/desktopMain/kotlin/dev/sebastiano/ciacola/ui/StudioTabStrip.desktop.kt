@@ -1,4 +1,4 @@
-package dev.sebastiano.ciacola.studio
+package dev.sebastiano.ciacola.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -21,10 +21,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.ui.StudioChangeCue
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
-import dev.sebastiano.ciacola.ui.studioChangeCueAccent
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.SimpleTabContent
 import org.jetbrains.jewel.ui.component.TabData
@@ -34,12 +32,15 @@ import org.jetbrains.jewel.ui.component.styling.TabStyle
 import org.jetbrains.jewel.ui.focusOutline
 import org.jetbrains.jewel.ui.theme.defaultTabStyle
 
-/** One tab of a [StudioTabStrip]. */
+/**
+ * One tab of a [StudioTabStrip]. A `null` [tooltip] shows no tooltip: use it when the tooltip would
+ * only repeat the label and there is no [shortcut] to show.
+ */
 @Immutable
-internal class StudioTab(
+class StudioTab(
     val label: String,
     val selected: Boolean,
-    val tooltip: String,
+    val tooltip: String?,
     val testTag: String,
     val shortcut: String? = null,
     /** Extra test tags that resolve to this tab, for automation written against older tag names. */
@@ -59,7 +60,7 @@ internal class StudioTab(
  * own name; the selection is in its semantics, never in its name.
  */
 @Composable
-internal fun StudioTabStrip(
+fun StudioTabStrip(
     tabs: List<StudioTab>,
     contentDescription: String,
     testTag: String,
@@ -82,8 +83,13 @@ internal fun StudioTabStrip(
                 Box(if (cue == null) Modifier else Modifier.tabChangeCue(cue, cueAccent, style.metrics)) {
                     // Hidden after a click until the pointer leaves the tab, so it never lingers over
                     // the pane the click just opened (#199).
-                    ShortcutTooltip(tab.tooltip, tab.shortcut, hideAfterClick = true) {
+                    val tooltip = tab.tooltip
+                    if (tooltip == null) {
                         SimpleTabContent(label = tab.label, state = state)
+                    } else {
+                        ShortcutTooltip(tooltip, tab.shortcut, hideAfterClick = true) {
+                            SimpleTabContent(label = tab.label, state = state)
+                        }
                     }
                     for (tag in listOf(tab.testTag) + tab.aliasTags) {
                         Box(Modifier.matchParentSize().automationHandle(tag, tab.selected))
@@ -148,7 +154,7 @@ private fun TabStyle.withTabHeight(height: Dp): TabStyle = TabStyle(
  * carries [tag] and the [selected] state, and it is hidden from assistive technology, so screen
  * readers still read only the Jewel control (its role, its label and its selection).
  */
-internal fun Modifier.automationHandle(tag: String, selected: Boolean): Modifier =
+fun Modifier.automationHandle(tag: String, selected: Boolean): Modifier =
     testTag(tag).semantics(mergeDescendants = true) {
         this.selected = selected
         hideFromAccessibility()

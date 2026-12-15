@@ -113,12 +113,36 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.StudioTab
+import dev.sebastiano.ciacola.ui.StudioTabStrip
 
 private enum class ThemeInspectorSectionTab(val label: String) {
     Colors("Colors"),
     Typography("Type"),
     Motion("Motion defaults"),
     Palettes("Palettes"),
+}
+
+/**
+ * The Deck Theme sections as Jewel's stock tab strip (#152): the sections are peer views, not
+ * options, so they are tabs. The strip is one Tab stop, and `←` and `→` move between sections.
+ * Each tab keeps the `ciacola-doc-theme-tab-<section>` tag.
+ */
+@Composable
+private fun ThemeSectionTabStrip(active: ThemeInspectorSectionTab, onSelect: (ThemeInspectorSectionTab) -> Unit) {
+    StudioTabStrip(
+        tabs = ThemeInspectorSectionTab.entries.map { section ->
+            StudioTab(
+                label = section.label,
+                selected = section == active,
+                tooltip = null,
+                testTag = "ciacola-doc-theme-tab-${section.name.lowercase()}",
+                onClick = { onSelect(section) },
+            )
+        },
+        contentDescription = "Theme sections",
+        testTag = "ciacola-doc-theme-tabs",
+    )
 }
 
 /** Readable labels for theme presets. */
@@ -271,14 +295,7 @@ fun DocumentThemeInspectorUi(
                 Text(status, style = inspectorCaptionStyle(), color = colors.text.info, modifier = Modifier.testTag("ciacola-doc-theme-copy-status"))
             }
 
-            InspectorSegmented(
-                options = ThemeInspectorSectionTab.entries,
-                selected = activeTab,
-                label = { it.label },
-                testTag = { "ciacola-doc-theme-tab-${it.name.lowercase()}" },
-                onSelect = { activeTab = it },
-                equalWidths = false,
-            )
+            ThemeSectionTabStrip(activeTab, onSelect = { activeTab = it })
         }
 
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
