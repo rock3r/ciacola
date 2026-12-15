@@ -1,20 +1,21 @@
 package dev.sebastiano.ciacola.tools.fonts
 
 import dev.sebastiano.ciacola.core.fonts.FontMetricsExtractor
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalogCodec
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalogSource
 import java.io.File
 import java.io.IOException
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.system.exitProcess
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -36,23 +37,29 @@ import kotlinx.serialization.json.jsonPrimitive
  * are copied from the existing catalog (`--popularity reuse`, the default) so that a rebuild at the
  * same commit gives the same file.
  *
+ * The generator never shrinks the catalog by accident. When a family cannot be downloaded or its
+ * `METADATA.pb` cannot be read, it stops, leaves the existing catalog untouched, and exits with an
+ * error. `--allow-partial true` writes the catalog anyway and keeps the previous entry of each
+ * failed family. It writes the output to a temporary file and renames it, so a crash never leaves
+ * a half-written catalog.
+ *
  * Arguments: `--revision <commit|main>`, `--output <file>`, `--popularity live|reuse|none`,
- * `--cache-dir <dir>`, `--parallelism <n>`, `--limit <n>` (first n families, for trial runs).
+ * `--cache-dir <dir>`, `--parallelism <n>`, `--limit <n>` (first n families, for trial runs),
+ * `--allow-partial true|false` (default `false`).
  */
 fun main(args: Array<String>) {
-    val options = GeneratorOptions.parse(args.toList())
-    val generator = GoogleFontsCatalogGenerator(options)
-    val ok = generator.run()
-    if (!ok) exitProcess(1)
+    val report = GoogleFontsCatalogGenerator(GeneratorOptions.parse(args.toList())).run()
+    if (!report.written) exitProcess(1)
 }
 
 data class GeneratorOptions(
     val revision: String,
     val output: File,
-    val popularity: String,
-    val cacheDir: File?,
-    val parallelism: Int,
-    val limit: Int?,
+    val popularity: String = "reuse",
+    val cacheDir: File? = null,
+    val parallelism: Int = 8,
+    val limit: Int? = null,
+    val allowPartial: Boolean = false,
 ) {
     companion object {
         fun parse(args: List<String>): GeneratorOptions {
@@ -72,22 +79,49 @@ data class GeneratorOptions(
                 popularity = popularity,
                 cacheDir = map["cache-dir"]?.takeIf { it.isNotBlank() }?.let(::File),
                 parallelism = map["parallelism"]?.toInt()?.coerceIn(1, 32) ?: 8,
-                limit = map["limit"]?.toInt(),
+                limit = map["limit"]?.takeIf { it.isNotBlank() }?.toInt(),
+                allowPartial = map["allow-partial"]?.toBooleanStrict() ?: false,
             )
         }
     }
 }
 
-class GoogleFontsCatalogGenerator(private val options: GeneratorOptions) {
-    private val client: HttpClient = HttpClient.newBuilder()
-        .followRedirects(HttpClient.Redirect.NORMAL)
-        .connectTimeout(Duration.ofSeconds(30))
-        .build()
-    private val downloadedBytes = AtomicLong()
+/**
+ * The outcome of a run.
+ *
+ * @property written `true` when the output file was replaced.
+ * @property failures Problems that stopped the run, or (with `--allow-partial`) families whose
+ *   previous entry was kept.
+ * @property warnings Families that are in the catalog but lack data, for example a font file that
+ *   the metrics extractor cannot read.
+ * @property removedFamilies Families of the previous catalog that the new one no longer has.
+ */
+data class GenerationReport(
+    val written: Boolean,
+    val familyCount: Int = 0,
+    val failures: List<String> = emptyList(),
+    val warnings: List<String> = emptyList(),
+    val removedFamilies: List<String> = emptyList(),
+)
 
-    private fun log(message: String) = println("[google-fonts-catalog] $message")
+/** Fails a run before anything is written. */
+class GenerationAbortedException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
-    fun run(): Boolean {
+class GoogleFontsCatalogGenerator(
+    private val options: GeneratorOptions,
+    private val fetcher: CatalogFetcher = HttpCatalogFetcher(),
+    private val log: (String) -> Unit = { println("[google-fonts-catalog] $it") },
+) {
+    fun run(): GenerationReport = try {
+        generate()
+    } catch (error: GenerationAbortedException) {
+        log("ABORTED: ${error.message}. The catalog at ${options.output} was not changed.")
+        GenerationReport(written = false, failures = listOf(error.message.orEmpty()))
+    }
+
+    private fun generate(): GenerationReport {
+        val existingText = options.output.takeIf { it.isFile }?.readText()
+        val existing = existingText?.let { GoogleFontsCatalogCodec.decode(it).families }.orEmpty()
         val revision = resolveRevision(options.revision)
         log("Reading google/fonts at $revision")
         val tree = fetchTree(revision)
@@ -95,21 +129,68 @@ class GoogleFontsCatalogGenerator(private val options: GeneratorOptions) {
             .filter { it.count { c -> c == '/' } == 1 }
             .sorted()
             .let { dirs -> options.limit?.let { dirs.take(it) } ?: dirs }
+        if (familyDirs.isEmpty()) throw GenerationAbortedException("The repository tree lists no family folders")
         log("Found ${familyDirs.size} family folders")
+        val popularity = loadPopularity(existingText)
 
-        val ranks = loadRanks()
-        val problems = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val failures = ConcurrentLinkedQueue<String>()
+        val warnings = ConcurrentLinkedQueue<String>()
+        val inputs = collectAll(revision, familyDirs, tree, failures, warnings)
+        val failedDirs = familyDirs.toSet() - inputs.map { it.metadata.repoDir }.toSet()
+
+        val carried = ArrayList<GoogleFontFamily>()
+        if (failedDirs.isNotEmpty()) {
+            val summary = "${failedDirs.size} families could not be collected: ${failedDirs.sorted().joinToString()}"
+            if (!options.allowPartial) {
+                failures.sorted().forEach { log("  $it") }
+                throw GenerationAbortedException("$summary. Rerun, or pass --allow-partial true to keep their previous entries")
+            }
+            val previous = existing.associateBy { it.repoDir }
+            for (dir in failedDirs.sorted()) {
+                previous[dir]?.let { carried += it } ?: warnings.add("$dir: failed and has no previous entry, so it is left out")
+            }
+            log("WARNING: $summary. Kept ${carried.size} previous entries (--allow-partial).")
+        }
+
+        val source = GoogleFontsCatalogSource(
+            repository = "https://github.com/google/fonts",
+            revision = revision,
+            popularitySource = popularity.source,
+            popularityDate = popularity.date,
+        )
+        val families = inputs.map { CatalogBuilder.family(it, popularity.ranks) } + carried
+        val text = GoogleFontsCatalogCodec.encode(source, families, CatalogBuilder.HEADER)
+        writeAtomically(options.output, text)
+
+        val newDirs = families.map { it.repoDir }.toSet()
+        val removed = if (options.limit == null) existing.filter { it.repoDir !in newDirs }.map { it.repoDir }.sorted() else emptyList()
+        log("Wrote ${families.size} families (${text.length} bytes) to ${options.output}")
+        if (removed.isNotEmpty()) log("${removed.size} families of the previous catalog are gone upstream: ${removed.joinToString()}")
+        if (warnings.isNotEmpty()) {
+            log("${warnings.size} families are in the catalog with missing data:")
+            warnings.sorted().forEach { log("  $it") }
+        }
+        return GenerationReport(true, families.size, failures.sorted(), warnings.sorted(), removed)
+    }
+
+    private fun collectAll(
+        revision: String,
+        familyDirs: List<String>,
+        tree: Map<String, Long>,
+        failures: MutableCollection<String>,
+        warnings: MutableCollection<String>,
+    ): List<FamilyInput> {
         val done = AtomicInteger()
         val pool = Executors.newFixedThreadPool(options.parallelism)
-        val inputs = try {
-            pool.invokeAll(
+        try {
+            return pool.invokeAll(
                 familyDirs.map { dir ->
                     Callable {
-                        val input = runCatching { collect(revision, dir, tree, problems) }
-                            .onFailure { problems += "$dir: ${it.message}" }
+                        val input = runCatching { collect(revision, dir, tree, warnings) }
+                            .onFailure { failures += "$dir: ${it.message ?: it::class.simpleName}" }
                             .getOrNull()
                         val count = done.incrementAndGet()
-                        if (count % 100 == 0) log("$count/${familyDirs.size} families, ${downloadedBytes.get() / 1_000_000} MB")
+                        if (count % 100 == 0) log("$count/${familyDirs.size} families")
                         input
                     }
                 },
@@ -117,72 +198,63 @@ class GoogleFontsCatalogGenerator(private val options: GeneratorOptions) {
         } finally {
             pool.shutdownNow()
         }
-
-        val source = GoogleFontsCatalogSource(
-            repository = "https://github.com/google/fonts",
-            revision = revision,
-            popularitySource = ranks.second,
-            popularityDate = ranks.third,
-        )
-        val text = CatalogBuilder.build(source, inputs, ranks.first)
-        options.output.parentFile?.mkdirs()
-        options.output.writeText(text)
-        log("Wrote ${inputs.size} families (${text.length} bytes) to ${options.output}")
-        log("Downloaded ${downloadedBytes.get() / 1_000_000} MB")
-        if (problems.isNotEmpty()) {
-            log("${problems.size} problems:")
-            problems.sorted().forEach { log("  $it") }
-        }
-        return inputs.isNotEmpty()
     }
 
-    /** Returns (ranks, source, date). Reuse reads the ranks of the current output file. */
-    private fun loadRanks(): Triple<Map<String, Int>, String?, String?> = when (options.popularity) {
-        "none" -> Triple(emptyMap(), null, null)
+    private data class Popularity(val ranks: Map<String, Int>, val source: String?, val date: String?)
+
+    private fun loadPopularity(existingText: String?): Popularity = when (options.popularity) {
+        "none" -> Popularity(emptyMap(), null, null)
         "reuse" -> {
-            val existing = options.output.takeIf { it.isFile }?.readText()
-            if (existing == null) {
-                log("No existing catalog to reuse popularity from; the catalog will have no ranks.")
-                Triple(emptyMap(), null, null)
-            } else {
-                val header = existing.lineSequence().firstOrNull { it.startsWith("@popularity\t") }?.split('\t')
-                Triple(CatalogBuilder.ranksFromCatalog(existing), header?.getOrNull(1), header?.getOrNull(2))
+            val header = existingText?.lineSequence()?.firstOrNull { it.startsWith("@popularity\t") }?.split('\t')
+            val ranks = existingText?.let(CatalogBuilder::ranksFromCatalog).orEmpty()
+            if (header == null || ranks.isEmpty()) {
+                throw GenerationAbortedException(
+                    "--popularity reuse needs an existing catalog with popularity ranks at ${options.output}; " +
+                        "use --popularity live or none",
+                )
             }
+            Popularity(ranks, header.getOrNull(1), header.getOrNull(2))
         }
         else -> {
-            val url = "https://fonts.google.com/metadata/fonts"
-            val ranks = CatalogBuilder.parsePopularity(get(url).decodeToString())
+            val url = POPULARITY_URL
+            val ranks = try {
+                CatalogBuilder.parsePopularity(fetch(url).decodeToString())
+            } catch (error: Exception) {
+                throw GenerationAbortedException("Could not read popularity ranks from $url: ${error.message}", error)
+            }
+            if (ranks.isEmpty()) throw GenerationAbortedException("$url returned no popularity ranks")
             log("Read ${ranks.size} popularity ranks")
-            Triple(ranks, url, LocalDate.now(ZoneOffset.UTC).toString())
+            Popularity(ranks, url, LocalDate.now(ZoneOffset.UTC).toString())
         }
     }
 
-    private fun collect(
-        revision: String,
-        dir: String,
-        tree: Map<String, Long>,
-        problems: MutableCollection<String>,
-    ): FamilyInput {
-        val metadata = FamilyMetadata.parse(dir, get(rawUrl(revision, "$dir/METADATA.pb")).decodeToString())
+    private fun collect(revision: String, dir: String, tree: Map<String, Long>, warnings: MutableCollection<String>): FamilyInput {
+        val metadataText = fetch(rawUrl(revision, "$dir/METADATA.pb")).decodeToString()
+        val metadata = try {
+            FamilyMetadata.parse(dir, metadataText)
+        } catch (error: IllegalArgumentException) {
+            throw IOException("METADATA.pb cannot be read: ${error.message}", error)
+        }
         val face = metadata.representative
         if (face == null) {
-            problems += "$dir: METADATA.pb lists no font files"
+            warnings += "$dir: METADATA.pb lists no font files, so it has no axes or metrics"
             return FamilyInput(metadata, null)
         }
         val path = "$dir/${face.filename}"
         if (path !in tree) {
-            problems += "$dir: ${face.filename} is not in the repository"
+            warnings += "$dir: ${face.filename} is not in the repository, so it has no axes or metrics"
             return FamilyInput(metadata, null)
         }
-        val metrics = FontMetricsExtractor.extract(fontBytes(revision, path))
-        if (metrics == null) problems += "$dir: ${face.filename} is not an SFNT font"
+        val bytes = fontBytes(revision, path)
+        val metrics = runCatching { FontMetricsExtractor.extract(bytes) }.getOrNull()
+        if (metrics == null) warnings += "$dir: the metrics extractor cannot read ${face.filename}, so it has no axes or metrics"
         return FamilyInput(metadata, metrics)
     }
 
     private fun fontBytes(revision: String, path: String): ByteArray {
         val cache = options.cacheDir?.let { File(it, "$revision/$path") }
         if (cache != null && cache.isFile) return cache.readBytes()
-        val bytes = get(rawUrl(revision, path))
+        val bytes = fetch(rawUrl(revision, path))
         if (cache != null) {
             cache.parentFile.mkdirs()
             cache.writeBytes(bytes)
@@ -192,54 +264,54 @@ class GoogleFontsCatalogGenerator(private val options: GeneratorOptions) {
 
     private fun resolveRevision(revision: String): String {
         if (Regex("[0-9a-f]{40}").matches(revision)) return revision
-        val json = Json.parseToJsonElement(get("https://api.github.com/repos/google/fonts/commits/$revision").decodeToString())
-        return (json as JsonObject)["sha"]!!.jsonPrimitive.content
+        return try {
+            val json = Json.parseToJsonElement(fetch("$GITHUB_API/commits/$revision").decodeToString()) as JsonObject
+            json["sha"]!!.jsonPrimitive.content
+        } catch (error: Exception) {
+            throw GenerationAbortedException("Could not resolve revision '$revision': ${error.message}", error)
+        }
     }
 
     /** Returns path to size for every file of the repository at [revision]. */
     private fun fetchTree(revision: String): Map<String, Long> {
-        val json = Json.parseToJsonElement(
-            get("https://api.github.com/repos/google/fonts/git/trees/$revision?recursive=1").decodeToString(),
-        ) as JsonObject
-        check(json["truncated"]?.jsonPrimitive?.contentOrNull != "true") { "The GitHub tree listing is truncated." }
-        return (json["tree"] as JsonArray).associate { entry ->
+        val json = try {
+            Json.parseToJsonElement(fetch("$GITHUB_API/git/trees/$revision?recursive=1").decodeToString()) as JsonObject
+        } catch (error: Exception) {
+            throw GenerationAbortedException("Could not list the repository tree: ${error.message}", error)
+        }
+        if (json["truncated"]?.jsonPrimitive?.contentOrNull != "false") {
+            throw GenerationAbortedException("The GitHub tree listing is truncated or incomplete, so families would be missing")
+        }
+        val entries = json["tree"] as? JsonArray ?: throw GenerationAbortedException("The GitHub tree listing has no entries")
+        return entries.associate { entry ->
             val obj = entry as JsonObject
             obj["path"]!!.jsonPrimitive.content to (obj["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L)
         }
     }
 
+    private fun fetch(url: String): ByteArray = fetcher.get(url)
+
     private fun rawUrl(revision: String, path: String): String =
         URI("https", "raw.githubusercontent.com", "/google/fonts/$revision/$path", null).toASCIIString()
 
-    private fun get(url: String): ByteArray {
-        var lastError: Exception? = null
-        repeat(MAX_ATTEMPTS) { attempt ->
-            try {
-                val request = HttpRequest.newBuilder(URI(url))
-                    .timeout(Duration.ofMinutes(3))
-                    .header("User-Agent", "font-catalog-generator")
-                    .GET()
-                    .build()
-                val response = client.send(request, HttpResponse.BodyHandlers.ofByteArray())
-                when {
-                    response.statusCode() == 200 -> {
-                        downloadedBytes.addAndGet(response.body().size.toLong())
-                        return response.body()
-                    }
-                    response.statusCode() == 429 || response.statusCode() >= 500 ->
-                        lastError = IOException("HTTP ${response.statusCode()} for $url")
-                    else -> throw IOException("HTTP ${response.statusCode()} for $url")
-                }
-            } catch (error: IOException) {
-                if (error.message?.startsWith("HTTP 4") == true && !error.message!!.startsWith("HTTP 429")) throw error
-                lastError = error
-            }
-            Thread.sleep(1_000L shl attempt)
-        }
-        throw IOException("Giving up on $url", lastError)
-    }
+    companion object {
+        const val GITHUB_API = "https://api.github.com/repos/google/fonts"
+        const val POPULARITY_URL = "https://fonts.google.com/metadata/fonts"
 
-    private companion object {
-        const val MAX_ATTEMPTS = 4
+        /** Writes [text] to a temporary file next to [target] and renames it over [target]. */
+        fun writeAtomically(target: File, text: String) {
+            val dir = (target.absoluteFile.parentFile ?: File(".")).also { it.mkdirs() }
+            val temp = Files.createTempFile(dir.toPath(), ".${target.name}.", ".tmp")
+            try {
+                Files.writeString(temp, text)
+                try {
+                    Files.move(temp, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(temp, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                Files.deleteIfExists(temp)
+            }
+        }
     }
 }

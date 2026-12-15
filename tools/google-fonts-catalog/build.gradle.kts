@@ -33,7 +33,9 @@ tasks.test {
 // The google/fonts commit that the bundled catalog was built from. Pass
 // -PgoogleFontsRevision=main (or another commit) to move to a newer one, and
 // -PgoogleFontsPopularity=live to fetch fresh popularity ranks from fonts.google.com.
-// With the defaults, a rebuild reproduces the checked-in catalog.
+// With the defaults, a rebuild reproduces the checked-in catalog. If any family cannot be downloaded
+// or read, the task fails and leaves the catalog untouched; -PgoogleFontsAllowPartial=true writes it
+// anyway and keeps the previous entries of the failed families.
 val googleFontsRevision = "99c71a05dd6b9e1224bd42d3ecef52ad91f72f65"
 
 tasks.register<JavaExec>("generateGoogleFontsCatalog") {
@@ -48,6 +50,7 @@ tasks.register<JavaExec>("generateGoogleFontsCatalog") {
     val popularity = providers.gradleProperty("googleFontsPopularity").orElse("reuse")
     val cacheDir = providers.gradleProperty("googleFontsCacheDir").orElse("")
     val limit = providers.gradleProperty("googleFontsLimit")
+    val allowPartial = providers.gradleProperty("googleFontsAllowPartial").orElse("false")
     argumentProviders.add(
         CommandLineArgumentProvider {
             listOf(
@@ -55,6 +58,7 @@ tasks.register<JavaExec>("generateGoogleFontsCatalog") {
                 "--output", output.absolutePath,
                 "--popularity", popularity.get(),
                 "--cache-dir", cacheDir.get(),
+                "--allow-partial", allowPartial.get(),
             ) + (limit.orNull?.let { listOf("--limit", it) } ?: emptyList())
         },
     )
