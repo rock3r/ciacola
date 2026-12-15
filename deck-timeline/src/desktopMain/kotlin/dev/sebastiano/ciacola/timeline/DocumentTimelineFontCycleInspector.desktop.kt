@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.ui.InspectorPickerButton
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.fontFamilyItems
 import dev.sebastiano.ciacola.ui.rememberInstalledFontFamilies
 import dev.sebastiano.ciacola.ui.RovingFocusState
@@ -415,7 +416,7 @@ private fun FontCycleEntryRow(
             contentDescription = "Move $family up",
             enabled = enabled && index > 0,
             onClick = { onMove(FontCycleGrid.UP, -1) },
-            modifier = cellModifier(FontCycleGrid.UP).size(24.dp).testTag("$tag-up"),
+            modifier = cellModifier(FontCycleGrid.UP).size(24.dp).testTag("$tag-up").clipDisabledFilter(),
             tooltip = { Text("Move up") },
         )
         IconActionButton(
@@ -423,7 +424,7 @@ private fun FontCycleEntryRow(
             contentDescription = "Move $family down",
             enabled = enabled && index < count - 1,
             onClick = { onMove(FontCycleGrid.DOWN, 1) },
-            modifier = cellModifier(FontCycleGrid.DOWN).size(24.dp).testTag("$tag-down"),
+            modifier = cellModifier(FontCycleGrid.DOWN).size(24.dp).testTag("$tag-down").clipDisabledFilter(),
             tooltip = { Text("Move down") },
         )
         IconActionButton(
@@ -431,7 +432,7 @@ private fun FontCycleEntryRow(
             contentDescription = "Remove $family",
             enabled = enabled,
             onClick = onRemove,
-            modifier = cellModifier(FontCycleGrid.REMOVE).size(24.dp).testTag("$tag-remove"),
+            modifier = cellModifier(FontCycleGrid.REMOVE).size(24.dp).testTag("$tag-remove").clipDisabledFilter(),
             tooltip = { Text("Remove font family") },
         )
     }

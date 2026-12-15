@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.Dp
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.ui.DesktopClipboard
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -207,7 +208,7 @@ internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modi
     ActionButton(
         onClick = onOpenQuickJump,
         tooltip = { ShortcutTooltipContent("Jump to slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
-        modifier = modifier.testTag("ciacola-app-bar-breadcrumb"),
+        modifier = modifier.testTag("ciacola-app-bar-breadcrumb").clipDisabledFilter(),
     ) {
         BreadcrumbText(text, short)
     }

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -234,7 +235,8 @@ internal fun PresenterTopControlBar(
                                         onClick = { controller.clearCurtain() },
                                         modifier = Modifier
                                             .semantics { contentDescription = "$curtainLabel is on. Resume the live stage" }
-                                            .testTag("ciacola-presenter-curtain-pill"),
+                                            .testTag("ciacola-presenter-curtain-pill")
+                                            .clipDisabledFilter(),
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Icon(key = AllIconsKeys.General.Warning, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -346,7 +348,7 @@ internal fun PresenterTopControlBar(
                             key = if (timerRunning) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
                             contentDescription = timerToggleLabel,
                             onClick = { controller.timer.togglePlayPause() },
-                            modifier = Modifier.testTag("ciacola-presenter-timer-play-pause"),
+                            modifier = Modifier.testTag("ciacola-presenter-timer-play-pause").clipDisabledFilter(),
                             tooltip = { ShortcutTooltipContent(timerToggleLabel, timerToggleShortcut) },
                         )
                     } else {
@@ -367,7 +369,7 @@ internal fun PresenterTopControlBar(
                         key = AllIconsKeys.Actions.Restart,
                         contentDescription = "Reset timer",
                         onClick = { controller.timer.reset() },
-                        modifier = Modifier.testTag("ciacola-presenter-timer-reset"),
+                        modifier = Modifier.testTag("ciacola-presenter-timer-reset").clipDisabledFilter(),
                         tooltip = { ShortcutTooltipContent("Reset timer", keymap.shortcutText(StudioActions.PresenterTimerReset)) },
                     )
                 }
@@ -772,7 +774,8 @@ internal fun PresenterToolbarButton(
             modifier = Modifier
                 .height(PresenterToolbarButtonHeight)
                 .semantics { contentDescription = tooltip }
-                .testTag(testTag),
+                .testTag(testTag)
+                .clipDisabledFilter(),
             contentPadding = PaddingValues(horizontal = 6.dp),
         ) {
             PresenterToolbarLabel(label, trailingIcon)
@@ -802,7 +805,8 @@ internal fun PresenterToolbarToggle(
             modifier = Modifier
                 .height(PresenterToolbarButtonHeight)
                 .semantics { contentDescription = tooltip }
-                .testTag(testTag),
+                .testTag(testTag)
+                .clipDisabledFilter(),
         ) {
             Box(Modifier.padding(horizontal = 6.dp)) { PresenterToolbarLabel(label, trailingIcon = null) }
         }
@@ -899,7 +903,7 @@ internal fun PresenterIconButton(
         contentDescription = contentDescription,
         onClick = onClick,
         enabled = enabled,
-        modifier = Modifier.size(26.dp).testTag(testTag),
+        modifier = Modifier.size(26.dp).testTag(testTag).clipDisabledFilter(),
         iconModifier = Modifier.size(14.dp),
         tooltip = { ShortcutTooltipContent(tooltip, shortcut) },
     )

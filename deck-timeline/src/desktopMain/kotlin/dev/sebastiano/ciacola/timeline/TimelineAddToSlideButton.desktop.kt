@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -55,7 +56,7 @@ internal fun AddToSlideButton(
             key = AllIconsKeys.General.Add,
             contentDescription = addToSlideLabel(slideTitle),
             onClick = { onOpenChange(!open) },
-            modifier = focusModifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat"),
+            modifier = focusModifier.size(ADD_BEAT_SIZE).testTag("ciacola-doc-timeline-insert-beat").clipDisabledFilter(),
         )
     }
     if (!open) return

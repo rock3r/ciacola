@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.document.render.documentFontFile
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.formatInspectorNumber
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import java.awt.Desktop
@@ -120,7 +121,7 @@ private fun DeckFontRow(controller: DocumentThemeInspectorController, family: St
                 key = AllIconsKeys.General.Information,
                 contentDescription = "About $family",
                 onClick = { menuOpen = !menuOpen },
-                modifier = Modifier.size(24.dp).testTag("$tag-info"),
+                modifier = Modifier.size(24.dp).testTag("$tag-info").clipDisabledFilter(),
                 tooltip = { Text("Font details") },
             )
             if (menuOpen) {

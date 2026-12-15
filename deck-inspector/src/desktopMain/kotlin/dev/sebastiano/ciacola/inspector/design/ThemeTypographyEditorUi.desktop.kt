@@ -40,6 +40,7 @@ import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.ModifiedDot
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.fontFamilyItems
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
@@ -206,7 +207,7 @@ private fun ThemeTypeRoleEditor(
                     contentDescription = "Reset role",
                     onClick = { controller.resetTypographyRole(role) },
                     enabled = writable,
-                    modifier = Modifier.testTag("ciacola-doc-theme-typo-reset"),
+                    modifier = Modifier.testTag("ciacola-doc-theme-typo-reset").clipDisabledFilter(),
                     tooltip = { Text("Reset this role to the theme's defaults") },
                 )
             }

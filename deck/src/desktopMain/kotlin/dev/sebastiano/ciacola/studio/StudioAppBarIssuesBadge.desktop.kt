@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -65,7 +66,8 @@ internal fun IssuesBadgeButton(
                 .trackPointerActivation(activation)
                 .height(AppBarButtonHeight)
                 .semantics { contentDescription = copy.accessibleName }
-                .testTag("ciacola-app-bar-issues"),
+                .testTag("ciacola-app-bar-issues")
+                .clipDisabledFilter(),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = if (compact) 1.dp else 4.dp),

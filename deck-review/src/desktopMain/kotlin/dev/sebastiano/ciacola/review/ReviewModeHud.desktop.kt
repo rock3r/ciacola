@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -82,7 +83,7 @@ internal fun BoxScope.StudioReviewModeHud(
             contentDescription = "Inspect",
             value = inspectOn,
             onValueChange = { onToggleInspect() },
-            modifier = Modifier.testTag("ciacola-review-mode-inspect"),
+            modifier = Modifier.testTag("ciacola-review-mode-inspect").clipDisabledFilter(),
             tooltip = {
                 ShortcutTooltipContent(
                     description = "Inspect",

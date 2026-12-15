@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.studioDividerColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
@@ -822,7 +823,7 @@ internal fun DockInMainWindowButton(onDock: () -> Unit) {
         key = AllIconsKeys.Actions.MoveToBottomLeft,
         contentDescription = "Dock in Main Window",
         onClick = onDock,
-        modifier = Modifier.testTag("ciacola-timeline-dock-in-main-window"),
+        modifier = Modifier.testTag("ciacola-timeline-dock-in-main-window").clipDisabledFilter(),
         tooltip = { ShortcutTooltipContent("Dock in Main Window", StudioKeymap.Default.shortcutText(StudioActions.DetachedTimeline)) },
     )
 }

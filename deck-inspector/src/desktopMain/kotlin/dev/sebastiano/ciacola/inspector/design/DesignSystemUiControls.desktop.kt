@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.ui.activatableFocusRing
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.inspectorSecondaryTextColor
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberInspectorSectionExpanded
@@ -100,7 +101,8 @@ internal fun DesignTooltipIconButton(
                         this.stateDescription = stateDescription
                     }
                 }
-                .testTag(testTag),
+                .testTag(testTag)
+                .clipDisabledFilter(),
         ) {
             Icon(
                 key = icon,
@@ -163,7 +165,8 @@ internal fun DesignStepperRow(
                     modifier = Modifier
                         .size(22.dp)
                         .designActivatableFocus(focusRingColor)
-                        .testTag("$testTagPrefix-dec"),
+                        .testTag("$testTagPrefix-dec")
+                        .clipDisabledFilter(),
                 ) {
                     Icon(
                         key = AllIconsKeys.General.Remove,
@@ -191,7 +194,8 @@ internal fun DesignStepperRow(
                     modifier = Modifier
                         .size(22.dp)
                         .designActivatableFocus(focusRingColor)
-                        .testTag("$testTagPrefix-inc"),
+                        .testTag("$testTagPrefix-inc")
+                        .clipDisabledFilter(),
                 ) {
                     Icon(
                         key = AllIconsKeys.General.Add,

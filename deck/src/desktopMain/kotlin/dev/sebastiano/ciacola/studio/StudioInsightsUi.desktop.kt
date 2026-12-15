@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.studioLinkTextColor
 import dev.sebastiano.ciacola.ui.studioErrorTextColor
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
@@ -117,7 +118,7 @@ internal fun IssuesAppBarEntry(
                 key = AllIconsKeys.General.ChevronDown,
                 contentDescription = description,
                 onClick = { popupExpanded = !popupExpanded },
-                modifier = Modifier.testTag("ciacola-app-bar-insights-menu"),
+                modifier = Modifier.testTag("ciacola-app-bar-insights-menu").clipDisabledFilter(),
                 tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
             )
             if (popupExpanded) {
@@ -460,7 +461,7 @@ private fun HectorCheckSplitButton(
         onClick = onCheckDeck,
         secondaryOnClick = {},
         enabled = enabled,
-        modifier = modifier.testTag("ciacola-hector-check-deck"),
+        modifier = modifier.testTag("ciacola-hector-check-deck").clipDisabledFilter(),
         content = { Text(text = label, maxLines = 1) },
         menuContent = {
             selectableItem(

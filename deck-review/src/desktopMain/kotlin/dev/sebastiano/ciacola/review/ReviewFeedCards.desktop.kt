@@ -4,6 +4,7 @@ package dev.sebastiano.ciacola.review
 
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -498,7 +499,7 @@ private fun ReviewToolbar(
                 contentDescription = clearLabel,
                 enabled = appliedCount > 0,
                 onClick = onClearApplied,
-                modifier = Modifier.testTag("ciacola-review-clear-applied"),
+                modifier = Modifier.testTag("ciacola-review-clear-applied").clipDisabledFilter(),
                 tooltip = { Text(clearLabel) },
             )
             Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
@@ -509,7 +510,7 @@ private fun ReviewToolbar(
             contentDescription = "Agent connection",
             value = agentSettingsShown,
             onValueChange = { onToggleAgentSettings() },
-            modifier = Modifier.testTag("ciacola-review-agent-config-toggle"),
+            modifier = Modifier.testTag("ciacola-review-agent-config-toggle").clipDisabledFilter(),
             tooltip = { Text(settingsLabel) },
         )
     }
@@ -740,7 +741,7 @@ private fun ReviewCommentRowCard(
                         key = AllIconsKeys.General.Locate,
                         contentDescription = "Go to slide ${item.sceneIndex + 1}",
                         onClick = onJumpToSlide,
-                        modifier = Modifier.testTag("ciacola-review-jump-${item.id}"),
+                        modifier = Modifier.testTag("ciacola-review-jump-${item.id}").clipDisabledFilter(),
                         tooltip = { Text("Go to slide ${item.sceneIndex + 1}, build ${item.frameIndex + 1}") },
                     )
                     CopyPromptForAgentButton(

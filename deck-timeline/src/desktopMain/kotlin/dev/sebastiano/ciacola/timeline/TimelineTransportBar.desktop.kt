@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
@@ -202,7 +203,8 @@ fun DocumentTransportIconButton(
             modifier = Modifier
                 .size(STUDIO_CONTROL_HEIGHT)
                 .studioActivatableControl()
-                .testTag(testTag),
+                .testTag(testTag)
+                .clipDisabledFilter(),
         ) {
             // One monochrome tint for every transport icon, dimmed when disabled, so a disabled
             // step reads as disabled and Play reads as media, not the IDE's green Run (#184).
@@ -326,7 +328,7 @@ internal fun DocumentTimelineTransportBar(
                     key = AllIconsKeys.Actions.Back,
                     contentDescription = "Back to Slide Timeline",
                     onClick = { controller.exitLoopSubComp() },
-                    modifier = Modifier.testTag("ciacola-timeline-exit-subcomp"),
+                    modifier = Modifier.testTag("ciacola-timeline-exit-subcomp").clipDisabledFilter(),
                     tooltip = { ShortcutTooltipContent("Back to Slide Timeline", shortcutText(TimelineShortcuts.Escape)) },
                 )
             } else {
@@ -603,7 +605,7 @@ private fun TransportZoomControls(
                     key = AllIconsKeys.Actions.More,
                     contentDescription = "Zoom and view options",
                     onClick = { open = !open },
-                    modifier = Modifier.testTag("ciacola-doc-timeline-zoom-menu"),
+                    modifier = Modifier.testTag("ciacola-doc-timeline-zoom-menu").clipDisabledFilter(),
                     tooltip = { ShortcutTooltipContent("Zoom and view options", shortcut = null) },
                 )
                 if (open) {
@@ -853,7 +855,8 @@ private fun PlayheadReadout(text: () -> String, description: String, onGoToSlide
                     .height(STUDIO_CONTROL_HEIGHT)
                     .studioActivatableControl()
                     .semantics(mergeDescendants = true) { contentDescription = description }
-                    .testTag("ciacola-doc-timeline-playhead-readout"),
+                    .testTag("ciacola-doc-timeline-playhead-readout")
+                    .clipDisabledFilter(),
                 content = readoutText,
             )
         } else {

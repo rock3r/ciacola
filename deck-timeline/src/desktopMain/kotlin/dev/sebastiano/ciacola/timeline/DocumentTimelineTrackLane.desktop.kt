@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.studioInsetFill
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -230,7 +231,7 @@ internal fun DocumentTrackRowItem(
                     contentDescription = "Open loop timeline",
                     onClick = { controller.enterLoopSubComp(ref.loopId) },
                     // Not a Tab stop: from the keyboard, Enter selects the loop and its Animate pane opens it.
-                    modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-timeline-open-loop-${ref.loopId}"),
+                    modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-timeline-open-loop-${ref.loopId}").clipDisabledFilter(),
                     tooltip = { Text("Open loop timeline (or double-click the loop)") },
                 )
             }

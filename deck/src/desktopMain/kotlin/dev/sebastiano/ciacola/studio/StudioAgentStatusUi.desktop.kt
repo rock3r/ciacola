@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
 import dev.sebastiano.ciacola.review.ReviewAgentStatus
 import dev.sebastiano.ciacola.review.explanation
 import dev.sebastiano.ciacola.review.label
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.rememberReviewStatusPalette
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -98,7 +99,8 @@ internal fun AgentStatusAppBarButton(
                 onClick = { expanded = !expanded },
                 modifier = Modifier
                     .semantics { contentDescription = "Agent status: $label" }
-                    .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
+                    .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag))
+                    .clipDisabledFilter(),
             ) {
                 Box(Modifier.padding(2.dp), contentAlignment = Alignment.Center) {
                     AgentStatusDot(status, needsAttention = agent.requests.needsAttention > 0)
