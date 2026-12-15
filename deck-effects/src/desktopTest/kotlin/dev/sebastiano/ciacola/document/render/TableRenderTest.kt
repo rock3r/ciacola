@@ -190,4 +190,16 @@ class TableRenderTest {
         assertEquals(2, layout.lineCount, "the text wraps onto two lines")
         assertFalse(layout.hasVisualOverflow, "both lines fit the row: ${layout.size}")
     }
+
+    @Test
+    fun `a change switches the cells 10 percent in, with a linear and with an eased curve`() {
+        for (curve in listOf("linear", "easeInOut")) {
+            val builds = """[{ "kind": "change", "beat": 1, "durationMs": 400, "curve": "$curve", "set": { "table": { "rows": [["Head A", "Head B", "Head C"], ["", "", ""], ["", "WWWW", ""]] } } }]"""
+            val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(deck("#000000", "#FFFFFF", """{ "rows": $cells }""", builds))).document
+            DocumentStageHarness(doc).use { h ->
+                val early = h.seekSegment(h.valueStateIndex(0, 0), 0.1f)
+                assertEquals(0, early.count(0, 100, 160, 175, white), "$curve: 40 ms into the change, the first body cell is already empty")
+            }
+        }
+    }
 }
