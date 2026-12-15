@@ -128,6 +128,7 @@ CIACOLA_LOG_LEVEL=DEBUG ./gradlew :deck:run
 | [`storyboard-text/`](storyboard-text/), [`storyboard-warp/`](storyboard-warp/), [`storyboard-easel/`](storyboard-easel/), [`storyboard/`](storyboard/), [`storyboard-layout/`](storyboard-layout/) | Storyboard core modules with `MagicTextDiff`, [Warp](https://github.com/tikurahul/warp)-derived code-morph diffing wired to 32 `:syntax-highlight` languages, and deterministic PDF/video export hooks |
 | [`third-party/compose-charts/`](third-party/compose-charts/), [`third-party/compose-charts-core/`](third-party/compose-charts-core/) | Vendored [Compose Charts](https://github.com/c5inco/compose-charts) (Apache-2.0, pinned upstream commit) that draws `chart` nodes, plus Ciacola's deterministic `ChartFrame` |
 | [`tools/`](tools/) | Apple Keynote `.kpf` -> `.deck.json` Python 3 converter (`kpf_to_deck_json.py`) |
+| [`tools/google-fonts-catalog/`](tools/google-fonts-catalog/) | Maintainer generator for deck-core's offline Google Fonts catalog (`generateGoogleFontsCatalog`; needs the network, never runs in a normal build) |
 
 The [`examples/`](examples/) modules are retained from upstream Storyboard.
 

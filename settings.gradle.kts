@@ -50,6 +50,9 @@ include(":deck-timeline")
 include(":deck-inspector")
 include(":deck")
 
+// Maintainer tools. They build with the project, but their generators only run on request.
+include(":tools:google-fonts-catalog")
+
 include(":examples:basic")
 include(":examples:diagram")
 include(":examples:interactive")
