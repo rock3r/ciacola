@@ -931,6 +931,12 @@ private fun StageSelectionChrome(
         )
         resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
     }
+    StageTextOverflowMarkers(
+        selectedNodes = resolvedNodes.filter { it.id in selectedIds && it.id != controller.inlineEditingNodeId },
+        measurer = controller.textHeightMeasurer,
+        scale = safeScale,
+        frameQuad = { n -> chromeRectsOf(n)?.let { (r, layout) -> turnedQuad(n, layout) ?: StageQuad(r.topLeft, Offset(r.width, 0f), Offset(0f, r.height)) } },
+    )
 
     val isMoving = movingIds.isNotEmpty() && (dx != 0f || dy != 0f)
     val resizingIds = controller.resizePreviewNodeId?.let(::setOf) ?: controller.groupResizeIds
