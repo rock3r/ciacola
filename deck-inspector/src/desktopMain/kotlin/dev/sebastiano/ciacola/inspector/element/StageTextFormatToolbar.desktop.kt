@@ -187,7 +187,8 @@ internal fun StageTextFormatToolbar(
     var size by remember { mutableStateOf(IntSize.Zero) }
     val alpha = remember { Animatable(0f) }
     LaunchedEffect(targetId) { alpha.animateTo(1f, motion.quick) }
-    val gap = with(density) { 6.dp.roundToPx() }
+    // A selected element shows resize handles on its frame: the toolbar keeps clear of them.
+    val gap = with(density) { (if (editor != null) 6.dp else 14.dp).roundToPx() }
     val margin = with(density) { 4.dp.roundToPx() }
     val offset = textToolbarOffset(block, selection, size, stageSize, gap, margin)
     val style = JewelTheme.popupContainerStyle
@@ -283,7 +284,7 @@ internal fun StageTextFormatToolbar(
         }) {
             Text(fontLabel(values.fonts), style = inspectorBodyStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
-        PickerWithMenu(state, TextToolbarPicker.Size, item(2).width(64.dp), "Text size: ${sizeLabel(values.sizes)}", "size", menu = {
+        PickerWithMenu(state, TextToolbarPicker.Size, item(2).width(76.dp), "Text size: ${sizeLabel(values.sizes)}", "size", menu = {
             val single = values.sizes.singleOrNull()
             val sizes = (TEXT_TOOLBAR_SIZES + listOfNotNull(single)).distinct().sorted()
             ToolbarMenu(state, ::closePicker, "size") {
@@ -318,7 +319,7 @@ internal fun StageTextFormatToolbar(
     }
 }
 
-private const val THEME_FONT = "Style font"
+private const val THEME_FONT = "Theme default"
 private const val STYLE_SIZE = "Style size"
 
 private fun TextToolbarItem.label(): String = when (this) {
