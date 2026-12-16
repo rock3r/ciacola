@@ -156,6 +156,8 @@ internal fun GoogleFontsBrowserPopup(
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source.isOffline() } }
+    // The first preview should not wait for the HTTP client, so it is built now, off the UI thread.
+    LaunchedEffect(source) { withContext(Dispatchers.IO) { source.previews?.warmUp() } }
     LaunchedEffect(source, query, declaredFamilies) {
         // The first search loads the catalog, so it runs off the UI thread.
         val found = withContext(Dispatchers.Default) { source.search(query, declaredFamilies, GOOGLE_FONTS_RESULT_LIMIT) }

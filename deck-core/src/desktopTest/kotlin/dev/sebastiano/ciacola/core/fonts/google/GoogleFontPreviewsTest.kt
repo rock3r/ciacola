@@ -66,12 +66,41 @@ class GoogleFontPreviewsTest {
         val preview = assertNotNull(store.load(inter))
 
         assertEquals(2, transport.requests.size, "One stylesheet and one subset.")
+        assertEquals(
+            listOf(GoogleFontPreviewSubsetSource.FONT_HOST_URL),
+            transport.preconnects.toList(),
+            "The font host's connection opens while the stylesheet loads.",
+        )
         assertEquals(GoogleFontPreviewRasterizer.SCALE, preview.scale)
         val file = assertNotNull(store.previewFile(inter))
         assertTrue(file.exists())
         assertEquals(cacheDir.resolve("font-previews/v2/intertest.png"), file)
         val kept = cacheDir.walk().filter { Files.isRegularFile(it) }.map { it.name }.toList()
         assertEquals(listOf("intertest.png"), kept, "Only the PNG stays on disk, never the subset font.")
+    }
+
+    @Test
+    fun `warm up prepares the transport once and sends no request`() {
+        val store = previews()
+
+        repeat(3) { store.warmUp() }
+
+        assertEquals(1, transport.warmUps.get(), "Only the first warm-up reaches the transport.")
+        assertTrue(transport.requests.isEmpty(), "A warm-up made a request: ${transport.requests}")
+        assertFalse(cacheDir.exists(), "A warm-up writes nothing to the cache.")
+    }
+
+    @Test
+    fun `a failed warm-up is quiet and later loads still work`() {
+        serve(inter)
+        val failing = object : GoogleFontsTransport by transport {
+            override fun warmUp() = throw IllegalStateException("No TLS provider")
+        }
+        val store = GoogleFontPreviews(GoogleFontPreviewSubsetSource(failing), cacheDir)
+
+        store.warmUp()
+
+        assertNotNull(store.load(inter))
     }
 
     @Test

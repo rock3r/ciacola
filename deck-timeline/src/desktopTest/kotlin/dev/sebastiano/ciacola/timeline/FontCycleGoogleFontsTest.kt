@@ -227,6 +227,35 @@ class FontCycleGoogleFontsTest {
     }
 
     @Test
+    fun `opening the popup warms up the preview downloads once, off the UI thread`() = runComposeUiTest {
+        val warmUpThreads = java.util.Collections.synchronizedList(mutableListOf<Thread>())
+        val transport = object : GoogleFontsTransport {
+            override fun get(url: String, maxBytes: Long): ByteArray = throw java.io.IOException("offline")
+
+            override fun warmUp() {
+                warmUpThreads += Thread.currentThread()
+            }
+        }
+        val cache = Files.createTempDirectory("font-cycle-warm-up")
+        val controller = show("Inter", FakeGoogleFonts(previews = GoogleFontPreviews(GoogleFontPreviewSubsetSource(transport), cache)))
+        val uiThread = runOnUiThread { Thread.currentThread() }
+        val trackId = (controller.selection as DocumentTimelineSelection.Track).trackId
+        openAddSearch()
+        waitUntil(timeoutMillis = 5_000) { warmUpThreads.isNotEmpty() }
+
+        // Close the popup with its section, then open it again: the store is already warm.
+        runOnIdle { controller.selection = DocumentTimelineSelection.None }
+        waitForIdle()
+        runOnIdle { controller.selectTrack(trackId) }
+        waitForIdle()
+        openAddSearch()
+        waitForIdle()
+
+        assertEquals(1, warmUpThreads.size, "The warm-up runs once for a previews store.")
+        assertTrue(warmUpThreads.single() !== uiThread, "The warm-up ran on the UI thread.")
+    }
+
+    @Test
     fun `without previews the result rows keep the plain names`() = runComposeUiTest {
         show("Inter", FakeGoogleFonts())
         openAddSearch()

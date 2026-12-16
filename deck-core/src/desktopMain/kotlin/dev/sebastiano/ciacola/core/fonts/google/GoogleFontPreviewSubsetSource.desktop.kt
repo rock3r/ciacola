@@ -35,6 +35,9 @@ class GoogleFontPreviewSubsetSource(private val transport: GoogleFontsTransport)
      * Throws [IOException] for a network error, so the caller can try again later.
      */
     fun fetch(family: GoogleFontFamily, text: String): ByteArray? {
+        // The subset comes from a second host. Its connection opens while the stylesheet loads,
+        // so the two TLS handshakes of a first preview overlap instead of running one after the other.
+        transport.preconnect(FONT_HOST_URL)
         val css = try {
             transport.get(cssUrl(family, text), MAX_CSS_BYTES).decodeToString()
         } catch (error: GoogleFontsHttpStatusException) {
@@ -50,9 +53,15 @@ class GoogleFontPreviewSubsetSource(private val transport: GoogleFontsTransport)
         }
     }
 
+    /** Prepares [transport] for the first fetch, without a request. Blocks: call it off the UI thread. */
+    fun warmUp() = transport.warmUp()
+
     companion object {
         const val CSS_ENDPOINT: String = "https://fonts.googleapis.com/css2"
         const val FONT_HOST: String = "fonts.gstatic.com"
+
+        /** The address [fetch] opens a connection to early: the root of [FONT_HOST], with no user data. */
+        internal const val FONT_HOST_URL: String = "https://$FONT_HOST/"
         const val MAX_CSS_BYTES: Long = 64L shl 10
 
         /** A subset of a short text stays small even for a CJK family; this only stops a runaway answer. */
