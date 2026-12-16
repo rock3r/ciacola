@@ -66,7 +66,9 @@ class PreviewRenderSweepTest {
             val frames = fractions.map { fraction ->
                 current = at(fraction)
                 waitForIdle()
-                mainClock.advanceTimeBy(64)
+                // One frame draws the still preview. Four more frames draw the same pixels (checked for every
+                // subject), and each costs a full CPU render of the effect's shader in a test.
+                mainClock.advanceTimeByFrame()
                 waitForIdle()
                 onNodeWithTag(TAG).captureToImage().toAwtImage()
             }
