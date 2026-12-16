@@ -78,17 +78,7 @@ object LegacyOverridesImporter {
             toArchive.add(path)
         }
 
-        val archived = mutableListOf<Path>()
-        val uniqueToArchive = toArchive.distinctBy { it.toAbsolutePath().normalize() }
-        if (archiveDir != null && uniqueToArchive.isNotEmpty()) {
-            Files.createDirectories(archiveDir)
-            for (src in uniqueToArchive) {
-                if (!Files.exists(src)) continue
-                val dst = uniqueArchiveDestination(archiveDir, src.fileName.toString())
-                Files.move(src, dst)
-                archived.add(dst)
-            }
-        }
+        val archived = if (archiveDir != null) archiveFiles(toArchive, archiveDir) else emptyList()
 
         return LegacyImportReport(
             document = current,
@@ -96,6 +86,24 @@ object LegacyOverridesImporter {
             unplacedItems = unplaced,
             archivedFiles = archived,
         )
+    }
+
+    /**
+     * Moves each existing file in [files] into [archiveDir] and returns the new paths. A file listed
+     * twice moves once. A caller that must write the deck first imports with no archive folder, then
+     * calls this after the write succeeds, so a failed write leaves the legacy files in place.
+     */
+    fun archiveFiles(files: List<Path>, archiveDir: Path): List<Path> {
+        val archived = mutableListOf<Path>()
+        val uniqueToArchive = files.distinctBy { it.toAbsolutePath().normalize() }.filter { Files.exists(it) }
+        if (uniqueToArchive.isEmpty()) return archived
+        Files.createDirectories(archiveDir)
+        for (src in uniqueToArchive) {
+            val dst = uniqueArchiveDestination(archiveDir, src.fileName.toString())
+            Files.move(src, dst)
+            archived.add(dst)
+        }
+        return archived
     }
 
     private val archiveTimestampFormatter: DateTimeFormatter =

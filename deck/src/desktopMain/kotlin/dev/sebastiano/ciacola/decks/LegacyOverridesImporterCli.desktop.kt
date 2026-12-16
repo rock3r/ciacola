@@ -10,26 +10,37 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.system.exitProcess
 
 /**
  * CLI runner backing `:deck:importLegacyOverrides`. Isolated from runtime deck loading
  * so authored deck content never reads `.storyboard/`.
+ *
+ * Each deck is written atomically, and only when the file still has the bytes that were read. When
+ * the file changed during the import, the deck is not written, the legacy files stay where they
+ * are, and the run exits with 1. The legacy files move to the archive only after the deck is saved.
  */
 internal object LegacyOverridesImporterCli {
-    fun run(args: Array<String>, resolveDecksDir: (String?) -> File) {
+    /**
+     * Runs the import and returns the exit code. [beforeWrite] runs just before the on-disk check of
+     * each deck that changes; tests use it to change the file in between.
+     */
+    fun run(
+        args: Array<String>,
+        resolveDecksDir: (String?) -> File,
+        beforeWrite: (Path) -> Unit = {},
+    ): Int {
         val dirArg = args.firstOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
         val storyboardDirArg = args.firstOrNull { it.startsWith("--storyboard-dir=") }?.removePrefix("--storyboard-dir=")
         val deckFilter = args.firstOrNull { it.startsWith("--deck=") }?.removePrefix("--deck=")
         val decksDir = resolveDecksDir(dirArg)
         if (!decksDir.isDirectory) {
             System.err.println("Decks directory not found: ${decksDir.absolutePath}")
-            exitProcess(1)
+            return 1
         }
         val storyboardDir = if (storyboardDirArg != null) File(storyboardDirArg) else File(".storyboard")
         if (!storyboardDir.isDirectory) {
             println("No legacy .storyboard directory at ${storyboardDir.absolutePath}; nothing to import.")
-            return
+            return 0
         }
 
         val deckFiles = decksDir.listFiles { f -> f.isFile && f.name.endsWith(".deck.json") }
@@ -38,7 +49,7 @@ internal object LegacyOverridesImporterCli {
             .orEmpty()
         if (deckFiles.isEmpty()) {
             println("No matching *.deck.json files found in ${decksDir.absolutePath}.")
-            return
+            return 0
         }
 
         var failed = false
@@ -46,7 +57,9 @@ internal object LegacyOverridesImporterCli {
             val deckId = file.name.removeSuffix(".deck.json")
             val reg = AllDocumentDecks.byId(deckId)
             val specimens = reg?.specimens ?: AllDocumentDecks.allSpecimens
-            val raw = Files.readString(file.toPath(), StandardCharsets.UTF_8)
+            val rawBytes = Files.readAllBytes(file.toPath())
+            val readFingerprint = DeckFileWrites.fingerprint(rawBytes)
+            val raw = String(rawBytes, StandardCharsets.UTF_8)
             val decoded = DeckDocumentCodec.decode(raw, specimens = specimens, effects = BuildEffectRegistry.Standard)
             val success = when (decoded) {
                 is DeckDecodeResult.Success -> decoded
@@ -85,12 +98,14 @@ internal object LegacyOverridesImporterCli {
             }
 
             val archiveDir = storyboardDir.toPath().resolve("archived-legacy").resolve(deckId)
+            // Import with no archive folder: the legacy files move only after the deck is saved, so a
+            // refused or failed write leaves them in place for the next run.
             val report = LegacyOverridesImporter.importFromFiles(
                 document = success.document,
                 elementOverridesFile = elemFile,
                 timelineOverridesFile = timelineFile,
                 designSystemOverridesByTheme = designByTheme,
-                archiveDir = archiveDir,
+                archiveDir = null,
             )
 
             val postLoadErrors = DeckDocumentCodec.validate(
@@ -106,20 +121,31 @@ internal object LegacyOverridesImporterCli {
             }
 
             if (report.document != success.document) {
-                Files.writeString(file.toPath(), CanonicalJson.print(report.document), StandardCharsets.UTF_8)
+                beforeWrite(file.toPath())
+                if (DeckFileWrites.fingerprintOf(file.toPath()) != readFingerprint) {
+                    System.err.println(
+                        "${file.name}: the file changed on disk during the import. The deck was not written " +
+                            "and the legacy files were left in place. Run the command again.",
+                    )
+                    failed = true
+                    continue
+                }
+                DeckFileWrites.writeAtomically(file.toPath(), CanonicalJson.print(report.document))
             }
-            println("Imported legacy overrides for $deckId: ${report.appliedItems.size} applied, ${report.unplacedItems.size} unplaced, ${report.archivedFiles.size} archived.")
+            val archivedFiles = LegacyOverridesImporter.archiveFiles(
+                listOfNotNull(elemFile, timelineFile) + designByTheme.entries.sortedBy { it.key }.map { it.value },
+                archiveDir,
+            )
+            println("Imported legacy overrides for $deckId: ${report.appliedItems.size} applied, ${report.unplacedItems.size} unplaced, ${archivedFiles.size} archived.")
             for (item in report.unplacedItems) {
                 println("  [unplaced] $item")
             }
-            for (archived in report.archivedFiles) {
+            for (archived in archivedFiles) {
                 println("  [archived] $archived")
             }
         }
 
-        if (failed) {
-            exitProcess(1)
-        }
+        return if (failed) 1 else 0
     }
 
     private fun firstExisting(dir: File, vararg names: String): Path? =
