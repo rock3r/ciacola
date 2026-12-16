@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.core.fonts.FontTableInspector
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalog
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import java.io.IOException
 import java.nio.file.Files
@@ -97,27 +98,31 @@ class GoogleFontEmbedder(private val cache: GoogleFontsCache) {
 
         /**
          * Adds the fonts, and the [roles] mapping in the theme [themeName], to [store] in one edit
-         * named [label]. Call it on the thread that owns [store]. When the deck refuses the edit, the
-         * copied files are removed and [GoogleFontsException] is thrown.
+         * named [label]. [then] changes the document further in the same edit, so a caller that
+         * embeds a family to use it (such as a Font cycle list) needs one undo step, not two. Call it
+         * on the thread that owns [store]. When the deck refuses the edit, the copied files are
+         * removed and [GoogleFontsException] is thrown.
          */
         fun commit(
             store: DeckDocumentStore,
             roles: Map<FontRole, String> = emptyMap(),
             themeName: String? = null,
             label: String = defaultLabel(fonts.map { it.family }),
+            then: (DeckDocument) -> DeckDocument = { it },
         ): GoogleFontEmbedResult {
             try {
                 val declarations = fonts.associate { it.family.family to it.declarations }
+                val edit = { document: DeckDocument -> then(GoogleFontDeckEdit.apply(document, declarations, roles, themeName)) }
                 val before = store.committedDocument
                 val after = try {
-                    GoogleFontDeckEdit.apply(before, declarations, roles, themeName)
+                    edit(before)
                 } catch (error: IllegalArgumentException) {
                     throw GoogleFontsException(GoogleFontsException.Reason.Rejected, error.message ?: "The fonts cannot be applied to this deck.", error)
                 }
                 if (after == before) {
                     return GoogleFontEmbedResult(fonts, committed = false)
                 }
-                if (!store.edit(label) { GoogleFontDeckEdit.apply(it, declarations, roles, themeName) }) {
+                if (!store.edit(label, edit)) {
                     val reason = store.lastRejectedEditErrors.firstOrNull()?.message ?: "the deck is read-only or the result would not load"
                     throw GoogleFontsException(GoogleFontsException.Reason.Rejected, "The deck did not accept the fonts: $reason")
                 }

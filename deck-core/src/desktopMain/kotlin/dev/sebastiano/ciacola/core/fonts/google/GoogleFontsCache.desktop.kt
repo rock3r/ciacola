@@ -96,6 +96,20 @@ class GoogleFontsCache(
         }
     }
 
+    /**
+     * Whether the cache holds a copy of [family] at [source]'s revision, judged from its record
+     * alone. It reads one small file and checks no hashes, so a picker can call it for each row it
+     * shows; [fetch] still checks every file before it uses the copy. Reads no network.
+     */
+    fun hasCopy(family: GoogleFontFamily): Boolean = runCatching {
+        val dir = GoogleFontsPathGuard.resolveInside(fontsDir, GoogleFontsPathGuard.requireSlug(family.slug))
+        val manifestFile = dir.resolve(MANIFEST_NAME)
+        if (!GoogleFontsPathGuard.isPlainFile(manifestFile)) return@runCatching false
+        val manifest = json.decodeFromString(GoogleFontCacheManifest.serializer(), Files.readString(manifestFile))
+        manifest.format == GoogleFontCacheManifest.FORMAT && manifest.repoDir == family.repoDir &&
+            manifest.revision == source.revision && manifest.fonts.isNotEmpty()
+    }.getOrDefault(false)
+
     /** The manifest of a good cached copy of [family] in [dir], or `null`. Reads no network. */
     fun cached(family: GoogleFontFamily, dir: Path): GoogleFontCacheManifest? {
         val manifestFile = dir.resolve(MANIFEST_NAME)

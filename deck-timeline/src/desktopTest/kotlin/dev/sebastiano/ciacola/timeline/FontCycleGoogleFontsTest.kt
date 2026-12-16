@@ -1,0 +1,280 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.InstalledFontFamilies
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontCategory
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontLicense
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalog
+import dev.sebastiano.ciacola.core.fonts.google.DeckGoogleFontsPickerSource
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontDeckEdit
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsException
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsProgress
+import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeliveryBy
+import dev.sebastiano.ciacola.document.MotionPresetDeclarations
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalInstalledFontFamilies
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * The Font cycle pickers offer the Google Fonts catalog through Search Google Fonts. A picked
+ * family is declared in the deck and put in the list in one undo step. The popup shows the
+ * download, a failure and the offline state. A fake source stands in for the catalog and the
+ * network, so no test downloads anything.
+ */
+@OptIn(ExperimentalTestApi::class)
+class FontCycleGoogleFontsTest {
+
+    private fun googleFamily(name: String, slug: String, rank: Int) = GoogleFontFamily(
+        family = name,
+        repoDir = "ofl/$slug",
+        license = GoogleFontLicense.Ofl,
+        categories = listOf(GoogleFontCategory.Serif),
+        subStyle = null,
+        popularityRank = rank,
+        weights = listOf(400),
+        hasUpright = true,
+        hasItalicStyle = false,
+        axes = emptyList(),
+        xHeightRatio = null,
+        capWidthRatio = null,
+        contrastRatio = null,
+        serifScore = null,
+        isMono = null,
+        hasLatinCoverage = true,
+        subsets = listOf("latin"),
+    )
+
+    private val bitter = googleFamily("Bitter", "bitter", rank = 1)
+    private val lobster = googleFamily("Lobster", "lobster", rank = 2)
+
+    /** A [GoogleFontsPickerSource] with no network: [prepare] waits on [gate] and fails with [failure]. */
+    private inner class FakeGoogleFonts : GoogleFontsPickerSource {
+        private val catalog = GoogleFontsCatalog(source = null, families = listOf(bitter, lobster, googleFamily("Inter", "inter", 3)))
+        @Volatile var offline = false
+        @Volatile var failure: GoogleFontsException? = null
+        @Volatile var gate: CountDownLatch? = null
+        val downloaded = mutableSetOf<String>()
+        val discarded = mutableListOf<String>()
+        @Volatile var interrupted = false
+
+        override fun search(text: String, declaredFamilies: List<String>, limit: Int) =
+            DeckGoogleFontsPickerSource.searchCatalog(catalog, text, declaredFamilies, limit)
+
+        override fun isDownloaded(family: GoogleFontFamily) = family.slug in downloaded
+
+        override fun isOffline() = offline
+
+        override fun prepare(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamily {
+            onProgress(GoogleFontsProgress(family.family, "${family.family}.ttf", 1, 3))
+            // The wait ignores interrupts, like a copy that is already past its last blocking call.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (gate?.let { it.count > 0 } == true && System.nanoTime() < deadline) {
+                try {
+                    gate?.await(50, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            failure?.let { throw it }
+            val faces = listOf(DeckFontDeclaration(family = family.family, src = "fonts/${family.slug}/${family.family}[wght].ttf", variable = true))
+            return object : PreparedGoogleFontFamily {
+                override val family: String = family.family
+
+                override fun commit(store: DeckDocumentStore, label: String, then: (DeckDocument) -> DeckDocument): Boolean =
+                    store.edit(label) { then(GoogleFontDeckEdit.apply(it, mapOf(family.family to faces))) }
+
+                override fun discard() {
+                    discarded += family.family
+                }
+            }
+        }
+    }
+
+    private fun deck(fonts: String): DeckDocument {
+        val doc = TimelineFixtures.deck()
+        val build = Build.Enter(
+            beat = 1,
+            effect = MotionPresetDeclarations.FONT_CYCLE,
+            by = DeliveryBy.Word,
+            durationMs = 1200,
+            args = mapOf("fonts" to JsonPrimitive(fonts)),
+        )
+        return doc.copy(
+            fonts = listOf("Fraunces", "Inter").map { DeckFontDeclaration(family = it, src = "fonts/$it.ttf") },
+            slides = doc.slides.map { slide ->
+                slide.copy(nodes = slide.nodes.map { if (it.id == "s1:prose") it.copy(builds = listOf(build)) else it })
+            },
+        )
+    }
+
+    private fun DocumentTimelineController.fonts(): String? {
+        val build = store.document.slides.first { it.id == "s001" }.nodes.first { it.id == "s1:prose" }.builds.single()
+        return BuildEffectEdits.argsOf(build)[FontCycleEdits.ARG]?.jsonPrimitive?.content
+    }
+
+    private fun ComposeUiTest.show(fonts: String, source: GoogleFontsPickerSource?): DocumentTimelineController {
+        val controller = TimelineFixtures.controller(deck(fonts))
+        controller.googleFonts = source
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val track = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.slideId == "s001" && it.nodeId == "s1:prose" }
+        controller.selectTrack(track.trackId)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalInstalledFontFamilies provides InstalledFontFamilies { emptyList() }) {
+                    Box(Modifier.size(420.dp, 900.dp)) { DocumentTimelineMotionInspector(controller = controller) }
+                }
+            }
+        }
+        waitForIdle()
+        return controller
+    }
+
+    private fun ComposeUiTest.tag(tag: String) = onNodeWithTag(tag, useUnmergedTree = true)
+
+    private fun ComposeUiTest.waitForTag(tag: String) = waitUntil(timeoutMillis = 5_000) {
+        onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    private fun ComposeUiTest.openAddSearch() {
+        tag("ciacola-track-font-cycle-add").performScrollTo().performClick()
+        waitForIdle()
+        tag("ciacola-track-font-cycle-add-google").performClick()
+        waitForTag("ciacola-track-font-cycle-add-google-family-bitter")
+    }
+
+    @Test
+    fun `adding a Google family declares it and appends it in one undo step`() = runComposeUiTest {
+        val controller = show("Inter", FakeGoogleFonts())
+        val before = controller.store.document.fonts
+        openAddSearch()
+        // Families the deck declares (and the bundled Inter) are not listed.
+        tag("ciacola-track-font-cycle-add-google-family-inter").assertDoesNotExist()
+        tag("ciacola-track-font-cycle-add-google-family-bitter").performClick()
+        waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Inter, Bitter" }
+        waitForIdle()
+
+        assertEquals("Add font family “Bitter”", controller.store.undoLabel)
+        assertEquals("fonts/bitter/Bitter[wght].ttf", controller.store.document.fonts.last().src)
+        tag("ciacola-track-font-cycle-add-google-popup").assertDoesNotExist()
+
+        runOnIdle { controller.store.undo() }
+        waitForIdle()
+        assertEquals("Inter", controller.fonts(), "one undo takes the family out of the list")
+        assertEquals(before, controller.store.document.fonts, "the same undo takes back its declaration")
+    }
+
+    @Test
+    fun `a row picker replaces its family with a Google family`() = runComposeUiTest {
+        val controller = show("Comic Sans, Inter", FakeGoogleFonts())
+        tag("ciacola-track-font-cycle-0-family").performScrollTo().performClick()
+        waitForIdle()
+        tag("ciacola-track-font-cycle-0-choice-google").performClick()
+        waitForTag("ciacola-track-font-cycle-0-google-search")
+        tag("ciacola-track-font-cycle-0-google-search").performTextInput("lob")
+        waitForTag("ciacola-track-font-cycle-0-google-family-lobster")
+        tag("ciacola-track-font-cycle-0-google-family-bitter").assertDoesNotExist()
+        tag("ciacola-track-font-cycle-0-google-family-lobster").performClick()
+        waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Lobster, Inter" }
+        assertEquals("Change font family to “Lobster”", controller.store.undoLabel)
+    }
+
+    @Test
+    fun `the popup shows the download, then a failure with the message`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply {
+            gate = CountDownLatch(1)
+            failure = GoogleFontsException(GoogleFontsException.Reason.Network, "Could not download ofl/bitter/Bitter[wght].ttf.")
+        }
+        val controller = show("Inter", source)
+        openAddSearch()
+        tag("ciacola-track-font-cycle-add-google-family-bitter").performClick()
+        waitForTag("ciacola-track-font-cycle-add-google-progress")
+        // While one family downloads, no other can be picked.
+        tag("ciacola-track-font-cycle-add-google-family-lobster").assertIsNotEnabled()
+
+        source.gate?.countDown()
+        waitForTag("ciacola-track-font-cycle-add-google-failed")
+        assertEquals("Inter", controller.fonts(), "a failed download changes nothing")
+        assertFalse(controller.store.canUndo)
+        tag("ciacola-track-font-cycle-add-google-popup").assertExists()
+    }
+
+    @Test
+    fun `offline, only downloaded families can be added`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply {
+            offline = true
+            downloaded += "lobster"
+        }
+        val controller = show("Inter", source)
+        openAddSearch()
+        waitForTag("ciacola-track-font-cycle-add-google-offline")
+        tag("ciacola-track-font-cycle-add-google-family-bitter").assertIsNotEnabled()
+        tag("ciacola-track-font-cycle-add-google-family-lobster").performClick()
+        waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Inter, Lobster" }
+    }
+
+    @Test
+    fun `closing the popup during a download discards the copied files`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply { gate = CountDownLatch(1) }
+        val controller = show("Inter", source)
+        openAddSearch()
+        tag("ciacola-track-font-cycle-add-google-family-bitter").performClick()
+        waitForTag("ciacola-track-font-cycle-add-google-progress")
+        // Selecting another track removes the section, and with it the popup.
+        runOnIdle { controller.selection = DocumentTimelineSelection.None }
+        waitForIdle()
+        source.gate?.countDown()
+        waitUntil(timeoutMillis = 5_000) { source.discarded == listOf("Bitter") }
+        assertTrue(source.interrupted, "closing the popup interrupts the download")
+        assertEquals("Inter", controller.fonts())
+        assertFalse(controller.store.canUndo)
+    }
+
+    @Test
+    fun `without a Google Fonts source the pickers offer no search`() = runComposeUiTest {
+        show("Inter", source = null)
+        tag("ciacola-track-font-cycle-add").performScrollTo().performClick()
+        waitForIdle()
+        tag("ciacola-track-font-cycle-add-deck-Fraunces").assertExists()
+        tag("ciacola-track-font-cycle-add-google").assertDoesNotExist()
+    }
+
+    @Test
+    fun `captions name the category and a downloaded family`() {
+        assertEquals("Serif", googleFontCaption(bitter, downloaded = false))
+        assertEquals("Serif · Downloaded", googleFontCaption(bitter, downloaded = true))
+        assertEquals("Adding Bitter…", googleFontsProgressText(GoogleFontsBrowserStatus.Adding("Bitter", null)))
+        assertEquals(
+            "Downloading Bitter: 2 of 3 files",
+            googleFontsProgressText(GoogleFontsBrowserStatus.Adding("Bitter", GoogleFontsProgress("Bitter", "x.ttf", 2, 3))),
+        )
+    }
+}
