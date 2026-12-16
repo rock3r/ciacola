@@ -24,8 +24,17 @@ import kotlin.random.Random
 class FontPairingEngine(candidates: List<PairingCandidate>) {
     private val pool: List<PairingCandidate> = candidates.distinctBy { it.key }.sortedBy { it.key }
 
-    /** Starts a stateful shuffle for [request]. */
-    fun session(request: PairingRequest, seed: Long = 0L): FontPairingSession = FontPairingSession(this, request, seed)
+    /**
+     * Starts a stateful shuffle for [request].
+     *
+     * @param history Companions that earlier sessions have shown. The new session never shows them
+     *   again until [FontPairingSession.reset]. See [PairingHistory].
+     */
+    fun session(
+        request: PairingRequest,
+        seed: Long = 0L,
+        history: PairingHistory = PairingHistory.Empty,
+    ): FontPairingSession = FontPairingSession(this, request, seed, history)
 
     /**
      * Returns up to [limit] kits for [request], best first.
@@ -71,18 +80,22 @@ class FontPairingEngine(candidates: List<PairingCandidate>) {
      * - Every role needs basic Latin coverage and cannot be a symbol font.
      * - Body needs at least two weights, italics, an open x-height, and proportional spacing.
      * - Code needs a monospaced family with at least two weights.
-     * - Body and Code exclude novelty, utility, and regional families unless [allowSpecialists] is set.
+     * - Body and Code exclude novelty, utility, regional, and display-only families unless [allowSpecialists] is set.
      */
     fun legibilityFailures(role: FontRole, candidate: PairingCandidate, allowSpecialists: Boolean = false): List<String> {
         val metrics = candidate.metrics
         val failures = ArrayList<String>()
         if (!candidate.latinCoverage) failures += "Does not cover basic Latin letters, digits, and punctuation."
         if (metrics.subStyle == FontSubStyle.Symbol) failures += "Is a symbol or emoji font."
-        val specialist = candidate.category != FontCategory.General
+        val specialist = when (candidate.category) {
+            FontCategory.General -> null
+            FontCategory.DisplayOnly -> "Is made for large display sizes only."
+            else -> "Is a novelty, utility, or regional font."
+        }
         when (role) {
             FontRole.Display -> Unit
             FontRole.Body -> {
-                if (specialist && !allowSpecialists) failures += "Is a novelty, utility, or regional font."
+                if (specialist != null && !allowSpecialists) failures += specialist
                 if (candidate.weightCount < 2) failures += "Has fewer than two weights."
                 if (!candidate.hasItalic) failures += "Has no italics."
                 val xHeight = metrics.xHeightRatio
@@ -90,7 +103,7 @@ class FontPairingEngine(candidates: List<PairingCandidate>) {
                 if (metrics.isMono == true) failures += "Is monospaced."
             }
             FontRole.Code -> {
-                if (specialist && !allowSpecialists) failures += "Is a novelty, utility, or regional font."
+                if (specialist != null && !allowSpecialists) failures += specialist
                 if (metrics.isMono != true) failures += "Is not monospaced."
                 if (candidate.weightCount < 2) failures += "Has fewer than two weights."
             }
@@ -114,7 +127,7 @@ class FontPairingEngine(candidates: List<PairingCandidate>) {
         val sameFamily = if (a.key == b.key) weights.sameFamily else 0f
         val harmony = harmony(a, b)
         return if (FontRole.Code in roles) {
-            CODE_HARMONY_SHARE * weights.harmony * harmony + sameFamily
+            CODE_HARMONY_SHARE * weights.harmony * harmony + CODE_ECHO_SHARE * weights.harmony * echo(a, b) + sameFamily
         } else {
             weights.harmony * harmony + weights.contrast * styleDistance(a, b) + sameFamily
         }
@@ -192,10 +205,13 @@ class FontPairingEngine(candidates: List<PairingCandidate>) {
                 if (metrics.isMono == true) score -= 0.1f
                 score
             }
-            FontRole.Body ->
+            FontRole.Body -> {
+                val narrowness = ((MIN_BODY_CAP_WIDTH - (metrics.capWidthRatio ?: MIN_BODY_CAP_WIDTH)) / 0.2f).coerceIn(0f, 1f)
                 0.15f * openness.coerceIn(0f, 1f) +
                     0.1f * (1f - (metrics.contrastRatio ?: 0.3f)) +
-                    0.05f * candidate.weightCount / 9f
+                    0.05f * candidate.weightCount / 9f -
+                    NARROW_BODY_PENALTY * narrowness
+            }
             FontRole.Code ->
                 0.1f * openness.coerceIn(0f, 1f) +
                     (if (candidate.hasItalic) 0.05f else 0f) +
@@ -216,8 +232,13 @@ class FontPairingEngine(candidates: List<PairingCandidate>) {
 
     internal companion object {
         const val MIN_BODY_X_HEIGHT = 0.66f
+
+        /** Body faces with narrower capitals than this lose up to [NARROW_BODY_PENALTY]: condensed text is hard to read on a slide. */
+        const val MIN_BODY_CAP_WIDTH = 0.8f
+        const val NARROW_BODY_PENALTY = 0.4f
         const val PAIR_SEARCH_WIDTH = 24
         const val CODE_HARMONY_SHARE = 0.6f
+        const val CODE_ECHO_SHARE = 0.3f
         const val JITTER = 0.08f
         const val NOVELTY_DISPLAY_PENALTY = 0.35f
 
@@ -233,11 +254,23 @@ class FontPairingEngine(candidates: List<PairingCandidate>) {
             val styleA = a.metrics.subStyle
             val styleB = b.metrics.subStyle
             if (styleA != null && styleB != null && styleA != styleB) return 1f
+            return shapeDistance(a, b)
+        }
+
+        /** How far apart two faces are in stroke contrast, capital width, and serifs, from 0 (alike) to 1. */
+        fun shapeDistance(a: PairingCandidate, b: PairingCandidate): Float {
             val contrast = abs((a.metrics.contrastRatio ?: 0f) - (b.metrics.contrastRatio ?: 0f)) * 2f
             val width = abs((a.metrics.capWidthRatio ?: 0.9f) - (b.metrics.capWidthRatio ?: 0.9f)) * 1.5f
             val serif = abs((a.metrics.serifScore ?: 0f) - (b.metrics.serifScore ?: 0f))
             return (contrast + width + serif).coerceIn(0f, 1f)
         }
+
+        /**
+         * How well a code face echoes the shape of a text face: 1 when their stroke contrast, capital
+         * width, and serifs match. A serif text face then gets a code face with serifs, and a wide
+         * sans gets a wide mono, instead of every kit sharing the same code font.
+         */
+        fun echo(a: PairingCandidate, b: PairingCandidate): Float = 1f - shapeDistance(a, b)
 
         fun percent(value: Float): String = "${(value * 100f).roundToInt()}%"
 
@@ -281,17 +314,30 @@ internal data class RegisterWeights(
  * never repeats itself. The first round is the best kit; later rounds add a jitter derived from
  * the seed and the round number, so the same seed always gives the same sequence. [reset] clears
  * the history and starts again from the first round.
+ *
+ * A session can resume from a [PairingHistory] that an earlier session left. It then skips every
+ * companion in that history and continues the round numbering, so it does not open with the same
+ * best kit again. Read [history] to store the state for a later session.
  */
 class FontPairingSession internal constructor(
     private val engine: FontPairingEngine,
     val request: PairingRequest,
     private val seed: Long,
+    initialHistory: PairingHistory = PairingHistory.Empty,
 ) {
-    private val shown: Map<FontRole, MutableSet<String>> = FontRole.entries.associateWith { LinkedHashSet() }
+    private val shown: Map<FontRole, MutableSet<String>> =
+        FontRole.entries.associateWith { role -> LinkedHashSet(initialHistory.shownFor(role)) }
 
-    /** The number of rounds served since the start or the last [reset]. */
-    var roundCount: Int = 0
+    /** The number of rounds served since the start (including resumed rounds) or the last [reset]. */
+    var roundCount: Int = initialHistory.rounds.coerceAtLeast(0)
         private set
+
+    /** The companions shown so far, including those of the history the session resumed from. */
+    val history: PairingHistory
+        get() = PairingHistory(
+            shown = shown.filterValues { it.isNotEmpty() }.mapValues { it.value.toList() },
+            rounds = roundCount,
+        )
 
     /** The family keys shown so far for [role]. */
     fun shownFor(role: FontRole): Set<String> = shown.getValue(role).toSet()

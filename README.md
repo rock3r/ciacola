@@ -108,6 +108,7 @@ CIACOLA_LOG_LEVEL=DEBUG ./gradlew :deck:run
 | [User Guide](docs/USER-GUIDE.md) | Presenting, Studio controls, keyboard shortcuts, review workflow, PDF/MP4 export, CLI tasks, and Keynote `.kpf` import |
 | [Deck Schema Reference](docs/DECK-SCHEMA.md) | Authoritative `<deckId>.deck.json` v1 schema, animations (`builds`), transitions, curves, and specimen payloads |
 | [Architecture & Foundation Notes](docs/DECK-FOUNDATION.md) | Module DAG, `DeckDocumentStore` & atomic sync, isolated `RenderSession`s, source attribution, and verification record |
+| [Font Pairing](docs/FONT-PAIRING.md) | The Display, Body and Code pairing engine: API, legibility gates, scores, registers, and shuffle history |
 | [MagicText v2 Seam](docs/MAGIC-TEXT-V2-SEAM.md) | `DeckTextRenderer` contract, `MagicTextDiff`, and Two-Condition Admission character-safety design |
 | [Releasing](docs/RELEASING.md) | Building the app packages for macOS, Windows and Linux, their AOT caches, and the release (signed and notarized on macOS) |
 

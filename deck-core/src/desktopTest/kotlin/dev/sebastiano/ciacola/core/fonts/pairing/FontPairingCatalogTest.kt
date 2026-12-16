@@ -73,6 +73,7 @@ class FontPairingCatalogTest {
         // Some top-ranked site entries (icon fonts, for example) are not repository folders, so fewer than ten remain.
         assertTrue(top10.size >= 6, top10.toString())
         val medianRanks = HashMap<PairingRegister, Int>()
+        val meanOveruse = HashMap<PairingRegister, Double>()
 
         for (register in PairingRegister.entries) {
             val suggestions = ArrayList<PairingCandidate>()
@@ -85,6 +86,7 @@ class FontPairingCatalogTest {
             }
             val ranks = suggestions.map { rankOf(it) ?: catalog.size }.sorted()
             medianRanks[register] = ranks[ranks.size / 2]
+            meanOveruse[register] = suggestions.map { it.overuse.toDouble() }.average()
             if (register == PairingRegister.Familiar) continue
 
             val repeated = suggestions.filter { it.key in top10 }.map { it.family }
@@ -94,10 +96,13 @@ class FontPairingCatalogTest {
             val distinct = suggestions.map { it.key }.toSet().size
             assertTrue(distinct >= suggestions.size / 2, "$register: only $distinct different families in ${suggestions.size}")
         }
+        // Popularity only counts down to the overuse horizon (rank 300), so the order of Balanced and
+        // Distinct medians far below it is not meaningful. Compare the overuse they were scored on instead.
         val familiar = medianRanks.getValue(PairingRegister.Familiar)
-        val balanced = medianRanks.getValue(PairingRegister.Balanced)
-        val distinct = medianRanks.getValue(PairingRegister.Distinct)
-        assertTrue(familiar < balanced && balanced <= distinct, "Median ranks: $medianRanks")
+        assertTrue(familiar < medianRanks.getValue(PairingRegister.Balanced), "Median ranks: $medianRanks")
+        assertTrue(familiar < medianRanks.getValue(PairingRegister.Distinct), "Median ranks: $medianRanks")
+        val overuse = PairingRegister.entries.map { meanOveruse.getValue(it) }
+        assertTrue(overuse[0] > overuse[1] && overuse[1] >= overuse[2], "Mean overuse: $meanOveruse")
     }
 
     private companion object {
