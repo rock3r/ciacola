@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.LocalAwtWindow
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
@@ -70,6 +71,18 @@ import org.slf4j.LoggerFactory
 
 /** Frames drawn at each sampled point, so the point is recorded and flushed to the GPU at least once. */
 private const val FRAMES_PER_POINT = 2
+
+/**
+ * Frames drawn at each sampled point when the window renders in software. There is no GPU to flush
+ * and no shader to compile, and the first frame after a seek already composes, lays out and draws
+ * the point. A second frame only rasterises the same picture again, and in software that is the
+ * most expensive part of a frame: the whole window is drawn on the CPU.
+ */
+private const val SOFTWARE_FRAMES_PER_POINT = 1
+
+/** How many frames the warm-up waits at each point with the window's render API, by its name. */
+internal fun warmUpFramesPerPoint(renderApi: String): Int =
+    if (renderApi.startsWith("SOFTWARE")) SOFTWARE_FRAMES_PER_POINT else FRAMES_PER_POINT
 
 /** Pause between units, so Studio frames always get the event thread between warm-up frames. */
 private const val UNIT_GAP_MS = 40L
@@ -239,7 +252,8 @@ internal fun PresentationWarmUpPreview(warmUp: PresentationWarmUp, modifier: Mod
             .border(1.dp, colors.borders.normal)
             .testTag("ciacola-warmup-preview"),
     ) {
-        PresentationWarmUpIsolation { WarmUpRunner(controller, warmUp.storyboard(), watch) }
+        val renderApi = (window as? ComposeWindow)?.let { composeWindow -> { composeWindow.renderApi.name } } ?: { "unknown" }
+        PresentationWarmUpIsolation { WarmUpRunner(controller, warmUp.storyboard(), watch, renderApi) }
     }
 }
 
@@ -248,7 +262,12 @@ internal fun PresentationWarmUpPreview(warmUp: PresentationWarmUp, modifier: Mod
  * fraction of a segment, not a moment of real time.
  */
 @Composable
-private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: Storyboard, watch: WarmUpSurfaceWatch) {
+private fun WarmUpRunner(
+    controller: PresentationWarmUpController,
+    storyboard: Storyboard,
+    watch: WarmUpSurfaceWatch,
+    renderApi: () -> String,
+) {
     val provider = remember(storyboard) { { storyboard } }
     val warm = rememberAnimatic(storyboard = provider)
     // A hold removes the stage, so renderers with their own frame loop (particles) stop too. The loop
@@ -259,22 +278,29 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
         var activeTotal = 0L
         val startedAt = System.nanoTime()
         var drawn = 0
+        val timing = WarmUpTiming()
         while (controller.awaitCanRun()) {
             val unit = controller.nextUnit ?: break
             val t0 = System.nanoTime()
             val paused0 = watch.pausedNanos(t0)
+            timing.beginUnit()
             watch.beginFrames(t0)
             val firstPoint = controller.resumePoint(unit)
+            // Read per unit: the window may fall back to another render API after it opens.
+            val framesPerPoint = warmUpFramesPerPoint(renderApi())
             val nextPoint = try {
                 if (unit.segment >= warm.stateDescriptors.size) {
                     unit.fractions.size
                 } else {
                     drawWarmUpPoints(
                         fractions = unit.fractions,
-                        framesPerPoint = FRAMES_PER_POINT,
+                        framesPerPoint = framesPerPoint,
                         canContinue = { controller.canRun && controller.nextUnit == unit },
                         seek = { fraction -> warm.seekToSegment(unit.segment, fraction, rebuildScene = false) },
-                        awaitFrame = { withFrameNanos { watch.onFrame(System.nanoTime()) } },
+                        awaitFrame = {
+                            withFrameNanos { watch.onFrame(System.nanoTime()) }
+                            timing.frames++
+                        },
                         firstPoint = firstPoint,
                     )
                 }
@@ -283,6 +309,7 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
             }
             // Only the time Studio was visible is work: a pause while it was hidden never counts.
             val active = watch.activeNanos(t0, paused0, System.nanoTime())
+            timing.endUnit(unit, active)
             if (nextPoint < unit.fractions.size) {
                 // Held part-way (the user started to drag, type, edit or present, or Studio is not
                 // visible): keep the points drawn so far, and go on from the next one later.
@@ -300,6 +327,7 @@ private fun WarmUpRunner(controller: PresentationWarmUpController, storyboard: S
                     activeTotal / 1_000_000L,
                     (System.nanoTime() - startedAt) / 1_000_000L,
                 )
+                timing.log(log, renderApi())
                 break
             }
             delay(UNIT_GAP_MS)

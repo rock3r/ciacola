@@ -67,6 +67,17 @@ jobs:
         if: runner.os == 'macOS'
         run: .github/scripts/select-xcode.sh
 
+      # The AOT training run is CPU-bound, and hosted runners of one label do not all have the same
+      # CPU. Log it, so a slow training run can be compared with a fast one.
+      - name: Describe the runner
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Linux) lscpu | grep -E '(Model name|^CPU\(s\))' ; free -m | awk 'NR == 2 { print "Memory: " $2 " MB" }' ;;
+            macOS) sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize ;;
+            Windows) powershell -NoProfile -Command "Get-CimInstance Win32_Processor | Format-List Name,NumberOfLogicalProcessors" ;;
+          esac
+
       - name: Install a virtual display and OpenGL libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb unzip libegl1 libgl1 libgl1-mesa-dri

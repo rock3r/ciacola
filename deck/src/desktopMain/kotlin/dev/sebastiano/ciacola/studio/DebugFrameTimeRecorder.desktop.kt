@@ -436,6 +436,7 @@ internal fun DebugFrameTimeRecorderEffect(
         animatic.jumpTo(animatic.storyboard.indices.first())
         recorder.reset()
         recorder.pass = DebugFrameTimeRecorder.FORWARD_PASS
+        val runStart = RunClocks.read()
         delay(dwellMs)
         val first = animatic.storyboard.indices.first()
         val last = animatic.storyboard.indices.last()
@@ -450,10 +451,12 @@ internal fun DebugFrameTimeRecorderEffect(
                 delay(dwellMs)
             }
         }
+        val runCost = RunCost.between(runStart, RunClocks.read())
         DebugFrameTimes.csvPath?.let { recorder.writeCsv(it) }
         val windows = recorder.finish()
         val logger = LoggerFactory.getLogger("dev.sebastiano.ciacola.FrameTimes")
         logger.info("Automatic run finished: ${windows.size} windows")
+        logger.info("Automatic run timing: ${runCost.format()}; ${runMachineSummary()}")
         windows.sortedByDescending { it.p95Ms }.take(DebugFrameTimes.SLOWEST_WINDOWS_LOGGED).forEach {
             logger.info("Slowest: ${it.format()}")
         }
