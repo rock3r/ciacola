@@ -7,13 +7,17 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.text.Text
 import java.nio.file.Files
+import java.nio.file.Paths
+import java.util.UUID
 import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -91,7 +95,7 @@ class AnimaticIndexWriteOrderTest {
             repeat(500) { trial ->
                 val first = launch(Dispatchers.Default) { saveStoryboardIndex(file, older) }
                 val spinUntil = System.nanoTime() + (trial % 50) * 2_000L
-                while (System.nanoTime() < spinUntil) Unit
+                while (System.nanoTime() < spinUntil) Thread.onSpinWait()
                 first.cancel()
                 val second = launch(Dispatchers.Default) { saveStoryboardIndex(file, newer) }
                 first.join()
@@ -102,6 +106,24 @@ class AnimaticIndexWriteOrderTest {
             assertEquals(listOf("animatic.json"), dir.listDirectoryEntries().map { it.fileName.toString() })
         } finally {
             dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aRelativePathWithNoParentFolderIsSaved() = runBlocking {
+        // `LocalStoryboardDir provides Paths.get("")` means the working folder. The saved file is
+        // then a bare file name, and `Path.parent` is null for it.
+        val name = "animatic-relative-${UUID.randomUUID()}.json"
+        val file = Paths.get(name)
+        assertNull(file.parent)
+        val text = """{"sceneIndex":1,"frameIndex":1}"""
+        try {
+            saveStoryboardIndex(file, text)
+            assertEquals(text, file.readText())
+            val leftovers = file.toAbsolutePath().parent.listDirectoryEntries("$name.*")
+            assertEquals(emptyList(), leftovers, "Saves must not leave temporary files behind")
+        } finally {
+            file.deleteIfExists()
         }
     }
 

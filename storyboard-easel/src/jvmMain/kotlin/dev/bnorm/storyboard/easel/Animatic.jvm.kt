@@ -131,14 +131,17 @@ private val AnimaticStateSaveDispatcher = Dispatchers.IO.limitedParallelism(1)
 internal suspend fun saveStoryboardIndex(path: Path, text: String) {
     try {
         withContext(AnimaticStateSaveDispatcher) {
-            path.createParentDirectories()
-            val temp = Files.createTempFile(path.parent, "${path.fileName}.", ".tmp")
+            // A relative path such as `animatic.json` has no parent. The absolute path always has
+            // one, so the temporary file goes in the same folder as the saved file.
+            val target = path.toAbsolutePath()
+            target.createParentDirectories()
+            val temp = Files.createTempFile(target.parent, "${target.fileName}.", ".tmp")
             try {
                 temp.writeText(text)
                 try {
-                    Files.move(temp, path, REPLACE_EXISTING, ATOMIC_MOVE)
+                    Files.move(temp, target, REPLACE_EXISTING, ATOMIC_MOVE)
                 } catch (e: AtomicMoveNotSupportedException) {
-                    Files.move(temp, path, REPLACE_EXISTING)
+                    Files.move(temp, target, REPLACE_EXISTING)
                 }
             } finally {
                 temp.deleteIfExists()
