@@ -788,7 +788,7 @@ object DeckDocumentCodec {
         val isTextDelivery = by == DeliveryBy.Paragraph || by == DeliveryBy.Word || by == DeliveryBy.Character
         val decl = effects.find(effectId)
         // `keyboard` spaces its keystrokes itself, so `reverse` without `ms` still flips its order.
-        DeckValidationHelpers.validateStagger(stagger, buildAddr, isTextDelivery, issues, hasOwnSpread = decl?.pieceStartMs != null || ChartDelivery.isChartUnit(by))
+        DeckValidationHelpers.validateStagger(stagger, buildAddr, isTextDelivery, issues, hasOwnSpread = decl?.pieceStartMs != null || DataDelivery.isDataUnit(by))
         DeckValidationHelpers.validateDelivery(decl, by, node, buildAddr, issues, isEmphasis)
         if (decl == null) {
             issues += lintError("UNKNOWN_EFFECT", buildAddr, "Unknown build effect '$effectId'.")

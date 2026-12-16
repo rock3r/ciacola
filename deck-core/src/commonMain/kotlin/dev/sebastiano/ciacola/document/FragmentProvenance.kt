@@ -393,7 +393,8 @@ object FragmentProvenance {
     /** The delivery unit of a text build, or `null` when [by] does not split text. */
     private fun deliveryTextUnit(by: DeliveryBy): FragmentUnit? = when (by) {
         DeliveryBy.Paragraph, DeliveryBy.Word, DeliveryBy.Character -> by
-        DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> null
+        DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet,
+        DeliveryBy.Row, DeliveryBy.Column, DeliveryBy.Cell -> null
     }
 
     /**

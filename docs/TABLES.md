@@ -86,9 +86,6 @@ table as authored and as each `change` build that sets `table` leaves it.
 
 ## Delivery
 
-> Status: this section describes delivery units that a follow-up change adds. Until then, a table
-> builds as one object, like any other node.
-
 An `enter` or `exit` build on a table can split it into pieces with three `by` units:
 
 | `by` | Keynote | Pieces, in order |
@@ -119,9 +116,10 @@ So Ciacola follows Keynote, and uses the same rules as chart delivery wherever K
 
 - **Each piece brings its own cells.** A row, column or cell arrives with its fill, its rules and
   its text, as in Keynote's By Row, By Column and By Cell. There is no empty table first.
-- **Each piece plays the build's effect.** The piece runs the build's layer effect on its own
-  bounds: `moveIn` moves each row in from its side, `pop` pops each cell, `dissolve` fades each
-  piece. This matches Keynote, where every element of a table uses the build's style.
+- **Each piece plays the build's effect.** Each cell of the piece runs the build's layer effect on
+  its own layer: `moveIn` moves each row in from its side, `pop` pops each cell, `dissolve` fades
+  each piece. Distances come from the whole table's frame, so all pieces travel the same way. This
+  matches Keynote, where every element of a table uses the build's style.
 - **Pieces follow one another.** Without a `stagger`, each piece starts when the one before it
   ends. A `stagger` with `ms` or `totalMs` overlaps them instead, with its `distribution` and
   `curve`. `reverse` delivers the pieces last to first.
@@ -137,6 +135,8 @@ So Ciacola follows Keynote, and uses the same rules as chart delivery wherever K
   whole table, and a `perBeat` build fades each beat's piece in.
 - **Determinism.** Every frame is a function of the deck clock and the build's plan, so scrubbing,
   stepping back, stills and export repeat the same frames.
+- **Cost.** The table is composed once per build step. Each cell reads the clock only in its own
+  graphics layer, so a build changes layers, not the layout, on each frame.
 
 ### Choices the sources leave open
 

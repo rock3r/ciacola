@@ -26,8 +26,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TableAlign
 import dev.sebastiano.ciacola.document.TablePayload
+import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.theme.DeckTheme
 import kotlin.math.roundToInt
 
@@ -111,25 +113,52 @@ internal fun tableRowHeights(rows: Int, height: Int): IntArray {
  * Draws a `table` node: a grid of cells inside the node's frame, each with its fill, its rule and
  * its text. Cell text uses the deck's text drawing (so PDF export keeps it as text). Only a
  * [payloadProvider] reads the clock, so a table at rest never recomposes.
+ *
+ * A build `by: row`, `column` or `cell` gives each cell the layer of its piece
+ * ([tablePieceLayers]). Cells read the clock in their layer only, so a build does not recompose
+ * the table on each frame. [resolvedNodeProvider] gives the node as its evaluator resolves it, after
+ * every `change` before now: piece effects take their bounds from it. Without it they use [rawNode].
  */
 @Composable
 internal fun DocumentTablePayloadView(
-    nodeId: String,
+    rawNode: NodeSpec,
     payload: TablePayload,
     ctx: DocumentNodeRenderContext,
     modifier: Modifier,
     payloadProvider: (() -> TablePayload)? = null,
+    resolvedNodeProvider: (() -> NodeSpec)? = null,
 ) {
     val density = LocalDensity.current
     // During a `change` that sets `table`, the live payload switches when the change starts. The
     // derived state recomposes only when the payload itself changes, not on every frame.
     val live by remember(payload, payloadProvider) { derivedStateOf { payloadProvider?.invoke() ?: payload } }
     val look = remember(live, ctx.theme, ctx.colorResolver, density) { tableLook(live, ctx.theme, ctx.colorResolver, density) }
-    TableGrid(live, look, modifier.testTag("doc-table-$nodeId"))
+    val layers = remember(
+        rawNode,
+        ctx.slide,
+        ctx.structuralClock.segment,
+        ctx.beatIndex,
+        ctx.segmentPlan,
+        ctx.reducedMotion,
+        ctx.resolveNodeAfterBuild,
+        ctx.stageSize,
+        ctx.colorResolver,
+        density.density,
+        resolvedNodeProvider,
+    ) { tablePieceLayers(rawNode, ctx, density.density, resolvedNodeProvider ?: { rawNode }) }
+    val cellLayer = remember(layers, ctx.clockProvider) {
+        layers?.let { l -> TableCellLayer { row, column -> l.layer(row, column, ctx.clockProvider().t) } }
+    }
+    TableGrid(live, look, modifier.testTag("doc-table-${rawNode.id}"), cellLayer)
+}
+
+/** The layer of the cell at a row and column, read when the cell draws. */
+internal fun interface TableCellLayer {
+    fun layer(row: Int, column: Int): LayerState
 }
 
 @Composable
-internal fun TableGrid(table: TablePayload, look: TableLook, modifier: Modifier) {
+internal fun TableGrid(table: TablePayload, look: TableLook, modifier: Modifier, cellLayer: TableCellLayer? = null) {
     val rows = table.rows.size
     val columns = table.columnCount
     if (rows == 0 || columns == 0) return
@@ -156,6 +185,7 @@ internal fun TableGrid(table: TablePayload, look: TableLook, modifier: Modifier)
                         endRule = if (j == lastHeaderColumn && j < columns - 1) RULE_WIDTH * 2 else 0f,
                         look = look,
                         padding = paddingDp,
+                        modifier = if (cellLayer == null) Modifier else Modifier.applyDocumentLayerState { cellLayer.layer(i, j) },
                     )
                 }
             }
@@ -192,6 +222,7 @@ private fun TableCell(
     endRule: Float,
     look: TableLook,
     padding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier,
 ) {
     val fill = when {
         header -> look.headerFill
@@ -204,7 +235,7 @@ private fun TableCell(
             TableAlign.Center -> Alignment.Center
             TableAlign.End -> Alignment.CenterEnd
         },
-        modifier = Modifier.drawBehind {
+        modifier = modifier.drawBehind {
             if (fill.alpha > 0f) drawRect(fill)
             if (bottomRule > 0f) drawRect(look.line, topLeft = Offset(0f, size.height - bottomRule), size = Size(size.width, bottomRule))
             if (endRule > 0f) drawRect(look.line, topLeft = Offset(size.width - endRule, 0f), size = Size(endRule, size.height))

@@ -12,6 +12,8 @@ package dev.sebastiano.ciacola.document
  *   ([ChartDelivery]) for enter and exit builds with layer-tier effects. A unit the chart type
  *   cannot split as asked falls back ([ChartDelivery.effectiveUnit]); one that keeps it whole
  *   (`series` on a pie) plays on the whole node.
+ * - `row`, `column` and `cell` split a `table` node ([TableDelivery]) for enter and exit builds with
+ *   layer-tier effects.
  * - Anything else plays on the whole node, with the build's own duration.
  *
  * Character delivery further needs the node's font declared in the deck's `fonts`: without a font
@@ -40,6 +42,12 @@ object PieceDelivery {
                 isEmphasis -> "chart pieces enter and exit; an emphasis plays on the whole chart"
                 tier == EffectTier.Content || tier == EffectTier.Path -> "'${effect?.id}' paints the whole node and cannot play per piece"
                 ChartDelivery.effectiveUnit(node.chart.type, by) == DeliveryBy.Whole -> "a pie has one series, so 'by: ${by.serialName()}' keeps it whole"
+                else -> null
+            }
+            in TableDelivery.UNITS -> when {
+                node.table == null -> "'by: ${by.serialName()}' splits a table, and '${node.id}' is not a table node"
+                isEmphasis -> "table pieces enter and exit; an emphasis plays on the whole table"
+                tier == EffectTier.Content || tier == EffectTier.Path -> "'${effect?.id}' paints the whole node and cannot play per piece"
                 else -> null
             }
             in TEXT_UNITS -> when {

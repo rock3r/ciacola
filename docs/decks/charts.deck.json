@@ -306,7 +306,7 @@
       "beats": [
         {},
         {
-          "notes": "The table fades in."
+          "notes": "The table comes in row by row."
         }
       ],
       "nodes": [
@@ -380,8 +380,12 @@
             {
               "kind": "enter",
               "beat": 1,
-              "effect": "dissolve",
-              "durationMs": 600
+              "effect": "fadeMove",
+              "by": "row",
+              "durationMs": 500,
+              "stagger": {
+                "ms": 150
+              }
             }
           ]
         }

@@ -87,7 +87,8 @@ object TextTokenizer {
         DeliveryBy.Paragraph -> tokenize(text, MorphBy.Line).filterNot { tok -> tok.text.all { it.isWhitespace() } }
         DeliveryBy.Word -> rangesToTokens(text, deliveryWordRanges(text))
         DeliveryBy.Character -> tokenize(text, MorphBy.Character)
-        DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> emptyList()
+        DeliveryBy.Whole, DeliveryBy.Child, DeliveryBy.Series, DeliveryBy.Set, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet,
+        DeliveryBy.Row, DeliveryBy.Column, DeliveryBy.Cell -> emptyList()
     }
 
     /** Tokens for [unit]: a morph unit ([MorphBy]) or a delivery unit ([DeliveryBy]). */

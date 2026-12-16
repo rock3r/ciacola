@@ -921,11 +921,12 @@ internal fun DocumentNodeItem(
             NodeKind.Table -> {
                 val settledTable = settledNode.table!!
                 DocumentTablePayloadView(
-                    nodeId = rawNode.id,
+                    rawNode = rawNode,
                     payload = settledTable,
                     ctx = nodeCtx,
                     modifier = nodeModifier,
                     payloadProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.table ?: settledTable }) else null,
+                    resolvedNodeProvider = remember(evalProvider) { { evalProvider().resolvedNode } },
                 )
             }
             NodeKind.Mark -> {

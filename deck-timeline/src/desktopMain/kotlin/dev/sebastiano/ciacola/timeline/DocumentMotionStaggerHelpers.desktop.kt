@@ -735,6 +735,9 @@ internal fun deliverySummaryLabel(count: Int, by: DeliveryBy, stagger: Stagger?)
         DeliveryBy.Child -> if (one) "element" else "elements"
         DeliveryBy.Series -> "series"
         DeliveryBy.Set -> if (one) "set" else "sets"
+        DeliveryBy.Row -> if (one) "row" else "rows"
+        DeliveryBy.Column -> if (one) "column" else "columns"
+        DeliveryBy.Cell -> if (one) "cell" else "cells"
         DeliveryBy.Whole, DeliveryBy.ElementInSeries, DeliveryBy.ElementInSet -> if (one) "piece" else "pieces"
     }
     val ms = stagger?.ms ?: 0

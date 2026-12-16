@@ -722,6 +722,12 @@ enum class DeliveryBy : FragmentUnit {
     @SerialName("elementInSeries") ElementInSeries,
     /** Chart axes, then each value, category by category. */
     @SerialName("elementInSet") ElementInSet,
+    /** One piece per table row, top to bottom ([TableDelivery]). */
+    @SerialName("row") Row,
+    /** One piece per table column, left to right. */
+    @SerialName("column") Column,
+    /** One piece per table cell, row by row. */
+    @SerialName("cell") Cell,
 }
 
 @Immutable
