@@ -120,7 +120,7 @@ class MotionPathPointSpectreTest {
             automator.waitUntil(description = "Esc closes the menu", timeout = 5.seconds) {
                 automator.findOneByText("Delete Point") == null
             }
-            assertEquals(added, store.document.wordPath(), "the menu alone changes nothing")
+            assertEquals(added.toSvg(), store.document.wordPath().toSvg(), "the menu alone changes nothing")
 
             // Drag the point near the slide centre, (560, -180) from the start: it snaps there.
             val centre = MotionPath.Point(960.0 - origin.x, 540.0 - origin.y)
@@ -156,7 +156,7 @@ class MotionPathPointSpectreTest {
             saveStageCrop(stage, "motion-path-point-deleted-$theme.png")
             onUi { store.undo() }
             settle()
-            assertEquals(beforeDelete, store.document.wordPath(), "one undo restores the point")
+            assertEquals(beforeDelete.toSvg(), store.document.wordPath().toSvg(), "one undo restores the point")
         }
     }
 

@@ -77,4 +77,28 @@ class HistoryActionNamesTest {
         assertTrue(long.endsWith("…”"), "a cut name keeps its closing quote: $long")
         assertTrue(long.startsWith("Move “A title that"), long)
     }
+
+    @Test
+    fun editsWithTheSameMergeKeyInARowAreOneUndoStep() {
+        val store = loadedStore()
+        val initial = store.document.defaultTheme
+        assertTrue(store.edit("Nudge", "burst-1") { it.copy(defaultTheme = "A") })
+        assertTrue(store.edit("Nudge", "burst-1") { it.copy(defaultTheme = "B") })
+        assertTrue(store.edit("Nudge", "burst-1") { it.copy(defaultTheme = "C") })
+        assertEquals(listOf("Nudge"), store.undoHistoryLabels())
+        store.undo()
+        assertEquals(initial, store.document.defaultTheme, "one undo goes back past the whole burst")
+        store.redo()
+        assertEquals("C", store.document.defaultTheme)
+
+        // After an undo and redo, the burst does not reopen.
+        assertTrue(store.edit("Nudge", "burst-1") { it.copy(defaultTheme = "D") })
+        assertEquals(2, store.undoHistoryLabels().size)
+
+        // Another key, or any other edit in between, starts a new step.
+        assertTrue(store.edit("Nudge", "burst-2") { it.copy(defaultTheme = "E") })
+        assertTrue(store.edit("Rename") { it.copy(title = "Renamed") })
+        assertTrue(store.edit("Nudge", "burst-2") { it.copy(defaultTheme = "F") })
+        assertEquals(5, store.undoHistoryLabels().size)
+    }
 }

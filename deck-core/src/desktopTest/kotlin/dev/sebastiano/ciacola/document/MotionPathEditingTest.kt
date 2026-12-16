@@ -146,8 +146,9 @@ class MotionPathEditingTest {
     fun `nearest finds the closest point on the path`() {
         val near = assertNotNull(MotionPathEditing.nearest(parse("M 0 0 L 100 0 L 100 100"), Point(103.0, 52.0)))
         assertEquals(2, near.segmentIndex)
-        assertEquals(0.5, near.t, 0.02)
-        assertEquals(3.0, near.distance, 0.1)
+        // Refined past the coarse samples: the foot of the perpendicular, at y = 52.
+        assertEquals(0.52, near.t, 1e-6)
+        assertEquals(3.0, near.distance, 1e-6)
     }
 
     // ── Every parsed command against every gesture ──────────────────────────────────────────────

@@ -119,7 +119,7 @@ class MotionPathPointEditsTest {
         assertFalse(c.deleteSelectedMotionPathPoint(selected), "the end of the move stays")
         assertTrue(beforeEnd === store.document)
 
-        c.selectHandle(0)
+        c.selectHandle(c.target().path!!.handles().first().index)
         assertFalse(c.deleteSelectedMotionPathPoint(selected), "a control is not deleted")
         assertTrue(beforeEnd === store.document)
     }
@@ -156,7 +156,7 @@ class MotionPathPointEditsTest {
     fun `a burst of nudges is one undo step`() {
         val (store, c) = setup("M 0 0 L 200 0 L 400 0")
         val original = store.path()
-        c.selectHandle(0)
+        c.selectHandle(c.target().path!!.handles().first().index)
         val before = store.undoHistoryLabels().size
         assertTrue(c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_000))
         assertTrue(c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_200))
@@ -170,7 +170,7 @@ class MotionPathPointEditsTest {
     @Test
     fun `a pause or another edit starts a new nudge step`() {
         val (store, c) = setup("M 0 0 L 200 0 L 400 0")
-        c.selectHandle(0)
+        c.selectHandle(c.target().path!!.handles().first().index)
         val before = store.undoHistoryLabels().size
         c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_000)
         c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_000 + NUDGE_BURST_GAP_MS + 1)
@@ -189,7 +189,7 @@ class MotionPathPointEditsTest {
         assertFalse(c.hasSelectedMotionPathPoint(selected))
         assertFalse(c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0))
         assertFalse(c.deleteSelectedMotionPathPoint(selected))
-        c.selectHandle(0)
+        c.selectHandle(c.target().path!!.handles().first().index)
         assertFalse(c.hasSelectedMotionPathPoint(emptySet()), "the point only counts while its path shows")
         c.clearMotionPathPointSelection()
         assertFalse(c.hasMotionPathPointSelection)
@@ -217,7 +217,7 @@ class MotionPathPointEditsTest {
     fun `snap targets are the start, the end, the slide centre and the other anchors`() {
         val (_, c) = setup("M 0 0 L 200 50 L 400 0")
         val t = c.target()
-        val mid = motionPathHandles(t).single { it.handleIndex == 0 }
+        val mid = motionPathHandles(t).single { it.handleIndex == t.path!!.handles().first().index }
         val targets = motionPathSnapTargets(t, mid)
         // The node's centre is (140, 120); the stage centre is (960, 540).
         assertTrue(MotionPath.Point(0.0, 0.0) in targets)
@@ -272,7 +272,7 @@ class MotionPathPointEditsTest {
         assertTrue(c.insertMotionPathPoint(t, 1, 0.5))
         assertEquals(MagicMoveElementSpec(path = "M 0 0 L 200 0 L 400 0"), store.document.slides[0].transition!!.elements["one"])
         val edited = assertNotNull(c.motionPathEditTargetFor(emptySet()))
-        assertEquals(listOf(0), motionPathHandles(edited).map { it.handleIndex }, "the end is locked, so it shows no handle")
+        assertEquals(listOf(1), motionPathHandles(edited).map { it.handleIndex }, "the end is locked, so it shows no handle")
 
         assertTrue(c.nudgeSelectedMotionPathPoint(emptySet(), 0.0, -10.0, nowMs = 0))
         assertEquals("M 0 0 L 200 -10 L 400 0", store.document.slides[0].transition!!.elements["one"]?.path)

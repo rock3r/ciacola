@@ -14,6 +14,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isCtrlPressed
 import androidx.compose.ui.input.pointer.isMetaPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -115,13 +116,15 @@ internal class MotionPathEditorNode(
         val size = Size(bounds.width.toFloat(), bounds.height.toFloat())
         val density = currentValueOf(LocalDensity)
         val hit = hitTestMotionPath(t, size, change.position, with(density) { MOTION_PATH_HIT_RADIUS.toPx() })
-        if (event.buttons.isSecondaryPressed) {
+        // Touch and pen presses carry no buttons; they count as primary.
+        val isMouse = change.type == PointerType.Mouse
+        if (isMouse && event.buttons.isSecondaryPressed) {
             if (hit?.kind != MotionPathHit.Kind.Anchor) return
             change.consume()
             menuPress = change.id to hit
             return
         }
-        if (!event.buttons.isPrimaryPressed) return
+        if (isMouse && !event.buttons.isPrimaryPressed) return
         if (hit != null) {
             change.consume()
             lastLinePress = null
