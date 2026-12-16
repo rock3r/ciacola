@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.core.fonts.google
 
 import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalog
@@ -28,6 +29,19 @@ interface PreparedGoogleFontFamily {
     fun commit(store: DeckDocumentStore, label: String, then: (DeckDocument) -> DeckDocument): Boolean
 
     /** Removes the files that [GoogleFontsPickerSource.prepare] copied into the deck. */
+    fun discard()
+}
+
+/**
+ * Several Google Fonts families that are in the deck's assets folder but not yet in its document,
+ * from [GoogleFontsPickerSource.prepareFamilies]. The caller adds [declarations] to the deck in one
+ * edit (with [GoogleFontDeckEdit]), so one undo removes them all, or calls [discard].
+ */
+interface PreparedGoogleFontFamilies {
+    /** The faces of each family, by family name, with `src` paths inside the deck's assets folder. */
+    val declarations: Map<String, List<DeckFontDeclaration>>
+
+    /** Removes the files that [GoogleFontsPickerSource.prepareFamilies] copied into the deck. */
     fun discard()
 }
 
@@ -66,6 +80,28 @@ interface GoogleFontsPickerSource {
      */
     val previews: GoogleFontPreviews?
         get() = null
+
+    /**
+     * Gets every family in [families] (downloading what is not in the cache) and copies them into
+     * the deck, without changing the document. Blocks: call it off the UI thread. Throws
+     * [GoogleFontsException] when one fails; nothing is left in the deck folder then. The default
+     * refuses, for a source that cannot embed several families at once.
+     */
+    fun prepareFamilies(families: List<GoogleFontFamily>, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamilies =
+        throw GoogleFontsException(GoogleFontsException.Reason.Rejected, "This deck cannot add several Google Fonts families at once.")
+
+    /**
+     * The faces of [family] for a preview render, from the app's font cache, downloading the family
+     * into the cache when needed. It never writes to the deck. Each `src` resolves inside
+     * [previewFontsDir]. Blocks: call it off the UI thread. Throws [GoogleFontsException] when the
+     * family cannot be fetched. The default refuses, so a source without a cache shows no preview.
+     */
+    fun previewFaces(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): List<DeckFontDeclaration> =
+        throw GoogleFontsException(GoogleFontsException.Reason.Rejected, "No preview fonts for ${family.family}.")
+
+    /** The folder that the `src` paths of [previewFaces] resolve in, or `null` when they need none. */
+    val previewFontsDir: Path?
+        get() = null
 }
 
 /**
@@ -85,6 +121,9 @@ class DeckGoogleFontsPickerSource(
         if (cacheDir == null) GoogleFontsCache(source) else GoogleFontsCache(source, cacheDir)
     }
     private val embedder by lazy { GoogleFontEmbedder(cache) }
+
+    override val previewFontsDir: Path
+        get() = cache.fontsDir.parent
 
     override val previews: GoogleFontPreviews by lazy {
         if (cacheDir == null) GoogleFontPreviews.shared else GoogleFontPreviews(GoogleFontPreviewSubsetSource(transport), cacheDir)
@@ -110,6 +149,33 @@ class DeckGoogleFontsPickerSource(
                 prepared.commit(store, label = label, then = then).committed
 
             override fun discard() = prepared.discard()
+        }
+    }
+
+    override fun prepareFamilies(families: List<GoogleFontFamily>, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamilies {
+        val target = location() ?: throw GoogleFontsException(
+            GoogleFontsException.Reason.Rejected,
+            "Save the deck as a file before you add Google Fonts: the fonts go in its assets folder.",
+        )
+        val prepared = embedder.prepare(target, families, onProgress)
+        return object : PreparedGoogleFontFamilies {
+            override val declarations: Map<String, List<DeckFontDeclaration>> = prepared.fonts.associate { it.family.family to it.declarations }
+
+            override fun discard() = prepared.discard()
+        }
+    }
+
+    override fun previewFaces(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): List<DeckFontDeclaration> {
+        val cached = cache.fetch(family, onProgress)
+        val folder = cached.dir.fileName.toString()
+        return cached.manifest.fonts.map { entry ->
+            val bytes = java.nio.file.Files.readAllBytes(cached.dir.resolve(entry.name))
+            GoogleFontEmbedder.declarationFor(
+                family.family,
+                "${GoogleFontsCache.FONTS_DIR_NAME}/$folder/${entry.name}",
+                bytes,
+                cached.manifest.faces[entry.name],
+            )
         }
     }
 

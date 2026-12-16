@@ -236,8 +236,6 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
             }.also(controllerRef::set)
             // As in the app: effect and transition pickers draw previews with the real renderer.
             dev.sebastiano.ciacola.studio.BindEffectPreviewRenderer(timelineController)
-            // As in the app: the inspectors read font axes from the renderer's font resolver.
-            dev.sebastiano.ciacola.WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController)
 
             val studioWorkspace = remember {
                 StudioWorkspaceController(
@@ -268,6 +266,9 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 }
                 workspaceRef.set(ws)
             }
+            // As in the app: the inspectors read font axes from the renderer's font resolver, and
+            // the font pickers open the font sheets.
+            dev.sebastiano.ciacola.WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController, studioWorkspace.fontSheets, resolvedAssetsRootDir)
 
             var freeClockMs by remember(activeDeck.id) { mutableLongStateOf(0L) }
             val animateFreeLoops = !studioWorkspace.isStudioOpen

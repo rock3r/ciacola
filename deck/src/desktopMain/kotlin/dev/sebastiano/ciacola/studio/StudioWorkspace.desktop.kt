@@ -205,6 +205,9 @@ class StudioWorkspaceController(
             if (value && !insightsSettingsOpenState && !themeSheetOpenState) stageHadFocusBeforeDialog = isStageFocusedProvider()
             insightsSettingsOpenState = value
         }
+
+    /** The Pair Fonts and Browse Google Fonts sheets (#39). */
+    val fontSheets: StudioFontSheets = StudioFontSheets(this)
     var issuesDockOpen: Boolean by mutableStateOf(false)
 
     /** Whether the Issues dock (docked or standalone) holds keyboard focus, so Esc closes it ([StudioEscapeChain]). */
@@ -673,6 +676,7 @@ class StudioWorkspaceController(
         insightsController?.pauseForPresenting()
         themeSheetOpen = false
         insightsSettingsOpen = false
+        fontSheets.close()
         issuesDockOpen = false
         mode = StudioMode.Present
     }

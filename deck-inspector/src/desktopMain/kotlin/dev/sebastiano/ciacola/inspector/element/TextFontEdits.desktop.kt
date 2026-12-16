@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
+import dev.sebastiano.ciacola.inspector.design.pairRoleOfTypography
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -23,5 +25,22 @@ fun DocumentElementInspectorController.setTextFont(
         label = "Edit text.font",
         patches = ids.associateWith { patch },
         prepare = { doc -> doc.copy(fonts = doc.fonts + declare.filter { it !in doc.fonts }) },
+    )
+}
+
+/**
+ * The target of Design → Text → Font for the font sheets: Add sets the selected text's font at the
+ * active build, as [setTextFont] does. [style] is the text's typography role (`body` when unset),
+ * which picks the role that Pair Fonts locks first.
+ */
+fun DocumentElementInspectorController.textFontSheetTarget(style: String?): FontSheetTarget {
+    val ids = targetsFor(null)
+    return FontSheetTarget(
+        pairRole = pairRoleOfTypography(style ?: "body"),
+        applyLabel = { family -> "Add font “$family” to the text" },
+        apply = if (ids.isEmpty()) null else { doc, family ->
+            val patch = JsonMergePatch.nestedPatch(listOf("text", "font"), JsonPrimitive(family))
+            patchNodesTransform(ids.associateWith { patch })?.invoke(doc) ?: doc
+        },
     )
 }

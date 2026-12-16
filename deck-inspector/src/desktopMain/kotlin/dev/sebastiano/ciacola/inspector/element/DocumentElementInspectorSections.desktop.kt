@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.FontFamilySource
+import dev.sebastiano.ciacola.inspector.design.BROWSE_GOOGLE_FONTS_LABEL
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeKind
@@ -277,6 +278,7 @@ internal fun DocumentTextSection(
         // of them, then the built-in families: picking one also declares it, in the same undo step.
         val deckFonts = controller.store.document.fonts
         val deckFamilies = remember(deckFonts) { DeckFontFamilyChoices.declaredFamilies(deckFonts) }
+        val sheets = controller.fontSheets.takeIf { LocalInspectorEnabled.current }
         InspectorLabeledRow("Font") {
             InspectorMenuComboBox(
                 labelContent = { Text(textPayload.font ?: THEME_DEFAULT_FONT, style = inspectorBodyStyle()) },
@@ -292,6 +294,9 @@ internal fun DocumentTextSection(
                             controller.setTextFont(family, declare)
                         },
                         tagPrefix = "ciacola-doc-text-font-item",
+                        onBrowseGoogleFonts = sheets?.let { { it.browseGoogleFonts(controller.textFontSheetTarget(textPayload.style)) } },
+                        browseGoogleFontsLabel = BROWSE_GOOGLE_FONTS_LABEL,
+                        onPairFonts = sheets?.let { { it.pairFonts(controller.textFontSheetTarget(textPayload.style)) } },
                     )
                 },
             )

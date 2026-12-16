@@ -42,6 +42,11 @@ data class DocumentRenderConfig(
     val reducedMotion: Boolean? = null,
     val assetsRootDir: String? = null,
     val fontsDir: String? = null,
+    /**
+     * More folders that a declared font `src` loads from, searched after [fontsDir]. A Studio preview
+     * that tries fonts from the app's font cache, before they are in the deck, sets it.
+     */
+    val extraFontDirs: List<String> = emptyList(),
     val defaultHoldMs: Long = 400L,
     val fontScale: Float = 1f,
     val baseDensity: Float = 2f,

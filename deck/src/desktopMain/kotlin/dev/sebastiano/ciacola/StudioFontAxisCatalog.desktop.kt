@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.documentDeckFontFaces
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.documentFontAxisCatalog
+import dev.sebastiano.ciacola.studio.StudioFontSheets
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 
@@ -32,6 +33,8 @@ internal fun WireStudioFontAxisCatalog(
     element: DocumentElementInspectorController,
     theme: DocumentThemeInspectorController,
     timeline: DocumentTimelineController,
+    fontSheets: StudioFontSheets,
+    assetsRootDir: String?,
 ) {
     val deckDir by rememberUpdatedState((deckSource as? DeckSource.File)?.file?.toAbsolutePath()?.normalize()?.parent)
     val catalog = remember(store) { documentFontAxisCatalog({ store.document }, { deckDir }) }
@@ -45,4 +48,10 @@ internal fun WireStudioFontAxisCatalog(
     val fontsDir = remember(deckSource) { resolveDeckFontsDir(deckSource) }
     element.textHeightMeasurer = rememberDocumentTextHeightMeasurer(store.document, fontsDir)
     element.textBaselineMeasurer = rememberDocumentTextBaselineMeasurer(store.document, fontsDir)
+    // The Pair Fonts and Browse Google Fonts sheets (#39), opened from the Theme Type and Design Text font pickers.
+    fontSheets.deckDir = deckDir
+    fontSheets.fontsDir = fontsDir
+    fontSheets.assetsRootDir = assetsRootDir
+    element.fontSheets = fontSheets
+    theme.fontSheets = fontSheets
 }
