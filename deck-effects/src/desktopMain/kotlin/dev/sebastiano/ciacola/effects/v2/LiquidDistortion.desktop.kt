@@ -11,7 +11,7 @@ import kotlin.math.PI
  * pushed by a smooth field of overlapping sine waves.
  */
 internal object LiquidDistortionFilter {
-    private const val SKSL: String = """
+    internal const val SKSL: String = """
         uniform shader content;
         uniform float uAmount;
         uniform float uFreq;

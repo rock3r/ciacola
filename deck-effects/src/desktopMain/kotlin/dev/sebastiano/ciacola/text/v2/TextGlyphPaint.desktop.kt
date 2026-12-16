@@ -197,7 +197,7 @@ internal object TextGlyphPainter {
  * seamlessly, and the result depends only on the phase.
  */
 internal object AuroraShader {
-    private const val SKSL: String = """
+    internal const val SKSL: String = """
         uniform float2 uOrigin;
         uniform float2 uBox;
         uniform float uPhase;
