@@ -125,6 +125,11 @@ tasks.register<Test>("spectreTest") {
     listOf("ciacola.coldStart.runs", "ciacola.coldStart.budgetMs", "ciacola.coldStart.jfrDir").forEach { key ->
         providers.gradleProperty(key).orNull?.let { systemProperty(key, it) }
     }
+    // Real-window frame-rate benchmarks (TableDeliveryFrameRateSpectreTest) report their numbers and
+    // fail on the 60 fps budget only with -Pciacola.enforceFrameBudgets=true, as in deck-effects.
+    providers.gradleProperty("ciacola.enforceFrameBudgets").orNull?.let {
+        systemProperty("ciacola.enforceFrameBudgets", it)
+    }
     // Tests that start the app in a separate JVM (SlideCommandsShowTheirSlideSpectreTest) need the
     // test runtime class path. java.class.path in the test JVM can be only Gradle's worker classpath.
     // The provider reads the class path when the task runs, so it also works with the configuration cache.
