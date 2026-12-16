@@ -1,0 +1,75 @@
+package dev.sebastiano.ciacola.core.fonts.google
+
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
+import java.io.IOException
+import java.net.URI
+import java.net.URLEncoder
+
+/**
+ * Fetches a tiny TrueType subset of one Google Fonts family, with only the glyphs of a preview text.
+ *
+ * It asks the keyless CSS2 endpoint (`fonts.googleapis.com/css2?family=<family>&text=<text>`) for
+ * the stylesheet, then downloads the font file that the stylesheet names on `fonts.gstatic.com`.
+ * [transport] sends a generic user agent, so Google answers with a `.ttf` file, not WOFF2, which
+ * Skia reads directly. A subset of a family name is usually 2 to 10 KB.
+ *
+ * The bytes are returned in memory only. A caller must not keep them on disk.
+ */
+class GoogleFontPreviewSubsetSource(private val transport: GoogleFontsTransport) {
+
+    /**
+     * The CSS2 address for [family] limited to the characters of [text]. A family with no upright
+     * style asks for its italic instead, because CSS2 answers 400 for a style a family lacks.
+     */
+    fun cssUrl(family: GoogleFontFamily, text: String): String {
+        val name = URLEncoder.encode(family.family.trim(), Charsets.UTF_8)
+        val style = if (family.hasUpright) "" else ":ital@1"
+        val sample = URLEncoder.encode(text, Charsets.UTF_8).replace("+", "%20")
+        return "$CSS_ENDPOINT?family=$name$style&text=$sample"
+    }
+
+    /**
+     * The subset font bytes of [family] for [text], or `null` when Google Fonts does not serve the
+     * family (an HTTP 400 or 404, or a stylesheet with no TrueType file).
+     *
+     * Throws [IOException] for a network error, so the caller can try again later.
+     */
+    fun fetch(family: GoogleFontFamily, text: String): ByteArray? {
+        val css = try {
+            transport.get(cssUrl(family, text), MAX_CSS_BYTES).decodeToString()
+        } catch (error: GoogleFontsHttpStatusException) {
+            if (error.status == 400 || error.status == 404) return null
+            throw error
+        }
+        val fontUrl = fontUrlIn(css) ?: return null
+        return try {
+            transport.get(fontUrl, MAX_SUBSET_BYTES)
+        } catch (error: GoogleFontsHttpStatusException) {
+            if (error.status == 404) return null
+            throw error
+        }
+    }
+
+    companion object {
+        const val CSS_ENDPOINT: String = "https://fonts.googleapis.com/css2"
+        const val FONT_HOST: String = "fonts.gstatic.com"
+        const val MAX_CSS_BYTES: Long = 64L shl 10
+
+        /** A subset of a short text stays small even for a CJK family; this only stops a runaway answer. */
+        const val MAX_SUBSET_BYTES: Long = 2L shl 20
+
+        private val TRUETYPE_SRC = Regex("""src:\s*url\(\s*['"]?([^'")\s]+)['"]?\s*\)\s*format\(\s*['"]truetype['"]\s*\)""")
+
+        /**
+         * The first TrueType file in a CSS2 stylesheet, or `null` when there is none. Only an
+         * HTTPS address on [FONT_HOST] is accepted, so a stylesheet cannot send the download
+         * anywhere else.
+         */
+        fun fontUrlIn(css: String): String? = TRUETYPE_SRC.findAll(css)
+            .map { it.groupValues[1] }
+            .firstOrNull { url ->
+                val uri = runCatching { URI(url) }.getOrNull()
+                uri != null && uri.scheme == "https" && uri.host == FONT_HOST && uri.userInfo == null && uri.port == -1
+            }
+    }
+}
