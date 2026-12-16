@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.formatInspectorNumber
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
+import dev.sebastiano.ciacola.ui.studioStatusInks
 import java.awt.Desktop
 import java.nio.file.Files
 import java.nio.file.Path
@@ -99,7 +100,7 @@ fun documentDeckFontFaces(document: () -> DeckDocument, deckDir: () -> Path?): D
  * row's info button opens a popover with the face's variable axes, where its file is, its license
  * with a link to the license text, and the actions to show the file and to remove the family from
  * the deck. While the deck still uses the family, the popover says where, and Remove stays off. The list is hidden while the deck
- * declares no fonts: the Family picker above adds the first one.
+ * declares no fonts: the Font picker above adds the first one.
  */
 @Composable
 internal fun ThemeDeckFontsSection(controller: DocumentThemeInspectorController) {
@@ -225,7 +226,7 @@ private fun MenuScope.detailLine(text: String, tag: String, warning: Boolean = f
         Text(
             text = text,
             style = inspectorBodyStyle(),
-            color = if (warning) JewelTheme.globalColors.text.warning else JewelTheme.globalColors.text.info,
+            color = if (warning) studioStatusInks(JewelTheme.isDark).warning else JewelTheme.globalColors.text.info,
             modifier = Modifier.widthIn(max = 300.dp).padding(horizontal = 4.dp, vertical = 2.dp).testTag(tag),
         )
     }

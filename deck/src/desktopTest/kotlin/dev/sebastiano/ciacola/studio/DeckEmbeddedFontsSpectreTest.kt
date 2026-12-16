@@ -42,7 +42,7 @@ import org.junit.Rule
  * The sample deck gets a font file in its assets folder and a theme role that uses it. Studio loads
  * the file through the renderer's font resolver. The Deck Theme dialog's Type tab lists the family
  * in the Deck fonts list, and its info popover names the file and its license. Picking a built-in
- * family in the Family picker declares it and sets the role in one undo step, which the main
+ * family in the Font picker declares it and sets the role in one undo step, which the main
  * window's Undo and Redo shortcuts take back and bring back. Design → Text → Font lists the theme
  * default, the deck's families and the built-in families.
  *

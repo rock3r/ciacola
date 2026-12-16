@@ -37,7 +37,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * Deck Theme (F7) → Type (#34): the Family picker offers built-in families and declares the one
+ * Deck Theme (F7) → Type (#34): the Font picker offers built-in families and declares the one
  * picked in the same undo step, and the Deck fonts list shows each declared family with its details
  * and license, and a Remove action that is off, with a warning that says where, while the deck
  * still uses the family.

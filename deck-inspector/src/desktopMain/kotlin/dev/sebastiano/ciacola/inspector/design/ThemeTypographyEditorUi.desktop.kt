@@ -64,7 +64,7 @@ private val TypeLabelWidth = 81.dp
 private val TYPE_WEIGHT_CHOICES = listOf(300, 400, 500, 600, 700, 800, 900)
 
 /**
- * The explicit choices of the Family picker: the deck's declared font families, plus the role's own
+ * The explicit choices of the Font picker: the deck's declared font families, plus the role's own
  * family when the deck does not declare it, so the current value stays listed. The role's implicit
  * default family is never an explicit choice: the `(default)` entry covers it, and writing it out
  * would name a font the deck may not declare.
@@ -217,11 +217,11 @@ private fun ThemeTypeRoleEditor(
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
             ModifiedDot(
                 modified = resolved.font != base.font,
-                label = "Family",
+                label = "Font",
                 tag = "ciacola-doc-theme-typo-family-reset",
                 onReset = if (writable) ({ controller.setTypographyFamily(role, null) }) else null,
             )
-            Text("Family", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(TypeLabelWidth - 6.dp).padding(start = 6.dp))
+            Text("Font", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(TypeLabelWidth - 6.dp).padding(start = 6.dp))
             InspectorMenuComboBox(
                 labelContent = { Text(resolved.font, style = inspectorBodyStyle(), maxLines = 1, modifier = Modifier.testTag("ciacola-doc-theme-typo-family-label")) },
                 enabled = writable,
