@@ -63,10 +63,21 @@ each run it measures, per effect:
 | Column | What it times | Can a persistent cache help? |
 |---|---|---|
 | parse | `RuntimeEffect.makeForShader` on the source. Skia keeps no cache for it. | No. It is in memory only. |
-| salted | First draw of a copy of the effect with one constant changed, so its GPU code is new to the machine. | No. Nothing can be cached. This is the cost of the Metal compiler. |
+| salted | First draw of a copy of the effect with salt constants added, so its GPU code is new to the machine. | No. Nothing can be cached. This is the cost of the Metal compiler. |
 | first A | First draw of the real effect in a fresh GPU context. | Yes, this is the target. |
 | first B | First draw in a second fresh context in the same process. | This is the floor without a Skia cache. |
 | warm | Median of 10 later draws, with the pipeline cached. | This is the floor with any cache. |
+
+Each run draws a random 64-bit salt, and the benchmark never gives the same salt to two runs of one
+invocation. The salt becomes constants in branches that never run, so the salted copy draws the
+same pixels as the real effect.
+
+The numbers below came from an earlier version of the salt. It used only 4,000 variants (the salt
+modulo 4,000), so two runs could in theory have shared a variant, and the second one would then
+have hit the OS cache. I believe this did not happen. There were 7 measured runs, so the chance of
+any repeat was about 0.5%. Every salted draw in every run was also cold (19 ms or more, against
+about 1 ms for a cached first draw), and a repeat would show a cached time. I did not measure
+again.
 
 Each draw goes to a 512x512 Metal render target and waits for the GPU (`flushAndSubmit` with
 `syncCpu = true`). The effects draw as a paint shader over a GPU image, which is not exactly the

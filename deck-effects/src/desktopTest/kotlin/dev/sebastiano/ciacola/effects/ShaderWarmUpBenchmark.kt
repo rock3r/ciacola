@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.text.v2.AuroraShader
 import dev.sebastiano.ciacola.text.v2.GpuBackend
 import dev.sebastiano.ciacola.text.v2.probeHardwareGpu
 import java.io.File
+import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
@@ -44,7 +45,7 @@ import org.jetbrains.skia.Surface
  *   for this call, so the warm time is a full parse with warm code. A persistent shader cache
  *   cannot save this step.
  * - **salted**: the first draw of a variant of the effect whose generated GPU code is new to the
- *   machine (one constant differs per run). Nothing can come from any cache, so this is the cost
+ *   machine (a random salt, unique per run). Nothing can come from any cache, so this is the cost
  *   of a shader the OS has never compiled.
  * - **first A**: the first draw of the real effect in a fresh GPU context. Skia must translate the
  *   program for the GPU and build its pipeline. The OS may still return a compiled shader that an
@@ -67,14 +68,15 @@ fun main(args: Array<String>) {
         trimmed.substringBefore('=') to trimmed.substringAfter('=', "true")
     }
     if (options["child"] == "true") {
-        val salt = options["salt"]?.toLongOrNull() ?: System.nanoTime()
+        val salt = options["salt"]?.toLongOrNull() ?: ShaderWarmUpBenchmark.UniqueSalts().next()
         ShaderWarmUpBenchmark.runChild(salt).forEach { println(it.toCsvLine()) }
         exitProcess(0)
     }
     val runs = options["runs"]?.toIntOrNull()?.coerceIn(1, 50) ?: 3
     val rows = mutableListOf<ShaderWarmUpBenchmark.Row>()
     val java = options["java"]?.takeIf { it.isNotBlank() && it != "true" }
-    repeat(runs) { index -> rows += ShaderWarmUpBenchmark.runInFreshProcess(index + 1, java) }
+    val salts = ShaderWarmUpBenchmark.UniqueSalts()
+    repeat(runs) { index -> rows += ShaderWarmUpBenchmark.runInFreshProcess(index + 1, salts.next(), java) }
     println(ShaderWarmUpBenchmark.report(rows))
     options["csv"]?.takeIf { it.isNotBlank() && it != "true" }?.let { path ->
         File(path).writeText(
@@ -89,7 +91,9 @@ internal object ShaderWarmUpBenchmark {
     private const val PARSE_REPEATS = 5
     private const val WARM_DRAWS = 10
     private const val ROW_PREFIX = "ROW,"
-    private const val SALT_STEPS = 4_000L
+    private const val SALT_CHUNK_BITS = 22
+    private const val CHILD_TIMEOUT_MINUTES = 5L
+    private const val KILL_WAIT_SECONDS = 30L
 
     /** A Skia runtime effect the app uses, by the name the app logs it under. */
     data class Effect(val name: String, val sksl: String) {
@@ -156,42 +160,91 @@ internal object ShaderWarmUpBenchmark {
     }
 
     /**
-     * Returns [sksl] with its `main` wrapped so the generated GPU code holds one constant derived from
-     * [salt]. The output differs from the original by far less than one 8-bit colour step, but the
-     * GPU shader source differs, so no OS or driver cache can hold it.
+     * Hands out random 64-bit salts and never returns the same salt twice. One instance covers one
+     * benchmark invocation, so no two runs of it share a salted variant.
+     */
+    class UniqueSalts(private val random: java.util.Random = SecureRandom()) {
+        private val used = HashSet<Long>()
+
+        fun next(): Long {
+            while (true) {
+                val salt = random.nextLong()
+                if (used.add(salt)) return salt
+            }
+        }
+    }
+
+    /**
+     * Returns [sksl] with its `main` wrapped so the generated GPU code holds constants derived from
+     * all 64 bits of [salt]. Different salts always give different sources.
+     *
+     * The salt is split into three 22-bit chunks. Each chunk becomes the literal of a branch that never
+     * runs: `p.x * 1e-30` stays far below 1 for any on-screen coordinate, and every literal is at
+     * least 1. The literals are whole numbers below 2^24, so a 32-bit float holds each one exactly and
+     * no two chunk values can round to the same constant. The output is the same as the original.
      */
     fun salted(sksl: String, salt: Long): String {
         val main = Regex("""\b(half4|float4|vec4)\s+main\s*\(\s*(float2|vec2)\s+(\w+)\s*\)""")
         val match = main.find(sksl) ?: error("No main(float2) in the shader")
         val type = match.groupValues[1]
-        // A whole number of 2^-22 steps stays exact in a 32-bit float, so no two salts round to the
-        // same constant. The largest factor is under 1.001: less than a third of one 8-bit colour step.
-        val steps = 1 + Math.floorMod(salt, SALT_STEPS)
-        val factor = String.format(Locale.ROOT, "%.12f", 1.0 + steps / 4_194_304.0)
+        val mask = (1L shl SALT_CHUNK_BITS) - 1
+        val branches = (0 until 3).joinToString("") { chunk ->
+            val literal = ((salt ushr (chunk * SALT_CHUNK_BITS)) and mask) + 1
+            " if (p.x * 1e-30 > $literal.0) { return $type(0); }"
+        }
         val renamed = sksl.replaceRange(match.range, "$type ciacolaUnsaltedMain(float2 ${match.groupValues[3]})")
-        return renamed + "\n$type main(float2 p) { return $type(float4(ciacolaUnsaltedMain(p)) * $factor); }\n"
+        return renamed + "\n$type main(float2 p) {$branches return ciacolaUnsaltedMain(p); }\n"
     }
 
     /**
      * Starts this class in a fresh JVM with the same class path and returns its rows for [run]. The
-     * child uses [java] when given, otherwise the JVM that runs this process.
+     * child salts its variants with [salt], and uses [java] when given, otherwise the JVM that runs
+     * this process.
      */
-    fun runInFreshProcess(run: Int, java: String? = null): List<Row> {
+    fun runInFreshProcess(run: Int, salt: Long, java: String? = null): List<Row> {
         val command = listOf(
             java ?: ProcessHandle.current().info().command().orElse("java"),
             "-cp",
             System.getProperty("java.class.path"),
             "dev.sebastiano.ciacola.effects.ShaderWarmUpBenchmarkKt",
             "--child",
-            "--salt=${System.nanoTime() xor (run.toLong() shl 40)}",
+            "--salt=$salt",
         )
-        val process = ProcessBuilder(command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().readLines()
-        check(process.waitFor(5, TimeUnit.MINUTES)) { "Benchmark run $run did not finish" }
-        check(process.exitValue() == 0) { "Benchmark run $run failed:\n" + output.takeLast(40).joinToString("\n") }
+        val result = runWithDeadline(command, CHILD_TIMEOUT_MINUTES, TimeUnit.MINUTES)
+        val output = result.output
+        check(result.exitCode == 0) { "Benchmark run $run failed:\n" + output.takeLast(40).joinToString("\n") }
         val rows = output.mapNotNull(Row::parse).map { it.copy(run = run) }
         check(rows.isNotEmpty()) { "Benchmark run $run printed no rows:\n" + output.takeLast(40).joinToString("\n") }
         return rows
+    }
+
+    data class ProcessResult(val exitCode: Int, val output: List<String>)
+
+    /** Thrown when a child process passes its deadline. The child is killed before this is thrown. */
+    class ChildTimeoutException(val pid: Long, message: String) : IllegalStateException(message)
+
+    /**
+     * Runs [command] and returns its exit code and its combined output. The output goes to a temporary
+     * file, so the timed wait runs while the child writes, and a full pipe cannot block the child. If
+     * the child does not exit within [timeout], it is killed and [ChildTimeoutException] is thrown.
+     */
+    fun runWithDeadline(command: List<String>, timeout: Long, unit: TimeUnit): ProcessResult {
+        val log = File.createTempFile("shader-warmup-child", ".log")
+        try {
+            val process = ProcessBuilder(command)
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.to(log))
+                .start()
+            if (!process.waitFor(timeout, unit)) {
+                process.descendants().forEach { it.destroyForcibly() }
+                process.destroyForcibly()
+                process.waitFor(KILL_WAIT_SECONDS, TimeUnit.SECONDS)
+                throw ChildTimeoutException(process.pid(), "Child did not finish within $timeout ${unit.name.lowercase()}")
+            }
+            return ProcessResult(process.exitValue(), log.readLines())
+        } finally {
+            log.delete()
+        }
     }
 
     /** Measures every effect once, in this process. Call it first thing in a fresh JVM. */
