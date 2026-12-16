@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.timeline
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.MagicMoveElementSpec
+import dev.sebastiano.ciacola.document.MotionPath
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 
@@ -53,6 +54,26 @@ internal object MagicMoveElementEdits {
                 )
             }
         }
+
+    /**
+     * Replaces the element's own path with [transform] of it, as the stage path editor does. An
+     * element without a path passes the straight line from its start to its end ([chord]).
+     */
+    fun editPathDoc(
+        doc: DeckDocument,
+        themeName: String?,
+        ref: MagicMovePathRef,
+        chord: MotionPath.Point,
+        transform: (MotionPath) -> MotionPath?,
+    ): DeckDocument {
+        val current = effectiveTransition(doc, themeName, ref.fromSlideId)?.elements?.get(ref.nodeId)?.path
+        val path = current?.takeIf { it.isNotBlank() }?.let(MotionPath::parse) ?: straightPath(chord)
+        val edited = transform(path) ?: return doc
+        return DocumentTimelineMutationSupport.updateSlideTransition(doc, themeName, ref.fromSlideId) { tr ->
+            val next = (tr.elements[ref.nodeId] ?: MagicMoveElementSpec()).copy(path = edited.toSvg())
+            tr.copy(elements = tr.elements + (ref.nodeId to next))
+        }
+    }
 
     /** [setDuration] as a document transform, for edits that change several bars at once. */
     fun setDurationDoc(doc: DeckDocument, themeName: String?, ref: DocumentTimelineTrackRef.TransitionTrackBar, durationMs: Int) =

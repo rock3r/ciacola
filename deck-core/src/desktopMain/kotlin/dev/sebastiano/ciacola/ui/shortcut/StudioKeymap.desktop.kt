@@ -330,6 +330,12 @@ object StudioActions {
     val PasteElements: JewelAction = command("stage.paste", "Paste Elements", "Stage")
     val DuplicateElements: JewelAction = command("stage.duplicate", "Duplicate the Selected Elements", "Stage")
     val DeleteElements: JewelAction = command("stage.delete", "Delete the Selected Elements", "Stage")
+
+    /**
+     * Removes the selected motion path point (`Delete`, `Backspace`). While a path point is selected,
+     * these keys act on it and never on the element (the most specific selection takes the keys).
+     */
+    val DeletePathPoint: JewelAction = command("stage.deletePathPoint", "Delete the Selected Path Point", "Stage")
     val BringElementsForward: JewelAction = command("stage.bringForward", "Bring the Selected Elements Forward", "Stage")
     val SendElementsBackward: JewelAction = command("stage.sendBackward", "Send the Selected Elements Backward", "Stage")
 
@@ -399,7 +405,7 @@ object StudioActions {
 
     /** The stage authoring keys, in the order the shortcut sheet lists them. */
     val StageAuthoring: List<JewelAction> = listOf(
-        EditText, SelectAllElements, CutElements, CopyElements, PasteElements, DuplicateElements, DeleteElements,
+        EditText, SelectAllElements, CutElements, CopyElements, PasteElements, DuplicateElements, DeleteElements, DeletePathPoint,
         BringElementsForward, SendElementsBackward, BringElementsToFront, SendElementsToBack, AddAnimation, AddHighlight, AddUnderline, PlayPause, PinReviewComment,
     ) + Nudges.map { it.action }
 
@@ -641,6 +647,11 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                     define(StudioActions.DeleteElements, stroke(Key.Backspace), stroke(Key.Delete))
                 } else {
                     define(StudioActions.DeleteElements, stroke(Key.Delete), stroke(Key.Backspace))
+                },
+                if (isMac) {
+                    define(StudioActions.DeletePathPoint, stroke(Key.Backspace), stroke(Key.Delete))
+                } else {
+                    define(StudioActions.DeletePathPoint, stroke(Key.Delete), stroke(Key.Backspace))
                 },
                 define(StudioActions.BringElementsForward, stroke(Key.RightBracket, primary = true)),
                 define(StudioActions.SendElementsBackward, stroke(Key.LeftBracket, primary = true)),

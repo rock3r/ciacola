@@ -86,6 +86,10 @@ sealed interface SyncState {
 data class HistoryEntry(
     val label: String,
     val document: DeckDocument,
+    /** Set by [DeckDocumentStore.edit] with a merge key: later edits with the same key join this entry. */
+    val mergeKey: Any? = null,
+    /** The [DeckDocumentStore.revision] this entry's edit produced, so a merge knows nothing came after it. */
+    val revisionAfter: Long = -1L,
 )
 
 /**
@@ -284,8 +288,15 @@ class DeckDocumentStore(
      * Returns `false` if the store is read-only, not loaded, already inside an open transaction,
      * or if the resulting document introduces any structural [IssueSeverity.LoadError].
      */
-    fun edit(label: String = "Edit", transform: (DeckDocument) -> DeckDocument): Boolean {
-        val tx = begin(label) ?: return false
+    fun edit(label: String = "Edit", transform: (DeckDocument) -> DeckDocument): Boolean = edit(label, null, transform)
+
+    /**
+     * [edit] with a [mergeKey]. A non-null key joins this edit to the previous one when that edit had
+     * the same key and nothing changed the document since: one undo then restores the document from
+     * before the first of them. Keyboard nudges use it, so a burst of arrow presses is one undo step.
+     */
+    fun edit(label: String, mergeKey: Any?, transform: (DeckDocument) -> DeckDocument): Boolean {
+        val tx = beginTransaction(label, mergeKey) ?: return false
         return try {
             tx.update(transform)
             tx.commit()
@@ -326,16 +337,18 @@ class DeckDocumentStore(
      * Starts an explicit gesture transaction.
      * Returns `null` when read-only, not loaded, or when another transaction is already open.
      */
-    fun begin(label: String): EditTransaction? {
+    fun begin(label: String): EditTransaction? = beginTransaction(label, mergeKey = null)
+
+    private fun beginTransaction(label: String, mergeKey: Any?): EditTransaction? {
         runBeforeEdit()
-        return beginTransaction(label)
+        return openTransaction(label, mergeKey)
     }
 
-    private fun beginTransaction(label: String): EditTransaction? = mutateState {
+    private fun openTransaction(label: String, mergeKey: Any?): EditTransaction? = mutateState {
         if (load != DeckLoadState.Loaded || isReadOnly || activeTransaction != null) {
             return@mutateState null
         }
-        val tx = ActiveEditTransaction(label = label, snapshotAtBegin = committedDocumentState)
+        val tx = ActiveEditTransaction(label = label, snapshotAtBegin = committedDocumentState, mergeKey = mergeKey)
         activeTransaction = tx
         refreshHistoryFlags()
         tx
@@ -625,6 +638,7 @@ class DeckDocumentStore(
     private inner class ActiveEditTransaction(
         override val label: String,
         private val snapshotAtBegin: DeckDocument,
+        private val mergeKey: Any? = null,
     ) : EditTransaction {
         override var isActive: Boolean = true
             private set
@@ -680,7 +694,13 @@ class DeckDocumentStore(
                 }
                 lastRejectedEditErrors = emptyList()
                 lastRejectedEditLabel = null
-                pushCapped(undoStack, HistoryEntry(label, snapshotAtBegin))
+                val top = undoStack.lastOrNull()
+                if (mergeKey != null && top != null && top.mergeKey == mergeKey && top.revisionAfter == revision) {
+                    // The same burst: the entry keeps the document from before its first edit.
+                    undoStack[undoStack.lastIndex] = top.copy(revisionAfter = revision + 1)
+                } else {
+                    pushCapped(undoStack, HistoryEntry(label, snapshotAtBegin, mergeKey, revision + 1))
+                }
                 redoStack.clear()
                 committedDocumentState = candidate
                 lintIssues = issues

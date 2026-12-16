@@ -190,11 +190,15 @@ fun DocumentTimelineStageOverlay(
 
     // The selected travelling element's move, from its laid-out endpoints (containers and flow
     // layout included), and its own path when it has one.
+    // The stage path editor draws the selected Magic Move bar's path itself, with its handles.
+    val editedByPathEditor = hoveredRef == null && selectedRef is DocumentTimelineTrackRef.TransitionTrackBar &&
+        controller.currentPresentedSlideId?.let { magicMoveEditRef(it, selectedRef, stageSelectedNodeIds) } != null &&
+        !controller.hasMultiRowSelection
     val motionPreview: MagicMoveStagePreview? = remember(selectedRef, controller.store.document, controller.activeThemeName) {
         (selectedRef as? DocumentTimelineTrackRef.TransitionTrackBar)?.let {
             magicMoveStagePreview(controller.store.document, controller.activeThemeName, it)
         }
-    }
+    }?.takeUnless { editedByPathEditor }
 
     Canvas(
         // Clipped to the slide, so the inflated dashed outline of a node at the edge stays on it (#206).

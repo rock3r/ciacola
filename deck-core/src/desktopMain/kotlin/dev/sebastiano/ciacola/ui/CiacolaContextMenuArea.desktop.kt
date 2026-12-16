@@ -107,39 +107,53 @@ fun CiacolaContextMenuArea(
         propagateMinConstraints = true,
     ) {
         content()
-        val status = state.status
-        if (status is ContextMenuState.Status.Open) {
-            val latestEntries by rememberUpdatedState(entries)
-            val resolvedEntries by remember(status) {
-                derivedStateOf { latestEntries() }
-            }
-            if (resolvedEntries.none { it is CiacolaContextMenuEntry.Action }) {
-                SideEffect { state.status = ContextMenuState.Status.Closed }
-            } else {
-                val anchorOffset = IntOffset(status.rect.center.x.roundToInt(), status.rect.center.y.roundToInt())
-                // The stage menu is composed inside the slide, whose density is the scene's (2x), not
-                // the window's. Jewel gives the popup the density of the place it is composed in.
-                ProvideHostWindowDensity {
-                    val edgeMarginPx = with(LocalDensity.current) { 6.dp.roundToPx() }
-                    val positionProvider = remember(anchorOffset, edgeMarginPx) {
-                        ContextMenuPointerPositionProvider(anchorOffset, edgeMarginPx)
-                    }
-                    PopupMenu(
-                        onDismissRequest = {
-                            state.status = ContextMenuState.Status.Closed
-                            true
-                        },
-                        popupPositionProvider = positionProvider,
-                        modifier = menuModifier,
-                        popupProperties = PopupProperties(focusable = true),
-                    ) {
-                        renderStructuredEntries(
-                            entries = resolvedEntries,
-                            onClose = { state.status = ContextMenuState.Status.Closed },
-                        )
-                    }
-                }
-            }
+        CiacolaContextMenuPopup(entries, state, menuModifier)
+    }
+}
+
+/**
+ * The structured Jewel menu of [CiacolaContextMenuArea], shown while [state] is open, at the point
+ * the state names (in the parent layout's coordinates). For a surface that decides itself when a
+ * right-click opens its menu, such as a stage overlay that only takes clicks on its own handles: it
+ * sets [state] to open on the secondary button's release, as [CiacolaContextMenuArea] does.
+ */
+@Composable
+fun CiacolaContextMenuPopup(
+    entries: () -> List<CiacolaContextMenuEntry>,
+    state: ContextMenuState,
+    menuModifier: Modifier = Modifier.widthIn(min = 190.dp),
+) {
+    val status = state.status
+    if (status !is ContextMenuState.Status.Open) return
+    val latestEntries by rememberUpdatedState(entries)
+    val resolvedEntries by remember(status) {
+        derivedStateOf { latestEntries() }
+    }
+    if (resolvedEntries.none { it is CiacolaContextMenuEntry.Action }) {
+        SideEffect { state.status = ContextMenuState.Status.Closed }
+        return
+    }
+    val anchorOffset = IntOffset(status.rect.center.x.roundToInt(), status.rect.center.y.roundToInt())
+    // The stage menu is composed inside the slide, whose density is the scene's (2x), not
+    // the window's. Jewel gives the popup the density of the place it is composed in.
+    ProvideHostWindowDensity {
+        val edgeMarginPx = with(LocalDensity.current) { 6.dp.roundToPx() }
+        val positionProvider = remember(anchorOffset, edgeMarginPx) {
+            ContextMenuPointerPositionProvider(anchorOffset, edgeMarginPx)
+        }
+        PopupMenu(
+            onDismissRequest = {
+                state.status = ContextMenuState.Status.Closed
+                true
+            },
+            popupPositionProvider = positionProvider,
+            modifier = menuModifier,
+            popupProperties = PopupProperties(focusable = true),
+        ) {
+            renderStructuredEntries(
+                entries = resolvedEntries,
+                onClose = { state.status = ContextMenuState.Status.Closed },
+            )
         }
     }
 }

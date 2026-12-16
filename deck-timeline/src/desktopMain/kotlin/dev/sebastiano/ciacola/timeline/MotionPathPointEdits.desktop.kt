@@ -1,0 +1,274 @@
+package dev.sebastiano.ciacola.timeline
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.MotionPath
+import dev.sebastiano.ciacola.document.MotionPathEditing
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import kotlin.math.abs
+
+/** The path the stage editor edits: a `change` build's `path`, or one Magic Move element's own path. */
+internal sealed interface MotionPathRef {
+    val nodeId: String
+}
+
+/** One travelling element of the Magic Move from [fromSlideId] to [toSlideId] (keyed by its destination id). */
+internal data class MagicMovePathRef(val fromSlideId: String, val toSlideId: String, override val nodeId: String) : MotionPathRef
+
+/**
+ * The Magic Move element the stage edits: the selected timeline row is a Magic Move bar of the
+ * slide on stage (as its start or its end), and the stage selects nothing or only that element.
+ */
+internal fun magicMoveEditRef(
+    presentedSlideId: String,
+    selectedTrack: DocumentTimelineTrackRef?,
+    stageSelectedNodeIds: Set<String>,
+): MagicMovePathRef? {
+    val bar = selectedTrack?.magicMoveElement() ?: return null
+    if (presentedSlideId != bar.fromSlideId && presentedSlideId != bar.toSlideId) return null
+    if (stageSelectedNodeIds.isNotEmpty() && stageSelectedNodeIds != setOf(bar.nodeId)) return null
+    return MagicMovePathRef(bar.fromSlideId, bar.toSlideId, bar.nodeId)
+}
+
+/**
+ * The Magic Move element's own path, from its centre on the first slide. Its end stays locked: the
+ * element always lands where the next slide places it, so only the points between and the curve
+ * controls move. Without a `path`, the straight move shows a bend handle, as for a build.
+ */
+internal fun magicMoveEditTarget(doc: DeckDocument, themeName: String?, ref: MagicMovePathRef, readOnly: Boolean): MotionPathEditTarget? {
+    val pair = MagicMovePathPresets.pair(doc, ref.fromSlideId, ref.toSlideId, ref.nodeId) ?: return null
+    val fw = pair.fromNode.frame?.w ?: 0.0
+    val fh = pair.fromNode.frame?.h ?: 0.0
+    val tw = pair.toNode.frame?.w ?: 0.0
+    val th = pair.toNode.frame?.h ?: 0.0
+    val s = pair.fromAffine.mapPoint(fw / 2, fh / 2)
+    val e = pair.toAffine.mapPoint(tw / 2, th / 2)
+    val chord = MotionPath.Point(e.x - s.x, e.y - s.y)
+    val path = MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)
+        ?.elements?.get(ref.nodeId)?.path?.takeIf { it.isNotBlank() }?.let(MotionPath::parse)
+    if (path == null && chord.x == 0.0 && chord.y == 0.0) return null
+    return MotionPathEditTarget(
+        ref = ref,
+        origin = MotionPath.Point(s.x, s.y),
+        path = path,
+        straightEnd = if (path == null) chord else null,
+        stageWidth = doc.stage.width.toFloat().coerceAtLeast(1f),
+        stageHeight = doc.stage.height.toFloat().coerceAtLeast(1f),
+        editable = !readOnly,
+        endLocked = true,
+        passThrough = listOf(PathRect.centred(MotionPath.Point(0.0, 0.0), fw, fh), PathRect.centred(chord, tw, th)),
+    )
+}
+
+/** The path the stage editor shows right now, for the elements selected on the stage. */
+internal fun DocumentTimelineController.motionPathEditTargetFor(stageSelectedNodeIds: Set<String>): MotionPathEditTarget? =
+    motionPathEditTarget(
+        doc = store.document,
+        presentedSlideId = currentPresentedSlideId,
+        selectedTrack = selectedTrackRef(),
+        stageSelectedNodeIds = stageSelectedNodeIds,
+        readOnly = store.isReadOnly,
+        severalTimelineRows = hasMultiRowSelection,
+        themeName = activeThemeName,
+    )
+
+/** Applies [transform] to the path of [ref], as one undo step or inside the active gesture. */
+internal fun DocumentTimelineController.editMotionPathRef(
+    ref: MotionPathRef,
+    label: String,
+    useActiveGesture: Boolean = false,
+    mergeKey: Any? = null,
+    transform: (MotionPath) -> MotionPath?,
+): Boolean = applyDocumentMutation(label, useActiveGesture, mergeKey) { doc ->
+    when (ref) {
+        is MotionPathBuildRef -> DocumentTimelineMotionPathEdits.editPath(doc, ref.slideId, ref.nodeId, ref.buildIndex, transform)
+        is MagicMovePathRef -> {
+            val target = magicMoveEditTarget(doc, activeThemeName, ref, readOnly = false) ?: return@applyDocumentMutation doc
+            val chord = target.straightEnd ?: target.path?.end ?: return@applyDocumentMutation doc
+            MagicMoveElementEdits.editPathDoc(doc, activeThemeName, ref, chord, transform)
+        }
+    }
+}
+
+// ── Point selection ─────────────────────────────────────────────────────────────────────────────
+
+/** A selected motion path point: an anchor or a curve control of one path. */
+internal data class SelectedPathPoint(val ref: MotionPathRef, val handleIndex: Int, val kind: MotionPathHit.Kind)
+
+/**
+ * The motion path point selected on the stage. It is kept by path, so it only counts while the
+ * stage shows that path, and it never outlives a change of selection.
+ */
+@Stable
+internal class MotionPathPointSelection {
+    var point: SelectedPathPoint? by mutableStateOf(null)
+
+    // Keyboard nudge bursts: presses closer together than NUDGE_BURST_GAP_MS join one undo step.
+    var lastNudgeAtMs: Long = Long.MIN_VALUE
+    var lastNudged: SelectedPathPoint? = null
+    var burst: Int = 0
+}
+
+/** Nudges closer together than this are one burst, and one undo step. */
+internal const val NUDGE_BURST_GAP_MS = 1_000L
+
+private data class NudgeBurstKey(val point: SelectedPathPoint, val burst: Int)
+
+/** The selected point of [target] as a handle it shows now, or `null`. */
+internal fun DocumentTimelineController.selectedMotionPathHit(target: MotionPathEditTarget): MotionPathHit? {
+    val p = motionPathPoints.point ?: return null
+    if (p.ref != target.ref || !target.editable) return null
+    return motionPathHandles(target).firstOrNull { it.kind == p.kind && it.handleIndex == p.handleIndex }
+}
+
+internal fun DocumentTimelineController.selectMotionPathPoint(target: MotionPathEditTarget, hit: MotionPathHit?) {
+    motionPathPoints.point = hit?.takeIf { it.kind != MotionPathHit.Kind.Bend }?.let { SelectedPathPoint(target.ref, it.handleIndex, it.kind) }
+}
+
+/** Whether a motion path point is selected on the path the stage shows now, so the arrows and Delete act on it. */
+fun DocumentTimelineController.hasSelectedMotionPathPoint(stageSelectedNodeIds: Set<String>): Boolean =
+    motionPathPoints.point != null && motionPathEditTargetFor(stageSelectedNodeIds)?.let { selectedMotionPathHit(it) } != null
+
+/** Whether any motion path point is selected (for Esc, which clears it with the rest of the selection). */
+val DocumentTimelineController.hasMotionPathPointSelection: Boolean get() = motionPathPoints.point != null
+
+fun DocumentTimelineController.clearMotionPathPointSelection() {
+    motionPathPoints.point = null
+}
+
+// ── Point edits ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Adds an anchor on segment [segmentIndex] at [t] (a double-click on the path), as one undo step,
+ * and selects it. A straight move gets its first `path`. The path keeps its exact shape.
+ */
+internal fun DocumentTimelineController.insertMotionPathPoint(target: MotionPathEditTarget, segmentIndex: Int, t: Double): Boolean {
+    val shape = target.shape ?: return false
+    val split = MotionPathEditing.insertPoint(shape, segmentIndex, t) ?: return false
+    if (!editMotionPathRef(target.ref, "Add path point") { MotionPathEditing.insertPoint(it, segmentIndex, t) }) return false
+    motionPathPoints.point = SelectedPathPoint(target.ref, MotionPathEditing.anchorIndexOf(split, segmentIndex), MotionPathHit.Kind.Anchor)
+    return true
+}
+
+/** Removes the anchor at [handleIndex] of [target], joining its two segments. The end of the move stays. */
+internal fun DocumentTimelineController.removeMotionPathPoint(target: MotionPathEditTarget, handleIndex: Int): Boolean {
+    val path = target.path ?: return false
+    if (!MotionPathEditing.canRemovePoint(path, handleIndex)) return false
+    val ok = editMotionPathRef(target.ref, "Delete path point") { MotionPathEditing.removePoint(it, handleIndex) }
+    if (ok) motionPathPoints.point = null
+    return ok
+}
+
+/** Makes the anchor at [handleIndex] smooth or a corner, as one undo step, keeping it selected. */
+internal fun DocumentTimelineController.setMotionPathPointType(target: MotionPathEditTarget, handleIndex: Int, smooth: Boolean): Boolean {
+    val path = target.path ?: return false
+    val segment = MotionPathEditing.locate(path, handleIndex)?.segmentIndex ?: return false
+    val edit: (MotionPath) -> MotionPath? = {
+        if (smooth) MotionPathEditing.makeSmooth(it, handleIndex) else MotionPathEditing.makeCorner(it, handleIndex)
+    }
+    val result = edit(path) ?: return false
+    if (!editMotionPathRef(target.ref, if (smooth) "Smooth path point" else "Corner path point", transform = edit)) return false
+    // Straight sides become curves, so the anchor's handle index can change; its segment does not.
+    motionPathPoints.point = SelectedPathPoint(target.ref, MotionPathEditing.anchorIndexOf(result, segment), MotionPathHit.Kind.Anchor)
+    return true
+}
+
+/** Deletes the selected point (`Delete` / `Backspace`). A control, or the end of the move, stays: the key does nothing then. */
+fun DocumentTimelineController.deleteSelectedMotionPathPoint(stageSelectedNodeIds: Set<String>): Boolean {
+    val target = motionPathEditTargetFor(stageSelectedNodeIds) ?: return false
+    val hit = selectedMotionPathHit(target)?.takeIf { it.kind == MotionPathHit.Kind.Anchor } ?: return false
+    return removeMotionPathPoint(target, hit.handleIndex)
+}
+
+/**
+ * Moves the selected point by ([dx], [dy]) stage units (the arrow keys). An anchor carries its
+ * controls; a control keeps a smooth point smooth. Presses less than [NUDGE_BURST_GAP_MS] apart on
+ * the same point join one undo step, as long as nothing else changed the deck in between.
+ */
+fun DocumentTimelineController.nudgeSelectedMotionPathPoint(
+    stageSelectedNodeIds: Set<String>,
+    dx: Double,
+    dy: Double,
+    nowMs: Long = System.currentTimeMillis(),
+): Boolean {
+    val target = motionPathEditTargetFor(stageSelectedNodeIds) ?: return false
+    val hit = selectedMotionPathHit(target) ?: return false
+    val point = motionPathPoints.point ?: return false
+    val state = motionPathPoints
+    if (state.lastNudged != point || abs(nowMs - state.lastNudgeAtMs) > NUDGE_BURST_GAP_MS) state.burst++
+    state.lastNudged = point
+    state.lastNudgeAtMs = nowMs
+    val delta = MotionPath.Point(dx, dy)
+    return editMotionPathRef(target.ref, "Nudge path point", mergeKey = NudgeBurstKey(point, state.burst)) {
+        MotionPathEditing.nudge(it, hit.handleIndex, delta)
+    }
+}
+
+/**
+ * The point menu of the anchor at [handleIndex]: Smooth Point, Corner Point and Delete Point, with
+ * PowerPoint's names. Items that would change nothing are disabled. The Delete Point hint comes
+ * from the keymap.
+ */
+internal fun motionPathPointMenuEntries(
+    controller: DocumentTimelineController,
+    target: MotionPathEditTarget,
+    handleIndex: Int,
+): List<CiacolaContextMenuEntry> {
+    val path = target.path ?: return emptyList()
+    if (!target.editable) return emptyList()
+    val canType = MotionPathEditing.canChangePointType(path, handleIndex)
+    return listOf(
+        CiacolaContextMenuEntry.Action(
+            label = "Smooth Point",
+            enabled = canType && !MotionPathEditing.isSmooth(path, handleIndex),
+            testTag = "ciacola-motion-path-menu-smooth",
+        ) { controller.setMotionPathPointType(target, handleIndex, smooth = true) },
+        CiacolaContextMenuEntry.Action(
+            label = "Corner Point",
+            enabled = MotionPathEditing.canMakeCorner(path, handleIndex),
+            testTag = "ciacola-motion-path-menu-corner",
+        ) { controller.setMotionPathPointType(target, handleIndex, smooth = false) },
+        CiacolaContextMenuEntry.Divider,
+        CiacolaContextMenuEntry.Action(
+            label = "Delete Point",
+            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.DeletePathPoint),
+            enabled = MotionPathEditing.canRemovePoint(path, handleIndex),
+            testTag = "ciacola-motion-path-menu-delete",
+        ) { controller.removeMotionPathPoint(target, handleIndex) },
+    )
+}
+
+// ── Snapping ────────────────────────────────────────────────────────────────────────────────────
+
+/** Where a dragged point lands after snapping, and the axes that snapped ([x], [y], in path units). */
+internal data class MotionPathSnap(val point: MotionPath.Point, val x: Double?, val y: Double?)
+
+/**
+ * What a dragged point snaps to, in path units: the element's start and end positions, the slide
+ * centre and the path's other anchors. The point's own position before the drag is left out, so it
+ * can leave it.
+ */
+internal fun motionPathSnapTargets(target: MotionPathEditTarget, hit: MotionPathHit): List<MotionPath.Point> {
+    val out = ArrayList<MotionPath.Point>()
+    out += MotionPath.Point(0.0, 0.0)
+    (target.path?.end ?: target.straightEnd)?.let { out += it }
+    out += MotionPath.Point(target.stageWidth / 2.0 - target.origin.x, target.stageHeight / 2.0 - target.origin.y)
+    target.path?.handles()?.filter { it.isAnchor }?.forEach { out += it.point }
+    return out.filter { it != hit.point }.distinct()
+}
+
+/**
+ * Snaps [to] on each axis to the nearest target within [threshold] (path units) on that axis. A
+ * point within the threshold on both axes lands on a target; one within it on one axis lines up
+ * with it.
+ */
+internal fun snapMotionPathPoint(to: MotionPath.Point, targets: List<MotionPath.Point>, threshold: Double): MotionPathSnap {
+    val x = targets.map { it.x }.filter { abs(it - to.x) <= threshold }.minByOrNull { abs(it - to.x) }
+    val y = targets.map { it.y }.filter { abs(it - to.y) <= threshold }.minByOrNull { abs(it - to.y) }
+    return MotionPathSnap(MotionPath.Point(x ?: to.x, y ?: to.y), x, y)
+}

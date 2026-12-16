@@ -101,7 +101,8 @@ class MotionPathEditingTest {
         assertEquals("M 0 0 L 100 100", assertNotNull(MotionPathEditing.removePoint(lines, anchor)).toSvg())
         val curves = parse(smoothS)
         val joined = assertNotNull(MotionPathEditing.removePoint(curves, curves.handles().first { it.isAnchor }.index))
-        assertEquals("M 0 0 C 50 -100 350 100 400 0", joined.toSvg())
+        // The join undoes the split that would have made this point, so the outer controls stretch.
+        assertEquals("M 0 0 C 100 -200 300 200 400 0", joined.toSvg())
         assertNull(MotionPathEditing.removePoint(curves, curves.handles().last().index), "the end of the move stays")
     }
 
@@ -312,6 +313,95 @@ class MotionPathEditingTest {
                 roundTrips(corner)
             }
         }
+    }
+
+    @Test
+    fun `removing a point that was added gives back the original segment, for every command`() {
+        for (svg in matrix) {
+            val path = parse(svg)
+            for ((si, seg) in path.segments.withIndex()) {
+                if (seg is Segment.Move || seg is Segment.Arc) continue
+                for (t in listOf(0.3, 0.5, 0.8)) {
+                    val split = assertNotNull(MotionPathEditing.insertPoint(path, si, t), "$svg segment $si")
+                    val anchor = MotionPathEditing.anchorIndexOf(split, si)
+                    assertTrue(MotionPathEditing.canRemovePoint(split, anchor), "$svg segment $si")
+                    val joined = assertNotNull(MotionPathEditing.removePoint(split, anchor), "$svg segment $si at $t")
+                    assertEquals(path.segments.size, joined.segments.size)
+                    val p0 = MotionPathEditing.startOf(path, si)
+                    for (k in 0..20) {
+                        val u = k / 20.0
+                        assertNear(MotionPathEditing.pointAt(p0, seg, u), MotionPathEditing.pointAt(p0, joined.segments[si], u), 1e-6)
+                    }
+                    roundTrips(joined)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a split keeps the shape within a millionth at every sample`() {
+        val path = parse("M 0 0 C 500 0 620 -400 1120 -400")
+        for (t in listOf(0.1, 0.25, 0.5, 0.75, 0.9)) {
+            val split = assertNotNull(MotionPathEditing.insertPoint(path, 1, t))
+            val p0 = Point(0.0, 0.0)
+            for (k in 0..100) {
+                val u = k / 100.0
+                val expected = MotionPathEditing.pointAt(p0, path.segments[1], u)
+                val actual = if (u <= t) {
+                    MotionPathEditing.pointAt(p0, split.segments[1], u / t)
+                } else {
+                    MotionPathEditing.pointAt(split.segments[1].end, split.segments[2], (u - t) / (1 - t))
+                }
+                assertNear(expected, actual, 1e-6)
+            }
+        }
+    }
+
+    @Test
+    fun `the end of the move can never be removed`() {
+        for (svg in matrix) {
+            val path = parse(svg)
+            val last = path.handles().last { it.isAnchor }.index
+            assertFalse(MotionPathEditing.canRemovePoint(path, last), svg)
+            assertNull(MotionPathEditing.removePoint(path, last), svg)
+        }
+        val single = parse("M 0 0 C 100 0 200 100 200 200")
+        assertTrue(single.handles().none { it.isAnchor && MotionPathEditing.canRemovePoint(single, it.index) })
+    }
+
+    @Test
+    fun `nudging moves every point of every command by exactly the step`() {
+        val step = Point(1.0, -10.0)
+        for (svg in matrix) {
+            val path = parse(svg)
+            for (h in path.handles()) {
+                val moved = assertNotNull(MotionPathEditing.nudge(path, h.index, step), "$svg handle ${h.index}")
+                val after = moved.handles().first { it.index == h.index }
+                assertNear(Point(h.point.x + step.x, h.point.y + step.y), after.point)
+                roundTrips(moved)
+            }
+        }
+        assertNull(MotionPathEditing.nudge(parse(smoothS), 99, step))
+    }
+
+    @Test
+    fun `nudging a control of a smooth point keeps it smooth`() {
+        val path = parse(smoothS)
+        val c = path.handles().first { !it.isAnchor && it.index == 2 }
+        val moved = assertNotNull(MotionPathEditing.nudge(path, c.index, Point(0.0, 10.0)))
+        assertTrue(MotionPathEditing.isSmooth(moved, MotionPathEditing.anchorIndexOf(moved, 1)))
+    }
+
+    @Test
+    fun `Corner Point is offered only when a control is pulled out`() {
+        val lines = parse("M 0 0 L 100 0 L 200 100")
+        val anchor = lines.handles().first().index
+        assertFalse(MotionPathEditing.canMakeCorner(lines, anchor), "straight sides are a corner already")
+        val smooth = assertNotNull(MotionPathEditing.makeSmooth(lines, anchor))
+        val smoothAnchor = MotionPathEditing.anchorIndexOf(smooth, 1)
+        assertTrue(MotionPathEditing.canMakeCorner(smooth, smoothAnchor))
+        val corner = assertNotNull(MotionPathEditing.makeCorner(smooth, smoothAnchor))
+        assertFalse(MotionPathEditing.canMakeCorner(corner, MotionPathEditing.anchorIndexOf(corner, 1)))
     }
 
     @Test

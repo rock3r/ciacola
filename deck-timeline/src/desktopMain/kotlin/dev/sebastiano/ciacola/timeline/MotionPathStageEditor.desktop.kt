@@ -1,36 +1,21 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.ContextMenuState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEvent
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.PointerId
-import androidx.compose.ui.input.pointer.isSecondaryPressed
-import androidx.compose.ui.input.pointer.isShiftPressed
-import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.PointerInputModifierNode
-import androidx.compose.ui.node.currentValueOf
-import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
-import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
@@ -39,22 +24,42 @@ import dev.sebastiano.ciacola.document.MotionPath.Segment
 import dev.sebastiano.ciacola.document.MotionPathEditing
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.theme.LocalDeckTheme
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuPopup
+
+/** A rectangle in path units (stage units relative to the path's start). */
+internal data class PathRect(val left: Double, val top: Double, val right: Double, val bottom: Double) {
+    operator fun contains(p: MotionPath.Point) = p.x in left..right && p.y in top..bottom
+
+    companion object {
+        /** A [w] x [h] rectangle centred on [c]. */
+        fun centred(c: MotionPath.Point, w: Double, h: Double) = PathRect(c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2)
+    }
+}
 
 /**
- * The motion path the stage editor shows: one `change` build of one node on the presented slide.
- * [path] is `null` for a straight move (a build that only changes the `frame`), which shows a
- * straight line with one bend handle halfway along. Points are in path units: stage units
- * relative to [origin], the node's centre when the build starts.
+ * The motion path the stage editor shows: one `change` build of one node on the presented slide,
+ * or one Magic Move element's own path. [path] is `null` for a straight move (no `path` yet), which
+ * shows a straight line with one bend handle halfway along. Points are in path units: stage units
+ * relative to [origin], the node's centre when the move starts.
+ *
+ * [endLocked] keeps the last anchor in place: a Magic Move element always lands where the next
+ * slide puts it. [passThrough] are the element's start and end frames: a press on the path line
+ * inside them goes to the stage, so the element and its end ghost can still be dragged there.
  */
 internal data class MotionPathEditTarget(
-    val ref: MotionPathBuildRef,
+    val ref: MotionPathRef,
     val origin: MotionPath.Point,
     val path: MotionPath?,
     val straightEnd: MotionPath.Point?,
     val stageWidth: Float,
     val stageHeight: Float,
     val editable: Boolean,
-)
+    val endLocked: Boolean = false,
+    val passThrough: List<PathRect> = emptyList(),
+) {
+    /** The path to split or measure: [path], or the straight move as a line. */
+    val shape: MotionPath? get() = path ?: straightEnd?.let(::straightPath)
+}
 
 /** What a press on the motion path overlay grabbed. [point] is where the grabbed point is now. */
 internal data class MotionPathHit(val kind: Kind, val handleIndex: Int, val point: MotionPath.Point) {
@@ -62,7 +67,9 @@ internal data class MotionPathHit(val kind: Kind, val handleIndex: Int, val poin
 }
 
 /**
- * Picks the build whose path the stage shows, on the presented slide:
+ * Picks the path the stage shows, on the presented slide:
+ * - a Magic Move bar selected in the timeline, with nothing or only that element selected on the
+ *   stage: the element's own Magic Move path ([magicMoveEditTarget]);
  * - one element selected on the stage: that element;
  * - nothing selected on the stage: the element of the selected timeline row;
  * - several elements selected on the stage, or several timeline rows selected: no path, so a drag
@@ -80,9 +87,11 @@ internal fun motionPathEditTarget(
     stageSelectedNodeIds: Set<String>,
     readOnly: Boolean,
     severalTimelineRows: Boolean = false,
+    themeName: String? = null,
 ): MotionPathEditTarget? {
     if (stageSelectedNodeIds.size > 1 || severalTimelineRows) return null
     val slideId = presentedSlideId ?: return null
+    magicMoveEditRef(slideId, selectedTrack, stageSelectedNodeIds)?.let { return magicMoveEditTarget(doc, themeName, it, readOnly) }
     val slide = doc.slides.firstOrNull { it.id == slideId } ?: return null
     val track = (selectedTrack as? DocumentTimelineTrackRef.SlideBuildTrack)?.takeIf { it.slideId == slideId }
     val nodeId = stageSelectedNodeIds.firstOrNull() ?: track?.nodeId ?: return null
@@ -102,14 +111,18 @@ private fun targetFor(doc: DeckDocument, slideId: String, node: NodeSpec, buildI
     val y = before.y ?: return null
     val path = DocumentTimelineMotionPathEdits.pathBuild(node, buildIndex)?.second
     val straight = if (path == null) DocumentTimelineMotionPathEdits.straightMoveEnd(node, buildIndex) ?: return null else null
+    val w = before.w ?: 0.0
+    val h = before.h ?: 0.0
+    val zero = MotionPath.Point(0.0, 0.0)
     return MotionPathEditTarget(
         ref = MotionPathBuildRef(slideId, node.id, buildIndex),
-        origin = MotionPath.Point(x + (before.w ?: 0.0) / 2.0, y + (before.h ?: 0.0) / 2.0),
+        origin = MotionPath.Point(x + w / 2.0, y + h / 2.0),
         path = path,
         straightEnd = straight,
         stageWidth = doc.stage.width.toFloat().coerceAtLeast(1f),
         stageHeight = doc.stage.height.toFloat().coerceAtLeast(1f),
         editable = !readOnly,
+        passThrough = listOf(PathRect.centred(zero, w, h), PathRect.centred(path?.end ?: straight ?: zero, w, h)),
     )
 }
 
@@ -122,10 +135,15 @@ internal class MotionPathScreen(target: MotionPathEditTarget, size: Size) {
 
     fun toScreen(p: MotionPath.Point) = Offset(((ox + p.x) * scaleX).toFloat(), ((oy + p.y) * scaleY).toFloat())
 
+    fun toPath(o: Offset) = MotionPath.Point(o.x.toDouble() / scaleX - ox, o.y.toDouble() / scaleY - oy)
+
     fun toPathDelta(delta: Offset) = MotionPath.Point(delta.x.toDouble() / scaleX, delta.y.toDouble() / scaleY)
 }
 
-/** The points a press can grab on [target], in hit-test priority order: anchors, controls, bend. */
+/**
+ * The points a press can grab on [target], in hit-test priority order: anchors, controls, bend.
+ * With [MotionPathEditTarget.endLocked], the last anchor is not one of them.
+ */
 internal fun motionPathHandles(target: MotionPathEditTarget): List<MotionPathHit> {
     val path = target.path
     if (path == null) {
@@ -134,9 +152,11 @@ internal fun motionPathHandles(target: MotionPathEditTarget): List<MotionPathHit
     }
     val anchors = ArrayList<MotionPathHit>()
     val controls = ArrayList<MotionPathHit>()
-    for (h in path.handles()) {
+    val all = path.handles()
+    val last = all.lastOrNull { it.isAnchor }?.index
+    for (h in all) {
         if (h.isAnchor) {
-            anchors += MotionPathHit(MotionPathHit.Kind.Anchor, h.index, h.point)
+            if (!(target.endLocked && h.index == last)) anchors += MotionPathHit(MotionPathHit.Kind.Anchor, h.index, h.point)
         } else if (!controlSitsOnItsAnchor(path, h.index)) {
             // A control pulled back onto its anchor (a corner) hides under it, as in other editors.
             controls += MotionPathHit(MotionPathHit.Kind.Control, h.index, h.point)
@@ -171,6 +191,15 @@ internal fun hitTestMotionPath(target: MotionPathEditTarget, size: Size, pos: Of
         }
 }
 
+/** The point on the path line within [radiusPx] of [pos], where a double-click adds a point, or `null`. */
+internal fun hitTestMotionPathLine(target: MotionPathEditTarget, size: Size, pos: Offset, radiusPx: Float): MotionPathEditing.Nearest? {
+    if (!target.editable) return null
+    val shape = target.shape ?: return null
+    val screen = MotionPathScreen(target, size)
+    val near = MotionPathEditing.nearest(shape, screen.toPath(pos)) ?: return null
+    return near.takeIf { (screen.toScreen(it.point) - pos).getDistance() <= radiusPx }
+}
+
 /** What the overlay does to the document. The composable wires it to the timeline controller. */
 internal interface MotionPathEditorActions {
     /** Opens one undoable gesture for a drag. `false` when the deck cannot be edited now. */
@@ -182,6 +211,18 @@ internal interface MotionPathEditorActions {
     fun drag(target: MotionPathEditTarget, hit: MotionPathHit, to: MotionPath.Point, keepOnTangent: Boolean)
 
     fun end()
+
+    /** The selected point of [target], or `null`. */
+    fun selected(target: MotionPathEditTarget): MotionPathHit? = null
+
+    /** Selects [hit] (an anchor or a control), or clears the selection with `null`. */
+    fun select(target: MotionPathEditTarget, hit: MotionPathHit?) = Unit
+
+    /** Adds a point where [at] lies on the path (a double-click), as one undo step, and selects it. */
+    fun insert(target: MotionPathEditTarget, at: MotionPathEditing.Nearest) = Unit
+
+    /** Opens the point menu of the anchor [hit] at [position] (overlay pixels). */
+    fun openMenu(target: MotionPathEditTarget, hit: MotionPathHit, position: Offset) = Unit
 }
 
 /**
@@ -197,7 +238,10 @@ internal fun motionPathDragResult(start: MotionPath, hit: MotionPathHit, to: Mot
         MotionPathHit.Kind.Bend -> null
     }
 
-internal class ControllerMotionPathActions(private val controller: DocumentTimelineController) : MotionPathEditorActions {
+internal class ControllerMotionPathActions(
+    private val controller: DocumentTimelineController,
+    private val onOpenMenu: (MotionPathEditTarget, MotionPathHit, Offset) -> Unit = { _, _, _ -> },
+) : MotionPathEditorActions {
     override fun begin(): Boolean = controller.beginGesture(MOTION_PATH_EDIT_LABEL)
 
     override fun isActive(): Boolean = controller.hasActiveGesture
@@ -206,16 +250,32 @@ internal class ControllerMotionPathActions(private val controller: DocumentTimel
         // [target] is the snapshot taken when the press landed, so its path is the gesture's start.
         val start = target.path
         if (hit.kind == MotionPathHit.Kind.Bend || start == null) {
-            // A bend is computed from the build's frame, which the bend never changes.
-            controller.bendStraightMove(target.ref, to)
+            // A bend keeps the move's start and end, which the bend never changes.
+            val end = target.straightEnd ?: return
+            controller.editMotionPathRef(target.ref, MOTION_PATH_EDIT_LABEL, useActiveGesture = true) {
+                MotionPathEditing.bendStraight(end, to)
+            }
             return
         }
-        controller.editMotionPath(target.ref, MOTION_PATH_EDIT_LABEL, useActiveGesture = true) {
+        controller.editMotionPathRef(target.ref, MOTION_PATH_EDIT_LABEL, useActiveGesture = true) {
             motionPathDragResult(start, hit, to, keepOnTangent)
         }
     }
 
     override fun end() = controller.commitActiveGesture()
+
+    override fun selected(target: MotionPathEditTarget): MotionPathHit? = controller.selectedMotionPathHit(target)
+
+    override fun select(target: MotionPathEditTarget, hit: MotionPathHit?) = controller.selectMotionPathPoint(target, hit)
+
+    override fun insert(target: MotionPathEditTarget, at: MotionPathEditing.Nearest) {
+        controller.insertMotionPathPoint(target, at.segmentIndex, at.t)
+    }
+
+    override fun openMenu(target: MotionPathEditTarget, hit: MotionPathHit, position: Offset) {
+        controller.selectMotionPathPoint(target, hit)
+        onOpenMenu(target, hit, position)
+    }
 }
 
 /**
@@ -224,6 +284,9 @@ internal class ControllerMotionPathActions(private val controller: DocumentTimel
  * the draw and pointer passes, so a drag or a document change redraws it without recomposing the
  * stage. Presses that miss every handle pass through to the stage, so selecting and moving
  * elements works as before. Each drag is one undo step.
+ *
+ * A right-click on an anchor opens its point menu (Smooth Point, Corner Point, Delete Point), a
+ * stock Jewel menu whose shortcut hints come from the keymap.
  */
 @Composable
 internal fun MotionPathStageEditor(
@@ -233,27 +296,29 @@ internal fun MotionPathStageEditor(
 ) {
     val color = LocalDeckTheme.current.colors.motionPathPreview
     val selection = rememberUpdatedState(stageSelectedNodeIds)
-    val target = remember(controller) {
-        {
-            motionPathEditTarget(
-                doc = controller.store.document,
-                presentedSlideId = controller.currentPresentedSlideId,
-                selectedTrack = controller.selectedTrackRef(),
-                stageSelectedNodeIds = selection.value,
-                readOnly = controller.store.isReadOnly,
-                severalTimelineRows = controller.hasMultiRowSelection,
-            )
+    val target = remember(controller) { { controller.motionPathEditTargetFor(selection.value) } }
+    val menuState = remember { ContextMenuState() }
+    var menuFor by remember { mutableStateOf<Pair<MotionPathEditTarget, MotionPathHit>?>(null) }
+    val actions = remember(controller) {
+        ControllerMotionPathActions(controller) { t, hit, at ->
+            menuFor = t to hit
+            menuState.status = ContextMenuState.Status.Open(Rect(at, 0f))
         }
     }
-    val actions = remember(controller) { ControllerMotionPathActions(controller) }
-    Spacer(
-        modifier
-            .fillMaxSize()
-            // Its own layer, so stage redraws during playback do not run this draw block.
-            .graphicsLayer()
-            .testTag(MOTION_PATH_OVERLAY_TAG)
-            .then(MotionPathEditorElement(target, actions, color)),
-    )
+    Box(modifier.fillMaxSize()) {
+        Spacer(
+            Modifier
+                .fillMaxSize()
+                // Its own layer, so stage redraws during playback do not run this draw block.
+                .graphicsLayer()
+                .testTag(MOTION_PATH_OVERLAY_TAG)
+                .then(MotionPathEditorElement(target, actions, color)),
+        )
+        CiacolaContextMenuPopup(
+            entries = { menuFor?.let { (t, hit) -> motionPathPointMenuEntries(controller, t, hit.handleIndex) }.orEmpty() },
+            state = menuState,
+        )
+    }
 }
 
 /** Test tag of the stage motion path editor. */
@@ -262,194 +327,8 @@ const val MOTION_PATH_OVERLAY_TAG = "ciacola-motion-path-overlay"
 /** Handles take presses within this distance of their centre: a 24 dp target. */
 internal val MOTION_PATH_HIT_RADIUS = 12.dp
 
-private data class MotionPathEditorElement(
-    val target: () -> MotionPathEditTarget?,
-    val actions: MotionPathEditorActions,
-    val color: Color,
-) : ModifierNodeElement<MotionPathEditorNode>() {
-    override fun create() = MotionPathEditorNode(target, actions, color)
+/** The path line takes double-clicks within this distance of it. */
+internal val MOTION_PATH_LINE_HIT_RADIUS = 6.dp
 
-    override fun update(node: MotionPathEditorNode) {
-        node.target = target
-        node.actions = actions
-        node.color = color
-        node.invalidateDraw()
-    }
-}
-
-private class MotionPathEditorNode(
-    var target: () -> MotionPathEditTarget?,
-    var actions: MotionPathEditorActions,
-    var color: Color,
-) : Modifier.Node(), DrawModifierNode, PointerInputModifierNode, CompositionLocalConsumerModifierNode {
-
-    private class Drag(
-        val pointer: PointerId,
-        val target: MotionPathEditTarget,
-        val hit: MotionPathHit,
-        val pressedAt: Offset,
-        val size: Size,
-    ) {
-        var started = false
-        var abandoned = false
-    }
-
-    private var drag: Drag? = null
-
-    override fun ContentDrawScope.draw() {
-        drawContent()
-        val t = target() ?: return
-        drawMotionPath(t, color, highlighted = drag?.takeIf { it.started }?.hit)
-    }
-
-    // Siblings under the overlay (the slide content) still get every press the overlay ignores.
-    override fun sharePointerInputWithSiblings(): Boolean = true
-
-    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-        if (pass != PointerEventPass.Main) return
-        when (pointerEvent.type) {
-            PointerEventType.Press -> onPress(pointerEvent, bounds)
-            PointerEventType.Move -> onMove(pointerEvent)
-            PointerEventType.Release -> onRelease(pointerEvent)
-        }
-    }
-
-    private fun onPress(event: PointerEvent, bounds: IntSize) {
-        if (drag != null || event.buttons.isSecondaryPressed) return
-        val change = event.changes.firstOrNull() ?: return
-        if (change.isConsumed) return
-        val t = target() ?: return
-        val size = Size(bounds.width.toFloat(), bounds.height.toFloat())
-        val radius = with(currentValueOf(LocalDensity)) { MOTION_PATH_HIT_RADIUS.toPx() }
-        val hit = hitTestMotionPath(t, size, change.position, radius) ?: return
-        change.consume()
-        drag = Drag(change.id, t, hit, change.position, size)
-    }
-
-    private fun onMove(event: PointerEvent) {
-        val d = drag ?: return
-        val change = event.changes.firstOrNull { it.id == d.pointer } ?: return
-        change.consume()
-        if (d.abandoned) return
-        val delta = change.position - d.pressedAt
-        if (!d.started) {
-            val slop = with(currentValueOf(LocalDensity)) { DRAG_START_DISTANCE.toPx() }
-            if (delta.getDistance() < slop) return
-            if (!actions.begin()) {
-                d.abandoned = true
-                return
-            }
-            d.started = true
-        } else if (!actions.isActive()) {
-            // Esc cancelled the gesture: the rest of this drag does nothing.
-            d.abandoned = true
-            invalidateDraw()
-            return
-        }
-        val screen = MotionPathScreen(d.target, d.size)
-        val step = screen.toPathDelta(delta)
-        val to = MotionPath.Point(d.hit.point.x + step.x, d.hit.point.y + step.y)
-        actions.drag(d.target, d.hit, to, keepOnTangent = event.keyboardModifiers.isShiftPressed)
-        invalidateDraw()
-    }
-
-    private fun onRelease(event: PointerEvent) {
-        val d = drag ?: return
-        event.changes.firstOrNull { it.id == d.pointer }?.consume()
-        finish()
-    }
-
-    private fun finish() {
-        val d = drag ?: return
-        drag = null
-        if (d.started && !d.abandoned && actions.isActive()) actions.end()
-        invalidateDraw()
-    }
-
-    override fun onCancelPointerInput() = finish()
-
-    override fun onDetach() = finish()
-
-    private companion object {
-        /** How far the pointer moves before a press on a handle becomes a drag (a click edits nothing). */
-        val DRAG_START_DISTANCE = 3.dp
-    }
-}
-
-/** Draws [target]: the dashed path, the start dot, curve arms, controls (circles) and anchors (squares). */
-private fun DrawScope.drawMotionPath(target: MotionPathEditTarget, color: Color, highlighted: MotionPathHit?) {
-    val screen = MotionPathScreen(target, size)
-    val dash = PathEffect.dashPathEffect(floatArrayOf(10.dp.toPx(), 7.dp.toPx()), 0f)
-    val stroke = Stroke(width = 2.dp.toPx(), pathEffect = dash)
-    val start = screen.toScreen(MotionPath.Point(0.0, 0.0))
-    val line = Path().apply { moveTo(start.x, start.y) }
-    val path = target.path
-    if (path == null) {
-        val end = screen.toScreen(target.straightEnd ?: return)
-        line.lineTo(end.x, end.y)
-        drawPath(line, color, style = stroke)
-        drawCircle(color, radius = 4.dp.toPx(), center = end)
-    } else {
-        for (seg in path.segments) {
-            when (seg) {
-                is Segment.Move -> screen.toScreen(seg.end).let { line.moveTo(it.x, it.y) }
-                // Arcs draw as straight lines, as they count for direction of travel.
-                is Segment.Line, is Segment.Arc -> screen.toScreen(seg.end).let { line.lineTo(it.x, it.y) }
-                is Segment.Quad -> {
-                    val c = screen.toScreen(seg.c)
-                    val e = screen.toScreen(seg.end)
-                    line.quadraticTo(c.x, c.y, e.x, e.y)
-                }
-                is Segment.Cubic -> {
-                    val c1 = screen.toScreen(seg.c1)
-                    val c2 = screen.toScreen(seg.c2)
-                    val e = screen.toScreen(seg.end)
-                    line.cubicTo(c1.x, c1.y, c2.x, c2.y, e.x, e.y)
-                }
-            }
-        }
-        drawPath(line, color, style = stroke)
-        if (target.editable) drawArms(path, screen, color)
-    }
-    drawCircle(color, radius = 4.dp.toPx(), center = start)
-    if (!target.editable) return
-    for (h in motionPathHandles(target)) {
-        val c = screen.toScreen(h.point)
-        val grow = if (h == highlighted) 1.25f else 1f
-        when (h.kind) {
-            MotionPathHit.Kind.Anchor -> {
-                val half = 5.dp.toPx() * grow
-                val corner = CornerRadius(2.dp.toPx())
-                drawRoundRect(color, Offset(c.x - half, c.y - half), Size(half * 2, half * 2), corner)
-                drawRoundRect(Color.White, Offset(c.x - half, c.y - half), Size(half * 2, half * 2), corner, style = Stroke(1.5.dp.toPx()))
-            }
-            MotionPathHit.Kind.Control, MotionPathHit.Kind.Bend -> {
-                val r = 4.5.dp.toPx() * grow
-                drawCircle(Color.White, radius = r, center = c)
-                drawCircle(color, radius = r, center = c, style = Stroke(1.5.dp.toPx()))
-            }
-        }
-    }
-}
-
-/** Thin lines from each curve control to the anchor it belongs to. */
-private fun DrawScope.drawArms(path: MotionPath, screen: MotionPathScreen, color: Color) {
-    val arm = color.copy(alpha = 0.6f)
-    val width = 1.dp.toPx()
-    for ((si, seg) in path.segments.withIndex()) {
-        val from = screen.toScreen(MotionPathEditing.startOf(path, si))
-        val to = screen.toScreen(seg.end)
-        when (seg) {
-            is Segment.Quad -> {
-                val c = screen.toScreen(seg.c)
-                drawLine(arm, from, c, width)
-                drawLine(arm, to, c, width)
-            }
-            is Segment.Cubic -> {
-                drawLine(arm, from, screen.toScreen(seg.c1), width)
-                drawLine(arm, to, screen.toScreen(seg.c2), width)
-            }
-            else -> Unit
-        }
-    }
-}
+/** A dragged point snaps to a target within this distance of it. */
+internal val MOTION_PATH_SNAP_DISTANCE = 6.dp
