@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.discoverEntries
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDecodeResult
+import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckMigrations
@@ -501,6 +502,11 @@ object DeckAgentCli {
         val source: DeckSource,
         val decksDir: Path?,
         val decodeResult: DeckDecodeResult,
+        /**
+         * SHA-256 of the exact bytes that were decoded, for a deck read from a file; null for a
+         * packaged deck. A caller that writes the deck back compares it with the file on disk first.
+         */
+        val fingerprint: String? = null,
     )
 
     internal fun resolveValidatedTheme(document: DeckDocument, requestedTheme: String): String {
@@ -589,9 +595,12 @@ object DeckAgentCli {
 
     internal fun resolveAndDecodeDeck(deckArg: String, dirArg: String?): ResolvedDeckInput {
         val (entry, source, decksDir) = locateDeck(deckArg, dirArg)
+        var fingerprint: String? = null
         val decodeResult = when (source) {
             is DeckSource.File -> {
-                val rawText = Files.readString(source.file, StandardCharsets.UTF_8)
+                val rawBytes = Files.readAllBytes(source.file)
+                fingerprint = DeckFileSync.sha256Hex(rawBytes)
+                val rawText = String(rawBytes, StandardCharsets.UTF_8)
                 val deckDir = source.file.parent
                 val assetsDir = source.assetsDir
                 DeckDocumentCodec.decode(
@@ -611,6 +620,7 @@ object DeckAgentCli {
             source = source,
             decksDir = decksDir,
             decodeResult = decodeResult,
+            fingerprint = fingerprint,
         )
     }
 

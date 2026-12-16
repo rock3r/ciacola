@@ -23,6 +23,7 @@ import dev.sebastiano.ciacola.core.fonts.pairing.UnknownFontException
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckLoadState
 import java.io.File
 import java.io.PrintStream
@@ -490,6 +491,15 @@ internal object DeckFontCli {
         val label = GoogleFontEmbedder.defaultLabel(families)
         val result = prepared.commit(store, roles, theme, label)
         if (result.committed) {
+            // The fonts download between the read and this write. If anything changed the deck file
+            // meanwhile, writing this snapshot would lose that change, so refuse instead.
+            if (resolved.fingerprint == null || fingerprintOf(deckFile) != resolved.fingerprint) {
+                prepared.discard()
+                throw IllegalStateException(
+                    "$deckFile changed on disk while the fonts were prepared. The deck was not written and " +
+                        "the new font folders were removed. Run the command again.",
+                )
+            }
             try {
                 writeAtomically(deckFile, CanonicalJson.print(store.committedDocument))
             } catch (error: java.io.IOException) {
@@ -550,6 +560,13 @@ internal object DeckFontCli {
             }
         }
         out.println("Keep the license file next to the fonts when you share the deck.")
+    }
+
+    /** SHA-256 of the file bytes, the same fingerprint [DeckFileSync] uses; null when it cannot be read. */
+    private fun fingerprintOf(file: Path): String? = try {
+        DeckFileSync.sha256Hex(Files.readAllBytes(file))
+    } catch (_: java.io.IOException) {
+        null
     }
 
     private fun writeAtomically(target: Path, text: String) {

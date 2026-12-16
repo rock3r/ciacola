@@ -401,4 +401,28 @@ class DeckFontCliTest {
         assertTrue("Unknown theme 'sepia'" in badTheme.err, badTheme.err)
         assertTrue(transport.requests.isEmpty())
     }
+
+    @Test
+    fun `embed refuses to overwrite a deck that changed during the download`() {
+        val transport = fakeTransportFor("Fraunces")
+        val deck = writeDeck()
+        // Someone saves the deck while the font file downloads.
+        val edited = Files.readString(deck).replace("\"Hello\"", "\"Hello again\"")
+        val racing = GoogleFontsTransport { url, maxBytes ->
+            if (url.endsWith(".ttf")) Files.writeString(deck, edited)
+            transport.get(url, maxBytes)
+        }
+        DeckFontCli.embedderFactory = { c ->
+            GoogleFontEmbedder(GoogleFontsCache(GoogleFontsSource(racing, GoogleFontEmbedder.revisionOf(c)), temp.resolve("cache")))
+        }
+
+        val result = run("--font-embed", "--deck=$deck", "--display=Fraunces", "--apply-theme")
+        assertEquals(1, result.code, result.out)
+        assertTrue("changed on disk" in result.err, result.err)
+        assertTrue(transport.requests.any { it.endsWith(".ttf") }, "The download must have run")
+        assertEquals(edited, Files.readString(deck), "The concurrent edit must survive")
+        val fonts = deck.resolveSibling("talk.assets").resolve("fonts")
+        val left = if (Files.isDirectory(fonts)) Files.list(fonts).use { it.toList() } else emptyList()
+        assertTrue(left.isEmpty(), "The font folders this run prepared must be removed: $left")
+    }
 }
