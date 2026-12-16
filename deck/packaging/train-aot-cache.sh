@@ -108,6 +108,7 @@ cd "$stage"
   -XX:-AOTAdapterCaching \
   -XX:-AOTStubCaching \
   -Xlog:aot=warning \
+  "-Xlog:aot=info:file=aot-info-%p.log" \
   -cp "$class_path" \
   "${vm_args[@]}" \
   "-Dciacola.home.dir=$home" \
@@ -156,5 +157,9 @@ if [[ ! -s "$output_abs" ]]; then
   echo "AOT training run finished but did not write $output_abs" >&2
   exit 1
 fi
+
+# The size of the cache, in classes and methods, shows whether a change to the training run
+# changed what it covers. Only the JVM's own summary lines are printed.
+grep -h -i -E "(classes|methods)" "$stage"/aot-info-*.log 2>/dev/null | sed 's/^\(\[[^]]*\]\)*//' | sort | uniq | awk 'NR <= 40' || true
 
 echo "AOT cache written in ${elapsed} s: $output_abs ($(du -h "$output_abs" | cut -f1))"

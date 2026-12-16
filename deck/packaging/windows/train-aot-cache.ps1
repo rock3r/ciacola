@@ -84,6 +84,7 @@ try {
         '-XX:-AOTAdapterCaching',
         '-XX:-AOTStubCaching',
         '-Xlog:aot=warning',
+        '-Xlog:aot=info:file=aot-info-%p.log',
         '-cp', $classPath
     ) + $vmArgs + @(
         "-Dciacola.home.dir=$home_",
@@ -123,6 +124,13 @@ try {
     if (-not (Test-Path $outputAbs) -or (Get-Item $outputAbs).Length -eq 0) {
         throw "AOT training run finished but did not write $outputAbs"
     }
+    # Classes and methods in the cache, from the JVM's own summary, as in train-aot-cache.sh.
+    Get-ChildItem $stage -Filter 'aot-info-*.log' -ErrorAction SilentlyContinue |
+        Select-String -Pattern '(classes|methods)' |
+        ForEach-Object { $_.Line -replace '^(\[[^\]]*\])+', '' } |
+        Sort-Object -Unique |
+        Select-Object -First 40 |
+        ForEach-Object { Write-Host $_ }
     $sizeMb = [math]::Round((Get-Item $outputAbs).Length / 1MB)
     Write-Host "AOT cache written in $([int] $stopwatch.Elapsed.TotalSeconds) s: $outputAbs ($sizeMb MB)"
 }
