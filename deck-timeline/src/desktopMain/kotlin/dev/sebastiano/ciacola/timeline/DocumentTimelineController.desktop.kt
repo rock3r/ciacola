@@ -58,6 +58,9 @@ class DocumentTimelineController(
     /** Looks up the `fvar` axes of a text node's font for the Animate inspector's axis controls. */
     var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
 
+    /** The Google Fonts families the Font cycle pickers offer and embed; `null` offers none. */
+    var googleFonts: dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource? = null
+
     var snapshot: DocumentTimelineSnapshot by mutableStateOf(DocumentTimelineSnapshot.Empty, referentialEqualityPolicy())
         private set
 

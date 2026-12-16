@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import dev.sebastiano.ciacola.core.fonts.google.DeckGoogleFontsPickerSource
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsDeckLocation
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.render.rememberDocumentTextBaselineMeasurer
@@ -20,6 +22,8 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
  * shared font resolver, so their axis sliders only offer the axes the selected face declares, and
  * gives the element inspector the stage's text measurer, so a text edit grows its frame to fit.
  * The Theme dialog's Deck fonts list gets the same resolver, to draw each family in its own face.
+ * The Animate inspector's Font cycle pickers get the Google Fonts catalog, embedding into the
+ * deck's folder; it is set once per deck, so a test can replace it with a fake.
  */
 @Composable
 internal fun WireStudioFontAxisCatalog(
@@ -35,6 +39,9 @@ internal fun WireStudioFontAxisCatalog(
     theme.fontAxisCatalog = catalog
     theme.deckFontFaces = remember(store) { documentDeckFontFaces({ store.document }, { deckDir }) }
     timeline.fontAxisCatalog = catalog
+    remember(store, timeline) {
+        timeline.googleFonts = DeckGoogleFontsPickerSource(location = { deckDir?.let { GoogleFontsDeckLocation(it, store.document.id) } })
+    }
     val fontsDir = remember(deckSource) { resolveDeckFontsDir(deckSource) }
     element.textHeightMeasurer = rememberDocumentTextHeightMeasurer(store.document, fontsDir)
     element.textBaselineMeasurer = rememberDocumentTextBaselineMeasurer(store.document, fontsDir)
