@@ -21,12 +21,13 @@ import org.jetbrains.skiko.hostOs
 import org.junit.Rule
 
 /**
- * `⌘V` (`Ctrl+V`) and then `Esc` in the in-place editor keep the paste, in a real Studio window.
+ * `⌘V` (`Ctrl+V`) or `Shift+Insert`, and then `Esc`, in the in-place editor keep the paste, in a
+ * real Studio window.
  *
  * Here the clipboard takes 150 ms to give its text, as one that fetches it from another device
- * does, and `Esc` comes 40 ms after the paste. The field's own paste read the text on a
- * background thread and put it in later, so `Esc` used to save and close the session first, and
- * the deck kept its old text. The test repeats this while busy threads load every core.
+ * does, and `Esc` comes 40 ms after the paste. The paste reads the text on a background thread and
+ * puts it in later. `Esc` used to save and close the session first, and the deck kept its old
+ * text; now it waits for the paste to land. The test repeats this while busy threads load every core.
  *
  * Real AWT key events go through the event queue on the event thread. The test puts its own text
  * on the system clipboard and puts the old contents back at the end.
@@ -37,10 +38,17 @@ class InPlacePasteEscapeSpectreTest {
     val qa = QaStudioRule()
 
     @Test
-    fun aPasteRightBeforeEscIsKept(): Unit = runSpectreTest(timeout = 120.seconds) {
+    fun aPasteRightBeforeEscIsKept(): Unit = pasteThenEscape(worker = "paste-escape", rounds = ROUNDS, modifierKey = PRIMARY, pasteKey = KeyEvent.VK_V)
+
+    /** `Shift+Insert`, the other paste key of a text field, takes the same path as `⌘V`. */
+    @Test
+    fun aShiftInsertPasteRightBeforeEscIsKept(): Unit =
+        pasteThenEscape(worker = "paste-escape-insert", rounds = 3, modifierKey = KeyEvent.VK_SHIFT, pasteKey = KeyEvent.VK_INSERT)
+
+    private fun pasteThenEscape(worker: String, rounds: Int, modifierKey: Int, pasteKey: Int): Unit = runSpectreTest(timeout = 120.seconds) {
         val studio = qa.launchStudio(
             preset = DeckThemePreset.StageDark,
-            worker = "paste-escape",
+            worker = worker,
             documentFactory = { sampleDeck() to deckSpecimens { } },
         )
         val clipboard = Toolkit.getDefaultToolkit().systemClipboard
@@ -53,14 +61,14 @@ class InPlacePasteEscapeSpectreTest {
                 clipboard.setContents(SlowText(PASTED), null)
                 load.start()
                 val lost = mutableListOf<String>()
-                for (round in 1..ROUNDS) {
+                for (round in 1..rounds) {
                     if (round > 1) openWithEnter()
                     val before = title()
                     tap(KeyEvent.VK_END)
-                    awtKey(pressed = true, keyCode = PRIMARY)
-                    awtKey(pressed = true, keyCode = KeyEvent.VK_V)
-                    awtKey(pressed = false, keyCode = KeyEvent.VK_V)
-                    awtKey(pressed = false, keyCode = PRIMARY)
+                    awtKey(pressed = true, keyCode = modifierKey)
+                    awtKey(pressed = true, keyCode = pasteKey)
+                    awtKey(pressed = false, keyCode = pasteKey)
+                    awtKey(pressed = false, keyCode = modifierKey)
                     delay(GAP_MS)
                     awtKey(pressed = true, keyCode = KeyEvent.VK_ESCAPE)
                     awtKey(pressed = false, keyCode = KeyEvent.VK_ESCAPE)
@@ -72,7 +80,7 @@ class InPlacePasteEscapeSpectreTest {
                     if (after != before + PASTED) lost += "round $round: \"$before\" became \"$after\""
                 }
                 load.stop()
-                println("PASTE_ESCAPE rounds=$ROUNDS lost=${lost.size}")
+                println("PASTE_ESCAPE worker=$worker rounds=$rounds lost=${lost.size}")
                 lost.forEach { println("PASTE_ESCAPE $it") }
                 assertEquals(emptyList(), lost, "Esc right after a paste keeps the paste")
             }
