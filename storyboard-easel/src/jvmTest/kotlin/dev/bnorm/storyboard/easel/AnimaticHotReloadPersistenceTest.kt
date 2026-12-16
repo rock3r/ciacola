@@ -50,8 +50,13 @@ class AnimaticHotReloadPersistenceTest {
                 latestAnimatic = rememberAnimatic(fileName = fileKey, storyboard = { deck })
             }
 
+            // The saves run on an IO thread, which waitForIdle does not track, so the test polls the
+            // file. Before the save fix, under a load average of about 250, 25 of 1,450 passes timed
+            // out at the old 4 s bound. Most passes took under 0.7 s, but three stalled passes took
+            // 2.1 s, 3.1 s and 3.4 s and still passed. Saves are now ordered and atomic, so a stall
+            // only delays the save. The bound only has to outlast such a stall.
             suspend fun awaitSavedFileCondition(predicate: () -> Boolean) {
-                val deadline = System.nanoTime() + 4_000_000_000L
+                val deadline = System.nanoTime() + 20_000_000_000L
                 while (System.nanoTime() < deadline) {
                     waitForIdle()
                     if (predicate()) return
@@ -61,11 +66,8 @@ class AnimaticHotReloadPersistenceTest {
                 assertTrue(predicate(), "Timed out waiting for saved index condition at $savedPath")
             }
 
-            waitForIdle()
-            awaitSavedFileCondition { true }
-            // Give initial LaunchedEffect(fileName) IO load a moment to mark loaded=true.
-            withContext(Dispatchers.Default) { delay(40) }
-            waitForIdle()
+            // The first save of (0, 0) shows that the load has finished and the writer has started.
+            awaitSavedFileCondition { savedPath.exists() && savedPath.readText().contains("\"frameIndex\":0") }
 
             runOnIdle {
                 uiScope.launch {
