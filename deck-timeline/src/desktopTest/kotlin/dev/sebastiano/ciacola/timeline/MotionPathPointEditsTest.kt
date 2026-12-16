@@ -207,6 +207,23 @@ class MotionPathPointEditsTest {
     // ── A selection never outlives its path ─────────────────────────────────────────────────────
 
     @Test
+    fun `a drag on the stage keeps the dragged point selected for Delete`() {
+        val (store, c) = setup("M 0 0 L 200 0 L 400 0 L 600 0")
+        val actions = ControllerMotionPathActions(c)
+        val t = c.target()
+        val hit = motionPathHandles(t).single { it.handleIndex == 1 }
+        assertTrue(actions.begin())
+        actions.select(t, hit)
+        actions.drag(t, hit, MotionPath.Point(200.0, 50.0), keepOnTangent = false)
+        actions.drag(t, hit, MotionPath.Point(200.0, 80.0), keepOnTangent = false)
+        actions.end()
+        assertEquals("M 0 0 L 200 80 L 400 0 L 600 0", store.path())
+        assertTrue(c.hasSelectedMotionPathPoint(selected), "the dragged point stays selected")
+        assertTrue(c.deleteSelectedMotionPathPoint(selected))
+        assertEquals("M 0 0 L 400 0 L 600 0", store.path())
+    }
+
+    @Test
     fun `undo and redo after adding a point drop the selection, so Delete and the arrows do nothing`() {
         val (store, c) = setup("M 0 0 L 200 0 L 400 0 L 600 0")
         assertTrue(c.insertMotionPathPoint(c.target(), 1, 0.5))

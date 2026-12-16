@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -134,16 +135,19 @@ internal data class SelectedPathPoint(val ref: MotionPathRef, val handleIndex: I
  * updated by each edit the editor makes itself. When the deck changes any other way (undo, redo,
  * the inspector, a file reload), the index could name another point, so the selection is dropped.
  * The revision catches a redo that brings back the very path the point was selected on.
+ *
+ * Both are snapshot state, like [point]: the Edit menu and the key bindings read the selection in
+ * composition, so they must see the editor record a new revision when its own gesture commits.
  */
 @Stable
 internal class MotionPathPointSelection {
     var point: SelectedPathPoint? by mutableStateOf(null)
 
     /** The path the selected index belongs to, as SVG path data (`null` for a straight move). */
-    var pathSvg: String? = null
+    var pathSvg: String? by mutableStateOf(null)
 
     /** The store revision the selection belongs to. */
-    var revision: Long = -1L
+    var revision: Long by mutableLongStateOf(-1L)
 
     // Keyboard nudge bursts: presses closer together than NUDGE_BURST_GAP_MS join one undo step.
     var lastNudgeAtMs: Long = Long.MIN_VALUE
