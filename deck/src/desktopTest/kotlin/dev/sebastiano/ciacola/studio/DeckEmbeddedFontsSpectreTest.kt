@@ -41,8 +41,10 @@ import org.junit.Rule
  *
  * The sample deck gets a font file in its assets folder and a theme role that uses it. Studio loads
  * the file through the renderer's font resolver. The Deck Theme dialog's Type tab lists the family
- * in the Deck fonts list, and its info menu names the file. Picking a built-in family in the Family
- * picker declares it and sets the role in one undo step.
+ * in the Deck fonts list, and its info popover names the file and its license. Picking a built-in
+ * family in the Font picker declares it and sets the role in one undo step, which the main
+ * window's Undo and Redo shortcuts take back and bring back. Design → Text → Font lists the theme
+ * default, the deck's families and the built-in families.
  *
  * With `CIACOLA_SPECTRE_CAPTURE_DIR` set, each step saves the dialog window from its own surface.
  */
@@ -111,9 +113,11 @@ class DeckEmbeddedFontsSpectreTest {
                 scrollIntoView(dialog, "ciacola-doc-theme-deck-font-$FAMILY")
                 captureDialog(dialog, "deck-fonts-list-$theme")
 
-                // The info menu names the embedded file.
+                // The info popover names the embedded file and its license, and says why the
+                // family cannot be removed yet.
                 openAndFind(dialog, "ciacola-doc-theme-deck-font-$FAMILY-info", "EmbeddedPen-Regular.ttf")
-                automator.waitForNode(text = "Remove from deck (in use)", timeout = 2.seconds)
+                automator.waitForNode(text = "SIL Open Font License 1.1", timeout = 5.seconds)
+                automator.waitForNode(tag = "ciacola-doc-theme-deck-font-$FAMILY-in-use", timeout = 2.seconds)
                 captureDialog(dialog, "deck-font-info-$theme")
                 inputFor(dialog).tap(KeyEvent.VK_ESCAPE)
                 automator.waitUntil(description = "the info menu closes", timeout = 5.seconds) {
@@ -121,17 +125,100 @@ class DeckEmbeddedFontsSpectreTest {
                 }
                 assertTrue(onUi { dialog.isShowing }, "Esc closes only the menu")
 
-                onUi { store.undo() }
-                settle()
-                assertEquals(fontsBefore, onUi { store.document.fonts }, "one undo removes the declaration")
-                assertEquals(headingBefore, onUi { themeController.currentThemeSpec().typography["heading"]?.font }, "and the role change")
-
                 inputFor(dialog).tap(KeyEvent.VK_ESCAPE)
                 automator.waitUntil(description = "the dialog closes", timeout = 5.seconds) { !dialog.isShowing }
+
+                // The main window's Undo and Redo shortcuts take back and bring back the font
+                // change and its declaration as one step.
+                onUi { review.stageFocusRequester.requestFocus() }
+                automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
+                primaryChord(KeyEvent.VK_Z)
+                automator.waitUntil(description = "Undo takes back the font change", timeout = 5.seconds) {
+                    store.document.fonts == fontsBefore
+                }
+                assertEquals(headingBefore, onUi { themeController.currentThemeSpec().typography["heading"]?.font }, "and the role change")
+                primaryChord(KeyEvent.VK_Z, shift = true)
+                automator.waitUntil(description = "Redo brings the font change back", timeout = 5.seconds) {
+                    themeController.currentThemeSpec().typography["heading"]?.font == "Fredoka"
+                }
+                assertTrue(onUi { BundledFontCatalog.Fredoka in store.document.fonts }, "Redo declares Fredoka again")
+
+                // Design → Text → Font lists the theme default, the deck's families, then the
+                // built-in ones.
+                onUi {
+                    studioWorkspace.activeTab = StudioInspectorTab.Design
+                    elementController.selectNode(TEXT_NODE)
+                }
+                settle()
+                val fontItem = openElementFontPicker()
+                // Top to bottom: Theme default (the menu's copy, below the dropdown's own label),
+                // In this deck with the embedded family, then Built-in.
+                fun topOf(label: String) = automator.findByText(label, exact = true).maxOf { it.boundsOnScreen.y }
+                val order = listOf("Theme default", "In this deck", FAMILY, "Built-in", "Roboto").map(::topOf)
+                assertEquals(order.sorted(), order, "the menu lists Theme default, In this deck, then Built-in")
+                captureAround(fontItem, "element-font-picker-$theme")
+                inputFor(window).tap(KeyEvent.VK_ESCAPE)
+                settle()
             }
         } finally {
             decks.toFile().deleteRecursively()
         }
+    }
+
+    /** Opens Design → Text → Font and returns the dropdown; it retries a click that opened nothing. */
+    private suspend fun QaStudio.openElementFontPicker(): AutomatorNode {
+        automator.waitForNode(tag = "ciacola-doc-text-font-dropdown", timeout = 5.seconds)
+        // The Text section sits below Layout in the Design tab: wheel the inspector until it shows.
+        val windowBox = onUi { java.awt.Rectangle(window.locationOnScreen, window.size) }
+        val input = inputFor(window)
+        repeat(30) {
+            val box = automator.findOneByTestTag("ciacola-doc-text-font-dropdown")?.boundsOnScreen
+            if (box != null && box.height >= 10 && box.y + box.height < windowBox.y + windowBox.height - 400) return@repeat
+            input.mouseMove(windowBox.x + windowBox.width - 140, windowBox.y + windowBox.height / 2)
+            input.mouseWheel(3)
+            settle()
+        }
+        repeat(3) {
+            val dropdown = automator.waitForNode(tag = "ciacola-doc-text-font-dropdown", timeout = 5.seconds)
+            automator.click(dropdown)
+            settle()
+            if (runCatching { automator.waitForNode(text = "In this deck", timeout = 2.seconds) }.isSuccess) return dropdown
+            delay(300)
+        }
+        error("Design → Text → Font did not open")
+    }
+
+    /** Presses [keyCode] with the platform's primary modifier (`⌘` on macOS, `Ctrl` elsewhere). */
+    private suspend fun QaStudio.primaryChord(keyCode: Int, shift: Boolean = false) {
+        val primary = if (System.getProperty("os.name").orEmpty().lowercase().contains("mac")) KeyEvent.VK_META else KeyEvent.VK_CONTROL
+        val keys = inputFor(window)
+        keys.keyPress(primary)
+        if (shift) keys.keyPress(KeyEvent.VK_SHIFT)
+        try {
+            delay(30)
+            keys.keyPress(keyCode)
+            delay(24)
+            keys.keyRelease(keyCode)
+        } finally {
+            if (shift) keys.keyRelease(KeyEvent.VK_SHIFT)
+            keys.keyRelease(primary)
+        }
+        settle()
+    }
+
+    /** Saves the part of the main window around [node] and its open menu: the inspector column. */
+    private suspend fun QaStudio.captureAround(node: AutomatorNode, name: String) {
+        val dir = captureDir ?: return
+        dir.mkdirs()
+        val image = screenshot()
+        val scale = pixelScale()
+        val origin = onUi { window.locationOnScreen }
+        val box = node.boundsOnScreen
+        val left = ((box.x - origin.x - 160) * scale).toInt().coerceIn(0, image.width - 1)
+        val top = ((box.y - origin.y - 120) * scale).toInt().coerceIn(0, image.height - 1)
+        val right = ((box.x + box.width - origin.x + 40) * scale).toInt().coerceIn(left + 1, image.width)
+        val bottom = ((box.y - origin.y + 560) * scale).toInt().coerceIn(top + 1, image.height)
+        ImageIO.write(image.getSubimage(left, top, right - left, bottom - top), "png", File(dir, "$name.png"))
     }
 
     /** Copies a bundled OFL face into the sample deck's assets folder and makes the title role use it. */
@@ -143,6 +230,8 @@ class DeckEmbeddedFontsSpectreTest {
         val target = decks.resolve("$DECK_ID.assets/fonts/pen/EmbeddedPen-Regular.ttf")
         Files.createDirectories(target.parent)
         Files.copy(fontSource, target)
+        // The Google Fonts embedder puts the family's license file next to its faces.
+        Files.writeString(target.resolveSibling("OFL.txt"), "This Font Software is licensed under the SIL Open Font License, Version 1.1.\n")
         val deckFile = decks.resolve("$DECK_ID.deck.json")
         val decoded = DeckDocumentCodec.decode(
             rawText = Files.readString(deckFile),
@@ -234,5 +323,6 @@ class DeckEmbeddedFontsSpectreTest {
     private companion object {
         const val DECK_ID = "foundation"
         const val FAMILY = "Embedded Pen"
+        const val TEXT_NODE = "s1:eyebrow"
     }
 }
