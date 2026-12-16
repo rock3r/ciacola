@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.LegacyOverridesImporter
 import java.io.File
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -50,7 +51,7 @@ class LegacyOverridesImporterCliTest {
         )
         Files.writeString(
             storyboardDir.resolve("timeline-overrides.json"),
-            """{"loopPeriodsMs":{"foundation.ambientMesh/time":7500}}""",
+            """{"loopPeriodsMs":{"foundation.ambientMesh/time":7500},"sceneBeats":{"0":{"injectedAfterBeats":[0]}}}""",
             StandardCharsets.UTF_8,
         )
     }
@@ -111,7 +112,64 @@ class LegacyOverridesImporterCliTest {
         assertContentEquals(otherSave, Files.readAllBytes(deckFile), "The other save must survive")
         assertTrue(Files.exists(storyboardDir.resolve("element-overrides.json")), "The legacy files stay for the next run")
         assertTrue(Files.exists(storyboardDir.resolve("timeline-overrides.json")))
-        assertFalse(Files.exists(storyboardDir.resolve("archived-legacy")))
+        assertTrue(archivedNames().isEmpty(), "Staged legacy files move back out of the archive")
         assertEquals(listOf("foundation.deck.json"), decksDir.listDirectoryEntries().map { it.fileName.toString() }, "No temporary file is left behind")
     }
+
+    @Test
+    fun `a failed write moves the legacy files back so a retry imports them once`() {
+        val expected = expectedImportedText()
+
+        val code = runImport(beforeWrite = { throw IOException("disk full") })
+
+        assertEquals(1, code)
+        assertContentEquals(originalBytes, Files.readAllBytes(deckFile), "The deck is unchanged")
+        assertTrue(Files.exists(storyboardDir.resolve("element-overrides.json")))
+        assertTrue(Files.exists(storyboardDir.resolve("timeline-overrides.json")))
+        assertTrue(archivedNames().isEmpty())
+
+        assertEquals(0, runImport())
+        assertEquals(expected, Files.readString(deckFile, StandardCharsets.UTF_8))
+        assertEquals(originalFirstSlideBeats() + 1, firstSlideBeats(), "The retry injects the beat once")
+    }
+
+    @Test
+    fun `an archive folder that cannot be written leaves everything as it was, and a retry imports once`() {
+        val expected = expectedImportedText()
+        // A plain file where the archive folder should be: the folder cannot be created.
+        val blocker = Files.writeString(storyboardDir.resolve("archived-legacy"), "not a folder")
+
+        assertEquals(1, runImport())
+        assertContentEquals(originalBytes, Files.readAllBytes(deckFile), "The deck is unchanged")
+        assertTrue(Files.exists(storyboardDir.resolve("element-overrides.json")), "The legacy files stay in place")
+        assertTrue(Files.exists(storyboardDir.resolve("timeline-overrides.json")))
+
+        Files.delete(blocker)
+        assertEquals(0, runImport())
+        val afterRetry = Files.readString(deckFile, StandardCharsets.UTF_8)
+        assertEquals(expected, afterRetry)
+        assertEquals(originalFirstSlideBeats() + 1, firstSlideBeats(), "The retry injects the beat once")
+
+        // Nothing is left to import, so a third run leaves the deck as it is.
+        assertEquals(0, runImport())
+        assertEquals(afterRetry, Files.readString(deckFile, StandardCharsets.UTF_8))
+        assertEquals(originalFirstSlideBeats() + 1, firstSlideBeats())
+    }
+
+    private fun archivedNames(): List<String> {
+        val dir = storyboardDir.resolve("archived-legacy").resolve("foundation")
+        return if (Files.isDirectory(dir)) dir.listDirectoryEntries().map { it.fileName.toString() } else emptyList()
+    }
+
+    private fun beatsOfFirstSlide(text: String): Int = (
+        DeckDocumentCodec.decode(
+            text,
+            specimens = AllDocumentDecks.foundation.specimens,
+            effects = BuildEffectRegistry.Standard,
+        ) as DeckDecodeResult.Success
+        ).document.slides[0].beats.size
+
+    private fun originalFirstSlideBeats(): Int = beatsOfFirstSlide(String(originalBytes, StandardCharsets.UTF_8))
+
+    private fun firstSlideBeats(): Int = beatsOfFirstSlide(Files.readString(deckFile, StandardCharsets.UTF_8))
 }

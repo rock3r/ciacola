@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.IssueSeverity
 import dev.sebastiano.ciacola.document.LegacyOverridesImporter
 import java.io.File
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -120,22 +121,50 @@ internal object LegacyOverridesImporterCli {
                 continue
             }
 
+            // Move the legacy files to the archive before the write, and back when the write does not
+            // happen. A legacy file is then either still in place and not in the deck, or archived and
+            // in the deck, so a retry never applies its overrides twice.
+            val legacyFiles = listOfNotNull(elemFile, timelineFile) +
+                designByTheme.entries.sortedBy { it.key }.map { it.value }
+            val moved = try {
+                LegacyOverridesImporter.moveToArchive(legacyFiles, archiveDir)
+            } catch (error: IOException) {
+                System.err.println(
+                    "${file.name}: could not move the legacy files to $archiveDir (${error.message}). " +
+                        "The deck was not written and the legacy files were left in place.",
+                )
+                failed = true
+                continue
+            }
+            val archivedFiles = moved.map { it.archived }
             if (report.document != success.document) {
-                beforeWrite(file.toPath())
-                if (DeckFileWrites.fingerprintOf(file.toPath()) != readFingerprint) {
+                val writeError = try {
+                    beforeWrite(file.toPath())
+                    if (DeckFileWrites.fingerprintOf(file.toPath()) != readFingerprint) {
+                        "the file changed on disk during the import"
+                    } else {
+                        DeckFileWrites.writeAtomically(file.toPath(), CanonicalJson.print(report.document))
+                        null
+                    }
+                } catch (error: IOException) {
+                    "the deck could not be written (${error.message})"
+                }
+                if (writeError != null) {
+                    val restored = runCatching { LegacyOverridesImporter.restoreFromArchive(moved) }
                     System.err.println(
-                        "${file.name}: the file changed on disk during the import. The deck was not written " +
-                            "and the legacy files were left in place. Run the command again.",
+                        if (restored.isSuccess) {
+                            "${file.name}: $writeError. The deck was not written and the legacy files were " +
+                                "left in place. Run the command again."
+                        } else {
+                            "${file.name}: $writeError. The deck was not written, and the legacy files could " +
+                                "not be moved back from $archiveDir (${restored.exceptionOrNull()?.message}). " +
+                                "Move them back by hand before you run the command again."
+                        },
                     )
                     failed = true
                     continue
                 }
-                DeckFileWrites.writeAtomically(file.toPath(), CanonicalJson.print(report.document))
             }
-            val archivedFiles = LegacyOverridesImporter.archiveFiles(
-                listOfNotNull(elemFile, timelineFile) + designByTheme.entries.sortedBy { it.key }.map { it.value },
-                archiveDir,
-            )
             println("Imported legacy overrides for $deckId: ${report.appliedItems.size} applied, ${report.unplacedItems.size} unplaced, ${archivedFiles.size} archived.")
             for (item in report.unplacedItems) {
                 println("  [unplaced] $item")

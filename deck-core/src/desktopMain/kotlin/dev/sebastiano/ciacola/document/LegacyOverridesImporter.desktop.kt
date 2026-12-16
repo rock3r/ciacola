@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -24,6 +25,9 @@ import kotlinx.serialization.json.longOrNull
 /**
  * Result of importing legacy `.storyboard/` override files into a [DeckDocument].
  */
+/** A legacy file that [LegacyOverridesImporter.moveToArchive] moved from [source] to [archived]. */
+data class ArchivedLegacyFile(val source: Path, val archived: Path)
+
 data class LegacyImportReport(
     val document: DeckDocument,
     val appliedItems: List<String>,
@@ -90,20 +94,43 @@ object LegacyOverridesImporter {
 
     /**
      * Moves each existing file in [files] into [archiveDir] and returns the new paths. A file listed
-     * twice moves once. A caller that must write the deck first imports with no archive folder, then
-     * calls this after the write succeeds, so a failed write leaves the legacy files in place.
+     * twice moves once.
      */
-    fun archiveFiles(files: List<Path>, archiveDir: Path): List<Path> {
-        val archived = mutableListOf<Path>()
+    fun archiveFiles(files: List<Path>, archiveDir: Path): List<Path> =
+        moveToArchive(files, archiveDir).map { it.archived }
+
+    /**
+     * Moves each existing file in [files] into [archiveDir], all or nothing. When a move fails, the
+     * files already moved go back to where they were and the error is thrown again.
+     *
+     * A caller that writes the deck imports with no archive folder, moves the legacy files here
+     * before the write, and calls [restoreFromArchive] when the write does not happen. A legacy file
+     * is then either still in place and not yet in the deck, or archived and in the deck, so a retry
+     * never applies it twice.
+     */
+    fun moveToArchive(files: List<Path>, archiveDir: Path): List<ArchivedLegacyFile> {
+        val moved = mutableListOf<ArchivedLegacyFile>()
         val uniqueToArchive = files.distinctBy { it.toAbsolutePath().normalize() }.filter { Files.exists(it) }
-        if (uniqueToArchive.isEmpty()) return archived
-        Files.createDirectories(archiveDir)
-        for (src in uniqueToArchive) {
-            val dst = uniqueArchiveDestination(archiveDir, src.fileName.toString())
-            Files.move(src, dst)
-            archived.add(dst)
+        if (uniqueToArchive.isEmpty()) return moved
+        try {
+            Files.createDirectories(archiveDir)
+            for (src in uniqueToArchive) {
+                val dst = uniqueArchiveDestination(archiveDir, src.fileName.toString())
+                Files.move(src, dst)
+                moved.add(ArchivedLegacyFile(source = src, archived = dst))
+            }
+        } catch (error: IOException) {
+            restoreFromArchive(moved)
+            throw error
         }
-        return archived
+        return moved
+    }
+
+    /** Moves archived files back to where [moveToArchive] found them, newest first. */
+    fun restoreFromArchive(moved: List<ArchivedLegacyFile>) {
+        for (file in moved.asReversed()) {
+            Files.move(file.archived, file.source)
+        }
     }
 
     private val archiveTimestampFormatter: DateTimeFormatter =
