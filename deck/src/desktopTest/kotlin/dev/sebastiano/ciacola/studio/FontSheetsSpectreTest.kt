@@ -4,18 +4,20 @@ import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontCategory
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalogResource
 import dev.sebastiano.ciacola.core.fonts.google.DeckGoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontDeckEdit
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontEmbedder
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsException
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsProgress
 import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamilies
 import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
+import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsState
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.inspector.element.textFontSheetTarget
@@ -31,6 +33,7 @@ import java.awt.event.KeyEvent
 import java.awt.image.BufferedImage
 import java.io.File
 import java.lang.ref.Reference
+import java.nio.file.Path
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
@@ -55,8 +58,10 @@ import org.junit.Rule
  * the text's font in one undo step, and `Esc` clears the search, then closes the sheet and gives the
  * stage the keyboard.
  *
- * A fake source stands in for Google Fonts, so the test never reaches the network. Its previews
- * use Ciacola's bundled font files under the candidate names. With `CIACOLA_SPECTRE_CAPTURE_DIR`
+ * A fake source stands in for Google Fonts, so the test never reaches the network. It writes a
+ * different bundled font file for each candidate into its own preview folder, which the sheets load
+ * through the render config as they load the app's font cache, and the test checks pixel by pixel
+ * that the thumbnails draw different Body and Code fonts. With `CIACOLA_SPECTRE_CAPTURE_DIR`
  * set, each step saves the sheet window from its own surface.
  */
 class FontSheetsSpectreTest {
@@ -119,15 +124,63 @@ class FontSheetsSpectreTest {
             }
         }
 
-        /** A bundled file under the candidate's name: a monospaced family gets the bundled monospace. */
+        /** Where [previewFaces] puts its files, laid out like the app's font cache: `fonts/<slug>/<file>`. */
+        val previewRoot: File = kotlin.io.path.createTempDirectory("ciacola-font-sheet-previews-").toFile()
+
+        override val previewFontsDir: Path get() = previewRoot.toPath()
+
+        private val assigned = mutableMapOf<String, String>()
+
+        /** The bundled file that [previewFaces] served for [family], or `null` when it served none. */
+        fun fileOf(family: String): String? = synchronized(assigned) { assigned[family] }
+
+        /**
+         * A real font file under the candidate's name, written into [previewFontsDir] and declared the
+         * way [DeckGoogleFontsPickerSource.previewFaces] declares a downloaded family, so the previews
+         * load it through the render config's extra font folder. Each new family gets the next file
+         * that no other family has, so different candidates always draw differently.
+         */
         override fun previewFaces(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): List<DeckFontDeclaration> {
-            val pool = BundledFontCatalog.AllBundled
-                .filter { it.role != DeckFontDeclaration.ROLE_EMOJI && !it.italic }
-                .groupBy { it.family }
-            val mono = pool.keys.first { it.contains("Mono") }
-            val text = pool.keys.filter { it != mono }
-            val pick = if (family.isMono == true) mono else text[family.family.hashCode().absoluteValue % text.size]
-            return pool.getValue(pick).map { it.copy(family = family.family) }
+            val mono = family.isMono == true || GoogleFontCategory.Monospace in family.categories
+            val file = synchronized(assigned) {
+                assigned.getOrPut(family.family) {
+                    val pool = if (mono) MONO_FILES else TEXT_FILES
+                    val used = assigned.values.toSet()
+                    pool.firstOrNull { it !in used } ?: pool[assigned.count { it.value in pool } % pool.size]
+                }
+            }
+            val bytes = checkNotNull(FakeGoogleFonts::class.java.getResourceAsStream("/fonts/$file")) { "missing test font $file" }.use { it.readBytes() }
+            val slug = family.family.lowercase().replace(Regex("[^a-z0-9]+"), "-")
+            val target = File(previewRoot, "fonts/$slug/$file")
+            target.parentFile.mkdirs()
+            target.writeBytes(bytes)
+            return listOf(GoogleFontEmbedder.declarationFor(family.family, "fonts/$slug/$file", bytes))
+        }
+
+        private companion object {
+            // Ciacola's bundled files that look most unlike one another: a pen script, a rounded
+            // sans, a geometric sans, and very heavy and very thin cuts.
+            val TEXT_FILES = listOf(
+                "NanumPenScript-Regular.ttf",
+                "Fredoka-VariableFont_wdth_wght.ttf",
+                "Inter-Black.ttf",
+                "Montserrat-VariableFont_wght.ttf",
+                "Inter-Thin.ttf",
+                "Roboto-VariableFont_wdth_wght.ttf",
+                "PlusJakartaSans-VariableFont_wght.ttf",
+                "HankenGrotesk-VariableFont_wght.ttf",
+                "Assistant-VariableFont_wght.ttf",
+            )
+            val MONO_FILES = listOf(
+                "JetBrainsMono-ExtraBold.ttf",
+                "JetBrainsMono-Thin.ttf",
+                "JetBrainsMono-Regular.ttf",
+                "JetBrainsMono-SemiBold.ttf",
+                "JetBrainsMono-ExtraLight.ttf",
+                "JetBrainsMono-Bold.ttf",
+                "JetBrainsMono-Light.ttf",
+                "JetBrainsMono-Medium.ttf",
+            )
         }
     }
 
@@ -137,7 +190,7 @@ class FontSheetsSpectreTest {
         try {
             val studio = qa.launchStudio(preset = preset, windowSize = DpSize(1360.dp, 860.dp), deckId = DECK_ID, decksDir = decks, worker = "font-pair-$theme")
             with(studio) {
-                val fake = FakeGoogleFonts()
+                val fake = FakeGoogleFonts().also { fakes += it }
                 onUi { controller.googleFonts = fake }
                 restOnBeat(sceneIndex = 0, frameIndex = 0)
                 onUi { review.stageFocusRequester.requestFocus() }
@@ -163,12 +216,21 @@ class FontSheetsSpectreTest {
                 assertTrue(first.all { deckFamilies.getValue(FontRole.Display) in it }, "every pairing keeps the locked Display font: $first")
                 awaitPreviews()
                 captureDialog(sheet, "pair-fonts-$theme-1-open")
+                assertKitsDrawTheirFonts(sheet, first, fake)
+                val candidateBody = kitBands(sheet, BODY_BAND).first()
 
                 // Locking Body changes the suggestions at once: each keeps the deck's Body font.
                 clickNode(sheet, FontSheetTags.PAIR_LOCK + "body")
                 val body = deckFamilies.getValue(FontRole.Body)
                 automator.waitUntil(description = "every pairing keeps $body", timeout = 20.seconds) {
                     kitDescriptions().let { kits -> kits.size == 4 && kits.all { body in it } }
+                }
+                awaitPreviews()
+                // The first kit's body line now uses the deck's own font, so it no longer matches the candidate's.
+                if (first.first().split(" · ").getOrNull(1)?.let(fake::fileOf) != null) {
+                    val change = difference(candidateBody, kitBands(sheet, BODY_BAND).first())
+                    println("FONT_SHEETS_DIFF body candidate / $body: ${"%.3f".format(change)}")
+                    assertTrue(change > MIN_DIFFERENCE, "locking Body redraws the body line in $body (difference $change)")
                 }
                 assertTrue(automator.waitForNode(tag = FontSheetTags.PAIR_LOCK + "code", timeout = 2.seconds).isDisabled, "a third lock is off")
 
@@ -217,6 +279,7 @@ class FontSheetsSpectreTest {
             }
         } finally {
             decks.toFile().deleteRecursively()
+            fakes.forEach { it.previewRoot.deleteRecursively() }
         }
     }
 
@@ -287,6 +350,17 @@ class FontSheetsSpectreTest {
                 val again = awaitDialog(FontSheetTags.BROWSE_TITLE)
                 type(again, "lora")
                 automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "lora", timeout = 10.seconds)
+
+                // Tab reaches the active row's Pair… button, so pairing needs no pointer.
+                val pairTag = FontSheetTags.BROWSE_ROW + "lora-pair"
+                val tabs = inputFor(again)
+                repeat(12) {
+                    if (automator.findOneByTestTag(pairTag)?.isFocused == true) return@repeat
+                    tabs.tap(KeyEvent.VK_TAB)
+                    settle()
+                }
+                assertTrue(automator.findOneByTestTag(pairTag)?.isFocused == true, "Tab reaches Pair… on the active row")
+                clickNode(again, FontSheetTags.BROWSE_SEARCH)
                 inputFor(again).tap(KeyEvent.VK_ESCAPE)
                 automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "inter", timeout = 10.seconds)
                 assertTrue(onUi { again.isShowing }, "the first Esc only clears the search")
@@ -409,6 +483,63 @@ class FontSheetsSpectreTest {
         settle()
     }
 
+    /**
+     * Proves that the thumbnails draw the candidate fonts: wherever the fake served two kits a
+     * different Body or Code file, those lines of their thumbnails differ pixel by pixel. The fonts
+     * load from the fake's preview folder through the render config, as the app loads downloaded
+     * families.
+     */
+    private suspend fun QaStudio.assertKitsDrawTheirFonts(sheet: ComposeDialog, kits: List<String>, fake: FakeGoogleFonts) {
+        // A kit names its Display, Body and Code families in that order when all three differ.
+        val families = kits.map { it.split(" · ") }.filter { it.size == 3 }
+        check(families.size == kits.size) { "every kit names three families: $kits" }
+        var compared = 0
+        for ((role, band) in listOf(1 to BODY_BAND, 2 to CODE_BAND)) {
+            val bands = kitBands(sheet, band)
+            for (i in kits.indices) for (j in i + 1 until kits.size) {
+                // Two candidates are told apart only when the fake served them different files.
+                val a = fake.fileOf(families[i][role]) ?: continue
+                val b = fake.fileOf(families[j][role]) ?: continue
+                if (a == b) continue
+                val difference = difference(bands[i], bands[j])
+                println("FONT_SHEETS_DIFF ${families[i][role]} ($a) / ${families[j][role]} ($b): ${"%.3f".format(difference)}")
+                assertTrue(difference > MIN_DIFFERENCE, "${families[i][role]} ($a) and ${families[j][role]} ($b) draw differently (difference $difference)")
+                compared++
+            }
+        }
+        assertTrue(compared > 0, "at least two kits differ in Body or Code: $kits")
+    }
+
+    /** The [band] (top and bottom, as shares of the slide height) of each kit thumbnail, from the sheet's surface. */
+    private suspend fun QaStudio.kitBands(sheet: ComposeDialog, band: ClosedFloatingPointRange<Double>): List<BufferedImage> {
+        val image = checkNotNull(onUi { dialogSurface(sheet) }) { "the sheet has a surface" }
+        val (origin, scale) = onUi {
+            val layer = checkNotNull(findSkiaLayer(sheet))
+            layer.locationOnScreen to image.width.toDouble() / layer.width
+        }
+        return (0 until PairFontsState.KIT_COUNT).map { index ->
+            val box = checkNotNull(automator.findOneByTestTag(FontSheetTags.PAIR_KIT + index)?.boundsOnScreen)
+            val height = box.width * 9.0 / 16.0
+            val x = ((box.x - origin.x + box.width * 0.1) * scale).toInt()
+            val y = ((box.y - origin.y + height * band.start) * scale).toInt()
+            image.getSubimage(x, y, (box.width * 0.8 * scale).toInt(), (height * (band.endInclusive - band.start) * scale).toInt())
+        }
+    }
+
+    /** The share of pixels whose colour differs clearly between [a] and [b]. */
+    private fun difference(a: BufferedImage, b: BufferedImage): Double {
+        val width = minOf(a.width, b.width)
+        val height = minOf(a.height, b.height)
+        var changed = 0
+        for (y in 0 until height) for (x in 0 until width) {
+            val p = a.getRGB(x, y)
+            val q = b.getRGB(x, y)
+            val delta = (0..2).maxOf { shift -> ((p shr (shift * 8)) and 0xFF) - ((q shr (shift * 8)) and 0xFF) }.absoluteValue
+            if (delta > 48) changed++
+        }
+        return changed.toDouble() / (width * height)
+    }
+
     /** Saves the dialog window from its own surface. */
     private suspend fun QaStudio.captureDialog(dialog: ComposeDialog, name: String) {
         val dir = captureDir ?: return
@@ -437,7 +568,19 @@ class FontSheetsSpectreTest {
         }
     }
 
+    private val fakes = mutableListOf<FakeGoogleFonts>()
+
     private companion object {
+        // The sample slide puts the body at 42 to 70 % of its height and the code at 74 to 88 %.
+        val BODY_BAND = 0.42..0.70
+        val CODE_BAND = 0.74..0.88
+
+        /**
+         * Two fonts draw differently when more than this share of a line's pixels changes. The same
+         * file draws a pixel-identical line (0.0); two weights of one mono design differ by 0.004 or more.
+         */
+        const val MIN_DIFFERENCE = 0.002
+
         const val DECK_ID = "foundation"
         const val TEXT_NODE = "s1:eyebrow"
     }

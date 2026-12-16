@@ -53,7 +53,17 @@ class PairFontsSuggester(
             return PairFontsSuggestions(emptyList(), error.message)
         }
         if (kits.isEmpty()) return PairFontsSuggestions(emptyList(), "No pairing fits these locks. Unlock a role or change the style range.")
-        return PairFontsSuggestions(kits)
+        // A locked font keeps the name the deck uses, even when its file names itself differently.
+        return PairFontsSuggestions(
+            kits.map { kit ->
+                kit.copy(
+                    choices = kit.choices.mapValues { (role, choice) ->
+                        val name = locks[role]
+                        if (choice.locked && name != null) choice.copy(candidate = choice.candidate.copy(family = name)) else choice
+                    },
+                )
+            },
+        )
     }
 
     private fun kitsFor(anchors: Map<FontRole, FontAnchor>, options: PairingOptions, state: PairFontsState): List<PairingKit> {

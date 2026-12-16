@@ -20,14 +20,20 @@ import dev.sebastiano.ciacola.document.TextPayload
 object FontSheetPreviewDocuments {
     const val SAMPLE_SLIDE_ID: String = "font-sheet-sample"
     const val SAMPLE_TITLE: String = "Clear ideas, well set"
-    const val SAMPLE_BODY: String = "Body text carries the talk: it has to read well from the back of the room."
+    const val SAMPLE_BODY: String = "Body text has to read well from the back of the room."
     const val SAMPLE_CODE: String = "val pairing = fonts.pair()"
 
+    // The sample's body and code sizes as a share of the stage height, and their line height.
+    private const val SAMPLE_BODY_SIZE = 0.085
+    private const val SAMPLE_CODE_SIZE = 0.08
+    private const val SAMPLE_LINE_HEIGHT = 1.3
+
     /**
-     * [document] with only the slide [slideId] (the first slide when there is no such slide), and
-     * each role in [roles] set to its font in the theme [themeName]. A role whose font the deck does
-     * not declare and [faces] does not hold keeps the deck's font, so a font that is still loading
-     * never breaks the render.
+     * The slide [slideId] of [document] (the first slide when there is no such slide), with each role
+     * in [roles] set to its font in the theme [themeName]. When that slide does not show text in all
+     * three roles, the audition is the [sample] slide instead, so the author always sees Display, Body
+     * and Code text. A role whose font the deck does not declare and [faces] does not hold keeps the
+     * deck's font, so a font that is still loading never breaks the render.
      */
     fun audition(
         document: DeckDocument,
@@ -37,11 +43,33 @@ object FontSheetPreviewDocuments {
         themeName: String?,
     ): DeckDocument {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: document.slides.firstOrNull()
-        val base = document.copy(slides = listOfNotNull(slide))
-        return withRoles(base, roles, faces, themeName)
+        if (slide == null || !showsAllRoles(slide)) return sample(document, roles, faces, themeName)
+        return withRoles(document.copy(slides = listOf(slide)), roles, faces, themeName)
     }
 
-    /** [document]'s theme and fonts with one sample slide that shows a title, body text and code. */
+    /**
+     * Whether [slide] shows text in the Display, Body and Code roles: a text node in a style of each
+     * role that does not set its own font, or a code node for Code.
+     */
+    fun showsAllRoles(slide: SlideSpec): Boolean {
+        val shown = mutableSetOf<FontRole>()
+        fun visit(node: NodeSpec) {
+            val text = node.text
+            if (text != null && text.font == null) {
+                GoogleFontDeckEdit.ROLE_STYLES.entries.firstOrNull { text.style in it.value }?.let { shown += it.key }
+            }
+            if (node.code != null) shown += FontRole.Code
+            listOfNotNull(node.stack, node.row, node.column).forEach { container -> container.children.forEach(::visit) }
+        }
+        slide.nodes.forEach(::visit)
+        return shown.containsAll(FontRole.entries)
+    }
+
+    /**
+     * [document]'s theme and fonts with one sample slide that shows a title, body text and code. The
+     * body and code lines are set larger than a slide's usual text, so that small thumbnails still
+     * show the shapes of their fonts.
+     */
     fun sample(
         document: DeckDocument,
         roles: Map<FontRole, String>,
@@ -51,10 +79,10 @@ object FontSheetPreviewDocuments {
         val w = document.stage.width.toDouble()
         val h = document.stage.height.toDouble()
         val margin = w * 0.08
-        fun text(id: String, value: String, style: String, y: Double, height: Double) = NodeSpec(
+        fun text(id: String, value: String, style: String, y: Double, height: Double, size: Double? = null) = NodeSpec(
             id = id,
             frame = FrameSpec(x = margin, y = h * y, w = w - 2 * margin, h = h * height),
-            text = TextPayload(value = RichTextValue.Plain(value), style = style),
+            text = TextPayload(value = RichTextValue.Plain(value), style = style, size = size, lineHeight = size?.times(SAMPLE_LINE_HEIGHT)),
         )
         val slide = SlideSpec(
             id = SAMPLE_SLIDE_ID,
@@ -62,8 +90,8 @@ object FontSheetPreviewDocuments {
             beats = listOf(BeatSpec()),
             nodes = listOf(
                 text("$SAMPLE_SLIDE_ID-title", SAMPLE_TITLE, "title", 0.14, 0.26),
-                text("$SAMPLE_SLIDE_ID-body", SAMPLE_BODY, "body", 0.44, 0.24),
-                text("$SAMPLE_SLIDE_ID-code", SAMPLE_CODE, "code", 0.74, 0.12),
+                text("$SAMPLE_SLIDE_ID-body", SAMPLE_BODY, "body", 0.42, 0.28, size = h * SAMPLE_BODY_SIZE),
+                text("$SAMPLE_SLIDE_ID-code", SAMPLE_CODE, "code", 0.74, 0.14, size = h * SAMPLE_CODE_SIZE),
             ),
         )
         return withRoles(document.copy(slides = listOf(slide)), roles, faces, themeName)

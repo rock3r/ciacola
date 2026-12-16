@@ -161,13 +161,14 @@ Studio has two sheets that use this engine and the Google Fonts catalog. Both op
 picker in Deck Theme → Type and in Design → Text.
 
 - **Pair Fonts** locks the picker's role (Display for the `title` role) to the deck's current font.
-  The author can lock one or two roles. The sheet shows four kits and a live audition of the current
-  slide. Shuffle adds the shown companions to the history, so the next four are new. A change to a
+  The author can lock one or two roles. The sheet shows four kits as sample slides with a title,
+  body text and code. The live audition shows the current slide when it has text in all three roles.
+  Otherwise it shows the sample slide. A locked font keeps the name that the deck declares. Shuffle adds the shown companions to the history, so the next four are new. A change to a
   lock or to the style range starts a new history. `Use pairing` sets the theme's Display, Body and
   Code roles (see `GoogleFontDeckEdit.ROLE_STYLES`) in one undo step.
 - **Browse Google Fonts** searches the offline catalog by text, category, variable fonts and
   multi-axis fonts. `Add` embeds a family and, from a picker, sets the picker to it in one undo
-  step. `Pair…` opens Pair Fonts with that family locked.
+  step. `Pair…` opens Pair Fonts with that family locked. Tab reaches both actions of the active row.
 
 The previews use the deck renderer. A candidate family loads from the app's font cache through
 `DocumentRenderConfig.extraFontDirs`, so nothing is written to the deck until the author applies

@@ -320,13 +320,15 @@ private fun BrowseRow(
             OutlinedButton(
                 onClick = onPair,
                 enabled = canPair,
-                modifier = Modifier.focusProperties { canFocus = false }.testTag("${FontSheetTags.BROWSE_ROW}${family.slug}-pair"),
+                // Only the active row's actions take Tab, so a keyboard user reaches Pair… and Add
+                // without stepping through every row.
+                modifier = Modifier.focusProperties { canFocus = isActive }.testTag("${FontSheetTags.BROWSE_ROW}${family.slug}-pair"),
             ) { Text("Pair…", style = inspectorBodyStyle()) }
             if (addLabel != null) {
                 OutlinedButton(
                     onClick = onAdd,
                     enabled = canAdd,
-                    modifier = Modifier.focusProperties { canFocus = false }.testTag("${FontSheetTags.BROWSE_ROW}${family.slug}-add"),
+                    modifier = Modifier.focusProperties { canFocus = isActive }.testTag("${FontSheetTags.BROWSE_ROW}${family.slug}-add"),
                 ) { Text(addLabel, style = inspectorBodyStyle()) }
             }
         }

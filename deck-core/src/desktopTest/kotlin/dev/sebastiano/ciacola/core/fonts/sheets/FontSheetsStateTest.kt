@@ -5,9 +5,14 @@ import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontCategory
 import dev.sebastiano.ciacola.core.fonts.pairing.FontPairing
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.core.fonts.pairing.PairingRegister
+import dev.sebastiano.ciacola.document.CodePayload
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -152,6 +157,8 @@ class FontSheetsStateTest {
         val suggester = PairFontsSuggester(pairing) { family -> if (family == "House Sans") file else null }
         val kits = suggester.suggest(PairFontsState.initial(deckFamilies + (FontRole.Display to "House Sans"))).kits
         assertEquals(PairFontsState.KIT_COUNT, kits.size)
+        // The file calls itself Inter, but the kits keep the name the deck declares.
+        assertTrue(kits.all { suggester.familiesOf(it)[FontRole.Display] == "House Sans" }, kits.map(suggester::familiesOf).toString())
     }
 
     @Test
@@ -182,9 +189,34 @@ class FontSheetsStateTest {
         assertEquals("Fraunces", theme.typography["title"]?.font)
         assertEquals("Inter", theme.typography["body"]?.font)
 
-        val audition = FontSheetPreviewDocuments.audition(document, "b", roles, faces, themeName = null)
-        assertEquals(listOf("b"), audition.slides.map { it.id })
-        assertEquals(document.fonts.size + 1, audition.fonts.size)
+        assertEquals("Inter", theme.typography["code"]?.font)
+    }
+
+    @Test
+    fun `the audition shows the current slide only when it has Display, Body and Code text`() {
+        val faces = mapOf("Fraunces" to listOf(DeckFontDeclaration(family = "Fraunces", src = "fonts/fraunces/Fraunces.ttf")))
+        val roles = mapOf(FontRole.Display to "Fraunces", FontRole.Body to "Inter", FontRole.Code to "Inter")
+
+        // Slide "b" has no text, so the audition falls back to the sample slide.
+        val fallback = FontSheetPreviewDocuments.audition(SAMPLE_DECK, "b", roles, faces, themeName = null)
+        assertEquals(listOf(FontSheetPreviewDocuments.SAMPLE_SLIDE_ID), fallback.slides.map { it.id })
+        assertEquals(SAMPLE_DECK.fonts.size + 1, fallback.fonts.size)
+
+        fun text(id: String, style: String) = NodeSpec(id = id, text = TextPayload(RichTextValue.Plain(id), style = style))
+        val full = SlideSpec(
+            id = "full",
+            nodes = listOf(
+                text("t", "heading"),
+                NodeSpec(id = "col", column = ContainerPayload(children = listOf(text("b", "caption")))),
+                NodeSpec(id = "c", code = CodePayload("val x = 1")),
+            ),
+        )
+        assertTrue(FontSheetPreviewDocuments.showsAllRoles(full))
+        assertFalse(FontSheetPreviewDocuments.showsAllRoles(full.copy(nodes = full.nodes.dropLast(1))))
+        val deck = SAMPLE_DECK.copy(slides = SAMPLE_DECK.slides + full)
+        val audition = FontSheetPreviewDocuments.audition(deck, "full", roles, faces, themeName = null)
+        assertEquals(listOf("full"), audition.slides.map { it.id })
+        assertEquals("Fraunces", audition.themes.values.single().typography["heading"]?.font)
     }
 
     private companion object {
