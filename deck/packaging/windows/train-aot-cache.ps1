@@ -128,7 +128,7 @@ try {
     Get-ChildItem $stage -Filter 'aot-info-*.log' -ErrorAction SilentlyContinue |
         Select-String -Pattern '(classes|methods)' |
         ForEach-Object { $_.Line -replace '^(\[[^\]]*\])+', '' } |
-        Sort-Object -Unique |
+        Select-Object -Unique |
         Select-Object -First 40 |
         ForEach-Object { Write-Host $_ }
     $sizeMb = [math]::Round((Get-Item $outputAbs).Length / 1MB)

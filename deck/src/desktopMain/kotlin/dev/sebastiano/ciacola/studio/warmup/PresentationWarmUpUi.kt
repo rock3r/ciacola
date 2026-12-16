@@ -72,6 +72,18 @@ import org.slf4j.LoggerFactory
 /** Frames drawn at each sampled point, so the point is recorded and flushed to the GPU at least once. */
 private const val FRAMES_PER_POINT = 2
 
+/**
+ * Frames drawn at each sampled point when the window renders in software. There is no GPU to flush
+ * and no shader to compile, and the first frame after a seek already composes, lays out and draws
+ * the point. A second frame only rasterises the same picture again, and in software that is the
+ * most expensive part of a frame: the whole window is drawn on the CPU.
+ */
+private const val SOFTWARE_FRAMES_PER_POINT = 1
+
+/** How many frames the warm-up waits at each point with the window's render API, by its name. */
+internal fun warmUpFramesPerPoint(renderApi: String): Int =
+    if (renderApi.startsWith("SOFTWARE")) SOFTWARE_FRAMES_PER_POINT else FRAMES_PER_POINT
+
 /** Pause between units, so Studio frames always get the event thread between warm-up frames. */
 private const val UNIT_GAP_MS = 40L
 
@@ -274,13 +286,15 @@ private fun WarmUpRunner(
             timing.beginUnit()
             watch.beginFrames(t0)
             val firstPoint = controller.resumePoint(unit)
+            // Read per unit: the window may fall back to another render API after it opens.
+            val framesPerPoint = warmUpFramesPerPoint(renderApi())
             val nextPoint = try {
                 if (unit.segment >= warm.stateDescriptors.size) {
                     unit.fractions.size
                 } else {
                     drawWarmUpPoints(
                         fractions = unit.fractions,
-                        framesPerPoint = FRAMES_PER_POINT,
+                        framesPerPoint = framesPerPoint,
                         canContinue = { controller.canRun && controller.nextUnit == unit },
                         seek = { fraction -> warm.seekToSegment(unit.segment, fraction, rebuildScene = false) },
                         awaitFrame = {

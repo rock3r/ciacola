@@ -160,6 +160,6 @@ fi
 
 # The size of the cache, in classes and methods, shows whether a change to the training run
 # changed what it covers. Only the JVM's own summary lines are printed.
-grep -h -i -E "(classes|methods)" "$stage"/aot-info-*.log 2>/dev/null | sed 's/^\(\[[^]]*\]\)*//' | sort | uniq | awk 'NR <= 40' || true
+grep -h -i -E "(classes|methods)" "$stage"/aot-info-*.log 2>/dev/null | sed 's/^\(\[[^]]*\]\)*//' | awk '!seen[$0]++' | awk 'NR <= 40' || true
 
 echo "AOT cache written in ${elapsed} s: $output_abs ($(du -h "$output_abs" | cut -f1))"
