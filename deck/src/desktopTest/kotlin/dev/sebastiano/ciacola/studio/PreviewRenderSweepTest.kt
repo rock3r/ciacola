@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
@@ -25,13 +26,19 @@ import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Renders the preview of EVERY effect in the standard registry and EVERY transition type, in the
  * dark and light Studio themes, at several points of its motion. Each preview must show something
  * (not only the background) and must change over its motion. Each transition must also look unlike
  * a Dissolve between the same sample slides, so a type that silently falls back to a dissolve
- * fails. Split into parts so each test stays inside the per-test time limit.
+ * fails.
+ *
+ * Effects whose shader renders on the CPU in a test are much slower than the rest, so each of
+ * them runs in a [HEAVY_SHARDS] test of its own with a longer time limit. The other effects split
+ * into [LIGHT_PARTS] parts that keep the default limit.
  */
 @OptIn(ExperimentalTestApi::class)
 class PreviewRenderSweepTest {
@@ -63,6 +70,7 @@ class PreviewRenderSweepTest {
         val failures = linkedMapOf<String, String>()
         val allFrames = linkedMapOf<String, List<BufferedImage>>()
         for ((name, at) in subjects) {
+            val t0 = System.nanoTime()
             val frames = fractions.map { fraction ->
                 current = at(fraction)
                 waitForIdle()
@@ -73,6 +81,7 @@ class PreviewRenderSweepTest {
                 onNodeWithTag(TAG).captureToImage().toAwtImage()
             }
             allFrames[name] = frames
+            println("  $name rendered in ${(System.nanoTime() - t0) / 1_000_000} ms")
             val drawn = frames.map(::drawnShare)
             val distinct = frames.map(::signature).toSet().size
             when {
@@ -91,9 +100,15 @@ class PreviewRenderSweepTest {
         { f: Float -> Subject.Transition(request.copy(stillFraction = f)) }
     }
 
-    /** Every [PARTS]th effect from [part] on, so slow effects spread out and each test stays well inside the time limit. */
-    private fun effectsPart(part: Int): Map<String, (Float) -> Subject> =
-        effects.keys.sorted().filterIndexed { i, _ -> i % PARTS == part }.associateWith { effects.getValue(it) }
+    /** Every [LIGHT_PARTS]th effect from [part] on, leaving out the effects in [HEAVY_SHARDS]. */
+    private fun lightPart(part: Int): Map<String, (Float) -> Subject> {
+        val heavy = HEAVY_SHARDS.flatten().toSet()
+        return effects.keys.filter { it !in heavy }.sorted().filterIndexed { i, _ -> i % LIGHT_PARTS == part }.associateWith { effects.getValue(it) }
+    }
+
+    /** The effects of heavy shard [shard]. A renamed or removed effect fails here instead of losing its check. */
+    private fun heavyShard(shard: Int): Map<String, (Float) -> Subject> =
+        HEAVY_SHARDS[shard].associateWith { name -> effects[name] ?: error("No effect $name in the registry; update HEAVY_SHARDS") }
 
     /**
      * For every transition type but Dissolve, the same request as a Dissolve: the same sample
@@ -105,9 +120,15 @@ class PreviewRenderSweepTest {
             "$name$TWIN" to { f: Float -> Subject.Transition(twin.copy(stillFraction = f)) }
         }
 
-    private fun check(kind: String, subjects: Map<String, (Float) -> Subject>, dark: Boolean, twins: Map<String, (Float) -> Subject> = emptyMap()) {
+    private fun check(
+        kind: String,
+        subjects: Map<String, (Float) -> Subject>,
+        dark: Boolean,
+        twins: Map<String, (Float) -> Subject> = emptyMap(),
+        timeout: Duration = DEFAULT_TIMEOUT,
+    ) {
         var result = SweepResult(emptyMap(), emptyMap())
-        runComposeUiTest { result = sweep(subjects + twins, dark) }
+        runComposeUiTest(ComposeUiTestConfig(testTimeout = timeout)) { result = sweep(subjects + twins, dark) }
         val failures = result.failures.filterKeys { it in subjects }.toMutableMap()
         for (name in subjects.keys) {
             val twin = result.frames["$name$TWIN"] ?: continue
@@ -124,21 +145,37 @@ class PreviewRenderSweepTest {
         assertTrue(failures.isEmpty(), "[$theme] $kind previews that do not work:\n" + failures.entries.joinToString("\n") { "${it.key}: ${it.value}" })
     }
 
-    @Test fun `effects, part 1 of 4, preview something that moves, dark`() = check("effects", effectsPart(0), dark = true)
+    @Test fun `effects, part 1 of 2, preview something that moves, dark`() = check("effects", lightPart(0), dark = true)
 
-    @Test fun `effects, part 2 of 4, preview something that moves, dark`() = check("effects", effectsPart(1), dark = true)
+    @Test fun `effects, part 2 of 2, preview something that moves, dark`() = check("effects", lightPart(1), dark = true)
 
-    @Test fun `effects, part 3 of 4, preview something that moves, dark`() = check("effects", effectsPart(2), dark = true)
+    @Test fun `effects, part 1 of 2, preview something that moves, light`() = check("effects", lightPart(0), dark = false)
 
-    @Test fun `effects, part 4 of 4, preview something that moves, dark`() = check("effects", effectsPart(3), dark = true)
+    @Test fun `effects, part 2 of 2, preview something that moves, light`() = check("effects", lightPart(1), dark = false)
 
-    @Test fun `effects, part 1 of 4, preview something that moves, light`() = check("effects", effectsPart(0), dark = false)
+    @Test fun `heavy effects, shard 1 of 6, preview something that moves, dark`() = check("effects", heavyShard(0), dark = true, timeout = HEAVY_TIMEOUT)
 
-    @Test fun `effects, part 2 of 4, preview something that moves, light`() = check("effects", effectsPart(1), dark = false)
+    @Test fun `heavy effects, shard 2 of 6, preview something that moves, dark`() = check("effects", heavyShard(1), dark = true, timeout = HEAVY_TIMEOUT)
 
-    @Test fun `effects, part 3 of 4, preview something that moves, light`() = check("effects", effectsPart(2), dark = false)
+    @Test fun `heavy effects, shard 3 of 6, preview something that moves, dark`() = check("effects", heavyShard(2), dark = true, timeout = HEAVY_TIMEOUT)
 
-    @Test fun `effects, part 4 of 4, preview something that moves, light`() = check("effects", effectsPart(3), dark = false)
+    @Test fun `heavy effects, shard 4 of 6, preview something that moves, dark`() = check("effects", heavyShard(3), dark = true, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 5 of 6, preview something that moves, dark`() = check("effects", heavyShard(4), dark = true, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 6 of 6, preview something that moves, dark`() = check("effects", heavyShard(5), dark = true, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 1 of 6, preview something that moves, light`() = check("effects", heavyShard(0), dark = false, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 2 of 6, preview something that moves, light`() = check("effects", heavyShard(1), dark = false, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 3 of 6, preview something that moves, light`() = check("effects", heavyShard(2), dark = false, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 4 of 6, preview something that moves, light`() = check("effects", heavyShard(3), dark = false, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 5 of 6, preview something that moves, light`() = check("effects", heavyShard(4), dark = false, timeout = HEAVY_TIMEOUT)
+
+    @Test fun `heavy effects, shard 6 of 6, preview something that moves, light`() = check("effects", heavyShard(5), dark = false, timeout = HEAVY_TIMEOUT)
 
     @Test fun `every transition previews something that moves and is not a Dissolve, dark`() = check("transitions", transitions, dark = true, twins = dissolveTwins)
 
@@ -188,10 +225,38 @@ class PreviewRenderSweepTest {
     private companion object {
         const val TAG = "preview-sweep"
         const val MIN_DRAWN = 0.004
-        const val PARTS = 4
+        const val LIGHT_PARTS = 2
         const val TWIN = " as Dissolve"
 
         /** Below this mean difference a transition looks like a Dissolve. */
         const val MIN_DISSOLVE_DIFFERENCE = 8.0
+
+        /**
+         * The effects whose preview renders a full-frame shader on the CPU in every frame. Each shard
+         * gets its own test with [HEAVY_TIMEOUT]. Worst times per effect, measured at a load average
+         * of 260 to 300 with 40 extra busy loops: exit-sparkle 90 s, enter-sparkle 55 s, trace 32 s
+         * each, shimmer 22 s each. Every other effect takes at most about 1 s. Neither the preview's
+         * size nor the density changes these times, because the effect layer renders at stage
+         * resolution. The virtual clock moves 16 ms per frame, so the time is real rendering work.
+         */
+        val HEAVY_SHARDS: List<List<String>> = listOf(
+            listOf("enter-sparkle"),
+            listOf("exit-sparkle"),
+            listOf("enter-trace", "exit-trace"),
+            listOf("exit-melt", "emphasis-sheen"),
+            listOf("enter-shimmer", "exit-shimmer"),
+            listOf("enter-emerge", "enter-liquid", "exit-liquid"),
+        )
+
+        /** The default `runTest` limit, for the light parts and the transitions. */
+        val DEFAULT_TIMEOUT: Duration = 60.seconds
+
+        /**
+         * For one heavy shard. The worst measured shard took 90 s (one exit-sparkle, see
+         * [HEAVY_SHARDS]), which is 60% of this limit; at a load average of about 270 without the
+         * extra busy loops it took 54 s (36%). The limit stays under the build's 180 s kill of a hung
+         * test, so a real hang still fails as a timeout with its own message.
+         */
+        val HEAVY_TIMEOUT: Duration = 150.seconds
     }
 }
