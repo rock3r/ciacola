@@ -135,8 +135,9 @@ fun overuseFromRank(rank: Int?): Float {
 /**
  * Converts a catalog family to a [PairingCandidate].
  *
- * Handwriting families count as novelty faces, like script faces. The overuse is the larger of the
- * value from the popularity rank and the value of [OverusedFontFamilies].
+ * Handwriting families count as novelty faces, like script faces. Families whose primary Google
+ * Fonts category is Display count as display-only faces. The overuse is the larger of the value
+ * from the popularity rank and the value of [OverusedFontFamilies].
  */
 fun GoogleFontFamily.toPairingCandidate(): PairingCandidate {
     val metrics = FontMetrics(
@@ -154,10 +155,11 @@ fun GoogleFontFamily.toPairingCandidate(): PairingCandidate {
         hasLatinCoverage = hasLatinCoverage,
     )
     val inferred = FontCategory.infer(metrics)
-    val category = if (inferred == FontCategory.General && GoogleFontCategory.Handwriting in categories) {
-        FontCategory.Novelty
-    } else {
-        inferred
+    val category = when {
+        inferred != FontCategory.General -> inferred
+        GoogleFontCategory.Handwriting in categories -> FontCategory.Novelty
+        primaryCategory == GoogleFontCategory.Display -> FontCategory.DisplayOnly
+        else -> inferred
     }
     val wght = axis("wght")
     return PairingCandidate(

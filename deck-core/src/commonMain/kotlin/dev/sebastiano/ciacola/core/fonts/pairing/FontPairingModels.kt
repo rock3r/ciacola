@@ -27,11 +27,11 @@ enum class PairingRegister {
     Distinct,
 }
 
-/** What a family is made for. Specialist families pass the Body and Code gates only on request. */
+/** What a family is made for. Families other than [General] pass the Body and Code gates only on request. */
 enum class FontCategory {
     General,
 
-    /** Script, handwriting, and decorative faces. */
+    /** Script, handwriting, and decorative faces, including decorative cuts such as outline or stencil. */
     Novelty,
 
     /** Emoji, icon, and symbol faces. */
@@ -39,16 +39,41 @@ enum class FontCategory {
 
     /** Faces without basic Latin coverage. */
     Regional,
+
+    /**
+     * Faces made for large sizes only: families that Google Fonts files under Display, and
+     * small-caps families. They suit the Display role with no penalty, but pass the Body and Code
+     * gates only on request.
+     */
+    DisplayOnly,
     ;
 
     companion object {
-        /** Infers the category of a family from its metrics. */
+        /** Words in a family name that mark a decorative cut of a family. */
+        private val DECORATIVE_CUT_WORDS = setOf("outline", "inline", "shadow", "stencil", "underline", "sketch", "pixel", "3d")
+
+        /** Infers the category of a family from its metrics and its name. */
         fun infer(metrics: FontMetrics): FontCategory = when {
             metrics.subStyle == FontSubStyle.Symbol -> Utility
             metrics.hasLatinCoverage == false -> Regional
             metrics.subStyle == FontSubStyle.Script || metrics.subStyle == FontSubStyle.Decorative -> Novelty
+            isDecorativeCutName(metrics.familyName) -> Novelty
+            isSmallCapsName(metrics.familyName) -> DisplayOnly
             else -> General
         }
+
+        /**
+         * `true` when [familyName] names a decorative cut of a family, for example "Bungee Outline"
+         * or "Montserrat Underline". The first word never counts, so "Shadows Into Light" does not match.
+         */
+        fun isDecorativeCutName(familyName: String?): Boolean =
+            nameWords(familyName).drop(1).any { it in DECORATIVE_CUT_WORDS }
+
+        /** `true` when [familyName] names a small-caps family, for example "Alegreya SC". Such families have no lowercase. */
+        fun isSmallCapsName(familyName: String?): Boolean = nameWords(familyName).let { it.size >= 2 && it.last() == "sc" }
+
+        private fun nameWords(familyName: String?): List<String> =
+            familyName?.trim()?.lowercase()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }.orEmpty()
     }
 }
 
@@ -105,7 +130,7 @@ data class PairingCandidate(
  *
  * @property locks The fonts the author has chosen. Must hold one or two roles. A locked font is
  *   always honored, even when it fails a legibility gate.
- * @property allowSpecialists `true` lets novelty, utility, and regional families pass the Body and Code gates.
+ * @property allowSpecialists `true` lets novelty, utility, regional, and display-only families pass the Body and Code gates.
  */
 data class PairingRequest(
     val locks: Map<FontRole, PairingCandidate>,
