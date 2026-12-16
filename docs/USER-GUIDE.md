@@ -412,6 +412,54 @@ directory.
   videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
 - `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH`.
 
+#### Fonts from the command line
+
+Three commands find, pair and embed Google Fonts families. `font-search` and `font-pair` read the
+offline catalog that ships with Ciacola, so they need no network. `font-embed` downloads the
+files, or reuses the copy in the app cache.
+
+```shell
+# Search the catalog: words in the name, a role, Google Fonts categories, measured archetypes,
+# variable families with two or more axes, and a register (familiar, balanced or distinct)
+scripts/ciacola-cli font-search --query=grotesk --role=body --variable-only --min-axes=2 --register=distinct
+
+# Complete a Display, Body and Code kit around one or two locked fonts.
+# A lock is a catalog family or the path of a local .ttf or .otf file.
+scripts/ciacola-cli font-pair --display=Fraunces --register=distinct --exclude=Inter,Roboto
+
+# Embed families in a deck and set the theme typography roles for each locked role
+scripts/ciacola-cli font-embed --deck=talk --display=Fraunces --body="Source Serif 4" --apply-theme
+```
+
+- Every command prints a short report. `--json` prints one JSON object instead. Its `schema`
+  field (`ciacola.fontSearch`, `ciacola.fontPair` or `ciacola.fontEmbed`) and `version` field
+  name its shape.
+- `--role` keeps the families that pass the legibility gates of that role, as described in
+  [FONT-PAIRING.md](FONT-PAIRING.md). `--archetypes` takes `sans`, `serif`, `slab`, `mono`,
+  `script`, `decorative` and `symbol`. `--category` takes `sans`, `serif`, `display`,
+  `handwriting` and `mono`. Both take a comma-separated list.
+- In `font-search`, `--register=balanced` lists heavily used families last, and
+  `--register=distinct` lists every family with any overuse last. An exact name match stays
+  first. Without `--register`, the most popular families come first.
+- `font-pair` takes one or two of `--display`, `--body` and `--code`, and suggests the others.
+  `--register` defaults to `balanced`. `--variable-only` and `--exclude` limit the suggestions;
+  they never remove a locked font. `--limit` sets the number of kits (default 5).
+- `font-embed` copies the unmodified `.ttf` files and the license file of each family into
+  `<deckId>.assets/fonts/<slug>/`, adds the faces to the deck's `fonts`, and writes the deck in
+  canonical form. If that folder holds other files, it uses `<slug>-<revision>/`. With
+  `--apply-theme`, Display sets `hero`, `title` and `heading`; Body sets `subheading`, `body`,
+  `bodyEmphasis`, `callout`, `cardTitle`, `cardBody` and `caption`; Code sets `code`,
+  `codeEmphasis` and `codeCompact`. The theme is `--theme`, or the deck's default theme.
+- An unknown family, a font file that is missing or unreadable, or a bad value prints
+  `Error: ...` and exits with code 1. `font-embed` checks the families and the theme before it
+  downloads anything.
+- The Gradle tasks are `:deck:fontSearch`, `:deck:fontPair` and `:deck:fontEmbed`, with
+  `-Pciacola.query`, `-Pciacola.role`, `-Pciacola.category`, `-Pciacola.archetypes`,
+  `-Pciacola.variableOnly=true`, `-Pciacola.minAxes`, `-Pciacola.register`, `-Pciacola.limit`,
+  `-Pciacola.allowSpecialists=true`, `-Pciacola.display`, `-Pciacola.body`, `-Pciacola.code`,
+  `-Pciacola.exclude`, `-Pciacola.families`, `-Pciacola.applyTheme=true`, `-Pciacola.theme`,
+  `-Pciacola.deck` and `-Pciacola.json=true`.
+
 ---
 
 ## 7. Importing from Apple Keynote (`.kpf`)
