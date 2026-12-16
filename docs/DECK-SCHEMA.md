@@ -106,6 +106,13 @@ key, from jsDelivr first and `raw.githubusercontent.com` second, at the commit t
 catalog was generated from. It keeps a checked copy in the app cache folder (`fonts/<slug>/`), so
 the next deck that uses the family needs no download.
 
+The embedder never overwrites a folder that is already in the deck. If `fonts/<slug>/` holds
+different files, it uses `fonts/<slug>-<revision>/`, where `<revision>` is the first eight
+characters of the catalog commit. An embedded family replaces every declaration that names the
+same family with different case or spacing, such as `JetBrainsMono` for `JetBrains Mono`. The same
+edit renames every reference to the old spelling, so theme roles, text, fallbacks and Font cycles
+keep working.
+
 Validation reports `UNKNOWN_FONT` for a family the deck does not declare. It checks theme roles,
 text, inline runs, glyph particles (`particles.look.font`), and those same node fields when a
 `change` build sets them. Studio does not let you remove a font family that one of these still

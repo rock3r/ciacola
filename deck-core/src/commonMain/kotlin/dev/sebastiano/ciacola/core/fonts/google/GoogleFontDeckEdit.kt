@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckFontRename
 import dev.sebastiano.ciacola.document.TextStyleOverride
 
 /**
@@ -33,7 +34,9 @@ object GoogleFontDeckEdit {
      * Each family in [declarations] replaces every declaration of the same family that the deck has
      * (as the font resolver matches names), so a family is never both system and bundled. The new
      * faces keep the `role` of the faces they replace, such as `emoji`. Other declarations keep
-     * their order; the new faces go at the end.
+     * their order; the new faces go at the end. Every reference to a replaced spelling, such as a
+     * system font's `fallback`, a theme role, a text font or a Font cycle, is renamed to the new
+     * family, because references match declarations by exact name.
      *
      * [themeName] defaults to the deck's default theme, or to its only theme. Throws
      * [IllegalArgumentException] when [roles] is not empty and there is no such theme, or when a
@@ -53,7 +56,10 @@ object GoogleFontDeckEdit {
             if (role == null) faces else faces.map { if (it.role == null) it.copy(role = role) else it }
         }
         val fonts = kept + added
-        val withFonts = document.copy(fonts = fonts)
+        // The replaced spellings are no longer declared, so point every reference at the new name.
+        val withFonts = DeckFontRename.apply(document.copy(fonts = fonts)) { family ->
+            replaced.firstOrNull { DeckFontFamilyChoices.sameFamily(it, family) } ?: family
+        }
         if (roles.isEmpty()) return withFonts
 
         val declared = DeckFontFamilyChoices.declaredFamilies(fonts)
@@ -63,7 +69,7 @@ object GoogleFontDeckEdit {
             }
         }
         val target = themeName ?: document.defaultTheme?.takeIf { it in document.themes } ?: document.themes.keys.singleOrNull()
-        val theme = target?.let { document.themes[it] }
+        val theme = target?.let { withFonts.themes[it] }
         requireNotNull(theme) {
             if (target == null) "The deck has no default theme to apply the fonts to." else "The deck has no theme named '$target'."
         }
@@ -73,6 +79,6 @@ object GoogleFontDeckEdit {
                 typography[style] = (typography[style] ?: TextStyleOverride()).copy(font = family)
             }
         }
-        return withFonts.copy(themes = document.themes + (target to theme.copy(typography = typography)))
+        return withFonts.copy(themes = withFonts.themes + (target to theme.copy(typography = typography)))
     }
 }
