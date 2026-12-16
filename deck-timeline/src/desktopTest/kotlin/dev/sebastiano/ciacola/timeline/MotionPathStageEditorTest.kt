@@ -225,4 +225,40 @@ class MotionPathStageEditorTest {
         assertEquals(1, stagePresses, "a press on a handle stays with the handle")
         assertTrue(before === store.document, "a click without a drag edits nothing")
     }
+
+    @Test
+    fun `a double-click on the path adds a point there, and a single press edits nothing`() = runComposeUiTest {
+        val curved = doc(mover("a", 100.0, path = "M 0 0 C 100 -100 300 -100 400 0"))
+        val store = DeckDocumentStore(curved, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+        controller.updatePresentedLocation("s0", 0, 0)
+        setContent {
+            Box(Modifier.size(960.dp, 540.dp)) { MotionPathStageEditor(controller, setOf("a")) }
+        }
+        waitForIdle()
+        val t = target(curved, setOf("a"))
+        // Halfway along the curve: (200, -75) from the start.
+        val mid = MotionPathScreen(t, overlaySize()).toScreen(MotionPath.Point(200.0, -75.0))
+        onNodeWithTag(MOTION_PATH_OVERLAY_TAG, useUnmergedTree = true).performTouchInput {
+            down(mid)
+            up()
+        }
+        waitForIdle()
+        assertTrue(curved === store.document, "a single press on the line edits nothing")
+        onNodeWithTag(MOTION_PATH_OVERLAY_TAG, useUnmergedTree = true).performTouchInput {
+            down(mid)
+            up()
+            advanceEventTime(80)
+            down(mid)
+            up()
+        }
+        waitForIdle()
+        val split = assertNotNull(MotionPath.parse(assertNotNull(store.document.path("a"))))
+        assertEquals(3, split.segments.size, "the double-click split the curve")
+        val added = split.segments[1].end
+        assertTrue(kotlin.math.hypot(added.x - 200.0, added.y + 75.0) < 2.0, "the point lands under the pointer ($added)")
+        assertTrue(controller.hasSelectedMotionPathPoint(setOf("a")), "the new point is selected")
+        assertTrue(controller.deleteSelectedMotionPathPoint(setOf("a")))
+        assertEquals(1 + 1, MotionPath.parse(store.document.path("a")!!)!!.segments.size, "Delete joins it again")
+    }
 }

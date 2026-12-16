@@ -15,6 +15,9 @@ import dev.sebastiano.ciacola.inspector.element.StageArrangeMath
 import dev.sebastiano.ciacola.inspector.element.StageTextToolbarKeys
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.PlayheadKeySource
+import dev.sebastiano.ciacola.timeline.deleteSelectedMotionPathPoint
+import dev.sebastiano.ciacola.timeline.hasSelectedMotionPathPoint
+import dev.sebastiano.ciacola.timeline.nudgeSelectedMotionPathPoint
 import dev.sebastiano.ciacola.timeline.playheadKeyBindings
 import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
@@ -49,7 +52,8 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
  *
  * **Stage authoring** (with [allowStageAuthoringShortcuts]), mostly while the stage holds focus in
  * Edit mode: `Enter` edits the selected text, the arrows nudge the selection on either inspector tab
- * (by 10 with `Shift` or `Alt`, by 25 with both), `⌘A` selects everything on the slide, cut, copy, paste, duplicate,
+ * (by 10 with `Shift` or `Alt`, by 25 with both; a selected motion path point instead of the element),
+ * `Delete` removes a selected motion path point instead of the element, `⌘A` selects everything on the slide, cut, copy, paste, duplicate,
  * delete, bring forward, send backward, bring to front and send to back, and `⇧⌘A` adds an animation. In Review mode, `C` and `⇧⌘M` pin a comment at the selection. All of them yield to a
  * focused text field and an entered keyboard specimen.
  *
@@ -109,10 +113,15 @@ private data class StageKeys(
         get() = elementKeys && stageFocused &&
             ((!overviewOpen && !sheetOpen && !workspace.chromeHasFocus) || workspace.activeTab == StudioInspectorTab.Design)
 
+    // A selected motion path point takes Delete and the arrows from the element (#375): the keys go
+    // to the most specific selection.
+    val pathPointSelected: Boolean
+        get() = workspace.timelineController.hasSelectedMotionPathPoint(element.selectedNodeIds)
+
     // Arrow nudges move document content, so they only apply while the stage itself holds the
     // keyboard: arrows pressed after clicking the timeline belong to the timeline. They do not depend
     // on the inspector tab, and they win over the playhead's arrows while something is selected.
-    val nudgeKeys: Boolean get() = elementKeys && stageFocused && element.canNudgeSelection()
+    val nudgeKeys: Boolean get() = elementKeys && stageFocused && (element.canNudgeSelection() || pathPointSelected)
 
     // Edit mode only: presenting keeps its own navigation keys, and text fields keep ⌘↑ / ⌘↓.
     val slideKeys: Boolean
@@ -209,7 +218,12 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
         // The editor swallows this press's repeats until its release. A read-only deck shows why it does not edit.
         if (it.element.startInlineEditForSelection()) it.element.swallowNextEnterKeyUp = true else StageTextToolbarKeys.explainReadOnly(it.element)
     },
-    arrange(StudioActions.DeleteElements, { it.hasSelection }) { e, _ -> DocumentElementArrangeOps.deleteSelectedNodes(e) },
+    arrange(StudioActions.DeleteElements, { it.hasSelection && !it.pathPointSelected }) { e, _ ->
+        DocumentElementArrangeOps.deleteSelectedNodes(e)
+    },
+    arrange(StudioActions.DeletePathPoint, { it.writable && it.pathPointSelected }) { e, workspace ->
+        workspace.timelineController.deleteSelectedMotionPathPoint(e.selectedNodeIds)
+    },
     arrange(StudioActions.CutElements, { it.hasSelection }) { e, _ -> DocumentElementArrangeOps.cutSelectedNodes(e) },
     arrange(StudioActions.CopyElements, { it.hasSelection }) { e, _ -> DocumentElementArrangeOps.copySelectedNodes(e) },
     arrange(StudioActions.PasteElements, { it.writable }) { e, _ -> DocumentElementArrangeOps.pasteNodes(e) },
@@ -274,7 +288,13 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
 ) + StudioActions.Nudges.map { nudge ->
     ObservedShortcut<StageKeys>(nudge.action, enabled = { it.nudgeKeys }) {
         val step = nudge.stepInStageUnits()
-        it.element.nudgeSelectedNodes(nudge.direction.dx * step, nudge.direction.dy * step)
+        val dx = nudge.direction.dx * step
+        val dy = nudge.direction.dy * step
+        if (it.pathPointSelected) {
+            if (it.writable) it.workspace.timelineController.nudgeSelectedMotionPathPoint(it.element.selectedNodeIds, dx, dy)
+        } else {
+            it.element.nudgeSelectedNodes(dx, dy)
+        }
     }
 }
 

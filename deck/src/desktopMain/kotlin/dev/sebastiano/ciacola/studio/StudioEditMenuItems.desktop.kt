@@ -5,6 +5,8 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.window.MenuScope
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.timeline.deleteSelectedMotionPathPoint
+import dev.sebastiano.ciacola.timeline.hasSelectedMotionPathPoint
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
@@ -42,7 +44,14 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
     item(StudioActions.DuplicateElements, "Duplicate", writable && hasSelection) {
         DocumentElementArrangeOps.duplicateSelectedNodes(element)
     }
-    item(StudioActions.DeleteElements, "Delete", writable && hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(element) }
+    // A selected motion path point takes Delete from the element, as the stage key does (#375).
+    if (workspace.timelineController.hasSelectedMotionPathPoint(element.selectedNodeIds)) {
+        item(StudioActions.DeletePathPoint, "Delete Point", writable) {
+            workspace.timelineController.deleteSelectedMotionPathPoint(element.selectedNodeIds)
+        }
+    } else {
+        item(StudioActions.DeleteElements, "Delete", writable && hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(element) }
+    }
     // The stage binds ⌘A on the Design tab only; the Animate tab's timeline keeps it for its tracks.
     item(
         StudioActions.SelectAllElements,

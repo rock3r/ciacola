@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import dev.sebastiano.ciacola.timeline.clearMotionPathPointSelection
+import dev.sebastiano.ciacola.timeline.hasMotionPathPointSelection
 import dev.sebastiano.ciacola.ui.NumberFieldScrubs
 
 /**
@@ -77,13 +79,15 @@ internal fun StudioWorkspaceController.cancelGestureForEscape() {
     cancelAnyActiveGesture()
 }
 
-/** Whether Esc step 4 has a selection to clear: stage elements or timeline rows. */
+/** Whether Esc step 4 has a selection to clear: stage elements, timeline rows or a motion path point. */
 internal val StudioWorkspaceController.hasSelectionToClear: Boolean
-    get() = elementController.selectedNodeIds.isNotEmpty() || elementController.selectedNodeId != null
+    get() = elementController.selectedNodeIds.isNotEmpty() || elementController.selectedNodeId != null ||
+        timelineController.hasMotionPathPointSelection
 
-/** Esc step 4: clears every selected element and the timeline rows that follow them, in one press. */
+/** Esc step 4: clears every selected element, the timeline rows that follow them and the path point, in one press. */
 internal fun StudioWorkspaceController.clearWholeSelection() {
     elementController.cancelStageDragPreview()
+    timelineController.clearMotionPathPointSelection()
     elementController.selectNode(null)
 }
 

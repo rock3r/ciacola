@@ -32,6 +32,12 @@ object MotionPathEditing {
 
     private const val NEAREST_SAMPLES = 64
 
+    /** A corner's estimated split fraction stays in this range, so its join never stretches a control wildly. */
+    private const val MIN_SPLIT_FRACTION = 0.1
+
+    /** Below this, a recovered split fraction is degenerate (a control sits on its anchor). */
+    private const val SPLIT_FRACTION_EPSILON = 1e-9
+
     fun locate(path: MotionPath, handleIndex: Int): Location? {
         var base = 0
         for ((si, seg) in path.segments.withIndex()) {
@@ -222,21 +228,30 @@ object MotionPathEditing {
     }
 
     /**
-     * Removes the interior anchor at [handleIndex] and joins its two segments into one. The joined
-     * segment keeps the outer controls, so the path stays close to its old shape. Two straight
-     * segments join into one straight segment. The last anchor (where the move ends) and anchors
-     * next to an arc cannot be removed.
+     * Removes the interior anchor at [handleIndex] and joins its two segments into one. The last
+     * anchor (where the move ends) and anchors next to an arc cannot be removed.
+     *
+     * The join undoes a split: it finds where along the joined curve the point sat (from the line
+     * through its two controls) and stretches the outer controls by that much. So removing a point
+     * that [insertPoint] added gives back the original segment exactly, and any other smooth point
+     * joins into a close curve. Two straight segments join into one straight segment, and a joined
+     * curve that is really a quadratic stays one.
      */
     fun removePoint(path: MotionPath, handleIndex: Int): MotionPath? {
         val (incoming, outgoing) = interiorAnchorSegments(path, handleIndex) ?: return null
         val a = path.segments[incoming]
         val b = path.segments[outgoing]
+        val p0 = startOf(path, incoming)
         val joined: Segment = if (a is Segment.Line && b is Segment.Line) {
             Segment.Line(b.end)
         } else {
-            val inCubic = asCubic(startOf(path, incoming), a) ?: return null
+            val inCubic = asCubic(p0, a) ?: return null
             val outCubic = asCubic(a.end, b) ?: return null
-            Segment.Cubic(inCubic.c1, outCubic.c2, b.end)
+            val u = splitFraction(p0, inCubic.c2, a.end, outCubic.c1, b.end)
+            val c1 = p0 + (inCubic.c1 - p0) * (1.0 / u)
+            val c2 = b.end + (outCubic.c2 - b.end) * (1.0 / (1.0 - u))
+            // Two quadratic halves join into the quadratic they came from; a cubic stays a cubic.
+            if (a is Segment.Quad && b is Segment.Quad) asQuadOrCubic(p0, c1, c2, b.end) else Segment.Cubic(c1, c2, b.end)
         }
         val out = path.segments.toMutableList()
         out[incoming] = joined
@@ -244,7 +259,62 @@ object MotionPathEditing {
         return MotionPath.of(out)
     }
 
-    /** The point on the path nearest to [probe] (sampled; good enough for a pointer). */
+    /**
+     * Where along a joined curve the anchor [m] sat, as a de Casteljau split fraction. A split point
+     * lies on the line between its two controls [d] and [e], at the split fraction of the way. For a
+     * corner, the share of the chord length before the point stands in.
+     */
+    private fun splitFraction(p0: Point, d: Point, m: Point, e: Point, end: Point): Double {
+        val span = (e - d).length()
+        if (span > 1e-9 && isSmoothAt(m, d, e)) {
+            // The exact fraction of a split: kept as it is, so a join undoes any split, however
+            // close to an end. Only a degenerate value (a control on its anchor) is refused.
+            val exact = (m - d).length() / span
+            if (exact > SPLIT_FRACTION_EPSILON && exact < 1.0 - SPLIT_FRACTION_EPSILON) return exact
+        }
+        // A corner has no split to undo: the chord share is an estimate, so it stays in a safe range.
+        val before = (m - p0).length()
+        val total = before + (end - m).length()
+        val estimate = if (total > 1e-9) before / total else 0.5
+        return estimate.coerceIn(MIN_SPLIT_FRACTION, 1.0 - MIN_SPLIT_FRACTION)
+    }
+
+    /** The cubic from [p0], or the quadratic it is exactly when its controls come from one. */
+    private fun asQuadOrCubic(p0: Point, c1: Point, c2: Point, end: Point): Segment {
+        val q1 = p0 + (c1 - p0) * 1.5
+        val q2 = end + (c2 - end) * 1.5
+        return if ((q1 - q2).length() <= 1e-6) Segment.Quad(q1, end) else Segment.Cubic(c1, c2, end)
+    }
+
+    /**
+     * Moves the point at [handleIndex] by [delta], as the arrow keys do: an anchor carries its own
+     * controls ([moveAnchor]), and a control keeps a smooth point smooth ([moveControl]).
+     */
+    fun nudge(path: MotionPath, handleIndex: Int, delta: Point): MotionPath? {
+        val handle = path.handles().firstOrNull { it.index == handleIndex } ?: return null
+        val to = handle.point + delta
+        return if (handle.isAnchor) moveAnchor(path, handleIndex, to) else moveControl(path, handleIndex, to)
+    }
+
+    /**
+     * Whether "Corner Point" would change the anchor at [handleIndex]: it can change type and at
+     * least one of its controls is pulled out of it. A point with straight sides is a corner already.
+     */
+    fun canMakeCorner(path: MotionPath, handleIndex: Int): Boolean {
+        val (incoming, outgoing) = interiorAnchorSegments(path, handleIndex) ?: return false
+        val anchor = path.segments[incoming].end
+        val a = inControl(path.segments[incoming])
+        val b = outControl(path.segments[outgoing])
+        return (a != null && a != anchor) || (b != null && b != anchor)
+    }
+
+    /** Whether the interior anchor at [handleIndex] can be removed ([removePoint]). */
+    fun canRemovePoint(path: MotionPath, handleIndex: Int): Boolean = interiorAnchorSegments(path, handleIndex) != null
+
+    /**
+     * The point on the path nearest to [probe]: sampled, then refined on the best sample's
+     * neighbourhood, so a split lands under the pointer.
+     */
     fun nearest(path: MotionPath, probe: Point): Nearest? {
         var best: Nearest? = null
         for ((si, seg) in path.segments.withIndex()) {
@@ -257,7 +327,20 @@ object MotionPathEditing {
                 if (best == null || d < best.distance) best = Nearest(si, t, p, d)
             }
         }
-        return best
+        val coarse = best ?: return null
+        val seg = path.segments[coarse.segmentIndex]
+        val p0 = startOf(path, coarse.segmentIndex)
+        fun dist(t: Double) = (pointAt(p0, seg, t) - probe).length()
+        var lo = (coarse.t - 1.0 / NEAREST_SAMPLES).coerceAtLeast(0.0)
+        var hi = (coarse.t + 1.0 / NEAREST_SAMPLES).coerceAtMost(1.0)
+        repeat(40) {
+            val m1 = lo + (hi - lo) / 3.0
+            val m2 = hi - (hi - lo) / 3.0
+            if (dist(m1) <= dist(m2)) hi = m2 else lo = m1
+        }
+        val t = (lo + hi) / 2.0
+        val refined = Nearest(coarse.segmentIndex, t, pointAt(p0, seg, t), dist(t))
+        return if (refined.distance <= coarse.distance) refined else coarse
     }
 
     /** The point at [t] on [seg], which starts at [p0]. Arcs count as straight lines here. */

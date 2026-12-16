@@ -154,9 +154,15 @@ class StudioKeymapTest {
                 plain(Key.Spacebar) to setOf(StudioActions.Continue.id, StudioActions.PlayPause.id),
                 plain(Key.Enter) to setOf(StudioActions.Continue.id, StudioActions.EditText.id),
                 plain(Key.NumPadEnter) to setOf(StudioActions.Continue.id, StudioActions.EditText.id),
-                plain(Key.Delete) to setOf(StudioActions.DeleteElements.id, StudioActions.TimelineDelete.id),
+                plain(Key.Delete) to
+                    setOf(StudioActions.DeleteElements.id, StudioActions.DeletePathPoint.id, StudioActions.TimelineDelete.id),
                 plain(Key.Backspace) to
-                    setOf(StudioActions.GoBack.id, StudioActions.DeleteElements.id, StudioActions.TimelineDelete.id),
+                    setOf(
+                        StudioActions.GoBack.id,
+                        StudioActions.DeleteElements.id,
+                        StudioActions.DeletePathPoint.id,
+                        StudioActions.TimelineDelete.id,
+                    ),
                 plain(Key.DirectionRight) to
                     setOf(
                         StudioActions.Advance.id,

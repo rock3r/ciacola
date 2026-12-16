@@ -205,6 +205,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Stage editing | Paste elements | `⌘V` | `Ctrl+V` |
 | Stage editing | Duplicate the selected elements | `⌘D` | `Ctrl+D` |
 | Stage editing | Delete the selected elements | `⌫` / `⌦` | `Delete` / `Backspace` |
+| Stage editing | Delete the selected motion path point | `⌫` / `⌦` | `Delete` / `Backspace` |
 | Stage editing | Bring the selected elements forward | `⌘]` | `Ctrl+]` |
 | Stage editing | Send the selected elements backward | `⌘[` | `Ctrl+[` |
 | Stage editing | Bring the selected elements to front | `⇧⌘]` | `Ctrl+Shift+]` |

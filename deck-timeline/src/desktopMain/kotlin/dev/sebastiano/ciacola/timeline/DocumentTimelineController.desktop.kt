@@ -300,6 +300,7 @@ class DocumentTimelineController(
      * the keyboard. The Studio opens the Animate inspector on it (#171).
      */
     var onPointerSelection: (() -> Unit)? = null
+    internal val motionPathPoints = MotionPathPointSelection() // The selected motion path point on the stage (#375).
 
     /** The cue on build steps that a re-plan changed ([cueReplanSince], #514). The header band draws it. */
     val replanCue: StudioChangeCue<List<TimelineCueSpan>> = StudioChangeCue()
@@ -832,6 +833,7 @@ class DocumentTimelineController(
     internal fun applyDocumentMutation(
         label: String,
         useActiveGesture: Boolean,
+        mergeKey: Any? = null, // Joins the previous edit with the same key into one undo step (DeckDocumentStore.edit).
         transform: (DeckDocument) -> DeckDocument,
     ): Boolean {
         if (refuseEditOnStaleSnapshot()) return false
@@ -841,7 +843,7 @@ class DocumentTimelineController(
             refreshSnapshot()
             return true
         }
-        val ok = store.edit(label, transform)
+        val ok = store.edit(label, mergeKey, transform)
         if (ok) refreshSnapshot()
         return ok
     }

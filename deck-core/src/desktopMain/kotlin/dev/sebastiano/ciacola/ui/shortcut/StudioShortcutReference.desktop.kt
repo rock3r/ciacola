@@ -203,6 +203,7 @@ object StudioShortcutReference {
             entry("Stage editing", "Paste elements", ShortcutKeys.Bound(StudioActions.PasteElements)),
             entry("Stage editing", "Duplicate the selected elements", ShortcutKeys.Bound(StudioActions.DuplicateElements)),
             entry("Stage editing", "Delete the selected elements", ShortcutKeys.Bound(StudioActions.DeleteElements)),
+            entry("Stage editing", "Delete the selected motion path point", ShortcutKeys.Bound(StudioActions.DeletePathPoint)),
             entry("Stage editing", "Bring the selected elements forward", ShortcutKeys.Bound(StudioActions.BringElementsForward)),
             entry("Stage editing", "Send the selected elements backward", ShortcutKeys.Bound(StudioActions.SendElementsBackward)),
             entry("Stage editing", "Bring the selected elements to front", ShortcutKeys.Bound(StudioActions.BringElementsToFront)),

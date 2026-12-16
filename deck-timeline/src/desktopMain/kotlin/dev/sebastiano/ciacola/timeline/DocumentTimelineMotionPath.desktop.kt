@@ -56,6 +56,8 @@ internal object DocumentTimelineMotionPathEdits {
      * Replaces the path of the `change` build at [buildIndex] with [transform] of it. When the end
      * of the path moves, the build's end `frame` (the ghost end position) moves with it, and an
      * aligned build re-aims its end rotation. A `null` transform leaves the document as it is.
+     * A straight move (a `frame` change with no `path` yet) passes [transform] the straight line
+     * from the start to its end, so adding a point on it writes its first `path`.
      */
     fun editPath(
         doc: DeckDocument,
@@ -64,7 +66,9 @@ internal object DocumentTimelineMotionPathEdits {
         buildIndex: Int,
         transform: (MotionPath) -> MotionPath?,
     ): DeckDocument = updateChange(doc, slideId, nodeId, buildIndex) { node, build ->
-        val path = build.path?.let(MotionPath::parse) ?: return@updateChange build
+        val path = build.path?.let(MotionPath::parse)
+            ?: frameMoveEnd(node, buildIndex, build)?.let(::straightPath)
+            ?: return@updateChange build
         val edited = transform(path) ?: return@updateChange build
         withPath(node, buildIndex, build, edited, syncEnd = edited.end != path.end)
     }
@@ -152,8 +156,12 @@ internal fun DocumentTimelineController.setPathAlign(
     DocumentTimelineMotionPathEdits.setAlign(doc, ref.slideId, ref.nodeId, ref.buildIndex, align, offsetDeg)
 }
 
+/** A straight move from the start to [end], as path data (`M 0 0 L end`). */
+internal fun straightPath(end: MotionPath.Point): MotionPath =
+    MotionPath.of(listOf(MotionPath.Segment.Move(MotionPath.Point(0.0, 0.0)), MotionPath.Segment.Line(end)))
+
 /** The `change` build whose motion path the stage editor shows. */
-internal data class MotionPathBuildRef(val slideId: String, val nodeId: String, val buildIndex: Int)
+internal data class MotionPathBuildRef(val slideId: String, override val nodeId: String, val buildIndex: Int) : MotionPathRef
 
 /** Applies [transform] to the path of [ref]'s build, as one undo step or inside the active gesture. */
 internal fun DocumentTimelineController.editMotionPath(
