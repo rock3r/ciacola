@@ -39,7 +39,8 @@ import kotlin.test.assertTrue
 /**
  * Deck Theme (F7) → Type (#34): the Family picker offers built-in families and declares the one
  * picked in the same undo step, and the Deck fonts list shows each declared family with its details
- * and a Remove action that is off while the deck still uses the family.
+ * and license, and a Remove action that is off, with a warning that says where, while the deck
+ * still uses the family.
  */
 @OptIn(ExperimentalTestApi::class)
 class ThemeDeckFontsTest {
@@ -117,6 +118,8 @@ class ThemeDeckFontsTest {
 
                 override fun files(family: String): List<Path> =
                     if (family == "Fredoka") listOf(Path.of("/decks/talk.assets/fonts/fredoka/Fredoka.ttf")) else emptyList()
+
+                override fun license(family: String) = if (family == "Fredoka") DeckFontLicense.Ofl else null
             }
         }
         showTypeTab(controller)
@@ -130,6 +133,9 @@ class ThemeDeckFontsTest {
         onNodeWithTag("ciacola-doc-theme-deck-font-Inter-source", useUnmergedTree = true).assertTextContains("Built into Ciacola")
         val removeInter = item("ciacola-doc-theme-deck-font-Inter-remove").fetchSemanticsNode()
         assertTrue(removeInter.config.getOrNull(SemanticsProperties.Disabled) != null, "an in-use family cannot be removed")
+        onNodeWithTag("ciacola-doc-theme-deck-font-Inter-in-use", useUnmergedTree = true)
+            .assertTextContains("Used by the Title role. Pick another font there to remove this one.")
+        assertFalse(has("ciacola-doc-theme-deck-font-Inter-license"), "no license line when Ciacola cannot tell")
         onNodeWithTag("ciacola-doc-theme-deck-font-Inter-info", useUnmergedTree = true).performClick()
         waitForIdle()
 
@@ -138,6 +144,9 @@ class ThemeDeckFontsTest {
         waitForIdle()
         onNodeWithTag("ciacola-doc-theme-deck-font-Fredoka-axes", useUnmergedTree = true).assertTextContains("Weight 300–700")
         onNodeWithTag("ciacola-doc-theme-deck-font-Fredoka-source", useUnmergedTree = true).assertTextContains("Fredoka.ttf")
+        waitUntil(timeoutMillis = 5_000) { has("ciacola-doc-theme-deck-font-Fredoka-license") }
+        onNodeWithTag("ciacola-doc-theme-deck-font-Fredoka-license", useUnmergedTree = true).assertTextContains("SIL Open Font License 1.1")
+        assertFalse(has("ciacola-doc-theme-deck-font-Fredoka-in-use"), "an unused family shows no warning")
         item("ciacola-doc-theme-deck-font-Fredoka-remove").performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
         assertEquals(BundledFontCatalog.Inter, store.document.fonts)
