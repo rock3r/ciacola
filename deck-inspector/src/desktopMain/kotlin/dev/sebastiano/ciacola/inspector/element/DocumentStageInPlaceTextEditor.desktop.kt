@@ -7,8 +7,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -16,6 +14,7 @@ import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,13 +49,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.isShiftPressed as isPointerShiftPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.document.RichTextFormatEdits
@@ -133,15 +132,16 @@ internal fun DocumentStageInPlaceTextEditor(
     /** The floating text toolbar, which formats this session through [InPlaceFormatTarget]. */
     toolbar: StageTextToolbarState? = null,
 ) {
-    val density = LocalDensity.current
     val windowInfo = LocalWindowInfo.current
     val accent = inspectorAccent()
     val halo = selectionHaloFor(LocalDeckTheme.current.colors.background)
     val state = remember(editingNodeId) { TextFieldState(controller.inlineOriginalText).apply { edit { placeCursorAtEnd() } } }
     val session = remember(editingNodeId) { InPlaceTextSession() }
-    val document = controller.store.document
-    val deckTheme = remember(document.themes, document.defaultTheme) { resolveDeckTheme(document) }
-    val themeSpec = remember(document.themes, document.defaultTheme) { DocumentThemeResolver.resolveThemeSpec(document) }
+    // Only the deck's themes, not the whole document: each keystroke writes the document, and the editor
+    // (with its field) must not recompose for it.
+    val themes by remember(controller) { derivedStateOf { controller.store.document.let { it.themes to it.defaultTheme } } }
+    val deckTheme = remember(themes) { resolveDeckTheme(controller.store.document) }
+    val themeSpec = remember(themes) { DocumentThemeResolver.resolveThemeSpec(controller.store.document) }
     val focusRequester = remember(editingNodeId) { FocusRequester() }
     var editorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var hitCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -157,20 +157,63 @@ internal fun DocumentStageInPlaceTextEditor(
     fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
         payload?.let { resolveTextRoleBase(it, deckTheme, themeSpec.typography) } ?: TextRoleBase()
 
+    // The session just before the current input method composition began (see settleComposition).
+    val compositionStart = remember(editingNodeId) { arrayOfNulls<InPlaceTextSession.Checkpoint>(1) }
+
+    // A composition that the input method committed becomes one plain edit, as if its text was typed:
+    // its provisional steps leave the history. Called before anything else reads or changes the session.
+    fun settleCommitted(text: String) {
+        val start = compositionStart[0]?.takeIf { it.composed } ?: return
+        compositionStart[0] = null
+        // The composition's own edits, each at its real place, merged into the one it amounts to.
+        val edit = InPlaceComposition.combined(session.editsSince(start), text)
+        session.rollBack(start)
+        edit?.let { session.recordInput(listOf(it), start.text, start.selection, text) { role() } }
+    }
+
     // Capture real UTF-16 edit ranges straight from the field, so marks and manual delays remap.
     val provenanceRecorder = remember(editingNodeId) {
         InputTransformation {
+            // This runs before the edit lands, so the state still has the composition as it was.
+            val start = compositionStart[0]
+            if (state.composition != null && start != null) {
+                session.markComposed(start)
+            } else {
+                settleCommitted(originalText.toString())
+                compositionStart[0] = session.checkpoint(originalText.toString(), originalSelection)
+            }
             val ch = changes
             val edits = (0 until ch.changeCount).map { i ->
                 val orig = ch.getOriginalRange(i)
                 val now = ch.getRange(i)
                 TextRangeEdit(orig.min, orig.length, asCharSequence().subSequence(now.min, now.max).toString())
             }
-            session.recordInput(edits, originalText.toString(), originalSelection, asCharSequence().toString()) { role() }
+            // An input method replaces the whole text at each step. Place its edit from the composition
+            // (or the selection) it worked on, never from a diff of the two strings.
+            val whole = edits.singleOrNull()?.takeIf { it.start == 0 && it.removedLength == originalText.length }
+            val placed = whole?.let {
+                InPlaceComposition.located(originalText, asCharSequence(), state.composition ?: originalSelection, selection)
+            }
+            session.recordInput(placed?.let(::listOf) ?: edits, originalText.toString(), originalSelection, asCharSequence().toString()) { role() }
         }
     }
 
     fun textLayout(): StageTextLayout? = registry?.textLayoutOf(editingNodeId)
+
+    // An input method's composition (Japanese kana, the macOS accent popup) is not text yet. The stage
+    // shows it while it is composed. Anything else that uses the session first settles it: an open
+    // composition is thrown away, with the text it replaced and its steps in the history, as if it never
+    // began; a committed one becomes one plain edit.
+    fun settleComposition() {
+        val start = compositionStart[0]
+        if (state.composition == null || start == null) return settleCommitted(state.text.toString())
+        compositionStart[0] = null
+        session.rollBack(start)
+        state.edit {
+            replace(0, length, start.text)
+            selection = start.selection
+        }
+    }
 
     fun flushPreview() {
         if (controller.inlineEditingNodeId != editingNodeId) return
@@ -186,8 +229,14 @@ internal fun DocumentStageInPlaceTextEditor(
     }
 
     // ⌘Z / ⇧⌘Z step through the session's own history: typing bursts and format edits.
-    fun undo() = restore(session.undo(state.text.toString(), state.selection))
-    fun redo() = restore(session.redo(state.text.toString(), state.selection))
+    fun undo() {
+        settleComposition()
+        restore(session.undo(state.text.toString(), state.selection))
+    }
+    fun redo() {
+        settleComposition()
+        restore(session.redo(state.text.toString(), state.selection))
+    }
 
     // ⌘B, ⌘I and ⌘U format the selected characters. At a collapsed caret they set the style of the text typed next.
     // The text field drops its selection when it loses focus; the toolbar keeps formatting the one it had.
@@ -195,12 +244,14 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // The toolbar's ⌘Z / ⇧⌘Z: the same history, stepped from the selection the toolbar holds, which then holds the result.
     fun stepFromToolbar(step: (String, TextRange) -> InPlaceTextSession.Snapshot?) {
+        settleComposition()
         val snapshot = step(state.text.toString(), heldSelection ?: state.selection) ?: return
         restore(snapshot)
         if (heldSelection != null) heldSelection = snapshot.selection
     }
 
     fun toggle(toggle: TextFormatToggle) {
+        settleComposition()
         flushPreview() // The format applies to the text as it is now, last keystroke included.
         val payload = controller.inlineEditingPayload() ?: return
         if (payload.value.plainText != state.text.toString()) return
@@ -217,6 +268,7 @@ internal fun DocumentStageInPlaceTextEditor(
     // The toolbar's colour, size, font and style on the selection. At a collapsed caret, colour, size and
     // font set the style of the next text typed (as the format keys do); a style is always for the whole block.
     fun applyFormat(format: TextFormat) {
+        settleComposition()
         flushPreview()
         val payload = controller.inlineEditingPayload() ?: return
         val text = state.text.toString()
@@ -232,11 +284,12 @@ internal fun DocumentStageInPlaceTextEditor(
     // Esc, ⌘⏎, Tab away or a click elsewhere: the typed text is kept, and the node stays selected.
     fun finish() {
         if (controller.inlineEditingNodeId != editingNodeId) return
-        controller.saveInlineTextEdit()
+        controller.saveInlineTextEdit() // Through the flush below, which settles a composition first.
         latestRestore?.invoke()
     }
 
     fun replaceSelection(text: String) {
+        settleComposition()
         val sel = state.selection
         val before = state.text.toString()
         val after = before.substring(0, sel.min) + text + before.substring(sel.max)
@@ -254,6 +307,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // A deck mark over the selection (the whole text at a collapsed caret): on, or off when one covers it. One session step.
     fun toggleMarkOnSelection(style: String) {
+        settleComposition() // The mark covers what the selection was before any thrown-away composition.
         flushPreview()
         val payload = controller.inlineEditingPayload() ?: return
         val text = state.text.toString()
@@ -265,7 +319,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // Any way out of the session (a slide or node change, a mode switch) first writes the last keystroke.
     DisposableEffect(controller, editingNodeId) {
-        val flush: () -> List<InPlaceTextSession.Snapshot> = { flushPreview(); session.history(state.text.toString()) }
+        val flush: () -> List<InPlaceTextSession.Snapshot> = { settleComposition(); flushPreview(); session.history(state.text.toString()) }
         controller.inlineEditFlush = flush
         onDispose { if (controller.inlineEditFlush === flush) controller.inlineEditFlush = null }
     }
@@ -329,13 +383,19 @@ internal fun DocumentStageInPlaceTextEditor(
         }
     }
 
-    val current = textLayout()
-    val matrix = editorCoords?.let { coords -> current?.let { t -> InPlaceTextGeometry.affineFrom { t.localToTarget(coords, it) } } }
-    val boundsPx = if (current != null && matrix != null) InPlaceTextGeometry.mappedBounds(current.layout, matrix) else fallbackBoundsPx
-    val boundsModifier = with(density) {
-        Modifier
-            .offset { IntOffset(boundsPx.left.roundToInt(), boundsPx.top.roundToInt()) }
-            .size(boundsPx.width.coerceAtLeast(1f).toDp(), boundsPx.height.coerceAtLeast(1f).toDp())
+    // The field and the hit box cover the drawn text. They read its layout when they are placed, not
+    // here: each keystroke reflows the text, and the editor (with its field) must not recompose for it.
+    val latestFallback by rememberUpdatedState(fallbackBoundsPx)
+    fun boundsPx(): Rect {
+        val current = textLayout() ?: return latestFallback
+        val coords = editorCoords ?: return latestFallback
+        val m = InPlaceTextGeometry.affineFrom { current.localToTarget(coords, it) } ?: return latestFallback
+        return InPlaceTextGeometry.mappedBounds(current.layout, m)
+    }
+    val boundsModifier = Modifier.layout { measurable, constraints ->
+        val b = boundsPx()
+        val placeable = measurable.measure(Constraints.fixed(b.width.roundToInt().coerceAtLeast(1), b.height.roundToInt().coerceAtLeast(1)))
+        layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(b.left.roundToInt(), b.top.roundToInt()) }
     }
 
     Box(Modifier.fillMaxSize().onPlaced { editorCoords = it }.testTag("ciacola-doc-inline-text-editor")) {
@@ -392,16 +452,18 @@ internal fun DocumentStageInPlaceTextEditor(
                         // Up and Down, and the line start and end keys, follow the slide's own line
                         // breaks, not the hidden field's. Shift extends the selection from its anchor.
                         .onPreviewKeyEvent { ev ->
+                            // While an input method composes, its own keys move inside the composition.
+                            if (state.composition != null) return@onPreviewKeyEvent false
                             val vertical = (ev.key == Key.DirectionUp || ev.key == Key.DirectionDown) &&
                                 !ev.isMetaPressed && !ev.isCtrlPressed && !ev.isAltPressed
-                            val toLineEnd = InPlaceTextGeometry.lineEdgeKey(ev.key, ev.isMetaPressed, ev.isCtrlPressed, ev.isAltPressed, IsMac)
-                            if (!vertical && toLineEnd == null) return@onPreviewKeyEvent false
+                            val lineEdge = InPlaceTextGeometry.lineEdgeKey(ev.key, ev.isMetaPressed, ev.isCtrlPressed, ev.isAltPressed, IsMac)
+                            if (!vertical && lineEdge == null) return@onPreviewKeyEvent false
                             val layout = textLayout()?.layout ?: return@onPreviewKeyEvent false
                             if (ev.type == KeyEventType.KeyDown) {
                                 val sel = state.selection
                                 val text = state.text.toString()
-                                val to = if (toLineEnd != null) {
-                                    InPlaceTextGeometry.lineEdge(layout, sel.end, toLineEnd)
+                                val to = if (lineEdge != null) {
+                                    InPlaceTextGeometry.lineEdge(layout, sel.end, lineEdge)
                                 } else {
                                     val x = column.x?.takeIf { column.selection == sel && column.text == text }
                                         ?: InPlaceTextGeometry.columnX(layout, sel.end)
@@ -409,13 +471,16 @@ internal fun DocumentStageInPlaceTextEditor(
                                         .also { column.x = x }
                                 }
                                 select(if (ev.isShiftPressed) TextRange(sel.start, to) else TextRange(to))
-                                if (toLineEnd != null) column.x = null else column.keep(state.selection, text)
+                                if (lineEdge != null) column.x = null else column.keep(state.selection, text)
                             }
                             true
                         }
                         // Enter types a new line and never ends the session. Once per press: the Enter
                         // that opened the editor stays held without typing into it.
-                        .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease) { replaceSelection("\n") }
+                        .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease) {
+                            // Enter that confirms a composition belongs to the input method.
+                            if (state.composition == null) replaceSelection("\n")
+                        }
                         .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::finish)
                         .shortcut(StudioActions.AddHighlight, repeatPolicy = OnceUntilRelease) { toggleMarkOnSelection(MarkStyles.HIGHLIGHTER) }
                         .shortcut(StudioActions.AddUnderline, repeatPolicy = OnceUntilRelease) { toggleMarkOnSelection(MarkStyles.UNDERLINE) }
@@ -521,18 +586,8 @@ private fun DrawScope.drawEditingChrome(
         withTransform({ transform(m) }) { drawPath(path, accent.copy(alpha = 0.35f)) }
     }
     composition?.let { c ->
-        val cs = c.min.coerceIn(0, length)
-        val ce = c.max.coerceIn(0, length)
-        if (cs < ce) {
-            for (line in layout.getLineForOffset(cs)..layout.getLineForOffset(ce)) {
-                val from = maxOf(cs, layout.getLineStart(line))
-                val to = minOf(ce, layout.getLineEnd(line))
-                if (from >= to) continue
-                val y = layout.getLineBaseline(line) + 2f
-                val a = m.map(Offset(layout.getHorizontalPosition(from, true), y))
-                val b = m.map(Offset(layout.getHorizontalPosition(to, true), y))
-                drawLine(accent, a, b, strokeWidth = strokePx * 1.5f)
-            }
+        for (segment in InPlaceComposition.underline(layout, c)) {
+            drawLine(accent, m.map(segment.from), m.map(segment.to), strokeWidth = strokePx * 1.5f)
         }
     }
     if (start == end) {

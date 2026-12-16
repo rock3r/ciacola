@@ -1,5 +1,16 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.platform.PlatformTextInputMethodRequest
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.CommitTextCommand
+import androidx.compose.ui.text.input.SetComposingTextCommand
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -122,9 +133,11 @@ class InPlaceTextEditorTest {
         enabled: () -> Boolean = { true },
         blocked: () -> Boolean = { false },
         onRestore: () -> Unit = {},
+        inputMethod: PlatformTextInputInterceptor = PlatformTextInputInterceptor { request, next -> next.startInputMethod(request) },
     ) {
         val stageFocus = FocusRequester()
         setKeymapContent {
+            InterceptPlatformTextInput(inputMethod) {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(960.dp, 540.dp)) {
                     DocumentStageDirectEditOverlay(
@@ -140,6 +153,7 @@ class InPlaceTextEditorTest {
                         Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("test-stage-root"))
                     }
                 }
+            }
             }
         }
         waitForIdle()
@@ -257,20 +271,101 @@ class InPlaceTextEditorTest {
     }
 
     @Test
-    fun readOnlyDecksNeverStartAnEdit() = runComposeUiTest {
+    fun readOnlyDecksNeverStartAnEditAndSayWhyOnTheText() = runComposeUiTest {
         val controller = controller(sync = SyncState.ReadOnly("Read-only fixture"))
         mountStage(controller)
+        val notice = "ciacola-stage-read-only-notice"
+        onNodeWithTag(notice).assertDoesNotExist()
 
         onNodeWithTag("test-stage-root").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertNull(controller.inlineEditingNodeId, "Enter does not edit a read-only deck")
+        onNodeWithTag(notice).assertIsDisplayed()
+        onNodeWithText(READ_ONLY_TEXT_NOTICE).assertIsDisplayed()
 
-        // A double-click on the headline (stage 120,120 at a 0.5 zoom) does not either.
+        // The notice stays until the selection changes: Esc clears the selection, and the notice with it.
+        onNodeWithTag("test-stage-root").performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        onNodeWithTag(notice).assertDoesNotExist()
+
+        // A double-click on the headline (stage 120,120 at a 0.5 zoom) does not edit either, and says why.
         onNodeWithTag("test-stage-root").performMouseInput { doubleClick(Offset(80f, 70f)) }
         waitForIdle()
         assertNull(controller.inlineEditingNodeId, "a double-click does not edit a read-only deck")
+        assertEquals(setOf("s1:headline"), controller.selectedNodeIds)
+        onNodeWithTag(notice).assertIsDisplayed()
         assertFalse(controller.startInlineTextEdit("s1:headline"))
         onNodeWithTag("ciacola-doc-inline-text-editor").assertDoesNotExist()
+
+        // Its own close button dismisses it, and the selection stays.
+        onNodeWithContentDescription(READ_ONLY_NOTICE_DISMISS).performClick()
+        waitForIdle()
+        onNodeWithTag(notice).assertDoesNotExist()
+        assertEquals(setOf("s1:headline"), controller.selectedNodeIds)
+    }
+
+    @Test
+    fun aWritableDeckNeverShowsTheReadOnlyNotice() = runComposeUiTest {
+        val controller = controller()
+        mountStage(controller)
+        openWithEnter(controller)
+        onNodeWithTag("ciacola-stage-read-only-notice").assertDoesNotExist()
+    }
+
+    /** Mounts the stage with an input method that tests drive through the field's own request. */
+    private fun ComposeUiTest.mountWithInputMethod(controller: DocumentElementInspectorController): () -> PlatformTextInputMethodRequest {
+        val requests = mutableListOf<PlatformTextInputMethodRequest>()
+        mountStage(controller, inputMethod = PlatformTextInputInterceptor { request, next ->
+            requests += request
+            next.startInputMethod(request)
+        })
+        openWithEnter(controller)
+        waitUntil { requests.isNotEmpty() }
+        return { requests.last() }
+    }
+
+    @Test
+    fun aCompositionShowsOnTheStageAndEndingTheSessionDuringItDropsIt() = runComposeUiTest {
+        val controller = controller()
+        val inputMethod = mountWithInputMethod(controller)
+
+        runOnIdle { inputMethod().onEditCommand(listOf(SetComposingTextCommand("にほ", 1))) }
+        waitForIdle()
+        assertEquals("Initialにほ", controller.headline(), "the stage shows the text being composed")
+
+        onNodeWithTag(field).performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertNull(controller.inlineEditingNodeId)
+        assertEquals("Initial", controller.headline(), "half-typed text never reaches the deck")
+        assertFalse(controller.store.canUndo, "a dropped composition leaves nothing to undo")
+    }
+
+    @Test
+    fun committedInputMethodTextIsKeptAndMovesAMarkAfterIt() = runComposeUiTest {
+        val doc = document(markOverWorld = true).let { d ->
+            d.copy(
+                slides = d.slides.map { s ->
+                    s.copy(nodes = s.nodes.map { n -> if (n.id == "s1:headline") n.copy(text = TextPayload(value = RichTextValue.Plain("Initial world"))) else n })
+                },
+            )
+        }
+        val controller = controller(doc)
+        val inputMethod = mountWithInputMethod(controller)
+        // The caret is at the end: put it before "world", where the composition starts.
+        onNodeWithTag(field).performTextInputSelection(TextRange(8))
+        waitForIdle()
+
+        runOnIdle { inputMethod().onEditCommand(listOf(SetComposingTextCommand("にほ", 1))) }
+        waitForIdle()
+        runOnIdle { inputMethod().onEditCommand(listOf(CommitTextCommand("日本", 1))) }
+        waitForIdle()
+        onNodeWithTag(field).performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+
+        assertEquals("Initial 日本world", controller.headline())
+        val mark = controller.store.document.slides.first().nodes.first { it.id == "s1:mark" }.mark
+        assertEquals(10, mark?.start, "the mark still starts at \"world\"")
+        assertEquals(15, mark?.end, "the mark still ends after \"world\"")
     }
 
     @Test

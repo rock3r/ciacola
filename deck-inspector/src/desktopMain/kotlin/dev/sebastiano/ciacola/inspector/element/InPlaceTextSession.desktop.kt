@@ -43,6 +43,30 @@ data class InlineMarkToggle(val style: String, val on: Boolean)
  */
 internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nanoTime() / 1_000_000 }) {
 
+    /**
+     * The whole session just before an input method began composing: the text, the selection, the
+     * edits and formats, both undo stacks, the pending typing style and the typing burst. [rollBack]
+     * puts all of it back, so a composition that is thrown away leaves no trace. [composed] is set
+     * once an edit is made while the composition is open.
+     */
+    class Checkpoint internal constructor(
+        val text: String,
+        val selection: TextRange,
+        internal val edits: Int,
+        internal val formats: Int,
+        internal val undo: List<Snapshot>,
+        internal val redo: List<Snapshot>,
+        internal val pending: Map<TextFormatToggle, Boolean>,
+        internal val pendingValues: Map<Class<out TextFormat>, TextFormat>,
+        internal val pendingCaret: Int,
+        internal val typingCaret: Int,
+        internal val typingDeletes: Boolean,
+        internal val typingAtMs: Long,
+    ) {
+        var composed: Boolean = false
+            internal set
+    }
+
     /** The session's state at one point of its history: what undo and redo put back. */
     data class Snapshot(
         val text: String,
@@ -124,6 +148,42 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         redoStack.clear()
         formatSteps += InlineFormatStep(recordedEdits.size, text, start, end, format, role)
         endBurst()
+        version++
+    }
+
+    /** The session as it is now, with [text] and [selection]: see [Checkpoint]. */
+    fun checkpoint(text: String, selection: TextRange): Checkpoint = Checkpoint(
+        text, selection, recordedEdits.size, formatSteps.size, undoStack.toList(), redoStack.toList(),
+        pending.toMap(), pendingValues.toMap(), pendingCaret, typingCaret, typingDeletes, typingAtMs,
+    )
+
+    /** The input edits recorded since [checkpoint], in order. */
+    fun editsSince(checkpoint: Checkpoint): List<TextRangeEdit> = recordedEdits.drop(checkpoint.edits)
+
+    /** Marks [checkpoint] as the start of a composition that has had at least one edit. */
+    fun markComposed(checkpoint: Checkpoint) {
+        checkpoint.composed = true
+    }
+
+    /**
+     * Puts the session back as it was at [checkpoint]. Only input edits and the formats they carry
+     * can follow a checkpoint, so its edits and formats are a prefix of the current ones.
+     */
+    fun rollBack(checkpoint: Checkpoint) {
+        while (recordedEdits.size > checkpoint.edits) recordedEdits.removeAt(recordedEdits.lastIndex)
+        while (formatSteps.size > checkpoint.formats) formatSteps.removeAt(formatSteps.lastIndex)
+        undoStack.clear()
+        undoStack.addAll(checkpoint.undo)
+        redoStack.clear()
+        redoStack.addAll(checkpoint.redo)
+        pending.clear()
+        pending.putAll(checkpoint.pending)
+        pendingValues.clear()
+        pendingValues.putAll(checkpoint.pendingValues)
+        pendingCaret = checkpoint.pendingCaret
+        typingCaret = checkpoint.typingCaret
+        typingDeletes = checkpoint.typingDeletes
+        typingAtMs = checkpoint.typingAtMs
         version++
     }
 

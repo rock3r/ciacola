@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.ResolvedTextDirection
 
 /**
  * Geometry for the in-place text editor. Every function reads the text layout that the slide's
@@ -49,34 +50,53 @@ internal object InPlaceTextGeometry {
         return layout.getOffsetForPosition(Offset(x, y)).coerceIn(0, length)
     }
 
+    /** A line edge that a key moves the caret to. */
+    enum class LineEdge {
+        /** The logical start of the line: its left edge in left-to-right text, its right edge in right-to-left text. */
+        Start,
+        End,
+        /** The visual left edge, whatever the direction of the line. */
+        Left,
+        Right,
+    }
+
     /**
-     * The start ([toEnd] `false`) or the visible end ([toEnd] `true`) of the rendered line that
-     * holds [offset]. The end leaves out the space or new line where the line breaks.
+     * The offset at [edge] of the rendered line that holds [offset]. The end leaves out the space or
+     * new line where the line breaks. [LineEdge.Left] and [LineEdge.Right] follow the direction of
+     * the line's paragraph, so in Hebrew or Arabic the left edge is the logical end.
      */
-    fun lineEdge(layout: TextLayoutResult, offset: Int, toEnd: Boolean): Int {
+    fun lineEdge(layout: TextLayoutResult, offset: Int, edge: LineEdge): Int {
         val length = layout.layoutInput.text.length
-        val line = layout.getLineForOffset(offset.coerceIn(0, length))
+        val clamped = offset.coerceIn(0, length)
+        val line = layout.getLineForOffset(clamped)
+        val rtl = layout.getParagraphDirection(layout.getLineStart(line).coerceIn(0, length)) == ResolvedTextDirection.Rtl
+        val toEnd = when (edge) {
+            LineEdge.Start -> false
+            LineEdge.End -> true
+            LineEdge.Left -> rtl
+            LineEdge.Right -> !rtl
+        }
         return (if (toEnd) layout.getLineEnd(line, visibleEnd = true) else layout.getLineStart(line)).coerceIn(0, length)
     }
 
     /**
-     * Which line edge a key moves to, as the text field's own keymap reads it: `false` for the
-     * line start, `true` for the line end, `null` for any other key. On macOS these are `⌘←` and
-     * `⌘→` (Home and End go to the start and end of the text there); elsewhere Home and End.
-     * Shift only extends the selection, so it is not checked here.
+     * Which line edge a key moves to, as the platform's text fields read it, or `null` for any
+     * other key. On macOS these are `⌘←` and `⌘→`, which go to the visual left and right edge
+     * (Home and End go to the start and end of the text there). Elsewhere Home and End go to the
+     * logical start and end of the line. Shift only extends the selection, so it is not checked here.
      */
-    fun lineEdgeKey(key: Key, meta: Boolean, ctrl: Boolean, alt: Boolean, isMac: Boolean): Boolean? {
+    fun lineEdgeKey(key: Key, meta: Boolean, ctrl: Boolean, alt: Boolean, isMac: Boolean): LineEdge? {
         if (ctrl || alt) return null
         return if (isMac) {
             if (!meta) null else when (key) {
-                Key.DirectionLeft, Key.NumPadDirectionLeft -> false
-                Key.DirectionRight, Key.NumPadDirectionRight -> true
+                Key.DirectionLeft, Key.NumPadDirectionLeft -> LineEdge.Left
+                Key.DirectionRight, Key.NumPadDirectionRight -> LineEdge.Right
                 else -> null
             }
         } else {
             if (meta) null else when (key) {
-                Key.MoveHome, Key.NumPadMoveHome -> false
-                Key.MoveEnd, Key.NumPadMoveEnd -> true
+                Key.MoveHome, Key.NumPadMoveHome -> LineEdge.Start
+                Key.MoveEnd, Key.NumPadMoveEnd -> LineEdge.End
                 else -> null
             }
         }

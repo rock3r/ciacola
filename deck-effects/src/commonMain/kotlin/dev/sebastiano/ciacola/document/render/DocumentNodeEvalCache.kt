@@ -81,8 +81,11 @@ internal fun rememberStructuralNodeDescriptors(
         ((ctx.structuralClock.segment as? DocSegment.AtStart)?.slideId == ctx.slide.id ||
             (ctx.structuralClock.segment as? DocSegment.Cross)?.toSlideId == ctx.slide.id)
     val stageWidthPx = ctx.stageSize.width.roundToInt()
+    // An edit to one child builds a new child list. Siblings whose descriptor did not change keep
+    // the same object, so they skip recomposition and keep their evaluation cache.
+    val previousById = remember { HashMap<String, StructuralNodeDescriptor>() }
 
-    return remember(
+    val fresh = remember(
         children,
         ctx.slide.id,
         settledBeat,
@@ -168,6 +171,12 @@ internal fun rememberStructuralNodeDescriptors(
                 settledHasNodeTransform = settledHasNodeTransform,
             )
         }
+    }
+    return remember(fresh) {
+        val reused = fresh.map { desc -> previousById[desc.rawNode.id]?.takeIf { it == desc } ?: desc }
+        previousById.clear()
+        for (desc in reused) previousById[desc.rawNode.id] = desc
+        reused
     }
 }
 

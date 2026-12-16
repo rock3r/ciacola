@@ -751,9 +751,11 @@ internal object DocumentElementInspectorKeys {
     /**
      * The one selected text element that Enter would edit in place, present on this build, or `null`
      * while the deck is read-only, a text field holds the keyboard or the selection is anything else.
+     * [evenReadOnly] finds it in a read-only deck too, where Enter explains why it does not edit.
      */
-    fun inlineEditableSelectionId(controller: DocumentElementInspectorController): String? {
-        if (controller.store.isReadOnly || controller.inlineEditingNodeId != null || controller.textInputHasFocus) return null
+    fun inlineEditableSelectionId(controller: DocumentElementInspectorController, evenReadOnly: Boolean = false): String? {
+        if (controller.store.isReadOnly && !evenReadOnly) return null
+        if (controller.inlineEditingNodeId != null || controller.textInputHasFocus) return null
         val id = controller.selectedNodeIds.singleOrNull() ?: return null
         val slide = controller.activeSlide() ?: return null
         val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null

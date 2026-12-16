@@ -98,6 +98,12 @@ internal class StageTextToolbarState(val controller: DocumentElementInspectorCon
     var hasFocus: Boolean by mutableStateOf(false)
         internal set
 
+    /**
+     * The text element that an edit was refused for because the deck is read-only, or `null`. The
+     * stage shows a short notice there ([StageReadOnlyNotice]) until the selection changes.
+     */
+    var readOnlyNoticeFor: String? by mutableStateOf(null)
+
     /** Whether the toolbar is on screen now. */
     var isShown: Boolean by mutableStateOf(false)
         internal set
@@ -205,6 +211,19 @@ object StageTextToolbarKeys {
 
     /** Moves the keyboard to the floating text toolbar of [controller]. */
     fun focusToolbar(controller: DocumentElementInspectorController): Boolean = StageTextToolbars.of(controller)?.focusToolbar() == true
+
+    /** Whether Enter on the selection would only explain that the read-only deck cannot be edited. */
+    fun canExplainReadOnly(controller: DocumentElementInspectorController): Boolean =
+        controller.store.isReadOnly && StageTextToolbars.of(controller) != null &&
+            DocumentElementInspectorKeys.inlineEditableSelectionId(controller, evenReadOnly = true) != null
+
+    /** Shows the read-only notice on the selected text element, where Enter would have edited it. */
+    fun explainReadOnly(controller: DocumentElementInspectorController): Boolean {
+        val id = DocumentElementInspectorKeys.inlineEditableSelectionId(controller, evenReadOnly = true) ?: return false
+        val toolbar = StageTextToolbars.of(controller) ?: return false
+        toolbar.readOnlyNoticeFor = id
+        return true
+    }
 
     /** Whether `⌘B`, `⌘I` and `⌘U` format the whole text of the selected element now (it is not being edited). */
     fun canFormatSelection(controller: DocumentElementInspectorController): Boolean = StageTextFormatOps.blockTargetId(controller) != null
