@@ -23,14 +23,10 @@ import dev.sebastiano.ciacola.core.fonts.pairing.UnknownFontException
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocumentStore
-import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckLoadState
 import java.io.File
 import java.io.PrintStream
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -493,7 +489,7 @@ internal object DeckFontCli {
         if (result.committed) {
             // The fonts download between the read and this write. If anything changed the deck file
             // meanwhile, writing this snapshot would lose that change, so refuse instead.
-            if (resolved.fingerprint == null || fingerprintOf(deckFile) != resolved.fingerprint) {
+            if (resolved.fingerprint == null || DeckFileWrites.fingerprintOf(deckFile) != resolved.fingerprint) {
                 prepared.discard()
                 throw IllegalStateException(
                     "$deckFile changed on disk while the fonts were prepared. The deck was not written and " +
@@ -501,7 +497,7 @@ internal object DeckFontCli {
                 )
             }
             try {
-                writeAtomically(deckFile, CanonicalJson.print(store.committedDocument))
+                DeckFileWrites.writeAtomically(deckFile, CanonicalJson.print(store.committedDocument))
             } catch (error: java.io.IOException) {
                 prepared.discard()
                 throw IllegalStateException("Could not write $deckFile: ${error.message}", error)
@@ -560,23 +556,6 @@ internal object DeckFontCli {
             }
         }
         out.println("Keep the license file next to the fonts when you share the deck.")
-    }
-
-    /** SHA-256 of the file bytes, the same fingerprint [DeckFileSync] uses; null when it cannot be read. */
-    private fun fingerprintOf(file: Path): String? = try {
-        DeckFileSync.sha256Hex(Files.readAllBytes(file))
-    } catch (_: java.io.IOException) {
-        null
-    }
-
-    private fun writeAtomically(target: Path, text: String) {
-        val temp = Files.createTempFile(target.parent, ".${target.fileName}.", ".tmp")
-        try {
-            Files.writeString(temp, text, StandardCharsets.UTF_8)
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } finally {
-            Files.deleteIfExists(temp)
-        }
     }
 
     // ---------------------------------------------------------------------------------------------

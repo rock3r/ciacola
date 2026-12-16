@@ -26,8 +26,7 @@ object DeckCanonicalizerCli {
     /** Runs one command and returns its exit code, so that [DeckCli] can run several in one JVM. */
     fun run(args: Array<String>): Int {
         if ("--import-legacy-overrides" in args) {
-            LegacyOverridesImporterCli.run(args, ::resolveDecksDir)
-            return 0
+            return LegacyOverridesImporterCli.run(args, { resolveDecksDir(it) })
         }
         val verifyOnly = "--verify" in args
         val decksDir = runCatching { decksDir(args.toList()) }.getOrElse { error ->
@@ -97,7 +96,7 @@ object DeckCanonicalizerCli {
                     failed = true
                 }
             } else if (canonical != raw) {
-                Files.writeString(file.toPath(), canonical, StandardCharsets.UTF_8)
+                DeckFileWrites.writeAtomically(file.toPath(), canonical)
                 println("Formatted ${file.name}")
             }
         }
