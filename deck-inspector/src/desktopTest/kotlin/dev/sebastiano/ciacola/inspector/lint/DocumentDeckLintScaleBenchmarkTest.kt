@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.CodePayload
@@ -28,6 +29,7 @@ import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import java.awt.EventQueue
 import java.awt.GraphicsEnvironment
 import java.nio.file.Files
 import kotlin.test.Test
@@ -50,12 +52,13 @@ import kotlinx.serialization.json.JsonPrimitive
  * - Smart resolved-style theme deduplication (deduplicates ONLY when fully resolved styles hash
  *   identically, NOT merely when `slide.palette != null`).
  * - Per-slide content-addressed cache + asset content fingerprint invalidation.
- * - 136-slide scale benchmark: single-slide `<= 300 ms`, full-deck UI slice p95 `<= 9 ms` of
+ * - 136-slide scale benchmark: single-slide `<= 300 ms`, full-deck UI slice p95 `<= 8 ms` of
  *   CPU time (`<= 32 ms` on CI), cancellation `<= 100 ms`, cache memory `<= 50 MB`, with full
  *   hardware record.
  *
- * The UI slice budget uses the linting thread's CPU time, not wall time, and takes the best of up
- * to [UI_SLICE_MAX_ATTEMPTS] full-deck runs. Wall time grows with machine load: when other builds
+ * The UI slice budget uses CPU time, not wall time, and takes the best of up to
+ * [UI_SLICE_MAX_ATTEMPTS] full-deck runs. The lint runs on the AWT event thread, as in Studio, so
+ * the CPU time covers the pixel audits that render on that thread. Wall time grows with machine load: when other builds
  * keep every core busy, the thread waits for a core inside a slice and the slice looks slow even
  * though the engine did the same work. CPU time leaves that wait out, and the retry absorbs what
  * load still adds (a slower core, cold caches, JIT compilation that has not finished). A real
@@ -485,16 +488,27 @@ class DocumentDeckLintScaleBenchmarkTest {
             controller.engine.clearCache()
 
             // 2. Measure full-deck 136-slide lint with UI time-slicing (p95 UI slice CPU time within
-            // budget), keeping the best of a few cold-cache runs.
+            // budget), keeping the best of a few cold-cache runs. The lint runs on the AWT event
+            // thread, as it does in Studio. The 480x270 pixel audits render on that thread too
+            // (OffscreenSceneThread), so each slice's CPU time includes them. From any other thread,
+            // the audits would hop to the event thread and the slice clock would miss them.
+            // One unmeasured run first warms up the JIT for both themes and the pixel audits.
+            suspend fun lintFullDeckOnEventThread(): DocumentLintReport {
+                controller.engine.clearCache()
+                return OffscreenSceneThread.run {
+                    assertTrue(EventQueue.isDispatchThread(), "The measured lint must run on the AWT event thread")
+                    controller.engine.lintFullDeck(
+                        document = doc,
+                        themeNames = listOf("dark", "light"),
+                        sliceBudgetMs = 6.0,
+                    )
+                }
+            }
+            lintFullDeckOnEventThread()
             val attemptCpuP95s = mutableListOf<Double>()
             var fullReport: DocumentLintReport? = null
             for (attempt in 1..UI_SLICE_MAX_ATTEMPTS) {
-                controller.engine.clearCache()
-                val report = controller.engine.lintFullDeck(
-                    document = doc,
-                    themeNames = listOf("dark", "light"),
-                    sliceBudgetMs = 6.0,
-                )
+                val report = lintFullDeckOnEventThread()
                 attemptCpuP95s += report.stats.p95UiSliceCpuMs
                 if (fullReport == null || report.stats.p95UiSliceCpuMs < fullReport.stats.p95UiSliceCpuMs) {
                     fullReport = report
@@ -586,11 +600,12 @@ class DocumentDeckLintScaleBenchmarkTest {
             System.getenv("GITHUB_ACTIONS").equals("true", ignoreCase = true)
 
         /**
-         * p95 CPU time of one full-deck lint UI slice. An Apple Silicon laptop measures about 5.5 ms
-         * even with every core busy, so 9 ms fails a 2x slowdown. Shared CI runners are slower and
-         * keep the earlier 32 ms budget.
+         * p95 CPU time of one full-deck lint UI slice. On an Apple Silicon laptop the slowest slices
+         * hold one 480x270 pixel audit, and the p95 is 4.6-5.0 ms (5.5-6.3 ms with every core
+         * busy). A pixel audit that takes twice as long raises it to 8.8-9.7 ms, so 8 ms fails it.
+         * Shared CI runners are slower and keep the earlier 32 ms budget.
          */
-        val uiSliceP95CpuBudgetMs: Double = if (isCi) 32.0 else 9.0
+        val uiSliceP95CpuBudgetMs: Double = if (isCi) 32.0 else 8.0
 
         /** Full-deck runs before the UI slice budget fails; the best run counts. */
         const val UI_SLICE_MAX_ATTEMPTS = 3
