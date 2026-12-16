@@ -5,17 +5,26 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
+import dev.sebastiano.ciacola.core.fonts.EffectiveFontFeatureConfig
+import dev.sebastiano.ciacola.core.fonts.FontOrigin
+import dev.sebastiano.ciacola.core.fonts.FontTableInspector
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.text.v2.MagicTextV2TestSupport
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotSame
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -58,6 +67,39 @@ class DeckAssetsFontResolutionTest {
         assertTrue(family.faces.isNotEmpty())
         assertTrue(resolver.variationAxes("Embedded Face").any { it.tag == "wght" }, "the embedded face keeps its fvar axes")
         assertEquals(file.canonicalFile, documentFontFile(document, deckDir.absolutePath, "fonts/embedded/Embedded[wdth,wght].ttf")?.canonicalFile)
+    }
+
+    /**
+     * The embedded file passes the same checks as a bundled one: [FontTableInspector] reads its
+     * tables without error, the resolver loads it as a bundled face, and the Condition 1
+     * character-safety certifier accepts a word set in it.
+     */
+    @Test
+    fun embeddedFacePassesTableInspectionAndCondition1() {
+        val file = embed("talk.assets/fonts/embedded-0a1b2c3d/Embedded[wdth,wght].ttf")
+        val inspection = FontTableInspector.inspect(file.readBytes())
+        assertTrue(inspection.validSfnt, "the embedded file is a valid font")
+        assertNull(inspection.parseError)
+        assertTrue(inspection.variationAxes.any { it.tag == "wght" })
+
+        val document = doc("talk", "fonts/embedded-0a1b2c3d/Embedded[wdth,wght].ttf")
+        val resolver = assertNotNull(createDocumentFontResolver(document, deckDir.absolutePath))
+        val family = assertNotNull(resolver.resolveFamily("Embedded Face"))
+        assertEquals(FontOrigin.Bundled, family.origin, "the embedded face loads as a bundled face, not a fallback")
+
+        val word = "Hamburg"
+        val style = resolver.resolveTextStyle("Embedded Face", TextStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold))
+        val layout = MagicTextV2TestSupport.createMeasurer().measure(AnnotatedString(word), style)
+        val certifier = resolver.certifyParagraphCharacterSafety(
+            paragraph = AnnotatedString(word),
+            baseStyle = style,
+            effectiveConfig = EffectiveFontFeatureConfig.CharacterForcedOff,
+            isLayoutLtrAtOffset = { offset ->
+                val at = offset.coerceIn(0, word.length - 1)
+                layout.getParagraphDirection(at) == ResolvedTextDirection.Ltr && layout.getBidiRunDirection(at) == ResolvedTextDirection.Ltr
+            },
+        )
+        assertTrue(certifier.isWordRangeSafe(0, word.length), "Condition 1 certifies text in the embedded face: ${certifier.paragraphRefusedReason}")
     }
 
     @Test
