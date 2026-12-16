@@ -42,6 +42,7 @@ import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsState
 import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsSuggestions
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
@@ -94,7 +95,8 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     var offline by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val suggester = remember(sheets) { sheets.suggester() }
-    val document = sheets.store.document
+    // A deck with no themes entry draws with an implicit theme; the previews set fonts in a concrete copy of it.
+    val document = DocumentThemeResolver.withConcreteTheme(sheets.store.document, sheets.themeName)
     val source = sheets.source
 
     LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source?.isOffline() == true } }
@@ -353,15 +355,14 @@ private fun Audition(
     modifier: Modifier,
 ) {
     val (slideId, beat) = sheets.currentSlide()
-    val preview = remember(document, slideId, roles, faces, sheets.themeName) {
-        if (FontSheetPreviewDocuments.isReady(document, roles, faces)) {
-            FontSheetPreviewDocuments.audition(document, slideId, roles, faces, sheets.themeName)
-        } else {
-            null
-        }
+    val ready = remember(document, roles, faces) { FontSheetPreviewDocuments.isReady(document, roles, faces) }
+    val preview = remember(document, slideId, roles, faces, sheets.themeName, ready) {
+        if (ready) FontSheetPreviewDocuments.audition(document, slideId, roles, faces, sheets.themeName) else null
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FontSheetSlidePreview(preview, config, beat, modifier = Modifier.fillMaxWidth().testTag(FontSheetTags.PAIR_AUDITION))
+        // Fonts that are loaded but cannot be set in this deck's theme get a message, never the old fonts.
+        if (ready && preview == null) InfoLine("Studio cannot preview these fonts in this deck's theme.", FontSheetTags.PAIR_AUDITION + "-failed")
         Text(
             FontRole.entries.joinToString("   ") { "${it.name}: ${roles[it].orEmpty()}" },
             style = inspectorBodyStyle(),

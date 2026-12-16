@@ -33,7 +33,8 @@ object FontSheetPreviewDocuments {
      * in [roles] set to its font in the theme [themeName]. When that slide does not show text in all
      * three roles, the audition is the [sample] slide instead, so the author always sees Display, Body
      * and Code text. A role whose font the deck does not declare and [faces] does not hold keeps the
-     * deck's font, so a font that is still loading never breaks the render.
+     * deck's font, so a font that is still loading never breaks the render. Returns `null` when the
+     * fonts cannot be set in that theme, so the sheet never shows a preview in the wrong fonts.
      */
     fun audition(
         document: DeckDocument,
@@ -41,7 +42,7 @@ object FontSheetPreviewDocuments {
         roles: Map<FontRole, String>,
         faces: Map<String, List<DeckFontDeclaration>>,
         themeName: String?,
-    ): DeckDocument {
+    ): DeckDocument? {
         val slide = document.slides.firstOrNull { it.id == slideId } ?: document.slides.firstOrNull()
         if (slide == null || !showsAllRoles(slide)) return sample(document, roles, faces, themeName)
         return withRoles(document.copy(slides = listOf(slide)), roles, faces, themeName)
@@ -68,14 +69,15 @@ object FontSheetPreviewDocuments {
     /**
      * [document]'s theme and fonts with one sample slide that shows a title, body text and code. The
      * body and code lines are set larger than a slide's usual text, so that small thumbnails still
-     * show the shapes of their fonts.
+     * show the shapes of their fonts. Returns `null` when the fonts cannot be set in the theme
+     * [themeName], which must exist in [document].
      */
     fun sample(
         document: DeckDocument,
         roles: Map<FontRole, String>,
         faces: Map<String, List<DeckFontDeclaration>>,
         themeName: String?,
-    ): DeckDocument {
+    ): DeckDocument? {
         val w = document.stage.width.toDouble()
         val h = document.stage.height.toDouble()
         val margin = w * 0.08
@@ -108,17 +110,21 @@ object FontSheetPreviewDocuments {
         roles: Map<FontRole, String>,
         faces: Map<String, List<DeckFontDeclaration>>,
         themeName: String?,
-    ): DeckDocument {
+    ): DeckDocument? {
         val declared = DeckFontFamilyChoices.declaredFamilies(document.fonts)
         val needed = faces.filterKeys { family ->
             !DeckFontFamilyChoices.isDeclared(family, declared) && roles.values.any { DeckFontFamilyChoices.sameFamily(it, family) }
         }
         val known = declared + needed.keys
         val usable = roles.mapNotNull { (role, family) ->
-            val name = known.firstOrNull { DeckFontFamilyChoices.sameFamily(it, family) } ?: return@mapNotNull null
+            val name = DeckFontFamilyChoices.declaredName(family, known) ?: return@mapNotNull null
             role to name
         }.toMap()
-        // A preview never fails: a deck without a theme to edit shows its own fonts.
-        return runCatching { GoogleFontDeckEdit.apply(document, needed, usable, themeName) }.getOrDefault(document)
+        // A deck the fonts cannot be set in gets no preview, never a preview in its old fonts.
+        return try {
+            GoogleFontDeckEdit.apply(document, needed, usable, themeName)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
 }

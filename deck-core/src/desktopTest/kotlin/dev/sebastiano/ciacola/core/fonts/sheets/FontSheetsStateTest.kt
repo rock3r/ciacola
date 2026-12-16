@@ -188,7 +188,7 @@ class FontSheetsStateTest {
         assertTrue(FontSheetPreviewDocuments.isReady(document, roles, faces))
         assertFalse(FontSheetPreviewDocuments.isReady(document, roles, emptyMap()))
 
-        val sample = FontSheetPreviewDocuments.sample(document, roles, faces, themeName = null)
+        val sample = checkNotNull(FontSheetPreviewDocuments.sample(document, roles, faces, themeName = null))
         assertEquals(listOf(FontSheetPreviewDocuments.SAMPLE_SLIDE_ID), sample.slides.map { it.id })
         assertEquals(3, sample.slides.single().nodes.size)
         assertTrue(sample.fonts.any { it.family == "Fraunces" })
@@ -205,7 +205,7 @@ class FontSheetsStateTest {
         val roles = mapOf(FontRole.Display to "Fraunces", FontRole.Body to "Inter", FontRole.Code to "Inter")
 
         // Slide "b" has no text, so the audition falls back to the sample slide.
-        val fallback = FontSheetPreviewDocuments.audition(SAMPLE_DECK, "b", roles, faces, themeName = null)
+        val fallback = checkNotNull(FontSheetPreviewDocuments.audition(SAMPLE_DECK, "b", roles, faces, themeName = null))
         assertEquals(listOf(FontSheetPreviewDocuments.SAMPLE_SLIDE_ID), fallback.slides.map { it.id })
         assertEquals(SAMPLE_DECK.fonts.size + 1, fallback.fonts.size)
 
@@ -221,9 +221,28 @@ class FontSheetsStateTest {
         assertTrue(FontSheetPreviewDocuments.showsAllRoles(full))
         assertFalse(FontSheetPreviewDocuments.showsAllRoles(full.copy(nodes = full.nodes.dropLast(1))))
         val deck = SAMPLE_DECK.copy(slides = SAMPLE_DECK.slides + full)
-        val audition = FontSheetPreviewDocuments.audition(deck, "full", roles, faces, themeName = null)
+        val audition = checkNotNull(FontSheetPreviewDocuments.audition(deck, "full", roles, faces, themeName = null))
         assertEquals(listOf("full"), audition.slides.map { it.id })
         assertEquals("Fraunces", audition.themes.values.single().typography["heading"]?.font)
+    }
+
+    @Test
+    fun `a preview the fonts cannot be set in is null, never the deck's old fonts`() {
+        val faces = mapOf("Fraunces" to listOf(DeckFontDeclaration(family = "Fraunces", src = "fonts/fraunces/Fraunces.ttf")))
+        val roles = mapOf(FontRole.Display to "Fraunces", FontRole.Body to "Inter", FontRole.Code to "Inter")
+        assertNull(FontSheetPreviewDocuments.sample(SAMPLE_DECK, roles, faces, themeName = "no-such-theme"))
+        assertNull(FontSheetPreviewDocuments.audition(SAMPLE_DECK.copy(themes = emptyMap(), defaultTheme = null), "a", roles, faces, themeName = null))
+    }
+
+    @Test
+    fun `the apply plan writes the deck's own spelling of a declared family`() {
+        val roles = mapOf(FontRole.Display to "inter", FontRole.Body to "Inter", FontRole.Code to "JetBrains Mono")
+        val plan = PairFontsApplyPlan.of(roles, declaredFamilies = listOf("Inter", "JetBrainsMono"), catalog = catalog)
+        assertEquals(mapOf(FontRole.Display to "Inter", FontRole.Body to "Inter", FontRole.Code to "JetBrainsMono"), plan.roles)
+        assertTrue(plan.download.isEmpty() && plan.builtIn.isEmpty(), plan.toString())
+        // A catalog family takes the catalog's spelling, which its downloaded declarations use.
+        val fraunces = PairFontsApplyPlan.of(mapOf(FontRole.Display to "fraunces"), declaredFamilies = emptyList(), catalog = catalog)
+        assertEquals("Fraunces", fraunces.roles[FontRole.Display])
     }
 
     private companion object {

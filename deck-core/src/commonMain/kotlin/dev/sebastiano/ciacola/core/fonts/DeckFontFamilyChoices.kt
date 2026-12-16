@@ -98,6 +98,13 @@ object DeckFontFamilyChoices {
      */
     fun sameFamily(a: String, b: String): Boolean = normalize(a) == normalize(b)
 
+    /**
+     * The exact spelling in [declaredFamilies] of [family], as the deck's font resolver matches names,
+     * or `null` when the deck does not declare it. Edits must write this spelling: the deck checks
+     * font names exactly when it loads.
+     */
+    fun declaredName(family: String, declaredFamilies: List<String>): String? = declaredFamilies.firstOrNull { sameFamily(it, family) }
+
     /** Whether [family] names one of [declaredFamilies], as the deck's font resolver matches names. */
     fun isDeclared(family: String, declaredFamilies: List<String>): Boolean = declaredFamilies.any { sameFamily(it, family) }
 

@@ -128,26 +128,32 @@ data class PairFontsApplyPlan(
         /**
          * The plan for [kit]: a family that the deck declares needs nothing; a bundled family is
          * declared from the bundled files; any other family comes from [catalog]. A family that is
-         * in none of them throws [IllegalArgumentException].
+         * in none of them throws [IllegalArgumentException]. Each role in [roles] uses the exact
+         * spelling it will have in the deck: the deck's own, the bundled one, or the catalog's.
          */
         fun of(kit: Map<FontRole, String>, declaredFamilies: List<String>, catalog: GoogleFontsCatalog): PairFontsApplyPlan {
             val download = LinkedHashMap<String, GoogleFontFamily>()
             val builtIn = LinkedHashMap<String, List<DeckFontDeclaration>>()
+            val names = LinkedHashMap<String, String>()
             for (family in kit.values.distinct()) {
-                if (DeckFontFamilyChoices.isDeclared(family, declaredFamilies)) continue
+                val declared = DeckFontFamilyChoices.declaredName(family, declaredFamilies)
+                if (declared != null) {
+                    names[family] = declared
+                    continue
+                }
                 val bundled = BundledFontCatalog.AllBundled.filter {
                     it.role != DeckFontDeclaration.ROLE_EMOJI && DeckFontFamilyChoices.sameFamily(it.family, family)
                 }
                 if (bundled.isNotEmpty()) {
                     builtIn[bundled.first().family] = bundled
+                    names[family] = bundled.first().family
                     continue
                 }
                 val entry = requireNotNull(catalog.family(family)) { "The font \"$family\" is not in the deck or the Google Fonts catalog." }
                 download[entry.key] = entry
+                names[family] = entry.family
             }
-            // A bundled family's declarations spell its name the bundled way; the theme roles follow.
-            val roles = kit.mapValues { (_, family) -> builtIn.keys.firstOrNull { DeckFontFamilyChoices.sameFamily(it, family) } ?: family }
-            return PairFontsApplyPlan(roles, download.values.toList(), builtIn)
+            return PairFontsApplyPlan(kit.mapValues { (_, family) -> names.getValue(family) }, download.values.toList(), builtIn)
         }
     }
 }

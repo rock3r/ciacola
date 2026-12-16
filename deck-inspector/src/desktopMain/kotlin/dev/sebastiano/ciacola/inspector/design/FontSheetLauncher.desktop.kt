@@ -42,13 +42,11 @@ fun DocumentThemeInspectorController.fontSheetTarget(role: String): FontSheetTar
         pairRole = pairRoleOfTypography(role),
         applyLabel = { family -> "Add font “$family” to ${humanizeTokenKey(role)}" },
         apply = { doc, family ->
-            val theme = doc.themes[themeName] ?: DocumentThemeResolver.resolveThemeSpec(doc, themeName)
+            val concrete = DocumentThemeResolver.withConcreteTheme(doc, themeName)
+            val theme = concrete.themes.getValue(themeName)
             val typography = LinkedHashMap(theme.typography)
             typography[role] = (theme.typography[role] ?: TextStyleOverride()).copy(font = family)
-            doc.copy(
-                themes = LinkedHashMap(doc.themes).apply { put(themeName, theme.copy(typography = typography)) },
-                defaultTheme = doc.defaultTheme ?: themeName,
-            )
+            concrete.copy(themes = LinkedHashMap(concrete.themes).apply { put(themeName, theme.copy(typography = typography)) })
         },
     )
 }

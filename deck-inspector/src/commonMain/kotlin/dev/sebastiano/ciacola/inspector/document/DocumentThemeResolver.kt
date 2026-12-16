@@ -95,6 +95,19 @@ object DocumentThemeResolver {
         return document.themes[key] ?: DeckThemeSpec(preset = if (key.contains("light", ignoreCase = true)) "keynoteLight" else "stageDark")
     }
 
+    /**
+     * [document] with the theme [themeName] written into `themes`, so an edit can change it. A deck
+     * with no `themes` entry draws with an implicit theme; this makes that theme concrete, with the
+     * same look, and makes it the default when the deck has none.
+     */
+    fun withConcreteTheme(document: DeckDocument, themeName: String): DeckDocument {
+        if (themeName in document.themes) return document
+        return document.copy(
+            themes = LinkedHashMap(document.themes).apply { put(themeName, resolveThemeSpec(document, themeName)) },
+            defaultTheme = document.defaultTheme ?: themeName,
+        )
+    }
+
     fun baseColorsForPreset(preset: String): DeckColors =
         if (isLightThemePreset(preset)) DeckThemes.KeynoteLightColors else DeckThemes.StageDarkColors
 

@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.core.fonts.sheets.PairFontsApplyPlan
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -104,12 +105,24 @@ internal suspend fun StudioFontSheets.usePairing(
             runInterruptible(Dispatchers.IO) { prepared = source.prepareFamilies(plan.download, onProgress) }
         }
         val declarations = plan.builtIn + prepared?.declarations.orEmpty()
-        committed = editOrThrow(USE_PAIRING_LABEL) { doc -> GoogleFontDeckEdit.apply(doc, declarations, plan.roles, theme) }
+        committed = editOrThrow(USE_PAIRING_LABEL) { doc -> usePairingEdit(doc, declarations, plan.roles, theme) }
         return committed
     } finally {
         if (!committed) prepared?.discard()
     }
 }
+
+/**
+ * The edit that Use pairing makes: [declarations] added and [roles] set in the theme [themeName].
+ * A deck with no `themes` entry draws with an implicit theme; this writes that theme out first, in
+ * the same edit, so one undo takes both back.
+ */
+internal fun usePairingEdit(
+    document: DeckDocument,
+    declarations: Map<String, List<DeckFontDeclaration>>,
+    roles: Map<FontRole, String>,
+    themeName: String,
+): DeckDocument = GoogleFontDeckEdit.apply(DocumentThemeResolver.withConcreteTheme(document, themeName), declarations, roles, themeName)
 
 /** The undo label of Use pairing. */
 internal const val USE_PAIRING_LABEL: String = "Use font pairing"
