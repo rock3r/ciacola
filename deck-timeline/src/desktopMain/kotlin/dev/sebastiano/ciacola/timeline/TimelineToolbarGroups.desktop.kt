@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Modifier
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
 import org.jetbrains.jewel.ui.component.styling.SplitButtonStyle
 import org.jetbrains.jewel.ui.component.styling.ButtonStyle
@@ -77,7 +78,7 @@ internal fun TimelinePlaybackToggles(controller: DocumentTimelineController) {
             contentDescription = TimelineToolbarLabels.KeepOnSlide,
             value = slideOnly,
             onValueChange = { controller.playCurrentSlideOnly = it },
-            modifier = Modifier.testTag("ciacola-timeline-this-slide-only"),
+            modifier = Modifier.testTag("ciacola-timeline-this-slide-only").clipDisabledFilter(),
             tooltip = { ShortcutTooltipContent(TimelineToolbarLabels.KeepOnSlide, null, TimelineToolbarLabels.KeepOnSlideDetail) },
         )
         val loops = controller.previewLoopsLive
@@ -86,7 +87,7 @@ internal fun TimelinePlaybackToggles(controller: DocumentTimelineController) {
             contentDescription = TimelineToolbarLabels.PreviewLoops,
             value = loops,
             onValueChange = { controller.previewLoopsLive = it },
-            modifier = Modifier.testTag("ciacola-timeline-preview-loops"),
+            modifier = Modifier.testTag("ciacola-timeline-preview-loops").clipDisabledFilter(),
             tooltip = { ShortcutTooltipContent(TimelineToolbarLabels.PreviewLoops, null, TimelineToolbarLabels.PreviewLoopsDetail) },
         )
     }
@@ -169,7 +170,7 @@ internal fun TimelineFitSplitButton(
             onClick = onFitScope,
             style = rememberToolbarSplitButtonStyle(),
             textStyle = studioLabelStyle(),
-            modifier = Modifier.testTag("ciacola-doc-timeline-fit-all"),
+            modifier = Modifier.testTag("ciacola-doc-timeline-fit-all").clipDisabledFilter(),
             content = { Text(TimelineToolbarLabels.Fit, maxLines = 1, softWrap = false) },
             menuContent = {
                 selectableItem(selected = false, onClick = onFitSlide) {

@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
@@ -216,7 +217,7 @@ internal fun DocumentTextSection(
                 key = AllIconsKeys.Actions.Edit,
                 contentDescription = "Edit on stage",
                 onClick = { controller.startInlineTextEdit(node.id) },
-                modifier = Modifier.testTag("ciacola-doc-text-inline-edit-button"),
+                modifier = Modifier.testTag("ciacola-doc-text-inline-edit-button").clipDisabledFilter(),
                 tooltip = { Text("Edit on stage") },
             )
         },

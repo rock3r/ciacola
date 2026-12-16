@@ -122,6 +122,10 @@ Jewel equivalent. It needs no display and runs in seconds.
   above. The reason needs at least 20 characters. A marker that covers nothing also fails.
 - **Baseline:** `config/jewel-first-baseline.txt` lists old violations as `path:API`. It may only shrink: an entry with
   no matching violation fails the check, so delete the line when you migrate the file. Never add entries for new code.
+- **Disabled filter clip:** a disabled Jewel icon button, `ActionButton`, split button or `Dropdown` greys itself
+  with an SkSL filter that Skia runs over the whole clip. Without a clip around the control that is the whole window,
+  every frame, which is very slow with software rendering. Every Studio call of these controls must put
+  `.clipDisabledFilter()` (deck-core `ui/`) in its `modifier` argument; `DisabledFilterClipCheckTest` enforces it.
 
 ## Esc, Tab and Focus Rule (decided in #513)
 

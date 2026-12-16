@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
 import dev.sebastiano.ciacola.ui.numberScrubLabel
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -292,7 +293,7 @@ private fun ElementAnimationsSection(
                     contentDescription = "Add animation",
                     enabled = !readOnly && node != null,
                     onClick = { headerAddMenuOpen = !headerAddMenuOpen },
-                    modifier = Modifier.testTag("ciacola-animate-add-button"),
+                    modifier = Modifier.testTag("ciacola-animate-add-button").clipDisabledFilter(),
                     tooltip = {
                         ShortcutTooltipContent("Add animation", shortcutText(StageEditingShortcuts.AddAnimation))
                     },
@@ -498,7 +499,7 @@ private fun ElementBuildsList(
                         contentDescription = "Remove animation",
                         enabled = !readOnly,
                         onClick = { controller.deleteBuild(slideId, nodeId, idx) },
-                        modifier = Modifier.size(24.dp).testTag("ciacola-animate-build-row-remove-$idx"),
+                        modifier = Modifier.size(24.dp).testTag("ciacola-animate-build-row-remove-$idx").clipDisabledFilter(),
                     )
                 }
                 Box {
@@ -508,7 +509,7 @@ private fun ElementBuildsList(
                             contentDescription = "Animation actions",
                             enabled = !readOnly,
                             onClick = { rowMenuOpen = !rowMenuOpen },
-                            modifier = Modifier.size(24.dp).testTag("ciacola-animate-build-row-menu-$idx"),
+                            modifier = Modifier.size(24.dp).testTag("ciacola-animate-build-row-menu-$idx").clipDisabledFilter(),
                         )
                     }
                     if (rowMenuOpen) {
@@ -685,7 +686,7 @@ internal fun SectionOverflowMenu(tag: String, items: List<Triple<String, String,
                 key = AllIconsKeys.General.Ellipsis,
                 contentDescription = "More actions",
                 onClick = { open = !open },
-                modifier = Modifier.size(24.dp).testTag("ciacola-animate-overflow-$tag"),
+                modifier = Modifier.size(24.dp).testTag("ciacola-animate-overflow-$tag").clipDisabledFilter(),
             )
         }
         if (open) {

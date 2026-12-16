@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.ScrollWheel
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
@@ -241,13 +242,18 @@ class TimelineScrollZoomAndScrubTest {
         val afterTrackHorizWheel = controller.viewport.scrollX(TimelineSurface.Docked)
         assertTrue(afterTrackHorizWheel > afterHorizWheel, "Expected horizontal wheel on tracks to scroll right")
 
-        // 3. Shift + vertical scroll scrolls horizontally.
-        onRoot().performKeyInput { keyDown(Key.ShiftLeft) }
+        // 3. Shift + vertical scroll scrolls horizontally. The keys go to the panel, not onRoot():
+        // the pointer rests on a track bar, so the bar's hover tooltip may already be open as a
+        // second root.
+        val panelKeyInput: (KeyInjectionScope.() -> Unit) -> Unit = { block ->
+            onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true).performKeyInput(block)
+        }
+        panelKeyInput { keyDown(Key.ShiftLeft) }
         onNodeWithTag("ciacola-doc-timeline-ruler", useUnmergedTree = true).performMouseInput {
             moveTo(center)
             scroll(-1.5f, ScrollWheel.Vertical)
         }
-        onRoot().performKeyInput { keyUp(Key.ShiftLeft) }
+        panelKeyInput { keyUp(Key.ShiftLeft) }
         waitForIdle()
         val afterShiftScroll = controller.viewport.scrollX(TimelineSurface.Docked)
         assertTrue(afterShiftScroll < afterTrackHorizWheel, "Expected Shift+scroll left to decrease scrollX")
@@ -272,12 +278,12 @@ class TimelineScrollZoomAndScrubTest {
         val dpBeforeZoom = controller.viewport.dpPerMs
         val timeUnderCursorBefore = controller.viewport.timeForX(localAnchorX, TimelineSurface.Docked)
 
-        onRoot().performKeyInput { keyDown(Key.AltLeft) }
+        panelKeyInput { keyDown(Key.AltLeft) }
         onNodeWithTag("ciacola-doc-timeline-ruler", useUnmergedTree = true).performMouseInput {
             moveTo(Offset(localAnchorX, rulerBounds.height / 2f))
             scroll(-3f, ScrollWheel.Vertical)
         }
-        onRoot().performKeyInput { keyUp(Key.AltLeft) }
+        panelKeyInput { keyUp(Key.AltLeft) }
         waitForIdle()
 
         val dpAfterZoom = controller.viewport.dpPerMs
@@ -300,12 +306,12 @@ class TimelineScrollZoomAndScrubTest {
         val dpBeforeCtrlZoom = controller.viewport.dpPerMs
         val ctrlAnchorX = rulerBounds.width * 0.6f
         val timeBeforeCtrl = controller.viewport.timeForX(ctrlAnchorX, TimelineSurface.Docked)
-        onRoot().performKeyInput { keyDown(Key.CtrlLeft) }
+        panelKeyInput { keyDown(Key.CtrlLeft) }
         onNodeWithTag("ciacola-doc-timeline-ruler", useUnmergedTree = true).performMouseInput {
             moveTo(Offset(ctrlAnchorX, rulerBounds.height / 2f))
             scroll(-2f, ScrollWheel.Vertical)
         }
-        onRoot().performKeyInput { keyUp(Key.CtrlLeft) }
+        panelKeyInput { keyUp(Key.CtrlLeft) }
         waitForIdle()
         assertTrue(controller.viewport.dpPerMs > dpBeforeCtrlZoom, "Ctrl+scroll up must zoom in")
         assertEquals(

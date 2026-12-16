@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.InspectorTooltip
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.SelectableIconActionButton
 import org.jetbrains.jewel.ui.icon.IconKey
@@ -85,7 +86,7 @@ internal fun InspectorToolbarIconButton(
                 key = key,
                 contentDescription = tooltip,
                 onClick = onClick,
-                modifier = buttonModifier,
+                modifier = buttonModifier.clipDisabledFilter(),
                 enabled = enabled,
                 focusable = false,
                 colorFilter = colorFilter,
@@ -96,7 +97,7 @@ internal fun InspectorToolbarIconButton(
                 contentDescription = tooltip,
                 selected = selected,
                 onClick = onClick,
-                modifier = buttonModifier,
+                modifier = buttonModifier.clipDisabledFilter(),
                 enabled = enabled,
                 focusable = false,
                 colorFilter = colorFilter,

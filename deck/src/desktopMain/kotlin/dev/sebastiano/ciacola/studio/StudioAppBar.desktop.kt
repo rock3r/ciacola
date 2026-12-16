@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.ui.automationHandle
 import dev.bnorm.storyboard.easel.isEnterKey
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.ui.component.IconActionButton
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
@@ -31,8 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -281,7 +280,7 @@ fun StudioAppBar(
                         key = AllIconsKeys.Graph.Grid,
                         contentDescription = "Show overview",
                         onClick = onToggleOverview,
-                        modifier = Modifier.testTag("ciacola-app-bar-overview"),
+                        modifier = Modifier.testTag("ciacola-app-bar-overview").clipDisabledFilter(),
                         tooltip = {
                             ShortcutTooltipContent("Show overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
                         },
@@ -454,7 +453,7 @@ private fun AppBarSlotContent(
                 contentDescription = description,
                 value = model.inspectorVisible,
                 onValueChange = { actions.onToggleInspector() },
-                modifier = Modifier.testTag("ciacola-app-bar-inspector"),
+                modifier = Modifier.testTag("ciacola-app-bar-inspector").clipDisabledFilter(),
                 tooltip = { ShortcutTooltipContent(description, keymap.shortcutText(StudioActions.Inspector)) },
             )
         }
@@ -757,7 +756,6 @@ internal fun AppBarButton(
 ) {
     val activation = rememberPointerActivationTracker(onRestoreStageFocus)
     val modifier = Modifier
-        .clipDrawingToBounds()
         .trackPointerActivation(activation)
         .height(AppBarButtonHeight)
         .semantics { contentDescription = tooltip }
@@ -765,30 +763,15 @@ internal fun AppBarButton(
     val activate = { activation.run(onClick, onRestoreStageFocus, restoreFocusBeforeClick) }
     ShortcutTooltip(tooltip, shortcut, detail = disabledReason.takeUnless { enabled }, enabled = showTooltip) {
         if (toggled != null) {
-            ToggleableIconButton(value = toggled, onValueChange = { activate() }, modifier = modifier, enabled = enabled) {
+            ToggleableIconButton(value = toggled, onValueChange = { activate() }, modifier = modifier.clipDisabledFilter(), enabled = enabled) {
                 AppBarButtonContent(icon, label)
             }
         } else {
-            ActionButton(onClick = activate, modifier = modifier, enabled = enabled, contentPadding = PaddingValues()) {
+            ActionButton(onClick = activate, modifier = modifier.clipDisabledFilter(), enabled = enabled, contentPadding = PaddingValues()) {
                 AppBarButtonContent(icon, label)
             }
         }
     }
-}
-
-/**
- * Clips everything drawn inside this element to its bounds, without a graphics layer.
- *
- * A disabled Jewel button greys its content with an SkSL image filter on a saved layer. Skia cannot
- * tell that this filter leaves transparent pixels transparent, so it runs the filter over the whole
- * clip, which is the whole window unless something clips it. With GPU rendering that costs little.
- * With software rendering (Linux and Windows machines without a usable GPU, and the packaging CI
- * runners) each disabled App Bar button ran the filter over every window pixel on every frame. That
- * doubled the Studio frame time and made the AOT training run time out. The clip keeps the filter
- * to the button.
- */
-internal fun Modifier.clipDrawingToBounds(): Modifier = drawWithContent {
-    clipRect { this@drawWithContent.drawContent() }
 }
 
 /** The App Bar buttons' height: a 16dp icon with Jewel's toolbar padding. */

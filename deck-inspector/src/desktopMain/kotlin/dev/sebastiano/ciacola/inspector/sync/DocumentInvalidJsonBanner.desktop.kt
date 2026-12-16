@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocumentIssue
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -244,7 +245,7 @@ internal fun InvalidJsonDetailsContent(
                     key = AllIconsKeys.Actions.Copy,
                     contentDescription = InvalidJsonBannerLabels.COPY_TOOLTIP,
                     onClick = sendReport,
-                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_COPY_FOR_AGENT),
+                    modifier = Modifier.testTag(InvalidJsonBannerTestTags.BTN_COPY_FOR_AGENT).clipDisabledFilter(),
                     tooltip = { Text(InvalidJsonBannerLabels.COPY_TOOLTIP) },
                 )
             }

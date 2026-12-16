@@ -78,7 +78,8 @@ fun DisclosureGroupHeader(
                 // The header already toggles and takes focus; one Tab stop per group.
                 modifier = Modifier
                     .focusProperties { canFocus = false }
-                    .then(if (chevronTestTag != null) Modifier.testTag(chevronTestTag) else Modifier),
+                    .then(if (chevronTestTag != null) Modifier.testTag(chevronTestTag) else Modifier)
+                    .clipDisabledFilter(),
             )
         },
         // GroupHeader sizes its end slot to the title's line; a 24dp control keeps its own height.

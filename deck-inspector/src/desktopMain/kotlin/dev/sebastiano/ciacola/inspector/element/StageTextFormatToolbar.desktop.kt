@@ -61,6 +61,7 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorPickerButton
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
@@ -369,7 +370,7 @@ internal fun StageTextFormatToolbar(
                         contentDescription = "More text formats",
                         onClick = { state.openPicker = if (state.openPicker == TextToolbarPicker.Overflow) null else TextToolbarPicker.Overflow },
                         focusable = false,
-                        modifier = Modifier.size(ToggleSize).testTag("ciacola-text-toolbar-more"),
+                        modifier = Modifier.size(ToggleSize).testTag("ciacola-text-toolbar-more").clipDisabledFilter(),
                         tooltip = { Text("More text formats") },
                     )
                     // The More menu lists the pickers that did not fit; each one opens its own list here.
@@ -559,7 +560,8 @@ private fun ToggleButton(toggle: TextFormatToggle, formatState: FormatState, mod
             .height(ToggleSize)
             .then(if (formatState == FormatState.Mixed) Modifier.mixedMark(mixedColor) else Modifier)
             .semantics { stateDescription = formatState.name }
-            .testTag(tag),
+            .testTag(tag)
+            .clipDisabledFilter(),
         tooltip = { ShortcutTooltipContent(name, toggle.action()?.let(StudioKeymap.Default::shortcutText)) },
     )
 }

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.controlClickText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -272,7 +273,7 @@ private fun HudToggle(
         ToggleableIconButton(
             value = value,
             onValueChange = { onToggle() },
-            modifier = Modifier.testTag(testTag),
+            modifier = Modifier.testTag(testTag).clipDisabledFilter(),
         ) {
             HudButtonContent(icon, label)
         }
@@ -296,7 +297,8 @@ private fun HudStatusButton(
             onClick = onClick,
             modifier = Modifier
                 .then(if (accessibleName != null) Modifier.semantics { contentDescription = accessibleName } else Modifier)
-                .testTag(testTag),
+                .testTag(testTag)
+                .clipDisabledFilter(),
         ) {
             HudButtonContent(icon, text, textColor)
         }

@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.numberScrubLabel
 import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
 import org.jetbrains.jewel.ui.component.IconActionButton
@@ -142,7 +143,7 @@ private fun ChangePropertyRow(
             contentDescription = "Remove ${property.label}",
             enabled = enabled,
             onClick = onRemove,
-            modifier = Modifier.size(24.dp).testTag("ciacola-change-prop-${property.id}-remove"),
+            modifier = Modifier.size(24.dp).testTag("ciacola-change-prop-${property.id}-remove").clipDisabledFilter(),
             tooltip = { Text("Remove ${property.label} from this animation") },
         )
     }

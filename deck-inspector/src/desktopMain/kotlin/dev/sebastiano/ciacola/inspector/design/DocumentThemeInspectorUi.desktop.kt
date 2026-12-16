@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.design
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
@@ -781,7 +782,7 @@ private fun ThemePalettesEditorSection(
                 contentDescription = "Add palette",
                 onClick = { controller.addPalette("palette-${paletteNames.size + 1}") },
                 enabled = !controller.store.isReadOnly,
-                modifier = Modifier.testTag("ciacola-doc-palette-add"),
+                modifier = Modifier.testTag("ciacola-doc-palette-add").clipDisabledFilter(),
                 tooltip = { Text("Add a slide palette") },
             )
         },

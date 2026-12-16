@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -544,7 +545,7 @@ private fun ComposerPopupHeader(
             )
         }
         Tooltip(tooltip = { ShortcutTooltipContent("Cancel comment", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) }) {
-            IconButton(onClick = onClose, modifier = Modifier.size(20.dp).focusRequester(closeFocus)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(20.dp).focusRequester(closeFocus).clipDisabledFilter()) {
                 Icon(
                     key = AllIconsKeys.General.Close,
                     contentDescription = "Cancel comment",
@@ -755,6 +756,7 @@ internal fun AnchoredSelectedPinPopup(
                             key = AllIconsKeys.General.Close,
                             contentDescription = "Close",
                             onClick = { onClose(false) },
+                            modifier = Modifier.clipDisabledFilter(),
                             tooltip = { ShortcutTooltipContent("Close", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) },
                         )
                     }
@@ -846,7 +848,7 @@ internal fun ReviewActionsMenuButton(actions: List<PinAction>, onAction: (PinAct
             key = AllIconsKeys.Actions.More,
             contentDescription = "More actions",
             onClick = { expanded = !expanded },
-            modifier = Modifier.testTag("ciacola-review-pin-more$tagSuffix"),
+            modifier = Modifier.testTag("ciacola-review-pin-more$tagSuffix").clipDisabledFilter(),
             tooltip = { Text("More actions") },
         )
         if (expanded) {
@@ -909,7 +911,8 @@ internal fun CopyPromptForAgentButton(
         },
         modifier = modifier
             .semantics { contentDescription = if (copied) "Copied agent prompt" else tooltipText }
-            .testTag(testTag),
+            .testTag(testTag)
+            .clipDisabledFilter(),
         tooltip = { Text(if (copied) "Copied" else tooltipText) },
     )
 }

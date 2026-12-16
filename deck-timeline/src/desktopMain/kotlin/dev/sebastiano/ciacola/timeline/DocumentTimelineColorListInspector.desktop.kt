@@ -39,6 +39,7 @@ import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -218,7 +219,7 @@ private fun ColorListEntryRow(
             contentDescription = "Move $label up",
             enabled = enabled && index > 0,
             onClick = { onMove(-1) },
-            modifier = Modifier.size(24.dp).testTag("$tag-up"),
+            modifier = Modifier.size(24.dp).testTag("$tag-up").clipDisabledFilter(),
             tooltip = { Text("Move up") },
         )
         IconActionButton(
@@ -226,7 +227,7 @@ private fun ColorListEntryRow(
             contentDescription = "Move $label down",
             enabled = enabled && index < count - 1,
             onClick = { onMove(1) },
-            modifier = Modifier.size(24.dp).testTag("$tag-down"),
+            modifier = Modifier.size(24.dp).testTag("$tag-down").clipDisabledFilter(),
             tooltip = { Text("Move down") },
         )
         IconActionButton(
@@ -234,7 +235,7 @@ private fun ColorListEntryRow(
             contentDescription = "Remove $label",
             enabled = enabled && count > minCount,
             onClick = onRemove,
-            modifier = Modifier.size(24.dp).testTag("$tag-remove"),
+            modifier = Modifier.size(24.dp).testTag("$tag-remove").clipDisabledFilter(),
             tooltip = { Text(if (count > minCount) "Remove color" else "Needs at least $minCount colors") },
         )
     }

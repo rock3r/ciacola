@@ -55,6 +55,7 @@ import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.sanitizeDeckId
 import dev.sebastiano.ciacola.ui.InspectorSectionState
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.studio.warmup.WarmUpNoticePosition
@@ -491,7 +492,8 @@ fun DeckSwitcherDropdown(
                     .testTag("ciacola-deck-switcher")
                     .semantics {
                         contentDescription = "Deck switcher: ${activeDeck.title}"
-                    },
+                    }
+                    .clipDisabledFilter(),
                 contentPadding = PaddingValues(horizontal = 6.dp),
             ) {
                 Row(

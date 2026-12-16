@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import dev.sebastiano.ciacola.ui.DisclosureGroupHeader
+import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
@@ -542,7 +543,7 @@ private fun LintToolbar(
                 contentDescription = label,
                 value = showingHidden,
                 onValueChange = { onToggleHidden() },
-                modifier = Modifier.testTag("ciacola-doc-lint-show-hidden"),
+                modifier = Modifier.testTag("ciacola-doc-lint-show-hidden").clipDisabledFilter(),
                 tooltip = { Text(label) },
             )
         }
@@ -788,7 +789,7 @@ private fun LintIssueRow(
                         contentDescription = "More actions for issue",
                         onClick = { menuExpanded = !menuExpanded },
                         interactionSource = moreInteraction,
-                        modifier = Modifier.testTag("ciacola-doc-lint-more-${issue.id}"),
+                        modifier = Modifier.testTag("ciacola-doc-lint-more-${issue.id}").clipDisabledFilter(),
                         tooltip = { Text("Actions") },
                     )
                 }
