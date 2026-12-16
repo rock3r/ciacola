@@ -159,6 +159,13 @@ class FontSheetsStateTest {
         assertEquals(PairFontsState.KIT_COUNT, kits.size)
         // The file calls itself Inter, but the kits keep the name the deck declares.
         assertTrue(kits.all { suggester.familiesOf(it)[FontRole.Display] == "House Sans" }, kits.map(suggester::familiesOf).toString())
+        // No label names the file's own family for the locked role.
+        val lines = kits.flatMap { kit -> kit.choices.values.flatMap { it.rationale + it.legibilityWarnings } }
+        assertTrue(lines.none { "Inter (display)" in it }, lines.toString())
+        // The apply plan keeps the declared name and downloads nothing for it.
+        val plan = PairFontsApplyPlan.of(suggester.familiesOf(kits.first()), declaredFamilies = listOf("House Sans", "Inter", "JetBrains Mono"), catalog = catalog)
+        assertEquals("House Sans", plan.roles[FontRole.Display])
+        assertTrue(plan.download.none { it.family == "Inter" }, plan.download.toString())
     }
 
     @Test

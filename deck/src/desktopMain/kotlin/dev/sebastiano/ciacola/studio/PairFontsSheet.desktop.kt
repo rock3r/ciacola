@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -320,6 +321,8 @@ private fun KitGrid(
                         modifier = Modifier
                             .width(KIT_WIDTH)
                             .border(2.dp, if (isSelected) JewelTheme.globalColors.outlines.focused else Color.Transparent, shape)
+                            // Selection follows the keyboard: Tab to a kit selects it, and its border shows it.
+                            .onFocusChanged { if (it.isFocused && !isSelected) onSelect(index) }
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onSelect(index) }
                             .semantics {
                                 this.selected = isSelected

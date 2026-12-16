@@ -9,12 +9,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
@@ -93,9 +96,12 @@ internal fun SheetPopoverButton(
                 horizontalAlignment = Alignment.Start,
                 modifier = Modifier.widthIn(min = 200.dp).testTag("$tag-popup"),
             ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The first control takes the keyboard, so the popover works without a pointer.
+                val focus = remember { FocusRequester() }
+                Column(Modifier.focusRequester(focus).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     content { open = false }
                 }
+                LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
             }
         }
     }

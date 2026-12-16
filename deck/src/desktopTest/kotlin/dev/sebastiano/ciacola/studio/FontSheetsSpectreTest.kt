@@ -246,6 +246,11 @@ class FontSheetsSpectreTest {
                 // Options: the style range and the details switch.
                 clickNode(sheet, FontSheetTags.PAIR_OPTIONS)
                 automator.waitForNode(tag = FontSheetTags.PAIR_SHOW_DETAILS, timeout = 5.seconds)
+                // The popover's first control takes the keyboard, so it works without a pointer.
+                automator.waitUntil(description = "a control in the popover holds the keyboard", timeout = 5.seconds) {
+                    val popup = automator.findOneByTestTag(FontSheetTags.PAIR_OPTIONS + "-popup")?.boundsOnScreen
+                    popup != null && automator.allNodes().any { node -> node.isFocused && node.boundsOnScreen?.let(popup::intersects) == true }
+                }
                 captureDialog(sheet, "pair-fonts-$theme-2-options")
                 clickNode(sheet, FontSheetTags.PAIR_SHOW_DETAILS)
                 inputFor(sheet).tap(KeyEvent.VK_ESCAPE)
@@ -351,16 +356,6 @@ class FontSheetsSpectreTest {
                 type(again, "lora")
                 automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "lora", timeout = 10.seconds)
 
-                // Tab reaches the active row's Pair… button, so pairing needs no pointer.
-                val pairTag = FontSheetTags.BROWSE_ROW + "lora-pair"
-                val tabs = inputFor(again)
-                repeat(12) {
-                    if (automator.findOneByTestTag(pairTag)?.isFocused == true) return@repeat
-                    tabs.tap(KeyEvent.VK_TAB)
-                    settle()
-                }
-                assertTrue(automator.findOneByTestTag(pairTag)?.isFocused == true, "Tab reaches Pair… on the active row")
-                clickNode(again, FontSheetTags.BROWSE_SEARCH)
                 inputFor(again).tap(KeyEvent.VK_ESCAPE)
                 automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "inter", timeout = 10.seconds)
                 assertTrue(onUi { again.isShowing }, "the first Esc only clears the search")
@@ -368,6 +363,27 @@ class FontSheetsSpectreTest {
                 automator.waitUntil(description = "the second Esc closes the sheet", timeout = 5.seconds) { !again.isShowing }
                 automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
                 assertFalse(onUi { studioWorkspace.fontSheets.isOpen })
+
+                // Pairing from the keyboard only: Tab reaches the active row's Pair…, a kit and Use pairing.
+                val fontsBefore = onUi { store.document.fonts }
+                onUi { studioWorkspace.fontSheets.browseGoogleFonts(elementController.textFontSheetTarget("body")) }
+                val keyboard = awaitDialog(FontSheetTags.BROWSE_TITLE)
+                type(keyboard, "lora")
+                automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "lora", timeout = 10.seconds)
+                tabTo(keyboard, FontSheetTags.BROWSE_ROW + "lora-pair")
+                inputFor(keyboard).tap(KeyEvent.VK_ENTER)
+                val pairSheet = awaitDialog(FontSheetTags.PAIR_TITLE)
+                assertEquals(ToggleableState.On, automator.waitForNode(tag = FontSheetTags.PAIR_LOCK + "body", timeout = 5.seconds).toggleableState)
+                assertTrue(awaitKits().all { "Lora" in it }, "every pairing keeps Lora")
+                tabTo(pairSheet, FontSheetTags.PAIR_KIT + "1")
+                automator.waitUntil(description = "focus selects the second kit", timeout = 5.seconds) {
+                    automator.findOneByTestTag(FontSheetTags.PAIR_KIT + "1")?.isSelected == true
+                }
+                tabTo(pairSheet, FontSheetTags.PAIR_USE)
+                inputFor(pairSheet).tap(KeyEvent.VK_ENTER)
+                automator.waitUntil(description = "the pairing is used", timeout = 20.seconds) { !pairSheet.isShowing }
+                assertEquals(USE_PAIRING_LABEL, onUi { store.undoLabel })
+                assertTrue(onUi { store.document.fonts != fontsBefore && store.document.fonts.any { it.family == "Lora" } }, "Lora is declared")
             }
         } finally {
             decks.toFile().deleteRecursively()
@@ -420,6 +436,17 @@ class FontSheetsSpectreTest {
             delay(300)
         }
         error("Design → Text → Font did not open")
+    }
+
+    /** Presses Tab in [dialog] until [tag] holds the keyboard. */
+    private suspend fun QaStudio.tabTo(dialog: ComposeDialog, tag: String) {
+        val keys = inputFor(dialog)
+        repeat(40) {
+            if (automator.findOneByTestTag(tag)?.isFocused == true) return
+            keys.tap(KeyEvent.VK_TAB)
+            settle()
+        }
+        error("Tab never reaches $tag")
     }
 
     private suspend fun QaStudio.primaryChord(keyCode: Int) {

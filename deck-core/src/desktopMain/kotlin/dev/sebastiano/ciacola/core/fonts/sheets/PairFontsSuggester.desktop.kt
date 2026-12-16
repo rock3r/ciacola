@@ -53,14 +53,29 @@ class PairFontsSuggester(
             return PairFontsSuggestions(emptyList(), error.message)
         }
         if (kits.isEmpty()) return PairFontsSuggestions(emptyList(), "No pairing fits these locks. Unlock a role or change the style range.")
-        // A locked font keeps the name the deck uses, even when its file names itself differently.
-        return PairFontsSuggestions(
-            kits.map { kit ->
-                kit.copy(
-                    choices = kit.choices.mapValues { (role, choice) ->
-                        val name = locks[role]
-                        if (choice.locked && name != null) choice.copy(candidate = choice.candidate.copy(family = name)) else choice
-                    },
+        return PairFontsSuggestions(kits.map { withDeclaredNames(it, locks) })
+    }
+
+    /**
+     * [kit] with each locked font under the name the deck declares, even when its file names itself
+     * differently (a deck may embed an Inter file as `House Sans`). The rationale and the warnings,
+     * which name partner fonts, use the declared name too, so no label shows the file's own name.
+     */
+    private fun withDeclaredNames(kit: PairingKit, locks: Map<FontRole, String>): PairingKit {
+        val renames = kit.choices.mapNotNull { (role, choice) ->
+            val declared = locks[role]
+            if (choice.locked && declared != null && choice.candidate.family != declared) choice.candidate.family to declared else null
+        }
+        if (renames.isEmpty()) return kit
+        fun rename(line: String) = renames.fold(line) { text, (from, to) -> text.replace(from, to) }
+        return kit.copy(
+            choices = kit.choices.mapValues { (role, choice) ->
+                val declared = locks[role]
+                val candidate = if (choice.locked && declared != null) choice.candidate.copy(family = declared) else choice.candidate
+                choice.copy(
+                    candidate = candidate,
+                    rationale = choice.rationale.map(::rename),
+                    legibilityWarnings = choice.legibilityWarnings.map(::rename),
                 )
             },
         )
