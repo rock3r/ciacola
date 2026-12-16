@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.toAwtImage
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
@@ -63,6 +64,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -126,7 +129,8 @@ class ScrubPathIndependenceTest {
         checkpoints: Set<Int>,
         rapidFire: Boolean,
         inSegmentInPlace: Boolean = false,
-    ) = runComposeUiTest {
+        testTimeout: Duration = 60.seconds,
+    ) = runComposeUiTest(ComposeUiTestConfig(testTimeout = testTimeout)) {
         val snapshot = indexFoundationTimelineSnapshot()
         lateinit var pathAnimatic: Animatic
         lateinit var refAnimatic: Animatic
@@ -167,7 +171,10 @@ class ScrubPathIndependenceTest {
         for ((i, t) in pathTimes.withIndex()) {
             val (stateIdx, frac) = snapshot.stateFractionForTimeMs(t)
             if (rapidFire && i !in checkpointIndices) {
-                runOnIdle { scope.launch { pathAnimatic.seekToSegment(stateIdx, frac) } }
+                // One pointer move per frame, not awaited, so the next seek supersedes this one while it
+                // is still in flight. runOnIdle would first wait for the previous seek to finish.
+                runOnUiThread { scope.launch { pathAnimatic.seekToSegment(stateIdx, frac) } }
+                mainClock.advanceTimeByFrame()
                 continue
             }
             val decision = scrubStepPolicy(
@@ -248,7 +255,10 @@ class ScrubPathIndependenceTest {
             addAll(fwd)
             addAll(fwd.reversed())
         }
-        assertPathIndependent(ordered, checkpoints, rapidFire = true)
+        // About 4,200 rendered steps and 81 compared checkpoints in one test body. It takes 10-19 s on
+        // its own and up to 57 s on a machine under heavy load (load average 170-300), which is too
+        // close to the default 60 s limit. 150 s stays under the 180 s per-test kill in the build.
+        assertPathIndependent(ordered, checkpoints, rapidFire = true, testTimeout = 150.seconds)
     }
 
     @Test
