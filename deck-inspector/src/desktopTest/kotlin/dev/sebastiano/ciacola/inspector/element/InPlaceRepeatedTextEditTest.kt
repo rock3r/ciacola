@@ -125,8 +125,11 @@ class InPlaceRepeatedTextEditTest {
         }
     }
 
-    /** The deck after an in-place session on [doc] that runs [act] and then leaves with Escape. */
-    private fun edited(doc: DeckDocument, act: Editor.() -> Unit): DeckDocument {
+    /**
+     * The deck after an in-place session on [doc] that runs [act] and then leaves with Escape. [act] must
+     * turn the text into [text]: the session ends only once both the field and the deck show it.
+     */
+    private fun edited(doc: DeckDocument, text: String, act: Editor.() -> Unit): DeckDocument {
         var result: DeckDocument? = null
         runComposeUiTest {
             val controller = DocumentElementInspectorController(DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)).apply { selectLocation("s1", 0) }
@@ -159,7 +162,16 @@ class InPlaceRepeatedTextEditTest {
             waitForIdle()
             waitUntil { requests.isNotEmpty() }
             Editor(this, { requests.last() }, { clip = it }).act()
-            onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Escape) }
+            // The field showing the edit does not prove that the session recorded it: Escape could save the
+            // session before the edit reached it. Wait until the deck's live preview shows the edited text too.
+            // An edit that never reaches the deck then fails here, by name, and not as a moved mark.
+            val field = onNodeWithTag(FIELD)
+            fun fieldText() = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+            waitUntil(conditionDescription = "the field and the deck show \"$text\"", timeoutMillis = 10_000) {
+                fieldText() == text && controller.store.document.headline() == text
+            }
+            field.performKeyInput { pressKey(Key.Escape) }
+            waitUntil(conditionDescription = "Escape ends the session", timeoutMillis = 10_000) { controller.inlineEditingNodeId == null }
             waitForIdle()
             result = controller.store.document
         }
@@ -177,12 +189,19 @@ class InPlaceRepeatedTextEditTest {
 
     private fun DeckDocument.headline(): String = slides.first().nodes.first { it.id == HEADLINE }.text!!.value.plainText
 
+    /** The headline with its runs, manual delays and marks, so a failure shows where each one went. */
+    private fun DeckDocument.describe(): String {
+        val text = slides.first().nodes.first { it.id == HEADLINE }.text!!
+        val runs = (text.value as? RichTextValue.Runs)?.runs?.joinToString { "\"${it.text}\"${it.weight?.let { w -> "@$w" }.orEmpty()}" }
+        return "\"${headline()}\" runs=[$runs] delays=${text.morph?.stagger?.manual} marks=${marks().map { "[${it.start}, ${it.end})" }}"
+    }
+
     private fun DeckDocument.marks(): List<MarkPayload> = slides.first().nodes.mapNotNull { it.mark }
 
     @Test
     fun aCompositionCommittedAtTheStartOfRepeatedTextMovesTheMarkAfterIt() {
         val doc = document("日日", marks = listOf(1..1))
-        val saved = edited(doc) {
+        val saved = edited(doc, "日日日") {
             select(0)
             send(SetComposingTextCommand("に", 1), CommitTextCommand("日", 1))
         }
@@ -194,7 +213,7 @@ class InPlaceRepeatedTextEditTest {
     fun aPasteNextToTheSameCharacterKeepsTheMarksOnTheirOwnCharacters() {
         // The case that once failed in a full gate: the paste had not landed when Escape ended the session.
         val doc = document("abab")
-        val saved = edited(doc) { select(1); paste("b") }
+        val saved = edited(doc, "abbab") { select(1); paste("b") }
         assertEquals("abbab", saved.headline())
         assertEquals(expected(doc, TextRangeEdit(1, 0, "b")), saved)
     }
@@ -205,8 +224,9 @@ class InPlaceRepeatedTextEditTest {
         for (text in listOf("aaaa", "日日日", "abab")) {
             val doc = document(text)
             fun check(name: String, edit: TextRangeEdit, act: Editor.() -> Unit) {
-                val actual = edited(doc, act)
-                if (actual != expected(doc, edit)) failures += "$name on \"$text\": $edit"
+                val actual = edited(doc, edit.applyTo(text), act)
+                val want = expected(doc, edit)
+                if (actual != want) failures += "$name on \"$text\": $edit\n  got:  ${actual.describe()}\n  want: ${want.describe()}"
             }
             for (at in 0..text.length) {
                 val c = text[minOf(at, text.length - 1)].toString()
