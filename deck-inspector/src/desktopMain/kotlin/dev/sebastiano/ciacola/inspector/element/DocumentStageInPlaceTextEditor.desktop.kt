@@ -18,10 +18,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
@@ -51,7 +53,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.asAwtTransferable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
@@ -75,11 +80,16 @@ import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.yieldShortcutsToEditor
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.UnsupportedFlavorException
+import java.io.IOException
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
@@ -152,6 +162,8 @@ internal fun DocumentStageInPlaceTextEditor(
     // The field reports "not focused" once before it takes focus: only a later blur ends the session.
     val focusSeen = remember(editingNodeId) { booleanArrayOf(false) }
     val textFocused = remember(editingNodeId) { booleanArrayOf(false) }
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
 
     // The weight and slant the node inherits from its theme role, so bold and italic toggle against what is drawn.
     fun role(payload: TextPayload? = controller.inlineEditingPayload()): TextRoleBase =
@@ -297,6 +309,17 @@ internal fun DocumentStageInPlaceTextEditor(
         state.edit {
             replace(sel.min, sel.max, text)
             selection = TextRange(sel.min + text.length)
+        }
+    }
+
+    // The field's own paste reads the clipboard text on a background thread and puts it in one hop
+    // later. An Esc or ⌘⏎ pressed right after ⌘V could save the session before that, and the paste was
+    // lost. This paste reads the text on the UI thread, as typing does, so the next key sees it.
+    fun pasteNow() {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            // The desktop clipboard does not suspend here, so this runs to the end before the next key.
+            val text = clipboard.getClipEntry()?.plainTextNow() ?: return@launch
+            if (controller.inlineEditingNodeId == editingNodeId) replaceSelection(text)
         }
     }
 
@@ -489,6 +512,8 @@ internal fun DocumentStageInPlaceTextEditor(
                         .shortcut(StudioActions.ToggleTextUnderline, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Underline) }
                         // ⌥F10 / Alt+F10 moves the keyboard to the floating toolbar; its Esc gives it back here.
                         .shortcut(StudioActions.FocusTextToolbar, enabled = toolbar != null, repeatPolicy = OnceUntilRelease) { toolbar?.focusToolbar() }
+                        // The keymap's paste keys (⌘V / Ctrl+V) paste text here, at once (see pasteNow).
+                        .shortcut(StudioActions.PasteElements, onInvoke = ::pasteNow)
                         // The session's own history, not the field's, so format edits undo too.
                         .shortcut(StudioActions.Undo, onInvoke = ::undo)
                         .shortcut(StudioActions.Redo, onInvoke = ::redo)
@@ -626,3 +651,15 @@ private class VerticalColumn {
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
 private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease
 private val IsMac = DocumentElementAuthoringOps.isMacOs()
+
+/** The clipboard's plain text, read now on the calling thread, or null when it has none. */
+@OptIn(ExperimentalComposeUiApi::class)
+private fun ClipEntry.plainTextNow(): String? = try {
+    asAwtTransferable?.takeIf { it.isDataFlavorSupported(DataFlavor.stringFlavor) }?.getTransferData(DataFlavor.stringFlavor) as? String
+} catch (_: UnsupportedFlavorException) {
+    null
+} catch (_: IOException) {
+    null
+} catch (_: IllegalStateException) {
+    null
+}
