@@ -4,7 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -22,7 +27,10 @@ import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontLicense
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalog
 import dev.sebastiano.ciacola.core.fonts.google.DeckGoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontDeckEdit
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontPreviewSubsetSource
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontPreviews
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsException
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsTransport
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsProgress
 import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
@@ -33,6 +41,8 @@ import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.MotionPresetDeclarations
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalInstalledFontFamilies
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
@@ -75,7 +85,7 @@ class FontCycleGoogleFontsTest {
     private val lobster = googleFamily("Lobster", "lobster", rank = 2)
 
     /** A [GoogleFontsPickerSource] with no network: [prepare] waits on [gate] and fails with [failure]. */
-    private inner class FakeGoogleFonts : GoogleFontsPickerSource {
+    private inner class FakeGoogleFonts(override val previews: GoogleFontPreviews? = null) : GoogleFontsPickerSource {
         private val catalog = GoogleFontsCatalog(source = null, families = listOf(bitter, lobster, googleFamily("Inter", "inter", 3)))
         @Volatile var offline = false
         @Volatile var failure: GoogleFontsException? = null
@@ -190,6 +200,40 @@ class FontCycleGoogleFontsTest {
         waitForIdle()
         assertEquals("Inter", controller.fonts(), "one undo takes the family out of the list")
         assertEquals(before, controller.store.document.fonts, "the same undo takes back its declaration")
+    }
+
+    @Test
+    fun `result rows show each name in its own font when the source has previews`() = runComposeUiTest {
+        val fontsDir = listOf(File("deck/src/desktopMain/resources/fonts"), File("../deck/src/desktopMain/resources/fonts")).first { it.isDirectory }
+        val inter = File(fontsDir, "Inter-Regular.ttf").readBytes()
+        val requests = java.util.Collections.synchronizedList(mutableListOf<String>())
+        // A fake Google Fonts: every stylesheet names one subset, served from a bundled font.
+        val transport = GoogleFontsTransport { url, _ ->
+            requests += url
+            if (url.startsWith(GoogleFontPreviewSubsetSource.CSS_ENDPOINT)) {
+                "@font-face { src: url(https://fonts.gstatic.com/l/font?kit=test) format('truetype'); }".toByteArray()
+            } else {
+                inter
+            }
+        }
+        val cache = Files.createTempDirectory("font-cycle-previews")
+        show("Inter", FakeGoogleFonts(previews = GoogleFontPreviews(GoogleFontPreviewSubsetSource(transport), cache)))
+        openAddSearch()
+
+        val preview = hasContentDescription("Bitter") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)
+        waitUntil(timeoutMillis = 5_000) { onAllNodes(preview, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(requests.any { it.contains("family=Bitter") }, "No preview was fetched for Bitter: $requests")
+        tag("ciacola-track-font-cycle-add-google-family-bitter").assertExists()
+    }
+
+    @Test
+    fun `without previews the result rows keep the plain names`() = runComposeUiTest {
+        show("Inter", FakeGoogleFonts())
+        openAddSearch()
+        waitForIdle()
+        assertTrue(onAllNodes(hasText("Bitter"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        val preview = hasContentDescription("Bitter") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image)
+        assertTrue(onAllNodes(preview, useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

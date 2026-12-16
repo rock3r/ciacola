@@ -59,6 +59,13 @@ interface GoogleFontsPickerSource {
      * author when it fails; nothing is left in the deck folder then.
      */
     fun prepare(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamily
+
+    /**
+     * The previews that show each result's name in its own font, or `null` to show plain names.
+     * The default is `null`, so a fake source never reaches the network for previews.
+     */
+    val previews: GoogleFontPreviews?
+        get() = null
 }
 
 /**
@@ -78,6 +85,10 @@ class DeckGoogleFontsPickerSource(
         if (cacheDir == null) GoogleFontsCache(source) else GoogleFontsCache(source, cacheDir)
     }
     private val embedder by lazy { GoogleFontEmbedder(cache) }
+
+    override val previews: GoogleFontPreviews by lazy {
+        if (cacheDir == null) GoogleFontPreviews.shared else GoogleFontPreviews(GoogleFontPreviewSubsetSource(transport), cacheDir)
+    }
 
     override fun search(text: String, declaredFamilies: List<String>, limit: Int): List<GoogleFontFamily> =
         searchCatalog(catalog, text, declaredFamilies, limit)

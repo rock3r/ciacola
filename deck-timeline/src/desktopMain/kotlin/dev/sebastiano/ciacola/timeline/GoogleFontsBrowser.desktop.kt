@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +49,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.isEnterKey
@@ -59,6 +59,8 @@ import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsProgress
 import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
+import dev.sebastiano.ciacola.ui.GoogleFontPreviewRow
+import dev.sebastiano.ciacola.ui.LocalGoogleFontPreviews
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import kotlinx.coroutines.CancellationException
@@ -270,16 +272,18 @@ internal fun GoogleFontsBrowserPopup(
                         items(families, key = { it.slug }) { family ->
                             val index = families.indexOf(family)
                             val isDownloaded = family.slug in downloaded
-                            GoogleFontRow(
-                                family = family,
-                                caption = googleFontCaption(family, isDownloaded),
-                                disabledReason = if (offline && !isDownloaded) "Needs a download" else null,
-                                enabled = canPick(family),
-                                isActive = index == activeIndex,
-                                tag = "$tagPrefix-family-${family.slug}",
-                                onPoint = { activeIndex = index },
-                                onClick = { pick(family) },
-                            )
+                            CompositionLocalProvider(LocalGoogleFontPreviews provides source.previews) {
+                                GoogleFontRow(
+                                    family = family,
+                                    caption = googleFontCaption(family, isDownloaded),
+                                    disabledReason = if (offline && !isDownloaded) "Needs a download" else null,
+                                    enabled = canPick(family),
+                                    isActive = index == activeIndex,
+                                    tag = "$tagPrefix-family-${family.slug}",
+                                    onPoint = { activeIndex = index },
+                                    onClick = { pick(family) },
+                                )
+                            }
                         }
                     }
                 }
@@ -341,7 +345,7 @@ private fun InfoLine(text: String, tag: String) {
     )
 }
 
-/** One family: its name and its caption, or why it cannot be picked. The active row is highlighted. */
+/** One family: its name (drawn in its own font when a preview exists) and its caption, or why it cannot be picked. The active row is highlighted. */
 @Composable
 private fun GoogleFontRow(
     family: GoogleFontFamily,
@@ -377,12 +381,11 @@ private fun GoogleFontRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                family.family,
-                style = studioLabelStyle(),
+            // The name in its own font when a preview is cached or can be fetched; plain text otherwise.
+            GoogleFontPreviewRow(
+                family,
+                textStyle = studioLabelStyle(),
                 color = if (enabled) Color.Unspecified else JewelTheme.globalColors.text.disabled,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             val secondary = disabledReason ?: caption
             if (secondary.isNotEmpty()) {

@@ -58,6 +58,15 @@ class GoogleFontPreviewRowTest {
     }
 
     @Test
+    fun withNoPreviewStoreTheRowShowsPlainTextAndFetchesNothing() = runComposeUiTest {
+        serveInter()
+        setContent { CiacolaJewelTheme(isDark = true) { GoogleFontPreviewRow(family) } }
+        waitForIdle()
+        assertTrue(onAllNodesWithText("Inter Test").fetchSemanticsNodes().size == 1)
+        assertTrue(transport.requests.isEmpty(), "A row with no preview store made requests: ${transport.requests}")
+    }
+
+    @Test
     fun aCachedPreviewIsTintedWithTheContentColourInBothThemes() {
         serveInter()
         for (dark in listOf(true, false)) {

@@ -13,7 +13,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,8 +31,12 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor
 import org.jetbrains.jewel.ui.component.Text
 
-/** The Google Fonts previews a font browser shows. Tests provide one with a fake transport. */
-val LocalGoogleFontPreviews = staticCompositionLocalOf { GoogleFontPreviews.shared }
+/**
+ * The Google Fonts previews a font browser shows, or `null` for none: every row then shows its
+ * family name in plain text and nothing reaches the network. A font picker provides the store of
+ * its source; tests provide one with a fake transport.
+ */
+val LocalGoogleFontPreviews = staticCompositionLocalOf<GoogleFontPreviews?> { null }
 
 /** At most this many previews download at once, so a fast scroll does not open dozens of connections. */
 private val PreviewDownloads = Dispatchers.IO.limitedParallelism(4)
@@ -55,16 +62,29 @@ private sealed interface PreviewState {
  * is no preview, such as offline for a family not cached yet, it shows the name in plain text, with
  * no error.
  *
+ * The plain text uses [textStyle] and [color]. The preview is tinted with [color], or with the
+ * content colour when [color] is unspecified, so a disabled row can dim it the same way.
+ *
  * The row is at least [minHeight] tall, so rows do not jump when a preview arrives.
  */
 @Composable
-fun GoogleFontPreviewRow(family: GoogleFontFamily, modifier: Modifier = Modifier, minHeight: Dp = 22.dp) {
+fun GoogleFontPreviewRow(
+    family: GoogleFontFamily,
+    modifier: Modifier = Modifier,
+    textStyle: TextStyle = JewelTheme.defaultTextStyle,
+    color: Color = Color.Unspecified,
+    minHeight: Dp = 22.dp,
+) {
     val previews = LocalGoogleFontPreviews.current
     var state by remember(family.key, previews) {
-        mutableStateOf(previews.memoryCached(family)?.let { PreviewState.Ready(it) } ?: PreviewState.Pending)
+        val initial = when {
+            previews == null -> PreviewState.PlainText
+            else -> previews.memoryCached(family)?.let { PreviewState.Ready(it) } ?: PreviewState.Pending
+        }
+        mutableStateOf(initial)
     }
     LaunchedEffect(family.key, previews) {
-        if (state is PreviewState.Ready) return@LaunchedEffect
+        if (previews == null || state is PreviewState.Ready) return@LaunchedEffect
         // A cached PNG is read first and on its own, so it never waits behind downloads of other rows.
         val preview = withContext(Dispatchers.IO) { previews.cached(family) }
             ?: withContext(PreviewDownloads) { previews.load(family) }
@@ -76,16 +96,17 @@ fun GoogleFontPreviewRow(family: GoogleFontFamily, modifier: Modifier = Modifier
                 bitmap = current.preview.bitmap,
                 contentDescription = family.family,
                 modifier = Modifier.size(current.preview.widthDp.dp, current.preview.heightDp.dp),
-                colorFilter = ColorFilter.tint(LocalContentColor.current),
+                colorFilter = ColorFilter.tint(color.takeOrElse { textStyle.color.takeOrElse { LocalContentColor.current } }),
                 filterQuality = FilterQuality.High,
             )
             PreviewState.Pending -> Text(
                 family.family,
+                style = textStyle,
                 color = JewelTheme.globalColors.text.info,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            PreviewState.PlainText -> Text(family.family, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            PreviewState.PlainText -> Text(family.family, style = textStyle, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
