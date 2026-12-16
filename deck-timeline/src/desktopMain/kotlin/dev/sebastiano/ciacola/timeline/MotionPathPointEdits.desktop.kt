@@ -36,8 +36,9 @@ internal fun magicMoveEditRef(
 }
 
 /**
- * The Magic Move element's own path, from its centre on the first slide. Its end stays locked: the
- * element always lands where the next slide places it, so only the points between and the curve
+ * The Magic Move element's own path, from its centre on the first slide, as playback draws it
+ * ([normalizeMagicMovePath]). Its end stays locked: the element always lands where the next slide
+ * places it, so only the points between and the curve
  * controls move. Without a `path`, the straight move shows a bend handle, as for a build.
  */
 internal fun magicMoveEditTarget(doc: DeckDocument, themeName: String?, ref: MagicMovePathRef, readOnly: Boolean): MotionPathEditTarget? {
@@ -51,6 +52,8 @@ internal fun magicMoveEditTarget(doc: DeckDocument, themeName: String?, ref: Mag
     val chord = MotionPath.Point(e.x - s.x, e.y - s.y)
     val path = MagicMoveElementEdits.effectiveTransition(doc, themeName, ref.fromSlideId)
         ?.elements?.get(ref.nodeId)?.path?.takeIf { it.isNotBlank() }?.let(MotionPath::parse)
+        // The editor shows and edits the path as it plays: corrected when the destination moved.
+        ?.let { normalizeMagicMovePath(it, chord) }
     if (path == null && chord.x == 0.0 && chord.y == 0.0) return null
     return MotionPathEditTarget(
         ref = ref,
@@ -77,12 +80,34 @@ internal fun DocumentTimelineController.motionPathEditTargetFor(stageSelectedNod
         themeName = activeThemeName,
     )
 
-/** Applies [transform] to the path of [ref], as one undo step or inside the active gesture. */
+/**
+ * Applies [transform] to the path of [ref], as one undo step or inside the active gesture. The
+ * selected point stays valid only for the path this edit writes: see [MotionPathPointSelection].
+ */
 internal fun DocumentTimelineController.editMotionPathRef(
     ref: MotionPathRef,
     label: String,
     useActiveGesture: Boolean = false,
     mergeKey: Any? = null,
+    transform: (MotionPath) -> MotionPath?,
+): Boolean {
+    var written: String? = null
+    val recorded: (MotionPath) -> MotionPath? = { path -> transform(path)?.also { written = it.toSvg() } }
+    val ok = applyMotionPathEdit(ref, label, useActiveGesture, mergeKey, recorded)
+    val path = written ?: return false
+    if (ok) {
+        motionPathPoints.pathSvg = path
+        // A gesture commits later; the editor records that revision when it ends the gesture.
+        if (!useActiveGesture) motionPathPoints.revision = store.revision
+    }
+    return ok
+}
+
+private fun DocumentTimelineController.applyMotionPathEdit(
+    ref: MotionPathRef,
+    label: String,
+    useActiveGesture: Boolean,
+    mergeKey: Any?,
     transform: (MotionPath) -> MotionPath?,
 ): Boolean = applyDocumentMutation(label, useActiveGesture, mergeKey) { doc ->
     when (ref) {
@@ -103,10 +128,22 @@ internal data class SelectedPathPoint(val ref: MotionPathRef, val handleIndex: I
 /**
  * The motion path point selected on the stage. It is kept by path, so it only counts while the
  * stage shows that path, and it never outlives a change of selection.
+ *
+ * A handle index means something only for one version of the path, so the selection also keeps
+ * that version: the path ([pathSvg]) and the deck [revision] when the point was selected, both
+ * updated by each edit the editor makes itself. When the deck changes any other way (undo, redo,
+ * the inspector, a file reload), the index could name another point, so the selection is dropped.
+ * The revision catches a redo that brings back the very path the point was selected on.
  */
 @Stable
 internal class MotionPathPointSelection {
     var point: SelectedPathPoint? by mutableStateOf(null)
+
+    /** The path the selected index belongs to, as SVG path data (`null` for a straight move). */
+    var pathSvg: String? = null
+
+    /** The store revision the selection belongs to. */
+    var revision: Long = -1L
 
     // Keyboard nudge bursts: presses closer together than NUDGE_BURST_GAP_MS join one undo step.
     var lastNudgeAtMs: Long = Long.MIN_VALUE
@@ -123,11 +160,26 @@ private data class NudgeBurstKey(val point: SelectedPathPoint, val burst: Int)
 internal fun DocumentTimelineController.selectedMotionPathHit(target: MotionPathEditTarget): MotionPathHit? {
     val p = motionPathPoints.point ?: return null
     if (p.ref != target.ref || !target.editable) return null
+    if (target.path?.toSvg() != motionPathPoints.pathSvg) return null
+    // During a drag the revision holds still until the gesture commits.
+    if (store.revision != motionPathPoints.revision) return null
     return motionPathHandles(target).firstOrNull { it.kind == p.kind && it.handleIndex == p.handleIndex }
 }
 
 internal fun DocumentTimelineController.selectMotionPathPoint(target: MotionPathEditTarget, hit: MotionPathHit?) {
+    motionPathPoints.pathSvg = target.path?.toSvg()
+    motionPathPoints.revision = store.revision
     motionPathPoints.point = hit?.takeIf { it.kind != MotionPathHit.Kind.Bend }?.let { SelectedPathPoint(target.ref, it.handleIndex, it.kind) }
+}
+
+/**
+ * Applies [edit] only to the path [target] was read from. Index-based edits (a menu item, a
+ * double-click) were aimed at that version; if the path changed since, they would land on the
+ * wrong point, so they change nothing.
+ */
+private fun guarded(target: MotionPathEditTarget, edit: (MotionPath) -> MotionPath?): (MotionPath) -> MotionPath? {
+    val expected = target.path?.toSvg()
+    return { current -> if (expected != null && current.toSvg() != expected) null else edit(current) }
 }
 
 /** Whether a motion path point is selected on the path the stage shows now, so the arrows and Delete act on it. */
@@ -136,6 +188,12 @@ fun DocumentTimelineController.hasSelectedMotionPathPoint(stageSelectedNodeIds: 
 
 /** Whether any motion path point is selected (for Esc, which clears it with the rest of the selection). */
 val DocumentTimelineController.hasMotionPathPointSelection: Boolean get() = motionPathPoints.point != null
+
+/** Ends the editor's own drag gesture, keeping the point it moved selected. */
+internal fun DocumentTimelineController.commitMotionPathGesture() {
+    commitActiveGesture()
+    motionPathPoints.revision = store.revision
+}
 
 fun DocumentTimelineController.clearMotionPathPointSelection() {
     motionPathPoints.point = null
@@ -150,7 +208,7 @@ fun DocumentTimelineController.clearMotionPathPointSelection() {
 internal fun DocumentTimelineController.insertMotionPathPoint(target: MotionPathEditTarget, segmentIndex: Int, t: Double): Boolean {
     val shape = target.shape ?: return false
     val split = MotionPathEditing.insertPoint(shape, segmentIndex, t) ?: return false
-    if (!editMotionPathRef(target.ref, "Add path point") { MotionPathEditing.insertPoint(it, segmentIndex, t) }) return false
+    if (!editMotionPathRef(target.ref, "Add path point", transform = guarded(target) { MotionPathEditing.insertPoint(it, segmentIndex, t) })) return false
     motionPathPoints.point = SelectedPathPoint(target.ref, MotionPathEditing.anchorIndexOf(split, segmentIndex), MotionPathHit.Kind.Anchor)
     return true
 }
@@ -159,7 +217,7 @@ internal fun DocumentTimelineController.insertMotionPathPoint(target: MotionPath
 internal fun DocumentTimelineController.removeMotionPathPoint(target: MotionPathEditTarget, handleIndex: Int): Boolean {
     val path = target.path ?: return false
     if (!MotionPathEditing.canRemovePoint(path, handleIndex)) return false
-    val ok = editMotionPathRef(target.ref, "Delete path point") { MotionPathEditing.removePoint(it, handleIndex) }
+    val ok = editMotionPathRef(target.ref, "Delete path point", transform = guarded(target) { MotionPathEditing.removePoint(it, handleIndex) })
     if (ok) motionPathPoints.point = null
     return ok
 }
@@ -172,7 +230,7 @@ internal fun DocumentTimelineController.setMotionPathPointType(target: MotionPat
         if (smooth) MotionPathEditing.makeSmooth(it, handleIndex) else MotionPathEditing.makeCorner(it, handleIndex)
     }
     val result = edit(path) ?: return false
-    if (!editMotionPathRef(target.ref, if (smooth) "Smooth path point" else "Corner path point", transform = edit)) return false
+    if (!editMotionPathRef(target.ref, if (smooth) "Smooth path point" else "Corner path point", transform = guarded(target, edit))) return false
     // Straight sides become curves, so the anchor's handle index can change; its segment does not.
     motionPathPoints.point = SelectedPathPoint(target.ref, MotionPathEditing.anchorIndexOf(result, segment), MotionPathHit.Kind.Anchor)
     return true
@@ -204,9 +262,9 @@ fun DocumentTimelineController.nudgeSelectedMotionPathPoint(
     state.lastNudged = point
     state.lastNudgeAtMs = nowMs
     val delta = MotionPath.Point(dx, dy)
-    return editMotionPathRef(target.ref, "Nudge path point", mergeKey = NudgeBurstKey(point, state.burst)) {
+    return editMotionPathRef(target.ref, "Nudge path point", mergeKey = NudgeBurstKey(point, state.burst), transform = guarded(target) {
         MotionPathEditing.nudge(it, hit.handleIndex, delta)
-    }
+    })
 }
 
 /**

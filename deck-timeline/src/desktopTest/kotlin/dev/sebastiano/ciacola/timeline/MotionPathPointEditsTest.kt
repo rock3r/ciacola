@@ -20,6 +20,8 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -30,6 +32,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Adding, deleting, retyping, nudging and snapping motion path points, each as one undo step. */
+@OptIn(ExperimentalTestApi::class)
 class MotionPathPointEditsTest {
 
     private fun mover(id: String, path: String?) = NodeSpec(
@@ -176,7 +179,12 @@ class MotionPathPointEditsTest {
         c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_000 + NUDGE_BURST_GAP_MS + 1)
         assertEquals(before + 2, store.undoHistoryLabels().size, "a pause splits the burst")
         store.edit("Unrelated") { it.copy(title = "Renamed") }
-        c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_000 + NUDGE_BURST_GAP_MS + 2)
+        assertFalse(
+            c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_000 + NUDGE_BURST_GAP_MS + 2),
+            "any other edit drops the point selection, so the arrows wait for a new click",
+        )
+        c.selectHandle(c.target().path!!.handles().first().index)
+        c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 1_000 + NUDGE_BURST_GAP_MS + 3)
         assertEquals(before + 4, store.undoHistoryLabels().size, "an edit in between splits the burst")
         assertEquals("M 0 0 L 203 0 L 400 0", store.path())
         store.undo()
@@ -194,6 +202,80 @@ class MotionPathPointEditsTest {
         c.clearMotionPathPointSelection()
         assertFalse(c.hasMotionPathPointSelection)
         assertEquals("M 0 0 L 200 0 L 400 0", store.path())
+    }
+
+    // ── A selection never outlives its path ─────────────────────────────────────────────────────
+
+    @Test
+    fun `undo and redo after adding a point drop the selection, so Delete and the arrows do nothing`() {
+        val (store, c) = setup("M 0 0 L 200 0 L 400 0 L 600 0")
+        assertTrue(c.insertMotionPathPoint(c.target(), 1, 0.5))
+        assertTrue(c.hasSelectedMotionPathPoint(selected))
+        store.undo()
+        val original = store.path()
+        assertEquals("M 0 0 L 200 0 L 400 0 L 600 0", original)
+        assertFalse(c.hasSelectedMotionPathPoint(selected), "the index would now name the (200, 0) point")
+        assertFalse(c.deleteSelectedMotionPathPoint(selected))
+        assertFalse(c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0))
+        assertEquals(original, store.path())
+
+        store.redo()
+        val redone = store.path()
+        assertFalse(c.hasSelectedMotionPathPoint(selected), "redo does not bring a stale index back")
+        assertFalse(c.deleteSelectedMotionPathPoint(selected))
+        assertFalse(c.nudgeSelectedMotionPathPoint(selected, 0.0, 1.0))
+        assertEquals(redone, store.path())
+    }
+
+    @Test
+    fun `undo and redo after deleting a point drop the selection too`() {
+        val (store, c) = setup("M 0 0 L 200 0 L 400 0 L 600 0")
+        c.selectHandle(c.target().path!!.handles().first().index)
+        assertTrue(c.deleteSelectedMotionPathPoint(selected))
+        c.selectHandle(c.target().path!!.handles().first().index)
+        store.undo()
+        assertFalse(c.hasSelectedMotionPathPoint(selected))
+        assertFalse(c.deleteSelectedMotionPathPoint(selected))
+        assertFalse(c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0))
+        assertEquals("M 0 0 L 200 0 L 400 0 L 600 0", store.path())
+        store.redo()
+        assertFalse(c.hasSelectedMotionPathPoint(selected))
+        assertFalse(c.deleteSelectedMotionPathPoint(selected))
+        assertEquals("M 0 0 L 400 0 L 600 0", store.path())
+    }
+
+    @Test
+    fun `a selected control is dropped when the path changes outside the editor`() {
+        val (store, c) = setup("M 0 0 C 100 0 300 100 400 0")
+        c.selectHandle(c.target().path!!.handles().first().index)
+        assertTrue(c.hasSelectedMotionPathPoint(selected))
+        store.edit("Inspector edit") { d ->
+            d.copy(slides = d.slides.map { sl -> sl.copy(nodes = sl.nodes.map { n -> n.copy(builds = n.builds.map { (it as Build.Change).copy(path = "M 0 0 L 100 0 C 150 0 300 100 400 0") }) }) })
+        }
+        assertFalse(c.hasSelectedMotionPathPoint(selected))
+        assertFalse(c.nudgeSelectedMotionPathPoint(selected, 5.0, 5.0))
+        assertEquals("M 0 0 L 100 0 C 150 0 300 100 400 0", store.path())
+    }
+
+    @Test
+    fun `the editor's own edits keep the selection, including a whole nudge burst`() {
+        val (store, c) = setup("M 0 0 L 200 0 L 400 0")
+        c.selectHandle(c.target().path!!.handles().first().index)
+        repeat(3) { assertTrue(c.nudgeSelectedMotionPathPoint(selected, 1.0, 0.0, nowMs = 100L + it)) }
+        assertTrue(c.hasSelectedMotionPathPoint(selected))
+        assertEquals("M 0 0 L 203 0 L 400 0", store.path())
+    }
+
+    @Test
+    fun `a menu item aimed at an old version of the path changes nothing`() {
+        val (store, c) = setup("M 0 0 L 200 0 L 400 0 L 600 0")
+        val stale = c.target()
+        val anchor = stale.path!!.handles().first().index
+        val entries = motionPathPointMenuEntries(c, stale, anchor).filterIsInstance<CiacolaContextMenuEntry.Action>()
+        assertTrue(c.insertMotionPathPoint(c.target(), 0 + 1, 0.5))
+        val now = store.path()
+        entries.last().onClick()
+        assertEquals(now, store.path(), "Delete Point from the old menu removes nothing")
     }
 
     // ── Snapping ────────────────────────────────────────────────────────────────────────────────
@@ -282,5 +364,60 @@ class MotionPathPointEditsTest {
         store.undo()
         store.undo()
         assertEquals(emptyMap(), store.document.slides[0].transition!!.elements, "every edit was its own undo step")
+    }
+
+    @Test
+    // Playback measures the path with Compose graphics, so this test runs inside a Compose test.
+    fun `a Magic Move path whose destination moved is edited as it plays`() = runComposeUiTest {
+        // The path was authored for a move of 400; the destination has since moved to 600.
+        val deck = magicMoveDeck().let { d ->
+            d.copy(
+                slides = listOf(
+                    d.slides[0].copy(
+                        transition = d.slides[0].transition!!.copy(
+                            elements = mapOf("one" to MagicMoveElementSpec(path = "M 0 0 L 200 -100 L 400 0")),
+                        ),
+                    ),
+                    d.slides[1].copy(nodes = listOf(box("one", 600.0))),
+                ),
+            )
+        }
+        val store = DeckDocumentStore(deck, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentTimelineController(store = store)
+        c.updatePresentedLocation("a", 0, 0)
+        val bar = c.snapshot.trackRefsByTrackId.entries.single { (_, ref) ->
+            ref is DocumentTimelineTrackRef.TransitionTrackBar && ref.nodeId == "one" && ref.magicMoveElement() != null
+        }.key
+        c.selectTrack(bar)
+        val t = assertNotNull(c.motionPathEditTargetFor(emptySet()))
+        val shown = assertNotNull(t.path)
+        assertEquals(MotionPath.Point(600.0, 0.0), shown.end, "the locked end is where the element lands")
+
+        // Every point the editor draws is where playback puts the element at that point.
+        val raw = "M 0 0 L 200 -100 L 400 0"
+        val trajectory = assertNotNull(MagicMoveTrajectory.of(raw))
+        val chord = androidx.compose.ui.geometry.Offset(600f, 0f)
+        val rawPath = assertNotNull(MotionPath.parse(raw))
+        for ((i, seg) in shown.segments.withIndex()) {
+            if (i == 0) continue
+            val fraction = trajectory.fractionOf(MotionPath.of(rawPath.segments.take(i + 1)).toSvg())
+            val played = trajectory.at(fraction, chord)
+            assertTrue(kotlin.math.hypot(played.x - seg.end.x, played.y - seg.end.y) < 0.5, "point $i: drawn ${seg.end}, played $played")
+        }
+        // The straight segments stay exact, so the drawn line is the played line.
+        for (k in 0..20) {
+            val p = k / 20f
+            val played = trajectory.at(p, chord)
+            val near = assertNotNull(MotionPathEditing.nearest(shown, MotionPath.Point(played.x.toDouble(), played.y.toDouble())))
+            assertTrue(near.distance < 0.5, "playback at $p lies on the drawn path (off by ${near.distance})")
+        }
+
+        // An edit writes the corrected path back, so the stored path and playback now agree.
+        val mid = shown.handles().first { it.isAnchor }.index
+        c.selectMotionPathPoint(t, motionPathHandles(t).single { it.handleIndex == mid })
+        assertTrue(c.nudgeSelectedMotionPathPoint(emptySet(), 0.0, -10.0, nowMs = 0))
+        val stored = assertNotNull(MotionPath.parse(store.document.slides[0].transition!!.elements["one"]!!.path!!))
+        assertEquals(MotionPath.Point(600.0, 0.0), stored.end)
+        assertEquals(shown.segments[1].end.y - 10.0, stored.segments[1].end.y, 1e-6)
     }
 }

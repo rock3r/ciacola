@@ -90,13 +90,19 @@ straight move.
 | Select a point | Click an anchor or a curve control. | The point draws larger, with its colours swapped. Clicking empty stage or pressing Esc clears it. | Built |
 | Remove a point | Select it, then press Delete or Backspace. Also "Delete Point" in its context menu. | Studio joins the two segments around it. | Built |
 
+A selected point belongs to one version of the path. Undo, redo, an inspector edit or a file
+reload can change which point an index names, so any change that the editor did not make itself
+clears the point selection. Delete and the arrow keys then do nothing until the author clicks a
+point again. A menu item aimed at an older version of the path changes nothing.
+
 A double-click on a straight move adds its first point and writes its first `path`. A single press
 on the path line does nothing, so a double-click never starts a stage drag. Inside the element's
 own frame, at the start and at the end, the press goes to the stage, so the element stays easy to
 select and move.
 
 The join undoes a split. Studio finds where along the joined curve the point sat, from the line
-through its two controls, and stretches the outer controls by that much. So removing a point that
+through its two controls, and stretches the outer controls by that much. It keeps that fraction
+even when the point sits very close to an end. So removing a point that
 was just added gives back the original segment exactly (tested within 1e-6). For a corner point,
 the share of the chord length before the point stands in. Two straight segments join into one
 straight segment, and a joined curve that is really a quadratic stays a `Q`.
@@ -180,6 +186,12 @@ A Magic Move element's own path (`transition.elements[id].path`, see `docs/DECK-
 edited the same way as a build's path. It shows when the selected timeline row is that element's
 Magic Move bar, and the slide on stage is the start or the end of the transition. The stage must
 select nothing else.
+
+Playback bends the straight move onto the path, so the element always lands on the next slide's
+position, even when that position moved after the path was written. The editor shows the path as
+it plays (`normalizeMagicMovePath`, which uses the same `MagicMoveTrajectory` as the stage
+preview): each point moves by the correction playback applies at that point. The first edit writes
+this corrected path back, so the stored path and playback then agree exactly.
 
 The path starts at the element's centre on the first slide. Its end is locked: the element always
 lands where the next slide places it. So the last anchor shows as a plain dot, cannot be dragged,

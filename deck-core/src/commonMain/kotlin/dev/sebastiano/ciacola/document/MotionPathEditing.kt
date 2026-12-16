@@ -32,8 +32,11 @@ object MotionPathEditing {
 
     private const val NEAREST_SAMPLES = 64
 
-    /** A join never stretches a control by more than this factor's inverse, so a corner stays sane. */
+    /** A corner's estimated split fraction stays in this range, so its join never stretches a control wildly. */
     private const val MIN_SPLIT_FRACTION = 0.1
+
+    /** Below this, a recovered split fraction is degenerate (a control sits on its anchor). */
+    private const val SPLIT_FRACTION_EPSILON = 1e-9
 
     fun locate(path: MotionPath, handleIndex: Int): Location? {
         var base = 0
@@ -247,7 +250,8 @@ object MotionPathEditing {
             val u = splitFraction(p0, inCubic.c2, a.end, outCubic.c1, b.end)
             val c1 = p0 + (inCubic.c1 - p0) * (1.0 / u)
             val c2 = b.end + (outCubic.c2 - b.end) * (1.0 / (1.0 - u))
-            asQuadOrCubic(p0, c1, c2, b.end)
+            // Two quadratic halves join into the quadratic they came from; a cubic stays a cubic.
+            if (a is Segment.Quad && b is Segment.Quad) asQuadOrCubic(p0, c1, c2, b.end) else Segment.Cubic(c1, c2, b.end)
         }
         val out = path.segments.toMutableList()
         out[incoming] = joined
@@ -262,14 +266,17 @@ object MotionPathEditing {
      */
     private fun splitFraction(p0: Point, d: Point, m: Point, e: Point, end: Point): Double {
         val span = (e - d).length()
-        val raw = if (span > 1e-9 && isSmoothAt(m, d, e)) {
-            (m - d).length() / span
-        } else {
-            val before = (m - p0).length()
-            val total = before + (end - m).length()
-            if (total > 1e-9) before / total else 0.5
+        if (span > 1e-9 && isSmoothAt(m, d, e)) {
+            // The exact fraction of a split: kept as it is, so a join undoes any split, however
+            // close to an end. Only a degenerate value (a control on its anchor) is refused.
+            val exact = (m - d).length() / span
+            if (exact > SPLIT_FRACTION_EPSILON && exact < 1.0 - SPLIT_FRACTION_EPSILON) return exact
         }
-        return raw.coerceIn(MIN_SPLIT_FRACTION, 1.0 - MIN_SPLIT_FRACTION)
+        // A corner has no split to undo: the chord share is an estimate, so it stays in a safe range.
+        val before = (m - p0).length()
+        val total = before + (end - m).length()
+        val estimate = if (total > 1e-9) before / total else 0.5
+        return estimate.coerceIn(MIN_SPLIT_FRACTION, 1.0 - MIN_SPLIT_FRACTION)
     }
 
     /** The cubic from [p0], or the quadratic it is exactly when its controls come from one. */

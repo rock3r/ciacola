@@ -262,7 +262,7 @@ internal class ControllerMotionPathActions(
         }
     }
 
-    override fun end() = controller.commitActiveGesture()
+    override fun end() = controller.commitMotionPathGesture()
 
     override fun selected(target: MotionPathEditTarget): MotionPathHit? = controller.selectedMotionPathHit(target)
 

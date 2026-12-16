@@ -67,7 +67,9 @@ internal object MagicMoveElementEdits {
         transform: (MotionPath) -> MotionPath?,
     ): DeckDocument {
         val current = effectiveTransition(doc, themeName, ref.fromSlideId)?.elements?.get(ref.nodeId)?.path
-        val path = current?.takeIf { it.isNotBlank() }?.let(MotionPath::parse) ?: straightPath(chord)
+        // Edits start from the path as it plays, as the stage editor shows it.
+        val path = current?.takeIf { it.isNotBlank() }?.let(MotionPath::parse)?.let { normalizeMagicMovePath(it, chord) }
+            ?: straightPath(chord)
         val edited = transform(path) ?: return doc
         return DocumentTimelineMutationSupport.updateSlideTransition(doc, themeName, ref.fromSlideId) { tr ->
             val next = (tr.elements[ref.nodeId] ?: MagicMoveElementSpec()).copy(path = edited.toSvg())

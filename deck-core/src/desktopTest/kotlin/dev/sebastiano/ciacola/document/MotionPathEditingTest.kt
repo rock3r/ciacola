@@ -322,7 +322,7 @@ class MotionPathEditingTest {
             val path = parse(svg)
             for ((si, seg) in path.segments.withIndex()) {
                 if (seg is Segment.Move || seg is Segment.Arc) continue
-                for (t in listOf(0.3, 0.5, 0.8)) {
+                for (t in listOf(0.01, 0.05, 0.3, 0.5, 0.8, 0.95, 0.99)) {
                     val split = assertNotNull(MotionPathEditing.insertPoint(path, si, t), "$svg segment $si")
                     val anchor = MotionPathEditing.anchorIndexOf(split, si)
                     assertTrue(MotionPathEditing.canRemovePoint(split, anchor), "$svg segment $si")
@@ -333,9 +333,22 @@ class MotionPathEditingTest {
                         val u = k / 20.0
                         assertNear(MotionPathEditing.pointAt(p0, seg, u), MotionPathEditing.pointAt(p0, joined.segments[si], u), 1e-6)
                     }
+                    assertEquals(path.toSvg(), joined.toSvg(), "$svg segment $si at $t")
                     roundTrips(joined)
                 }
             }
+        }
+    }
+
+    @Test
+    fun `a split right next to an end still joins back exactly`() {
+        val path = parse("M 0 0 C 100 0 300 100 400 0")
+        for (t in listOf(0.01, 0.05, 0.95, 0.99)) {
+            val split = assertNotNull(MotionPathEditing.insertPoint(path, 1, t))
+            val joined = assertNotNull(MotionPathEditing.removePoint(split, MotionPathEditing.anchorIndexOf(split, 1)))
+            val c = joined.segments[1] as Segment.Cubic
+            assertNear(Point(100.0, 0.0), c.c1)
+            assertNear(Point(300.0, 100.0), c.c2)
         }
     }
 
