@@ -79,14 +79,13 @@ data class DocumentDeckLintStats(
     val sliceDurationsMs: List<Double> = emptyList(),
     val totalDurationMs: Double = 0.0,
     val estimatedCacheMemoryBytes: Long = 0L,
+    /** CPU time of each slice in [sliceDurationsMs]; see [LintSliceRecorder]. Empty if unmeasured. */
+    val sliceCpuDurationsMs: List<Double> = emptyList(),
 ) {
-    val p95UiSliceMs: Double
-        get() {
-            if (sliceDurationsMs.isEmpty()) return 0.0
-            val sorted = sliceDurationsMs.sorted()
-            val idx = ((sorted.size - 1) * 0.95).roundToInt().coerceIn(0, sorted.lastIndex)
-            return sorted[idx]
-        }
+    val p95UiSliceMs: Double get() = p95Of(sliceDurationsMs)
+
+    /** The p95 of [sliceCpuDurationsMs]; 0 when CPU time is not measured. */
+    val p95UiSliceCpuMs: Double get() = p95Of(sliceCpuDurationsMs)
 
     val maxUiSliceMs: Double
         get() = sliceDurationsMs.maxOrNull() ?: 0.0
@@ -370,19 +369,18 @@ class DocumentDeckLintEngine(
     ): DocumentLintReport {
         val totalStartNs = System.nanoTime()
         val resolvedThemes = themeNames.ifEmpty { listOf(DocumentThemeResolver.resolveActiveThemeName(document)) }.distinct()
-        val sliceDurations = mutableListOf<Double>()
-        var sliceStartNs = System.nanoTime()
+        val slices = LintSliceRecorder()
         // Pace UI-thread full-deck audits with Compose frames when a MonotonicFrameClock is active,
         // while keeping headless coroutine tests non-blocking via yield().
         val hasFrameClock = currentCoroutineContext()[MonotonicFrameClock] != null
 
         suspend fun maybeYieldSlice(force: Boolean = false) {
-            val elapsedMs = (System.nanoTime() - sliceStartNs) / 1_000_000.0
+            val elapsedMs = slices.elapsedMs()
             if (force || elapsedMs >= sliceBudgetMs) {
-                sliceDurations += elapsedMs
+                slices.record(elapsedMs)
                 if (hasFrameClock) withFrameNanos {} else yield()
                 currentCoroutineContext().ensureActive()
-                sliceStartNs = System.nanoTime()
+                slices.restart()
             }
         }
 
@@ -544,8 +542,8 @@ class DocumentDeckLintEngine(
             }
         }
 
-        val tailSliceMs = (System.nanoTime() - sliceStartNs) / 1_000_000.0
-        if (tailSliceMs > 0.0) sliceDurations += tailSliceMs
+        val tailSliceMs = slices.elapsedMs()
+        if (tailSliceMs > 0.0) slices.record(tailSliceMs)
         val totalMs = (System.nanoTime() - totalStartNs) / 1_000_000.0
 
         val resolvedIgnoreStore = ignoreStore
@@ -563,9 +561,10 @@ class DocumentDeckLintEngine(
                 pixelContrastRenders = pixelRenders,
                 unknownContrastCount = unknownCount,
                 themeDeduplicatedSlides = dedupCount,
-                sliceDurationsMs = sliceDurations,
+                sliceDurationsMs = slices.wallDurationsMs,
                 totalDurationMs = totalMs,
                 estimatedCacheMemoryBytes = estimateCacheMemoryBytes(),
+                sliceCpuDurationsMs = slices.cpuDurationsMs,
             ),
         )
     }

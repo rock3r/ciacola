@@ -8,6 +8,7 @@ import io.ktor.client.engine.HttpClientEngineBase
 import io.ktor.client.engine.HttpClientEngineCapability
 import io.ktor.client.engine.HttpClientEngineConfig
 import io.ktor.client.engine.callContext
+import io.ktor.client.network.sockets.ConnectTimeoutException
 import io.ktor.client.plugins.HttpTimeoutCapability
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
@@ -24,7 +25,9 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
@@ -281,13 +284,26 @@ class SystemOneClientAndEvaluatorTest {
     @Test
     fun `real okhttp transport handles loopback server timeouts and coroutine cancellation`() {
         runBlocking {
+            // The server never races the client's deadlines. A request that must succeed gets a
+            // deadline far beyond the server delay, and a request that must time out or be cancelled
+            // talks to a handler that never answers. A loaded machine can only make the test slower;
+            // it cannot flip an outcome. The one deadline the test cannot raise is the client's fixed
+            // 5 s TCP connect timeout, which a loopback connect can miss on a heavily loaded machine,
+            // so requests that must succeed retry a connect timeout (and nothing else).
+            val releaseHungRequests = CountDownLatch(1)
             val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
             val executor = Executors.newCachedThreadPool()
             server.executor = executor
             server.createContext("/v1/systemone") { exchange ->
                 val body = exchange.requestBody.readBytes().toString(StandardCharsets.UTF_8)
-                if ("SLOW_TIMEOUT" in body) {
-                    Thread.sleep(1_500L)
+                if ("NEVER_ANSWER" in body) {
+                    releaseHungRequests.await(SERVER_HANG_LIMIT_MS, TimeUnit.MILLISECONDS)
+                    exchange.close()
+                    return@createContext
+                }
+                if ("SLOWER_THAN_DEFAULT_TIMEOUT" in body) {
+                    // Answer strictly after the client's 500 ms constructor default has passed.
+                    Thread.sleep(SLOW_ANSWER_DELAY_MS)
                 }
                 val resp = """{"model":"local-laya","answers":{"q":{"type":"noul","noul":0.22}},"usage":{"input_tokens":10,"output_tokens":0}}"""
                     .toByteArray(StandardCharsets.UTF_8)
@@ -302,38 +318,54 @@ class SystemOneClientAndEvaluatorTest {
                     defaultTimeoutMs = 500L,
                     credentialResolver = InsightsCredentialResolver(env = { null }),
                 ).use { client ->
+                    // A generous deadline: these requests must succeed however slow the machine is.
                     val okConfig = InsightsConfig(
                         provider = InsightsProviderKind.Local,
                         endpoint = endpoint,
                         model = "laya",
-                        requestTimeoutMs = 5_000L,
+                        requestTimeoutMs = GENEROUS_REQUEST_TIMEOUT_MS,
                     )
-                    val res = client.ask(
-                        okConfig,
-                        SystemOneRequest.forText("FAST_OK", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
-                    )
+                    val res = retryingConnectTimeouts {
+                        client.ask(
+                            okConfig,
+                            SystemOneRequest.forText("FAST_OK", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
+                        )
+                    }
                     assertEquals(0.22, (res.answers["q"] as SystemOneAnswer.Noul).noul, 1e-6)
 
                     // Per-request timeout exceeding constructor defaultTimeoutMs (500ms) must not be
-                    // truncated by an engine-level OkHttp callTimeout.
-                    val slowOkRes = client.ask(
-                        okConfig,
-                        SystemOneRequest.forText("SLOW_TIMEOUT", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
-                    )
+                    // truncated by an engine-level OkHttp callTimeout or readTimeout. The server
+                    // cannot answer before SLOW_ANSWER_DELAY_MS, so a 500 ms engine deadline would
+                    // always fail this request.
+                    val slowStartNs = System.nanoTime()
+                    val slowOkRes = retryingConnectTimeouts {
+                        client.ask(
+                            okConfig,
+                            SystemOneRequest.forText(
+                                "SLOWER_THAN_DEFAULT_TIMEOUT",
+                                mapOf("q" to SystemOneQuestion.Noul("Filler?")),
+                            ),
+                        )
+                    }
+                    val slowElapsedMs = (System.nanoTime() - slowStartNs) / 1_000_000L
                     assertEquals(0.22, (slowOkRes.answers["q"] as SystemOneAnswer.Noul).noul, 1e-6)
+                    assertTrue(
+                        slowElapsedMs >= SLOW_ANSWER_DELAY_MS,
+                        "Slow request returned after ${slowElapsedMs}ms, before the server delay",
+                    )
 
                     val timeoutConfig = okConfig.copy(requestTimeoutMs = 500L)
                     assertFailsWith<SystemOneTimeoutException> {
                         client.ask(
                             timeoutConfig,
-                            SystemOneRequest.forText("SLOW_TIMEOUT", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
+                            SystemOneRequest.forText("NEVER_ANSWER", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
                         )
                     }
 
                     val cancelJob = async {
                         client.ask(
                             okConfig,
-                            SystemOneRequest.forText("SLOW_TIMEOUT", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
+                            SystemOneRequest.forText("NEVER_ANSWER", mapOf("q" to SystemOneQuestion.Noul("Filler?"))),
                         )
                     }
                     delay(80L)
@@ -343,6 +375,7 @@ class SystemOneClientAndEvaluatorTest {
                     }
                 }
             } finally {
+                releaseHungRequests.countDown()
                 server.stop(0)
                 executor.shutdownNow()
             }
@@ -745,4 +778,35 @@ class SystemOneClientAndEvaluatorTest {
             assertEquals(0.8, scoreAvg.confidence!!, 1e-6)
         }
     }
+}
+
+/** Server delay for the request that must outlive the client's 500 ms constructor default. */
+private const val SLOW_ANSWER_DELAY_MS = 1_000L
+
+/** Deadline for requests that must succeed; far beyond any server delay, even on a loaded machine. */
+private const val GENEROUS_REQUEST_TIMEOUT_MS = 60_000L
+
+/** Upper bound on how long a never-answering handler holds its thread if the test fails early. */
+private const val SERVER_HANG_LIMIT_MS = 120_000L
+
+/**
+ * Attempts for a request that must succeed but can miss the client's fixed 5 s TCP connect timeout.
+ * On a machine with every core busy, a loopback connect has been seen to miss it three times in a
+ * row, so the test allows up to 30 s of connect attempts.
+ */
+private const val CONNECT_ATTEMPTS = 6
+
+/**
+ * Runs [block], retrying only when it fails because the TCP connect timed out. Any other failure,
+ * including a request or socket timeout, fails at once.
+ */
+private suspend fun <T> retryingConnectTimeouts(block: suspend () -> T): T {
+    repeat(CONNECT_ATTEMPTS - 1) {
+        try {
+            return block()
+        } catch (ex: SystemOneTimeoutException) {
+            if (ex.cause !is ConnectTimeoutException) throw ex
+        }
+    }
+    return block()
 }
