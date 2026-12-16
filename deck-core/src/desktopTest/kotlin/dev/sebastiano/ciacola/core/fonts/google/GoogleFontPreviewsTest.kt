@@ -69,7 +69,7 @@ class GoogleFontPreviewsTest {
         assertEquals(GoogleFontPreviewRasterizer.SCALE, preview.scale)
         val file = assertNotNull(store.previewFile(inter))
         assertTrue(file.exists())
-        assertEquals(cacheDir.resolve("font-previews/intertest.png"), file)
+        assertEquals(cacheDir.resolve("font-previews/v2/intertest.png"), file)
         val kept = cacheDir.walk().filter { Files.isRegularFile(it) }.map { it.name }.toList()
         assertEquals(listOf("intertest.png"), kept, "Only the PNG stays on disk, never the subset font.")
     }
@@ -121,7 +121,7 @@ class GoogleFontPreviewsTest {
         assertNull(store.load(inter))
         assertNull(store.load(inter))
         assertEquals(1, transport.requests.size, "The second call within the retry delay went to the network.")
-        assertFalse(cacheDir.resolve("font-previews/intertest.png").exists())
+        assertFalse(cacheDir.resolve("font-previews/v2/intertest.png").exists())
 
         // Back online after the delay: the next call downloads it.
         transport.failing.clear()
@@ -150,13 +150,23 @@ class GoogleFontPreviewsTest {
     @Test
     fun `a damaged PNG on disk is replaced`() {
         serve(inter)
-        Files.createDirectories(cacheDir.resolve("font-previews"))
-        Files.write(cacheDir.resolve("font-previews/intertest.png"), "not a png".toByteArray())
+        Files.createDirectories(cacheDir.resolve("font-previews/v2"))
+        Files.write(cacheDir.resolve("font-previews/v2/intertest.png"), "not a png".toByteArray())
         val store = previews()
 
         assertNull(store.cached(inter))
         assertNotNull(store.load(inter))
-        assertNotNull(GoogleFontPreviews.decode(Files.readAllBytes(cacheDir.resolve("font-previews/intertest.png"))))
+        assertNotNull(GoogleFontPreviews.decode(Files.readAllBytes(cacheDir.resolve("font-previews/v2/intertest.png"))))
+    }
+
+    @Test
+    fun `a PNG from an older drawing format is not used`() {
+        serve(inter)
+        val old = cacheDir.resolve("font-previews/intertest.png")
+        Files.createDirectories(old.parent)
+        Files.write(old, GoogleFontPreviewRasterizer.rasterize(bundledFont("Inter-Regular.ttf"), "Old")!!)
+
+        assertNull(previews().cached(inter), "A PNG outside the current format folder was used.")
     }
 
     @Test

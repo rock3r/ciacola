@@ -35,23 +35,34 @@ object GoogleFontPreviewRasterizer {
     const val MAX_WIDTH_DP: Float = 320f
 
     /** The tallest preview, as a multiple of [FONT_SIZE_DP], for fonts with very tall metrics. */
-    private const val MAX_HEIGHT_FACTOR: Float = 2.2f
+    internal const val MAX_HEIGHT_FACTOR: Float = 2.2f
+
+    /** Empty pixels above and below the line, so anti-aliased edges are never cut. */
+    private const val PAD_PX: Int = 1
 
     /**
      * The PNG bytes of [text] drawn in the font [fontBytes], or `null` when Skia cannot read the
      * font or the font has no glyph for one of the visible characters of [text]. A preview with a
      * missing glyph would show empty boxes, so the caller shows plain text instead.
      *
+     * A font whose ascent and descent are taller than [maxHeightFactor] times the text size is
+     * drawn smaller, so the whole line fits. A line wider than [MAX_WIDTH_DP] is cut at the right.
+     *
      * [onTypeface] receives the temporary typeface, for tests that check it is closed afterwards.
      */
-    fun rasterize(fontBytes: ByteArray, text: String, onTypeface: (Typeface) -> Unit = {}): ByteArray? {
+    fun rasterize(
+        fontBytes: ByteArray,
+        text: String,
+        maxHeightFactor: Float = MAX_HEIGHT_FACTOR,
+        onTypeface: (Typeface) -> Unit = {},
+    ): ByteArray? {
         if (fontBytes.isEmpty() || text.isBlank()) return null
         Data.makeFromBytes(fontBytes).use { data ->
             val typeface = FontMgr.default.makeFromData(data) ?: return null
             try {
                 onTypeface(typeface)
                 if (!hasAllGlyphs(typeface, text)) return null
-                return draw(typeface, text)
+                return draw(typeface, text, maxHeightFactor)
             } finally {
                 typeface.close()
             }
@@ -64,32 +75,50 @@ object GoogleFontPreviewRasterizer {
         return typeface.getUTF32Glyphs(visible).none { it.toInt() == 0 }
     }
 
-    private fun draw(typeface: Typeface, text: String): ByteArray? =
+    private fun draw(typeface: Typeface, text: String, maxHeightFactor: Float): ByteArray? =
         Font(typeface, FONT_SIZE_DP * SCALE).use { font ->
             font.edging = FontEdging.ANTI_ALIAS
             font.hinting = FontHinting.SLIGHT
             font.isSubpixel = true
+            // A font with very tall metrics or ink is drawn at a smaller size, so the line, its
+            // measurements and the surface all use the same size and nothing is cut at the top or
+            // bottom. Hinted sizes round, so the height is measured again after each resize.
+            val maxHeight = FONT_SIZE_DP * SCALE * maxHeightFactor
+            repeat(4) {
+                val height = contentHeight(font, text)
+                if (height <= maxHeight) return@repeat
+                font.size = font.size * (maxHeight - 0.5f).coerceAtLeast(1f) / height
+            }
             TextLine.make(text, font).use { line ->
                 val metrics = font.metrics
-                val ascent = -metrics.ascent
-                val fullHeight = ascent + metrics.descent
-                val maxHeight = FONT_SIZE_DP * SCALE * MAX_HEIGHT_FACTOR
-                val fit = if (fullHeight > maxHeight) maxHeight / fullHeight else 1f
-                val height = ceil(fullHeight * fit).toInt().coerceAtLeast(1)
-                val baseline = ascent * fit
-                val width = ceil(line.width).toInt().coerceIn(1, (MAX_WIDTH_DP * SCALE).roundToInt())
-                Surface.makeRasterN32Premul(width, height).use { surface ->
-                    val canvas = surface.canvas
-                    canvas.clear(Color.TRANSPARENT)
-                    Paint().use { paint ->
-                        paint.color = Color.WHITE
-                        paint.isAntiAlias = true
-                        canvas.drawTextLine(line, 0f, baseline, paint)
-                    }
-                    surface.makeImageSnapshot().use { image ->
-                        image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes }
+                Paint().use { paint ->
+                    paint.color = Color.WHITE
+                    paint.isAntiAlias = true
+                    // The ink can reach past the advance (an italic overhang) or above and below
+                    // the metrics (a tall accent), so the surface covers both.
+                    val ink = font.measureText(text, paint)
+                    val top = minOf(metrics.ascent, ink.top)
+                    val bottom = maxOf(metrics.descent, ink.bottom)
+                    val left = minOf(0f, ink.left)
+                    val right = maxOf(line.width, ink.right)
+                    val width = ceil(right - left).toInt().coerceIn(1, (MAX_WIDTH_DP * SCALE).roundToInt())
+                    val height = ceil(bottom - top).toInt().coerceAtLeast(1) + 2 * PAD_PX
+                    Surface.makeRasterN32Premul(width, height).use { surface ->
+                        val canvas = surface.canvas
+                        canvas.clear(Color.TRANSPARENT)
+                        canvas.drawTextLine(line, -left, PAD_PX - top, paint)
+                        surface.makeImageSnapshot().use { image ->
+                            image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes }
+                        }
                     }
                 }
             }
         }
+
+    /** The height that [text] needs in [font]: its ascent and descent, or its ink when that is taller. */
+    private fun contentHeight(font: Font, text: String): Float {
+        val metrics = font.metrics
+        val ink = font.measureText(text)
+        return ceil(maxOf(metrics.descent, ink.bottom) - minOf(metrics.ascent, ink.top))
+    }
 }

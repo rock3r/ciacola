@@ -35,7 +35,7 @@ class GoogleFontPreview(val bitmap: ImageBitmap, val scale: Float) {
 
 /**
  * Preview images of Google Fonts families for the font browser, kept as PNG files in
- * `<cacheDir>/font-previews/<slug>.png` and as decoded images in a bounded memory cache.
+ * `<cacheDir>/font-previews/v<version>/<slug>.png` and as decoded images in a bounded memory cache.
  *
  * On a miss, [load] fetches a tiny subset of the family through [subsets], draws it with
  * [GoogleFontPreviewRasterizer] and writes only the PNG. The subset font is never written to disk.
@@ -53,8 +53,11 @@ class GoogleFontPreviews(
     private val retryAfter: Duration = Duration.ofMinutes(2),
     private val nanoTime: () -> Long = System::nanoTime,
 ) {
-    /** The folder that holds one PNG per family. */
-    val previewsDir: Path = cacheDir.resolve(PREVIEWS_DIR_NAME)
+    /**
+     * The folder that holds one PNG per family. It is named after [FORMAT_VERSION], so a change to
+     * how previews are drawn starts a new folder and never shows a PNG drawn the old way.
+     */
+    val previewsDir: Path = cacheDir.resolve(PREVIEWS_DIR_NAME).resolve("v$FORMAT_VERSION")
 
     private val memory = LinkedHashMap<String, GoogleFontPreview>(64, 0.75f, true)
     private var memoryBytes = 0L
@@ -147,6 +150,8 @@ class GoogleFontPreviews(
 
     companion object {
         const val PREVIEWS_DIR_NAME: String = "font-previews"
+        /** The version of the PNG drawing. Raise it when [GoogleFontPreviewRasterizer] changes its output. */
+        const val FORMAT_VERSION: Int = 2
         const val DEFAULT_MEMORY_BUDGET_BYTES: Long = 24L shl 20
 
         private val logger = LoggerFactory.getLogger(GoogleFontPreviews::class.java)
