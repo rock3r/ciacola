@@ -155,6 +155,25 @@ the next session. The new session skips every companion in the history and conti
 count, so its first kit is also jittered. When a role runs out of companions, `next()` returns a
 round with no kit and lists the exhausted roles. `reset()` clears the history.
 
+## Studio sheets
+
+Studio has two sheets that use this engine and the Google Fonts catalog. Both open from the Font
+picker in Deck Theme → Type and in Design → Text.
+
+- **Pair Fonts** locks the picker's role (Display for the `title` role) to the deck's current font.
+  The author can lock one or two roles. The sheet shows four kits and a live audition of the current
+  slide. Shuffle adds the shown companions to the history, so the next four are new. A change to a
+  lock or to the style range starts a new history. `Use pairing` sets the theme's Display, Body and
+  Code roles (see `GoogleFontDeckEdit.ROLE_STYLES`) in one undo step.
+- **Browse Google Fonts** searches the offline catalog by text, category, variable fonts and
+  multi-axis fonts. `Add` embeds a family and, from a picker, sets the picker to it in one undo
+  step. `Pair…` opens Pair Fonts with that family locked.
+
+The previews use the deck renderer. A candidate family loads from the app's font cache through
+`DocumentRenderConfig.extraFontDirs`, so nothing is written to the deck until the author applies
+a choice. The sheet state (`PairFontsState`, `BrowseFontsFilter`) is in
+`dev.sebastiano.ciacola.core.fonts.sheets` and has no UI in it.
+
 ## Known limits
 
 - The catalog has no stroke contrast or serif score for 13 of its 1,148 Latin text families, and

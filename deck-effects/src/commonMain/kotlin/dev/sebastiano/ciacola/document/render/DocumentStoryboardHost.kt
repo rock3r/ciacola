@@ -492,7 +492,7 @@ private fun DocumentStageHostDecorator(
     val nonSkipped = renderCache.nonSkippedSlides
     val theme = remember(doc, config.themeName) { resolveDeckTheme(doc, config.themeName) }
     val activeThemeSpec = renderCache.activeThemeSpec
-    val fontResolverHandle = rememberDocumentFontResolverHandle(doc, config.fontsDir)
+    val fontResolverHandle = rememberDocumentFontResolverHandle(doc, config.fontsDir, config.extraFontDirs)
     val stageSize = Size(doc.stage.width.toFloat(), doc.stage.height.toFloat())
     val stageRootHolder = remember { StageRootCoordinatesHolder() }
     val movableSlotPool = remember { MovableSpecimenSlotPool() }
@@ -768,7 +768,7 @@ private fun DocumentSlideSceneBody(
     val doc = session.document
     val theme = LocalDeckTheme.current
     val activeThemeSpec = renderCache.activeThemeSpec
-    val fontResolverHandle = rememberDocumentFontResolverHandle(doc, config.fontsDir)
+    val fontResolverHandle = rememberDocumentFontResolverHandle(doc, config.fontsDir, config.extraFontDirs)
     val colorResolver = remember(activeThemeSpec, theme, slide.palette, doc.palettes, fontResolverHandle) {
         DocumentColorResolver(
             themeSpec = activeThemeSpec,

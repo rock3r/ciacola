@@ -191,9 +191,10 @@ private object SharedDeckFontResolverCache {
 actual fun rememberDocumentFontResolverHandle(
     document: DeckDocument,
     fontsDir: String?,
-): Any? = remember(document.id, document.fonts, fontsDir) {
+    extraFontDirs: List<String>,
+): Any? = remember(document.id, document.fonts, fontsDir, extraFontDirs) {
     // The deck id picks the `<deckId>.assets/` folder, so two decks in one folder never share one.
-    createDocumentFontResolver(document, fontsDir)
+    createDocumentFontResolver(document, fontsDir, extraFontDirs)
 }
 
 /**
@@ -203,17 +204,20 @@ actual fun rememberDocumentFontResolverHandle(
  * `<fontsDir>/<deckId>.assets/`, inside [fontsDir] itself, the same two places under
  * `-Dciacola.decks.dir`, and then on the classpath. A `src` never resolves outside those roots.
  * [fontsDir] is the folder that holds the `.deck.json`, so Studio, the headless CLI, the linter
- * and every export load the same files.
+ * and every export load the same files. A preview can add [extraFontDirs], searched after those
+ * places and before the classpath, such as the app's Google Fonts cache.
  */
 fun createDocumentFontResolver(
     document: DeckDocument,
     fontsDir: String? = null,
+    extraFontDirs: List<String> = emptyList(),
 ): DeckFontResolver? = if (document.fonts.isEmpty()) {
     null
 } else {
     SharedDeckFontResolverCache.getOrCreate(
         declarations = document.fonts,
-        fallbackDirs = documentFontDirectories(document.id, fontsDir),
+        fallbackDirs = (documentFontDirectories(document.id, fontsDir) + extraFontDirs.filter { it.isNotBlank() }.map(::File))
+            .distinctBy { it.absolutePath },
     )
 }
 

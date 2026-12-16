@@ -71,6 +71,9 @@ class DocumentElementInspectorController(
 
     /** Wired by the Studio: a font's `fvar` axes for the Text section, stage text measurement for auto-grow. */
     var fontAxisCatalog: FontAxisCatalog = FontAxisCatalog.Empty
+
+    /** Opens the Pair Fonts and Browse Google Fonts sheets from Design → Text → Font, or `null` to hide them. */
+    var fontSheets: dev.sebastiano.ciacola.inspector.design.FontSheetLauncher? by mutableStateOf(null)
     var textHeightMeasurer: DocumentTextHeightMeasurer? = null
 
     /** Wired by the Studio: text baselines, so smart guides can line text up by baseline. */
@@ -434,31 +437,9 @@ class DocumentElementInspectorController(
         at: NodeEditTarget? = null,
         prepare: (DeckDocument) -> DeckDocument = { it },
     ): Boolean {
-        if (patches.isEmpty()) return false
-        val slideId = at?.slideId ?: activeSlide()?.id ?: return false
-        val beat = at?.beat ?: activeBeat
-        val allBuilds = at?.allBuilds ?: (editAllBuilds && beat > 0)
-        return applyMutation(label, useActiveGesture) { doc ->
-            val slide = doc.slides.firstOrNull { it.id == slideId }
-            patches.entries.fold(prepare(doc)) { acc, (id, patch) ->
-                val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
-                DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
-                    when {
-                        !isPatchCompatible(node, patch.keys) -> node
-                        allBuilds -> JsonMergePatch.applyToAllBeats(node, patch, anchorBeats)
-                        else -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats)
-                    }
-                }
-            }
-        }
+        val transform = patchNodesTransform(patches, at, prepare) ?: return false
+        return applyMutation(label, useActiveGesture, transform)
     }
-
-    /**
-     * Multi-selection guard: a patch touching a payload key (`text`, `shape`, `specimen`, …) only
-     * applies to nodes that already carry that payload, so mixed selections never gain a second payload.
-     */
-    private fun isPatchCompatible(node: NodeSpec, keys: Collection<String>): Boolean =
-        keys.none { key -> key in PAYLOAD_KEYS && node.payloadKinds.none { it.payloadKey == key } }
 
     fun applyPatchToAllBeats(
         label: String,
@@ -1096,5 +1077,3 @@ class DocumentElementInspectorController(
         isShiftDown: Boolean = false,
     ): Boolean = DocumentElementInspectorKeys.handleShortcut(this, key, isCommandDown, isShiftDown)
 }
-
-private val PAYLOAD_KEYS: Set<String> = NodeKind.entries.mapTo(HashSet()) { it.payloadKey }

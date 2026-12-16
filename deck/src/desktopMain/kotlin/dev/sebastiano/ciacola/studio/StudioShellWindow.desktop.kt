@@ -340,10 +340,12 @@ internal fun StudioShell(
             // The Deck Theme and Insights settings dialogs are modal windows of their own (#193, #217).
             // Where no window can own them (a UI test), they draw centred over the shell instead, and
             // count as Studio chrome while they hold the keyboard.
-            if (chromeVisible && (workspace.themeSheetOpen || workspace.insightsSettingsOpen)) {
+            // The font sheets (#39) open over the Deck Theme dialog or the stage, in the same way.
+            if (chromeVisible && (workspace.themeSheetOpen || workspace.insightsSettingsOpen || workspace.fontSheets.isOpen)) {
                 Box(Modifier.matchParentSize().onFocusChanged { dialogFocused = it.hasFocus }) {
                     if (workspace.themeSheetOpen) themeSheet()
                     if (workspace.insightsSettingsOpen) insightsSheet?.invoke()
+                    StudioFontSheetHost(workspace.fontSheets)
                 }
             }
 

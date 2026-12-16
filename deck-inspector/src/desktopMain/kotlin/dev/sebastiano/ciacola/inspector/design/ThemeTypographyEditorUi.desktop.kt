@@ -60,6 +60,9 @@ import org.jetbrains.jewel.ui.theme.simpleListItemStyle
 /** Width of the label column in the Type role editor. */
 private val TypeLabelWidth = 81.dp
 
+/** The font pickers' entry that opens the Browse Google Fonts sheet. */
+const val BROWSE_GOOGLE_FONTS_LABEL: String = "Browse Google Fonts…"
+
 /** Weights offered by the Type role editor when the role's face has no variable `wght` axis. */
 private val TYPE_WEIGHT_CHOICES = listOf(300, 400, 500, 600, 700, 800, 900)
 
@@ -214,6 +217,7 @@ private fun ThemeTypeRoleEditor(
         },
     ) {
         val declaredFamilies = remember(fonts) { DeckFontFamilyChoices.declaredFamilies(fonts) }
+        val sheets = controller.fontSheets.takeIf { writable }
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
             ModifiedDot(
                 modified = resolved.font != base.font,
@@ -236,6 +240,9 @@ private fun ThemeTypeRoleEditor(
                             controller.setTypographyFamily(role, family, declare)
                         },
                         tagPrefix = "ciacola-doc-theme-typo-family-item",
+                        onBrowseGoogleFonts = sheets?.let { { it.browseGoogleFonts(controller.fontSheetTarget(role)) } },
+                        browseGoogleFontsLabel = BROWSE_GOOGLE_FONTS_LABEL,
+                        onPairFonts = sheets?.let { { it.pairFonts(controller.fontSheetTarget(role)) } },
                     )
                 },
             )

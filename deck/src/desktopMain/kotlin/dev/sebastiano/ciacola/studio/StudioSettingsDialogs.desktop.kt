@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -178,6 +179,10 @@ val LocalStudioSettingsDialogsDrawInline = staticCompositionLocalOf { false }
  *
  * With [LocalStudioSettingsDialogsDrawInline] set, with no window to own it, or in a headless JVM,
  * it draws inline, centred in the composition that opens it.
+ *
+ * [footer] replaces the Close button, for a dialog that ends with a choice such as Cancel and a
+ * primary action. [onEscape] runs on `Esc` in place of [onClose], for a dialog whose first `Esc`
+ * clears a filter (#513).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -190,10 +195,12 @@ internal fun StudioSettingsDialog(
     onClose: () -> Unit,
     toggleAction: JewelAction? = null,
     undoRedo: UndoRedo? = null,
+    footer: (@Composable RowScope.() -> Unit)? = null,
+    onEscape: () -> Unit = onClose,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val body: @Composable (Modifier) -> Unit = { modifier ->
-        SettingsDialogBody(subtitle, testTag, closeTestTag, onClose, toggleAction, undoRedo, modifier, content)
+        SettingsDialogBody(subtitle, testTag, closeTestTag, onClose, onEscape, toggleAction, undoRedo, footer, modifier, content)
     }
     if (LocalStudioSettingsDialogsDrawInline.current || LocalAwtWindow.current == null || GraphicsEnvironment.isHeadless()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -219,8 +226,10 @@ private fun SettingsDialogBody(
     testTag: String,
     closeTestTag: String,
     onClose: () -> Unit,
+    onEscape: () -> Unit,
     toggleAction: JewelAction?,
     undoRedo: UndoRedo?,
+    footer: (@Composable RowScope.() -> Unit)?,
     modifier: Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -265,7 +274,7 @@ private fun SettingsDialogBody(
             // Like a modal dialog, it keeps every key from the Studio window's bindings (where it draws
             // inline), except its own: Esc and the toggle key close it once per press.
             .yieldShortcutsToEditor(except = ownKeys)
-            .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = onClose)
+            .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = onEscape)
             .then(
                 if (toggleAction == null) Modifier
                 else Modifier.shortcut(toggleAction, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease, onInvoke = onClose),
@@ -303,10 +312,14 @@ private fun SettingsDialogBody(
         Divider(Orientation.Horizontal, Modifier.fillMaxWidth())
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DefaultButton(onClick = onClose, modifier = Modifier.testTag(closeTestTag)) { Text("Close") }
+            if (footer != null) {
+                footer()
+            } else {
+                DefaultButton(onClick = onClose, modifier = Modifier.testTag(closeTestTag)) { Text("Close") }
+            }
         }
     }
 }

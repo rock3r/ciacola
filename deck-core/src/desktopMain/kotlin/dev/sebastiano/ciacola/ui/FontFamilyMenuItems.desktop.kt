@@ -46,9 +46,10 @@ fun rememberInstalledFontFamilies(): List<String> {
  * - the default entry, when [defaultLabel] is not `null`;
  * - `In this deck`: the families the deck declares, plus [current] when the deck does not declare it;
  * - `Google Fonts`: one item that opens a search of the Google Fonts catalog, when
- *   [onBrowseGoogleFonts] is not `null`. The catalog holds too many families for a menu, so the
- *   caller shows the search in its own popup and embeds the family the author picks there. It
- *   comes before the long groups, so it is in view when the menu opens;
+ *   [onBrowseGoogleFonts] is not `null`, labelled [browseGoogleFontsLabel]. The catalog holds too
+ *   many families for a menu, so the caller shows the search in its own popup or sheet and embeds
+ *   the family the author picks there. [onPairFonts] adds `Pair fonts…`, which opens the Pair
+ *   Fonts sheet. The group comes before the long groups, so it is in view when the menu opens;
  * - `Built-in`: the bundled families the deck does not declare yet;
  * - `Installed`: the families in [installedFamilies] that the deck does not declare and Ciacola
  *   does not bundle. A caller that passes no installed families shows no such group.
@@ -67,6 +68,8 @@ fun MenuScope.fontFamilyItems(
     installedFamilies: List<String> = emptyList(),
     taken: Collection<String> = emptyList(),
     onBrowseGoogleFonts: (() -> Unit)? = null,
+    browseGoogleFontsLabel: String = "Search Google Fonts…",
+    onPairFonts: (() -> Unit)? = null,
 ) {
     fun isTaken(family: String) = family != current && taken.any { DeckFontFamilyChoices.sameFamily(it, family) }
     var needsSeparator = false
@@ -95,12 +98,19 @@ fun MenuScope.fontFamilyItems(
 
     val inDeck = DeckFontFamilyChoices.choices(declaredFamilies, listOfNotNull(current))
     group("In this deck", inDeck, FontFamilySource.Deck, "deck")
-    if (onBrowseGoogleFonts != null) {
+    if (onBrowseGoogleFonts != null || onPairFonts != null) {
         if (needsSeparator) separator()
         needsSeparator = true
         fontGroupHeader("Google Fonts")
-        selectableItem(selected = false, onClick = onBrowseGoogleFonts) {
-            Text("Search Google Fonts…", style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-google"))
+        if (onBrowseGoogleFonts != null) {
+            selectableItem(selected = false, onClick = onBrowseGoogleFonts) {
+                Text(browseGoogleFontsLabel, style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-google"))
+            }
+        }
+        if (onPairFonts != null) {
+            selectableItem(selected = false, onClick = onPairFonts) {
+                Text("Pair fonts…", style = inspectorBodyStyle(), modifier = Modifier.testTag("$tagPrefix-pair"))
+            }
         }
     }
     group("Built-in", DeckFontFamilyChoices.builtInFamilies(inDeck), FontFamilySource.BuiltIn, "builtin")

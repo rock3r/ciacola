@@ -1,0 +1,444 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.ui.awt.ComposeDialog
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.BundledFontCatalog
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalogResource
+import dev.sebastiano.ciacola.core.fonts.google.DeckGoogleFontsPickerSource
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontDeckEdit
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsException
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsProgress
+import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamilies
+import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
+import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.inspector.element.textFontSheetTarget
+import dev.sebastiano.ciacola.qa.QaStudio
+import dev.sebastiano.ciacola.qa.QaStudioRule
+import dev.sebastiano.ciacola.qa.createWritableDecksTempCopy
+import dev.sebastiano.ciacola.qa.findSkiaLayer
+import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.spectre.core.AutomatorNode
+import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Window
+import java.awt.event.KeyEvent
+import java.awt.image.BufferedImage
+import java.io.File
+import java.lang.ref.Reference
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import javax.imageio.ImageIO
+import kotlin.math.absoluteValue
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import org.jetbrains.skiko.toBufferedImage
+import org.junit.Rule
+
+/**
+ * The Pair Fonts and Browse Google Fonts sheets (#39) in the full Studio window, on the sample
+ * deck, in the dark and the light chrome.
+ *
+ * Pair Fonts opens from Deck Theme → Type → Font. Locking Body makes every suggestion keep it,
+ * Shuffle shows new companions, and Use pairing sets the theme's Display, Body and Code fonts in
+ * one undo step. Browse Google Fonts opens from Design → Text → Font: the search and the category
+ * strip narrow the list, a failed download shows an inline message, Add embeds the family and sets
+ * the text's font in one undo step, and `Esc` clears the search, then closes the sheet and gives the
+ * stage the keyboard.
+ *
+ * A fake source stands in for Google Fonts, so the test never reaches the network. Its previews
+ * use Ciacola's bundled font files under the candidate names. With `CIACOLA_SPECTRE_CAPTURE_DIR`
+ * set, each step saves the sheet window from its own surface.
+ */
+class FontSheetsSpectreTest {
+
+    @get:Rule
+    val qa = QaStudioRule()
+
+    @Test
+    fun pairFontsInTheDarkChrome(): Unit = runSpectreTest(timeout = 240.seconds) { pairFonts(DeckThemePreset.StageDark) }
+
+    @Test
+    fun pairFontsInTheLightChrome(): Unit = runSpectreTest(timeout = 240.seconds) { pairFonts(DeckThemePreset.KeynoteLight) }
+
+    @Test
+    fun browseGoogleFontsInTheDarkChrome(): Unit = runSpectreTest(timeout = 240.seconds) { browse(DeckThemePreset.StageDark) }
+
+    @Test
+    fun browseGoogleFontsInTheLightChrome(): Unit = runSpectreTest(timeout = 240.seconds) { browse(DeckThemePreset.KeynoteLight) }
+
+    /** The real catalog, with downloads that wait on [gate] and then fail with [failure] or succeed. */
+    private class FakeGoogleFonts : GoogleFontsPickerSource {
+        @Volatile var offline = false
+        @Volatile var failure: GoogleFontsException? = null
+        @Volatile var gate: CountDownLatch? = null
+
+        override fun search(text: String, declaredFamilies: List<String>, limit: Int) =
+            DeckGoogleFontsPickerSource.searchCatalog(GoogleFontsCatalogResource.catalog, text, declaredFamilies, limit)
+
+        override fun isDownloaded(family: GoogleFontFamily) = true
+
+        override fun isOffline() = offline
+
+        private fun await(family: String, onProgress: (GoogleFontsProgress) -> Unit) {
+            onProgress(GoogleFontsProgress(family, "$family[wght].ttf", 1, 3))
+            gate?.await(60, TimeUnit.SECONDS)
+            failure?.let { throw it }
+        }
+
+        // A system face keeps the fixture free of font files: the edit is what this test checks.
+        private fun faces(family: String) = listOf(DeckFontDeclaration(family = family, system = true, fallback = "Inter"))
+
+        override fun prepare(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamily {
+            await(family.family, onProgress)
+            return object : PreparedGoogleFontFamily {
+                override val family: String = family.family
+
+                override fun commit(store: DeckDocumentStore, label: String, then: (DeckDocument) -> DeckDocument): Boolean =
+                    store.edit(label) { then(GoogleFontDeckEdit.apply(it, mapOf(family.family to faces(family.family)))) }
+
+                override fun discard() = Unit
+            }
+        }
+
+        override fun prepareFamilies(families: List<GoogleFontFamily>, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamilies {
+            families.forEach { await(it.family, onProgress) }
+            return object : PreparedGoogleFontFamilies {
+                override val declarations = families.associate { it.family to faces(it.family) }
+
+                override fun discard() = Unit
+            }
+        }
+
+        /** A bundled file under the candidate's name: a monospaced family gets the bundled monospace. */
+        override fun previewFaces(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): List<DeckFontDeclaration> {
+            val pool = BundledFontCatalog.AllBundled
+                .filter { it.role != DeckFontDeclaration.ROLE_EMOJI && !it.italic }
+                .groupBy { it.family }
+            val mono = pool.keys.first { it.contains("Mono") }
+            val text = pool.keys.filter { it != mono }
+            val pick = if (family.isMono == true) mono else text[family.family.hashCode().absoluteValue % text.size]
+            return pool.getValue(pick).map { it.copy(family = family.family) }
+        }
+    }
+
+    private suspend fun pairFonts(preset: DeckThemePreset) {
+        val theme = if (preset == DeckThemePreset.KeynoteLight) "light" else "dark"
+        val decks = createWritableDecksTempCopy("ciacola-font-sheets-")
+        try {
+            val studio = qa.launchStudio(preset = preset, windowSize = DpSize(1360.dp, 860.dp), deckId = DECK_ID, decksDir = decks, worker = "font-pair-$theme")
+            with(studio) {
+                val fake = FakeGoogleFonts()
+                onUi { controller.googleFonts = fake }
+                restOnBeat(sceneIndex = 0, frameIndex = 0)
+                onUi { review.stageFocusRequester.requestFocus() }
+                automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
+
+                // Deck Theme → Type → Font → Pair fonts…, with the Title role selected.
+                inputFor(window).tap(KeyEvent.VK_F7)
+                val themeDialog = awaitDialog(DECK_THEME_DIALOG_TITLE)
+                clickNode(themeDialog, "ciacola-doc-theme-tab-typography")
+                clickNode(themeDialog, "ciacola-doc-theme-type-role-title")
+                automator.waitUntil(description = "Title is the selected role", timeout = 5.seconds) {
+                    themeController.selectedTypographyRole == "title"
+                }
+                clickNode(themeDialog, openAndFind(themeDialog, "ciacola-doc-theme-typo-family", "Pair fonts…"))
+                val sheet = awaitDialog(FontSheetTags.PAIR_TITLE)
+                val deckFamilies = onUi { studioWorkspace.fontSheets.currentRoleFamilies() }
+                val fontsBefore = onUi { store.document.fonts }
+                val typographyBefore = onUi { themeController.currentThemeSpec().typography }
+
+                // Display, the picker's role, starts locked; four pairings show.
+                assertEquals(ToggleableState.On, automator.waitForNode(tag = FontSheetTags.PAIR_LOCK + "display", timeout = 5.seconds).toggleableState)
+                val first = awaitKits()
+                assertTrue(first.all { deckFamilies.getValue(FontRole.Display) in it }, "every pairing keeps the locked Display font: $first")
+                awaitPreviews()
+                captureDialog(sheet, "pair-fonts-$theme-1-open")
+
+                // Locking Body changes the suggestions at once: each keeps the deck's Body font.
+                clickNode(sheet, FontSheetTags.PAIR_LOCK + "body")
+                val body = deckFamilies.getValue(FontRole.Body)
+                automator.waitUntil(description = "every pairing keeps $body", timeout = 20.seconds) {
+                    kitDescriptions().let { kits -> kits.size == 4 && kits.all { body in it } }
+                }
+                assertTrue(automator.waitForNode(tag = FontSheetTags.PAIR_LOCK + "code", timeout = 2.seconds).isDisabled, "a third lock is off")
+
+                // Shuffle shows four new pairings.
+                val beforeShuffle = kitDescriptions()
+                clickNode(sheet, FontSheetTags.PAIR_SHUFFLE)
+                automator.waitUntil(description = "Shuffle shows new pairings", timeout = 20.seconds) {
+                    kitDescriptions().let { kits -> kits.size == 4 && kits != beforeShuffle }
+                }
+                val afterShuffle = kitDescriptions()
+                assertTrue(afterShuffle.none { it in beforeShuffle }, "Shuffle never repeats a pairing: $beforeShuffle then $afterShuffle")
+
+                // Options: the style range and the details switch.
+                clickNode(sheet, FontSheetTags.PAIR_OPTIONS)
+                automator.waitForNode(tag = FontSheetTags.PAIR_SHOW_DETAILS, timeout = 5.seconds)
+                captureDialog(sheet, "pair-fonts-$theme-2-options")
+                clickNode(sheet, FontSheetTags.PAIR_SHOW_DETAILS)
+                inputFor(sheet).tap(KeyEvent.VK_ESCAPE)
+                settle()
+                assertTrue(onUi { sheet.isShowing }, "Esc closes only the popover")
+
+                // The second pairing, auditioned on the current slide, is used in one undo step.
+                clickNode(sheet, FontSheetTags.PAIR_KIT + "1")
+                awaitPreviews()
+                captureDialog(sheet, "pair-fonts-$theme-3-audition")
+                val chosen = auditionFamilies()
+                assertEquals(body, chosen.getValue(FontRole.Body))
+                clickNode(sheet, FontSheetTags.PAIR_USE)
+                automator.waitUntil(description = "the sheet closes", timeout = 20.seconds) { !sheet.isShowing }
+                val typography = onUi { themeController.currentThemeSpec().typography }
+                assertEquals(chosen.getValue(FontRole.Display), typography["title"]?.font)
+                assertEquals(chosen.getValue(FontRole.Body), typography["body"]?.font)
+                assertEquals(chosen.getValue(FontRole.Code), typography["code"]?.font)
+                assertEquals(USE_PAIRING_LABEL, onUi { store.undoLabel })
+                assertTrue(onUi { themeDialog.isShowing }, "the Deck Theme dialog stays open")
+
+                // Esc closes Deck Theme; the stage gets the keyboard and ⌘Z takes the pairing back.
+                inputFor(themeDialog).tap(KeyEvent.VK_ESCAPE)
+                automator.waitUntil(description = "the Deck Theme dialog closes", timeout = 5.seconds) { !themeDialog.isShowing }
+                automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
+                primaryChord(KeyEvent.VK_Z)
+                automator.waitUntil(description = "one undo takes the pairing back", timeout = 5.seconds) {
+                    store.document.fonts == fontsBefore
+                }
+                assertEquals(typographyBefore, onUi { themeController.currentThemeSpec().typography })
+            }
+        } finally {
+            decks.toFile().deleteRecursively()
+        }
+    }
+
+    private suspend fun browse(preset: DeckThemePreset) {
+        val theme = if (preset == DeckThemePreset.KeynoteLight) "light" else "dark"
+        val decks = createWritableDecksTempCopy("ciacola-font-sheets-")
+        try {
+            val studio = qa.launchStudio(preset = preset, windowSize = DpSize(1360.dp, 860.dp), deckId = DECK_ID, decksDir = decks, worker = "font-browse-$theme")
+            with(studio) {
+                val fake = FakeGoogleFonts()
+                onUi { controller.googleFonts = fake }
+                restOnBeat(sceneIndex = 0, frameIndex = 0)
+                onUi {
+                    studioWorkspace.activeTab = StudioInspectorTab.Design
+                    elementController.selectNode(TEXT_NODE)
+                }
+                settle()
+
+                // Design → Text → Font → Browse Google Fonts….
+                openElementFontPicker()
+                automator.click(automator.waitForNode(text = "Browse Google Fonts…", timeout = 5.seconds))
+                settle()
+                val sheet = awaitDialog(FontSheetTags.BROWSE_TITLE)
+                automator.waitForNode(tag = FontSheetTags.BROWSE_LIST, timeout = 20.seconds)
+                val inter = automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "inter", timeout = 5.seconds)
+                assertTrue(inter.contentDescription.orEmpty().contains("in deck"), "Inter, which the deck has, is marked In deck")
+                captureDialog(sheet, "browse-fonts-$theme-1-open")
+
+                // The search and the category strip narrow the list.
+                type(sheet, "bitter")
+                automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "bitter", timeout = 10.seconds)
+                clickNode(sheet, "${FontSheetTags.BROWSE_CATEGORY}-mono")
+                automator.waitForNode(tag = FontSheetTags.BROWSE_EMPTY, timeout = 10.seconds)
+                clickNode(sheet, "${FontSheetTags.BROWSE_CATEGORY}-serif")
+                automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "bitter", timeout = 10.seconds)
+                clickNode(sheet, FontSheetTags.BROWSE_FILTER)
+                automator.waitForNode(tag = FontSheetTags.BROWSE_VARIABLE_ONLY, timeout = 5.seconds)
+                captureDialog(sheet, "browse-fonts-$theme-2-filter")
+                inputFor(sheet).tap(KeyEvent.VK_ESCAPE)
+                settle()
+
+                // A failed download shows an inline message, and the deck does not change.
+                val before = onUi { store.document }
+                fake.gate = CountDownLatch(1)
+                fake.failure = GoogleFontsException(GoogleFontsException.Reason.Network, "Could not download Bitter. Check the internet connection and try again.")
+                clickNode(sheet, FontSheetTags.BROWSE_ROW + "bitter-add")
+                automator.waitForNode(tag = "${FontSheetTags.BROWSE_STATUS}-progress", timeout = 5.seconds)
+                captureDialog(sheet, "browse-fonts-$theme-3-downloading")
+                fake.gate?.countDown()
+                automator.waitForNode(tag = "${FontSheetTags.BROWSE_STATUS}-failed", timeout = 10.seconds)
+                captureDialog(sheet, "browse-fonts-$theme-4-failed")
+                assertEquals(before, onUi { store.document })
+
+                // Add embeds Bitter and sets the text's font in one undo step; the stage gets the keyboard.
+                fake.failure = null
+                fake.gate = null
+                clickNode(sheet, FontSheetTags.BROWSE_ROW + "bitter-add")
+                automator.waitUntil(description = "the sheet closes", timeout = 10.seconds) { !sheet.isShowing }
+                assertEquals("Add font “Bitter” to the text", onUi { store.undoLabel })
+                assertTrue(onUi { store.document.fonts.any { it.family == "Bitter" } }, "Bitter is declared")
+                assertTrue(onUi { textFont() } == "Bitter", "the text uses Bitter")
+                automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
+                primaryChord(KeyEvent.VK_Z)
+                automator.waitUntil(description = "one undo takes Bitter back", timeout = 5.seconds) { store.document == before }
+
+                // The first Esc clears the search, the next closes the sheet and gives the stage the keyboard.
+                onUi { studioWorkspace.fontSheets.browseGoogleFonts(elementController.textFontSheetTarget("body")) }
+                val again = awaitDialog(FontSheetTags.BROWSE_TITLE)
+                type(again, "lora")
+                automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "lora", timeout = 10.seconds)
+                inputFor(again).tap(KeyEvent.VK_ESCAPE)
+                automator.waitForNode(tag = FontSheetTags.BROWSE_ROW + "inter", timeout = 10.seconds)
+                assertTrue(onUi { again.isShowing }, "the first Esc only clears the search")
+                inputFor(again).tap(KeyEvent.VK_ESCAPE)
+                automator.waitUntil(description = "the second Esc closes the sheet", timeout = 5.seconds) { !again.isShowing }
+                automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
+                assertFalse(onUi { studioWorkspace.fontSheets.isOpen })
+            }
+        } finally {
+            decks.toFile().deleteRecursively()
+        }
+    }
+
+    private fun QaStudio.textFont(): String? =
+        store.document.slides.firstNotNullOfOrNull { slide -> slide.nodes.firstOrNull { it.id == TEXT_NODE } }?.text?.font
+
+    /** The family names under each suggested pairing, in order. */
+    private fun QaStudio.kitDescriptions(): List<String> =
+        (0 until 4).mapNotNull { automator.findOneByTestTag(FontSheetTags.PAIR_KIT + it)?.contentDescription }
+
+    private suspend fun QaStudio.awaitKits(): List<String> {
+        automator.waitUntil(description = "four pairings show", timeout = 30.seconds) { kitDescriptions().size == 4 }
+        return kitDescriptions()
+    }
+
+    /** Waits for the previews to load their fonts, then for one more frame. */
+    private suspend fun QaStudio.awaitPreviews() {
+        delay(1500)
+        settle()
+    }
+
+    /** The Display, Body and Code fonts the audition names. */
+    private fun QaStudio.auditionFamilies(): Map<FontRole, String> {
+        val text = checkNotNull(automator.findOneByTestTag(FontSheetTags.PAIR_AUDITION_NAMES)?.text)
+        return FontRole.entries.associateWith { role ->
+            Regex("${role.name}: (.*?)(?=   [A-Z][a-z]+: |$)").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+        }.also { families -> assertTrue(families.values.all { it.isNotEmpty() }, text) }
+    }
+
+    /** Opens Design → Text → Font; it retries a click that opened nothing. */
+    private suspend fun QaStudio.openElementFontPicker(): AutomatorNode {
+        automator.waitForNode(tag = "ciacola-doc-text-font-dropdown", timeout = 5.seconds)
+        val windowBox = onUi { java.awt.Rectangle(window.locationOnScreen, window.size) }
+        val input = inputFor(window)
+        repeat(30) {
+            val box = automator.findOneByTestTag("ciacola-doc-text-font-dropdown")?.boundsOnScreen
+            if (box != null && box.height >= 10 && box.y + box.height < windowBox.y + windowBox.height - 400) return@repeat
+            input.mouseMove(windowBox.x + windowBox.width - 140, windowBox.y + windowBox.height / 2)
+            input.mouseWheel(3)
+            settle()
+        }
+        repeat(3) {
+            val dropdown = automator.waitForNode(tag = "ciacola-doc-text-font-dropdown", timeout = 5.seconds)
+            automator.click(dropdown)
+            settle()
+            if (runCatching { automator.waitForNode(text = "Browse Google Fonts…", timeout = 2.seconds) }.isSuccess) return dropdown
+            delay(300)
+        }
+        error("Design → Text → Font did not open")
+    }
+
+    private suspend fun QaStudio.primaryChord(keyCode: Int) {
+        val primary = if (System.getProperty("os.name").orEmpty().lowercase().contains("mac")) KeyEvent.VK_META else KeyEvent.VK_CONTROL
+        val keys = inputFor(window)
+        keys.keyPress(primary)
+        try {
+            delay(30)
+            keys.keyPress(keyCode)
+            delay(24)
+            keys.keyRelease(keyCode)
+        } finally {
+            keys.keyRelease(primary)
+        }
+        settle()
+    }
+
+    private suspend fun QaStudio.awaitDialog(title: String): ComposeDialog {
+        var dialog: ComposeDialog? = null
+        automator.waitUntil(description = "$title dialog shown", timeout = 10.seconds) {
+            dialog = Window.getWindows().filterIsInstance<ComposeDialog>().firstOrNull { it.title == title && it.isShowing }
+            dialog != null
+        }
+        settle()
+        return checkNotNull(dialog)
+    }
+
+    private suspend fun QaStudio.clickNode(dialog: ComposeDialog, tag: String) =
+        clickNode(dialog, automator.waitForNode(tag = tag, timeout = 5.seconds))
+
+    private suspend fun QaStudio.clickNode(dialog: ComposeDialog, node: AutomatorNode) {
+        val center = checkNotNull(node.centerOnScreen) { "${node.testTag} has no bounds" }
+        val input = inputFor(dialog)
+        input.mouseMove(center.x, center.y)
+        input.mousePress()
+        input.mouseRelease()
+        settle()
+    }
+
+    /** Clicks [tag] to open its menu and returns the item showing [label]; it retries a click that opened nothing. */
+    private suspend fun QaStudio.openAndFind(dialog: ComposeDialog, tag: String, label: String): AutomatorNode {
+        repeat(3) {
+            clickNode(dialog, tag)
+            runCatching { automator.waitForNode(text = label, timeout = 2.seconds) }.getOrNull()?.let { return it }
+            delay(300)
+        }
+        error("$tag does not offer $label")
+    }
+
+    /** Clicks the sheet's search field and types [text]. */
+    private suspend fun QaStudio.type(dialog: ComposeDialog, text: String) {
+        clickNode(dialog, FontSheetTags.BROWSE_SEARCH)
+        val keys = inputFor(dialog)
+        for (ch in text) {
+            val code = KeyEvent.getExtendedKeyCodeForChar(ch.code)
+            keys.keyPress(code)
+            delay(20)
+            keys.keyRelease(code)
+            delay(30)
+        }
+        settle()
+    }
+
+    /** Saves the dialog window from its own surface. */
+    private suspend fun QaStudio.captureDialog(dialog: ComposeDialog, name: String) {
+        val dir = captureDir ?: return
+        dir.mkdirs()
+        settle()
+        val image = checkNotNull(onUi { dialogSurface(dialog) }) { "the dialog has a surface to capture" }
+        ImageIO.write(image, "png", File(dir, "$name.png"))
+        println("FONT_SHEETS_EVIDENCE ${File(dir, "$name.png").absolutePath}")
+    }
+
+    private fun dialogSurface(dialog: ComposeDialog): BufferedImage? {
+        val bitmap = findSkiaLayer(dialog)?.screenshot() ?: return null
+        return try {
+            val raw = bitmap.toBufferedImage()
+            BufferedImage(raw.width, raw.height, BufferedImage.TYPE_INT_ARGB).also { argb ->
+                val g = argb.createGraphics()
+                try {
+                    g.drawImage(raw, 0, 0, null)
+                } finally {
+                    g.dispose()
+                }
+            }
+        } finally {
+            Reference.reachabilityFence(bitmap)
+            bitmap.close()
+        }
+    }
+
+    private companion object {
+        const val DECK_ID = "foundation"
+        const val TEXT_NODE = "s1:eyebrow"
+    }
+}

@@ -108,6 +108,9 @@ class DocumentThemeInspectorController(
     /** Draws the deck's fonts in their own face and finds their files, for the Deck fonts list. */
     var deckFontFaces: DeckFontFaces = DeckFontFaces.None
 
+    /** Opens the Pair Fonts and Browse Google Fonts sheets from the Type tab's Font picker, or `null` to hide them. */
+    var fontSheets: FontSheetLauncher? by mutableStateOf(null)
+
     var selectedPaletteName: String? by mutableStateOf(store.document.palettes.keys.firstOrNull())
 
     var lastCopyStatus: String? by mutableStateOf(null)

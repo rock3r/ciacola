@@ -397,7 +397,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
         timelineController = timelineController,
         appScope = appScope,
     )
-    WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController)
 
     val reviewStageCoordinator = rememberReviewStageCoordinator()
     val keyboardController = remember(activeDeck.id) { DocumentKeyboardCaptureController() }
@@ -441,6 +440,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         resolveDeckAssetsRootDir(deckSource, activeDeck.assetsResourceDir)
     }
     val deckFontsDir: String? = remember(deckSource) { resolveDeckFontsDir(deckSource) }
+    WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController, studioWorkspace.fontSheets, assetsRootDir)
     dev.sebastiano.ciacola.studio.BindEffectPreviewRenderer(timelineController)
     dev.sebastiano.ciacola.studio.rememberStudioVisualCritique(insightsController, activeSpecimens, assetsRootDir, deckFontsDir, activeDeck.id, resolvedDeckFilePath, resolvedThemeName)
 

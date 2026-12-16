@@ -102,12 +102,13 @@ expect fun sampleSvgPathOffset(pathData: String, fraction: Float): Offset
 
 /**
  * Remembers an opaque platform font resolver handle (on desktop: `DeckFontResolver`) keyed on
- * `document.fonts` and `fontsDir`.
+ * `document.fonts`, `fontsDir` and [extraFontDirs], which are searched after `fontsDir`.
  */
 @Composable
 expect fun rememberDocumentFontResolverHandle(
     document: DeckDocument,
     fontsDir: String?,
+    extraFontDirs: List<String> = emptyList(),
 ): Any?
 
 /**
