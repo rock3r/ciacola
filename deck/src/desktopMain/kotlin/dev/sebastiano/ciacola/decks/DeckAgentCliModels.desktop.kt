@@ -247,6 +247,13 @@ internal fun printAgentCliUsage() {
           --resolution=<text>    Note written next to a resolved comment
           --review-status=<applied|failed|queued>  Verdict to write (default: applied)
 
+        Font modes: --font-search [--query=<words>] [--role=display|body|code] [--category=<list>]
+        [--archetypes=<list>] [--variable-only] [--min-axes=<n>] [--register=familiar|balanced|distinct]
+        [--limit=<n>] [--json]; --font-pair --display=|--body=|--code=<family|file.ttf> (one or two)
+        [--register=...] [--variable-only] [--exclude=<family,family>] [--limit=<n>] [--json];
+        --font-embed --deck=<id|path> --display=|--body=|--code=<family> [--families=<list>]
+        [--apply-theme] [--theme=<name>] [--json]. Search and pair read no network.
+
         Capture modes render frames at any moment (slide, beat and offset into its transition,
         or deck time on the Studio Timeline) and video ranges; run --capture-frames --help for
         their flags. They print a JSON summary with the absolute path of every file.

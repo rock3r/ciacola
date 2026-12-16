@@ -63,6 +63,21 @@ for them.
    - Always set explicit `lineHeight` on custom text sizes (`>= size * 1.15`).
    - Screen recordings: use an animated WebP/GIF `image` node. It autoplays when it has no `playback` builds; with them it holds `posterMs` until `{ "kind": "playback", "beat": N, "action": "play" }`. Other actions: `pause` (optional `atMs`), `seek` (`atMs`, or the trim start), `rate` (`rate`). Clip fields: `loop` (default `false`), `playbackRate`, `startMs`/`endMs`, `posterMs`, `maxPixels` (raise it when lint reports `CLIP_OVER_BUDGET`). See "Animated images" in the schema doc.
 
+   - Fonts: do not default to the same few families (Inter, Roboto, Montserrat and similar). When
+     the author gives a vibe, an inspiration or an anchor font, find candidates and pair them from
+     the offline catalog, then embed the chosen kit:
+     ```bash
+     # Vibe -> candidates: pick words, a role, archetypes and a register from the brief.
+     scripts/ciacola-cli font-search --query=<words> --role=display --archetypes=serif,slab --register=distinct --json
+     # Anchor -> kit: lock one or two roles (catalog family or .ttf/.otf path); the engine fills the rest.
+     scripts/ciacola-cli font-pair --display=<family-or-path> --register=distinct --exclude=<families to avoid> --json
+     # Embed the kit (downloads .ttf + license into <deckId>.assets/fonts/) and set theme roles.
+     scripts/ciacola-cli font-embed --deck=<deckId-or-path> --display=<family> --body=<family> --code=<family> --apply-theme
+     ```
+     Offer two or three kits, with each kit's `rationale`. Re-run `font-pair` with
+     `--exclude` to get fresh kits. `familiar` prefers safe popular families; `distinct`
+     prefers less used ones. Then run `lint` as usual.
+
 2. **Format canonically (when working on tracked `decks/`):**
    ```bash
    scripts/ciacola-cli format

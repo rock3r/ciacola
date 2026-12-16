@@ -77,6 +77,26 @@ internal object DeckCliCommands {
                 json,
             ),
         ),
+        agent(
+            "font-search", "fontSearch", addsDir = false,
+            "query" to value("query"), "role" to value("role"), "category" to value("category"),
+            "archetypes" to value("archetypes"), "variableOnly" to switch("variable-only"),
+            "minAxes" to value("min-axes"), "register" to value("register"), "limit" to value("limit"),
+            "allowSpecialists" to switch("allow-specialists"), json,
+        ),
+        agent(
+            "font-pair", "fontPair", addsDir = false,
+            "display" to value("display"), "body" to value("body"), "code" to value("code"),
+            "register" to value("register"), "variableOnly" to switch("variable-only"),
+            "exclude" to value("exclude"), "limit" to value("limit"),
+            "allowSpecialists" to switch("allow-specialists"), json,
+        ),
+        agent(
+            "font-embed", "fontEmbed", addsDir = true,
+            deck, "display" to value("display"), "body" to value("body"), "code" to value("code"),
+            "families" to value("families"), "applyTheme" to switch("apply-theme"),
+            "theme" to value("theme"), json,
+        ),
         agent("style-guides", "styleGuides", addsDir = false, "import" to value("import"), "select" to value("select"), json),
         agent(
             "verify-rewrite", "verifyRewrite", addsDir = false,

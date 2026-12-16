@@ -101,6 +101,11 @@ talk.assets/fonts/bitter/OFL.txt
 { "family": "Bitter", "src": "fonts/bitter/Bitter-Italic[wght].ttf", "italic": true, "variable": true }
 ```
 
+To embed families from a script, use `scripts/ciacola-cli font-embed --deck=<id|path>
+--display=<family> --apply-theme` (Gradle: `:deck:fontEmbed`). It writes the deck in canonical
+form. `font-search` and `font-pair` find and pair families first. See "Fonts from the command line"
+in [USER-GUIDE.md](USER-GUIDE.md).
+
 Keep the license file with the fonts when you share the deck. The embedder downloads with no API
 key, from jsDelivr first and `raw.githubusercontent.com` second, at the commit that the offline
 catalog was generated from. It keeps a checked copy in the app cache folder (`fonts/<slug>/`), so

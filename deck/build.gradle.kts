@@ -246,6 +246,25 @@ val requestedRuleProp = ciacolaArgProp("ciacola.rule")
 val requestedScopeProp = ciacolaArgProp("ciacola.scope")
 val requestedNoteProp = ciacolaArgProp("ciacola.note")
 val requestedDeleteWhenEmptyProp = ciacolaArgProp("ciacola.deleteWhenEmpty")
+val requestedQueryProp = ciacolaArgProp("ciacola.query")
+val requestedRoleProp = ciacolaArgProp("ciacola.role")
+val requestedCategoryProp = ciacolaArgProp("ciacola.category")
+val requestedArchetypesProp = ciacolaArgProp("ciacola.archetypes")
+val requestedVariableOnlyProp = ciacolaArgProp("ciacola.variableOnly")
+val requestedMinAxesProp = ciacolaArgProp("ciacola.minAxes")
+val requestedRegisterProp = ciacolaArgProp("ciacola.register")
+val requestedLimitProp = ciacolaArgProp("ciacola.limit")
+val requestedAllowSpecialistsProp = ciacolaArgProp("ciacola.allowSpecialists")
+val requestedDisplayProp = ciacolaArgProp("ciacola.display")
+val requestedBodyProp = ciacolaArgProp("ciacola.body")
+val requestedCodeProp = ciacolaArgProp("ciacola.code")
+val requestedExcludeProp = ciacolaArgProp("ciacola.exclude")
+val requestedFamiliesProp = ciacolaArgProp("ciacola.families")
+val requestedApplyThemeProp = ciacolaArgProp("ciacola.applyTheme")
+
+fun JavaExec.switchArg(prop: Provider<String>, flag: String) {
+    if (prop.orNull.equals("true", ignoreCase = true)) args(flag)
+}
 
 tasks.register<JavaExec>("magicMovePairs") {
     description =
@@ -259,6 +278,80 @@ tasks.register<JavaExec>("magicMovePairs") {
     systemProperty("apple.awt.UIElement", "true")
     args("--magic-move-pairs", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
     requestedDeckProp.orNull?.let { args("--deck=$it") }
+}
+
+tasks.register<JavaExec>("fontSearch") {
+    description =
+        "Searches the offline Google Fonts catalog (-Pciacola.query=<words> [-Pciacola.role=display|body|code] " +
+            "[-Pciacola.category=sans,serif,display,handwriting,mono] [-Pciacola.archetypes=sans,serif,slab,mono,script,decorative,symbol] " +
+            "[-Pciacola.variableOnly=true] [-Pciacola.minAxes=<n>] [-Pciacola.register=familiar|balanced|distinct] " +
+            "[-Pciacola.limit=<n>] [-Pciacola.allowSpecialists=true] [-Pciacola.json=true]). Reads no network."
+    group = "help"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    args("--font-search")
+    requestedQueryProp.orNull?.let { args("--query=$it") }
+    requestedRoleProp.orNull?.let { args("--role=$it") }
+    requestedCategoryProp.orNull?.let { args("--category=$it") }
+    requestedArchetypesProp.orNull?.let { args("--archetypes=$it") }
+    switchArg(requestedVariableOnlyProp, "--variable-only")
+    requestedMinAxesProp.orNull?.let { args("--min-axes=$it") }
+    requestedRegisterProp.orNull?.let { args("--register=$it") }
+    requestedLimitProp.orNull?.let { args("--limit=$it") }
+    switchArg(requestedAllowSpecialistsProp, "--allow-specialists")
+    switchArg(requestedJsonProp, "--json")
+}
+
+tasks.register<JavaExec>("fontPair") {
+    description =
+        "Suggests Display, Body and Code font kits around one or two locked roles " +
+            "(-Pciacola.display=|body=|code=<catalog family or .ttf/.otf path> " +
+            "[-Pciacola.register=familiar|balanced|distinct] [-Pciacola.variableOnly=true] " +
+            "[-Pciacola.exclude=<family,family>] [-Pciacola.limit=<n>] [-Pciacola.allowSpecialists=true] " +
+            "[-Pciacola.json=true]). Reads no network."
+    group = "help"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    args("--font-pair")
+    requestedDisplayProp.orNull?.let { args("--display=$it") }
+    requestedBodyProp.orNull?.let { args("--body=$it") }
+    requestedCodeProp.orNull?.let { args("--code=$it") }
+    requestedRegisterProp.orNull?.let { args("--register=$it") }
+    switchArg(requestedVariableOnlyProp, "--variable-only")
+    requestedExcludeProp.orNull?.let { args("--exclude=$it") }
+    requestedLimitProp.orNull?.let { args("--limit=$it") }
+    switchArg(requestedAllowSpecialistsProp, "--allow-specialists")
+    switchArg(requestedJsonProp, "--json")
+}
+
+tasks.register<JavaExec>("fontEmbed") {
+    description =
+        "Downloads Google Fonts families (unmodified .ttf files and license) into <deckId>.assets/fonts/ and " +
+            "declares them in the deck, written in canonical form (-Pciacola.deck=<id|path> " +
+            "-Pciacola.display=|body=|code=<family> [-Pciacola.families=<family,family>] " +
+            "[-Pciacola.applyTheme=true] [-Pciacola.theme=<name>] [-Pciacola.json=true])."
+    group = "formatting"
+    javaLauncher.set(jbr25)
+    mainClass.set("dev.sebastiano.ciacola.decks.DeckAgentCli")
+    classpath = files(desktopMainCompilation.output.allOutputs, desktopMainCompilation.runtimeDependencyFiles)
+    jvmArgs("-Dapple.awt.UIElement=true")
+    systemProperty("apple.awt.UIElement", "true")
+    outputs.upToDateWhen { false }
+    args("--font-embed", "--dir=${decksDirOverrideProp.getOrElse(decksSourceDir.absolutePath)}")
+    requestedDeckProp.orNull?.let { args("--deck=$it") }
+    requestedDisplayProp.orNull?.let { args("--display=$it") }
+    requestedBodyProp.orNull?.let { args("--body=$it") }
+    requestedCodeProp.orNull?.let { args("--code=$it") }
+    requestedFamiliesProp.orNull?.let { args("--families=$it") }
+    switchArg(requestedApplyThemeProp, "--apply-theme")
+    requestedThemeProp.orNull?.let { args("--theme=$it") }
+    switchArg(requestedJsonProp, "--json")
 }
 
 tasks.register<JavaExec>("lintDeck") {
