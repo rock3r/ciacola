@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -100,6 +101,22 @@ class InPlaceRepeatedTextEditTest {
             waitForIdle()
         }
 
+        /**
+         * Pastes [text] over the selection. The field pastes in a coroutine of its own, and `waitForIdle`
+         * does not wait for a queued coroutine, so without this wait the paste can land after the
+         * session ended (or never) and the deck keeps the text it had.
+         */
+        fun paste(text: String) = with(test) {
+            clipboard(text)
+            val field = onNodeWithTag(FIELD)
+            fun shown() = field.fetchSemanticsNode().config.let { it[SemanticsProperties.EditableText].text to it[SemanticsProperties.TextSelectionRange] }
+            val (before, selection) = shown()
+            val pasted = before.replaceRange(selection.min, selection.max, text) to TextRange(selection.min + text.length)
+            field.performSemanticsAction(SemanticsActions.PasteText)
+            waitUntil(conditionDescription = "the field shows the paste", timeoutMillis = 10_000) { shown() == pasted }
+            waitForIdle()
+        }
+
         fun send(vararg commands: androidx.compose.ui.text.input.EditCommand) = with(test) {
             for (command in commands) {
                 runOnIdle { inputMethod().onEditCommand(listOf(command)) }
@@ -174,6 +191,15 @@ class InPlaceRepeatedTextEditTest {
     }
 
     @Test
+    fun aPasteNextToTheSameCharacterKeepsTheMarksOnTheirOwnCharacters() {
+        // The case that once failed in a full gate: the paste had not landed when Escape ended the session.
+        val doc = document("abab")
+        val saved = edited(doc) { select(1); paste("b") }
+        assertEquals("abbab", saved.headline())
+        assertEquals(expected(doc, TextRangeEdit(1, 0, "b")), saved)
+    }
+
+    @Test
     fun everyEditInRepeatedTextKeepsMarksFormatsAndDelaysOnTheirCharacters() {
         val failures = mutableListOf<String>()
         for (text in listOf("aaaa", "日日日", "abab")) {
@@ -187,7 +213,7 @@ class InPlaceRepeatedTextEditTest {
                 val insert = TextRangeEdit(at, 0, c)
                 check("typing", insert) { select(at); test.onNodeWithTag(FIELD).performTextInput(c); test.waitForIdle() }
                 check("composition", insert) { select(at); send(SetComposingTextCommand(c, 1), CommitTextCommand(c, 1)) }
-                check("paste", insert) { select(at); clipboard(c); test.onNodeWithTag(FIELD).performSemanticsAction(SemanticsActions.PasteText); test.waitForIdle() }
+                check("paste", insert) { select(at); paste(c) }
             }
             for (at in text.indices) {
                 // The replacement is the next character, so the text around it repeats as much as it can.
@@ -195,12 +221,7 @@ class InPlaceRepeatedTextEditTest {
                 val replace = TextRangeEdit(at, 1, r)
                 check("typing over a selection", replace) { select(at, at + 1); test.onNodeWithTag(FIELD).performTextInput(r); test.waitForIdle() }
                 check("composition over a selection", replace) { select(at, at + 1); send(SetComposingTextCommand(r, 1), CommitTextCommand(r, 1)) }
-                check("paste over a selection", replace) {
-                    select(at, at + 1)
-                    clipboard(r)
-                    test.onNodeWithTag(FIELD).performSemanticsAction(SemanticsActions.PasteText)
-                    test.waitForIdle()
-                }
+                check("paste over a selection", replace) { select(at, at + 1); paste(r) }
                 val delete = TextRangeEdit(at, 1, "")
                 check("Backspace", delete) { select(at + 1); test.onNodeWithTag(FIELD).performKeyInput { pressKey(Key.Backspace) }; test.waitForIdle() }
                 check("input method deletion", delete) { select(at + 1); send(DeleteSurroundingTextCommand(1, 0)) }
