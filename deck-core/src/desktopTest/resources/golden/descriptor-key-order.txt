@@ -42,7 +42,7 @@ ZoomPayload: target, beat, background, border
 ChartPayload: type, categories, series, colors, labelSize
 ChartSeries: name, values
 MarkPayload: anchor, start, end, style, color, opacity, shape, extent, padding, thickness, offset, seed
-NodeSpec: id, name, match, magicMove, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, zoom, chart, mark, repeat, builds
+NodeSpec: id, name, match, magicMove, frame, align, weight, offset, opacity, rotation, scale, origin, interactive, text, code, shape, image, connector, specimen, stack, row, column, loupe, particles, zoom, chart, mark, table, repeat, builds
 Timing: delayMs, durationMs, curve
 Phases: exit, move, enter
 Stagger: ms, order, reverse, manual, distribution, curve, totalMs, seed

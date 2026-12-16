@@ -201,6 +201,8 @@ internal fun interpolateDocumentNodeProperties(
         column = column,
         code = code,
         loupe = loupe,
+        // A table has no in-between state: it shows the target cells as soon as the change starts.
+        table = to.table,
     )
 }
 

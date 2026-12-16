@@ -720,6 +720,15 @@
       ]
     },
     {
+      "id": "charts.table",
+      "title": "Build times",
+      "beats": [{}, {"notes": "The table fades in."}],
+      "nodes": [
+        {"id": "title4", "frame": {"x": 120, "y": 80, "w": 1680, "h": 110}, "text": {"value": "Build times", "style": "title", "size": 72, "color": "foreground"}},
+        {"id": "times", "frame": {"x": 120, "y": 260, "w": 1680, "h": 600}, "table": {"rows": [["Build", "Cold start", "Warm start", "Cache hits"], ["Gradle", "41 s", "6 s", "92%"], ["Bazel", "55 s", "4 s", "97%"], ["Maven", "63 s", "19 s", "71%"]], "headerColumns": 1, "columnWidths": [2, 1, 1, 1], "columnAlign": ["start", "end", "end", "end"], "textSize": 44, "banded": true}, "builds": [{"kind": "enter", "beat": 1, "effect": "dissolve", "durationMs": 600}]}
+      ]
+    },
+    {
       "id": "glass-loupe.glass",
       "title": "Glass loupe",
       "beats": [{"notes": "The code and a screenshot at rest."}, {"notes": "The lens emerges out of the code."}, {"notes": "Lift halfway: the lens grows and zooms."}, {"notes": "Full lift: zoom reaches maxZoom."}, {"notes": "Zoom pinned at 1.6x on its own; size still follows lift as it drops to 0.6."}, {"notes": "The lens melts back into the slide."}],

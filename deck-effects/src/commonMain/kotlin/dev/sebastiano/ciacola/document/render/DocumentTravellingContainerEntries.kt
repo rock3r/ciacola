@@ -593,6 +593,7 @@ internal fun RenderTravellingChildEntry(
                 NodeKind.Zoom -> DocumentZoomPayloadView(payload = settledNode.zoom!!, ctx = ctx, modifier = childMod)
                 NodeKind.Chart -> DocumentChartPayloadView(rawNode = entry.toNode, payload = settledNode.chart!!, ctx = ctx, modifier = childMod)
                 NodeKind.Mark -> StaticMarkView(settledNode.mark!!, ctx.colorResolver, { ctx.clockProvider() }, childMod)
+                NodeKind.Table -> DocumentTablePayloadView(nodeId = entry.toNode.id, payload = settledNode.table!!, ctx = ctx, modifier = childMod)
                 null -> Unit
             }
         }
