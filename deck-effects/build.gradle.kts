@@ -43,3 +43,29 @@ tasks.named<Test>("desktopTest") {
         systemProperty("ciacola.recordRenderingGoldens", it)
     }
 }
+
+// Shader warm-up benchmark for issue #430 (see docs/SHADER-WARMUP-MEASUREMENTS.md). It is not a test
+// and `check` does not run it: it starts several fresh JVMs and its numbers depend on the machine
+// and on what the OS has cached. Run it with `./gradlew :deck-effects:shaderWarmUpBenchmark`, and
+// optionally -PshaderWarmUp.runs=<n>, -PshaderWarmUp.csv=<path> and -PshaderWarmUp.java=<path to a
+// java launcher for the measured processes>.
+val desktopTestCompilation = kotlin.targets.getByName("desktop").compilations.getByName("test")
+tasks.register<JavaExec>("shaderWarmUpBenchmark") {
+    description = "Measures the first-use cost of each Skia runtime effect against a warm use, in fresh processes."
+    group = "benchmark"
+    mainClass.set("dev.sebastiano.ciacola.effects.ShaderWarmUpBenchmarkKt")
+    classpath = files(desktopTestCompilation.output.allOutputs, desktopTestCompilation.runtimeDependencyFiles)
+    val runs = providers.gradleProperty("shaderWarmUp.runs")
+    val csv = providers.gradleProperty("shaderWarmUp.csv")
+    val childJava = providers.gradleProperty("shaderWarmUp.java")
+    argumentProviders.add(
+        CommandLineArgumentProvider {
+            listOfNotNull(
+                runs.orNull?.let { "--runs=$it" },
+                csv.orNull?.let { "--csv=$it" },
+                childJava.orNull?.let { "--java=$it" },
+            )
+        },
+    )
+    outputs.upToDateWhen { false }
+}
