@@ -113,9 +113,15 @@ class ChromeJewelControlsSpectreTest {
                     "the manual override is an icon with a name",
                 )
 
-                // App Bar: Tracks is a real toggle, and Space flips it.
+                // App Bar: Tracks is a real toggle, and Space flips it. It is a control of the App Bar's
+                // actions group (#240): the group takes the keyboard, and the arrows highlight Tracks.
                 val tracksBefore = toggleState("ciacola-app-bar-timeline")
-                focusAndPress("ciacola-app-bar-timeline", KeyEvent.VK_SPACE)
+                highlightAppBarAction("Timeline tracks")
+                saveCrop("$theme-app-bar-tracks-highlighted.png", checkNotNull(tagBounds("ciacola-app-bar-right")))
+                inputFor(window).tap(KeyEvent.VK_SPACE)
+                settle()
+                delay(200)
+                settle()
                 assertEquals(tracksBefore.flipped(), toggleState("ciacola-app-bar-timeline"), "Space toggles Tracks")
                 assertEquals(ToggleableState.Off, toggleState("ciacola-app-bar-issues"), "the Issues button is a closed toggle")
 
@@ -174,6 +180,27 @@ class ChromeJewelControlsSpectreTest {
 
     private fun QaStudio.toggleState(tag: String, target: ComposeWindow = window): ToggleableState? = onEdt {
         unmergedNode(tag, target)?.let { node -> node.config.getOrNull(SemanticsProperties.ToggleableState) }
+    }
+
+    /**
+     * Gives the App Bar's actions group the keyboard, then moves its highlight to the control named
+     * [label] with real `Home` and `→` presses.
+     */
+    private suspend fun QaStudio.highlightAppBarAction(label: String) {
+        val group = "ciacola-app-bar-right"
+        fun state(): String = unmergedNode(group)?.let { node -> onEdt { node.config.getOrNull(SemanticsProperties.StateDescription) } }.orEmpty()
+        val keys = inputFor(window)
+        val node = checkNotNull(unmergedNode(group)) { "the App Bar's actions are on screen" }
+        assertEquals(true, onEdt { node.config[SemanticsActions.RequestFocus].action?.invoke() }, "the App Bar's actions take the keyboard")
+        settle()
+        keys.tap(KeyEvent.VK_HOME)
+        settle()
+        repeat(16) {
+            if (state().startsWith("$label, ")) return
+            keys.tap(KeyEvent.VK_RIGHT)
+            settle()
+        }
+        assertTrue(state().startsWith("$label, "), "the arrows reach $label: ${state()}")
     }
 
     /** Gives [tag] the keyboard, then presses [key]. */

@@ -341,7 +341,8 @@ class StudioInsightsUiTest {
             lateinit var workspace: StudioWorkspaceController
             val stageFocus = FocusRequester()
 
-            setContent {
+            // A shortcut host, as in a window: the App Bar's groups claim their keys through it.
+            setKeymapContent {
                 val scope = rememberCoroutineScope()
                 val timeline = remember { DocumentTimelineController(store) }
                 val element = remember { DocumentElementInspectorController(store) }
@@ -428,9 +429,9 @@ class StudioInsightsUiTest {
 
             // Keyboard: Tab reaches the Jewel segmented control, ←/← steps All -> Structure -> Off,
             // and Esc returns focus to stage cleanly.
-            onNodeWithTag("ciacola-app-bar-insights-menu").requestFocus()
-            waitForIdle()
-            onNodeWithTag("ciacola-app-bar-insights-menu").performKeyInput { pressKey(Key.Enter) }
+            // The chevron is an item of the App Bar's actions group (#240).
+            highlightAppBarItem(AppBarItem.InsightsOptions.label)
+            onNodeWithTag("ciacola-app-bar-right").performKeyInput { pressKey(Key.Enter) }
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertIsDisplayed()
             onNodeWithTag("ciacola-hector-popup").assertIsFocused()

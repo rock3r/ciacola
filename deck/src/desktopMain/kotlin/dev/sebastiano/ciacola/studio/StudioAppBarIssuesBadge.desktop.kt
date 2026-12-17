@@ -46,9 +46,11 @@ internal fun IssuesBadgeButton(
     copyInsightsError: String? = null,
     toggled: Boolean,
     compact: Boolean = false,
+    item: AppBarItem? = null,
     onRestoreStageFocus: () -> Unit,
     onClick: () -> Unit,
 ) {
+    val roving = LocalAppBarRoving.current
     val globalColors = JewelTheme.globalColors
     val activation = rememberPointerActivationTracker(onRestoreStageFocus)
     val hasCopyError = copyInsightsError != null
@@ -61,8 +63,13 @@ internal fun IssuesBadgeButton(
     ) {
         ToggleableIconButton(
             value = toggled,
-            onValueChange = { activation.run(onClick, onRestoreStageFocus, restoreBefore = false) },
+            onValueChange = {
+                if (item != null) roving?.highlight(item)
+                activation.run(onClick, onRestoreStageFocus, restoreBefore = false)
+            },
+            focusable = appBarItemFocusable(item),
             modifier = Modifier
+                .appBarItem(item)
                 .trackPointerActivation(activation)
                 .height(AppBarButtonHeight)
                 .semantics { contentDescription = copy.accessibleName }
