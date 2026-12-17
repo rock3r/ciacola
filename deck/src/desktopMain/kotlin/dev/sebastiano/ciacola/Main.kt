@@ -163,6 +163,9 @@ fun main(args: Array<String>) {
     val logFile = CiacolaLogging.install()
     CiacolaLogging.installUncaughtExceptionHandler()
     CiacolaLogging.logStartup(logFile)
+    // Windows packages only: fixes the jar time that Expand-Archive and Explorer shift, so the next
+    // start can use the AOT cache. It runs on a low-priority background thread.
+    ShippedJarTimeRepair.start()
     StartupTrace.mark(StartupTrace.MAIN, mainEnteredAt)
     StudioHotReload.install()
     val smokeDirectory = System.getenv("DECK_VISUAL_SMOKE_DIR")
