@@ -25,6 +25,7 @@ import dev.bnorm.storyboard.easel.DesktopExportActions
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.sebastiano.ciacola.core.logging.CiacolaLogging
+import dev.sebastiano.ciacola.core.logging.StartupTrace
 import dev.sebastiano.ciacola.core.logging.LoggingWindowExceptionHandlerFactory
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
@@ -143,6 +144,7 @@ import dev.sebastiano.ciacola.cli.AppCommandServerEffect
 
 @OptIn(ExperimentalJewelApi::class)
 fun main(args: Array<String>) {
+    val mainEnteredAt = System.currentTimeMillis()
     // `<app> lint --deck=<id> --dir=<decks folder>` and the other commands of scripts/ciacola-cli run
     // without a window, so the packaged app binary also works as the command line tool. Any other
     // argument is ignored, as before.
@@ -156,9 +158,12 @@ fun main(args: Array<String>) {
     if (System.getProperty("apple.awt.application.name") == null) {
         System.setProperty("apple.awt.application.name", "Ciacola")
     }
+    // Off the UI thread, while the deck decodes: the menu bar needs the AWT system fonts later.
+    AwtFontPreload.start()
     val logFile = CiacolaLogging.install()
     CiacolaLogging.installUncaughtExceptionHandler()
     CiacolaLogging.logStartup(logFile)
+    StartupTrace.mark(StartupTrace.MAIN, mainEnteredAt)
     StudioHotReload.install()
     val smokeDirectory = System.getenv("DECK_VISUAL_SMOKE_DIR")
     // Enable native JDialog popups only for real desktop Studio/sidecar windows, not the
@@ -171,6 +176,10 @@ fun main(args: Array<String>) {
     val launch = if (smokeDirectory == null) {
         val workspaceRoot = resolveStoryboardWorkspaceRoot()
         StudioLaunch.resolve(workspaceRoot, workspaceRoot.resolve(".storyboard"))
+            .also {
+                StartupTrace.mark(StartupTrace.LAUNCH_RESOLVED)
+                it.prewarmFontResolver()
+            }
     } else {
         null
     }
@@ -305,7 +314,10 @@ private fun ApplicationScope.CiacolaStudioApplication(
         catalogRefreshCoordinator.launchBackgroundRefresh(
             scope = appScope,
             forceRefresh = hotReloadEpoch > 0,
-            onPublish = publishCatalogEntries,
+            onPublish = { entries ->
+                publishCatalogEntries(entries)
+                StartupTrace.mark(StartupTrace.CATALOG_READY)
+            },
         )
     }
     val sessionOpenedExternalDecks = remember { mutableStateListOf<DeckEntry>() }

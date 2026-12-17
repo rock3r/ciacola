@@ -4,11 +4,14 @@ package dev.sebastiano.ciacola
 
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
 import dev.sebastiano.ciacola.core.logging.ExportLogObserver
+import dev.sebastiano.ciacola.core.logging.StartupTrace
+import dev.sebastiano.ciacola.core.logging.StartupTrace.markFirstDraw
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
 import androidx.compose.runtime.SideEffect
@@ -141,7 +144,7 @@ internal fun rememberDirectEditStageDecorator(
             // The Story window binds the stage keys itself (studioStageBindings).
             ownsStageKeys = false,
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().markFirstDraw(StartupTrace.STAGE_FIRST_FRAME)) {
                 content()
                 DocumentTimelineStageOverlay(
                     controller = timelineController,
@@ -462,6 +465,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
                         state = state,
                         title = title,
                     ) {
+                        MarkWindowShown(window)
                         StudioShortcutRoot(shortcutHost) { content() }
                     }
                 },
@@ -501,5 +505,18 @@ internal class CommittedWindowRef<W : EaselWindow> {
     fun carryVisibilityTo(next: W) {
         val previous = current
         if (previous != null && previous !== next) next.visible = previous.visible
+    }
+}
+
+/** Marks [StartupTrace.WINDOW_SHOWN] once the first Studio window is on screen. */
+@Composable
+private fun MarkWindowShown(window: java.awt.Window) {
+    DisposableEffect(window) {
+        val listener = object : java.awt.event.ComponentAdapter() {
+            override fun componentShown(e: java.awt.event.ComponentEvent) = StartupTrace.mark(StartupTrace.WINDOW_SHOWN)
+        }
+        window.addComponentListener(listener)
+        if (window.isShowing) StartupTrace.mark(StartupTrace.WINDOW_SHOWN)
+        onDispose { window.removeComponentListener(listener) }
     }
 }

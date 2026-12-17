@@ -95,6 +95,17 @@ Always run through `./gradlew`:
 CIACOLA_QA_WORKER=qa-explorer-1 ./gradlew :deck:spectreTest --tests '*MyTimelineExplorerSpectreTest*'
 ```
 
+### Measuring the cold start
+
+`ColdStartSpectreTest` is opt-in. It starts Studio 5 times in new JVMs on a copy of the
+`jewel-talk-2024` deck and prints the median and the range of each startup phase, with the 1-minute
+load average. The times depend on the machine's load, so the test checks a budget only when you set one.
+
+```bash
+./gradlew :deck:spectreTest --tests '*ColdStartSpectreTest*' -Pciacola.coldStart.runs=5
+# Optional: -Pciacola.coldStart.budgetMs=6000 fails over that median; -Pciacola.coldStart.jfrDir=<dir> records JFR.
+```
+
 ## 4. Where evidence and findings land
 
 `$QA` defaults to `build/qa` (override with `CIACOLA_QA_ROOT` or `-Dciacola.qa.root=...`):

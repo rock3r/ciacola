@@ -166,6 +166,13 @@ private object SharedDeckFontResolverCache {
         ): Boolean = size > MAX_ENTRIES
     }
 
+    /**
+     * Resolvers being built, so that a second caller for the same key waits for the first one
+     * instead of loading and parsing the same font files again. Studio builds the first deck's
+     * resolver on a background thread at launch; the UI thread then only waits for what is left.
+     */
+    private val inFlight = HashMap<FontResolverCacheKey, Lazy<DeckFontResolver>>()
+
     fun getOrCreate(
         declarations: List<DeckFontDeclaration>,
         fallbackDirs: List<File>,
@@ -174,15 +181,24 @@ private object SharedDeckFontResolverCache {
             declarations = declarations.toList(),
             fallbackDirPaths = fallbackDirs.map { it.absolutePath },
         )
-        synchronized(lock) {
+        val pending = synchronized(lock) {
             lru[key]?.let { return it }
+            inFlight.getOrPut(key) {
+                lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+                    DeckFontResolver(
+                        declarations = key.declarations,
+                        resourceLoader = ClasspathFontResourceLoader(fallbackDirectories = fallbackDirs),
+                    )
+                }
+            }
         }
-        val created = DeckFontResolver(
-            declarations = key.declarations,
-            resourceLoader = ClasspathFontResourceLoader(fallbackDirectories = fallbackDirs),
-        )
-        synchronized(lock) {
-            return lru.getOrPut(key) { created }
+        try {
+            val created = pending.value
+            synchronized(lock) {
+                return lru.getOrPut(key) { created }
+            }
+        } finally {
+            synchronized(lock) { inFlight.remove(key, pending) }
         }
     }
 }

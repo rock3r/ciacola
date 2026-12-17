@@ -150,4 +150,30 @@ class DeckAssetsFontResolutionTest {
         assertNotSame(talk, other, "a new deck id gets a new resolver")
         assertTrue(other.resolveFamily("Embedded Face")?.faces.isNullOrEmpty(), "other has no file in its assets folder")
     }
+
+    /**
+     * Studio builds the first deck's resolver on a background thread at launch while the UI thread
+     * asks for the same one: every caller gets the one shared resolver.
+     */
+    @Test
+    fun concurrentCallersShareOneResolver() {
+        embed("race.assets/fonts/embedded/Embedded.ttf")
+        val document = doc("race", "fonts/embedded/Embedded.ttf")
+        val start = java.util.concurrent.CountDownLatch(1)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val results = List(4) {
+                pool.submit<DeckFontResolver?> {
+                    start.await()
+                    createDocumentFontResolver(document, deckDir.absolutePath)
+                }
+            }
+            start.countDown()
+            val resolvers = results.map { assertNotNull(it.get(30, java.util.concurrent.TimeUnit.SECONDS)) }
+            assertTrue(resolvers.all { it === resolvers.first() }, "every caller gets the same resolver")
+            assertTrue(resolvers.first().resolveFamily("Embedded Face")?.faces.orEmpty().isNotEmpty())
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }
