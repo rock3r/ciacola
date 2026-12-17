@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.FallbackFocusTarget
+import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import dev.sebastiano.ciacola.ui.studioTrackFill
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -8,7 +10,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +36,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -101,13 +100,15 @@ fun PresenterDashboard(
 
     val readiness = controller.readinessStatus()
 
-    val dashboardFocusRequester = remember { FocusRequester() }
+    // The dashboard holds the keyboard for the presenter keys when none of its controls does. It is
+    // not a Tab stop: it covers the whole window and draws no focus ring.
+    val dashboardFocus = remember { FallbackFocusTarget() }
     var dashboardHadFocus by remember { mutableStateOf(false) }
     var dashboardHasFocus by remember { mutableStateOf(false) }
     // The dashboard itself, not one of its buttons: a focused button keeps Space and Enter.
     var dashboardIsFocused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        runCatching { dashboardFocusRequester.requestFocus() }
+        dashboardFocus.requestFocus()
     }
     LaunchedEffect(
         dashboardHasFocus,
@@ -125,14 +126,14 @@ fun PresenterDashboard(
             !displayPopupOpen &&
             !controller.isEditingNotes
         ) {
-            runCatching { dashboardFocusRequester.requestFocus() }
+            dashboardFocus.requestFocus()
         }
     }
     var wasPresenterJumpOpen by remember { mutableStateOf(false) }
     LaunchedEffect(controller.jumpDialogHost) {
         val isOpen = controller.jumpDialogHost == JumpDialogHost.Presenter
         if (!isOpen && wasPresenterJumpOpen) {
-            runCatching { dashboardFocusRequester.requestFocus() }
+            dashboardFocus.requestFocus()
         }
         wasPresenterJumpOpen = isOpen
     }
@@ -146,9 +147,8 @@ fun PresenterDashboard(
                 dashboardHasFocus = state.hasFocus
                 dashboardIsFocused = state.isFocused
             }
-            .focusRequester(dashboardFocusRequester)
             .presenterDashboardShortcutBindings(controller, scope, dashboardFocused = dashboardIsFocused)
-            .focusable()
+            .fallbackFocusTarget(dashboardFocus)
             .testTag("ciacola-presenter-dashboard"),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -199,7 +199,7 @@ fun PresenterDashboard(
 
                 PresenterSpeakerNotesPane(
                     controller = controller,
-                    onEditorClosed = { runCatching { dashboardFocusRequester.requestFocus() } },
+                    onEditorClosed = { dashboardFocus.requestFocus() },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()

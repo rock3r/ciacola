@@ -3,11 +3,11 @@
 package dev.sebastiano.ciacola.review
 
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.ui.DismissOnOwnerWindowClick
+import dev.sebastiano.ciacola.ui.FallbackFocusTarget
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.LocalHostWindowDensity
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
@@ -658,12 +659,13 @@ internal fun AnchoredSelectedPinPopup(
 
     val statusPalette: ReviewStatusPalette = rememberReviewStatusPalette()
     val globalColors = JewelTheme.globalColors
-    val pinPopupFocusRequester = remember(comment.id) { FocusRequester() }
+    // The popup holds the keyboard when it opens, so Esc reaches it. Not a Tab stop: it draws no ring.
+    val pinPopupFocus = remember(comment.id) { FallbackFocusTarget() }
     var confirmDiscard by remember(comment.id) { mutableStateOf(false) }
 
     LaunchedEffect(comment.id) {
         withFrameNanos {}
-        runCatching { pinPopupFocusRequester.requestFocus() }
+        pinPopupFocus.requestFocus()
     }
 
     ReviewPopupAnchorBox {
@@ -686,8 +688,7 @@ internal fun AnchoredSelectedPinPopup(
                     }
                 }
                 .testTag("ciacola-review-pin-popup")
-                .focusRequester(pinPopupFocusRequester)
-                .focusable(),
+                .fallbackFocusTarget(pinPopupFocus),
             // Through the popup, not a modifier on its content: once the popup's native window has the
             // keyboard, Jewel hands each key to these callbacks and then swallows Esc before the
             // content sees it.
@@ -702,7 +703,7 @@ internal fun AnchoredSelectedPinPopup(
         ) {
             // The popup's native window must take the keyboard too, or Esc and every other key still go to
             // the Studio window until the popup is clicked.
-            FocusPopupWindowOnOpen(onFirstFocus = { runCatching { pinPopupFocusRequester.requestFocus() } }) {
+            FocusPopupWindowOnOpen(onFirstFocus = { pinPopupFocus.requestFocus() }) {
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

@@ -85,11 +85,15 @@ internal class FallbackFocusTargetNode(private var target: FallbackFocusTarget) 
     }
 
     override fun onAttach() {
+        // A node that left while focused comes back closed to traversal.
+        closeAfterFocus()
         target.node = this
     }
 
     override fun onDetach() {
         if (target.node === this) target.node = null
-        if (focusTarget.focusability != Focusability.Never) focusTarget.focusability = Focusability.Never
+        // The focus target is left alone here. If it holds the keyboard, it clears focus itself as
+        // it leaves, and tells every focus listener above it. Making it unfocusable first would clear
+        // focus without telling them, so a parent would still think it holds the keyboard.
     }
 }
