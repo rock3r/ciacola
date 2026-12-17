@@ -3,6 +3,8 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
@@ -192,15 +194,19 @@ fun DocumentTransportIconButton(
     shortcut: String?,
     testTag: String,
     disabledReason: String? = null,
+    modifier: Modifier = Modifier,
+    focusable: Boolean = true,
     onClick: () -> Unit,
 ) {
     val enabled = disabledReason == null
     ShortcutTooltip(contentDescription, shortcut, detail = disabledReason) {
-        // Jewel draws the focus; the registration only keeps Space and Enter on the button.
+        // Jewel draws the focus; the registration only keeps Space and Enter on the button. Inside a
+        // keyboard group the button is not focusable: the group holds focus and draws the ring.
         IconButton(
             onClick = onClick,
             enabled = enabled,
-            modifier = Modifier
+            focusable = focusable,
+            modifier = modifier
                 .size(STUDIO_CONTROL_HEIGHT)
                 .studioActivatableControl()
                 .testTag(testTag)
@@ -226,6 +232,10 @@ internal fun transportIconTint(enabled: Boolean): Color =
 /**
  * Responsive document-backed Timeline transport bar. Undo/Redo live in the App Bar (opt back in with
  * [showInlineUndoRedo]); beat insert/delete live on the header band.
+ *
+ * Each group of plain buttons is one Tab stop with roving focus (#240), see [TransportItem]. The
+ * editable controls (the track filter, the scope, the zoom slider, Fit and its menu) stay Tab stops
+ * of their own.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -257,6 +267,8 @@ internal fun DocumentTimelineTransportBar(
     val nextBlockedReason by remember(controller) {
         derivedStateOf(structuralEqualityPolicy()) { buildStepBlockedReason(controller, +1) }
     }
+    val transportRoving = rememberRovingFocusState()
+    val focusRing = rememberAccessibleFocusRingColor()
 
     // The layout depends on the bar's width. It comes from the window's width less an inset measured
     // in the layout pass (#236), instead of a BoxWithConstraints subcomposition, so the bar
@@ -323,58 +335,93 @@ internal fun DocumentTimelineTransportBar(
                 Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
             }
             // Inside a loop the way back leads; Prev/Next step build steps, which a loop does not have.
-            if (activeSubLoopId != null) {
-                IconActionButton(
-                    key = AllIconsKeys.Actions.Back,
-                    contentDescription = "Back to Slide Timeline",
-                    onClick = { controller.exitLoopSubComp() },
-                    modifier = Modifier.testTag("ciacola-timeline-exit-subcomp").clipDisabledFilter(),
-                    tooltip = { ShortcutTooltipContent("Back to Slide Timeline", shortcutText(TimelineShortcuts.Escape)) },
+            val transportItems = transportGroupItems(
+                controller = controller,
+                inLoop = activeSubLoopId != null,
+                previousEnabled = previousBlockedReason == null,
+                nextEnabled = nextBlockedReason == null,
+                onGoToSlide = onGoToSlide,
+                showInlineUndoRedo = showInlineUndoRedo,
+            )
+            fun Modifier.transport(item: TransportItem) = transportItem(transportRoving, transportItems, item, focusRing)
+            fun click(item: TransportItem) = transportRoving.clickTransportItem(transportItems, item)
+            Row(
+                modifier = Modifier
+                    .transportGroup(transportRoving, transportItems, name = "Transport")
+                    .testTag("ciacola-timeline-transport-group"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (activeSubLoopId != null) {
+                    IconActionButton(
+                        key = AllIconsKeys.Actions.Back,
+                        contentDescription = "Back to Slide Timeline",
+                        onClick = { click(TransportItem.BackToSlide) },
+                        focusable = false,
+                        modifier = Modifier.transport(TransportItem.BackToSlide).testTag("ciacola-timeline-exit-subcomp").clipDisabledFilter(),
+                        tooltip = { ShortcutTooltipContent("Back to Slide Timeline", shortcutText(TimelineShortcuts.Escape)) },
+                    )
+                } else {
+                    DocumentTransportIconButton(
+                        icon = AllIconsKeys.Actions.Play_first,
+                        contentDescription = "Previous Build Step",
+                        shortcut = shortcutText(TimelineShortcuts.PreviousBuildStep),
+                        testTag = "ciacola-timeline-prev-beat",
+                        disabledReason = previousBlockedReason,
+                        modifier = Modifier.transport(TransportItem.Previous),
+                        focusable = false,
+                    ) { click(TransportItem.Previous) }
+                }
+                DocumentTransportIconButton(
+                    icon = if (controller.isPlaying) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
+                    contentDescription = if (controller.isPlaying) "Pause" else "Play",
+                    // Space and K, from the keymap: both play and pause with the tracks open or collapsed.
+                    shortcut = StudioKeymap.Default.allShortcutsText(StudioActions.PlayPause, StudioActions.TimelinePlayPause),
+                    testTag = "ciacola-timeline-play",
+                    modifier = Modifier.transport(TransportItem.PlayPause),
+                    focusable = false,
+                ) { click(TransportItem.PlayPause) }
+                if (activeSubLoopId == null) {
+                    DocumentTransportIconButton(
+                        icon = AllIconsKeys.Actions.Play_last,
+                        contentDescription = "Next Build Step",
+                        shortcut = shortcutText(TimelineShortcuts.NextBuildStep),
+                        testTag = "ciacola-timeline-next-beat",
+                        disabledReason = nextBlockedReason,
+                        modifier = Modifier.transport(TransportItem.Next),
+                        focusable = false,
+                    ) { click(TransportItem.Next) }
+                }
+
+                TransportPlayheadReadout(
+                    controller,
+                    docSnapshot,
+                    compact = effectiveCompactTimecode,
+                    onGoToSlide = if (onGoToSlide != null) ({ click(TransportItem.Readout) }) else null,
+                    modifier = Modifier.transport(TransportItem.Readout),
                 )
-            } else {
-                DocumentTransportIconButton(
-                    icon = AllIconsKeys.Actions.Play_first,
-                    contentDescription = "Previous Build Step",
-                    shortcut = shortcutText(TimelineShortcuts.PreviousBuildStep),
-                    testTag = "ciacola-timeline-prev-beat",
-                    disabledReason = previousBlockedReason,
-                ) { controller.stepBeat(-1) }
-            }
-            DocumentTransportIconButton(
-                icon = if (controller.isPlaying) AllIconsKeys.Actions.Pause else AllIconsKeys.Actions.Execute,
-                contentDescription = if (controller.isPlaying) "Pause" else "Play",
-                // Space and K, from the keymap: both play and pause with the tracks open or collapsed.
-                shortcut = StudioKeymap.Default.allShortcutsText(StudioActions.PlayPause, StudioActions.TimelinePlayPause),
-                testTag = "ciacola-timeline-play",
-            ) { controller.togglePlayback() }
-            if (activeSubLoopId == null) {
-                DocumentTransportIconButton(
-                    icon = AllIconsKeys.Actions.Play_last,
-                    contentDescription = "Next Build Step",
-                    shortcut = shortcutText(TimelineShortcuts.NextBuildStep),
-                    testTag = "ciacola-timeline-next-beat",
-                    disabledReason = nextBlockedReason,
-                ) { controller.stepBeat(+1) }
-            }
 
-            TransportPlayheadReadout(controller, docSnapshot, compact = effectiveCompactTimecode, onGoToSlide = onGoToSlide)
-
-            if (showInlineUndoRedo) {
-                val keymap = StudioKeymap.Default
-                DocumentTransportIconButton(
-                    icon = AllIconsKeys.Actions.Undo,
-                    contentDescription = "Undo",
-                    shortcut = keymap.shortcutText(StudioActions.Undo),
-                    testTag = "ciacola-doc-timeline-undo",
-                    disabledReason = "Nothing to undo".takeUnless { controller.store.canUndo },
-                ) { controller.performUndo() }
-                DocumentTransportIconButton(
-                    icon = AllIconsKeys.Actions.Redo,
-                    contentDescription = "Redo",
-                    shortcut = keymap.shortcutText(StudioActions.Redo),
-                    testTag = "ciacola-doc-timeline-redo",
-                    disabledReason = "Nothing to redo".takeUnless { controller.store.canRedo },
-                ) { controller.performRedo() }
+                if (showInlineUndoRedo) {
+                    val keymap = StudioKeymap.Default
+                    DocumentTransportIconButton(
+                        icon = AllIconsKeys.Actions.Undo,
+                        contentDescription = "Undo",
+                        shortcut = keymap.shortcutText(StudioActions.Undo),
+                        testTag = "ciacola-doc-timeline-undo",
+                        disabledReason = "Nothing to undo".takeUnless { controller.store.canUndo },
+                        modifier = Modifier.transport(TransportItem.Undo),
+                        focusable = false,
+                    ) { click(TransportItem.Undo) }
+                    DocumentTransportIconButton(
+                        icon = AllIconsKeys.Actions.Redo,
+                        contentDescription = "Redo",
+                        shortcut = keymap.shortcutText(StudioActions.Redo),
+                        testTag = "ciacola-doc-timeline-redo",
+                        disabledReason = "Nothing to redo".takeUnless { controller.store.canRedo },
+                        modifier = Modifier.transport(TransportItem.Redo),
+                        focusable = false,
+                    ) { click(TransportItem.Redo) }
+                }
             }
 
             if (activeSubLoopId != null) {
@@ -677,25 +724,41 @@ private fun TransportZoomControls(
             }
         }
         TransportZoomMode.Buttons, TransportZoomMode.Slider -> {
-            DocumentTransportIconButton(
-                icon = AllIconsKeys.Graph.ZoomOut,
-                contentDescription = "Zoom out",
-                shortcut = shortcutText(TimelineShortcuts.ZoomOut),
-                testTag = "ciacola-doc-timeline-zoom-out",
-                onClick = zoomOut,
+            // Zoom out and Zoom in are one Tab stop. The slider between them is an editable control,
+            // so it is the next Tab stop, and the arrows move it while it has focus.
+            val roving = rememberRovingFocusState()
+            val ring = rememberAccessibleFocusRingColor()
+            val items = listOf(
+                TransportGroupItem(TransportItem.ZoomOut, "Zoom out", run = zoomOut),
+                TransportGroupItem(TransportItem.ZoomIn, "Zoom in", run = zoomIn),
             )
-            if (mode == TransportZoomMode.Slider) {
-                ShortcutTooltip("Zoom", shortcutText(TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut)) {
-                    ZoomSlider(controller, canvasWidthPx, surface, nowMs)
+            Row(
+                modifier = Modifier.transportGroup(roving, items, name = "Zoom").testTag("ciacola-timeline-zoom-group"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.Graph.ZoomOut,
+                    contentDescription = "Zoom out",
+                    shortcut = shortcutText(TimelineShortcuts.ZoomOut),
+                    testTag = "ciacola-doc-timeline-zoom-out",
+                    modifier = Modifier.transportItem(roving, items, TransportItem.ZoomOut, ring),
+                    focusable = false,
+                ) { roving.clickTransportItem(items, TransportItem.ZoomOut) }
+                if (mode == TransportZoomMode.Slider) {
+                    ShortcutTooltip("Zoom", shortcutText(TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut)) {
+                        ZoomSlider(controller, canvasWidthPx, surface, nowMs)
+                    }
                 }
+                DocumentTransportIconButton(
+                    icon = AllIconsKeys.Graph.ZoomIn,
+                    contentDescription = "Zoom in",
+                    shortcut = shortcutText(TimelineShortcuts.ZoomIn),
+                    testTag = "ciacola-doc-timeline-zoom-in",
+                    modifier = Modifier.transportItem(roving, items, TransportItem.ZoomIn, ring),
+                    focusable = false,
+                ) { roving.clickTransportItem(items, TransportItem.ZoomIn) }
             }
-            DocumentTransportIconButton(
-                icon = AllIconsKeys.Graph.ZoomIn,
-                contentDescription = "Zoom in",
-                shortcut = shortcutText(TimelineShortcuts.ZoomIn),
-                testTag = "ciacola-doc-timeline-zoom-in",
-                onClick = zoomIn,
-            )
             TimelineFitSplitButton(isSlideScope = isSlideScope, onFitScope = fit, onFitSlide = fitSlide, onFitDeck = fitDeck)
         }
     }
@@ -815,6 +878,7 @@ private fun TransportPlayheadReadout(
     docSnapshot: DocumentTimelineSnapshot,
     compact: Boolean,
     onGoToSlide: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.TimelinePlayheadReadout)
     val description by remember(controller, docSnapshot) {
@@ -823,17 +887,18 @@ private fun TransportPlayheadReadout(
         }
     }
     val text = remember(controller, docSnapshot, compact) { { transportReadoutText(controller, docSnapshot, compact) } }
-    PlayheadReadout(text = text, description = description, onGoToSlide = onGoToSlide)
+    PlayheadReadout(text = text, description = description, onGoToSlide = onGoToSlide, modifier = modifier)
 }
 
 /**
  * The playhead readout: plain toolbar text (time and place) with a tooltip saying where the playhead
  * is in words. With [onGoToSlide] it is also a stock Jewel toolbar button that opens Go to Slide, so
- * Jewel draws its hover, press and focus. [text] is read when the text measures and draws.
+ * Jewel draws its hover and press. It is a control of the transport group, so the group holds focus
+ * and draws the ring on it. [text] is read when the text measures and draws.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PlayheadReadout(text: () -> String, description: String, onGoToSlide: (() -> Unit)?) {
+private fun PlayheadReadout(text: () -> String, description: String, onGoToSlide: (() -> Unit)?, modifier: Modifier = Modifier) {
     val colors = JewelTheme.globalColors
     // The same style and colour that a Jewel Text with this style and colour resolves to.
     val textStyle = studioLabelStyle().copy(fontFeatureSettings = "tnum").merge(TextStyle(color = colors.text.normal))
@@ -851,9 +916,9 @@ private fun PlayheadReadout(text: () -> String, description: String, onGoToSlide
         if (onGoToSlide != null) {
             ActionButton(
                 onClick = onGoToSlide,
-                modifier = Modifier
+                focusable = false,
+                modifier = modifier
                     .height(STUDIO_CONTROL_HEIGHT)
-                    .studioActivatableControl()
                     .semantics(mergeDescendants = true) { contentDescription = description }
                     .testTag("ciacola-doc-timeline-playhead-readout")
                     .clipDisabledFilter(),
@@ -878,4 +943,27 @@ internal fun loopSubCompBreadcrumb(sceneIndices: Collection<Int>, presentedScene
     val scene = presentedScene.takeIf { it in sceneIndices } ?: sceneIndices.minOrNull()
     val name = if (label.trimEnd().endsWith("loop", ignoreCase = true)) label else "$label loop"
     return if (scene == null) name else "Slide ${scene + 1} › $name"
+}
+
+/** The transport group's controls, in display order (see [TransportItem]). */
+internal fun transportGroupItems(
+    controller: DocumentTimelineController,
+    inLoop: Boolean,
+    previousEnabled: Boolean,
+    nextEnabled: Boolean,
+    onGoToSlide: (() -> Unit)?,
+    showInlineUndoRedo: Boolean,
+): List<TransportGroupItem> = buildList {
+    if (inLoop) {
+        add(TransportGroupItem(TransportItem.BackToSlide, "Back to Slide Timeline") { controller.exitLoopSubComp() })
+    } else {
+        add(TransportGroupItem(TransportItem.Previous, "Previous Build Step", previousEnabled) { controller.stepBeat(-1) })
+    }
+    add(TransportGroupItem(TransportItem.PlayPause, if (controller.isPlaying) "Pause" else "Play") { controller.togglePlayback() })
+    if (!inLoop) add(TransportGroupItem(TransportItem.Next, "Next Build Step", nextEnabled) { controller.stepBeat(+1) })
+    if (onGoToSlide != null) add(TransportGroupItem(TransportItem.Readout, "Go to Slide", run = onGoToSlide))
+    if (showInlineUndoRedo) {
+        add(TransportGroupItem(TransportItem.Undo, "Undo", controller.store.canUndo) { controller.performUndo() })
+        add(TransportGroupItem(TransportItem.Redo, "Redo", controller.store.canRedo) { controller.performRedo() })
+    }
 }

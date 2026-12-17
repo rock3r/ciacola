@@ -73,7 +73,8 @@ class TimelineReadoutTest {
     }
 
     private fun ComposeUiTest.showPanel(controller: DocumentTimelineController, onGoToSlide: (() -> Unit)? = null) {
-        setContent {
+        // Under a shortcut host, as in a window: the transport group's keys dispatch only below one.
+        setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(1_100.dp, 220.dp)) { DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false, onGoToSlide = onGoToSlide) }
             }
@@ -100,14 +101,17 @@ class TimelineReadoutTest {
         waitForIdle()
         assertEquals(1, opened, "clicking the readout opens Go to Slide")
 
-        // A stock Jewel button: Space and Enter on the focused readout open Go to Slide too.
-        readout.requestFocus()
-        readout.performKeyInput { pressKey(Key.Spacebar) }
+        // The readout is a control of the transport group (#240): the click highlighted it, so
+        // Space and Enter on the focused group open Go to Slide too.
+        val group = onNodeWithTag("ciacola-timeline-transport-group", useUnmergedTree = true)
+        group.requestFocus()
         waitForIdle()
-        assertEquals(2, opened, "Space on the focused readout opens Go to Slide")
-        readout.performKeyInput { pressKey(Key.Enter) }
+        group.performKeyInput { pressKey(Key.Spacebar) }
         waitForIdle()
-        assertEquals(3, opened, "Enter on the focused readout opens Go to Slide")
+        assertEquals(2, opened, "Space on the highlighted readout opens Go to Slide")
+        group.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(3, opened, "Enter on the highlighted readout opens Go to Slide")
 
         // Hovering shows the same words in a tooltip.
         readout.performMouseInput { moveTo(center) }

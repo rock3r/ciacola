@@ -37,7 +37,8 @@ import org.junit.Rule
  *   stage's focus settling is over. A focus move that is not a click or a Tab (as an assistive tool
  *   makes) also stays on the toggle. Space and Enter toggle Inspect, and Enter opens the panel.
  * - The timeline transport buttons, the playhead readout and the Presenter step buttons are stock
- *   Jewel buttons: Space or Enter on a focused one runs it.
+ *   Jewel buttons: Space or Enter on a focused one runs it. The transport buttons and the readout
+ *   are one Tab stop (#240): the group takes the keyboard, and the arrows highlight a button.
  * - Each focused control is cropped to the capture directory (`CIACOLA_SPECTRE_CAPTURE_DIR`, else
  *   the QA evidence directory). Each path is printed as `CHROME_LEFTOVERS_EVIDENCE`.
  */
@@ -64,8 +65,9 @@ class ChromeLeftoversSpectreTest {
                 openTimeline()
                 restOnBeat(1, 0)
 
-                // Timeline transport: a focused icon button and the readout, as Jewel draws them.
-                focus("ciacola-timeline-next-beat")
+                // Timeline transport: the highlighted icon button and the readout. The transport group
+                // has the keyboard, and the arrows move its highlight to Next (#240).
+                highlightTransport("Next Build Step")
                 saveCrop("$theme-transport-button-focused.png", checkNotNull(tagBounds("ciacola-doc-timeline-playhead-readout")).union(checkNotNull(tagBounds("ciacola-timeline-prev-beat"))))
                 val beforeNext = onUi { controller.currentPresentedBeatIndex to controller.currentPresentedSceneIndex }
                 press(KeyEvent.VK_ENTER)
@@ -75,8 +77,8 @@ class ChromeLeftoversSpectreTest {
                 // TimelineReadoutTest covers the button. Here it is plain text with no ring.
                 val readout = "ciacola-doc-timeline-playhead-readout"
                 saveCrop("$theme-playhead-readout.png", checkNotNull(tagBounds(readout)))
-                if (onEdt { unmergedNode(readout)?.config?.getOrNull(SemanticsActions.RequestFocus) } != null) {
-                    focus(readout)
+                if (onEdt { unmergedNode(readout)?.config?.getOrNull(SemanticsProperties.Role) } != null) {
+                    highlightTransport("Go to Slide")
                     saveCrop("$theme-playhead-readout-focused.png", checkNotNull(tagBounds(readout)))
                     assertEquals("Button", onEdt { unmergedNode(readout)?.config?.getOrNull(SemanticsProperties.Role)?.toString() }, "the readout is a button")
                 }
@@ -239,6 +241,22 @@ class ChromeLeftoversSpectreTest {
             settle()
         }
         if (!isFocused(tag, target)) fail("$MAX_TABS Tab presses never reached $tag")
+    }
+
+    /**
+     * Gives the timeline's transport group the keyboard, then moves its highlight to the button named
+     * [label] with real `Home` and `→` presses.
+     */
+    private suspend fun QaStudio.highlightTransport(label: String) {
+        val group = "ciacola-timeline-transport-group"
+        fun state(): String = unmergedNode(group)?.let { node -> onEdt { node.config.getOrNull(SemanticsProperties.StateDescription) } }.orEmpty()
+        focus(group)
+        press(KeyEvent.VK_HOME)
+        repeat(6) {
+            if (state().startsWith("$label, ")) return
+            press(KeyEvent.VK_RIGHT)
+        }
+        assertTrue(state().startsWith("$label, "), "the arrows reach $label: ${state()}")
     }
 
     private suspend fun QaStudio.focus(tag: String, target: ComposeWindow = window) {
