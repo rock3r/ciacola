@@ -20,6 +20,17 @@ internal class FakeTransport(
     val statuses: MutableMap<String, Int> = mutableMapOf(),
 ) : GoogleFontsTransport {
     val requests = mutableListOf<String>()
+    val warmUps = java.util.concurrent.atomic.AtomicInteger()
+
+    val preconnects: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
+    override fun warmUp() {
+        warmUps.incrementAndGet()
+    }
+
+    override fun preconnect(url: String) {
+        preconnects += url
+    }
 
     override fun get(url: String, maxBytes: Long): ByteArray {
         requests += url
