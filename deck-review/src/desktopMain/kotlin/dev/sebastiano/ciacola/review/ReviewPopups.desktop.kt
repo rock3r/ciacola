@@ -884,7 +884,8 @@ internal fun ReviewActionsMenuButton(
 
 /**
  * Copies a prompt for the agent to the clipboard: a Jewel icon button with the platform copy icon.
- * The tooltip says what it copies, and for two seconds after a click that it did.
+ * The tooltip says what it copies, and for two seconds after a click that it did. In a toolbar with
+ * one Tab stop, pass `focusable = false` and raise [copyRequests] to copy as a click does.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -893,10 +894,23 @@ internal fun CopyPromptForAgentButton(
     testTag: String,
     enabled: Boolean = true,
     tooltipText: String = "Copy prompt for agent",
+    focusable: Boolean = true,
+    copyRequests: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     var copiedNonce by remember { mutableIntStateOf(0) }
     var copied by remember { mutableStateOf(false) }
+    val latestOnCopy by rememberUpdatedState(onCopy)
+    // Only a request made while the button is shown copies; a button that comes back does not repeat the last one.
+    var handledRequests by remember { mutableIntStateOf(copyRequests) }
+
+    LaunchedEffect(copyRequests) {
+        if (copyRequests != handledRequests) {
+            handledRequests = copyRequests
+            latestOnCopy()
+            copiedNonce++
+        }
+    }
 
     LaunchedEffect(copiedNonce) {
         if (copiedNonce > 0) {
@@ -910,6 +924,7 @@ internal fun CopyPromptForAgentButton(
         key = if (copied) AllIconsKeys.Actions.Checked else AllIconsKeys.Actions.Copy,
         contentDescription = if (copied) "Copied" else tooltipText,
         enabled = enabled,
+        focusable = focusable,
         onClick = {
             onCopy()
             copiedNonce++

@@ -91,7 +91,6 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.rememberSpeedSearchState
 import org.jetbrains.jewel.ui.component.styling.SearchMatchStyle
 import org.jetbrains.jewel.ui.component.TextField
-import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -533,81 +532,6 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     .testTag("ciacola-review-comment-hint"),
             )
         }
-    }
-}
-
-/**
- * The Review window's toolbar: Send now as the single primary button (only while something is
- * waiting to send), then icon actions for the rarer bulk commands and the agent settings toggle.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ReviewToolbar(
-    hasComments: Boolean,
-    queuedCount: Int,
-    appliedCount: Int,
-    canSend: Boolean,
-    hasQueuedItems: Boolean,
-    agentSettingsShown: Boolean,
-    agentStatus: String,
-    onSendQueued: () -> Unit,
-    onCopyPrompt: () -> Unit,
-    onClearApplied: () -> Unit,
-    onToggleAgentSettings: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(40.dp)
-            .padding(horizontal = InspectorTokens.SectionHorizontalPadding)
-            .testTag("ciacola-review-toolbar"),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // A disabled Send now only competes with the comments, so it shows only when it can
-        // send. Without a push command an agent collects from the queue instead, and without a
-        // Conversation ID the error banner below says what to do.
-        if (canSend) {
-            Tooltip(tooltip = { Text("Send the $queuedCount waiting comment(s) to the agent now") }) {
-                DefaultButton(
-                    onClick = onSendQueued,
-                    modifier = Modifier.testTag("ciacola-review-send-queued"),
-                ) {
-                    Text("Send now ($queuedCount)", style = inspectorBodyStyle())
-                }
-            }
-        }
-        Box(Modifier.weight(1f))
-        if (hasComments) {
-            CopyPromptForAgentButton(
-                testTag = "ciacola-review-copy-all-prompt",
-                tooltipText = if (hasQueuedItems) {
-                    "Copy prompt for waiting comments"
-                } else {
-                    "Copy prompt for all comments"
-                },
-                onCopy = onCopyPrompt,
-            )
-            val clearLabel = "Clear applied comments ($appliedCount)"
-            IconActionButton(
-                key = AllIconsKeys.Actions.GC,
-                contentDescription = clearLabel,
-                enabled = appliedCount > 0,
-                onClick = onClearApplied,
-                modifier = Modifier.testTag("ciacola-review-clear-applied").clipDisabledFilter(),
-                tooltip = { Text(clearLabel) },
-            )
-            Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
-        }
-        val settingsLabel = "Agent connection ($agentStatus)"
-        ToggleableIconActionButton(
-            key = AllIconsKeys.General.Settings,
-            contentDescription = "Agent connection",
-            value = agentSettingsShown,
-            onValueChange = { onToggleAgentSettings() },
-            modifier = Modifier.testTag("ciacola-review-agent-config-toggle").clipDisabledFilter(),
-            tooltip = { Text(settingsLabel) },
-        )
     }
 }
 
