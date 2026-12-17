@@ -270,7 +270,15 @@ private fun ColorListHexField(
         if (next != null && next.text != shown) onCommit(next) else if (next == null) textState.setTextAndPlaceCursorAtEnd(shown)
     }
     // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
-    val leaving = RegisterPendingTextEdit { if (isFocused && textState.text.toString() != shown) commitText() }
+    // Undo from the App Bar or a menu while typing here puts the colour back, as `⌘Z` in the field does.
+    val leaving = RegisterPendingTextEdit(
+        flush = { if (isFocused && textState.text.toString() != shown) commitText() },
+        revert = {
+            val typed = isFocused && textState.text.toString() != shown
+            if (typed) textState.setTextAndPlaceCursorAtEnd(shown)
+            typed
+        },
+    )
 
     TextField(
         state = textState,

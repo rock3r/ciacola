@@ -248,6 +248,38 @@ class StudioSpeakerNotesPanelTest {
     }
 
     @Test
+    fun appBarUndoWhileTypingNotesDropsTheUnsavedTextAndAddsNoUndoStep() = runComposeUiTest {
+        val store = store()
+        val (workspace, _) = workspaceFor(store)
+        mainClock.autoAdvance = false
+        setContent {
+            CompositionLocalProvider(
+                LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker(),
+                LocalPendingTextEdits provides workspace.pendingTextEdits,
+            ) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = "s1", beatIndex = 1) }
+                }
+            }
+        }
+        mainClock.advanceTimeByFrame()
+        waitForIdle()
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.performClick()
+        mainClock.advanceTimeByFrame()
+        field.performTextReplacement("Not yet saved")
+        mainClock.advanceTimeByFrame()
+
+        // The App Bar's Undo: as ⌘Z in the field, the typed text goes and the document is not stepped.
+        runOnIdle { workspace.undo() }
+        mainClock.advanceTimeBy(SPEAKER_NOTES_DEBOUNCE_MS * 3)
+        waitForIdle()
+        field.assertTextEquals("")
+        assertEquals(null, store.notes("s1", 1))
+        assertEquals(emptyList(), store.undoHistoryLabels())
+    }
+
+    @Test
     fun whileTheDeckIsLeavingTheNotesAreReadOnlyAndACancelledLeaveMakesThemEditableAgain() = runComposeUiTest {
         val store = store()
         val (workspace, elementController) = workspaceFor(store)

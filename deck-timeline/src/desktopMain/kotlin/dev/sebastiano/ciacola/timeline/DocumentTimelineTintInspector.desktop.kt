@@ -131,7 +131,15 @@ private fun TintColorRow(
     }
     // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
     // While Studio is leaving the deck the field is read-only: its text was already flushed.
-    val leaving = RegisterPendingTextEdit { if (isFocused && textState.text.toString() != shown) commitText() }
+    // Undo from the App Bar or a menu while typing here puts the colour back, as `⌘Z` in the field does.
+    val leaving = RegisterPendingTextEdit(
+        flush = { if (isFocused && textState.text.toString() != shown) commitText() },
+        revert = {
+            val typed = isFocused && textState.text.toString() != shown
+            if (typed) textState.setTextAndPlaceCursorAtEnd(shown)
+            typed
+        },
+    )
 
     Row(
         modifier = Modifier.fillMaxWidth().testTag("ciacola-$tag"),

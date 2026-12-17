@@ -363,6 +363,17 @@ fun InspectorNumberField(
         onDispose { if (edited) latestCommitTyped() }
     }
 
+    // Undo from the App Bar or a menu while typing here puts the value back, as `⌘Z` in the field
+    // does, and adds no undo step. Redo saves the typed value first, as leaving the field would.
+    RegisterPendingTextEdit(
+        flush = { if (focused && edited && !commitTyped()) revert() },
+        revert = {
+            val typed = focused && edited
+            if (typed) revert()
+            typed
+        },
+    )
+
     // The value or the edit target changed under a pending edit (the selection moved to another
     // element): the edit goes to the element it was typed for, then the field shows the new value.
     LaunchedEffect(value, mixed, editTarget) {

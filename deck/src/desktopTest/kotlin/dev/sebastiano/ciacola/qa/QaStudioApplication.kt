@@ -93,6 +93,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.LocalStudioReducedMotion
@@ -777,6 +778,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                     LocalAuthoringTextInputTracker provides textInputTracker,
                     // As in the app: the Story window's focus regions scope the playhead keys.
                     LocalStudioFocusRegionTracker provides studioWorkspace.focusRegions,
+                    // As in the app: fields holding typed text register here (leaving the deck, Undo, Redo).
+                    LocalPendingTextEdits provides studioWorkspace.pendingTextEdits,
                     LocalStageInteractiveRegistry provides stageInteractiveRegistry,
                     // As in the app: every window under the Studio shell (the warm-up window included) sees it.
                     LocalStageInspectionRegistry provides stageInspectionRegistry,
