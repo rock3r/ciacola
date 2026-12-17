@@ -148,6 +148,106 @@ These are Keynote-like defaults. Each one is listed as an open question in the p
 4. An exit takes the pieces away last first, as chart exits do. Keynote does not document the order.
 5. Each piece runs the build's full layer effect. Charts instead grow, fade or pop their pieces.
 
+## Frame rate
+
+Issue #166 asks for 60 fps on two reference machines, bepi and coso. Only coso has been measured
+so far. On coso, the measured frame times follow the machine's load, not the table: no run happened
+on an idle machine, so 60 fps is not yet shown for every scene.
+
+### How it is measured
+
+`TableDeliveryFrameRateSpectreTest` measures table delivery in a real window. It is a Spectre test,
+so `check` does not run it. Run it with:
+
+```bash
+./gradlew :deck:spectreTest --tests '*TableDeliveryFrameRateSpectreTest*'
+```
+
+The test shows a table of 12 rows and 8 columns, with a header row and a header column, in a
+1600×900 dp Story window in Present mode. It plays each scene with the presenter's own navigation
+call. A frame probe in the same window records the time of every frame. Each scene plays once to
+warm up and then 3 measured times.
+
+The scenes are delivery by row, by column and by cell, each with a stagger, with a reversed stagger,
+and with `perBeat` stepping forward and then back. A staggered exit by cell, and the table at rest
+during a dissolve and a push transition, complete the set. Two control scenes play the same
+transitions between empty slides. When a control misses the budget too, the machine is slow at that
+moment, not the table.
+
+For each scene the test reports these values:
+
+- p50, p95 and p99 of the interval between two frames.
+- Dropped frames: the 60 fps frames that an interval skipped. A 33 ms interval drops one frame.
+- The highest 1-minute load average when a measured pass of the scene started.
+
+A scene meets 60 fps when its p95 interval is at most 16.7 ms. The test fails on that budget only
+with `-Pciacola.enforceFrameBudgets=true`.
+
+### Results on coso
+
+| | |
+|---|---|
+| Machine | coso: MacBook Pro, Apple M1 Max (10 CPU cores, 24 GPU cores), 64 GB, macOS 27.3 |
+| Display | Built-in Liquid Retina XDR, 120 Hz, so an idle frame interval is 8.3 ms |
+| JDK | JetBrains Runtime 25.0.4.1 (aarch64) |
+| Date | 2026-12-17, 01:51 to 01:55 CET |
+| Load (1 min) | 94 when the run started, 47 when it ended. Measured under load: see below |
+
+| Scene | Frames | p50 (ms) | p95 (ms) | p99 (ms) | Dropped frames | Load (1 min) | Meets 60 fps |
+|---|---|---|---|---|---|---|---|
+| row, stagger | 425 | 8.3 | 27.4 | 60.1 | 39 | 85.7 | no |
+| row, stagger reversed | 434 | 8.3 | 25.1 | 51.2 | 32 | 84.4 | no |
+| row, perBeat forward | 1970 | 8.3 | 23.4 | 50.7 | 144 | 84.4 | no |
+| row, perBeat back | 136 | 8.3 | 35.1 | 57.8 | 17 | 82.5 | no |
+| column, stagger | 318 | 8.3 | 27.7 | 59.5 | 31 | 80.6 | no |
+| column, stagger reversed | 324 | 8.4 | 25.2 | 49.0 | 27 | 80.6 | no |
+| column, perBeat forward | 1444 | 8.3 | 16.4 | 38.5 | 50 | 80.6 | yes |
+| column, perBeat back | 103 | 8.3 | 17.1 | 51.8 | 6 | 79.7 | no |
+| cell, stagger | 555 | 8.3 | 13.6 | 32.8 | 18 | 77.7 | yes |
+| cell, stagger reversed | 527 | 8.3 | 14.1 | 43.2 | 28 | 77.7 | yes |
+| cell, perBeat forward | 1684 | 8.3 | 16.3 | 53.9 | 131 | 77.8 | yes |
+| cell, perBeat back | 139 | 8.3 | 14.9 | 29.7 | 2 | 76.9 | yes |
+| cell exit, stagger | 563 | 8.3 | 12.3 | 29.3 | 12 | 76.9 | yes |
+| at rest, dissolve transition | 382 | 8.3 | 12.5 | 33.2 | 10 | 76.4 | yes |
+| at rest, push transition | 367 | 8.3 | 10.2 | 37.4 | 13 | 76.4 | yes |
+| control: dissolve, no table | 387 | 8.3 | 10.1 | 42.5 | 11 | 76.4 | yes |
+| control: push, no table | 369 | 8.3 | 13.1 | 31.8 | 8 | 74.5 | yes |
+
+Other builds ran on coso during every run. The test waited up to two hours for the 1-minute load
+average to fall below 20. It fell to 17.8 once, but rose to 86 during that run. This table is the
+last run, and it is taken under load.
+
+### What the runs show
+
+The misses follow the load, not the table code. Four runs on the same build gave these results:
+
+| Run (CET) | Load (1 min) | Scenes that meet 60 fps | p95 range (ms) |
+|---|---|---|---|
+| 23:40 | 151 at start, 85 at end | 15 of 15 | 9.0 to 11.2 |
+| 01:02 | 25 at start, 86 at end | 0 of 15 | 23.4 to 92.4 |
+| 01:44 | 122 to 139 | 0 of 15 | 76.1 to 312.1 |
+| 01:51 (the table above) | 86 down to 75 | 9 of 17 | 10.1 to 35.1 |
+
+The first run had no control scenes, and its two transition scenes were set up wrongly (a cut, then
+a dissolve). Its delivery scenes are valid.
+
+Three observations point at the machine, not the table:
+
+- In the last run, the scenes met the budget as the load fell. By row missed and by cell met it,
+  but both draw every cell in its own graphics layer, and by cell evaluates more pieces.
+- The first run met the budget in every scene at a load average higher than the runs that missed.
+  So the load average measures the other work only roughly.
+- The offscreen benchmark `TableFrameBudgetBenchmarkTest` (1920×1080, 12×6 cells) draws a frame of a
+  by-cell build in 2.0 ms at p50 on Metal and 1.5 ms on the CPU raster backend (p95 1.9 ms), at a
+  load average of about 120. That is about an eighth of the 16.7 ms budget.
+
+No profile showed a cost in the table renderer or the delivery code, so nothing was changed there.
+
+### What remains
+
+- Run the benchmark on coso when no other builds are running, and record the table here.
+- Run it on bepi. This report does not cover bepi.
+
 ## Sources
 
 - Apple, *Keynote '09 User's Guide*, "Creating a Table Build", p. 126 (copy hosted by ManualsDir):

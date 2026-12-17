@@ -43,14 +43,17 @@ import org.junit.Rule
  * window logs the time of every frame the window draws.
  *
  * The scenes cover delivery by row, column and cell, each with a stagger, with a reversed stagger and
- * with `perBeat` (stepping forward, then back). They also cover a staggered exit by cell, and the
- * table at rest while a dissolve and a push transition play.
+ * with `perBeat` (stepping forward, then back). They also cover a staggered exit by cell, the
+ * table at rest while a dissolve and a push transition play, and, as controls, the same two
+ * transitions between empty slides.
  *
  * Each scene plays once to warm up, then [REPEATS] measured times. The test prints one
  * `TABLE_FPS` line per scene and a Markdown table (`TABLE_FPS_TABLE`), and writes the frame
  * intervals as CSV to the QA evidence directory. For each scene it reports the p50, p95 and p99 frame
  * interval, and the dropped frames: the 60 fps frames that an interval skipped, so a 33 ms interval
- * drops one frame. It also prints the 1-minute load average before and after the run.
+ * drops one frame. It also prints the 1-minute load average before and after the run, and for
+ * each scene the highest one seen when a measured pass started: other work on the machine changes
+ * these numbers a lot, so a scene measured under load says little about the table.
  *
  * Frame times depend on the machine and on its load, so the budget (p95 within 16.7 ms) fails the
  * test only with `-Pciacola.enforceFrameBudgets=true`. The run is opt-in: `:deck:spectreTest` is not
@@ -106,11 +109,11 @@ class TableDeliveryFrameRateSpectreTest {
     private fun enter(by: DeliveryBy, stagger: Stagger? = null, perBeat: Boolean = false, durationMs: Int = PIECE_MS) =
         Build.Enter(beat = 1, effect = "fadeMove", by = by, stagger = stagger, perBeat = perBeat, durationMs = durationMs)
 
-    private fun slide(id: String, beats: Int, node: NodeSpec, transition: TransitionSpec? = null) = SlideSpec(
+    private fun slide(id: String, beats: Int, node: NodeSpec?, transition: TransitionSpec? = null) = SlideSpec(
         id = id,
         title = id,
         beats = List(beats) { BeatSpec() },
-        nodes = listOf(node),
+        nodes = listOfNotNull(node),
         transition = transition ?: TransitionSpec(type = TransitionType.None),
     )
 
@@ -146,6 +149,11 @@ class TableDeliveryFrameRateSpectreTest {
             slide("rest-dissolve", 1, tableNode("t10", 10), TransitionSpec(type = TransitionType.Dissolve, durationMs = TRANSITION_MS)),
             slide("rest-push", 1, tableNode("t11", 11), TransitionSpec(type = TransitionType.Push, durationMs = TRANSITION_MS)),
             slide("rest-end", 1, tableNode("t12", 12)),
+            // Controls: the same transitions between empty slides. A control that misses the budget
+            // too shows that the machine, not the table, is slow at that moment.
+            slide("control-dissolve", 1, null, TransitionSpec(type = TransitionType.Dissolve, durationMs = TRANSITION_MS)),
+            slide("control-push", 1, null, TransitionSpec(type = TransitionType.Push, durationMs = TRANSITION_MS)),
+            slide("control-end", 1, null),
         ),
     )
 
@@ -165,6 +173,8 @@ class TableDeliveryFrameRateSpectreTest {
         Scene("cell exit, stagger", slide = 9),
         Scene("at rest, dissolve transition", slide = 10),
         Scene("at rest, push transition", slide = 11),
+        Scene("control: dissolve, no table", slide = 13),
+        Scene("control: push, no table", slide = 14),
     )
 
     @Test
@@ -181,12 +191,18 @@ class TableDeliveryFrameRateSpectreTest {
         )
         val loadBefore = loadAverage()
         val intervals = scenes.associate { it.name to mutableListOf<Double>() }
+        // The highest 1-minute load average seen when a measured pass of each scene started.
+        val peakLoad = scenes.associate { it.name to DoubleArray(1) }
         with(studio) {
             settle()
             for (pass in 0..REPEATS) {
                 for (scene in scenes) {
+                    val load = loadAverage()
                     val frames = play(scene, probe)
-                    if (pass > 0) intervals.getValue(scene.name) += frames.zipWithNext { a, b -> (b - a) / 1e6 }
+                    if (pass > 0) {
+                        intervals.getValue(scene.name) += frames.zipWithNext { a, b -> (b - a) / 1e6 }
+                        peakLoad.getValue(scene.name).let { it[0] = maxOf(it[0], load) }
+                    }
                 }
             }
         }
@@ -214,17 +230,19 @@ class TableDeliveryFrameRateSpectreTest {
             REPEATS,
         )
         println("TABLE_FPS_ENV $header csv=${csv.absolutePath}")
-        reports.forEach { (name, report) -> println("TABLE_FPS $name ${report.summary()}") }
+        reports.forEach { (name, report) ->
+            println("TABLE_FPS $name ${report.summary()} load1=%.1f".format(Locale.ROOT, peakLoad.getValue(name)[0]))
+        }
         println(
             buildString {
                 appendLine("TABLE_FPS_TABLE")
-                appendLine("| Scene | Frames | p50 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Dropped frames | Meets 60 fps |")
-                appendLine("|---|---|---|---|---|---|---|---|")
+                appendLine("| Scene | Frames | p50 (ms) | p95 (ms) | p99 (ms) | Max (ms) | Dropped frames | Load (1 min) | Meets 60 fps |")
+                appendLine("|---|---|---|---|---|---|---|---|---|")
                 for ((name, r) in reports) {
                     appendLine(
                         String.format(
                             Locale.ROOT,
-                            "| %s | %d | %.1f | %.1f | %.1f | %.1f | %d | %s |",
+                            "| %s | %d | %.1f | %.1f | %.1f | %.1f | %d | %.1f | %s |",
                             name,
                             r.intervalsMs.size,
                             r.percentile(0.50),
@@ -232,6 +250,7 @@ class TableDeliveryFrameRateSpectreTest {
                             r.percentile(0.99),
                             r.max,
                             r.droppedFrames,
+                            peakLoad.getValue(name)[0],
                             if (r.meetsBudget) "yes" else "no",
                         ),
                     )
