@@ -62,7 +62,7 @@ To also cover the first transitions of every deck, record the cache with the cov
 
 ```shell
 ./gradlew :deck:trainRunAotCache            # steps through the coverage deck, then quits
-./gradlew :deck:run -Pciacola.deck=<id>      # uses build/aot/run/ciacola.aot
+./gradlew :deck:run -Pciacola.deck=<id>      # uses the cache in deck/build/aot/run
 ```
 
 The training run takes a few minutes and opens a window. To train on one deck instead, add

@@ -26,6 +26,7 @@ import org.junit.Assume.assumeTrue
  * - `-Pciacola.coldStart.budgetMs=<ms>` also fails the test when the median time to a usable
  *   Studio is over the budget.
  * - `-Pciacola.coldStart.jfrDir=<dir>` records a Java Flight Recording of each run in that folder.
+ *   The file names carry the run number and, with `aot=compare`, the mode (see [ColdStartRunNames]).
  * - `-Pciacola.coldStart.aot=compare` measures the JDK AOT cache (JEP 483 and 514). The test packs
  *   the class path into jars, because the cache accepts only jars, and trains a cache with one run.
  *   Then it alternates a run without the cache (`-XX:AOTMode=off`) and a run with it
@@ -49,7 +50,7 @@ class ColdStartSpectreTest {
             return
         }
         val loadBefore = loadAverage()
-        val results = (1..runs!!).map { run -> runOnce(run, classpath).also { println("cold-start run $run: $it") } }
+        val results = (1..runs!!).map { run -> runOnce(run, classpath, ColdStartRunMode.PLAIN).also { println("cold-start run $run: $it") } }
         printTable("Cold start over $runs runs", results, loadBefore, loadAverage())
         if (budget != null) {
             val ready = median(results.map { it.getValue(READY) }.sorted())
@@ -71,7 +72,7 @@ class ColdStartSpectreTest {
             val trainingStart = System.nanoTime()
             // The training run prints "Skipping" warnings for the classes the cache cannot hold
             // (JFR events, proxies, classes that fail verification): those are expected.
-            runOnce(0, jars, training)
+            runOnce(0, jars, ColdStartRunMode.AOT_TRAINING, training)
             assertTrue(cache.isFile && cache.length() > 0, "The training run did not write $cache")
             println(
                 "AOT cache trained in ${(System.nanoTime() - trainingStart) / 1_000_000} ms: " +
@@ -81,8 +82,8 @@ class ColdStartSpectreTest {
             val off = mutableListOf<Map<String, Long>>()
             val on = mutableListOf<Map<String, Long>>()
             for (run in 1..runs) {
-                off += runOnce(run, jars, listOf("-XX:AOTMode=off")).also { println("cold-start run $run, no cache: $it") }
-                on += runOnce(run, jars, listOf("-XX:AOTCache=${cache.path}", "-XX:AOTMode=on"), failOnAotWarning = true)
+                off += runOnce(run, jars, ColdStartRunMode.NO_AOT, listOf("-XX:AOTMode=off")).also { println("cold-start run $run, no cache: $it") }
+                on += runOnce(run, jars, ColdStartRunMode.AOT, listOf("-XX:AOTCache=${cache.path}", "-XX:AOTMode=on"), failOnAotWarning = true)
                     .also { println("cold-start run $run, AOT cache: $it") }
             }
             val loadAfter = loadAverage()
@@ -146,6 +147,7 @@ class ColdStartSpectreTest {
     private fun runOnce(
         run: Int,
         classpath: String,
+        mode: ColdStartRunMode,
         extraJvmArgs: List<String> = emptyList(),
         failOnAotWarning: Boolean = false,
     ): Map<String, Long> {
@@ -157,7 +159,7 @@ class ColdStartSpectreTest {
             File(source, "$DECK.deck.json").copyTo(File(decks, "$DECK.deck.json"))
             File(source, "$DECK.assets").takeIf { it.isDirectory }?.copyRecursively(File(decks, "$DECK.assets"))
             val output = File(root, "scenario-output.txt")
-            val process = ProcessBuilder(command(root, decks, run, classpath, extraJvmArgs)).directory(root)
+            val process = ProcessBuilder(command(root, decks, run, mode, classpath, extraJvmArgs)).directory(root)
                 .redirectErrorStream(true).redirectOutput(output).start()
             try {
                 val finished = process.waitFor(180L, TimeUnit.SECONDS)
@@ -184,11 +186,18 @@ class ColdStartSpectreTest {
         }
     }
 
-    private fun command(root: File, decks: File, run: Int, classpath: String, extraJvmArgs: List<String>): List<String> {
+    private fun command(
+        root: File,
+        decks: File,
+        run: Int,
+        mode: ColdStartRunMode,
+        classpath: String,
+        extraJvmArgs: List<String>,
+    ): List<String> {
         val java = ProcessHandle.current().info().command().orElseGet { File(System.getProperty("java.home"), "bin/java").path }
         val jfr = System.getProperty(JFR_PROPERTY)?.takeIf { it.isNotBlank() }?.let { dir ->
             File(dir).mkdirs()
-            "-XX:StartFlightRecording=filename=${File(dir, "cold-start-$run.jfr").absolutePath},settings=profile"
+            "-XX:StartFlightRecording=filename=${File(dir, ColdStartRunNames.jfrFileName(run, mode)).absolutePath},settings=profile"
         }
         return listOfNotNull(
             java, "-Xmx3g", "-XX:+ExplicitGCInvokesConcurrent", jfr,
