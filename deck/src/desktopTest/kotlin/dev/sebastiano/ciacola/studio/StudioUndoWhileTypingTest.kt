@@ -147,6 +147,8 @@ class StudioUndoWhileTypingTest {
         val other = ws.store.document.slides.first { it.id != SLIDE }.id
         ws.store.edit("Rename slide") { d -> DeckSlideEdits.setTitle(d, other, "Undone title") }
         ws.undo()
+        // Undo showed the other slide; come back to type this one's title.
+        ws.elementController.selectLocation(SLIDE, 0)
         val otherTitle = ws.slideTitle(other)
         showInspector(ws)
         val title = onNodeWithTag("ciacola-doc-slide-title", useUnmergedTree = true)

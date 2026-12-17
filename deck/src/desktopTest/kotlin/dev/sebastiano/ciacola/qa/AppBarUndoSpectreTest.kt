@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.qa
 
 import dev.sebastiano.ciacola.studio.StudioInspectorTab
+import dev.sebastiano.ciacola.studio.showSlide
 import dev.sebastiano.spectre.testing.runSpectreTest
 import java.awt.Rectangle
 import java.awt.event.KeyEvent
@@ -99,7 +100,44 @@ class AppBarUndoSpectreTest {
         }
     }
 
+    @Test
+    fun appBarUndoOfADeleteOnAnotherSlideShowsThatSlideAndSelectsTheElement(): Unit = runSpectreTest(timeout = 120.seconds) {
+        with(qa.launchStudio(worker = "app-bar-undo-reveal", deckId = "foundation")) {
+            onUi { studioWorkspace.activeTab = StudioInspectorTab.Design }
+            settle()
+            automator.click(stageText("FOUNDATION / PROVISIONAL", exact = true))
+            settle()
+            automator.waitUntil(description = "the stage holds the keyboard", timeout = 5.seconds) { review.stageHasFocus }
+            automator.pressKey(KeyEvent.VK_DELETE)
+            automator.waitUntil(description = "Delete removes the eyebrow", timeout = 5.seconds) { textOf(EYEBROW) == null }
+
+            onUi { studioWorkspace.showSlide(OTHER_SLIDE) }
+            automator.waitUntil(description = "the stage shows the other slide", timeout = 10.seconds) {
+                studioWorkspace.timelineController.currentPresentedSlideId == OTHER_SLIDE && elementController.activeSlideId == OTHER_SLIDE
+            }
+            settle()
+            delay(400)
+            val region = bounds("ciacola-studio-app-bar").union(bounds("ciacola-preview-viewport"))
+            crop("reveal-1-before-app-bar-undo", region)
+
+            automator.click(automator.waitForNode(tag = "ciacola-app-bar-undo", timeout = 5.seconds))
+            automator.waitUntil(description = "Undo shows the slide it changed", timeout = 10.seconds) {
+                studioWorkspace.timelineController.currentPresentedSlideId == BEATS && elementController.activeSlideId == BEATS
+            }
+            settle()
+            delay(400)
+            settle()
+            crop("reveal-2-after-app-bar-undo", region)
+
+            assertEquals("FOUNDATION / PROVISIONAL", textOf(EYEBROW), "Undo brings the element back")
+            assertEquals(setOf(EYEBROW), elementController.selectedNodeIds, "Undo selects the element it brought back")
+            stageText("FOUNDATION / PROVISIONAL", exact = true)
+        }
+    }
+
     private companion object {
+        const val BEATS = "beats"
+        const val OTHER_SLIDE = "highlighted-code"
         const val EYEBROW = "s1:eyebrow"
     }
 }

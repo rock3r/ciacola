@@ -755,6 +755,9 @@ internal fun timelineLoopActivationOriginMillis(
 /** A slide to show once the stage's animatic has caught up with the structural edit that made it. */
 internal class PendingSlideJump {
     var slideId: String? by mutableStateOf(null)
+
+    /** The Build Step to land on; set it before [slideId], which starts the jump. */
+    var beat: Int = 0
 }
 
 /** Frames to wait for an edit's storyboard rebuild before moving the stage anyway. */
@@ -778,13 +781,16 @@ private suspend fun applySlideJump(
     }
     val sceneIdx = timelineController.store.document.slides.filter { !it.skipped }.indexOfFirst { it.id == slideId }
     if (sceneIdx >= 0) {
-        timelineController.updatePresentedLocation(slideId, sceneIdx, 0)
+        val lastFrame = animatic.storyboard.scenes.getOrNull(sceneIdx)?.frames?.lastIndex ?: 0
+        val beat = jump.beat.coerceIn(0, lastFrame.coerceAtLeast(0))
+        timelineController.updatePresentedLocation(slideId, sceneIdx, beat)
         // The stage's own slide jump (the one ⌘→ uses), not a seek to the slide's start time: that
         // time is also the end of the previous slide, and resolves to its last build. The
         // stage-to-timeline sync then moves the playhead to the slide.
-        animatic.jumpTo(Storyboard.Index(sceneIdx, 0))
+        animatic.jumpTo(Storyboard.Index(sceneIdx, beat))
     }
     jump.slideId = null
+    jump.beat = 0
 }
 
 private fun playingSlideCount(timelineController: DocumentTimelineController): Int =

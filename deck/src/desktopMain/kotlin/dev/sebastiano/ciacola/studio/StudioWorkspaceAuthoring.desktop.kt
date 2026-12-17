@@ -261,10 +261,13 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
     if (cancelAnyActiveGesture()) return true
     if (!store.canUndo) return false
     val undone = store.document
+    val target = store.undoTarget
     val before = timelineController.refreshSnapshot()
     store.undo()
     // Re-plans now, and shows a cue on the build steps the undo changed, if any (#514).
     timelineController.cueReplanSince(before)
+    // As in Keynote: show the slide and Build Step the undo changed, with its elements selected.
+    historyReveal(target, before = undone, after = store.document)?.let(::showHistoryReveal)
     pruneSelectionAfterHistoryChange(undoneDocument = undone)
     dismissEditNotice()
     return true
@@ -277,9 +280,12 @@ internal fun StudioWorkspaceController.redoImpl(): Boolean {
     pendingTextEdits.flushAll()
     elementController.commitLiveTextEdit()
     if (!store.canRedo) return false
+    val redone = store.document
+    val target = store.redoTarget
     val before = timelineController.refreshSnapshot()
     store.redo()
     timelineController.cueReplanSince(before)
+    historyReveal(target, before = redone, after = store.document)?.let(::showHistoryReveal)
     pruneSelectionAfterHistoryChange(undoneDocument = null)
     dismissEditNotice()
     return true

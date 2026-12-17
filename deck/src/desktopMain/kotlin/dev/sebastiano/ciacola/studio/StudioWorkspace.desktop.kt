@@ -515,6 +515,8 @@ class StudioWorkspaceController(
         val tl = timelineController
         val el = elementController
         val th = themeController
+        // Each undo step records where its edit was made, so Undo and Redo can show it.
+        store.historyTargetProvider = { currentHistoryTarget() }
         tl.onUndoRequest = { undo() }
         tl.onRedoRequest = { redo() }
         tl.onBeforeBeginGesture = { commitOtherActiveGestures(except = tl) }
