@@ -1,15 +1,19 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.qa.QaStudio
 import dev.sebastiano.ciacola.qa.QaStudioRule
 import dev.sebastiano.ciacola.qa.differingFraction
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.spectre.testing.runSpectreTest
+import java.awt.Window
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -18,9 +22,9 @@ import kotlinx.coroutines.delay
 import org.junit.Rule
 
 /**
- * Real-window Spectre E2E test exercising the unified Studio Inspector (`Motion | Element | Theme | Lint`),
- * live Document Theme edit + Undo, live Direct Element stage picking + text edit + Undo, and
- * Full-Deck Lint audit in a real JBR 25 `ComposeWindow` (`-Dapple.awt.UIElement=true`).
+ * Real-window Spectre E2E test exercising the Studio Inspector (`Design | Animate`), a live edit + Undo in
+ * the modal Deck Theme dialog, live Direct Element stage picking + text edit + Undo, and a Full-Deck Lint
+ * audit in a real JBR 25 `ComposeWindow` (`-Dapple.awt.UIElement=true`).
  */
 class EditorOverhaulSpectreTest {
 
@@ -46,11 +50,12 @@ class EditorOverhaulSpectreTest {
 
                 val baselineFrame = screenshot(settleDelayMs = 60L)
 
-                // 2. Switch to Theme tab via real synthetic click, mutate stage background live,
-                //    verify visible Skia pixels update, then Undo via the Theme Undo button.
+                // 2. Open the Deck Theme dialog, mutate stage background live, verify visible Skia
+                //    pixels update, then Undo.
                 onUi { studioWorkspace.toggleDesignSystemEditor() }
                 settle()
                 assertTrue(studioWorkspace.themeSheetOpen)
+                val themeDialog = awaitDeckThemeDialog()
                 assertEquals(StudioInspectorTab.Design, studioWorkspace.activeTab)
 
                 onUi {
@@ -66,6 +71,11 @@ class EditorOverhaulSpectreTest {
                 onUi { studioWorkspace.undo() }
                 settle()
                 assertFalse(store.canUndo)
+
+                // The Deck Theme dialog is modal over the Studio window, so it must close (with a real
+                // click on its Close button) before the inspector can take a click again.
+                closeDeckThemeDialog(themeDialog)
+                assertFalse(studioWorkspace.themeSheetOpen)
 
                 // 3. Switch to Element tab, click Slide 1's eyebrow directly on the live stage to pick it,
                 //    apply live text copy + Undo via the Element Undo button.
@@ -113,4 +123,35 @@ class EditorOverhaulSpectreTest {
                 )
             }
         }
+
+    private suspend fun QaStudio.awaitDeckThemeDialog(): ComposeDialog {
+        var dialog: ComposeDialog? = null
+        automator.waitUntil(description = "'$DECK_THEME_DIALOG_TITLE' dialog shown", timeout = 10.seconds) {
+            dialog = deckThemeDialogs().firstOrNull()
+            dialog != null
+        }
+        settle()
+        val shown = checkNotNull(dialog)
+        onUi {
+            assertSame(window, shown.owner, "The Deck Theme dialog is owned by the Studio window")
+            assertTrue(shown.isModal, "The Deck Theme dialog is modal")
+        }
+        return shown
+    }
+
+    private suspend fun QaStudio.closeDeckThemeDialog(dialog: ComposeDialog) {
+        val close = automator.waitForNode(tag = StudioSettingsDialogTags.DECK_THEME_CLOSE, timeout = 5.seconds)
+        val center = checkNotNull(close.centerOnScreen) { "The Deck Theme Close button has no bounds" }
+        val input = inputFor(dialog)
+        input.mouseMove(center.x, center.y)
+        input.mousePress()
+        input.mouseRelease()
+        automator.waitUntil(description = "'$DECK_THEME_DIALOG_TITLE' dialog closed", timeout = 5.seconds) {
+            !dialog.isShowing && deckThemeDialogs().isEmpty()
+        }
+        settle()
+    }
+
+    private fun deckThemeDialogs(): List<ComposeDialog> =
+        Window.getWindows().filterIsInstance<ComposeDialog>().filter { it.title == DECK_THEME_DIALOG_TITLE && it.isShowing }
 }
