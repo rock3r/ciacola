@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -71,7 +73,7 @@ class StudioAppBarGroupsAndIconsTest {
             showAppBar(model) { width }
             var sawBothHidden = false
             var sawBothShown = false
-            for (w in 1_400 downTo 700 step 10) {
+            for (w in 1_400 downTo 500 step 10) {
                 width = w
                 waitForIdle()
                 val undo = shown("ciacola-app-bar-undo")
@@ -108,16 +110,93 @@ class StudioAppBarGroupsAndIconsTest {
     private fun ComposeUiTest.iconState(tag: String): String? =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
 
-    @Test fun `a clean deck shows no alert colour in the issues button`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+    @Test fun `a clean deck shows one neutral check mark and no zero counts`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(model) { 1_400 }
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-errors-icon"))
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-warnings-icon"))
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-insights-icon"))
+        assertEquals("Neutral", iconState("ciacola-app-bar-issues-clean"))
+        for (kind in listOf("errors", "warnings", "insights")) {
+            onNodeWithTag("ciacola-app-bar-issues-$kind", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("ciacola-app-bar-issues-$kind-icon", useUnmergedTree = true).assertDoesNotExist()
+        }
     }
 
-    @Test fun `errors and warnings keep their alert colour`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+    @Test fun `errors keep their alert colour and a zero warning count does not show`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(model.copy(errorCount = 2, warningCount = 0)) { 1_400 }
         assertEquals("Alert", iconState("ciacola-app-bar-issues-errors-icon"))
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-warnings-icon"))
+        onNodeWithTag("ciacola-app-bar-issues-warnings-icon", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-app-bar-issues-clean", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun `the issues button shows only counts above zero, most severe first`() {
+        assertEquals(emptyList(), shownIssueCounts(0, 0, 0, hasCopyError = false))
+        assertEquals(listOf(IssueKind.Warnings), shownIssueCounts(0, 2, 0, hasCopyError = false).map { it.kind })
+        assertEquals(
+            listOf(IssueKind.Errors, IssueKind.Warnings, IssueKind.Insights),
+            shownIssueCounts(1, 2, 3, hasCopyError = false).map { it.kind },
+        )
+        // Insights off: no insight count, whatever the number.
+        assertEquals(listOf(IssueKind.Errors), shownIssueCounts(1, 0, null, hasCopyError = false).map { it.kind })
+        // A failed copy check keeps its insight count on show, even at zero.
+        assertEquals(listOf(IssueKind.Insights), shownIssueCounts(0, 0, 0, hasCopyError = true).map { it.kind })
+    }
+
+    @Test fun `a deck check never pushes another action into the overflow`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+        var width by mutableIntStateOf(1_400)
+        var audited by mutableStateOf(false)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.width(width.dp).height(60.dp)) {
+                    StudioAppBar(
+                        // Every count large: the widest the counts get.
+                        model = model.copy(issuesAudited = audited, errorCount = 120, warningCount = 340, insightCount = 560),
+                        actions = StudioAppBarActions({}, {}, {}, {}, {}, {}, {}, onToggleOverview = {}, onOpenQuickJump = {}),
+                        deckSwitcher = { Text("Ciacola Foundation ▾") },
+                    )
+                }
+            }
+        }
+        val actions = listOf("undo", "theme", "timeline", "presenter", "inspector")
+        for (w in 1_400 downTo 700 step 20) {
+            width = w
+            audited = false
+            waitForIdle()
+            val before = actions.filter { shown("ciacola-app-bar-$it") }
+            audited = true
+            waitForIdle()
+            val after = actions.filter { shown("ciacola-app-bar-$it") }
+            assertEquals(before, after, "at $w dp the check moved actions into the overflow")
+        }
+    }
+
+    @Test fun `a cut title's visible width ends at its text`() {
+        // The line's text ends at 86.2 px and the ellipsis after it is 9 px wide.
+        assertEquals(96, cutTitleVisibleWidth(measuredWidth = 100, lineRight = 86.2f, ellipsisWidth = 9))
+        // Never wider than the measured text, and an unknown line end keeps the measured width.
+        assertEquals(100, cutTitleVisibleWidth(measuredWidth = 100, lineRight = 95f, ellipsisWidth = 9))
+        assertEquals(100, cutTitleVisibleWidth(measuredWidth = 100, lineRight = Float.NaN, ellipsisWidth = 9))
+    }
+
+    @Test fun `the closing quote follows a cut title with no gap`() = runDesktopComposeUiTest(width = 600, height = 200) {
+        var room by mutableIntStateOf(200)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.width(room.dp).height(40.dp)) {
+                    AppBarBreadcrumb(text = "Slide 2 of 5 · “Shared Move with a very long title” · Build 1 of 2", onOpenQuickJump = null)
+                }
+            }
+        }
+        // Before the fix the cut breadcrumb always filled its room, as wide as the ellipsized title's
+        // box. Now it ends at the text, so at most widths it is narrower than the room.
+        var narrower = 0
+        var cut = 0
+        for (width in 150..230 step 4) {
+            room = width
+            waitForIdle()
+            val bounds = onNodeWithTag("ciacola-app-bar-breadcrumb").getBoundsInRoot()
+            val used = bounds.right - bounds.left
+            assertTrue(used <= width.dp + 0.5.dp, "at $width dp the breadcrumb is $used wide")
+            cut++
+            if (used < width.dp - 0.5.dp) narrower++
+        }
+        assertTrue(narrower * 2 >= cut, "the cut breadcrumb ends at its text at most widths: $narrower of $cut")
     }
 }

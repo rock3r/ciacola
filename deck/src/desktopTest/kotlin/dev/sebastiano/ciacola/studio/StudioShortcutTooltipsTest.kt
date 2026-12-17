@@ -24,18 +24,19 @@ import org.jetbrains.jewel.ui.component.Text
 @OptIn(ExperimentalTestApi::class)
 class StudioShortcutTooltipsTest {
 
-    private fun model(timelineOpen: Boolean) = StudioAppBarModel(
+    private fun model(timelineOpen: Boolean, themeOpen: Boolean = false, inspectorVisible: Boolean = true) = StudioAppBarModel(
         breadcrumb = "Slide 1 of 5",
         mode = StudioMode.Edit,
         canUndo = false,
         canRedo = false,
         saveState = StudioSaveState.Saved,
-        themeOpen = false,
+        themeOpen = themeOpen,
         issuesOpen = false,
         timelineOpen = timelineOpen,
         presenterOpen = false,
         errorCount = 0,
         warningCount = 0,
+        inspectorVisible = inspectorVisible,
     )
 
     private val noActions = StudioAppBarActions({}, {}, {}, {}, {}, {}, {})
@@ -69,13 +70,13 @@ class StudioShortcutTooltipsTest {
         waitForIdle()
 
         val closed = tooltipText("ciacola-app-bar-timeline")
-        assertEquals("Expand timeline tracks", closed["description"])
+        assertEquals("Expand Timeline Tracks", closed["description"])
         // The first binding: ⌥⌘T on macOS (no Fn needed), F9 on Linux and Windows.
         assertEquals(StudioKeymap.Default.shortcutText(StudioActions.Timeline), closed["shortcut"])
 
         timelineOpen = true
         waitForIdle()
-        assertEquals("Collapse timeline tracks", tooltipText("ciacola-app-bar-timeline")["description"])
+        assertEquals("Collapse Timeline Tracks", tooltipText("ciacola-app-bar-timeline")["description"])
 
         val undo = tooltipText("ciacola-app-bar-undo")
         assertEquals("Undo", undo["description"])
@@ -86,5 +87,28 @@ class StudioShortcutTooltipsTest {
             StudioKeymap.Default.shortcutText(StudioActions.EditMode),
             tooltipText("ciacola-app-bar-mode-edit")["shortcut"],
         )
+    }
+
+    @Test
+    fun `toggle tooltips use the same Title Case words as the menus`() = runComposeUiTest {
+        var open by mutableStateOf(false)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_440.dp, 60.dp)) {
+                    StudioAppBar(
+                        model = model(timelineOpen = false, themeOpen = false, inspectorVisible = open),
+                        actions = StudioAppBarActions({}, {}, {}, {}, {}, {}, {}, onToggleOverview = {}),
+                        deckSwitcher = { Text("Deck") },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertEquals("Show Inspector", tooltipText("ciacola-app-bar-inspector")["description"])
+        assertEquals("Show Deck Theme", tooltipText("ciacola-app-bar-theme")["description"])
+        assertEquals("Show Overview", tooltipText("ciacola-app-bar-overview")["description"])
+        open = true
+        waitForIdle()
+        assertEquals("Hide Inspector", tooltipText("ciacola-app-bar-inspector")["description"])
     }
 }

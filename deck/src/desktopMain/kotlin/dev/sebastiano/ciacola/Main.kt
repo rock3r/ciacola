@@ -816,6 +816,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         animatic = animatic,
         speakerNotesProvider = { speakerNotesMemo.notesFor(store.document) },
         documentProvider = { store.document },
+        deckTitleProvider = { activeDeck.title },
         onSaveSpeakerNote = if (store.isReadOnly) null else { id, beat, note -> saveSpeakerNote(store, id, beat, note) },
         initialNotesFontSizeSp = remember(rootStoryboardDir) { loadPersistedPresenterNotesFontSizeSp(rootStoryboardDir) },
         onNotesFontSizeChanged = remember(appScope, rootStoryboardDir) {
@@ -842,9 +843,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 reviewStageCoordinator.selectedPinCommentId != null ||
                 presenterWindowHolder?.controller?.isEditingNotes == true
         },
-        onRestoreStageFocus = {
-            runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess
-        },
+        onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess },
         commandBindings = studioCommandKeys,
         presentScreenMemory = remember(appScope, rootStoryboardDir) {
             dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(rootStoryboardDir, appScope)

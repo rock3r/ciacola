@@ -366,6 +366,33 @@ class PresenterWindowAndStageAidsTest {
     }
 
     @Test
+    fun deckTitleUsesTheAppBarTitleWhenGiven() = runComposeUiTest {
+        val storyboard = Storyboard.build(title = "Ciacola") { scene(frameCount = 1) {} }
+        var appBarTitle by mutableStateOf<String?>("Ciacola Foundation")
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { storyboard })
+            val controller = remember(animatic) {
+                PresenterController(
+                    initialAnimatic = animatic,
+                    speakerNotesProvider = { DeckSpeakerNotes.Empty },
+                    deckTitleProvider = { appBarTitle },
+                )
+            }
+            Box(Modifier.size(1_200.dp, 480.dp)) {
+                CiacolaJewelTheme(isDark = true) {
+                    PresenterDashboard(controller = controller, modifier = Modifier.shortcutTestHost())
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-deck-title", useUnmergedTree = true).assertTextEquals("Ciacola Foundation")
+        // Without an App Bar title, the storyboard's title shows.
+        appBarTitle = null
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-deck-title", useUnmergedTree = true).assertTextEquals("Ciacola")
+    }
+
+    @Test
     fun timerRowStaysOnOneLineFrom640dpAndWrapsOnlyWhenEvenTheIconCannotFit() {
         // Window width to (compact icon toggle expected, Target group expected on the timer's line). The
         // toggle compacts with the stage status, below a 720dp bar (a 720dp window has a 696dp bar).

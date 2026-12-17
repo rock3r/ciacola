@@ -35,6 +35,11 @@ import org.jetbrains.jewel.ui.typography
  *
  * It is a stock Jewel toolbar toggle (#152): on while the Issues dock is open. The counts are plain
  * icon-and-number pairs, like the IntelliJ inspection widget, with no pill and no `·` between them.
+ * A count of zero does not show; when every count is zero, a neutral check mark shows alone.
+ *
+ * Without [labelled], the App Bar is short of room: the button shows one icon and no text (the eye
+ * before a check, then the most severe kind found, or the check mark), so a check never makes it
+ * wider than its icon. The tooltip and the accessible name still give every count.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -46,6 +51,9 @@ internal fun IssuesBadgeButton(
     copyInsightsError: String? = null,
     toggled: Boolean,
     compact: Boolean = false,
+    labelled: Boolean = true,
+    /** `false` for the App Bar's unplaced form: its parts carry no test tags. */
+    tagged: Boolean = true,
     item: AppBarItem? = null,
     onRestoreStageFocus: () -> Unit,
     onClick: () -> Unit,
@@ -55,6 +63,7 @@ internal fun IssuesBadgeButton(
     val activation = rememberPointerActivationTracker(onRestoreStageFocus)
     val hasCopyError = copyInsightsError != null
     val copy = issuesBadgeCopy(errorCount, warningCount, insightCount, audited, copyInsightsError, toggled)
+    fun tag(name: String) = if (tagged) name else ""
     ShortcutTooltip(
         description = copy.tooltipTitle,
         // The shortcut only shows or hides the dock, so it is shown only where the click does the same.
@@ -73,7 +82,7 @@ internal fun IssuesBadgeButton(
                 .trackPointerActivation(activation)
                 .height(AppBarButtonHeight)
                 .semantics { contentDescription = copy.accessibleName }
-                .testTag("ciacola-app-bar-issues")
+                .testTag(tag("ciacola-app-bar-issues"))
                 .clipDisabledFilter(),
         ) {
             Row(
@@ -81,25 +90,29 @@ internal fun IssuesBadgeButton(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp),
             ) {
-                if (audited) {
-                    IssueCount(AllIconsKeys.General.Error, errorCount, errorCount.toString(), "ciacola-app-bar-issues-errors")
-                    IssueCount(AllIconsKeys.General.Warning, warningCount, warningCount.toString(), "ciacola-app-bar-issues-warnings")
-                    if (insightCount != null) {
+                val counts = shownIssueCounts(errorCount, warningCount, insightCount, hasCopyError)
+                when {
+                    !audited -> {
+                        Icon(key = AllIconsKeys.General.InspectionsEye, contentDescription = null, modifier = Modifier.size(14.dp))
+                        if (labelled) {
+                            Text(
+                                text = ISSUES_BADGE_LABEL,
+                                style = JewelTheme.typography.regular,
+                                modifier = Modifier.testTag(tag("ciacola-app-bar-issues-unchecked")),
+                            )
+                        }
+                    }
+                    counts.isEmpty() -> IssueCountIcon(AllIconsKeys.General.InspectionsOK, count = 0, tag = tag("ciacola-app-bar-issues-clean"))
+                    !labelled -> IssueCountIcon(counts.first().icon, count = 1, tag = tag("ciacola-app-bar-issues-${counts.first().kind.tag}-icon"))
+                    else -> for (count in counts) {
                         IssueCount(
-                            key = AllIconsKeys.General.ShowInfos,
-                            count = if (hasCopyError) 1 else insightCount,
-                            text = if (hasCopyError) "$insightCount!" else insightCount.toString(),
-                            tag = "ciacola-app-bar-issues-insights",
-                            textColor = if (hasCopyError) globalColors.text.error else Color.Unspecified,
+                            key = count.icon,
+                            count = 1,
+                            text = if (count.kind == IssueKind.Insights && hasCopyError) "${count.count}!" else count.count.toString(),
+                            tag = tag("ciacola-app-bar-issues-${count.kind.tag}"),
+                            textColor = if (count.kind == IssueKind.Insights && hasCopyError) globalColors.text.error else Color.Unspecified,
                         )
                     }
-                } else {
-                    Icon(key = AllIconsKeys.General.InspectionsEye, contentDescription = null, modifier = Modifier.size(14.dp))
-                    Text(
-                        text = ISSUES_BADGE_LABEL,
-                        style = JewelTheme.typography.regular,
-                        modifier = Modifier.testTag("ciacola-app-bar-issues-unchecked"),
-                    )
                 }
             }
         }
@@ -114,7 +127,7 @@ private fun IssueCount(key: IconKey, count: Int, text: String, tag: String, text
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        IssueCountIcon(key, count, "$tag-icon")
+        IssueCountIcon(key, count, if (tag.isEmpty()) "" else "$tag-icon")
         Text(
             text = text,
             style = JewelTheme.typography.regular.copy(fontFeatureSettings = "tnum"),
@@ -123,6 +136,31 @@ private fun IssueCount(key: IconKey, count: Int, text: String, tag: String, text
         )
     }
 }
+
+/** The kinds of count the Issues button shows, most severe first, with their test tag part. */
+internal enum class IssueKind(val tag: String) { Errors("errors"), Warnings("warnings"), Insights("insights") }
+
+/** One count the Issues button shows. */
+internal data class ShownIssueCount(val kind: IssueKind, val count: Int) {
+    val icon: IconKey
+        get() = when (kind) {
+            IssueKind.Errors -> AllIconsKeys.General.Error
+            IssueKind.Warnings -> AllIconsKeys.General.Warning
+            IssueKind.Insights -> AllIconsKeys.General.ShowInfos
+        }
+}
+
+/**
+ * The counts the Issues button shows, most severe first: only the ones above zero. Insights count
+ * only when Insights are on ([insightCount] not `null`); a failed copy check ([hasCopyError]) always
+ * shows its insight count, even at zero, so the failure has a place to show.
+ */
+internal fun shownIssueCounts(errorCount: Int, warningCount: Int, insightCount: Int?, hasCopyError: Boolean): List<ShownIssueCount> =
+    buildList {
+        if (errorCount > 0) add(ShownIssueCount(IssueKind.Errors, errorCount))
+        if (warningCount > 0) add(ShownIssueCount(IssueKind.Warnings, warningCount))
+        if (insightCount != null && (insightCount > 0 || hasCopyError)) add(ShownIssueCount(IssueKind.Insights, insightCount))
+    }
 
 /**
  * Whether an issue icon for [count] items shows in its own alert colour. A zero count shows the icon
@@ -168,9 +206,9 @@ internal fun issuesBadgeCopy(
 ): IssuesBadgeCopy {
     if (!audited) {
         return IssuesBadgeCopy(
-            tooltipTitle = "Check deck",
+            tooltipTitle = "Check Deck",
             tooltipDetail = "Not checked yet. Click to check the whole deck and show the issues.",
-            accessibleName = "Issues: not checked yet. Check deck",
+            accessibleName = "Issues: not checked yet. Check Deck",
         )
     }
     val counts = buildList {
@@ -180,7 +218,7 @@ internal fun issuesBadgeCopy(
     }.joinToString(", ")
     val detail = if (insightCount != null && copyInsightsError != null) "$counts. Copy check failed: $copyInsightsError" else counts
     return IssuesBadgeCopy(
-        tooltipTitle = if (open) "Hide issues" else "Show issues",
+        tooltipTitle = if (open) "Hide Issues" else "Show Issues",
         tooltipDetail = detail,
         accessibleName = "Issues: $detail",
     )

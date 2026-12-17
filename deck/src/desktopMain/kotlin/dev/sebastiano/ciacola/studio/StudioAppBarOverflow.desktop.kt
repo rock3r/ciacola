@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import kotlin.math.ceil
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.MenuScope
@@ -83,8 +84,9 @@ internal class AppBarOverflowState {
  * Lays out [slots] right-aligned with `⋯` ([overflow]) pinned at the end. Slots that [hasLabel] are
  * composed in both forms. Each pass measures everything once, then, while the row does not fit, drops
  * labels one slot at a time and after that leaves whole slots unplaced, both lowest
- * [AppBarSlot.collapseRank] first. A slot leaves with its whole [AppBarSlot.collapseGroup]. Nothing clips and nothing is subcomposed; [state] records the choice
- * for the `⋯` menu and for semantics.
+ * [AppBarSlot.collapseRank] first. [lateLabels] drop just before the first slot above rank 0 would
+ * leave. A slot leaves with its whole [AppBarSlot.collapseGroup]. Nothing clips and nothing is
+ * subcomposed; [state] records the choice for the `⋯` menu and for semantics.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -95,6 +97,11 @@ internal fun AppBarOverflowRow(
     hasLabel: (AppBarSlot) -> Boolean,
     modifier: Modifier = Modifier,
     isPinned: (AppBarSlot) -> Boolean = { false },
+    /**
+     * Labelled slots that keep their label while the other labels drop. They lose it once the
+     * quietest slots (collapse rank 0) have left, before any other slot leaves the bar.
+     */
+    lateLabels: Set<AppBarSlot> = emptySet(),
     slotContent: @Composable (slot: AppBarSlot, labelled: Boolean, visible: Boolean) -> Unit,
     overflow: @Composable () -> Unit,
 ) {
@@ -159,11 +166,19 @@ internal fun AppBarOverflowRow(
         val items = full.toMutableList()
         for (index in collapseOrder) {
             if (usedWidth(items, shown) <= constraints.maxWidth) break
-            if (labelledSlots[index]) items[index] = iconOnly[index]
+            if (labelledSlots[index] && slots[index] !in lateLabels) items[index] = iconOnly[index]
         }
+        var lateLabelsDropped = false
         for (index in collapseOrder) {
             if (usedWidth(items, shown) <= constraints.maxWidth) break
             if (isPinned(slots[index]) || !shown[index]) continue
+            if (!lateLabelsDropped && slots[index].collapseRank > 0) {
+                lateLabelsDropped = true
+                for (late in slots.indices) {
+                    if (labelledSlots[late] && slots[late] in lateLabels) items[late] = iconOnly[late]
+                }
+                if (usedWidth(items, shown) <= constraints.maxWidth) break
+            }
             val group = slots[index].collapseGroup
             for (other in slots.indices) {
                 if (slots[other] in group && !isPinned(slots[other])) shown[other] = false
@@ -211,7 +226,7 @@ internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modi
             roving?.highlight(AppBarItem.Breadcrumb)
             onOpenQuickJump()
         },
-        tooltip = { ShortcutTooltipContent("Jump to slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
+        tooltip = { ShortcutTooltipContent("Jump to Slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
         focusable = appBarItemFocusable(AppBarItem.Breadcrumb),
         modifier = modifier.appBarItem(AppBarItem.Breadcrumb).testTag("ciacola-app-bar-breadcrumb").clipDisabledFilter(),
     ) {
@@ -255,6 +270,9 @@ private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Mod
     val style = JewelTheme.typography.regular
     val color = JewelTheme.globalColors.text.info
     val parts = remember(short) { breadcrumbTitleParts(short) }
+    // Where the cut title's text ends. An ellipsized Text is as wide as the room it was given, and
+    // the cut falls on a whole glyph, so the visible text can end short of that width.
+    val titleEnd = remember { CutTitleEnd() }
     Layout(
         content = {
             Text(full, style = style, color = color, maxLines = 1, softWrap = false)
@@ -262,10 +280,21 @@ private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Mod
             if (parts != null) {
                 val (prefix, title, suffix) = parts
                 Text(prefix, style = style, color = color, maxLines = 1, softWrap = false)
-                Text(title, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = {
+                        titleEnd.right = it.getLineRight(0)
+                        titleEnd.ellipsized = it.isLineEllipsized(0)
+                    },
+                )
                 Text(suffix, style = style, color = color, maxLines = 1, softWrap = false)
                 Text(title.take(1) + "\u2026", style = style, maxLines = 1, softWrap = false)
                 Text(prefix.removeSuffix(" · \u201C"), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("\u2026", style = style, maxLines = 1, softWrap = false)
             } else {
                 Text(short, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -298,14 +327,34 @@ private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Mod
         val open = checkNotNull(prefix)
         val close = checkNotNull(suffix)
         val title = measurables[3].measure(loose.copy(maxWidth = maxWidth - open.width - close.width))
+        // The closing quote follows the ellipsis directly, with no gap.
+        val ellipsisWidth = if (titleEnd.ellipsized) measurables[7].measure(unbounded).width else 0
+        val titleWidth = cutTitleVisibleWidth(title.width, titleEnd.right, ellipsisWidth)
         val height = maxOf(open.height, title.height, close.height)
-        layout(open.width + title.width + close.width, height) {
+        layout(open.width + titleWidth + close.width, height) {
             open.placeRelative(0, 0)
             title.placeRelative(open.width, 0)
-            close.placeRelative(open.width + title.width, 0)
+            close.placeRelative(open.width + titleWidth, 0)
         }
     }
 }
+
+/**
+ * The end of the cut breadcrumb title's line and whether an ellipsis follows it, written when its
+ * text is laid out. Not state: read in the same measure pass.
+ */
+private class CutTitleEnd {
+    var right: Float = Float.NaN
+    var ellipsized: Boolean = false
+}
+
+/**
+ * How much of a cut title's [measuredWidth] its text uses: up to [lineRight], the end of its one
+ * line's text, plus the [ellipsisWidth] drawn after it, rounded up. An unknown line end keeps the
+ * measured width.
+ */
+internal fun cutTitleVisibleWidth(measuredWidth: Int, lineRight: Float, ellipsisWidth: Int): Int =
+    if (lineRight.isNaN()) measuredWidth else (ceil(lineRight).toInt() + ellipsisWidth).coerceIn(0, measuredWidth)
 
 /**
  * `⋯` entries for the right-hand actions [AppBarOverflowRow] had no room for, in bar order, followed by

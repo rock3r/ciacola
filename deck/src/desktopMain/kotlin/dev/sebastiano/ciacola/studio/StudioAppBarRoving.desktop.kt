@@ -25,7 +25,7 @@ import dev.sebastiano.ciacola.ui.rovingFocusItem
  */
 internal enum class AppBarItem(val label: String) {
     DeckSwitcher("Switch deck"),
-    Overview("Show overview"),
+    Overview("Show Overview"),
     Breadcrumb("Jump to slide"),
     Undo("Undo"),
     Redo("Redo"),

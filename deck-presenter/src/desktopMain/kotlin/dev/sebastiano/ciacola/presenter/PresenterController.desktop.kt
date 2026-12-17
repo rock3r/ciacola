@@ -189,6 +189,8 @@ class PresenterController(
     previewStoryboardProvider: (() -> Storyboard)? = null,
     nextPreviewStoryboardProvider: (() -> Storyboard)? = null,
     documentProvider: (() -> DeckDocument?)? = null,
+    /** The deck's title as the App Bar shows it (the deck catalog's name), or `null` to use the storyboard's title. */
+    deckTitleProvider: (() -> String?)? = null,
     /**
      * Persists an inline speaker-notes edit into `beats[beatIndex].notes` of slide `slideId`
      * (`null` clears the note). When `null`, notes are read-only in Presenter View.
@@ -218,6 +220,11 @@ class PresenterController(
     internal var previewStoryboardProvider: (() -> Storyboard)? by mutableStateOf(previewStoryboardProvider, referentialEqualityPolicy())
     internal var nextPreviewStoryboardProvider: (() -> Storyboard)? by mutableStateOf(nextPreviewStoryboardProvider, referentialEqualityPolicy())
     internal var documentProvider: (() -> DeckDocument?)? by mutableStateOf(documentProvider, referentialEqualityPolicy())
+    internal var deckTitleProvider: (() -> String?)? by mutableStateOf(deckTitleProvider, referentialEqualityPolicy())
+
+    /** The deck title the top bar shows: the App Bar's title, else the storyboard's, else `Untitled Deck`. */
+    fun deckTitle(): String =
+        deckTitleProvider?.invoke()?.takeIf { it.isNotBlank() } ?: animatic.storyboard.title.ifBlank { "Untitled Deck" }
     internal var onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? by mutableStateOf(onSaveSpeakerNote, referentialEqualityPolicy())
     internal var notesEditingBlockedProvider: () -> Boolean by mutableStateOf(notesEditingBlockedProvider, referentialEqualityPolicy())
     internal var onNotesFontSizeChanged: ((Float) -> Unit)? by mutableStateOf(onNotesFontSizeChanged, referentialEqualityPolicy())

@@ -76,10 +76,15 @@ internal fun typeFamilyChoices(declaredFamilies: List<String>, roleFamily: Strin
     DeckFontFamilyChoices.choices(declaredFamilies, listOfNotNull(roleFamily))
 
 /** A role's family, size and weight in one short line, such as `Inter · 60 · 600`. */
-internal fun typeRoleSummary(style: ResolvedTypographyStyle): String {
-    val size = if (style.size % 1.0 == 0.0) style.size.toInt().toString() else String.format(java.util.Locale.US, "%.1f", style.size)
-    return "${style.font} · $size · ${style.weight}"
-}
+internal fun typeRoleSummary(style: ResolvedTypographyStyle): String =
+    "${style.font} · ${formatTypeSize(style.size)} · ${style.weight}"
+
+/**
+ * A type size as the Type tab shows it, in the role list and in the editor alike: a whole number
+ * without a decimal (`60`), else one decimal (`60.5`, the editor's half-point steps).
+ */
+internal fun formatTypeSize(size: Double): String =
+    if (size % 1.0 == 0.0) size.toLong().toString() else String.format(java.util.Locale.US, "%.1f", size)
 
 /**
  * The Type tab: a list of every typography role with its family, size and weight, then an editor
@@ -253,7 +258,7 @@ private fun ThemeTypeRoleEditor(
             label = "Size",
             value = resolved.size.toFloat().coerceIn(10f, 240f),
             valueRange = 10f..240f,
-            valueText = String.format(java.util.Locale.US, "%.1f", resolved.size),
+            valueText = formatTypeSize(resolved.size),
             tagPrefix = "doc-theme-typo-size",
             modified = resolved.size != base.size,
             onReset = if (writable) ({ controller.updateTypographyRole(role) { it.copy(size = null) } }) else null,

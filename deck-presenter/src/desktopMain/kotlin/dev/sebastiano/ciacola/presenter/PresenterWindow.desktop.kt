@@ -213,6 +213,7 @@ fun rememberPresenterWindow(
     previewStoryboardProvider: (() -> Storyboard)? = null,
     nextPreviewStoryboardProvider: (() -> Storyboard)? = null,
     documentProvider: (() -> DeckDocument?)? = null,
+    deckTitleProvider: (() -> String?)? = null,
     onSaveSpeakerNote: ((slideId: String, beatIndex: Int, note: String?) -> Unit)? = null,
     notesEditingBlockedProvider: () -> Boolean = { false },
     initialNotesFontSizeSp: Float = PresenterController.DEFAULT_NOTES_FONT_SP,
@@ -235,6 +236,7 @@ fun rememberPresenterWindow(
             previewStoryboardProvider = previewStoryboardProvider,
             nextPreviewStoryboardProvider = nextPreviewStoryboardProvider,
             documentProvider = documentProvider,
+            deckTitleProvider = deckTitleProvider,
             onSaveSpeakerNote = onSaveSpeakerNote,
             notesEditingBlockedProvider = notesEditingBlockedProvider,
             initialNotesFontSizeSp = initialNotesFontSizeSp,
@@ -267,6 +269,7 @@ fun rememberPresenterWindow(
         write(previewStoryboardProvider) { controller.previewStoryboardProvider = it }
         write(nextPreviewStoryboardProvider) { controller.nextPreviewStoryboardProvider = it }
         write(documentProvider) { controller.documentProvider = it }
+        write(deckTitleProvider) { controller.deckTitleProvider = it }
         write(onSaveSpeakerNote) { controller.onSaveSpeakerNote = it }
         write(notesEditingBlockedProvider) { controller.notesEditingBlockedProvider = it }
         write(onNotesFontSizeChanged) { controller.onNotesFontSizeChanged = it }

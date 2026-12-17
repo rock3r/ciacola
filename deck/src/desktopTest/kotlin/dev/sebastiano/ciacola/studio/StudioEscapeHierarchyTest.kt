@@ -335,7 +335,7 @@ class StudioEscapeHierarchyTest {
         }
         waitForIdle()
         val button = onNodeWithTag("ciacola-app-bar-overview")
-        assertEquals("Show overview", button.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single())
+        assertEquals("Show Overview", button.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single())
         button.performMouseInput { moveTo(center) }
         mainClock.advanceTimeBy(2_000)
         waitForIdle()

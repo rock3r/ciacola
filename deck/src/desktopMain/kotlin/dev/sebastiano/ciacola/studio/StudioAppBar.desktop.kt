@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -299,7 +300,7 @@ fun StudioAppBar(
                     actions.onToggleOverview?.let { onToggleOverview ->
                         IconActionButton(
                             key = AllIconsKeys.Graph.Grid,
-                            contentDescription = "Show overview",
+                            contentDescription = "Show Overview",
                             focusable = appBarItemFocusable(AppBarItem.Overview),
                             onClick = {
                                 roving.highlight(AppBarItem.Overview)
@@ -307,7 +308,7 @@ fun StudioAppBar(
                             },
                             modifier = Modifier.appBarItem(AppBarItem.Overview).testTag("ciacola-app-bar-overview").clipDisabledFilter(),
                             tooltip = {
-                                ShortcutTooltipContent("Show overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
+                                ShortcutTooltipContent("Show Overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
                             },
                         )
                     }
@@ -330,6 +331,8 @@ fun StudioAppBar(
                     modifier = Modifier.padding(horizontal = modePadding),
                 )
 
+                // One state for both forms of the Issues entry (see AppBarOverflowRow).
+                val insightsPopup = remember { mutableStateOf(false) }
                 AppBarOverflowRow(
                     state = overflowState,
                     slots = slots,
@@ -337,8 +340,12 @@ fun StudioAppBar(
                     // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
                     // quiet default and gives up its room first, like before.
                     isPinned = { it == AppBarSlot.Agent || (it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved) },
+                    // The Issues entry's counts are its label. Short of room, it shows one icon before any
+                    // action moves into `⋯`, so a deck check never pushes an action off the bar.
+                    lateLabels = setOf(AppBarSlot.Issues),
                     hasLabel = {
-                        it == AppBarSlot.SaveState ||
+                        it == AppBarSlot.Issues ||
+                            it == AppBarSlot.SaveState ||
                             it == AppBarSlot.Theme ||
                             it == AppBarSlot.Insert ||
                             it == AppBarSlot.Timeline ||
@@ -351,7 +358,7 @@ fun StudioAppBar(
                         }
                         .testTag("ciacola-app-bar-right"),
                     slotContent = { slot, labelled, visible ->
-                        AppBarSlotContent(slot, model, actions, labelled, visible, narrow)
+                        AppBarSlotContent(slot, model, actions, labelled, visible, narrow, insightsPopup)
                     },
                     overflow = {
                         AppBarOverflowMenuButton(
@@ -380,6 +387,7 @@ private fun AppBarSlotContent(
     labelled: Boolean,
     visible: Boolean,
     narrow: Boolean,
+    insightsPopup: MutableState<Boolean>,
 ) {
     val keymap = StudioKeymap.Default
     val roving = LocalAppBarRoving.current
@@ -419,7 +427,7 @@ private fun AppBarSlotContent(
         AppBarSlot.Theme -> AppBarButton(
             icon = AllIconsKeys.Toolwindows.ToolWindowPalette,
             label = if (labelled) "Theme" else null,
-            tooltip = if (model.themeOpen) "Hide deck theme" else "Show deck theme",
+            tooltip = if (model.themeOpen) "Hide Deck Theme" else "Show Deck Theme",
             shortcut = keymap.shortcutText(StudioActions.DeckTheme),
             toggled = model.themeOpen,
             showTooltip = !model.themeOpen,
@@ -450,13 +458,16 @@ private fun AppBarSlotContent(
             actions = actions,
             compact = narrow,
             onRestoreStageFocus = actions.onRestoreStageFocus,
+            labelled = labelled,
+            visible = visible,
+            popupState = insightsPopup,
         )
         AppBarSlot.Timeline -> AppBarButton(
             icon = AllIconsKeys.General.Layout,
             // F9 (StudioActions.Timeline) expands and collapses the tracks; the collapsed bar stays on
             // screen either way.
             label = if (labelled) "Tracks" else null,
-            tooltip = if (model.timelineOpen) "Collapse timeline tracks" else "Expand timeline tracks",
+            tooltip = if (model.timelineOpen) "Collapse Timeline Tracks" else "Expand Timeline Tracks",
             shortcut = keymap.shortcutText(StudioActions.Timeline),
             toggled = model.timelineOpen,
             testTag = slotTag("ciacola-app-bar-timeline"),
@@ -481,7 +492,7 @@ private fun AppBarSlotContent(
             AgentStatusAppBarButton(agent, model.mode, slotTag("ciacola-app-bar-agent"), actions.agentActions)
         }
         AppBarSlot.Inspector -> {
-            val description = if (model.inspectorVisible) "Hide inspector" else "Show inspector"
+            val description = if (model.inspectorVisible) "Hide Inspector" else "Show Inspector"
             ToggleableIconActionButton(
                 key = AllIconsKeys.Actions.Properties,
                 contentDescription = description,

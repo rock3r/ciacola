@@ -245,14 +245,14 @@ class StudioShellChromeTest {
     fun badgeCopyIsPlainBeforeAndAfterTheFirstCheck() {
         assertEquals("Issues", ISSUES_BADGE_LABEL)
         val unchecked = issuesBadgeCopy(0, 0, null, audited = false, copyInsightsError = null, open = false)
-        assertEquals("Check deck", unchecked.tooltipTitle)
+        assertEquals("Check Deck", unchecked.tooltipTitle)
         assertFalse("click Check deck" in unchecked.tooltipDetail, unchecked.tooltipDetail)
         assertTrue(unchecked.accessibleName.startsWith("Issues"))
 
         val checked = issuesBadgeCopy(1, 2, 3, audited = true, copyInsightsError = null, open = false)
-        assertEquals("Show issues", checked.tooltipTitle)
+        assertEquals("Show Issues", checked.tooltipTitle)
         assertEquals("1 error, 2 warnings, 3 insights", checked.tooltipDetail)
-        assertEquals("Hide issues", issuesBadgeCopy(0, 0, null, true, null, open = true).tooltipTitle)
+        assertEquals("Hide Issues", issuesBadgeCopy(0, 0, null, true, null, open = true).tooltipTitle)
         assertEquals("0 errors, 0 warnings", issuesBadgeCopy(0, 0, null, true, null, open = true).tooltipDetail)
         val failed = issuesBadgeCopy(0, 1, 4, audited = true, copyInsightsError = "HTTP 401", open = false)
         assertTrue(failed.tooltipDetail.endsWith("Copy check failed: HTTP 401"), failed.tooltipDetail)
