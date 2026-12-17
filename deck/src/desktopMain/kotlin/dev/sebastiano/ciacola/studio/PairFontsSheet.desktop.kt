@@ -100,6 +100,8 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     val source = sheets.source
 
     LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source?.isOffline() == true } }
+    // As the Font cycle popup does, the sheet prepares the Google Fonts preview downloads once, off the UI thread.
+    LaunchedEffect(source) { withContext(Dispatchers.IO) { source?.previews?.warmUp() } }
     // Locks, the style range and Shuffle change the suggestions at once; the engine runs off the UI thread.
     LaunchedEffect(state.locks, state.options.register, state.options.preferVariable, state.history) {
         val next = withContext(Dispatchers.Default) { suggester.suggest(state) }
