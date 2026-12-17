@@ -76,6 +76,8 @@ import dev.sebastiano.ciacola.theme.LocalDeckTheme
 import dev.sebastiano.ciacola.theme.relativeLuminance
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
+import dev.sebastiano.ciacola.ui.StageChromeScale
+import dev.sebastiano.ciacola.ui.StageWindowChrome
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import kotlin.math.hypot
@@ -191,6 +193,13 @@ fun DocumentStageDirectEditOverlay(
     // A blur that ended the session left the keyboard where the user put it.
     var blurEndedEdit by remember { mutableStateOf(false) }
     val textToolbar = remember(controller) { StageTextToolbarState(controller) }
+    // The slide is scaled to fit the window, and this overlay with it. Selection chrome and the
+    // text toolbar keep the window's size: they are laid out in window pixels (see [StageWindowChrome]).
+    val chromeScale = remember { StageChromeScale() }
+    val windowScale = chromeScale.windowPxPerOverlayPx
+    // Stage units to chrome (window) pixels, and the overlay's size in chrome pixels.
+    val chromePxScale = safeScale * windowScale
+    val chromeSizePx = IntSize((overlaySizePx.width * windowScale).roundToInt(), (overlaySizePx.height * windowScale).roundToInt())
 
     val latestSafeScale by rememberUpdatedState(safeScale)
     val latestResolvedNodes by rememberUpdatedState(resolvedNodes)
@@ -300,8 +309,11 @@ fun DocumentStageDirectEditOverlay(
             content = if (clipToContent) contentOf(n) else null,
         )
 
-    // Selection chrome and hit testing: at least 16 overlay px per side, so tiny nodes stay grabbable.
-    fun nodeStageRect(n: NodeSpec, scale: Float = latestSafeScale): Rect? {
+    // Stage units to window pixels, for sizes that must not shrink with the stage (hit slack, snapping).
+    fun windowPxPerStageUnit(): Float = latestSafeScale * chromeScale.windowPxPerOverlayPx
+
+    // Selection chrome and hit testing: at least 16 window px per side, so tiny nodes stay grabbable.
+    fun nodeStageRect(n: NodeSpec, scale: Float = windowPxPerStageUnit()): Rect? {
         val bounds = nodeDrawnBounds(n) ?: return null
         val bw = bounds.width.coerceAtLeast(16f / scale)
         val bh = bounds.height.coerceAtLeast(16f / scale)
@@ -378,7 +390,7 @@ fun DocumentStageDirectEditOverlay(
                 val r = nodeStageRect(n) ?: return@mapNotNull null
                 if (!r.contains(stagePt)) return@mapNotNull null
                 // A turned node takes the pointer inside its turned frame (8 px of slack), not in the corners of its bounds.
-                if (nodeTurnedQuad(n)?.contains(stagePt, marginStage = 8f / latestSafeScale) == false) return@mapNotNull null
+                if (nodeTurnedQuad(n)?.contains(stagePt, marginStage = 8f / windowPxPerStageUnit()) == false) return@mapNotNull null
                 Triple(n, r.width * r.height, idx)
             }
             .minWithOrNull(compareBy<Triple<NodeSpec, Float, Int>> { it.second }.thenByDescending { it.third })
@@ -465,7 +477,7 @@ fun DocumentStageDirectEditOverlay(
                         up.consume()
                         val interactiveHit = interactiveRegistry?.hitTestEntry(stagePt)
                         val targetId = interactiveHit?.parentElementId ?: latestResolvedNodes
-                            .mapNotNull { n -> nodeStageRect(n, scale)?.takeIf { it.contains(stagePt) }?.let { n.id to (it.width * it.height) } }
+                            .mapNotNull { n -> nodeStageRect(n)?.takeIf { it.contains(stagePt) }?.let { n.id to (it.width * it.height) } }
                             .minByOrNull { it.second }
                             ?.first
                         if (targetId != null) controller.selectNode(targetId)
@@ -599,7 +611,7 @@ fun DocumentStageDirectEditOverlay(
                                         space = guideSpace ?: smartGuides.spaceProvider(movingSet),
                                         startBounds = dragStartBounds ?: nodeDrawnBounds(hitNode) ?: Rect.Zero,
                                         rawDelta = Offset(rawStageDx, rawStageDy),
-                                        viewportScale = curScale,
+                                        viewportScale = curScale * chromeScale.windowPxPerOverlayPx,
                                         snapDisabled = isSmartGuideSnapSuppressed(event.keyboardModifiers),
                                         axisLock = event.keyboardModifiers.isShiftPressed,
                                         baselines = movingBaselines,
@@ -654,29 +666,31 @@ fun DocumentStageDirectEditOverlay(
     ) {
         content()
 
-        CompositionLocalProvider(LocalStageSmartGuides provides smartGuides) {
-            StageSelectionChrome(
-                controller = controller,
-                resolvedNodes = resolvedNodes,
-                safeScale = safeScale,
-                overlaySizePx = overlaySizePx,
-                nodeRect = { nodeStageRect(it, safeScale) },
-                layoutRect = { nodeStageBounds(it) },
-                drawnRect = { n, layout -> nodeDrawnBounds(n, layout) },
-                transformedRect = { n, layout -> nodeDrawnBounds(n, layout, clipToContent = false) },
-                turnedQuad = { n, layout -> nodeTurnedQuad(n, layout) },
+        StageWindowChrome(chromeScale) {
+            CompositionLocalProvider(LocalStageSmartGuides provides smartGuides) {
+                StageSelectionChrome(
+                    controller = controller,
+                    resolvedNodes = resolvedNodes,
+                    safeScale = chromePxScale,
+                    overlaySizePx = chromeSizePx,
+                    nodeRect = { nodeStageRect(it, chromePxScale) },
+                    layoutRect = { nodeStageBounds(it) },
+                    drawnRect = { n, layout -> nodeDrawnBounds(n, layout) },
+                    transformedRect = { n, layout -> nodeDrawnBounds(n, layout, clipToContent = false) },
+                    turnedQuad = { n, layout -> nodeTurnedQuad(n, layout) },
+                )
+            }
+
+            StageSmartGuidesLayer(
+                guides = smartGuides.guides,
+                stageScale = chromePxScale,
+                guideColor = smartGuideColor(),
+                // A halo in the slide's own colour lifts the guide off busy content without washing it out.
+                halo = LocalDeckTheme.current.colors.background.copy(alpha = 0.45f),
             )
+
+            marqueeStage?.let { m -> MarqueeRect(m, chromePxScale) }
         }
-
-        StageSmartGuidesLayer(
-            guides = smartGuides.guides,
-            stageScale = safeScale,
-            guideColor = smartGuideColor(),
-            // A halo in the slide's own colour lifts the guide off busy content without washing it out.
-            halo = LocalDeckTheme.current.colors.background.copy(alpha = 0.45f),
-        )
-
-        marqueeStage?.let { m -> MarqueeRect(m, safeScale) }
 
         val editingNodeId = controller.inlineEditingNodeId
         if (editingNodeId != null) {
@@ -696,39 +710,42 @@ fun DocumentStageDirectEditOverlay(
             )
         }
 
-        val nodeBoundsPx: (String) -> Rect? = { id -> resolvedNodes.firstOrNull { it.id == id }?.let { nodeStageRect(it, safeScale) }?.scaled(safeScale) }
-        StageTextFormatToolbar(
-            state = textToolbar,
-            stageSize = overlaySizePx,
-            enabled = !editBlocked && marqueeStage == null,
-            nodeBoundsPx = nodeBoundsPx,
-            onRestoreStageFocus = { latestRestoreStageFocus?.invoke() },
-            onBlurSave = { blurEndedEdit = true },
-        )
-        StageReadOnlyNotice(textToolbar, stageSize = overlaySizePx, nodeBoundsPx = nodeBoundsPx)
+        StageWindowChrome(chromeScale) {
+            val nodeBoundsPx: (String) -> Rect? = { id -> resolvedNodes.firstOrNull { it.id == id }?.let { nodeStageRect(it, chromePxScale) }?.scaled(chromePxScale) }
+            StageTextFormatToolbar(
+                state = textToolbar,
+                stageSize = chromeSizePx,
+                enabled = !editBlocked && marqueeStage == null,
+                nodeBoundsPx = nodeBoundsPx,
+                onRestoreStageFocus = { latestRestoreStageFocus?.invoke() },
+                onBlurSave = { blurEndedEdit = true },
+                editorPxScale = windowScale,
+            )
+            StageReadOnlyNotice(textToolbar, stageSize = chromeSizePx, nodeBoundsPx = nodeBoundsPx)
 
-        if (controller.remapNotices.isNotEmpty()) {
-            val warning = JewelTheme.globalColors.outlines.warning
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(12.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(JewelTheme.globalColors.panelBackground)
-                    .border(1.dp, warning, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-                    .testTag("ciacola-stage-remap-toast"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = remapToastText(controller.remapNotices),
-                    style = inspectorBodyStyle(),
-                )
-                OutlinedButton(
-                    onClick = { controller.dismissRemapNotices() },
-                    modifier = Modifier.testTag("ciacola-stage-remap-toast-dismiss"),
-                ) { Text("OK", style = inspectorBodyStyle()) }
+            if (controller.remapNotices.isNotEmpty()) {
+                val warning = JewelTheme.globalColors.outlines.warning
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(JewelTheme.globalColors.panelBackground)
+                        .border(1.dp, warning, RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("ciacola-stage-remap-toast"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = remapToastText(controller.remapNotices),
+                        style = inspectorBodyStyle(),
+                    )
+                    OutlinedButton(
+                        onClick = { controller.dismissRemapNotices() },
+                        modifier = Modifier.testTag("ciacola-stage-remap-toast-dismiss"),
+                    ) { Text("OK", style = inspectorBodyStyle()) }
+                }
             }
         }
     }

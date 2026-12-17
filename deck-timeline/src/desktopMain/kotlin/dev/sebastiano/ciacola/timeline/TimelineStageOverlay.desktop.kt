@@ -29,6 +29,8 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalSceneMode
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.sebastiano.ciacola.ui.StageChromeScale
+import dev.sebastiano.ciacola.ui.StageWindowChrome
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
 import dev.sebastiano.ciacola.document.DocSegment
@@ -113,6 +115,19 @@ fun DocumentTimelineStageOverlay(
     if (!enabled) return
     if (LocalOverviewOpen.current || LocalPresentingFullscreen.current) return
     if (LocalSceneMode.current != SceneMode.Story) return
+    // The slide is scaled to fit the window. The path handles, outline and label keep the window's size.
+    val chromeScale = remember { StageChromeScale() }
+    StageWindowChrome(chromeScale) {
+        TimelineStageChrome(controller, modifier, stageSelectedNodeIds)
+    }
+}
+
+@Composable
+private fun TimelineStageChrome(
+    controller: DocumentTimelineController,
+    modifier: Modifier,
+    stageSelectedNodeIds: Set<String>,
+) {
     MotionPathStageEditor(controller, stageSelectedNodeIds)
 
     val rawHoveredRef = controller.hoveredTrackId?.let { controller.snapshot.trackRefsByTrackId[it] }
