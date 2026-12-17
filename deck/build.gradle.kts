@@ -781,8 +781,8 @@ val linuxPackagingDir = packagingDir.dir("linux")
 // valid for the runtime build that trained it, so bump the version, build and checksums together.
 // The SHA-256 values are of the archives that JetBrains publishes; each archive was also checked
 // against the SHA-512 in its published `.checksum` file.
-val jbrSdkVersion = "25.0.3"
-val jbrSdkBuild = "b329.124"
+val jbrSdkVersion = "25.0.5.1"
+val jbrSdkBuild = "b635.117"
 
 enum class PackagingOs { MACOS, WINDOWS, LINUX }
 
@@ -800,23 +800,23 @@ data class PackagingTarget(
 val packagingTargets = listOf(
     PackagingTarget(
         "macosArm64", PackagingOs.MACOS, Target.Architecture.AARCH64, "osx-aarch64",
-        "377cb7114042cd50178ee68614176b05e20c32eabc51c026eab75ec05fc6d20b", "macos-arm64",
+        "043dee208104ad9c33b80ba3cdf984f190cff5084ae9376aa367f7b177096ec5", "macos-arm64",
     ),
     PackagingTarget(
         "macosX64", PackagingOs.MACOS, Target.Architecture.X86_64, "osx-x64",
-        "8c3f43f6ccbcee8a427549a9627168183355698434337d7d7089a9561bb3571c", "macos-x64",
+        "7f167dde50cb163091dae44cf67fb882eab21b2ef686df40b595ca80db1a52ab", "macos-x64",
     ),
     PackagingTarget(
         "windowsX64", PackagingOs.WINDOWS, Target.Architecture.X86_64, "windows-x64",
-        "73e0118eef6a2c307d6e7b4a0947e350ee799e45ad403bb4d4f9e55414a12d81", "windows-x64",
+        "b504b2f35901a759988aadc4ea3ece5f2ed01bc56c23a4ae50ba18ba42474073", "windows-x64",
     ),
     PackagingTarget(
         "linuxX64", PackagingOs.LINUX, Target.Architecture.X86_64, "linux-x64",
-        "73d9bb7b4dea7ff2cbd0b251d8ddad09da2a0c6bcb5042006a416f2fc24be8fb", "linux-x64",
+        "adce2db77f2068beec2554e3d6b5ed686030fbc1c1292a84cb75e68b9a63763b", "linux-x64",
     ),
     PackagingTarget(
         "linuxArm64", PackagingOs.LINUX, Target.Architecture.AARCH64, "linux-aarch64",
-        "52adde68a96040cfa75cc338dc18ce0dcefcd3925964b53a43f24bb76d507070", "linux-arm64",
+        "c6a5e585b1d6f07cddb44017c234cc9072b022f299b84e2ecd764dce7fc4f909", "linux-arm64",
     ),
 )
 

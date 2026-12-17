@@ -24,7 +24,7 @@ package has the same parts. Only their places differ:
 | Part | macOS (`Ciacola.app/Contents`) | Windows and Linux (zip root) | Notes |
 |---|---|---|---|
 | Launcher | `MacOS/ciacola` | `ciacola.exe` or `ciacola` | Roast. It reads `app/ciacola.json` and starts the JVM. |
-| Runtime | `MacOS/runtime` | `runtime` | JetBrains Runtime 25.0.3, reduced with jlink to the modules the app needs. |
+| Runtime | `MacOS/runtime` | `runtime` | JetBrains Runtime 25.0.5.1, reduced with jlink to the modules the app needs. |
 | App jar | `MacOS/Ciacola-<os>-<arch>-<version>.jar` | `Ciacola-<os>-<arch>-<version>.jar` | The Compose uber jar for that platform. |
 | AOT cache | `MacOS/ciacola.aot` | `ciacola.aot` | The JDK AOT cache. See the next section. |
 | Icon | `Resources/Assets.car` and `Resources/Ciacola.icns` | See below | |
