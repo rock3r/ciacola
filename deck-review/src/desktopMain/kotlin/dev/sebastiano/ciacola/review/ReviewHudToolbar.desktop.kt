@@ -1,11 +1,16 @@
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.shortcut.controlClickText
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -61,6 +66,9 @@ internal val reviewClickModifierLabel: String = controlClickText()
  * Compact, flat Int UI status bar anchored in the top-right corner of the Story window. Inspect and
  * Timeline are stock Jewel toolbar toggles; each status opens the Review panel from a stock Jewel
  * toolbar button.
+ *
+ * The toolbar is one Tab stop (#240). The arrow keys, `Home` and `End` move the highlight between its
+ * controls, and `Enter` or `Space` runs the highlighted control, as a click does.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -105,6 +113,27 @@ internal fun BoxScope.ReviewHudToolbar(
     val toolbarShape = RoundedCornerShape(6.dp)
     val keymap = StudioKeymap.Default
     val reviewPanelShortcut = keymap.shortcutText(StudioActions.ReviewPanel)
+    val items = reviewHudToolbarItems(
+        applyingCount = applyingCount,
+        hasTimeline = onToggleTimeline != null,
+        needsAttentionCount = needsAttentionCount,
+        appliedCount = appliedCount,
+        queuedCount = queuedCount,
+        pushAvailable = pushAvailable,
+        agentConfigured = agentConfigured,
+    )
+    val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
+    fun run(item: ReviewHudItem) {
+        roving.current = items.indexOf(item)
+        when (item) {
+            ReviewHudItem.Inspect -> onToggleInspectMode()
+            ReviewHudItem.Timeline -> onToggleTimeline?.invoke()
+            ReviewHudItem.SendNow -> onFlushQueued()
+            else -> onOpenReviewPanel()
+        }
+    }
+    fun Modifier.item(item: ReviewHudItem): Modifier = rovingFocusItem(roving, items.indexOf(item), ring)
 
     Row(
         modifier = Modifier
@@ -120,6 +149,7 @@ internal fun BoxScope.ReviewHudToolbar(
             .padding(horizontal = 8.dp, vertical = 4.dp)
             // Only buttons and toggles: Space and Enter activate the focused one, not Play or a slide step.
             .keepsActivationKeys()
+            .reviewHudGroup(roving, items, name = "Review status", onActivate = ::run)
             .testTag("ciacola-hud-toolbar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -138,8 +168,9 @@ internal fun BoxScope.ReviewHudToolbar(
             icon = AllIconsKeys.General.InspectionsEye,
             label = "Inspect",
             value = inspectPinned,
-            onToggle = onToggleInspectMode,
+            onToggle = { run(ReviewHudItem.Inspect) },
             testTag = "ciacola-hud-toggle-inspect",
+            modifier = Modifier.item(ReviewHudItem.Inspect),
             tooltip = {
                 // Inspect has no key: F3 switches between Review and Edit, not Inspect.
                 ShortcutTooltipContent(
@@ -159,8 +190,9 @@ internal fun BoxScope.ReviewHudToolbar(
             HudStatusButton(
                 icon = AllIconsKeys.Actions.Refresh,
                 text = applyingLabel,
-                onClick = onOpenReviewPanel,
+                onClick = { run(ReviewHudItem.Applying) },
                 testTag = "ciacola-hud-applying-badge",
+                modifier = Modifier.item(ReviewHudItem.Applying),
                 tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = applyingLabel) },
             )
         }
@@ -170,8 +202,9 @@ internal fun BoxScope.ReviewHudToolbar(
                 icon = AllIconsKeys.Actions.Preview,
                 label = "Timeline",
                 value = timelineDocked,
-                onToggle = onToggleTimeline,
+                onToggle = { run(ReviewHudItem.Timeline) },
                 testTag = "ciacola-hud-toggle-timeline",
+                modifier = Modifier.item(ReviewHudItem.Timeline),
                 tooltip = { ShortcutTooltipContent("Toggle Timeline", keymap.shortcutText(StudioActions.Timeline)) },
             )
         }
@@ -184,8 +217,9 @@ internal fun BoxScope.ReviewHudToolbar(
                 icon = AllIconsKeys.General.Error,
                 text = needsAttentionCount.toString(),
                 textColor = globalColors.text.error,
-                onClick = onOpenReviewPanel,
+                onClick = { run(ReviewHudItem.NeedsAttention) },
                 testTag = "ciacola-hud-attention-badge",
+                modifier = Modifier.item(ReviewHudItem.NeedsAttention),
                 accessibleName = "$needsAttentionCount comment(s) need attention",
                 tooltip = {
                     ShortcutTooltipContent(
@@ -201,8 +235,9 @@ internal fun BoxScope.ReviewHudToolbar(
             HudStatusButton(
                 icon = AllIconsKeys.General.GreenCheckmark,
                 text = appliedCount.toString(),
-                onClick = onOpenReviewPanel,
+                onClick = { run(ReviewHudItem.Applied) },
                 testTag = "ciacola-hud-applied-badge",
+                modifier = Modifier.item(ReviewHudItem.Applied),
                 accessibleName = "$appliedCount applied",
                 tooltip = { ShortcutTooltipContent("Open Review panel", reviewPanelShortcut, detail = "$appliedCount applied") },
             )
@@ -215,8 +250,9 @@ internal fun BoxScope.ReviewHudToolbar(
             HudStatusButton(
                 icon = AllIconsKeys.Actions.Upload,
                 text = "$queuedCount waiting",
-                onClick = onOpenReviewPanel,
+                onClick = { run(ReviewHudItem.Waiting) },
                 testTag = "ciacola-hud-queued-badge",
+                modifier = Modifier.item(ReviewHudItem.Waiting),
                 tooltip = { Text("$queuedCount comment(s) waiting. A listening agent picks them up.") },
             )
             // No push command on this machine means Send can only land the comment back where
@@ -225,11 +261,13 @@ internal fun BoxScope.ReviewHudToolbar(
             if (pushAvailable) {
                 if (agentConfigured) {
                     Tooltip(tooltip = { Text("Push $queuedCount waiting comment(s) to the agent now") }) {
-                        DefaultButton(
-                            onClick = onFlushQueued,
-                            modifier = Modifier.testTag("ciacola-hud-send-queued"),
-                        ) {
-                            Text("Send now", style = JewelTheme.typography.small)
+                        HudButtonRing(roving, items.indexOf(ReviewHudItem.SendNow)) {
+                            DefaultButton(
+                                onClick = { run(ReviewHudItem.SendNow) },
+                                modifier = Modifier.testTag("ciacola-hud-send-queued"),
+                            ) {
+                                Text("Send now", style = JewelTheme.typography.small)
+                            }
                         }
                     }
                 } else {
@@ -242,11 +280,13 @@ internal fun BoxScope.ReviewHudToolbar(
                             )
                         },
                     ) {
-                        OutlinedButton(
-                            onClick = onOpenReviewPanel,
-                            modifier = Modifier.testTag("ciacola-hud-send-queued"),
-                        ) {
-                            Text("Set agent…", style = JewelTheme.typography.small)
+                        HudButtonRing(roving, items.indexOf(ReviewHudItem.SetAgent)) {
+                            OutlinedButton(
+                                onClick = { run(ReviewHudItem.SetAgent) },
+                                modifier = Modifier.testTag("ciacola-hud-send-queued"),
+                            ) {
+                                Text("Set agent…", style = JewelTheme.typography.small)
+                            }
                         }
                     }
                 }
@@ -268,12 +308,15 @@ private fun HudToggle(
     onToggle: () -> Unit,
     testTag: String,
     tooltip: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Tooltip(tooltip = tooltip) {
         ToggleableIconButton(
             value = value,
             onValueChange = { onToggle() },
-            modifier = Modifier.testTag(testTag).clipDisabledFilter(),
+            // One Tab stop for the whole HUD: the group has the keyboard, not the toggle.
+            focusable = false,
+            modifier = modifier.testTag(testTag).clipDisabledFilter(),
         ) {
             HudButtonContent(icon, label)
         }
@@ -291,17 +334,51 @@ private fun HudStatusButton(
     tooltip: @Composable () -> Unit,
     textColor: Color = Color.Unspecified,
     accessibleName: String? = null,
+    modifier: Modifier = Modifier,
 ) {
     Tooltip(tooltip = tooltip) {
         ActionButton(
             onClick = onClick,
-            modifier = Modifier
+            focusable = false,
+            modifier = modifier
                 .then(if (accessibleName != null) Modifier.semantics { contentDescription = accessibleName } else Modifier)
                 .testTag(testTag)
                 .clipDisabledFilter(),
         ) {
             HudButtonContent(icon, text, textColor)
         }
+    }
+}
+
+/**
+ * Rings a filled or outlined HUD button while the HUD's group highlights it at [index]. The ring goes
+ * around the button, with a gap: drawn on the button, it would vanish into the fill or the border.
+ * The box also keeps the button out of the Tab order.
+ */
+@Composable
+private fun HudButtonRing(roving: RovingFocusState, index: Int, content: @Composable () -> Unit) {
+    val ring = rememberAccessibleFocusRingColor()
+    Box(Modifier.rovingFocusItem(roving, index, ring, cornerRadius = 7.dp).padding(3.dp)) { content() }
+}
+
+/** The floating Review HUD's controls, in the order they appear. */
+internal fun reviewHudToolbarItems(
+    applyingCount: Int,
+    hasTimeline: Boolean,
+    needsAttentionCount: Int,
+    appliedCount: Int,
+    queuedCount: Int,
+    pushAvailable: Boolean,
+    agentConfigured: Boolean,
+): List<ReviewHudItem> = buildList {
+    add(ReviewHudItem.Inspect)
+    if (applyingCount > 0) add(ReviewHudItem.Applying)
+    if (hasTimeline) add(ReviewHudItem.Timeline)
+    if (needsAttentionCount > 0) add(ReviewHudItem.NeedsAttention)
+    if (appliedCount > 0) add(ReviewHudItem.Applied)
+    if (queuedCount > 0) {
+        add(ReviewHudItem.Waiting)
+        if (pushAvailable) add(if (agentConfigured) ReviewHudItem.SendNow else ReviewHudItem.SetAgent)
     }
 }
 
