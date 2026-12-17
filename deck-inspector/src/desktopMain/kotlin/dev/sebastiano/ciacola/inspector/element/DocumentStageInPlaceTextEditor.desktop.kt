@@ -114,6 +114,7 @@ internal data class InPlaceEditStart(val nodeId: String, val pointPx: Offset)
  * - Every paste key ([StudioActions.PasteText]: `⌘V` / `Ctrl+V`, `Shift+Insert`, the Paste key) pastes
  *   through [InPlacePastes]. It reads the clipboard off the UI thread, and the ways out of the session
  *   wait up to [PASTE_WAIT_MS] for a paste that is still reading, so a paste right before `Esc` is kept.
+ *   Any other change to the text, the selection or the history waits for it the same way first.
  * - `⌘B`, `⌘I` and `⌘U` (`Ctrl+B`, `Ctrl+I`, `Ctrl+U`) format the selected characters through
  *   [RichTextFormatEdits]; at a collapsed caret they set the style of the text typed next.
  * - The floating [StageTextFormatToolbar] runs the same actions through [InPlaceFormatTarget], plus
@@ -184,20 +185,43 @@ internal fun DocumentStageInPlaceTextEditor(
         edit?.let { session.recordInput(listOf(it), start.text, start.selection, text) { role() } }
     }
 
-    // Set below: the session's pastes, which leaving the session waits for.
+    // Set below: the session's pastes, which every other change to the session waits for.
     val pastesRef = remember(editingNodeId) { arrayOfNulls<InPlacePastes>(1) }
+    // Set below: puts typed text in place of the selection, for text that waited for a paste.
+    val typeRef = remember(editingNodeId) { arrayOfNulls<(String) -> Unit>(1) }
 
-    // Esc, ⌘⏎ or a blur is waiting for a paste to land. The window's shortcut host runs the editor's key
-    // actions before the field sees a key, so each action that changes the session checks this itself.
-    fun waitingForPaste(): Boolean = pastesRef[0]?.finishing == true
+    // The settle point. Any action that changes the text, the selection or the history while a paste
+    // reads first waits for the paste to land (at most PASTE_WAIT_MS), so the paste lands where it was
+    // made and the action runs after it, as with an instant clipboard. False while Esc, ⌘⏎ or a blur
+    // waits to end the session: the action is dropped. The window's shortcut host runs the editor's
+    // key actions before the field sees a key, so each action calls this itself.
+    fun settle(): Boolean {
+        val pastes = pastesRef[0] ?: return true
+        if (pastes.finishing) return false
+        pastes.awaitBlocking()
+        return true
+    }
 
     // Capture real UTF-16 edit ranges straight from the field, so marks and manual delays remap.
     val provenanceRecorder = remember(editingNodeId) {
         InputTransformation {
+            val pastes = pastesRef[0]
             // Esc, ⌘⏎ or a blur is waiting for a paste to land: what is typed (or dropped, or composed)
             // after it is not part of the edit.
-            if (waitingForPaste()) {
+            if (pastes?.finishing == true) {
                 revertAllChanges()
+                return@InputTransformation
+            }
+            // A key settles before the field sees it, but text can come without one (an input method,
+            // a drop). It cannot wait here: it is put in at the selection once the paste lands.
+            if (pastes?.hasPending == true) {
+                val typed = if (changes.changeCount == 1 && changes.getOriginalRange(0) == originalSelection) {
+                    changes.getRange(0).let { asCharSequence().subSequence(it.min, it.max).toString() }
+                } else {
+                    null // Not text typed over the selection (a deletion, an input method step): dropped.
+                }
+                revertAllChanges()
+                if (!typed.isNullOrEmpty()) pastes.runAfterPastes { typeRef[0]?.invoke(typed) }
                 return@InputTransformation
             }
             // This runs before the edit lands, so the state still has the composition as it was.
@@ -220,11 +244,7 @@ internal fun DocumentStageInPlaceTextEditor(
             val placed = whole?.let {
                 InPlaceComposition.located(originalText, asCharSequence(), state.composition ?: originalSelection, selection)
             }
-            val recorded = placed?.let(::listOf) ?: edits
-            session.recordInput(recorded, originalText.toString(), originalSelection, asCharSequence().toString()) { role() }
-            // A paste still reading keeps its range on the same characters. The changes are in the
-            // original text's offsets: move through the last one first, so the earlier ones stay valid.
-            pastesRef[0]?.remap(recorded.sortedByDescending { it.start })
+            session.recordInput(placed?.let(::listOf) ?: edits, originalText.toString(), originalSelection, asCharSequence().toString()) { role() }
         }
     }
 
@@ -243,7 +263,6 @@ internal fun DocumentStageInPlaceTextEditor(
             replace(0, length, start.text)
             selection = start.selection
         }
-        pastesRef[0]?.clampTo(state.text.length)
     }
 
     fun flushPreview() {
@@ -257,17 +276,16 @@ internal fun DocumentStageInPlaceTextEditor(
             replace(0, length, snapshot.text)
             selection = snapshot.selection
         }
-        pastesRef[0]?.clampTo(state.text.length)
     }
 
     // ⌘Z / ⇧⌘Z step through the session's own history: typing bursts and format edits.
     fun undo() {
-        if (waitingForPaste()) return
+        if (!settle()) return
         settleComposition()
         restore(session.undo(state.text.toString(), state.selection))
     }
     fun redo() {
-        if (waitingForPaste()) return
+        if (!settle()) return
         settleComposition()
         restore(session.redo(state.text.toString(), state.selection))
     }
@@ -278,7 +296,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // The toolbar's ⌘Z / ⇧⌘Z: the same history, stepped from the selection the toolbar holds, which then holds the result.
     fun stepFromToolbar(step: (String, TextRange) -> InPlaceTextSession.Snapshot?) {
-        if (waitingForPaste()) return
+        if (!settle()) return
         settleComposition()
         val snapshot = step(state.text.toString(), heldSelection ?: state.selection) ?: return
         restore(snapshot)
@@ -286,7 +304,7 @@ internal fun DocumentStageInPlaceTextEditor(
     }
 
     fun toggle(toggle: TextFormatToggle) {
-        if (waitingForPaste()) return
+        if (!settle()) return
         settleComposition()
         flushPreview() // The format applies to the text as it is now, last keystroke included.
         val payload = controller.inlineEditingPayload() ?: return
@@ -304,7 +322,7 @@ internal fun DocumentStageInPlaceTextEditor(
     // The toolbar's colour, size, font and style on the selection. At a collapsed caret, colour, size and
     // font set the style of the next text typed (as the format keys do); a style is always for the whole block.
     fun applyFormat(format: TextFormat) {
-        if (waitingForPaste()) return
+        if (!settle()) return
         settleComposition()
         flushPreview()
         val payload = controller.inlineEditingPayload() ?: return
@@ -318,8 +336,8 @@ internal fun DocumentStageInPlaceTextEditor(
         }
     }
 
-    // Puts [text] in place of [range] (the selection by default), leaving the caret after it.
-    fun replaceRange(text: String, range: TextRange? = null) {
+    // Puts [text] in place of [range] (the selection by default), leaving the caret after it, and returns the caret.
+    fun replaceRange(text: String, range: TextRange? = null): Int {
         settleComposition()
         val selection = state.selection
         val before = state.text.toString()
@@ -331,19 +349,20 @@ internal fun DocumentStageInPlaceTextEditor(
             replace(target.min, target.max, text)
             this.selection = TextRange(target.min + text.length)
         }
-        pastesRef[0]?.remap(listOf(edit))
+        return target.min + text.length
     }
+    typeRef[0] = { text -> if (controller.inlineEditingNodeId == editingNodeId) replaceRange(text) }
 
     // Every paste key (StudioActions.PasteText) pastes through here; the field's own paste never runs.
     // The clipboard is read on a background thread, so a slow clipboard (one shared with another
-    // device) does not stop the UI. The ways out of the session wait for a paste that is still reading,
-    // so an Esc or ⌘⏎ pressed right after ⌘V keeps it.
+    // device) does not stop the UI. Everything else that changes the session settles first (see settle),
+    // and the ways out of the session wait for it, so an Esc or ⌘⏎ pressed right after ⌘V keeps it.
     val pastes = remember(editingNodeId) {
         InPlacePastes(
             scope = scope,
             read = { clipboard.getClipEntry()?.plainText() },
             // The range selected when the paste started: a blur since then has dropped the field's selection.
-            apply = { text, range -> if (controller.inlineEditingNodeId == editingNodeId) replaceRange(text, range) },
+            apply = { text, range -> if (controller.inlineEditingNodeId == editingNodeId) replaceRange(text, range) else range.max },
         ).also { pastesRef[0] = it }
     }
 
@@ -363,7 +382,7 @@ internal fun DocumentStageInPlaceTextEditor(
 
     // A deck mark over the selection (the whole text at a collapsed caret): on, or off when one covers it. One session step.
     fun toggleMarkOnSelection(style: String) {
-        if (waitingForPaste()) return
+        if (!settle()) return
         settleComposition() // The mark covers what the selection was before any thrown-away composition.
         flushPreview()
         val payload = controller.inlineEditingPayload() ?: return
@@ -428,6 +447,7 @@ internal fun DocumentStageInPlaceTextEditor(
                     heldSelection = state.selection
                 }
                 override fun focusText() {
+                    if (!settle()) return
                     heldSelection?.let { held -> state.edit { selection = TextRange(held.start.coerceAtMost(length), held.end.coerceAtMost(length)) } }
                     runCatching { focusRequester.requestFocus() }
                 }
@@ -494,9 +514,19 @@ internal fun DocumentStageInPlaceTextEditor(
                     lineLimits = TextFieldLineLimits.MultiLine(),
                     modifier = Modifier
                         .fillMaxSize()
-                        // While leaving waits for a paste to land, the field's own keys (arrows, Backspace) do
-                        // nothing. The editor's key actions run before this and check waitingForPaste themselves.
-                        .onPreviewKeyEvent { pastes.finishing && it.type == KeyEventType.KeyDown }
+                        // The field's own keys (typing, arrows, Backspace, ⌘A) settle a pending paste first, so
+                        // they act after it. While leaving waits for a paste, they do nothing. The editor's key
+                        // actions run before this and settle themselves.
+                        .onPreviewKeyEvent { ev ->
+                            when {
+                                ev.type != KeyEventType.KeyDown || ev.key in ModifierKeys -> false
+                                pastes.finishing -> true
+                                else -> {
+                                    if (pastes.hasPending) pastes.awaitBlocking()
+                                    false
+                                }
+                            }
+                        }
                         .focusRequester(focusRequester)
                         .onFocusChanged { st ->
                             textFocused[0] = st.isFocused
@@ -548,7 +578,7 @@ internal fun DocumentStageInPlaceTextEditor(
                         // that opened the editor stays held without typing into it.
                         .claimShortcut(EnterStroke, repeatPolicy = OnceUntilRelease) {
                             // Enter that confirms a composition belongs to the input method.
-                            if (state.composition == null && !waitingForPaste()) replaceRange("\n")
+                            if (state.composition == null && settle()) replaceRange("\n")
                         }
                         .shortcut(StudioActions.SaveEdit, repeatPolicy = OnceUntilRelease, onInvoke = ::finish)
                         .shortcut(StudioActions.AddHighlight, repeatPolicy = OnceUntilRelease) { toggleMarkOnSelection(MarkStyles.HIGHLIGHTER) }
@@ -557,9 +587,12 @@ internal fun DocumentStageInPlaceTextEditor(
                         .shortcut(StudioActions.ToggleItalic, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Italic) }
                         .shortcut(StudioActions.ToggleTextUnderline, repeatPolicy = OnceUntilRelease) { toggle(TextFormatToggle.Underline) }
                         // ⌥F10 / Alt+F10 moves the keyboard to the floating toolbar; its Esc gives it back here.
-                        .shortcut(StudioActions.FocusTextToolbar, enabled = toolbar != null, repeatPolicy = OnceUntilRelease) { if (!waitingForPaste()) toolbar?.focusToolbar() }
+                        .shortcut(StudioActions.FocusTextToolbar, enabled = toolbar != null, repeatPolicy = OnceUntilRelease) { if (settle()) toolbar?.focusToolbar() }
                         // Every paste key of the keymap (⌘V, Shift+Insert, the Paste key) pastes through `pastes`.
-                        .shortcut(StudioActions.PasteText) { pastes.paste(state.selection) }
+                        // Pastes in a row, with nothing in between, queue; a paste somewhere else settles first.
+                        .shortcut(StudioActions.PasteText) {
+                            if (!pastes.finishing && (pastes.chainsAt(state.selection) || settle())) pastes.paste(state.selection)
+                        }
                         // The session's own history, not the field's, so format edits undo too.
                         .shortcut(StudioActions.Undo, onInvoke = ::undo)
                         .shortcut(StudioActions.Redo, onInvoke = ::redo)
@@ -580,6 +613,8 @@ internal fun DocumentStageInPlaceTextEditor(
                     var clicks = 0
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        // A press moves the caret: a paste still reading lands first.
+                        if (!settle()) return@awaitEachGesture
                         val text = textLayout() ?: return@awaitEachGesture
                         val coords = hitCoords ?: return@awaitEachGesture
                         val toLocal = { p: Offset -> text.targetToLocal(coords, p) }
@@ -695,6 +730,11 @@ private class VerticalColumn {
 }
 
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
+// Keys that only change what the next key means: pressing them does not settle a paste.
+private val ModifierKeys = setOf(
+    Key.ShiftLeft, Key.ShiftRight, Key.CtrlLeft, Key.CtrlRight, Key.AltLeft, Key.AltRight,
+    Key.MetaLeft, Key.MetaRight, Key.CapsLock, Key.Function,
+)
 private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease
 private val IsMac = DocumentElementAuthoringOps.isMacOs()
 

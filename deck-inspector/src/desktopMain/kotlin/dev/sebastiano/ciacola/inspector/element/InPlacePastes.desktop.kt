@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.ui.text.TextRange
-import dev.sebastiano.ciacola.document.TextRangeEdit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** How long leaving the in-place editor waits for a paste that is still reading the clipboard. */
+/** How long the in-place editor waits for a paste that is still reading the clipboard. */
 internal const val PASTE_WAIT_MS = 2_000L
 
 /**
@@ -19,44 +18,54 @@ internal const val PASTE_WAIT_MS = 2_000L
  *
  * A clipboard can be slow to give its text, for example one shared with another device. Each paste
  * reads it on a background thread ([readContext]), so the UI stays responsive, and puts the text in
- * on the UI thread ([apply]) when the read ends. Pastes land in the order they were made.
+ * on the UI thread ([apply]) when the read ends. A paste replaces the range that was selected when it
+ * started. Pastes made one after another, with nothing in between, land one after the other.
  *
- * A paste replaces the range that was selected when it started, not the selection when its read
- * ends: the field drops its selection on a blur. The editor reports each edit to the text
- * ([remap]), so the range follows the text typed meanwhile. A paste made while another one is still
- * reading goes right after the text of that one, as it would if the first had landed at once.
+ * Nothing else changes the session while a paste reads. Every other edit, caret move, history step
+ * or format is a settle point: it first waits for the pending pastes to land ([awaitBlocking]), at
+ * most [PASTE_WAIT_MS], and only then runs. So the range a paste captured is still the right place
+ * when it lands. Text that arrives without a key (an input method, a drop) waits in [runAfterPastes].
  *
- * Leaving the session must not lose a paste that is still reading. [afterPastes] runs the way out
- * (`Esc`, `⌘⏎`, a blur) once every pending paste has landed, or after [PASTE_WAIT_MS]. While it
- * waits, [finishing] is true and the editor takes no more input. [awaitBlocking] is for the ways out
- * that cannot wait (a slide change, a mode switch): it holds the UI thread for at most
- * [PASTE_WAIT_MS], and only while a paste is still reading.
+ * Leaving the session ([afterPastes]: `Esc`, `⌘⏎`, a blur) waits for pending pastes without holding
+ * the UI thread. While it waits, [finishing] is true and the editor drops new input.
  */
 internal class InPlacePastes(
     private val scope: CoroutineScope,
     private val read: suspend () -> String?,
-    private val apply: (text: String, range: TextRange) -> Unit,
+    /** Puts [text] in place of [range] and returns where the caret is after it. */
+    private val apply: (text: String, range: TextRange) -> Int,
     private val readContext: CoroutineContext = Dispatchers.IO,
 ) {
-    private class Pending(var range: TextRange, val chained: Boolean) {
+    /** A paste: [range] is null when it goes right after the paste before it. */
+    private class Pending(val range: TextRange?) {
         lateinit var job: Job
         @Volatile var text: String? = null
     }
 
     private val pending = ArrayDeque<Pending>()
+    private val queued = ArrayDeque<() -> Unit>()
 
-    /** True while a way out waits for pending pastes: the editor ignores input until it ends. */
+    // Where the last paste landed (the caret after its text), for a paste chained after it.
+    private var lastEnd: TextRange? = null
+
+    // The selection the newest pending paste started from.
+    private var lastStart: TextRange? = null
+
+    /** True while a way out waits for pending pastes: the editor drops input until it ends. */
     var finishing: Boolean = false
         private set
 
     /** Whether a paste is still reading the clipboard. */
     val hasPending: Boolean get() = pending.isNotEmpty()
 
-    /** Starts a paste that replaces [selection], the selection now. */
+    /** Whether a paste at [selection] can queue after the pending ones: nothing moved the selection since the last paste started. */
+    fun chainsAt(selection: TextRange): Boolean = pending.isEmpty() || selection == lastStart
+
+    /** Starts a paste that replaces [selection]. Call [chainsAt] first, and settle when it is false. */
     fun paste(selection: TextRange) {
         if (finishing) return
-        // After a paste still reading, this one goes where that one's text ends.
-        val entry = pending.lastOrNull()?.let { Pending(TextRange(it.range.max), chained = true) } ?: Pending(selection, chained = false)
+        val entry = Pending(range = if (pending.isEmpty()) selection else null)
+        lastStart = selection
         entry.job = scope.launch(readContext) {
             entry.text = try {
                 read()
@@ -73,25 +82,38 @@ internal class InPlacePastes(
         }
     }
 
-    /** Puts in, in order, the text of every paste at the head of the queue whose read has ended. */
+    /** Puts in, in order, the text of every paste at the head of the queue whose read has ended; then runs what waited for them. */
     fun applyReady() {
         while (true) {
-            val head = pending.firstOrNull() ?: return
+            val head = pending.firstOrNull() ?: break
             if (!head.job.isCompleted) return
             pending.removeFirst()
+            // A chained paste goes where the one before it ended, or where it would have gone if it got no text.
+            val range = head.range ?: lastEnd ?: continue
             val text = head.text
-            if (text != null) {
-                apply(text, head.range)
-            } else {
-                // Nothing landed: the paste chained after this one takes its range.
-                pending.firstOrNull()?.takeIf { it.chained }?.range = head.range
-            }
+            lastEnd = if (text != null) TextRange(apply(text, range)) else range
+        }
+        lastEnd = null
+        lastStart = null
+        while (queued.isNotEmpty()) queued.removeFirst().invoke()
+    }
+
+    /** Runs [action] once every pending paste has landed (or after [PASTE_WAIT_MS]), on the UI thread; at once without one. */
+    fun runAfterPastes(action: () -> Unit) {
+        if (pending.isEmpty()) return action()
+        queued.addLast(action)
+        val waitingFor = pending.toList()
+        scope.launch {
+            withTimeoutOrNull(PASTE_WAIT_MS) { waitingFor.forEach { it.job.join() } }
+            if (waitingFor.any { it in pending }) dropPending()
+            applyReady()
         }
     }
 
     /**
      * Runs [then] after every pending paste has landed, or after [timeoutMs] without the ones still
-     * reading. Without a pending paste, it runs [then] at once. A second call while it waits does nothing.
+     * reading, without holding the UI thread. Without a pending paste, it runs [then] at once. A
+     * second call while it waits does nothing.
      */
     fun afterPastes(timeoutMs: Long = PASTE_WAIT_MS, then: () -> Unit) {
         applyReady()
@@ -100,61 +122,29 @@ internal class InPlacePastes(
         finishing = true
         scope.launch {
             withTimeoutOrNull(timeoutMs) { pending.toList().forEach { it.job.join() } }
-            applyReady()
             dropPending()
+            applyReady()
             finishing = false
             then()
         }
     }
 
-    /** Waits on this thread for pending pastes, at most [timeoutMs], and puts them in. For ways out that cannot wait. */
+    /** Waits on this thread for pending pastes, at most [timeoutMs], and puts them in. The settle point. */
     fun awaitBlocking(timeoutMs: Long = PASTE_WAIT_MS) {
         applyReady()
         if (pending.isEmpty()) return
         runBlocking { withTimeoutOrNull(timeoutMs) { pending.toList().forEach { it.job.join() } } }
-        applyReady()
         dropPending()
+        applyReady()
     }
 
-    /** Moves the range of every pending paste through [edits], made to the text in this order. */
-    fun remap(edits: List<TextRangeEdit>) {
-        for (entry in pending) {
-            var range = entry.range
-            for (edit in edits) range = range.through(edit)
-            entry.range = range
-        }
-    }
-
-    /** Keeps every pending range inside a text of [length] characters, after the whole text changed (an undo). */
-    fun clampTo(length: Int) {
-        for (entry in pending) entry.range = TextRange(entry.range.start.coerceIn(0, length), entry.range.end.coerceIn(0, length))
-    }
-
-    /** Gives up the pastes that are still reading: their text never lands. */
+    /**
+     * Gives up the first paste still reading and every paste after it: their text never lands. The
+     * ones before it have their text and stay to land.
+     */
     private fun dropPending() {
-        pending.forEach { it.job.cancel() }
-        pending.clear()
+        val first = pending.indexOfFirst { !it.job.isCompleted }
+        if (first < 0) return
+        while (pending.size > first) pending.removeLast().job.cancel()
     }
-}
-
-/**
- * This range after [edit]. Text inserted at the range's start or end stays outside it. A range
- * inside removed text collapses where the inserted text ends.
- */
-internal fun TextRange.through(edit: TextRangeEdit): TextRange {
-    val removedEnd = edit.start + edit.removedLength
-    val delta = edit.insertedText.length - edit.removedLength
-    fun start(p: Int) = when {
-        p < edit.start -> p
-        p >= removedEnd -> p + delta
-        else -> edit.start + edit.insertedText.length
-    }
-    fun end(p: Int) = when {
-        p <= edit.start -> p
-        p >= removedEnd -> p + delta
-        else -> edit.start + edit.insertedText.length
-    }
-    val a = start(min)
-    val b = maxOf(a, end(max))
-    return TextRange(a, b)
 }
