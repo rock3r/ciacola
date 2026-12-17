@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola
 import dev.sebastiano.ciacola.ShippedJarTimeRepair.Decision
 import dev.sebastiano.ciacola.ShippedJarTimeRepair.Expected
 import dev.sebastiano.ciacola.ShippedJarTimeRepair.Outcome
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -117,6 +118,21 @@ class ShippedJarTimeRepairTest {
     @Test
     fun aMissingJarFailsWithoutThrowing() {
         assertEquals(Outcome.FAILED, ShippedJarTimeRepair.repair(jar, expected))
+    }
+
+    @Test
+    fun findsTheJarFromTheClassPathWhenTheCodeSourceIsNotAJar() {
+        writeJar(bytes, oneHourEarly)
+        val other = dir.resolve("classes").also { Files.createDirectories(it) }
+        try {
+            assertEquals(jar, ShippedJarTimeRepair.appJarFrom(jar, ""))
+            assertEquals(jar, ShippedJarTimeRepair.appJarFrom(null, jar.toString()))
+            assertEquals(jar, ShippedJarTimeRepair.appJarFrom(other, listOf(other, jar).joinToString(File.pathSeparator)))
+            assertNull(ShippedJarTimeRepair.appJarFrom(null, other.toString()))
+            assertNull(ShippedJarTimeRepair.appJarFrom(null, ""))
+        } finally {
+            other.deleteIfExists()
+        }
     }
 
     private fun writeJar(content: ByteArray, time: FileTime) {

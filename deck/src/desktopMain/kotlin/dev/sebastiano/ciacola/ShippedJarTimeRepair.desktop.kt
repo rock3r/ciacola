@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola
 
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
@@ -131,10 +132,27 @@ internal object ShippedJarTimeRepair {
     }
 
     private fun appJar(): Path? {
-        val location = ShippedJarTimeRepair::class.java.protectionDomain?.codeSource?.location ?: return null
-        val path = location.toURI().toPath()
-        return path.takeIf { it.isRegularFile() && it.name.endsWith(".jar") }
+        val codeSource = runCatching {
+            ShippedJarTimeRepair::class.java.protectionDomain?.codeSource?.location?.toURI()?.toPath()
+        }.getOrNull()
+        return appJarFrom(codeSource, System.getProperty("java.class.path").orEmpty())
     }
+
+    /**
+     * Finds the app jar. Classes that the JVM loads from the AOT cache can have a code source that
+     * is not the jar file, so fall back to the only jar on [classPath]. The packaged app's class path
+     * holds the jar's bare name, relative to the launcher's folder, which is the working folder.
+     */
+    fun appJarFrom(codeSource: Path?, classPath: String): Path? {
+        if (codeSource != null && codeSource.isJar()) return codeSource
+        return classPath.split(File.pathSeparatorChar)
+            .filter { it.isNotBlank() }
+            .map { Path.of(it).toAbsolutePath() }
+            .filter { it.isJar() }
+            .singleOrNull()
+    }
+
+    private fun Path.isJar(): Boolean = isRegularFile() && name.endsWith(".jar")
 
     private fun sha256Of(file: Path): String {
         val digest = MessageDigest.getInstance("SHA-256")
