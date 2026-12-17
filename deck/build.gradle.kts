@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JvmVendorSpec
+import dev.sebastiano.ciacola.build.JdkRuntimeVersion
 import dev.sebastiano.ciacola.build.ZipUnixTimes
 import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
@@ -126,6 +127,19 @@ tasks.register<Test>("spectreTest") {
     // ColdStartSpectreTest is opt-in: it runs only when -Pciacola.coldStart.runs is set.
     listOf("ciacola.coldStart.runs", "ciacola.coldStart.budgetMs", "ciacola.coldStart.jfrDir", "ciacola.coldStart.aot").forEach { key ->
         providers.gradleProperty(key).orNull?.let { systemProperty(key, it) }
+    }
+    // With aot=compare, ColdStartSpectreTest records and uses a JDK AOT cache on this runtime.
+    if (providers.gradleProperty("ciacola.coldStart.aot").orNull == "compare") {
+        val launcher = javaLauncher
+        doFirst {
+            val metadata = launcher.get().metadata
+            JdkRuntimeVersion.aotProblemForJavaHome(
+                metadata.installationPath.asFile.toPath(),
+                metadata.javaRuntimeVersion,
+                ":deck:spectreTest with -Pciacola.coldStart.aot=compare",
+                JdkRuntimeVersion.TOOLCHAIN_FIX,
+            )?.let { throw GradleException(it) }
+        }
     }
     // Real-window frame-rate benchmarks (TableDeliveryFrameRateSpectreTest) report their numbers and
     // fail on the 60 fps budget only with -Pciacola.enforceFrameBudgets=true, as in deck-effects.
@@ -946,6 +960,18 @@ construo {
     }
 }
 
+/**
+ * Stops the build when the JDK that Construo unpacked into [jdkDir] is too old for a JDK AOT cache
+ * (see JdkRuntimeVersion). Without a release file, the pinned version is checked instead.
+ */
+fun requireAotSafePackagingJdk(jdkDir: File, user: String) {
+    val javaHome = JdkRuntimeVersion.findJavaHome(jdkDir.toPath()) ?: jdkDir.toPath()
+    val fix = "To fix it, pin JetBrains Runtime ${JdkRuntimeVersion.AOT_MINIMUM} or newer in jbrSdkVersion, " +
+        "jbrSdkBuild and the SHA-256 sums in deck/build.gradle.kts."
+    JdkRuntimeVersion.aotProblemForJavaHome(javaHome, "$jbrSdkVersion-$jbrSdkBuild", user, fix)
+        ?.let { throw GradleException(it) }
+}
+
 fun powerShellOrScript(spec: PackagingTarget, script: RegularFile): List<String> =
     if (spec.os == PackagingOs.WINDOWS) {
         listOf("pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script.asFile.absolutePath)
@@ -1141,6 +1167,10 @@ packagingTargets.forEach { spec ->
             aotCoverageDeckDir.get().asFile.absolutePath,
         )
         commandLine(powerShellOrScript(spec, script) + arguments)
+        // The cache is trained, and later used, on the pinned runtime that Construo downloads. Check
+        // it anyway, so a change to the pin can never ship a runtime that uses stale caches.
+        val jdkDirFile = jdkDir.get().asFile
+        doFirst { requireAotSafePackagingJdk(jdkDirFile, "trainAotCache$cap") }
         // The AOT cache records the modification time of each jar, and the JVM rejects the cache
         // when a jar's time differs. Gradle compares only file contents, so this task can be up to
         // date after the Roast step wrote the same jar again with a new time. So the training run
@@ -1178,6 +1208,9 @@ packagingTargets.forEach { spec ->
         outputs.upToDateWhen { false }
         val archivePath = spec.archive().get().asFile.absolutePath
         val unpackedPath = unpackedDir.get().asFile
+        // The packaged runtime is a jlink image of this JDK, so its version is the JDK's version.
+        val jdkDirFile = jdkDir.get().asFile
+        doFirst { requireAotSafePackagingJdk(jdkDirFile, "verify${cap}Package") }
         when (spec.os) {
             PackagingOs.MACOS -> {
                 val verifyScript = macosPackagingDir.file("verify-app-launch.sh").asFile.absolutePath
