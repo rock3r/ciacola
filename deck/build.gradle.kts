@@ -1,10 +1,12 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JvmVendorSpec
+import dev.sebastiano.ciacola.build.ZipUnixTimes
 import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
 import io.github.fourlastor.construo.task.windows.ReplaceWinIconTask
 import java.net.URI
+import java.time.Instant
 import java.security.MessageDigest
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
@@ -781,8 +783,8 @@ val linuxPackagingDir = packagingDir.dir("linux")
 // valid for the runtime build that trained it, so bump the version, build and checksums together.
 // The SHA-256 values are of the archives that JetBrains publishes; each archive was also checked
 // against the SHA-512 in its published `.checksum` file.
-val jbrSdkVersion = "25.0.3"
-val jbrSdkBuild = "b329.124"
+val jbrSdkVersion = "25.0.5.1"
+val jbrSdkBuild = "b635.117"
 
 enum class PackagingOs { MACOS, WINDOWS, LINUX }
 
@@ -800,23 +802,23 @@ data class PackagingTarget(
 val packagingTargets = listOf(
     PackagingTarget(
         "macosArm64", PackagingOs.MACOS, Target.Architecture.AARCH64, "osx-aarch64",
-        "377cb7114042cd50178ee68614176b05e20c32eabc51c026eab75ec05fc6d20b", "macos-arm64",
+        "043dee208104ad9c33b80ba3cdf984f190cff5084ae9376aa367f7b177096ec5", "macos-arm64",
     ),
     PackagingTarget(
         "macosX64", PackagingOs.MACOS, Target.Architecture.X86_64, "osx-x64",
-        "8c3f43f6ccbcee8a427549a9627168183355698434337d7d7089a9561bb3571c", "macos-x64",
+        "7f167dde50cb163091dae44cf67fb882eab21b2ef686df40b595ca80db1a52ab", "macos-x64",
     ),
     PackagingTarget(
         "windowsX64", PackagingOs.WINDOWS, Target.Architecture.X86_64, "windows-x64",
-        "73e0118eef6a2c307d6e7b4a0947e350ee799e45ad403bb4d4f9e55414a12d81", "windows-x64",
+        "b504b2f35901a759988aadc4ea3ece5f2ed01bc56c23a4ae50ba18ba42474073", "windows-x64",
     ),
     PackagingTarget(
         "linuxX64", PackagingOs.LINUX, Target.Architecture.X86_64, "linux-x64",
-        "73d9bb7b4dea7ff2cbd0b251d8ddad09da2a0c6bcb5042006a416f2fc24be8fb", "linux-x64",
+        "adce2db77f2068beec2554e3d6b5ed686030fbc1c1292a84cb75e68b9a63763b", "linux-x64",
     ),
     PackagingTarget(
         "linuxArm64", PackagingOs.LINUX, Target.Architecture.AARCH64, "linux-aarch64",
-        "52adde68a96040cfa75cc338dc18ce0dcefcd3925964b53a43f24bb76d507070", "linux-arm64",
+        "c6a5e585b1d6f07cddb44017c234cc9072b022f299b84e2ecd764dce7fc4f909", "linux-arm64",
     ),
 )
 
@@ -950,6 +952,41 @@ fun powerShellOrScript(spec: PackagingTarget, script: RegularFile): List<String>
     } else {
         listOf(script.asFile.absolutePath)
     }
+
+// The JDK AOT cache records the size and modification time of each jar on the class path, and
+// the JVM rejects the cache when either differs. These keep the shipped jars' times exact.
+object JarTimes {
+    /**
+     * The modification time every packaged jar gets: 2024-01-01T00:00:00Z. It is fixed, so the same
+     * jar bytes always have the same time, and a cache that Gradle reuses (trainAotCache up to date)
+     * still matches. It is an even second, so a zip's DOS time can hold it exactly.
+     */
+    const val PINNED_MILLIS = 1_704_067_200_000L
+
+    /** Sets every jar in [dir] to [PINNED_MILLIS]. */
+    fun pin(dir: File, label: String) {
+        val jars = dir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty()
+        check(jars.isNotEmpty()) { "No jar in $dir" }
+        jars.forEach { jar ->
+            check(jar.setLastModified(PINNED_MILLIS)) { "Cannot set the modification time of $jar" }
+            println("$label jar ${jar.name}: ${jar.length()} bytes, modified ${Instant.ofEpochMilli(jar.lastModified())}")
+        }
+    }
+
+    /** Checks that each jar in [bundleDir] has the bytes of the trained jar in [trainedDir], then pins its time. */
+    fun pinBundle(trainedDir: File, bundleDir: File) {
+        val jars = trainedDir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty()
+        check(jars.isNotEmpty()) { "No jar in $trainedDir" }
+        jars.forEach { source ->
+            val target = bundleDir.resolve(source.name)
+            check(target.isFile) { "The app bundle has no ${source.name} in $bundleDir" }
+            check(source.readBytes().contentEquals(target.readBytes())) {
+                "${target.name} in the app bundle differs from the jar that the AOT cache was trained on"
+            }
+        }
+        pin(bundleDir, "App bundle")
+    }
+}
 
 // rcedit writes a complete .ico into the Windows launcher. Pinned by SHA-256, taken from the
 // official v2.0.0 release asset.
@@ -1104,10 +1141,33 @@ packagingTargets.forEach { spec ->
             aotCoverageDeckDir.get().asFile.absolutePath,
         )
         commandLine(powerShellOrScript(spec, script) + arguments)
+        // The AOT cache records the modification time of each jar, and the JVM rejects the cache
+        // when a jar's time differs. Gradle compares only file contents, so this task can be up to
+        // date after the Roast step wrote the same jar again with a new time. So the training run
+        // and the package always use one fixed time (see JarTimes), never the time on disk.
+        val roastDirFile = roastDir.get().asFile
+        inputs.property("pinnedJarTime", JarTimes.PINNED_MILLIS)
+        doFirst { JarTimes.pin(roastDirFile, "AOT training") }
     }
 
     tasks.matching { it.name == "package$cap" }.configureEach {
         dependsOn(trainAotCache)
+        // Pin the jar times again right before zipping: the Roast step or buildMacAppBundle (which
+        // copies the jar with a new time) may have run since training, even when training did not.
+        val roastDirFile = roastDir.get().asFile
+        inputs.property("pinnedJarTime", JarTimes.PINNED_MILLIS)
+        if (spec.os == PackagingOs.MACOS) {
+            val bundleMacOsDir = layout.buildDirectory.dir("construo/${spec.name}/Ciacola.app/Contents/MacOS").get().asFile
+            doFirst { JarTimes.pinBundle(roastDirFile, bundleMacOsDir) }
+        } else {
+            doFirst { JarTimes.pin(roastDirFile, "Package") }
+        }
+        // Construo's zip keeps the jar's time as a DOS time (local time, no time zone) and as a UTC
+        // time in the 0x5455 field. macOS ditto and Archive Utility read only the DOS time, so in
+        // another time zone than this build's the jar's time moves by hours and the JVM rejects the
+        // AOT cache. ditto reads the UTC time from its own 0x5855 field, so add that field.
+        val archiveFile = spec.archive().get().asFile
+        doLast { ZipUnixTimes.addUxFields(archiveFile.toPath()) }
     }
 
     val verifyPackage = tasks.register<Exec>("verify${cap}Package") {
@@ -1120,20 +1180,27 @@ packagingTargets.forEach { spec ->
         val unpackedPath = unpackedDir.get().asFile
         when (spec.os) {
             PackagingOs.MACOS -> {
+                val verifyScript = macosPackagingDir.file("verify-app-launch.sh").asFile.absolutePath
                 doFirst {
                     unpackedPath.deleteRecursively()
-                    unpackedPath.mkdirs()
                     // ditto restores the archive the way Finder does, including modification times.
-                    val exitCode = ProcessBuilder("ditto", "-x", "-k", archivePath, unpackedPath.absolutePath)
+                    // Unpack it in UTC, like the build, and in New York: the jar's time must not depend
+                    // on the time zone, or the JVM rejects the AOT cache.
+                    for ((timeZone, folder) in listOf("UTC" to "utc", "America/New_York" to "new-york")) {
+                        val target = unpackedPath.resolve(folder)
+                        target.mkdirs()
+                        val unpack = ProcessBuilder("ditto", "-x", "-k", archivePath, target.absolutePath).inheritIO()
+                        unpack.environment()["TZ"] = timeZone
+                        val exitCode = unpack.start().waitFor()
+                        check(exitCode == 0) { "ditto failed with exit code $exitCode" }
+                    }
+                    val launch = ProcessBuilder(verifyScript, unpackedPath.resolve("new-york/Ciacola.app").absolutePath)
                         .inheritIO()
                         .start()
                         .waitFor()
-                    check(exitCode == 0) { "ditto failed with exit code $exitCode" }
+                    check(launch == 0) { "The app unpacked in the America/New_York time zone did not launch (exit code $launch)" }
                 }
-                commandLine(
-                    macosPackagingDir.file("verify-app-launch.sh").asFile.absolutePath,
-                    unpackedPath.resolve("Ciacola.app").absolutePath,
-                )
+                commandLine(verifyScript, unpackedPath.resolve("utc/Ciacola.app").absolutePath)
             }
             PackagingOs.WINDOWS -> commandLine(
                 powerShellOrScript(spec, windowsPackagingDir.file("verify-launch.ps1")) +

@@ -30,6 +30,10 @@ if ($LASTEXITCODE -ne 0) { throw "tar failed with exit code $LASTEXITCODE" }
 
 $launcher = Join-Path $App 'ciacola.exe'
 if (-not (Test-Path $launcher -PathType Leaf)) { throw "Launcher is missing: $launcher" }
+# The AOT cache records each jar's size and modification time; print them to compare with training.
+Get-ChildItem $App -Filter '*.jar' | ForEach-Object {
+    Write-Host "Unpacked jar $($_.Name): $($_.Length) bytes, modified $($_.LastWriteTimeUtc.ToString('o'))"
+}
 $aot = Join-Path $App 'ciacola.aot'
 if (-not (Test-Path $aot -PathType Leaf) -or (Get-Item $aot).Length -eq 0) { throw "AOT cache is missing from $App" }
 

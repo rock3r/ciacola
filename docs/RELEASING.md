@@ -24,7 +24,7 @@ package has the same parts. Only their places differ:
 | Part | macOS (`Ciacola.app/Contents`) | Windows and Linux (zip root) | Notes |
 |---|---|---|---|
 | Launcher | `MacOS/ciacola` | `ciacola.exe` or `ciacola` | Roast. It reads `app/ciacola.json` and starts the JVM. |
-| Runtime | `MacOS/runtime` | `runtime` | JetBrains Runtime 25.0.3, reduced with jlink to the modules the app needs. |
+| Runtime | `MacOS/runtime` | `runtime` | JetBrains Runtime 25.0.5.1, reduced with jlink to the modules the app needs. |
 | App jar | `MacOS/Ciacola-<os>-<arch>-<version>.jar` | `Ciacola-<os>-<arch>-<version>.jar` | The Compose uber jar for that platform. |
 | AOT cache | `MacOS/ciacola.aot` | `ciacola.aot` | The JDK AOT cache. See the next section. |
 | Icon | `Resources/Assets.car` and `Resources/Ciacola.icns` | See below | |
@@ -91,8 +91,28 @@ still works, but it starts more slowly. The `:deck:verify<Target>Package` task c
 a release: it unpacks the zip and launches the app with `-XX:AOTMode=on` (through
 `JAVA_TOOL_OPTIONS`), which makes the JVM stop if it cannot use the cache. The task unpacks with
 the tool a user would use: `ditto` on macOS, `unzip` on Linux, and the `tar.exe` that ships with
-Windows. On macOS, an unpacked app whose jar had a new modification time (set with `touch`) still
-started with the cache, so the cache does not depend on the extraction tool keeping file times.
+Windows. On macOS it unpacks the zip twice, in UTC and in the America/New_York time zone, and
+launches the New York copy too.
+
+The cache records the size and modification time of the app jar, and the JVM rejects the cache when
+either one changes. On Windows the JVM compares the time to 100 ns. So the build keeps the jar's time
+exact from training to the user's disk:
+
+- Before training, and again right before zipping, it sets every jar's time to one fixed value,
+  2024-01-01T00:00:00Z (`JarTimes` in `deck/build.gradle.kts`). Gradle compares only file contents,
+  so it can reuse a trained cache after the Roast step wrote the same jar with a new time. A fixed
+  time keeps that reused cache valid. It is an even second, because a zip keeps a DOS time with
+  2-second steps.
+- On macOS, Construo copies the jar into `Ciacola.app` with a new time. The package task checks
+  that the bundle's jar has the trained jar's bytes, then sets the same fixed time.
+- A DOS time has no time zone, and `ditto` and Archive Utility read only that time, unless the entry
+  has the Info-ZIP 0x5855 field. The package task adds that field, with the UTC time, to every entry
+  of every zip (`buildSrc`, `ZipUnixTimes`). `unzip` and `bsdtar` read the UTC time from the 0x5455
+  field that Construo writes.
+
+Windows Explorer and PowerShell `Expand-Archive` probably read only the DOS time. This is not
+verified. If so, a Windows user outside UTC gets a jar with another time, and the app starts without
+the cache.
 
 Measured on an Apple silicon MacBook Pro, from process start until the first frame of the deck
 window (median of seven launches each, `deck/build/construo/verify` build):
@@ -141,7 +161,8 @@ The `:deck:checkPackagingHost<Target>` task stops the build early on any other m
 
 The task builds the unsigned app, trains the AOT cache, packages
 `deck/build/construo/dist/Ciacola-<platform>.zip`, and launches the unpacked app once to check it.
-The unpacked app stays in `deck/build/construo/verify/<target>/`.
+The unpacked app stays in `deck/build/construo/verify/<target>/` (on macOS, in its `utc` and
+`new-york` folders).
 
 The macOS targets need Xcode 26 or later to compile the app icon. On Linux without a display, run
 the task under `xvfb-run -a`.
