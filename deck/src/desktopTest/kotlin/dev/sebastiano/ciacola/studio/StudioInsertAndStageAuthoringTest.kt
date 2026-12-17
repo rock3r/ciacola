@@ -332,13 +332,14 @@ class StudioInsertAndStageAuthoringTest {
         assertTrue(overflow880.left >= presenter880.right)
         assertTrue(overflow880.right <= bar880.right, "Overflow must stay inside 880dp bar ($overflow880 vs $bar880)")
 
-        // At 580dp: Insert + overflowed items fold out of the bar with ZERO unplaced semantic/focus ghosts.
-        runOnIdle { barWidth = 580.dp }
+        // At 480dp: Insert + overflowed items fold out of the bar with ZERO unplaced semantic/focus ghosts.
+        // (The Issues entry drops its label before any action leaves, so Insert stays on the bar longer.)
+        runOnIdle { barWidth = 480.dp }
         waitForIdle()
         val bar580 = onNodeWithTag("ciacola-studio-app-bar").getBoundsInRoot()
         val overflow580 = onNodeWithTag("ciacola-app-bar-overflow").getBoundsInRoot()
         val presenter580 = onNodeWithTag("ciacola-app-bar-presenter").getBoundsInRoot()
-        assertTrue(overflow580.right <= bar580.right, "Overflow must not clip at 580dp ($overflow580 vs $bar580)")
+        assertTrue(overflow580.right <= bar580.right, "Overflow must not clip at 480dp ($overflow580 vs $bar580)")
         assertTrue(overflow580.left >= presenter580.right)
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-insert", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-theme", useUnmergedTree = true).fetchSemanticsNodes().size)

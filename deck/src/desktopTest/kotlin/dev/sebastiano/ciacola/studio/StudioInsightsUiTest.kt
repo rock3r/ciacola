@@ -15,6 +15,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -286,7 +287,11 @@ class StudioInsightsUiTest {
         assertTrue(hector.left >= issues.right - 1.dp, "the Insights options sit to the right of the Issues badge")
         if (timeline != null) assertTrue(timeline.left >= hector.right - 1.dp)
         assertTrue(overflow.right <= bar.right, "Overflow must remain unclipped at 640dp ($overflow vs $bar)")
-        onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertTextEquals("4")
+        // Short of room, the badge shows the most severe kind's icon alone; its name still gives every count.
+        onNodeWithTag("ciacola-app-bar-issues-errors-icon", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
+        val name = onNodeWithTag("ciacola-app-bar-issues").fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
+        assertTrue("4 insights" in name, name)
     }
 
     @Test
@@ -404,6 +409,12 @@ class StudioInsightsUiTest {
             waitForIdle()
             assertEquals(InsightsLevel.Structure, controller.level)
             onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
+            // Turning Insights on checks the deck in the background. Its result changes the Issues
+            // entry's width and so moves the popup: wait for it before the next click.
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+            }
+            waitForIdle()
 
             onNodeWithTag("ciacola-hector-level-all", useUnmergedTree = true).performClick()
             waitForIdle()

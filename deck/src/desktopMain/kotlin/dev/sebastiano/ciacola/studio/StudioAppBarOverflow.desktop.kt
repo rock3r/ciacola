@@ -83,8 +83,9 @@ internal class AppBarOverflowState {
  * Lays out [slots] right-aligned with `⋯` ([overflow]) pinned at the end. Slots that [hasLabel] are
  * composed in both forms. Each pass measures everything once, then, while the row does not fit, drops
  * labels one slot at a time and after that leaves whole slots unplaced, both lowest
- * [AppBarSlot.collapseRank] first. A slot leaves with its whole [AppBarSlot.collapseGroup]. Nothing clips and nothing is subcomposed; [state] records the choice
- * for the `⋯` menu and for semantics.
+ * [AppBarSlot.collapseRank] first. [lateLabels] drop just before the first slot above rank 0 would
+ * leave. A slot leaves with its whole [AppBarSlot.collapseGroup]. Nothing clips and nothing is
+ * subcomposed; [state] records the choice for the `⋯` menu and for semantics.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -95,6 +96,11 @@ internal fun AppBarOverflowRow(
     hasLabel: (AppBarSlot) -> Boolean,
     modifier: Modifier = Modifier,
     isPinned: (AppBarSlot) -> Boolean = { false },
+    /**
+     * Labelled slots that keep their label while the other labels drop. They lose it once the
+     * quietest slots (collapse rank 0) have left, before any other slot leaves the bar.
+     */
+    lateLabels: Set<AppBarSlot> = emptySet(),
     slotContent: @Composable (slot: AppBarSlot, labelled: Boolean, visible: Boolean) -> Unit,
     overflow: @Composable () -> Unit,
 ) {
@@ -159,11 +165,19 @@ internal fun AppBarOverflowRow(
         val items = full.toMutableList()
         for (index in collapseOrder) {
             if (usedWidth(items, shown) <= constraints.maxWidth) break
-            if (labelledSlots[index]) items[index] = iconOnly[index]
+            if (labelledSlots[index] && slots[index] !in lateLabels) items[index] = iconOnly[index]
         }
+        var lateLabelsDropped = false
         for (index in collapseOrder) {
             if (usedWidth(items, shown) <= constraints.maxWidth) break
             if (isPinned(slots[index]) || !shown[index]) continue
+            if (!lateLabelsDropped && slots[index].collapseRank > 0) {
+                lateLabelsDropped = true
+                for (late in slots.indices) {
+                    if (labelledSlots[late] && slots[late] in lateLabels) items[late] = iconOnly[late]
+                }
+                if (usedWidth(items, shown) <= constraints.maxWidth) break
+            }
             val group = slots[index].collapseGroup
             for (other in slots.indices) {
                 if (slots[other] in group && !isPinned(slots[other])) shown[other] = false

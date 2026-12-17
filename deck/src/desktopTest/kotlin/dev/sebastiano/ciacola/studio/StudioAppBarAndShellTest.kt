@@ -450,7 +450,8 @@ class StudioAppBarAndShellTest {
         val presenter = onNodeWithTag("ciacola-app-bar-presenter").getBoundsInRoot()
         val overflow = onNodeWithTag("ciacola-app-bar-overflow").getBoundsInRoot()
 
-        onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertTextEquals("Issues")
+        // Short of room, the unchecked badge is its eye icon alone: the `Issues` label goes before any action leaves.
+        onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertDoesNotExist()
         assertTrue(overflow.right <= bar.right, "Overflow button must not clip at 640dp ($overflow vs $bar)")
         assertTrue(issues.left >= mode.right, "Right controls must not overlap mode segmented control ($issues vs $mode)")
         assertTrue(timeline.left >= issues.right)
@@ -459,7 +460,7 @@ class StudioAppBarAndShellTest {
 
         runOnIdle { audited = true }
         waitForIdle()
-        onNodeWithTag("ciacola-app-bar-issues-errors", useUnmergedTree = true).assertTextEquals("52")
+        onNodeWithTag("ciacola-app-bar-issues-errors-icon", useUnmergedTree = true).assertExists()
 
         onNodeWithTag("ciacola-app-bar-overflow").performClick()
         waitForIdle()

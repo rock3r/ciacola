@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -71,7 +72,7 @@ class StudioAppBarGroupsAndIconsTest {
             showAppBar(model) { width }
             var sawBothHidden = false
             var sawBothShown = false
-            for (w in 1_400 downTo 700 step 10) {
+            for (w in 1_400 downTo 500 step 10) {
                 width = w
                 waitForIdle()
                 val undo = shown("ciacola-app-bar-undo")
@@ -108,16 +109,60 @@ class StudioAppBarGroupsAndIconsTest {
     private fun ComposeUiTest.iconState(tag: String): String? =
         onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
 
-    @Test fun `a clean deck shows no alert colour in the issues button`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+    @Test fun `a clean deck shows one neutral check mark and no zero counts`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(model) { 1_400 }
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-errors-icon"))
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-warnings-icon"))
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-insights-icon"))
+        assertEquals("Neutral", iconState("ciacola-app-bar-issues-clean"))
+        for (kind in listOf("errors", "warnings", "insights")) {
+            onNodeWithTag("ciacola-app-bar-issues-$kind", useUnmergedTree = true).assertDoesNotExist()
+            onNodeWithTag("ciacola-app-bar-issues-$kind-icon", useUnmergedTree = true).assertDoesNotExist()
+        }
     }
 
-    @Test fun `errors and warnings keep their alert colour`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+    @Test fun `errors keep their alert colour and a zero warning count does not show`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(model.copy(errorCount = 2, warningCount = 0)) { 1_400 }
         assertEquals("Alert", iconState("ciacola-app-bar-issues-errors-icon"))
-        assertEquals("Neutral", iconState("ciacola-app-bar-issues-warnings-icon"))
+        onNodeWithTag("ciacola-app-bar-issues-warnings-icon", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("ciacola-app-bar-issues-clean", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test fun `the issues button shows only counts above zero, most severe first`() {
+        assertEquals(emptyList(), shownIssueCounts(0, 0, 0, hasCopyError = false))
+        assertEquals(listOf(IssueKind.Warnings), shownIssueCounts(0, 2, 0, hasCopyError = false).map { it.kind })
+        assertEquals(
+            listOf(IssueKind.Errors, IssueKind.Warnings, IssueKind.Insights),
+            shownIssueCounts(1, 2, 3, hasCopyError = false).map { it.kind },
+        )
+        // Insights off: no insight count, whatever the number.
+        assertEquals(listOf(IssueKind.Errors), shownIssueCounts(1, 0, null, hasCopyError = false).map { it.kind })
+        // A failed copy check keeps its insight count on show, even at zero.
+        assertEquals(listOf(IssueKind.Insights), shownIssueCounts(0, 0, 0, hasCopyError = true).map { it.kind })
+    }
+
+    @Test fun `a deck check never pushes another action into the overflow`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+        var width by mutableIntStateOf(1_400)
+        var audited by mutableStateOf(false)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.width(width.dp).height(60.dp)) {
+                    StudioAppBar(
+                        // Every count large: the widest the counts get.
+                        model = model.copy(issuesAudited = audited, errorCount = 120, warningCount = 340, insightCount = 560),
+                        actions = StudioAppBarActions({}, {}, {}, {}, {}, {}, {}, onToggleOverview = {}, onOpenQuickJump = {}),
+                        deckSwitcher = { Text("Ciacola Foundation ▾") },
+                    )
+                }
+            }
+        }
+        val actions = listOf("undo", "theme", "timeline", "presenter", "inspector")
+        for (w in 1_400 downTo 700 step 20) {
+            width = w
+            audited = false
+            waitForIdle()
+            val before = actions.filter { shown("ciacola-app-bar-$it") }
+            audited = true
+            waitForIdle()
+            val after = actions.filter { shown("ciacola-app-bar-$it") }
+            assertEquals(before, after, "at $w dp the check moved actions into the overflow")
+        }
     }
 }

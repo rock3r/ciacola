@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,11 +95,18 @@ internal fun IssuesAppBarEntry(
     actions: StudioAppBarActions,
     compact: Boolean,
     onRestoreStageFocus: () -> Unit,
+    labelled: Boolean = true,
+    visible: Boolean = true,
+    /**
+     * Whether the Insights options popup is open. The App Bar passes one state to both forms of the
+     * entry, so the popup stays open when the entry gains or loses its counts.
+     */
+    popupState: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
-    var popupExpanded by remember { mutableStateOf(false) }
+    var popupExpanded by popupState
     val level = model.insightsLevel
     Row(
-        modifier = Modifier.testTag("ciacola-app-bar-issues-entry"),
+        modifier = Modifier.testTag(if (visible) "ciacola-app-bar-issues-entry" else ""),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IssuesBadgeButton(
@@ -109,12 +117,16 @@ internal fun IssuesAppBarEntry(
             copyInsightsError = if (level == InsightsLevel.All) model.copyInsightsError else null,
             toggled = model.issuesOpen,
             compact = compact,
+            labelled = labelled,
+            tagged = visible,
             item = AppBarItem.Issues,
             onRestoreStageFocus = onRestoreStageFocus,
             onClick = { issuesBadgeClick(model, actions) },
         )
         val roving = LocalAppBarRoving.current
-        AppBarOpenRequests(AppBarItem.InsightsOptions) { popupExpanded = true }
+        // The App Bar composes this entry twice (with and without labels) and places one: only the
+        // placed one opens the popup.
+        AppBarOpenRequests(AppBarItem.InsightsOptions) { if (visible) popupExpanded = true }
         Box {
             val description = "Insights options"
             IconActionButton(
@@ -125,10 +137,10 @@ internal fun IssuesAppBarEntry(
                     roving?.highlight(AppBarItem.InsightsOptions)
                     popupExpanded = !popupExpanded
                 },
-                modifier = Modifier.appBarItem(AppBarItem.InsightsOptions).testTag("ciacola-app-bar-insights-menu").clipDisabledFilter(),
+                modifier = Modifier.appBarItem(AppBarItem.InsightsOptions).testTag(if (visible) "ciacola-app-bar-insights-menu" else "").clipDisabledFilter(),
                 tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
             )
-            if (popupExpanded) {
+            if (visible && popupExpanded) {
                 HectorInsightsPopup(
                     level = level,
                     modelConfigured = model.insightsModelConfigured,
