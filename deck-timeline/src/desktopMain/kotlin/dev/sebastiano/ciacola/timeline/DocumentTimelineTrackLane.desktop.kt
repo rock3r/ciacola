@@ -339,8 +339,7 @@ internal fun DocumentTrackRowItem(
                             ) { id -> latestOrderedRows().rowIdShowing(id) }
                             if (group == null) controller.selectTrack(b.trackId, b.id)
                             controller.onPointerSelection?.invoke()
-                            gestureOpen = true
-                            controller.beginGesture(
+                            gestureOpen = controller.beginGesture(
                                 group?.label() ?: if (dragMode == 1) "Move ${r.label}" else "Resize ${r.label}",
                             )
 
@@ -375,7 +374,7 @@ internal fun DocumentTrackRowItem(
                                 }
                             }
 
-                            applyAt(lastX)
+                            if (gestureOpen) applyAt(lastX)
                             var completed = false
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -383,8 +382,15 @@ internal fun DocumentTrackRowItem(
                                     ?: event.changes.firstOrNull()
                                     ?: break
                                 change.consume()
+                                // Esc cancelled the gesture: the rest of this drag does nothing. Without an
+                                // open gesture each move would be saved as an undo step of its own.
+                                if (gestureOpen && !controller.hasActiveGesture) {
+                                    gestureOpen = false
+                                    activeDragMode = 0
+                                    latestOnDragCursorChange(null)
+                                }
                                 // The release can carry the last bit of movement: apply it before committing.
-                                applyAt(change.position.x)
+                                if (gestureOpen) applyAt(change.position.x)
                                 if (!change.pressed) {
                                     completed = true
                                     break
@@ -392,12 +398,9 @@ internal fun DocumentTrackRowItem(
                             }
                             activeDragMode = 0
                             latestOnDragCursorChange(null)
-                            if (completed) {
+                            if (gestureOpen) {
                                 gestureOpen = false
-                                controller.commitActiveGesture()
-                            } else {
-                                gestureOpen = false
-                                controller.cancelActiveGesture()
+                                if (completed) controller.commitActiveGesture() else controller.cancelActiveGesture()
                             }
                         }
                     } finally {
@@ -618,8 +621,7 @@ internal fun TextFragmentSubRows(
 
                                     latestOnDragCursorChange(PointerIcon.Hand)
                                     controller.selectedFragmentAddress = s.address
-                                    gestureOpen = true
-                                    controller.beginGesture("Drag text fragment")
+                                    gestureOpen = controller.beginGesture("Drag text fragment")
 
                                     fun applyAt(pointerX: Float) {
                                         val targetLeftPx = pointerX - grabOffsetFromLeftPx
@@ -633,28 +635,29 @@ internal fun TextFragmentSubRows(
                                         )
                                     }
 
-                                    applyAt(lastX)
+                                    if (gestureOpen) applyAt(lastX)
                                     var completed = false
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id }
                                             ?: event.changes.firstOrNull()
                                             ?: break
+                                        change.consume()
+                                        // Esc cancelled the gesture: the rest of this drag does nothing.
+                                        if (gestureOpen && !controller.hasActiveGesture) {
+                                            gestureOpen = false
+                                            latestOnDragCursorChange(null)
+                                        }
                                         if (!change.pressed) {
-                                            change.consume()
                                             completed = true
                                             break
                                         }
-                                        change.consume()
-                                        applyAt(change.position.x)
+                                        if (gestureOpen) applyAt(change.position.x)
                                     }
                                     latestOnDragCursorChange(null)
-                                    if (completed) {
+                                    if (gestureOpen) {
                                         gestureOpen = false
-                                        controller.commitActiveGesture()
-                                    } else {
-                                        gestureOpen = false
-                                        controller.cancelActiveGesture()
+                                        if (completed) controller.commitActiveGesture() else controller.cancelActiveGesture()
                                     }
                                 }
                             } finally {

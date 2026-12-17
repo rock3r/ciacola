@@ -369,20 +369,26 @@ internal fun LoupeAnchorHandle(
             .pointerInput(node.id) {
                 var start = Offset.Zero
                 var moved = Offset.Zero
+                var open = false
                 detectDragGestures(
                     onDragStart = {
                         start = current
                         moved = Offset.Zero
-                        controller.beginGesture("Move loupe anchor")
+                        open = controller.beginGesture("Move loupe anchor")
                     },
                     onDrag = { change, delta ->
                         change.consume()
-                        moved += delta / scale.coerceAtLeast(0.05f)
-                        val p = start + moved
-                        controller.setLoupeAnchor(p.x.roundToInt().toDouble(), p.y.roundToInt().toDouble(), useActiveGesture = true)
+                        // Esc cancelled the gesture: the rest of this drag does nothing. Without this
+                        // check the next move would open a new gesture and the release would commit it.
+                        if (open && !controller.hasActiveTransaction) open = false
+                        if (open) {
+                            moved += delta / scale.coerceAtLeast(0.05f)
+                            val p = start + moved
+                            controller.setLoupeAnchor(p.x.roundToInt().toDouble(), p.y.roundToInt().toDouble(), useActiveGesture = true)
+                        }
                     },
-                    onDragEnd = { controller.commitGesture() },
-                    onDragCancel = { controller.cancelGesture() },
+                    onDragEnd = { if (open) controller.commitGesture() },
+                    onDragCancel = { if (open) controller.cancelGesture() },
                 )
             },
     )

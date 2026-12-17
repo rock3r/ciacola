@@ -451,6 +451,14 @@ internal fun StageSelectionHandlesOverlay(
                                         }
                                     }
                                 }
+                                // Esc cancelled the gesture: the rest of this drag does nothing. Without this
+                                // check the next move would open a new gesture and the release would commit it.
+                                if (dragged && gestureOpen && !controller.hasActiveTransaction) {
+                                    gestureOpen = false
+                                    smartGuides?.clear()
+                                    rotateDrag?.end(commit = false)
+                                    if (group != null) controller.endGroupResizeGesture(commit = false)
+                                }
                                 // Rotating: Shift snaps to 45° steps; it is read on every event, so it toggles mid-drag.
                                 val rotating = rotateDrag
                                 if (rotating != null) {
