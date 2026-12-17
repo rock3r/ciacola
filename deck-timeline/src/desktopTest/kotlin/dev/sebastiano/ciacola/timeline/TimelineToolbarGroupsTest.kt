@@ -14,12 +14,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -67,6 +70,50 @@ class TimelineToolbarGroupsTest {
         waitForIdle()
         assertTrue(controller.previewLoopsLive)
         assertEquals(ToggleableState.On, toggleState("ciacola-timeline-preview-loops"))
+    }
+
+    @Test
+    fun `the playback toggles are one Tab stop where the arrows move and Enter or Space flip`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller()
+        controller.playCurrentSlideOnly = false
+        controller.previewLoopsLive = false
+        showPanel(controller)
+        val group = "ciacola-timeline-playback-toggles"
+        fun state(): String? =
+            onNodeWithTag(group, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        fun press(tag: String, key: Key, shift: Boolean = false) {
+            onNodeWithTag(tag, useUnmergedTree = true).performKeyInput {
+                if (shift) withKeyDown(Key.ShiftLeft) { pressKey(key) } else pressKey(key)
+            }
+            waitForIdle()
+        }
+        fun focusedTag(): String? =
+            onAllNodes(isFocused(), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(SemanticsProperties.TestTag)
+
+        onNodeWithTag(group, useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        assertEquals(group, focusedTag())
+        assertEquals("${TimelineToolbarLabels.KeepOnSlide}, 1 of 2", state())
+        press(group, Key.DirectionRight)
+        assertEquals("${TimelineToolbarLabels.PreviewLoops}, 2 of 2", state())
+        assertFalse(controller.previewLoopsLive, "an arrow only moves the highlight")
+        press(group, Key.Spacebar)
+        assertTrue(controller.previewLoopsLive)
+        press(group, Key.MoveHome)
+        assertEquals("${TimelineToolbarLabels.KeepOnSlide}, 1 of 2", state())
+        press(group, Key.Enter)
+        assertTrue(controller.playCurrentSlideOnly)
+        assertEquals(ToggleableState.On, toggleState("ciacola-timeline-this-slide-only"))
+        press(group, Key.MoveEnd)
+        assertEquals("${TimelineToolbarLabels.PreviewLoops}, 2 of 2", state())
+
+        // One Tab leaves the pair; Shift+Tab comes back to it as one stop.
+        press(group, Key.Tab)
+        val next = focusedTag()
+        assertTrue(next != group && next != "ciacola-timeline-this-slide-only" && next != "ciacola-timeline-preview-loops", "Tab leaves the pair: $next")
+        onAllNodes(isFocused(), useUnmergedTree = true).onFirst().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        waitForIdle()
+        assertEquals(group, focusedTag(), "Shift+Tab comes back to the pair")
     }
 
     @Test

@@ -575,9 +575,10 @@ class ReviewErgonomicsTest {
             waitForIdle()
 
             onNodeWithTag("ciacola-review-agent-config-toggle", useUnmergedTree = true).assertIsDisplayed()
-            onNodeWithTag("ciacola-review-agent-config-toggle", useUnmergedTree = true).requestFocus()
+            // The toolbar is one Tab stop: the toolbar itself takes focus, not its buttons (#240).
+            onNodeWithTag("ciacola-review-toolbar", useUnmergedTree = true).requestFocus()
             waitForIdle()
-            onNodeWithTag("ciacola-review-agent-config-toggle", useUnmergedTree = true).performKeyInput { pressKey(Key.C) }
+            onNodeWithTag("ciacola-review-toolbar", useUnmergedTree = true).performKeyInput { pressKey(Key.C) }
             waitForIdle()
 
             val selection = coordinator.pendingSelection

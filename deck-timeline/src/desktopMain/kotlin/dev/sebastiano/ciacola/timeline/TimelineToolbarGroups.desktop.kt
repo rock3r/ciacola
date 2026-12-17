@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Modifier
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import org.jetbrains.jewel.ui.theme.outlinedSplitButtonStyle
 import org.jetbrains.jewel.ui.component.styling.SplitButtonStyle
 import org.jetbrains.jewel.ui.component.styling.ButtonStyle
@@ -68,26 +72,44 @@ internal fun TimelineToolbarGroupDivider() {
     Divider(Orientation.Vertical, Modifier.height(16.dp).padding(horizontal = 2.dp))
 }
 
-/** The playback group: Keep playback on this slide, and Preview ambient loops. */
+/**
+ * The playback group: Keep playback on this slide, and Preview ambient loops. The pair is one Tab
+ * stop: the arrow keys, `Home` and `End` move between the two toggles, and `Enter` or `Space` flips
+ * the highlighted one.
+ */
 @Composable
 internal fun TimelinePlaybackToggles(controller: DocumentTimelineController) {
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-        val slideOnly = controller.playCurrentSlideOnly
+    val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
+    val labels = listOf(TimelineToolbarLabels.KeepOnSlide, TimelineToolbarLabels.PreviewLoops)
+    fun flip(index: Int) {
+        roving.current = index
+        if (index == 0) controller.playCurrentSlideOnly = !controller.playCurrentSlideOnly
+        else controller.previewLoopsLive = !controller.previewLoopsLive
+    }
+    Row(
+        modifier = Modifier
+            .rovingFocusGroup(state = roving, count = labels.size, name = "Playback", itemLabel = { labels[it] }) { index, _ -> flip(index) }
+            .testTag("ciacola-timeline-playback-toggles"),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ToggleableIconActionButton(
             key = AllIconsKeys.General.Pin,
             contentDescription = TimelineToolbarLabels.KeepOnSlide,
-            value = slideOnly,
-            onValueChange = { controller.playCurrentSlideOnly = it },
-            modifier = Modifier.testTag("ciacola-timeline-this-slide-only").clipDisabledFilter(),
+            value = controller.playCurrentSlideOnly,
+            onValueChange = { flip(0) },
+            focusable = false,
+            modifier = Modifier.rovingFocusItem(roving, 0, ring).testTag("ciacola-timeline-this-slide-only").clipDisabledFilter(),
             tooltip = { ShortcutTooltipContent(TimelineToolbarLabels.KeepOnSlide, null, TimelineToolbarLabels.KeepOnSlideDetail) },
         )
-        val loops = controller.previewLoopsLive
         ToggleableIconActionButton(
             key = AllIconsKeys.General.InspectionsEye,
             contentDescription = TimelineToolbarLabels.PreviewLoops,
-            value = loops,
-            onValueChange = { controller.previewLoopsLive = it },
-            modifier = Modifier.testTag("ciacola-timeline-preview-loops").clipDisabledFilter(),
+            value = controller.previewLoopsLive,
+            onValueChange = { flip(1) },
+            focusable = false,
+            modifier = Modifier.rovingFocusItem(roving, 1, ring).testTag("ciacola-timeline-preview-loops").clipDisabledFilter(),
             tooltip = { ShortcutTooltipContent(TimelineToolbarLabels.PreviewLoops, null, TimelineToolbarLabels.PreviewLoopsDetail) },
         )
     }
