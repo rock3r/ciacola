@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -151,7 +152,7 @@ class StudioAppBarActions(
     /**
      * Returns keyboard focus to the stage. Invoked after a pointer click on a right-hand App Bar
      * button so Space/Enter/arrows keep driving the deck instead of re-firing the button; keyboard
-     * activation (Tab → Space/Enter) keeps focus on the button.
+     * activation (Tab, then Space or Enter on the highlighted control) keeps focus on the App Bar.
      */
     val onRestoreStageFocus: () -> Unit = {},
     val onToggleInspector: () -> Unit = {},
@@ -230,6 +231,11 @@ fun formatIssuesBadge(
  * - **Right:** save state, Undo / Redo, Theme (`F7`), the Issues entry (`F8`, with its Insights options), Timeline (`F9`),
  *   Presenter View (`F2`), the inspector toggle and a pinned `⋯`. [AppBarOverflowRow] measures them:
  *   labels go first, then actions move into `⋯` in [AppBarSlot.collapseRank] order, so nothing clips.
+ *
+ * Each of the three parts is one Tab stop, like IntelliJ's main toolbar (#240). The left and right
+ * parts are roving focus groups ([AppBarRoving]): the arrow keys, `Home` and `End` move a highlight
+ * between their controls, skipping disabled ones, and `Enter` or `Space` runs the highlighted control.
+ * The mode switch is a Jewel segmented control and keeps its own arrows.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -257,84 +263,105 @@ fun StudioAppBar(
         val narrow = widthClass.narrow
         val showBreadcrumb = widthClass.showBreadcrumb
         val overflowState = remember { AppBarOverflowState() }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
-                .padding(horizontal = if (narrow) 6.dp else 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val modePadding = if (narrow) 4.dp else 12.dp
+        val hasInsertAction = actions.onInsertElement != null || actions.onInsertSlide != null
+        val slots = remember(hasInsertAction) {
+            if (hasInsertAction) AppBarSlot.entries else AppBarSlot.entries.filter { it != AppBarSlot.Insert }
+        }
+        // The left and right parts are one Tab stop each, like IntelliJ's main toolbar (#240).
+        val roving = remember { AppBarRoving() }
+        val leftItems = appBarLeftItems(hasDeckSwitcher = true, actions.onToggleOverview != null, showBreadcrumb && actions.onOpenQuickJump != null)
+        val rightItems = appBarRightItems(slots, overflowState.hidden, hasAgent = model.agent != null)
+        if (roving.leftItems != leftItems) roving.leftItems = leftItems
+        if (roving.rightItems != rightItems) roving.rightItems = rightItems
+        CompositionLocalProvider(LocalAppBarRoving provides roving) {
             Row(
-                // The breadcrumb keeps ModeSwitchGap clear of the switch; the rest of the gap is the
-                // left group's own end padding, so both groups keep equal weight and the switch stays centered.
-                modifier = Modifier.weight(1f).padding(end = ModeSwitchGap - modePadding).testTag("ciacola-app-bar-left"),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .padding(horizontal = if (narrow) 6.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(modifier = Modifier.widthIn(max = if (narrow) 180.dp else 240.dp)) {
-                    deckSwitcher()
+                val modePadding = if (narrow) 4.dp else 12.dp
+                Row(
+                    // The breadcrumb keeps ModeSwitchGap clear of the switch; the rest of the gap is the
+                    // left group's own end padding, so both groups keep equal weight and the switch stays centered.
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = ModeSwitchGap - modePadding)
+                        .appBarGroup(roving.left, leftItems, "Deck navigation", isEnabled = { true }) { roving.activate(it, model, actions) }
+                        .testTag("ciacola-app-bar-left"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(modifier = Modifier.widthIn(max = if (narrow) 180.dp else 240.dp)) {
+                        deckSwitcher()
+                    }
+                    actions.onToggleOverview?.let { onToggleOverview ->
+                        IconActionButton(
+                            key = AllIconsKeys.Graph.Grid,
+                            contentDescription = "Show overview",
+                            focusable = appBarItemFocusable(AppBarItem.Overview),
+                            onClick = {
+                                roving.highlight(AppBarItem.Overview)
+                                onToggleOverview()
+                            },
+                            modifier = Modifier.appBarItem(AppBarItem.Overview).testTag("ciacola-app-bar-overview").clipDisabledFilter(),
+                            tooltip = {
+                                ShortcutTooltipContent("Show overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
+                            },
+                        )
+                    }
+                    // Only hot-reload runs pass a status; normal runs keep the bar exactly as before.
+                    hotReloadStatus?.invoke()
+                    if (showBreadcrumb) {
+                        Divider(Orientation.Vertical, Modifier.height(16.dp))
+                        AppBarBreadcrumb(
+                            text = model.breadcrumb,
+                            onOpenQuickJump = actions.onOpenQuickJump,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
                 }
-                actions.onToggleOverview?.let { onToggleOverview ->
-                    IconActionButton(
-                        key = AllIconsKeys.Graph.Grid,
-                        contentDescription = "Show overview",
-                        onClick = onToggleOverview,
-                        modifier = Modifier.testTag("ciacola-app-bar-overview").clipDisabledFilter(),
-                        tooltip = {
-                            ShortcutTooltipContent("Show overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
-                        },
-                    )
-                }
-                // Only hot-reload runs pass a status; normal runs keep the bar exactly as before.
-                hotReloadStatus?.invoke()
-                if (showBreadcrumb) {
-                    Divider(Orientation.Vertical, Modifier.height(16.dp))
-                    AppBarBreadcrumb(
-                        text = model.breadcrumb,
-                        onOpenQuickJump = actions.onOpenQuickJump,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                }
-            }
 
-            StudioModeSegmentedControl(
-                mode = model.mode,
-                onSelectMode = actions.onSelectMode,
-                segmentWidth = if (narrow) 54.dp else 64.dp,
-                modifier = Modifier.padding(horizontal = modePadding),
-            )
+                StudioModeSegmentedControl(
+                    mode = model.mode,
+                    onSelectMode = actions.onSelectMode,
+                    segmentWidth = if (narrow) 54.dp else 64.dp,
+                    modifier = Modifier.padding(horizontal = modePadding),
+                )
 
-            val hasInsertAction = actions.onInsertElement != null || actions.onInsertSlide != null
-            val slots = remember(hasInsertAction) {
-                if (hasInsertAction) AppBarSlot.entries else AppBarSlot.entries.filter { it != AppBarSlot.Insert }
+                AppBarOverflowRow(
+                    state = overflowState,
+                    slots = slots,
+                    spacing = if (narrow) 2.dp else 4.dp,
+                    // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
+                    // quiet default and gives up its room first, like before.
+                    isPinned = { it == AppBarSlot.Agent || (it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved) },
+                    hasLabel = {
+                        it == AppBarSlot.SaveState ||
+                            it == AppBarSlot.Theme ||
+                            it == AppBarSlot.Insert ||
+                            it == AppBarSlot.Timeline ||
+                            it == AppBarSlot.Presenter
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .appBarGroup(roving.right, rightItems, "App Bar actions", isEnabled = { appBarItemEnabled(it, model, actions) }) {
+                            roving.activate(it, model, actions)
+                        }
+                        .testTag("ciacola-app-bar-right"),
+                    slotContent = { slot, labelled, visible ->
+                        AppBarSlotContent(slot, model, actions, labelled, visible, narrow)
+                    },
+                    overflow = {
+                        AppBarOverflowMenuButton(
+                            model = model,
+                            actions = actions,
+                            hidden = overflowState.hidden,
+                        )
+                    },
+                )
             }
-            AppBarOverflowRow(
-                state = overflowState,
-                slots = slots,
-                spacing = if (narrow) 2.dp else 4.dp,
-                // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
-                // quiet default and gives up its room first, like before.
-                isPinned = { it == AppBarSlot.Agent || (it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved) },
-                hasLabel = {
-                    it == AppBarSlot.SaveState ||
-                        it == AppBarSlot.Theme ||
-                        it == AppBarSlot.Insert ||
-                        it == AppBarSlot.Timeline ||
-                        it == AppBarSlot.Presenter
-                },
-                modifier = Modifier.weight(1f).testTag("ciacola-app-bar-right"),
-                slotContent = { slot, labelled, visible ->
-                    AppBarSlotContent(slot, model, actions, labelled, visible, narrow)
-                },
-                overflow = {
-                    AppBarOverflowMenuButton(
-                        model = model,
-                        actions = actions,
-                        hidden = overflowState.hidden,
-                    )
-                },
-            )
         }
         Divider(
             Orientation.Horizontal,
@@ -355,6 +382,7 @@ private fun AppBarSlotContent(
     narrow: Boolean,
 ) {
     val keymap = StudioKeymap.Default
+    val roving = LocalAppBarRoving.current
     // Labelled slots compose both expanded and icon-only forms; tag only the visible one so unmerged queries stay unique.
     fun slotTag(tag: String): String = if (visible) tag else ""
     when (slot) {
@@ -369,6 +397,7 @@ private fun AppBarSlotContent(
             disabledReason = undoDisabledReason(model, "undo"),
             enabled = model.canUndo,
             testTag = "ciacola-app-bar-undo",
+            item = AppBarItem.Undo,
             onRestoreStageFocus = actions.onRestoreStageFocus,
             onClick = actions.onUndo,
         )
@@ -381,6 +410,7 @@ private fun AppBarSlotContent(
                 disabledReason = undoDisabledReason(model, "redo"),
                 enabled = model.canRedo,
                 testTag = "ciacola-app-bar-redo",
+                item = AppBarItem.Redo,
                 onRestoreStageFocus = actions.onRestoreStageFocus,
                 onClick = actions.onRedo,
             )
@@ -394,6 +424,7 @@ private fun AppBarSlotContent(
             toggled = model.themeOpen,
             showTooltip = !model.themeOpen,
             testTag = slotTag("ciacola-app-bar-theme"),
+            item = AppBarItem.Theme,
             onRestoreStageFocus = actions.onRestoreStageFocus,
             onClick = actions.onToggleTheme,
         )
@@ -403,6 +434,7 @@ private fun AppBarSlotContent(
             LaunchedEffect(visible, canInsert) {
                 if (!visible || !canInsert) insertExpanded = false
             }
+            AppBarOpenRequests(AppBarItem.Insert) { if (visible && canInsert) insertExpanded = true }
             InsertAppBarButton(
                 model = model,
                 actions = actions,
@@ -428,6 +460,7 @@ private fun AppBarSlotContent(
             shortcut = keymap.shortcutText(StudioActions.Timeline),
             toggled = model.timelineOpen,
             testTag = slotTag("ciacola-app-bar-timeline"),
+            item = AppBarItem.Timeline,
             onRestoreStageFocus = actions.onRestoreStageFocus,
             onClick = actions.onToggleTimeline,
         )
@@ -438,6 +471,7 @@ private fun AppBarSlotContent(
             shortcut = keymap.shortcutText(StudioActions.PresenterView),
             toggled = model.presenterOpen,
             testTag = slotTag("ciacola-app-bar-presenter"),
+            item = AppBarItem.Presenter,
             onRestoreStageFocus = actions.onRestoreStageFocus,
             // Opening: leave the button before the Presenter OS window takes over.
             restoreFocusBeforeClick = !model.presenterOpen,
@@ -452,15 +486,19 @@ private fun AppBarSlotContent(
                 key = AllIconsKeys.Actions.Properties,
                 contentDescription = description,
                 value = model.inspectorVisible,
-                onValueChange = { actions.onToggleInspector() },
-                modifier = Modifier.testTag("ciacola-app-bar-inspector").clipDisabledFilter(),
+                focusable = appBarItemFocusable(AppBarItem.Inspector),
+                onValueChange = {
+                    roving?.highlight(AppBarItem.Inspector)
+                    actions.onToggleInspector()
+                },
+                modifier = Modifier.appBarItem(AppBarItem.Inspector).testTag("ciacola-app-bar-inspector").clipDisabledFilter(),
                 tooltip = { ShortcutTooltipContent(description, keymap.shortcutText(StudioActions.Inspector)) },
             )
         }
     }
 }
 
-private fun canInsertFromAppBar(
+internal fun canInsertFromAppBar(
     model: StudioAppBarModel,
     actions: StudioAppBarActions,
 ): Boolean = model.mode == StudioMode.Edit &&
@@ -490,6 +528,7 @@ private fun InsertAppBarButton(
             disabledReason = disabledReason,
             enabled = canInsert,
             testTag = testTag,
+            item = AppBarItem.Insert,
             onRestoreStageFocus = actions.onRestoreStageFocus,
             restoreFocusBeforeClick = true,
             onClick = { onExpandedChange(!expanded) },
@@ -582,10 +621,12 @@ private fun AppBarOverflowMenuButton(
             label = null,
             tooltip = "More actions, export & motion",
             testTag = "ciacola-app-bar-overflow",
+            item = AppBarItem.More,
             onRestoreStageFocus = actions.onRestoreStageFocus,
             restoreFocusBeforeClick = true,
             onClick = { expanded = !expanded },
         )
+        AppBarOpenRequests(AppBarItem.More) { expanded = true }
         if (expanded) {
             PopupMenu(
                 onDismissRequest = {
@@ -737,6 +778,8 @@ private val ModeSegmentHorizontalPadding: Dp = 24.dp
  * One App Bar action on stock Jewel toolbar buttons (#152): a Jewel action button, or a Jewel toggle
  * button when [toggled] is set, so Jewel draws hover, press, focus and the on state, and the state is
  * in the semantics. A pointer click hands the keyboard back to the stage; Space or Enter keeps it.
+ * With an [item], the button is a control of the App Bar's roving groups: not a Tab stop of its own,
+ * ringed while its group highlights it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -750,24 +793,31 @@ internal fun AppBarButton(
     enabled: Boolean = true,
     toggled: Boolean? = null,
     showTooltip: Boolean = true,
+    item: AppBarItem? = null,
     onRestoreStageFocus: () -> Unit = {},
     restoreFocusBeforeClick: Boolean = false,
     onClick: () -> Unit,
 ) {
     val activation = rememberPointerActivationTracker(onRestoreStageFocus)
+    val roving = LocalAppBarRoving.current
+    val focusable = appBarItemFocusable(item)
     val modifier = Modifier
+        .appBarItem(item)
         .trackPointerActivation(activation)
         .height(AppBarButtonHeight)
         .semantics { contentDescription = tooltip }
         .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
-    val activate = { activation.run(onClick, onRestoreStageFocus, restoreFocusBeforeClick) }
+    val activate = {
+        if (item != null) roving?.highlight(item)
+        activation.run(onClick, onRestoreStageFocus, restoreFocusBeforeClick)
+    }
     ShortcutTooltip(tooltip, shortcut, detail = disabledReason.takeUnless { enabled }, enabled = showTooltip) {
         if (toggled != null) {
-            ToggleableIconButton(value = toggled, onValueChange = { activate() }, modifier = modifier.clipDisabledFilter(), enabled = enabled) {
+            ToggleableIconButton(value = toggled, onValueChange = { activate() }, modifier = modifier.clipDisabledFilter(), enabled = enabled, focusable = focusable) {
                 AppBarButtonContent(icon, label)
             }
         } else {
-            ActionButton(onClick = activate, modifier = modifier.clipDisabledFilter(), enabled = enabled, contentPadding = PaddingValues()) {
+            ActionButton(onClick = activate, modifier = modifier.clipDisabledFilter(), enabled = enabled, focusable = focusable, contentPadding = PaddingValues()) {
                 AppBarButtonContent(icon, label)
             }
         }

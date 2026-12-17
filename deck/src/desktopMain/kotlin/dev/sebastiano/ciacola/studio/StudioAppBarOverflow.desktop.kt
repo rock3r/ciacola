@@ -205,10 +205,15 @@ internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modi
         BreadcrumbText(text, short, modifier.testTag("ciacola-app-bar-breadcrumb"))
         return
     }
+    val roving = LocalAppBarRoving.current
     ActionButton(
-        onClick = onOpenQuickJump,
+        onClick = {
+            roving?.highlight(AppBarItem.Breadcrumb)
+            onOpenQuickJump()
+        },
         tooltip = { ShortcutTooltipContent("Jump to slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
-        modifier = modifier.testTag("ciacola-app-bar-breadcrumb").clipDisabledFilter(),
+        focusable = appBarItemFocusable(AppBarItem.Breadcrumb),
+        modifier = modifier.appBarItem(AppBarItem.Breadcrumb).testTag("ciacola-app-bar-breadcrumb").clipDisabledFilter(),
     ) {
         BreadcrumbText(text, short)
     }

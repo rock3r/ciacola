@@ -109,16 +109,23 @@ internal fun IssuesAppBarEntry(
             copyInsightsError = if (level == InsightsLevel.All) model.copyInsightsError else null,
             toggled = model.issuesOpen,
             compact = compact,
+            item = AppBarItem.Issues,
             onRestoreStageFocus = onRestoreStageFocus,
             onClick = { issuesBadgeClick(model, actions) },
         )
+        val roving = LocalAppBarRoving.current
+        AppBarOpenRequests(AppBarItem.InsightsOptions) { popupExpanded = true }
         Box {
             val description = "Insights options"
             IconActionButton(
                 key = AllIconsKeys.General.ChevronDown,
                 contentDescription = description,
-                onClick = { popupExpanded = !popupExpanded },
-                modifier = Modifier.testTag("ciacola-app-bar-insights-menu").clipDisabledFilter(),
+                focusable = appBarItemFocusable(AppBarItem.InsightsOptions),
+                onClick = {
+                    roving?.highlight(AppBarItem.InsightsOptions)
+                    popupExpanded = !popupExpanded
+                },
+                modifier = Modifier.appBarItem(AppBarItem.InsightsOptions).testTag("ciacola-app-bar-insights-menu").clipDisabledFilter(),
                 tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
             )
             if (popupExpanded) {

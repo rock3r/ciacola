@@ -79,6 +79,8 @@ internal fun AgentStatusAppBarButton(
     val explanation = agent.explanation()
     val needsConnecting = agentNeedsConnecting(status)
     var expanded by remember { mutableStateOf(false) }
+    val roving = LocalAppBarRoving.current
+    AppBarOpenRequests(AppBarItem.Agent) { expanded = true }
     Box {
         // The tooltip wraps the button, so the name and tag sit on the stock Jewel button itself:
         // Jewel draws its hover, press and focus, and Space or Enter opens the menu.
@@ -96,8 +98,13 @@ internal fun AgentStatusAppBarButton(
             },
         ) {
             ActionButton(
-                onClick = { expanded = !expanded },
+                onClick = {
+                    roving?.highlight(AppBarItem.Agent)
+                    expanded = !expanded
+                },
+                focusable = appBarItemFocusable(AppBarItem.Agent),
                 modifier = Modifier
+                    .appBarItem(AppBarItem.Agent)
                     .semantics { contentDescription = "Agent status: $label" }
                     .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag))
                     .clipDisabledFilter(),

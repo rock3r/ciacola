@@ -473,20 +473,25 @@ fun DeckSwitcherDropdown(
         onPopupClosed?.invoke()
     }
 
-    Box(modifier = modifier) {
+    fun openPopup() {
+        if (entriesProvider != null) {
+            liveEntries = entriesProvider()
+        }
+        expanded = true
+    }
+
+    // In the App Bar, the deck switcher is an item of the bar's left group (#240): Enter or Space there opens it.
+    val roving = LocalAppBarRoving.current
+    AppBarOpenRequests(AppBarItem.DeckSwitcher) { if (!expanded) openPopup() }
+    Box(modifier = modifier.appBarItem(AppBarItem.DeckSwitcher)) {
         // A stock Jewel toolbar button with the title and a chevron, like the IDE's project widget (#152).
         Tooltip(tooltip = { Text(if (shortcutHint.isNotEmpty()) "Switch deck ($shortcutHint)" else "Switch deck") }) {
             ActionButton(
                 onClick = {
-                    if (expanded) {
-                        closePopup()
-                    } else {
-                        if (entriesProvider != null) {
-                            liveEntries = entriesProvider()
-                        }
-                        expanded = true
-                    }
+                    roving?.highlight(AppBarItem.DeckSwitcher)
+                    if (expanded) closePopup() else openPopup()
                 },
+                focusable = appBarItemFocusable(AppBarItem.DeckSwitcher),
                 modifier = Modifier
                     .height(26.dp)
                     .testTag("ciacola-deck-switcher")

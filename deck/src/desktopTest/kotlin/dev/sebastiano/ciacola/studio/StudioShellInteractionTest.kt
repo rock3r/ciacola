@@ -237,7 +237,8 @@ class StudioShellInteractionTest {
 
     private fun ComposeUiTest.mountAppBarInShell(store: DeckDocumentStore): AppBarHarness {
         lateinit var harness: AppBarHarness
-        setContent {
+        // A shortcut host, as in a window: the App Bar's groups claim their keys through it.
+        setKeymapContent {
             val specimens = AllDocumentDecks.foundation.specimens
             val h = remember {
                 val timelineController = DocumentTimelineController(store = store, specimens = specimens)
@@ -340,36 +341,37 @@ class StudioShellInteractionTest {
         runOnIdle { harness.stageFocus.requestFocus() }
         waitForIdle()
 
-        for ((tag, key) in listOf(
-            "ciacola-app-bar-theme" to Key.Spacebar,
-            "ciacola-app-bar-issues" to Key.Enter,
-            "ciacola-app-bar-timeline" to Key.Spacebar,
+        // The App Bar's actions are one Tab stop (#240): the keyboard stays on the group.
+        val actions = "ciacola-app-bar-right"
+        for ((item, key) in listOf(
+            AppBarItem.Theme to Key.Spacebar,
+            AppBarItem.Issues to Key.Enter,
+            AppBarItem.Timeline to Key.Spacebar,
         )) {
             val themeBefore = harness.workspace.themeSheetOpen
             val issuesBefore = harness.workspace.issuesDockOpen
-            onNodeWithTag(tag).requestFocus()
-            waitForIdle()
-            onNodeWithTag(tag).assertIsFocused()
-            onNodeWithTag(tag).performKeyInput { pressKey(key) }
+            highlightAppBarItem(item.label)
+            onNodeWithTag(actions).assertIsFocused()
+            onNodeWithTag(actions).performKeyInput { pressKey(key) }
             repeat(4) { mainClock.advanceTimeByFrame() }
             waitForIdle()
-            when (tag) {
-                "ciacola-app-bar-theme" -> assertEquals(!themeBefore, harness.workspace.themeSheetOpen, "Space must toggle Theme")
-                "ciacola-app-bar-issues" -> assertEquals(!issuesBefore, harness.workspace.issuesDockOpen, "Enter must toggle Issues")
+            when (item) {
+                AppBarItem.Theme -> assertEquals(!themeBefore, harness.workspace.themeSheetOpen, "Space must toggle Theme")
+                AppBarItem.Issues -> assertEquals(!issuesBefore, harness.workspace.issuesDockOpen, "Enter must toggle Issues")
+                else -> Unit
             }
-            onNodeWithTag(tag).assertIsFocused()
+            onNodeWithTag(actions).assertIsFocused()
             onNodeWithTag("fake-stage").assertIsNotFocused()
-            assertTrue(harness.workspace.chromeHasFocus, "Keyboard activation of $tag must keep focus on the App Bar")
+            assertTrue(harness.workspace.chromeHasFocus, "Keyboard activation of $item must keep focus on the App Bar")
         }
 
         val toggles = harness.presenterToggles
-        onNodeWithTag("ciacola-app-bar-presenter").requestFocus()
-        waitForIdle()
-        onNodeWithTag("ciacola-app-bar-presenter").performKeyInput { pressKey(Key.Enter) }
+        highlightAppBarItem(AppBarItem.Presenter.label)
+        onNodeWithTag(actions).performKeyInput { pressKey(Key.Enter) }
         repeat(4) { mainClock.advanceTimeByFrame() }
         waitForIdle()
         assertEquals(toggles + 1, harness.presenterToggles, "Enter must toggle Presenter")
-        onNodeWithTag("ciacola-app-bar-presenter").assertIsFocused()
+        onNodeWithTag(actions).assertIsFocused()
         assertTrue(harness.workspace.chromeHasFocus)
     }
 
@@ -389,13 +391,12 @@ class StudioShellInteractionTest {
         }
         waitForIdle()
         assertEquals(themeBefore, harness.workspace.themeSheetOpen, "A cancelled press must not activate")
-        onNodeWithTag(tag).requestFocus()
-        waitForIdle()
-        onNodeWithTag(tag).performKeyInput { pressKey(Key.Spacebar) }
+        highlightAppBarItem(AppBarItem.Theme.label)
+        onNodeWithTag("ciacola-app-bar-right").performKeyInput { pressKey(Key.Spacebar) }
         repeat(4) { mainClock.advanceTimeByFrame() }
         waitForIdle()
         assertEquals(!themeBefore, harness.workspace.themeSheetOpen, "Space must toggle Theme")
-        onNodeWithTag(tag).assertIsFocused()
+        onNodeWithTag("ciacola-app-bar-right").assertIsFocused()
         onNodeWithTag("fake-stage").assertIsNotFocused()
         assertTrue(harness.workspace.chromeHasFocus)
     }
@@ -412,26 +413,24 @@ class StudioShellInteractionTest {
         waitForIdle()
         val titleAfterEdits = store.document.title
 
-        onNodeWithTag("ciacola-app-bar-undo").requestFocus()
-        waitForIdle()
-        onNodeWithTag("ciacola-app-bar-undo").performKeyInput { pressKey(Key.Spacebar) }
+        highlightAppBarItem(AppBarItem.Undo.label)
+        onNodeWithTag("ciacola-app-bar-right").performKeyInput { pressKey(Key.Spacebar) }
         repeat(4) { mainClock.advanceTimeByFrame() }
         waitForIdle()
         assertTrue(store.document.title != titleAfterEdits, "Space must undo")
         assertTrue(store.canUndo, "One edit remains, so Undo stays enabled")
-        onNodeWithTag("ciacola-app-bar-undo").assertIsFocused()
+        onNodeWithTag("ciacola-app-bar-right").assertIsFocused()
         assertTrue(harness.workspace.chromeHasFocus)
 
         runOnIdle { store.undo() }
         waitForIdle()
-        onNodeWithTag("ciacola-app-bar-redo").requestFocus()
-        waitForIdle()
-        onNodeWithTag("ciacola-app-bar-redo").performKeyInput { pressKey(Key.Enter) }
+        highlightAppBarItem(AppBarItem.Redo.label)
+        onNodeWithTag("ciacola-app-bar-right").performKeyInput { pressKey(Key.Enter) }
         repeat(4) { mainClock.advanceTimeByFrame() }
         waitForIdle()
         assertTrue(store.canRedo, "One redo remains, so Redo stays enabled")
         assertTrue(store.canUndo, "Enter must redo")
-        onNodeWithTag("ciacola-app-bar-redo").assertIsFocused()
+        onNodeWithTag("ciacola-app-bar-right").assertIsFocused()
         onNodeWithTag("fake-stage").assertIsNotFocused()
         assertTrue(harness.workspace.chromeHasFocus)
     }
