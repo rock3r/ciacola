@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.ui.text.TextRange
+import dev.sebastiano.ciacola.document.TextRangeEdit
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,6 +21,11 @@ internal const val PASTE_WAIT_MS = 2_000L
  * reads it on a background thread ([readContext]), so the UI stays responsive, and puts the text in
  * on the UI thread ([apply]) when the read ends. Pastes land in the order they were made.
  *
+ * A paste replaces the range that was selected when it started, not the selection when its read
+ * ends: the field drops its selection on a blur. The editor reports each edit to the text
+ * ([remap]), so the range follows the text typed meanwhile. A paste made while another one is still
+ * reading goes right after the text of that one, as it would if the first had landed at once.
+ *
  * Leaving the session must not lose a paste that is still reading. [afterPastes] runs the way out
  * (`Esc`, `⌘⏎`, a blur) once every pending paste has landed, or after [PASTE_WAIT_MS]. While it
  * waits, [finishing] is true and the editor takes no more input. [awaitBlocking] is for the ways out
@@ -28,10 +35,10 @@ internal const val PASTE_WAIT_MS = 2_000L
 internal class InPlacePastes(
     private val scope: CoroutineScope,
     private val read: suspend () -> String?,
-    private val apply: (String) -> Unit,
+    private val apply: (text: String, range: TextRange) -> Unit,
     private val readContext: CoroutineContext = Dispatchers.IO,
 ) {
-    private class Pending {
+    private class Pending(var range: TextRange, val chained: Boolean) {
         lateinit var job: Job
         @Volatile var text: String? = null
     }
@@ -45,10 +52,11 @@ internal class InPlacePastes(
     /** Whether a paste is still reading the clipboard. */
     val hasPending: Boolean get() = pending.isNotEmpty()
 
-    /** Starts a paste. Its text lands at the selection as it is when the read ends. */
-    fun paste() {
+    /** Starts a paste that replaces [selection], the selection now. */
+    fun paste(selection: TextRange) {
         if (finishing) return
-        val entry = Pending()
+        // After a paste still reading, this one goes where that one's text ends.
+        val entry = pending.lastOrNull()?.let { Pending(TextRange(it.range.max), chained = true) } ?: Pending(selection, chained = false)
         entry.job = scope.launch(readContext) {
             entry.text = try {
                 read()
@@ -71,7 +79,13 @@ internal class InPlacePastes(
             val head = pending.firstOrNull() ?: return
             if (!head.job.isCompleted) return
             pending.removeFirst()
-            head.text?.let(apply)
+            val text = head.text
+            if (text != null) {
+                apply(text, head.range)
+            } else {
+                // Nothing landed: the paste chained after this one takes its range.
+                pending.firstOrNull()?.takeIf { it.chained }?.range = head.range
+            }
         }
     }
 
@@ -102,9 +116,45 @@ internal class InPlacePastes(
         dropPending()
     }
 
+    /** Moves the range of every pending paste through [edits], made to the text in this order. */
+    fun remap(edits: List<TextRangeEdit>) {
+        for (entry in pending) {
+            var range = entry.range
+            for (edit in edits) range = range.through(edit)
+            entry.range = range
+        }
+    }
+
+    /** Keeps every pending range inside a text of [length] characters, after the whole text changed (an undo). */
+    fun clampTo(length: Int) {
+        for (entry in pending) entry.range = TextRange(entry.range.start.coerceIn(0, length), entry.range.end.coerceIn(0, length))
+    }
+
     /** Gives up the pastes that are still reading: their text never lands. */
     private fun dropPending() {
         pending.forEach { it.job.cancel() }
         pending.clear()
     }
+}
+
+/**
+ * This range after [edit]. Text inserted at the range's start or end stays outside it. A range
+ * inside removed text collapses where the inserted text ends.
+ */
+internal fun TextRange.through(edit: TextRangeEdit): TextRange {
+    val removedEnd = edit.start + edit.removedLength
+    val delta = edit.insertedText.length - edit.removedLength
+    fun start(p: Int) = when {
+        p < edit.start -> p
+        p >= removedEnd -> p + delta
+        else -> edit.start + edit.insertedText.length
+    }
+    fun end(p: Int) = when {
+        p <= edit.start -> p
+        p >= removedEnd -> p + delta
+        else -> edit.start + edit.insertedText.length
+    }
+    val a = start(min)
+    val b = maxOf(a, end(max))
+    return TextRange(a, b)
 }

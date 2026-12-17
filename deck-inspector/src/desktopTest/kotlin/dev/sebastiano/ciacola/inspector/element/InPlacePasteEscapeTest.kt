@@ -170,8 +170,85 @@ class InPlacePasteEscapeTest {
         assertEquals("Hello world", scene.savedText())
     }
 
+    @Test
+    fun enterAfterEscWhileAPasteLandsIsDropped() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
+        onNodeWithTag(FIELD).performKeyInput {
+            primaryPaste()
+            pressKey(Key.Escape)
+            pressKey(Key.Enter)
+        }
+        scene.awaitSessionEnd(this)
+        assertEquals("Hello world", scene.savedText())
+    }
+
+    @Test
+    fun undoAfterEscWhileAPasteLandsIsDropped() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
+        onNodeWithTag(FIELD).performTextInput("!")
+        onNodeWithTag(FIELD).performKeyInput {
+            primaryPaste()
+            pressKey(Key.Escape)
+            withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) }
+        }
+        scene.awaitSessionEnd(this)
+        assertEquals("Hello! world", scene.savedText())
+    }
+
+    @Test
+    fun boldAfterEscWhileAPasteLandsIsDropped() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText(" world", 400)))
+        onNodeWithTag(FIELD).performKeyInput {
+            primaryPaste()
+            pressKey(Key.Escape)
+            // At the caret, ⌘B would make the text put in next (the paste) bold.
+            withKeyDown(PrimaryModifierKey) { pressKey(Key.B) }
+        }
+        scene.awaitSessionEnd(this)
+        assertEquals(TextPayload(value = RichTextValue.Plain("Hello world")), scene.savedPayload())
+    }
+
+    @Test
+    fun aBlurRightAfterAPasteReplacesTheSelection() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText("y", 200)))
+        onNodeWithTag(FIELD).performKeyInput {
+            selectLastThree()
+            primaryPaste()
+        }
+        onNodeWithTag(OTHER).requestFocus()
+        scene.awaitSessionEnd(this)
+        assertEquals("Hey", scene.savedText())
+    }
+
+    @Test
+    fun escRightAfterAPasteReplacesTheSelection() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText("y", 200)))
+        onNodeWithTag(FIELD).performKeyInput {
+            selectLastThree()
+            primaryPaste()
+            pressKey(Key.Escape)
+        }
+        scene.awaitSessionEnd(this)
+        assertEquals("Hey", scene.savedText())
+    }
+
+    @Test
+    fun twoPastesOverASelectionReplaceItOnceThenFollow() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText("y", 300), SlowText("!", 0)))
+        onNodeWithTag(FIELD).performKeyInput {
+            selectLastThree()
+            primaryPaste()
+            primaryPaste()
+        }
+        onNodeWithTag(OTHER).requestFocus()
+        scene.awaitSessionEnd(this)
+        assertEquals("Hey!", scene.savedText())
+    }
+
     private class Scene(val controller: DocumentElementInspectorController, val liveText: () -> String) {
-        fun savedText(): String = controller.store.document.slides.first().nodes.first { it.id == HEADLINE }.text!!.value.plainText
+        fun savedPayload(): TextPayload = controller.store.document.slides.first().nodes.first { it.id == HEADLINE }.text!!
+
+        fun savedText(): String = savedPayload().value.plainText
 
         fun awaitSessionEnd(test: ComposeUiTest) {
             test.waitUntil(conditionDescription = "the session ends", timeoutMillis = 15_000) { controller.inlineEditingNodeId == null }
@@ -226,6 +303,9 @@ class InPlacePasteEscapeTest {
         // The caret starts at the end.
         return Scene(controller) { controller.inlineEditingPayload()?.value?.plainText.orEmpty() }
     }
+
+    /** Selects "llo" of "Hello", from the caret at the end. */
+    private fun KeyInjectionScope.selectLastThree() = withKeyDown(Key.ShiftLeft) { repeat(3) { pressKey(Key.DirectionLeft) } }
 
     private fun KeyInjectionScope.primaryPaste() = withKeyDown(PrimaryModifierKey) { pressKey(Key.V) }
 
