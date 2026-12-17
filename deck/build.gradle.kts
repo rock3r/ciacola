@@ -986,6 +986,42 @@ object JarTimes {
         }
         pin(bundleDir, "App bundle")
     }
+
+    /**
+     * The system properties that let the Windows app repair its jar's time (see
+     * ShippedJarTimeRepair in the app): the fixed time, and the size and SHA-256 of [jar].
+     */
+    fun expectedJarProperties(jar: File): List<String> = listOf(
+        "-Dciacola.jar.expectedTimeMillis=$PINNED_MILLIS",
+        "-Dciacola.jar.expectedSize=${jar.length()}",
+        "-Dciacola.jar.expectedSha256=${sha256(jar)}",
+    )
+
+    /** Checks that the Roast config in [roastDir] passes the properties of the jar next to it. */
+    fun checkExpectedJarProperties(roastDir: File) {
+        val jar = roastDir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().singleOrNull()
+            ?: error("Expected exactly one jar in $roastDir")
+        val config = roastDir.resolve("app/ciacola.json").readText()
+        expectedJarProperties(jar).forEach { property ->
+            check(config.contains("\"$property\"")) {
+                "The Roast config does not pass $property for ${jar.name}, the jar the AOT cache was trained on"
+            }
+        }
+        println("Package jar ${jar.name}: the Roast config passes its expected size, SHA-256 and time")
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 }
 
 // rcedit writes a complete .ico into the Windows launcher. Pinned by SHA-256, taken from the
@@ -1054,6 +1090,17 @@ packagingTargets.forEach { spec ->
     }
     tasks.matching { it.name == "downloadJdk$cap" || it.name == "roast$cap" }.configureEach {
         dependsOn(checkHost)
+    }
+
+    if (spec.os == PackagingOs.WINDOWS) {
+        // Expand-Archive and Explorer read the zip's DOS time as local time, so outside UTC they shift
+        // the jar's time by hours and the JVM ignores the AOT cache. The app then sets the time back
+        // for the next start, but only for the exact jar that was trained. Roast copies its input jar
+        // unchanged, so the size and SHA-256 of that jar are the trained jar's. The package task checks
+        // this again below.
+        tasks.named<RoastTask>("roast$cap") {
+            vmArgs.addAll(jarFile.map { JarTimes.expectedJarProperties(it.asFile) })
+        }
     }
 
     if (spec.os == PackagingOs.MACOS) {
@@ -1161,6 +1208,9 @@ packagingTargets.forEach { spec ->
             doFirst { JarTimes.pinBundle(roastDirFile, bundleMacOsDir) }
         } else {
             doFirst { JarTimes.pin(roastDirFile, "Package") }
+        }
+        if (spec.os == PackagingOs.WINDOWS) {
+            doFirst { JarTimes.checkExpectedJarProperties(roastDirFile) }
         }
         // Construo's zip keeps the jar's time as a DOS time (local time, no time zone) and as a UTC
         // time in the 0x5455 field. macOS ditto and Archive Utility read only the DOS time, so in

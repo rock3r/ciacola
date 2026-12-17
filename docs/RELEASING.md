@@ -110,10 +110,6 @@ exact from training to the user's disk:
   of every zip (`buildSrc`, `ZipUnixTimes`). `unzip` and `bsdtar` read the UTC time from the 0x5455
   field that Construo writes.
 
-Windows Explorer and PowerShell `Expand-Archive` probably read only the DOS time. This is not
-verified. If so, a Windows user outside UTC gets a jar with another time, and the app starts without
-the cache.
-
 Measured on an Apple silicon MacBook Pro, from process start until the first frame of the deck
 window (median of seven launches each, `deck/build/construo/verify` build):
 
@@ -124,6 +120,37 @@ window (median of seven launches each, `deck/build/construo/verify` build):
 
 The other platforms were not measured. On macOS the cache trained on the coverage deck is 143 MB
 (137 MiB). The whole zip is about 157 MB.
+
+### Windows: the first start after unpacking can be slow
+
+Windows Explorer and PowerShell `Expand-Archive` read only the DOS time and treat it as local time.
+They ignore the 0x5455, 0x5855 and NTFS (0x000a) fields. So outside UTC the unpacked jar's time is off
+by whole hours, and the JVM starts without the cache. This was measured on Windows 11 in the
+W. Europe time zone (UTC+1), with the zip that CI built:
+
+| Unpacked with | Jar time offset | Start with `-XX:AOTMode=on` |
+|---|---|---|
+| `Expand-Archive` (Windows PowerShell 5.1 and PowerShell 7) | −3600 s | Fails: "timestamp has changed" |
+| Explorer (Shell `CopyHere`) | −3600 s | Fails: "timestamp has changed" |
+| `tar.exe` (bsdtar) | 0 | Passes |
+
+No zip field fixes this, because these tools read no field that has a time zone. The app repairs the
+time itself instead (`ShippedJarTimeRepair`). On Windows, at start, a low-priority background
+thread compares the jar with three system properties that the package build passes in
+`app/ciacola.json`: the fixed time, the jar's size and its SHA-256. The build takes the size and the
+hash from the jar that Roast copies, and the package task checks them against the trained jar. If
+only the time differs and the SHA-256 matches, the app sets the time back. The next start then uses
+the cache. If the size or the hash differs, or the folder is not writable, the app leaves the jar
+alone and logs one line.
+
+So the first start after unpacking with Explorer or `Expand-Archive` outside UTC is slower; later
+starts are not. Say this in the release notes, and suggest unpacking with the `tar` that ships with
+Windows, which keeps the right time:
+
+```powershell
+mkdir Ciacola
+tar -xf Ciacola-<version>-windows-x64.zip -C Ciacola
+```
 
 ### First transitions with the coverage cache
 
