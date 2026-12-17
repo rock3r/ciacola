@@ -27,6 +27,10 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.input.key.Key
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -70,15 +74,16 @@ class TimelineLoopRowGroupingTest {
         ),
     )
 
-    private fun ComposeUiTest.showAll(scene: Int): DocumentTimelineController {
+    private fun ComposeUiTest.showAll(scene: Int, keymap: Boolean = false): DocumentTimelineController {
         val controller = TimelineFixtures.controller(deck())
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
         controller.updatePresentedLocation("s${scene + 1}", scene, 0)
-        setContent {
+        val content: @androidx.compose.runtime.Composable () -> Unit = {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(1_100.dp, 320.dp)) { DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false) }
             }
         }
+        if (keymap) setKeymapContent(content) else setContent(content)
         waitForIdle()
         return controller
     }
@@ -117,6 +122,20 @@ class TimelineLoopRowGroupingTest {
         waitForIdle()
         assertEquals("", controller.trackSearchQuery)
         onNodeWithText("Body of t2", substring = true, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun `Enter on the Clear search button clears the search instead of activating a track row`() = runComposeUiTest {
+        val controller = showAll(scene = 1, keymap = true)
+        controller.trackSearchQuery = "Wave"
+        waitForIdle()
+        // The button sits inside the track list, which is one roving Tab stop: Enter belongs to the button.
+        val clear = onNodeWithTag("ciacola-doc-timeline-no-tracks-clear-search", useUnmergedTree = true)
+        clear.requestFocus()
+        waitForIdle()
+        clear.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("", controller.trackSearchQuery)
     }
 
     /** Saves light and dark shots of the All-scope list on slides 3 and 4 when `CIACOLA_SHOTS_DIR` is set. */

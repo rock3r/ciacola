@@ -426,7 +426,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     modifier = Modifier
                         .fillMaxSize()
                         .focusRequester(clickFocus.requester)
-                        .shortcut(StudioActions.ShowContextMenu, enabled = shownComments.isNotEmpty()) {
+                        .shortcut(StudioActions.ShowContextMenu, enabled = shownComments.isNotEmpty() && roving.hasFocus) {
                             val index = roving.current
                             val id = shownKeys.getOrNull(index) ?: return@shortcut
                             // A card out of view is not composed: bring it in, then it opens its menu.
@@ -435,7 +435,8 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                                 menuRequest.value = id
                             }
                         }
-                        .speedSearchTypingKeys(this@SpeedSearchArea, escapeLatch)
+                        // Typing searches only while the list itself has focus, not a confirmation button in a card.
+                        .speedSearchTypingKeys(this@SpeedSearchArea, escapeLatch) { roving.hasFocus }
                         .rovingFocusGroup(
                             state = roving,
                             // A search with no match leaves one item, the "no match" line, that

@@ -81,6 +81,9 @@ fun rememberRovingFocusState(): RovingFocusState = remember { RovingFocusState()
  * accepts are not claimed at all: they reach the outer keymap bindings, as they would from any other
  * focused control (for example, a track list leaves `Space` to play and pause).
  *
+ * The group claims these keys only while it has focus itself. When a control inside the group has
+ * focus (a confirmation button, a rename field, a reset dot), the keys go to that control.
+ *
  * Pass [itemKeys] (one stable key per item) when the items can change while the group holds focus:
  * the highlight then stays on the same item, or is clamped when that item is gone. The highlight
  * moves once the frame is applied; read [RovingFocusState.reconciled] to know where it lands while
@@ -135,7 +138,9 @@ private fun Modifier.rovingFocusGroupNode(
     }
     // The group owns its keys while focused, ahead of keymap commands: the arrows (even the ones that
     // do not move, so they never reach outer handlers such as stage nudging), Home, End, Enter and Space.
-    .claimKeyEvent(matcher = { event -> count > 0 && event.isRovingFocusKey() && !leavesKey(event) }) { event ->
+    // Only while the group node itself is focused: the claim stays registered while a child of the group
+    // has focus (a confirmation button, a rename field), and those keys belong to that child.
+    .claimKeyEvent(matcher = { event -> state.hasFocus && count > 0 && event.isRovingFocusKey() && !leavesKey(event) }) { event ->
         if (onOtherKey(event)) return@claimKeyEvent
         // The items can shrink while the group holds focus; never act on an index past the end.
         if (state.current !in 0 until count) state.current = state.current.coerceIn(0, count - 1)

@@ -205,6 +205,31 @@ class ThemeDialogContentTest {
     }
 
     @Test
+    fun enterOnATypeRoleResetDotResetsTheRoleInsteadOfSelectingIt() = runComposeUiTest {
+        val themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(size = 60.0))))
+        val store = store(doc(themes))
+        val controller = DocumentThemeInspectorController(store)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(440.dp, 1600.dp)) { DocumentThemeInspectorUi(controller = controller) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-theme-tab-typography", useUnmergedTree = true).performClick()
+        waitForIdle()
+        val selectedBefore = controller.selectedTypographyRole
+
+        // The dot inside a row of the roles list has focus: Enter belongs to the dot, not to the list.
+        val dot = onNodeWithTag("ciacola-doc-theme-type-role-reset-body-modified-dot", useUnmergedTree = true)
+        dot.requestFocus()
+        waitForIdle()
+        dot.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertFalse("body" in store.document.themes.getValue("dark").typography)
+        assertEquals(selectedBefore, controller.selectedTypographyRole)
+    }
+
+    @Test
     fun typeFamilyChangeRoundTripsIntoTheDeck() = runComposeUiTest {
         val fonts = listOf(DeckFontDeclaration(family = "Inter", src = "fonts/Inter.ttf"), DeckFontDeclaration(family = "Fraunces", src = "fonts/Fraunces.ttf"))
         val store = store(doc(mapOf("dark" to DeckThemeSpec(preset = "stageDark")), fonts))

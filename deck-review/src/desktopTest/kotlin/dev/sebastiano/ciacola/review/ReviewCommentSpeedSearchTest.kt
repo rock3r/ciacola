@@ -254,4 +254,56 @@ class ReviewCommentSpeedSearchTest {
         onNodeWithTag("ciacola-review-card-menu-Discard-rc-chart", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-review-card-menu-jump-rc-headline", useUnmergedTree = true).assertDoesNotExist()
     }
+
+    /** Opens the Discard confirmation of the second card from its Shift+F10 menu. */
+    private fun ComposeUiTest.openDiscardConfirmation() {
+        focusListByClick()
+        press(Key.DirectionDown.keyCode)
+        list().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-card-menu-Discard-rc-chart", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-review-card-keep-rc-chart", useUnmergedTree = true).assertIsFocused()
+    }
+
+    private fun ComposeUiTest.pressOn(tag: String, key: Key) {
+        onNodeWithTag(tag, useUnmergedTree = true).performKeyInput { pressKey(key) }
+        waitForIdle()
+    }
+
+    @Test
+    fun `Enter on Keep keeps the comment and does not go to its slide`() = runComposeUiTest {
+        showPanel()
+        openDiscardConfirmation()
+        pressOn("ciacola-review-card-keep-rc-chart", Key.Enter)
+        onNodeWithTag("ciacola-review-card-keep-rc-chart", useUnmergedTree = true).assertDoesNotExist()
+        card("rc-chart").assertExists()
+        assertEquals(0, currentScene(), "the list did not take Enter from the button")
+        list().assertIsFocused()
+    }
+
+    @Test
+    fun `Enter on Discard discards the comment`() = runComposeUiTest {
+        showPanel()
+        openDiscardConfirmation()
+        onRoot().performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-card-confirm-discard-rc-chart", useUnmergedTree = true).assertIsFocused()
+        pressOn("ciacola-review-card-confirm-discard-rc-chart", Key.Enter)
+        card("rc-chart").assertDoesNotExist()
+        card("rc-headline").assertExists()
+        assertEquals(0, currentScene(), "the list did not take Enter from the button")
+    }
+
+    @Test
+    fun `Space on Discard discards the comment and does not start a search`() = runComposeUiTest {
+        showPanel()
+        openDiscardConfirmation()
+        onRoot().performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        pressOn("ciacola-review-card-confirm-discard-rc-chart", Key.Spacebar)
+        card("rc-chart").assertDoesNotExist()
+        onNodeWithTag("SpeedSearchArea.Input", useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(0, currentScene())
+    }
 }
