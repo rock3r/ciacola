@@ -517,6 +517,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 animatic = animatic,
                 speakerNotesProvider = { speakerNotesMemo.notesFor(store.document) },
                 documentProvider = { store.document },
+                deckTitleProvider = { activeDeck.title },
                 onSaveSpeakerNote = if (store.isReadOnly) {
                     null
                 } else {

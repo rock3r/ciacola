@@ -157,7 +157,8 @@ internal fun PresenterTopControlBar(
                             onClick = { controller.step(scope, AdvanceDirection.Forward) },
                         )
 
-                        val deckTitle = controller.animatic.storyboard.title.ifBlank { "Untitled Deck" }
+                        // The same title as the App Bar's deck switcher.
+                        val deckTitle = controller.deckTitle()
                         // The titles, the stage status and the curtain chip mix three text sizes. They
                         // share one baseline, and the group stays centred on the icon buttons (#220).
                         Row(
