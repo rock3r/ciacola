@@ -122,7 +122,7 @@ tasks.register<Test>("spectreTest") {
     }
     requestedDeckProp.orNull?.let { systemProperty("ciacola.deck", it) }
     // ColdStartSpectreTest is opt-in: it runs only when -Pciacola.coldStart.runs is set.
-    listOf("ciacola.coldStart.runs", "ciacola.coldStart.budgetMs", "ciacola.coldStart.jfrDir").forEach { key ->
+    listOf("ciacola.coldStart.runs", "ciacola.coldStart.budgetMs", "ciacola.coldStart.jfrDir", "ciacola.coldStart.aot").forEach { key ->
         providers.gradleProperty(key).orNull?.let { systemProperty(key, it) }
     }
     // Real-window frame-rate benchmarks (TableDeliveryFrameRateSpectreTest) report their numbers and

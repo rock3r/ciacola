@@ -5,6 +5,8 @@ import java.io.File
 import java.lang.management.ManagementFactory
 import java.nio.file.Files
 import java.util.concurrent.TimeUnit
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.test.fail
@@ -24,6 +26,11 @@ import org.junit.Assume.assumeTrue
  * - `-Pciacola.coldStart.budgetMs=<ms>` also fails the test when the median time to a usable
  *   Studio is over the budget.
  * - `-Pciacola.coldStart.jfrDir=<dir>` records a Java Flight Recording of each run in that folder.
+ * - `-Pciacola.coldStart.aot=compare` measures the JDK AOT cache (JEP 483 and 514). The test packs
+ *   the class path into jars, because the cache accepts only jars, and trains a cache with one run.
+ *   Then it alternates a run without the cache (`-XX:AOTMode=off`) and a run with it
+ *   (`-XX:AOTMode=on`, which stops the JVM if it cannot use the cache), and prints both tables.
+ *   A run with the cache that prints an AOT warning fails the test.
  *
  * The child JVMs set `apple.awt.UIElement=true`, so the windows never take the focus, and they
  * never touch the user's own Studio: their home folder, decks folder and command server are their own.
@@ -34,12 +41,74 @@ class ColdStartSpectreTest {
     fun measureColdStart() {
         val runs = System.getProperty(RUNS_PROPERTY)?.toIntOrNull()
         assumeTrue("Opt-in: run with -P$RUNS_PROPERTY=5", runs != null && runs > 0)
+        val classpath = System.getProperty("ciacola.spectre.childClasspath")?.takeIf { it.isNotBlank() }
+            ?: fail("ciacola.spectre.childClasspath is not set: run this test with ./gradlew :deck:spectreTest")
+        val budget = System.getProperty(BUDGET_PROPERTY)?.toLongOrNull()
+        if (System.getProperty(AOT_PROPERTY) == "compare") {
+            compareAotCache(runs!!, classpath, budget)
+            return
+        }
         val loadBefore = loadAverage()
-        val results = (1..runs!!).map { run -> runOnce(run).also { println("cold-start run $run: $it") } }
-        val loadAfter = loadAverage()
+        val results = (1..runs!!).map { run -> runOnce(run, classpath).also { println("cold-start run $run: $it") } }
+        printTable("Cold start over $runs runs", results, loadBefore, loadAverage())
+        if (budget != null) {
+            val ready = median(results.map { it.getValue(READY) }.sorted())
+            assertTrue(ready <= budget, "Studio was usable after a median of $ready ms, over the $budget ms budget")
+        }
+    }
 
+    private fun compareAotCache(runs: Int, classpath: String, budget: Long?) {
+        val work = Files.createTempDirectory("cold-start-aot").toFile()
+        try {
+            val jars = jarOnlyClasspath(classpath, File(work, "jars"))
+            val cache = File(work, "cold-start.aot")
+            // Adapter and stub caching stay off, as in deck/packaging/train-aot-cache.sh: with
+            // JetBrains Runtime 25 the cached adapters print link warnings on every launch.
+            val training = listOf(
+                "-XX:AOTCacheOutput=${cache.path}", "-XX:+UnlockDiagnosticVMOptions",
+                "-XX:-AOTAdapterCaching", "-XX:-AOTStubCaching",
+            )
+            val trainingStart = System.nanoTime()
+            // The training run prints "Skipping" warnings for the classes the cache cannot hold
+            // (JFR events, proxies, classes that fail verification): those are expected.
+            runOnce(0, jars, training)
+            assertTrue(cache.isFile && cache.length() > 0, "The training run did not write $cache")
+            println(
+                "AOT cache trained in ${(System.nanoTime() - trainingStart) / 1_000_000} ms: " +
+                    "${cache.length() / (1024 * 1024)} MiB",
+            )
+            val loadBefore = loadAverage()
+            val off = mutableListOf<Map<String, Long>>()
+            val on = mutableListOf<Map<String, Long>>()
+            for (run in 1..runs) {
+                off += runOnce(run, jars, listOf("-XX:AOTMode=off")).also { println("cold-start run $run, no cache: $it") }
+                on += runOnce(run, jars, listOf("-XX:AOTCache=${cache.path}", "-XX:AOTMode=on"), failOnAotWarning = true)
+                    .also { println("cold-start run $run, AOT cache: $it") }
+            }
+            val loadAfter = loadAverage()
+            printTable("Without the AOT cache, $runs runs", off, loadBefore, loadAfter)
+            printTable("With the AOT cache, $runs runs", on, loadBefore, loadAfter)
+            println()
+            println("| Phase (ms after JVM start) | Median, no cache | Median, AOT cache | Change |")
+            println("|---|---:|---:|---:|")
+            for (phase in PHASES) {
+                val before = off.mapNotNull { it[phase] }.sorted().takeIf { it.isNotEmpty() }?.let(::median) ?: continue
+                val after = on.mapNotNull { it[phase] }.sorted().takeIf { it.isNotEmpty() }?.let(::median) ?: continue
+                val change = if (before == 0L) "" else "%+.1f%%".format(100.0 * (after - before) / before)
+                println("| $phase | $before | $after | $change |")
+            }
+            if (budget != null) {
+                val ready = median(on.map { it.getValue(READY) }.sorted())
+                assertTrue(ready <= budget, "Studio was usable after a median of $ready ms with the cache, over the $budget ms budget")
+            }
+        } finally {
+            work.deleteRecursively()
+        }
+    }
+
+    private fun printTable(title: String, results: List<Map<String, Long>>, loadBefore: Double, loadAfter: Double) {
         println()
-        println("Cold start over $runs runs; 1-minute load average ${"%.2f".format(loadBefore)} before, ${"%.2f".format(loadAfter)} after")
+        println("$title; 1-minute load average ${"%.2f".format(loadBefore)} before, ${"%.2f".format(loadAfter)} after")
         println("| Phase (ms after JVM start) | Median | Min | Max |")
         println("|---|---:|---:|---:|")
         for (phase in PHASES) {
@@ -47,14 +116,39 @@ class ColdStartSpectreTest {
             if (values.isEmpty()) continue
             println("| $phase | ${median(values)} | ${values.first()} | ${values.last()} |")
         }
-        val budget = System.getProperty(BUDGET_PROPERTY)?.toLongOrNull()
-        if (budget != null) {
-            val ready = median(results.map { it.getValue(READY) }.sorted())
-            assertTrue(ready <= budget, "Studio was usable after a median of $ready ms, over the $budget ms budget")
-        }
     }
 
-    private fun runOnce(run: Int): Map<String, Long> {
+    /** The JDK AOT cache accepts only jars on the class path, so this packs each folder into a jar. */
+    private fun jarOnlyClasspath(classpath: String, dir: File): String {
+        dir.mkdirs()
+        return classpath.split(File.pathSeparator).filter { it.isNotBlank() }.mapIndexedNotNull { index, entry ->
+            val file = File(entry)
+            when {
+                file.isDirectory -> {
+                    val files = file.walkTopDown().filter { it.isFile }.toList()
+                    if (files.isEmpty()) return@mapIndexedNotNull null
+                    val jar = File(dir, "$index-${file.name}.jar")
+                    JarOutputStream(jar.outputStream().buffered()).use { out ->
+                        for (child in files) {
+                            out.putNextEntry(JarEntry(child.relativeTo(file).invariantSeparatorsPath))
+                            child.inputStream().use { it.copyTo(out) }
+                            out.closeEntry()
+                        }
+                    }
+                    jar.path
+                }
+                file.isFile -> file.path
+                else -> null
+            }
+        }.joinToString(File.pathSeparator)
+    }
+
+    private fun runOnce(
+        run: Int,
+        classpath: String,
+        extraJvmArgs: List<String> = emptyList(),
+        failOnAotWarning: Boolean = false,
+    ): Map<String, Long> {
         val root = Files.createTempDirectory("cold-start").toFile()
         try {
             File(root, "settings.gradle.kts").writeText("// Marks the workspace root.\n")
@@ -63,7 +157,7 @@ class ColdStartSpectreTest {
             File(source, "$DECK.deck.json").copyTo(File(decks, "$DECK.deck.json"))
             File(source, "$DECK.assets").takeIf { it.isDirectory }?.copyRecursively(File(decks, "$DECK.assets"))
             val output = File(root, "scenario-output.txt")
-            val process = ProcessBuilder(command(root, decks, run)).directory(root)
+            val process = ProcessBuilder(command(root, decks, run, classpath, extraJvmArgs)).directory(root)
                 .redirectErrorStream(true).redirectOutput(output).start()
             try {
                 val finished = process.waitFor(180L, TimeUnit.SECONDS)
@@ -71,6 +165,10 @@ class ColdStartSpectreTest {
                 if (!finished) fail("Run $run did not finish.\n${log.takeLast(LOG_TAIL)}")
                 val line = log.lines().firstOrNull { it.startsWith(ColdStartScenario.LINE_PREFIX) }
                     ?: fail("Run $run printed no marks (exit ${process.exitValue()}).\n${log.takeLast(LOG_TAIL)}")
+                if (failOnAotWarning) {
+                    val warnings = log.lines().filter { AOT_WARNING.containsMatchIn(it) }
+                    if (warnings.isNotEmpty()) fail("Run $run printed AOT warnings:\n${warnings.take(20).joinToString("\n")}")
+                }
                 val marks = line.removePrefix(ColdStartScenario.LINE_PREFIX).split(",").associate {
                     val (name, ms) = it.split("=")
                     name to ms.toLong()
@@ -86,9 +184,7 @@ class ColdStartSpectreTest {
         }
     }
 
-    private fun command(root: File, decks: File, run: Int): List<String> {
-        val classpath = System.getProperty("ciacola.spectre.childClasspath")?.takeIf { it.isNotBlank() }
-            ?: fail("ciacola.spectre.childClasspath is not set: run this test with ./gradlew :deck:spectreTest")
+    private fun command(root: File, decks: File, run: Int, classpath: String, extraJvmArgs: List<String>): List<String> {
         val java = ProcessHandle.current().info().command().orElseGet { File(System.getProperty("java.home"), "bin/java").path }
         val jfr = System.getProperty(JFR_PROPERTY)?.takeIf { it.isNotBlank() }?.let { dir ->
             File(dir).mkdirs()
@@ -96,6 +192,7 @@ class ColdStartSpectreTest {
         }
         return listOfNotNull(
             java, "-Xmx3g", "-XX:+ExplicitGCInvokesConcurrent", jfr,
+            *extraJvmArgs.toTypedArray(),
             "-Djava.awt.headless=false", "-Dapple.awt.UIElement=true",
             "-Duser.dir=${root.path}", "-Dciacola.home.dir=${File(root, "home").path}",
             "-Dciacola.decks.dir=${decks.path}", "-Dciacola.deck=$DECK", "-Dciacola.cli.server=false",
@@ -113,6 +210,8 @@ class ColdStartSpectreTest {
         const val RUNS_PROPERTY = "ciacola.coldStart.runs"
         const val BUDGET_PROPERTY = "ciacola.coldStart.budgetMs"
         const val JFR_PROPERTY = "ciacola.coldStart.jfrDir"
+        const val AOT_PROPERTY = "ciacola.coldStart.aot"
+        val AOT_WARNING = Regex("""\[(warning|error)\]\[(aot|cds)""")
         const val DECK = "jewel-talk-2024"
         const val SAMPLE_DECKS_DIR = "src/desktopMain/resources/decks"
         const val READY = "studio-usable"

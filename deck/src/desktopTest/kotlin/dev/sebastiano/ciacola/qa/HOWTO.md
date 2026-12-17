@@ -106,6 +106,9 @@ load average. The times depend on the machine's load, so the test checks a budge
 # Optional: -Pciacola.coldStart.budgetMs=6000 fails over that median; -Pciacola.coldStart.jfrDir=<dir> records JFR.
 ```
 
+Add `-Pciacola.coldStart.aot=compare` to measure the JDK AOT cache. The test trains a cache with one
+run, then alternates a run without it and a run with it, and prints both tables and the change.
+
 ## 4. Where evidence and findings land
 
 `$QA` defaults to `build/qa` (override with `CIACOLA_QA_ROOT` or `-Dciacola.qa.root=...`):

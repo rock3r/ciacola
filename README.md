@@ -30,10 +30,12 @@ For live Kotlin specimen editing without restarting the app:
 ./gradlew :deck:reload               # applies current source changes
 ```
 
-### Smooth first transitions
+### Faster start and smooth first transitions
 
-The first time a run plays a kind of transition or specimen, the JVM loads and links its code
-inside one frame, and the motion stutters. A JDK AOT cache removes most of this work.
+A JDK AOT cache ([JEP 483](https://openjdk.org/jeps/483) and [JEP 514](https://openjdk.org/jeps/514))
+holds classes that are already loaded and linked. With it, Studio starts faster. Without it, the
+first time a run plays a kind of transition or specimen, the JVM also loads and links that code
+inside one frame, and the motion stutters.
 
 The app packages ship with an AOT cache. The build trains it on the AOT coverage deck
 ([`docs/decks/aot-coverage.deck.json`](docs/decks/aot-coverage.deck.json)), which plays every kind
@@ -41,18 +43,31 @@ of node, build, transition and specimen. So the cache also helps decks it never 
 not need to train anything before you present from a packaged app. It makes the first transitions
 much smoother, but not perfectly smooth: see [Releasing](docs/RELEASING.md) for the measurements.
 
-`:deck:run` can use the same kind of cache. Train it once, then run as usual:
+`:deck:run` keeps its own cache in `deck/build/aot/run`, and you do not need to do anything:
+
+- When no cache matches the current build, the run starts without one and records one. The JVM
+  writes it when you quit the app, which takes a few seconds more.
+- The next run with the same build uses the cache.
+- A change to any jar on the class path, to the JVM options or to the runtime makes the cache stale.
+  The next run then records a new one.
+
+Gradle checks that the cache matches before it starts the app. JetBrains Runtime 25.0.4.1 also checks
+it, but 25.0.3 does not: it runs the old classes from a stale cache. A missing or stale cache never
+stops the app and never prints an error. Add `-Pciacola.aot.run=false` to run without the cache.
+
+In the opt-in `ColdStartSpectreTest` (see below), the cache made Studio usable after a median of
+3.7 s instead of 5.2 s.
+
+To also cover the first transitions of every deck, record the cache with the coverage deck instead:
 
 ```shell
 ./gradlew :deck:trainRunAotCache            # steps through the coverage deck, then quits
 ./gradlew :deck:run -Pciacola.deck=<id>      # uses build/aot/run/ciacola.aot
 ```
 
-The training run takes a few minutes and opens a window. Train again after you change code: when
-the cache no longer matches the jars, the JVM prints an error about it and starts without it.
-To train on one deck instead, add `-Pciacola.aot.deck=<id>`, and for a deck outside the repository
-also `-Pciacola.decks.dir=<folder>`. The training run works on a copy of the decks folder, and it
-fails if it cannot find or load the deck.
+The training run takes a few minutes and opens a window. To train on one deck instead, add
+`-Pciacola.aot.deck=<id>`, and for a deck outside the repository also `-Pciacola.decks.dir=<folder>`.
+The training run works on a copy of the decks folder, and it fails if it cannot find or load the deck.
 
 ### App log
 
