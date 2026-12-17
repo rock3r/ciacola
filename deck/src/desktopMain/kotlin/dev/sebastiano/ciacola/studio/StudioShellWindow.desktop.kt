@@ -259,6 +259,7 @@ internal fun StudioShell(
                 // Opaque shell paint: the panel colour behind authoring chrome, black behind the stage
                 // while presenting, so no light window paint ever bleeds through as a 1px stage edge.
                 .background(studioShellBackground(chromeVisible, chromeBackground))
+                .onFocusChanged { workspace.shellHasFocus = it.hasFocus }
                 .onPreviewKeyEvent { ev ->
                     // Tab moves the keyboard on purpose: Studio must not pull it back to the stage.
                     if (ev.key == Key.Tab && ev.type == KeyEventType.KeyDown) workspace.userFocusMoveCount++

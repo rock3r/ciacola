@@ -396,7 +396,11 @@ internal fun rememberMainTimelineWindow(
     SideEffect {
         timelineWindowHolder = timelineWindow
         studioWorkspace.timelineWindow = timelineWindow
-        timelineWindow.suppressFocusRecoveryProvider = { isAnyTextInputActive() || studioWorkspace.chromeHasFocus }
+        // Focus that left the timeline for another control of the shell (the App Bar, the warm-up
+        // notice, a banner) stays there: the recovery is only for focus that went nowhere.
+        timelineWindow.suppressFocusRecoveryProvider = {
+            isAnyTextInputActive() || studioWorkspace.chromeHasFocus || studioWorkspace.shellHasFocus
+        }
     }
     return timelineWindow
 }

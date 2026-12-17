@@ -241,6 +241,14 @@ class StudioWorkspaceController(
     /** `true` while focus sits on Studio chrome (App Bar, Issues dock) outside the timeline. */
     var chromeHasFocus: Boolean by mutableStateOf(false)
 
+    /**
+     * `true` while any control in the Studio shell holds the keyboard: the App Bar, a banner, the
+     * warm-up notice, the timeline or the stage. The shell writes it as focus moves, not after the
+     * next composition, so the timeline's focus recovery never takes the keyboard from a control
+     * that Tab just reached outside the timeline.
+     */
+    var shellHasFocus: Boolean by mutableStateOf(false)
+
     /** Which parts of the Story window hold keyboard focus, for the playhead keys' scope ([PlayheadKeyScope]). */
     val focusRegions: StudioFocusRegionTracker = StudioFocusRegionTracker()
 
