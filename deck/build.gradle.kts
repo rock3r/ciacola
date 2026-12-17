@@ -5,6 +5,7 @@ import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
 import io.github.fourlastor.construo.task.windows.ReplaceWinIconTask
 import java.net.URI
+import java.time.Instant
 import java.security.MessageDigest
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 
@@ -951,6 +952,32 @@ fun powerShellOrScript(spec: PackagingTarget, script: RegularFile): List<String>
         listOf(script.asFile.absolutePath)
     }
 
+// The JDK AOT cache records the size and modification time of each jar on the class path, and
+// the JVM rejects the cache when either differs. These keep the shipped jars' times exact.
+object JarTimes {
+    fun roundToEvenSeconds(dir: File) {
+        dir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().forEach { jar ->
+            val rounded = jar.lastModified() / 2000 * 2000
+            check(jar.setLastModified(rounded)) { "Cannot set the modification time of $jar" }
+            println("AOT training jar ${jar.name}: ${jar.length()} bytes, modified ${Instant.ofEpochMilli(rounded)}")
+        }
+    }
+
+    /** Gives each jar in [toDir] the modification time of the jar with the same name and bytes in [fromDir]. */
+    fun copy(fromDir: File, toDir: File) {
+        val jars = fromDir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty()
+        check(jars.isNotEmpty()) { "No jar in $fromDir" }
+        jars.forEach { source ->
+            val target = toDir.resolve(source.name)
+            check(target.isFile) { "The app bundle has no ${source.name} in $toDir" }
+            check(source.readBytes().contentEquals(target.readBytes())) {
+                "${target.name} in the app bundle differs from the jar that the AOT cache was trained on"
+            }
+            check(target.setLastModified(source.lastModified())) { "Cannot set the modification time of $target" }
+        }
+    }
+}
+
 // rcedit writes a complete .ico into the Windows launcher. Pinned by SHA-256, taken from the
 // official v2.0.0 release asset.
 val rceditVersion = "v2.0.0"
@@ -1104,10 +1131,23 @@ packagingTargets.forEach { spec ->
             aotCoverageDeckDir.get().asFile.absolutePath,
         )
         commandLine(powerShellOrScript(spec, script) + arguments)
+        // The AOT cache records the modification time of each jar, and the JVM rejects the cache
+        // when a jar's time differs. Zip entries keep that time as a DOS time, which has 2-second
+        // steps, and some tools (ditto, for example) restore only the DOS time. So round the jar
+        // times down to an even second before training: then every unzip tool restores them exactly.
+        val roastDirFile = roastDir.get().asFile
+        doFirst { JarTimes.roundToEvenSeconds(roastDirFile) }
     }
 
     tasks.matching { it.name == "package$cap" }.configureEach {
         dependsOn(trainAotCache)
+        if (spec.os == PackagingOs.MACOS) {
+            // buildMacAppBundle copies the jar into the bundle with a new modification time, so
+            // give it back the time of the jar that the cache was trained on.
+            val roastDirFile = roastDir.get().asFile
+            val bundleMacOsDir = layout.buildDirectory.dir("construo/${spec.name}/Ciacola.app/Contents/MacOS").get().asFile
+            doFirst { JarTimes.copy(roastDirFile, bundleMacOsDir) }
+        }
     }
 
     val verifyPackage = tasks.register<Exec>("verify${cap}Package") {
