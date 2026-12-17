@@ -82,6 +82,15 @@ interface GoogleFontsPickerSource {
         get() = null
 
     /**
+     * Prepares the network for the first family download of [prepare], [prepareFamilies] or
+     * [previewFaces], with no request: it builds the HTTP client of the font cache, so that download
+     * does not wait for it. This is not the client of [previews], which has a shorter connect
+     * timeout. Only the first call does anything, and a failure is logged, not thrown. A font sheet
+     * calls it when it opens. Blocks: call it off the UI thread. The default does nothing.
+     */
+    fun warmUpDownloads() = Unit
+
+    /**
      * Gets every family in [families] (downloading what is not in the cache) and copies them into
      * the deck, without changing the document. Blocks: call it off the UI thread. Throws
      * [GoogleFontsException] when one fails; nothing is left in the deck folder then. The default
@@ -121,6 +130,7 @@ class DeckGoogleFontsPickerSource(
         if (cacheDir == null) GoogleFontsCache(source) else GoogleFontsCache(source, cacheDir)
     }
     private val embedder by lazy { GoogleFontEmbedder(cache) }
+    private val downloadsWarmUp = GoogleFontsWarmUp("the font downloads") { transport.warmUp() }
 
     override val previewFontsDir: Path
         get() = cache.fontsDir.parent
@@ -128,6 +138,8 @@ class DeckGoogleFontsPickerSource(
     override val previews: GoogleFontPreviews by lazy {
         if (cacheDir == null) GoogleFontPreviews.shared else GoogleFontPreviews(GoogleFontPreviewSubsetSource(transport), cacheDir)
     }
+
+    override fun warmUpDownloads() = downloadsWarmUp.run()
 
     override fun search(text: String, declaredFamilies: List<String>, limit: Int): List<GoogleFontFamily> =
         searchCatalog(catalog, text, declaredFamilies, limit)

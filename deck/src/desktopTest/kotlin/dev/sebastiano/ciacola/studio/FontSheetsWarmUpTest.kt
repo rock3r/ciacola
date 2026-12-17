@@ -7,16 +7,11 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
-import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalogResource
 import dev.sebastiano.ciacola.core.fonts.google.DeckGoogleFontsPickerSource
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontPreviewSubsetSource
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontPreviews
-import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsException
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
-import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsProgress
 import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsTransport
-import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
@@ -32,36 +27,43 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Opening the Browse Google Fonts or the Pair Fonts sheet prepares the Google Fonts preview
- * downloads, as the Font cycle popup does: once for a previews store, and off the UI thread. A fake
- * source stands in for the network, so no test downloads anything.
+ * Opening a font sheet prepares the downloads that the sheet needs: once, and off the UI thread.
+ * Browse Google Fonts warms up the preview downloads, as the Font cycle popup does. Pair Fonts
+ * warms up the font cache's downloads, which fetch its candidate families. The real picker source
+ * runs over fake transports, so no test reaches the network.
  */
 @OptIn(ExperimentalTestApi::class)
 class FontSheetsWarmUpTest {
 
-    /** The offline catalog, with previews whose transport records the thread of each warm-up and is offline. */
-    private class WarmUpRecordingSource : GoogleFontsPickerSource {
+    /** An offline transport that records the thread of each warm-up. */
+    private class RecordingTransport : GoogleFontsTransport {
         val warmUpThreads: MutableList<Thread> = Collections.synchronizedList(mutableListOf())
 
-        private val transport = object : GoogleFontsTransport {
-            override fun get(url: String, maxBytes: Long): ByteArray = throw java.io.IOException("offline")
+        override fun get(url: String, maxBytes: Long): ByteArray = throw java.io.IOException("offline")
 
-            override fun warmUp() {
-                warmUpThreads += Thread.currentThread()
-            }
+        override fun warmUp() {
+            warmUpThreads += Thread.currentThread()
         }
+    }
 
-        override val previews = GoogleFontPreviews(GoogleFontPreviewSubsetSource(transport), Files.createTempDirectory("font-sheets-warm-up"))
-
-        override fun search(text: String, declaredFamilies: List<String>, limit: Int) =
-            DeckGoogleFontsPickerSource.searchCatalog(GoogleFontsCatalogResource.catalog, text, declaredFamilies, limit)
-
-        override fun isDownloaded(family: GoogleFontFamily) = false
-
-        override fun isOffline() = false
-
-        override fun prepare(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamily =
-            throw GoogleFontsException(GoogleFontsException.Reason.Rejected, "No downloads in this test.")
+    /**
+     * The real picker source with [cacheTransport] under its font cache, and previews over
+     * [previewsTransport], so a test can tell which of the two a sheet warmed up.
+     */
+    private class Transports {
+        val cacheTransport = RecordingTransport()
+        val previewsTransport = RecordingTransport()
+        private val deck = DeckGoogleFontsPickerSource(
+            location = { null },
+            transport = cacheTransport,
+            cacheDir = Files.createTempDirectory("font-sheets-warm-up-cache"),
+        )
+        val source: GoogleFontsPickerSource = object : GoogleFontsPickerSource by deck {
+            override val previews = GoogleFontPreviews(
+                GoogleFontPreviewSubsetSource(previewsTransport),
+                Files.createTempDirectory("font-sheets-warm-up-previews"),
+            )
+        }
     }
 
     private fun workspace(source: GoogleFontsPickerSource): StudioWorkspaceController {
@@ -76,35 +78,44 @@ class FontSheetsWarmUpTest {
         )
     }
 
-    /** Opens a sheet with [open] twice, closing it in between, and checks that the previews warmed up once, off the UI thread. */
-    private fun ComposeUiTest.assertOpeningTwiceWarmsUpOnce(open: StudioFontSheets.() -> Unit) {
-        val source = WarmUpRecordingSource()
-        val ws = workspace(source)
+    /**
+     * Opens a sheet with [open] twice, closing it in between. Checks that [warmed] picks the
+     * transport that warmed up once, off the UI thread, and that the other transport did not.
+     */
+    private fun ComposeUiTest.assertOpeningTwiceWarmsUpOnce(
+        warmed: (Transports) -> RecordingTransport,
+        open: StudioFontSheets.() -> Unit,
+    ) {
+        val transports = Transports()
+        val ws = workspace(transports.source)
         setContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(1_000.dp, 700.dp)) { StudioFontSheetHost(ws.fontSheets) }
             }
         }
         val uiThread = runOnUiThread { Thread.currentThread() }
+        val expected = warmed(transports)
+        val other = if (expected === transports.cacheTransport) transports.previewsTransport else transports.cacheTransport
 
         runOnIdle { ws.fontSheets.open() }
-        waitUntil(timeoutMillis = 5_000) { source.warmUpThreads.isNotEmpty() }
+        waitUntil(timeoutMillis = 5_000) { expected.warmUpThreads.isNotEmpty() }
         runOnIdle { ws.fontSheets.close() }
         waitForIdle()
         runOnIdle { ws.fontSheets.open() }
         waitForIdle()
 
-        assertEquals(1, source.warmUpThreads.size, "The warm-up runs once for a previews store.")
-        assertTrue(source.warmUpThreads.single() !== uiThread, "The warm-up ran on the UI thread.")
+        assertEquals(1, expected.warmUpThreads.size, "The warm-up runs once for a source.")
+        assertTrue(expected.warmUpThreads.single() !== uiThread, "The warm-up ran on the UI thread.")
+        assertTrue(other.warmUpThreads.isEmpty(), "The sheet warmed up a transport it does not use.")
     }
 
     @Test
     fun `opening Browse Google Fonts warms up the preview downloads once, off the UI thread`() = runComposeUiTest {
-        assertOpeningTwiceWarmsUpOnce { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
+        assertOpeningTwiceWarmsUpOnce({ it.previewsTransport }) { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
     }
 
     @Test
-    fun `opening Pair Fonts warms up the preview downloads once, off the UI thread`() = runComposeUiTest {
-        assertOpeningTwiceWarmsUpOnce { pairFonts(FontSheetTarget(pairRole = null)) }
+    fun `opening Pair Fonts warms up the font cache downloads once, off the UI thread`() = runComposeUiTest {
+        assertOpeningTwiceWarmsUpOnce({ it.cacheTransport }) { pairFonts(FontSheetTarget(pairRole = null)) }
     }
 }

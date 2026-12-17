@@ -9,7 +9,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Image
 import org.slf4j.LoggerFactory
@@ -65,17 +64,14 @@ class GoogleFontPreviews(
     private val failedAt = ConcurrentHashMap<String, Long>()
     private val unavailable = ConcurrentHashMap.newKeySet<String>()
     private val locks = ConcurrentHashMap<String, Any>()
-    private val warmedUp = AtomicBoolean(false)
+    private val warmUpOnce = GoogleFontsWarmUp("the preview downloads") { subsets.warmUp() }
 
     /**
      * Prepares the network for the first [load], with no request: it builds the HTTP client, so
      * the first preview does not wait for it. Only the first call does anything. A font browser
      * calls it when it opens. Blocks: call it off the UI thread.
      */
-    fun warmUp() {
-        if (!warmedUp.compareAndSet(false, true)) return
-        runCatching { subsets.warmUp() }.onFailure { logger.debug("Could not prepare the preview downloads: {}", it.message) }
-    }
+    fun warmUp() = warmUpOnce.run()
 
     /** The preview of [family] when it is in memory. Cheap: safe to call during composition. */
     fun memoryCached(family: GoogleFontFamily): GoogleFontPreview? {
