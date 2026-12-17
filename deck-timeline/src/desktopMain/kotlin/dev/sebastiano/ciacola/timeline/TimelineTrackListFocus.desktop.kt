@@ -11,6 +11,9 @@ import androidx.compose.ui.input.key.key
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
+import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.observedShortcuts
 import kotlinx.coroutines.flow.first
 
 /**
@@ -41,21 +44,27 @@ internal fun List<TimelineTrackRow>.indexOfSelectedRow(
 }
 
 /**
- * Makes the track list one Tab stop (#510). Its highlighted row follows the selection: the list's own
- * `Up` / `Down` bindings ([StudioActions.TimelineNextTrack]) select the next row and move the highlight
- * with it, and `Enter` does what a click on the highlighted row does. The other keys a focused row had
- * stay with the keymap: `Space` plays and pauses ([trackRowSpaceBinding]), and `Left`, `Right`, `Home`
- * and `End` move the playhead. Apply it after those bindings, so they come first in the chain.
+ * Makes the track list one Tab stop (#510). Its highlighted row follows the selection: `Up` / `Down`
+ * ([StudioActions.TimelineNextTrack], [StudioActions.TimelinePreviousTrack]) call [onStepRow] to select
+ * the next or previous row and move the highlight with it, and `Enter` does what a click on the
+ * highlighted row does. `Space` plays and pauses ([StudioActions.PlayPause]), and `Left`, `Right`,
+ * `Home` and `End` move the playhead through the outer keymap bindings.
+ *
+ * These keymap bindings act only while the list itself holds focus ([RovingFocusState.hasFocus]), not
+ * while a control inside it does: a focused "Clear search" button keeps `Space`, and the window's own
+ * `Space` does not take it either. `Up` and `Down` are also off while [textInputHasFocus].
  */
 internal fun Modifier.trackListFocusGroup(
     controller: DocumentTimelineController,
     roving: RovingFocusState,
     rows: List<TimelineTrackRow>,
     refs: Map<String, DocumentTimelineTrackRef>,
+    textInputHasFocus: Boolean,
+    onStepRow: (delta: Int) -> Unit,
     /** The keys of [rows], worked out once per change of the rows. */
     rowKeys: List<String> = rows.map { it.trackId },
 ): Modifier = this
-    .trackRowSpaceBinding(controller)
+    .observedShortcuts(TrackListBindings, TrackListKeys(controller, roving, textInputHasFocus, onStepRow))
     .rovingFocusGroup(
         state = roving,
         count = rows.size,
@@ -71,6 +80,30 @@ internal fun Modifier.trackListFocusGroup(
         val row = rows.getOrNull(index) ?: return@rovingFocusGroup
         controller.activateTrackRow(row, refs[row.trackId])
     }
+
+/**
+ * The inputs of the track list's keymap bindings. The bindings read [RovingFocusState.hasFocus] in
+ * their nodes, so a focus change inside the list does not recompose it.
+ */
+private data class TrackListKeys(
+    val controller: DocumentTimelineController,
+    val roving: RovingFocusState,
+    val textInputHasFocus: Boolean,
+    val onStepRow: (delta: Int) -> Unit,
+) {
+    /** The list itself holds focus, not a control inside it. */
+    val listFocused: Boolean get() = roving.hasFocus
+}
+
+private val TrackListBindings: List<ObservedShortcut<TrackListKeys>> = listOf(
+    ObservedShortcut(StudioActions.TimelineNextTrack, enabled = { it.listFocused && !it.textInputHasFocus }) { it.onStepRow(+1) },
+    ObservedShortcut(StudioActions.TimelinePreviousTrack, enabled = { it.listFocused && !it.textInputHasFocus }) { it.onStepRow(-1) },
+    // While a control inside the list has focus, the disabled binding also hides the outer `Space`
+    // bindings, so the control gets the key.
+    ObservedShortcut(StudioActions.PlayPause, blocksOuterBindings = { true }, enabled = { it.listFocused }) {
+        it.controller.togglePlayback()
+    },
+)
 
 /**
  * Scrolls the highlighted row fully into view while the track list holds focus: when Tab brings focus

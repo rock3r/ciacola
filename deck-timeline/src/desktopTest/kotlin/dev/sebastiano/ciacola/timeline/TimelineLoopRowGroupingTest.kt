@@ -27,10 +27,13 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.input.key.Key
+import kotlin.test.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -78,12 +81,12 @@ class TimelineLoopRowGroupingTest {
         val controller = TimelineFixtures.controller(deck())
         controller.setTrackFilter(TimelineTrackFilterMode.AllSlides)
         controller.updatePresentedLocation("s${scene + 1}", scene, 0)
-        val content: @androidx.compose.runtime.Composable () -> Unit = {
+        val panel: @Composable () -> Unit = {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(1_100.dp, 320.dp)) { DocumentTimelineStudioPanel(controller = controller, showInlineInspector = false) }
             }
         }
-        if (keymap) setKeymapContent(content) else setContent(content)
+        if (keymap) setKeymapContent(panel) else setContent(panel)
         waitForIdle()
         return controller
     }
@@ -136,6 +139,44 @@ class TimelineLoopRowGroupingTest {
         clear.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals("", controller.trackSearchQuery)
+    }
+
+    @Test
+    fun `Space on a focused Clear search button clears the search and does not play`() = runComposeUiTest {
+        val controller = showAll(scene = 1, keymap = true)
+        controller.trackSearchQuery = "Wave"
+        waitForIdle()
+        val clear = onNodeWithTag("ciacola-doc-timeline-no-tracks-clear-search", useUnmergedTree = true)
+        clear.requestFocus()
+        waitForIdle()
+        clear.assertIsFocused()
+        val selection = controller.selection
+
+        // The track list's Up and Down select rows only while the list itself holds focus.
+        clear.performKeyInput { pressKey(Key.DirectionDown) }
+        waitForIdle()
+        assertEquals(selection, controller.selection, "Down on the button does not select a track")
+
+        clear.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertEquals("", controller.trackSearchQuery, "Space presses the focused button")
+        assertFalse(controller.isPlaying, "Space on the focused button does not play")
+    }
+
+    @Test
+    fun `Space on the focused track list still plays and pauses`() = runComposeUiTest {
+        val controller = showAll(scene = 1, keymap = true)
+        val tracks = onNodeWithTag("ciacola-doc-timeline-track-list", useUnmergedTree = true)
+        tracks.requestFocus()
+        waitForIdle()
+        tracks.assertIsFocused()
+        assertFalse(controller.isPlaying)
+        tracks.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertTrue(controller.isPlaying, "Space on the focused list plays")
+        tracks.performKeyInput { pressKey(Key.Spacebar) }
+        waitForIdle()
+        assertFalse(controller.isPlaying, "Space again pauses")
     }
 
     /** Saves light and dark shots of the All-scope list on slides 3 and 4 when `CIACOLA_SHOTS_DIR` is set. */
