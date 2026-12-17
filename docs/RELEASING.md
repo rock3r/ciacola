@@ -91,8 +91,25 @@ still works, but it starts more slowly. The `:deck:verify<Target>Package` task c
 a release: it unpacks the zip and launches the app with `-XX:AOTMode=on` (through
 `JAVA_TOOL_OPTIONS`), which makes the JVM stop if it cannot use the cache. The task unpacks with
 the tool a user would use: `ditto` on macOS, `unzip` on Linux, and the `tar.exe` that ships with
-Windows. On macOS, an unpacked app whose jar had a new modification time (set with `touch`) still
-started with the cache, so the cache does not depend on the extraction tool keeping file times.
+Windows. On macOS it unpacks the zip twice, in UTC and in the America/New_York time zone, and
+launches the New York copy too.
+
+The cache records the size and modification time of the app jar, and the JVM rejects the cache when
+either one changes. On Windows the JVM compares the time to 100 ns. So the build keeps the jar's time
+exact from training to the user's disk:
+
+- Before training, it rounds the jar's time down to an even second. A zip keeps a DOS time with
+  2-second steps, so every unzip tool can then restore the exact time.
+- On macOS, Construo copies the jar into `Ciacola.app` with a new time. The package task gives it
+  back the time of the trained jar.
+- A DOS time has no time zone, and `ditto` and Archive Utility read only that time, unless the entry
+  has the Info-ZIP 0x5855 field. The package task adds that field, with the UTC time, to every entry
+  of every zip (`buildSrc`, `ZipUnixTimes`). `unzip` and `bsdtar` read the UTC time from the 0x5455
+  field that Construo writes.
+
+Windows Explorer and PowerShell `Expand-Archive` probably read only the DOS time. This is not
+verified. If so, a Windows user outside UTC gets a jar with another time, and the app starts without
+the cache.
 
 Measured on an Apple silicon MacBook Pro, from process start until the first frame of the deck
 window (median of seven launches each, `deck/build/construo/verify` build):
@@ -141,7 +158,8 @@ The `:deck:checkPackagingHost<Target>` task stops the build early on any other m
 
 The task builds the unsigned app, trains the AOT cache, packages
 `deck/build/construo/dist/Ciacola-<platform>.zip`, and launches the unpacked app once to check it.
-The unpacked app stays in `deck/build/construo/verify/<target>/`.
+The unpacked app stays in `deck/build/construo/verify/<target>/` (on macOS, in its `utc` and
+`new-york` folders).
 
 The macOS targets need Xcode 26 or later to compile the app icon. On Linux without a display, run
 the task under `xvfb-run -a`.

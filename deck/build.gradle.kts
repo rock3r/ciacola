@@ -1,6 +1,7 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 import org.gradle.jvm.toolchain.JvmVendorSpec
+import dev.sebastiano.ciacola.build.ZipUnixTimes
 import io.github.fourlastor.construo.Target
 import io.github.fourlastor.construo.task.jvm.RoastTask
 import io.github.fourlastor.construo.task.windows.ReplaceWinIconTask
@@ -1148,6 +1149,12 @@ packagingTargets.forEach { spec ->
             val bundleMacOsDir = layout.buildDirectory.dir("construo/${spec.name}/Ciacola.app/Contents/MacOS").get().asFile
             doFirst { JarTimes.copy(roastDirFile, bundleMacOsDir) }
         }
+        // Construo's zip keeps the jar's time as a DOS time (local time, no time zone) and as a UTC
+        // time in the 0x5455 field. macOS ditto and Archive Utility read only the DOS time, so in
+        // another time zone than this build's the jar's time moves by hours and the JVM rejects the
+        // AOT cache. ditto reads the UTC time from its own 0x5855 field, so add that field.
+        val archiveFile = spec.archive().get().asFile
+        doLast { ZipUnixTimes.addUxFields(archiveFile.toPath()) }
     }
 
     val verifyPackage = tasks.register<Exec>("verify${cap}Package") {
@@ -1160,20 +1167,27 @@ packagingTargets.forEach { spec ->
         val unpackedPath = unpackedDir.get().asFile
         when (spec.os) {
             PackagingOs.MACOS -> {
+                val verifyScript = macosPackagingDir.file("verify-app-launch.sh").asFile.absolutePath
                 doFirst {
                     unpackedPath.deleteRecursively()
-                    unpackedPath.mkdirs()
                     // ditto restores the archive the way Finder does, including modification times.
-                    val exitCode = ProcessBuilder("ditto", "-x", "-k", archivePath, unpackedPath.absolutePath)
+                    // Unpack it in UTC, like the build, and in New York: the jar's time must not depend
+                    // on the time zone, or the JVM rejects the AOT cache.
+                    for ((timeZone, folder) in listOf("UTC" to "utc", "America/New_York" to "new-york")) {
+                        val target = unpackedPath.resolve(folder)
+                        target.mkdirs()
+                        val unpack = ProcessBuilder("ditto", "-x", "-k", archivePath, target.absolutePath).inheritIO()
+                        unpack.environment()["TZ"] = timeZone
+                        val exitCode = unpack.start().waitFor()
+                        check(exitCode == 0) { "ditto failed with exit code $exitCode" }
+                    }
+                    val launch = ProcessBuilder(verifyScript, unpackedPath.resolve("new-york/Ciacola.app").absolutePath)
                         .inheritIO()
                         .start()
                         .waitFor()
-                    check(exitCode == 0) { "ditto failed with exit code $exitCode" }
+                    check(launch == 0) { "The app unpacked in the America/New_York time zone did not launch (exit code $launch)" }
                 }
-                commandLine(
-                    macosPackagingDir.file("verify-app-launch.sh").asFile.absolutePath,
-                    unpackedPath.resolve("Ciacola.app").absolutePath,
-                )
+                commandLine(verifyScript, unpackedPath.resolve("utc/Ciacola.app").absolutePath)
             }
             PackagingOs.WINDOWS -> commandLine(
                 powerShellOrScript(spec, windowsPackagingDir.file("verify-launch.ps1")) +
