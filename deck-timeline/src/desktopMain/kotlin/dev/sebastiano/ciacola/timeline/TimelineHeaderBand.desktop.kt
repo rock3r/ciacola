@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.core.logging.StartupTrace
+import dev.sebastiano.ciacola.core.logging.StartupTrace.markFirstDraw
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ContextMenuState
@@ -262,6 +264,7 @@ internal fun TimelineHeaderBand(
         modifier = modifier
             .fillMaxWidth()
             .height(HEADER_BAND_HEIGHT)
+            .markFirstDraw(StartupTrace.TIMELINE_FIRST_FRAME)
             .background(colors.panelBackground)
             .clipToBounds()
             .timelineReplanCue(controller.replanCue, cueAccent, BEAT_TICK_HIT_WIDTH) { viewport.xForTime(it, surface) }

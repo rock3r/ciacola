@@ -7,16 +7,19 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
+import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationController
 import dev.sebastiano.ciacola.studio.StudioDeckSessionHolder
 import dev.sebastiano.ciacola.studio.StudioSafeExit
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.openInitialDeckSession
+import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveInitialDeckId
 import dev.sebastiano.ciacola.studio.studioSessionStore
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.concurrent.thread
 
 internal fun buildPdfExportStoryboard(frozenDoc: DeckDocument, stillConfig: DocumentRenderConfig): Storyboard =
     buildDocumentStoryboard(session = RenderSession.forStill(documentSnapshot = frozenDoc), config = stillConfig)
@@ -67,6 +70,21 @@ internal class StudioLaunch(
 
     /** Saves the deck and review comments before any exit, even while the Studio window is stuck. */
     val safeExit = StudioSafeExit(sessions, sessionNavigation = sessionNavigation)
+
+    /**
+     * Builds the first deck's font resolver on a background thread, while AWT and the first window
+     * start. Loading and parsing the deck's font files took 150 to 300 ms on the UI thread during the
+     * first composition. The shared resolver cache hands the result to the UI thread, which waits for
+     * the build that is already running instead of starting its own.
+     */
+    fun prewarmFontResolver() {
+        val document = initialSession.store.document
+        if (document.fonts.isEmpty()) return
+        val fontsDir = resolveDeckFontsDir(initialSession.source)
+        thread(name = "ciacola-font-resolver-prewarm", isDaemon = true) {
+            runCatching { createDocumentFontResolver(document, fontsDir) }
+        }
+    }
 
     companion object {
         fun resolve(workspaceRoot: Path, rootStoryboardDir: Path): StudioLaunch {

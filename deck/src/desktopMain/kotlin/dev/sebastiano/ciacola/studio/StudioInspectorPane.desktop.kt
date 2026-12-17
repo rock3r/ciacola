@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.core.logging.StartupTrace
+import dev.sebastiano.ciacola.core.logging.StartupTrace.markFirstDraw
 import dev.sebastiano.ciacola.ui.StudioTab
 import dev.sebastiano.ciacola.ui.StudioTabStrip
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
@@ -118,7 +120,8 @@ fun StudioUnifiedInspectorPane(
                 onMinimum = { workspace.setInspectorWidth(MIN_STUDIO_INSPECTOR_WIDTH_DP, splitterCue) },
                 onMaximum = { workspace.setInspectorWidth(MAX_STUDIO_INSPECTOR_WIDTH_DP, splitterCue) },
             )
-            .testTag("ciacola-studio-unified-inspector"),
+            .testTag("ciacola-studio-unified-inspector")
+            .markFirstDraw(StartupTrace.INSPECTOR_FIRST_FRAME),
     ) {
         StudioInspectorTabRow(
             activeTab = workspace.activeTab,

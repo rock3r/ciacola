@@ -72,7 +72,8 @@ As a last check, Studio masks credentials in every log line before it writes it,
 The default level is `INFO`. To raise it without rebuilding, set the `ciacola.log.level` system
 property or the `CIACOLA_LOG_LEVEL` environment variable to `TRACE`, `DEBUG`, `INFO`, `WARN` or
 `ERROR`. The system property wins when both are set. At `DEBUG`, the log also records each slide
-and beat change while presenting.
+and beat change while presenting, and the cold start phases (`Startup: <phase> at <n> ms after the
+JVM start`).
 
 ```shell
 ./gradlew :deck:run -Pciacola.log.level=DEBUG
