@@ -69,17 +69,35 @@ class DeliveryRestLayoutRenderTest {
         ImageIO.write(img, "png", File(dir, "$name.png"))
     }
 
-    private val configs = listOf(
-        "present" to DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFontsDirPath()),
-        "studio" to DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFontsDirPath(), isEditMode = true),
-        "small" to DocumentRenderConfig(baseDensity = 0.4f, fontsDir = bundledFontsDirPath(), isEditMode = true),
-        "retina" to DocumentRenderConfig(baseDensity = 2f, fontsDir = bundledFontsDirPath(), isEditMode = true),
+    private val bundledFonts = bundledFontsDirPath()
+
+    // One test per render configuration. Each renders 96 stages of 1920x1080, and the build's
+    // per-test limit applies to each one separately: as one test, all four took 96 s on a quiet
+    // machine and more than the 180 s limit on a busy one.
+    @Test
+    fun everyDeliveryRestsExactlyLikeTheWholeParagraphWhenPresenting() =
+        assertDeliveriesRestLikeTheWholeParagraph("present", DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFonts))
+
+    @Test
+    fun everyDeliveryRestsExactlyLikeTheWholeParagraphInStudio() = assertDeliveriesRestLikeTheWholeParagraph(
+        "studio",
+        DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFonts, isEditMode = true),
     )
 
     @Test
-    fun everyDeliveryRestsExactlyLikeTheWholeParagraph() {
+    fun everyDeliveryRestsExactlyLikeTheWholeParagraphOnASmallStage() = assertDeliveriesRestLikeTheWholeParagraph(
+        "small",
+        DocumentRenderConfig(baseDensity = 0.4f, fontsDir = bundledFonts, isEditMode = true),
+    )
+
+    @Test
+    fun everyDeliveryRestsExactlyLikeTheWholeParagraphOnARetinaStage() = assertDeliveriesRestLikeTheWholeParagraph(
+        "retina",
+        DocumentRenderConfig(baseDensity = 2f, fontsDir = bundledFonts, isEditMode = true),
+    )
+
+    private fun assertDeliveriesRestLikeTheWholeParagraph(tag: String, config: DocumentRenderConfig) {
         val failures = mutableListOf<String>()
-        for ((tag, config) in configs) {
         for (withSlide in listOf(false, true)) for (effect in listOf("zoom", "dissolve")) {
             for (case in cases) {
                 val frames = listOf(null, "paragraph", "word", "character").associateWith { by ->
@@ -91,21 +109,23 @@ class DeliveryRestLayoutRenderTest {
                         } else {
                             shots["end of build"] = h.seekSegment(h.valueStateIndex(0, 0), 1f)
                         }
-                        for ((label, frame) in shots) frame.save("$tag-$withSlide-${case.name}-$effect-${by ?: "object"}-$label")
                         shots
                     }
                 }
                 val objectRest = frames.getValue(null).getValue("rest")
+                val name = "$tag-$withSlide-${case.name}-$effect"
                 for ((by, shots) in frames) {
                     for ((label, frame) in shots) {
                         val diff = diffFrames(objectRest, frame, tolerance = 2)
                         if (diff.differingPixels > 0) {
                             failures += "$tag${if (withSlide) " with slide" else ""} ${case.name}, $effect by ${by ?: "object"} ($label): ${diff.differingPixels} px differ, max delta ${diff.maxChannelDelta}"
+                            // Only a failure needs pictures: writing all 768 frames as PNGs cost more than rendering them.
+                            objectRest.save("$name-object-rest")
+                            frame.save("$name-${by ?: "object"}-$label")
                         }
                     }
                 }
             }
-        }
         }
         assertTrue(failures.isEmpty(), failures.joinToString("\n"))
     }

@@ -198,13 +198,28 @@ class InsightsCredentialGateTest {
 
     @Test
     fun `the default runner stops a helper once presenting starts`() {
-        val started = System.nanoTime()
-        val output = DefaultInsightsCommandRunner.run(listOf("sh", "-c", "sleep 5"), 10_000L) {
-            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) > 200L
+        val pidFile = Files.createTempFile("ciacola-helper-", ".pid")
+        try {
+            // The helper would run for a minute, well inside the two-minute timeout. Only stopping it
+            // ends the run early: a runner that waited for it would return its exit code 0, and one
+            // that waited for the timeout would report a timeout. Neither outcome depends on how
+            // fast the machine starts or stops processes.
+            val script = "echo \$\$ > '$pidFile'; exec sleep 60"
+            val checks = AtomicInteger(0)
+            val output = DefaultInsightsCommandRunner.run(listOf("sh", "-c", script), 120_000L) {
+                // Presenting starts while the helper runs, after the runner has already polled once.
+                checks.incrementAndGet() >= 2 && Files.size(pidFile) > 0L
+            }
+            assertEquals(-1, output.exitCode)
+            assertEquals("Command stopped before it finished.", output.stderr)
+            val helperPid = Files.readString(pidFile).trim().toLong()
+            ProcessHandle.of(helperPid).ifPresent { helper ->
+                runCatching { helper.onExit().get(10, TimeUnit.SECONDS) }
+            }
+            assertFalse(ProcessHandle.of(helperPid).map { it.isAlive }.orElse(false), "The helper must not survive")
+        } finally {
+            Files.deleteIfExists(pidFile)
         }
-        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
-        assertEquals(-1, output.exitCode)
-        assertTrue(elapsedMs < 3_000L, "Helper should stop soon after presenting starts, took ${elapsedMs}ms")
     }
 
     @Test

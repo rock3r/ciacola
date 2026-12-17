@@ -24,6 +24,43 @@ import kotlinx.serialization.json.Json
 
 class ReviewStoreWatcherE2ETest {
 
+    /**
+     * Holds the cross-process queue lock for [dir] on another thread until [release]. A call that
+     * waits for the lock cannot return while [holding] is true, so reading [holding] right after a
+     * call proves that the call did not wait. Unlike a time limit, this holds however slowly a busy
+     * machine runs the test.
+     */
+    private class QueueLockHolder(dir: java.nio.file.Path) {
+        private val acquired = CountDownLatch(1)
+        private val released = CountDownLatch(1)
+
+        @Volatile
+        var holding: Boolean = false
+            private set
+
+        private val thread = Thread {
+            ReviewQueueFile.withLock(dir) {
+                holding = true
+                acquired.countDown()
+                released.await(60, TimeUnit.SECONDS)
+                // Still inside the lock: whatever waited for it is still waiting.
+                holding = false
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+        init {
+            check(acquired.await(60, TimeUnit.SECONDS)) { "The holder never got the queue lock" }
+        }
+
+        fun release() {
+            released.countDown()
+            thread.join(60_000)
+        }
+    }
+
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -299,16 +336,7 @@ class ReviewStoreWatcherE2ETest {
             assertEquals(setOf("rc-1", "rc-2"), store.claimedIds.toList().toSet())
 
             // Hold cross-process queue file lock on another thread while invoking UI-click mutations.
-            val lockAcquired = CountDownLatch(1)
-            val releaseLock = CountDownLatch(1)
-            val holder = Thread {
-                ReviewQueueFile.withLock(storyboardDir) {
-                    lockAcquired.countDown()
-                    releaseLock.await(5, TimeUnit.SECONDS)
-                }
-            }
-            holder.start()
-            assertTrue(lockAcquired.await(5, TimeUnit.SECONDS))
+            val holder = QueueLockHolder(storyboardDir)
 
             val startNanos = System.nanoTime()
             store.deleteComment("rc-1")
@@ -317,14 +345,13 @@ class ReviewStoreWatcherE2ETest {
             val callerElapsedMs = (System.nanoTime() - startNanos) / 1_000_000.0
             println("[E2E-LATENCY] nonblocking-ui-mutations=${"%.2f".format(callerElapsedMs)} ms")
             assertTrue(
-                callerElapsedMs < 100.0,
-                "UI click mutations must return immediately without blocking on file lock, took ${callerElapsedMs}ms",
+                holder.holding,
+                "UI click mutations must return without waiting for the file lock, took ${callerElapsedMs}ms",
             )
             assertEquals("conv-nonblocking", store.config.conversationId)
 
             // Release lock and wait for queued IO lane transactions to finish.
-            releaseLock.countDown()
-            holder.join(5_000)
+            holder.release()
             withTimeout(5_000) { store.awaitIdle() }
 
             assertEquals(listOf("rc-2"), store.comments.toList().map { it.id })
@@ -537,26 +564,16 @@ class ReviewStoreWatcherE2ETest {
             store.deleteCommentAsync("rc-trash-1")
             assertEquals(listOf("rc-trash-1"), store.trashedComments.toList().map { it.id })
 
-            val lockAcquired = CountDownLatch(1)
-            val releaseLock = CountDownLatch(1)
-            val holder = Thread {
-                ReviewQueueFile.withLock(storyboardDir) {
-                    lockAcquired.countDown()
-                    releaseLock.await(5, TimeUnit.SECONDS)
-                }
-            }
-            holder.start()
-            assertTrue(lockAcquired.await(5, TimeUnit.SECONDS))
+            val holder = QueueLockHolder(storyboardDir)
 
             store.deleteComment("rc-trash-2")
             val dismissStart = System.nanoTime()
             store.dismissTrashItem("rc-trash-1")
             val dismissMs = (System.nanoTime() - dismissStart) / 1_000_000.0
-            assertTrue(dismissMs < 50.0, "dismissTrashItem blocked for ${dismissMs}ms")
+            assertTrue(holder.holding, "dismissTrashItem waited for the file lock (${dismissMs}ms)")
             assertTrue(store.trashedComments.toList().none { it.id == "rc-trash-1" })
 
-            releaseLock.countDown()
-            holder.join(5_000)
+            holder.release()
             store.awaitIdle()
         } finally {
             store.closeAndAwait()
@@ -672,25 +689,18 @@ class ReviewStoreWatcherE2ETest {
             store2.awaitReady()
             store2.submitComment(sampleComment("rc-blocked"), dispatchImmediate = false)
 
-            val lockAcquired = CountDownLatch(1)
-            val releaseLock = CountDownLatch(1)
-            val holder = Thread {
-                ReviewQueueFile.withLock(dir2) {
-                    lockAcquired.countDown()
-                    releaseLock.await(5, TimeUnit.SECONDS)
-                }
-            }
-            holder.start()
-            assertTrue(lockAcquired.await(5, TimeUnit.SECONDS))
+            val holder = QueueLockHolder(dir2)
 
             store2.deleteComment("rc-blocked")
             val startNanos = System.nanoTime()
             store2.closeAndAwait(timeoutMs = 100L)
             val elapsedMs = (System.nanoTime() - startNanos) / 1_000_000.0
-            assertTrue(elapsedMs < 1_000.0, "closeAndAwait(100ms) must return promptly when blocked, took ${elapsedMs}ms")
+            assertTrue(
+                holder.holding,
+                "closeAndAwait(100ms) must give up while the lock is still held, not wait for it (${elapsedMs}ms)",
+            )
 
-            releaseLock.countDown()
-            holder.join(5_000)
+            holder.release()
             store2.awaitIdle()
             assertTrue(json.decodeFromString<List<SlideReviewComment>>(Files.readString(store2.commentsFile)).isEmpty())
         } finally {
@@ -715,7 +725,8 @@ class ReviewStoreWatcherE2ETest {
             watchedFileNames = setOf("review-comments.json"),
             ioDispatcher = ioDispatcher,
             debounceMs = 20L,
-            fallbackPollIntervalMs = 60_000L,
+            // Far longer than the test runs, so only the dirty flag can reconcile after resume.
+            fallbackPollIntervalMs = FALLBACK_NEVER_MS,
             useWatchService = true,
             onDebouncing = {
                 if (armed.compareAndSet(true, false)) {
@@ -752,18 +763,17 @@ class ReviewStoreWatcherE2ETest {
             delay(80)
             assertEquals(1, reconcileCount.get(), "Reconcile must not run while paused")
 
-            // Resuming without triggerImmediate() must still reconcile promptly via dirtyWhilePaused,
-            // well before the 60,000ms fallback interval.
+            // Resuming without triggerImmediate() must still reconcile via dirtyWhilePaused. The
+            // fallback poll cannot fire during the test, so any reconcile here came from the flag.
             val resumeStart = System.nanoTime()
             watcher.resume()
-            val observedNanos = withTimeout(5_000) { resumedReconcileDone.await() }
+            val observedNanos = withTimeout(60_000) { resumedReconcileDone.await() }
             val resumeMs = (observedNanos - resumeStart) / 1_000_000.0
             println("[E2E-LATENCY] dirtyWhilePaused-resume-reconcile=${"%.2f".format(resumeMs)} ms")
-            assertTrue(resumeMs < 2_000.0, "Resume must reconcile immediately via dirtyWhilePaused, took ${resumeMs}ms")
         } finally {
             allowDebounceFinish.complete(Unit)
             watcher.close()
-            withTimeout(2_000) { watcher.awaitStopped() }
+            withTimeout(30_000) { watcher.awaitStopped() }
             tempDir.toFile().deleteRecursively()
         }
     }
@@ -772,5 +782,9 @@ class ReviewStoreWatcherE2ETest {
         storyboardDir.resolve("review-config.json").writeText(
             json.encodeToString(ReviewConfig(conversationId = convId)),
         )
+    }
+
+    private companion object {
+        const val FALLBACK_NEVER_MS: Long = 60L * 60L * 1_000L
     }
 }
