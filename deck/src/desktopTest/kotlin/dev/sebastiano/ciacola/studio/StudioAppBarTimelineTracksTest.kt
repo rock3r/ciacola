@@ -65,7 +65,7 @@ class StudioAppBarTimelineTracksTest {
         // Collapsed: the bar is on screen, the tracks are not.
         val collapsed = onNodeWithTag("ciacola-app-bar-timeline").fetchSemanticsNode().config
         assertEquals("Tracks", collapsed[SemanticsProperties.Text].single().text)
-        assertEquals("Expand timeline tracks", collapsed[SemanticsProperties.ContentDescription].single())
+        assertEquals("Expand Timeline Tracks", collapsed[SemanticsProperties.ContentDescription].single())
         assertEquals(ToggleableState.Off, collapsed[SemanticsProperties.ToggleableState], "off while the tracks are collapsed")
 
         runOnIdle { tracksOpen = true }

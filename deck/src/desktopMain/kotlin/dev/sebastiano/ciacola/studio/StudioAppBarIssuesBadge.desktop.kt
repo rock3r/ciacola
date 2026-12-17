@@ -168,9 +168,9 @@ internal fun issuesBadgeCopy(
 ): IssuesBadgeCopy {
     if (!audited) {
         return IssuesBadgeCopy(
-            tooltipTitle = "Check deck",
+            tooltipTitle = "Check Deck",
             tooltipDetail = "Not checked yet. Click to check the whole deck and show the issues.",
-            accessibleName = "Issues: not checked yet. Check deck",
+            accessibleName = "Issues: not checked yet. Check Deck",
         )
     }
     val counts = buildList {
@@ -180,7 +180,7 @@ internal fun issuesBadgeCopy(
     }.joinToString(", ")
     val detail = if (insightCount != null && copyInsightsError != null) "$counts. Copy check failed: $copyInsightsError" else counts
     return IssuesBadgeCopy(
-        tooltipTitle = if (open) "Hide issues" else "Show issues",
+        tooltipTitle = if (open) "Hide Issues" else "Show Issues",
         tooltipDetail = detail,
         accessibleName = "Issues: $detail",
     )

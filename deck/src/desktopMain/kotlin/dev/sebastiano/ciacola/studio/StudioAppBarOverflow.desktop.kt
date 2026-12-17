@@ -211,7 +211,7 @@ internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modi
             roving?.highlight(AppBarItem.Breadcrumb)
             onOpenQuickJump()
         },
-        tooltip = { ShortcutTooltipContent("Jump to slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
+        tooltip = { ShortcutTooltipContent("Jump to Slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
         focusable = appBarItemFocusable(AppBarItem.Breadcrumb),
         modifier = modifier.appBarItem(AppBarItem.Breadcrumb).testTag("ciacola-app-bar-breadcrumb").clipDisabledFilter(),
     ) {

@@ -299,7 +299,7 @@ fun StudioAppBar(
                     actions.onToggleOverview?.let { onToggleOverview ->
                         IconActionButton(
                             key = AllIconsKeys.Graph.Grid,
-                            contentDescription = "Show overview",
+                            contentDescription = "Show Overview",
                             focusable = appBarItemFocusable(AppBarItem.Overview),
                             onClick = {
                                 roving.highlight(AppBarItem.Overview)
@@ -307,7 +307,7 @@ fun StudioAppBar(
                             },
                             modifier = Modifier.appBarItem(AppBarItem.Overview).testTag("ciacola-app-bar-overview").clipDisabledFilter(),
                             tooltip = {
-                                ShortcutTooltipContent("Show overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
+                                ShortcutTooltipContent("Show Overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
                             },
                         )
                     }
@@ -419,7 +419,7 @@ private fun AppBarSlotContent(
         AppBarSlot.Theme -> AppBarButton(
             icon = AllIconsKeys.Toolwindows.ToolWindowPalette,
             label = if (labelled) "Theme" else null,
-            tooltip = if (model.themeOpen) "Hide deck theme" else "Show deck theme",
+            tooltip = if (model.themeOpen) "Hide Deck Theme" else "Show Deck Theme",
             shortcut = keymap.shortcutText(StudioActions.DeckTheme),
             toggled = model.themeOpen,
             showTooltip = !model.themeOpen,
@@ -456,7 +456,7 @@ private fun AppBarSlotContent(
             // F9 (StudioActions.Timeline) expands and collapses the tracks; the collapsed bar stays on
             // screen either way.
             label = if (labelled) "Tracks" else null,
-            tooltip = if (model.timelineOpen) "Collapse timeline tracks" else "Expand timeline tracks",
+            tooltip = if (model.timelineOpen) "Collapse Timeline Tracks" else "Expand Timeline Tracks",
             shortcut = keymap.shortcutText(StudioActions.Timeline),
             toggled = model.timelineOpen,
             testTag = slotTag("ciacola-app-bar-timeline"),
@@ -481,7 +481,7 @@ private fun AppBarSlotContent(
             AgentStatusAppBarButton(agent, model.mode, slotTag("ciacola-app-bar-agent"), actions.agentActions)
         }
         AppBarSlot.Inspector -> {
-            val description = if (model.inspectorVisible) "Hide inspector" else "Show inspector"
+            val description = if (model.inspectorVisible) "Hide Inspector" else "Show Inspector"
             ToggleableIconActionButton(
                 key = AllIconsKeys.Actions.Properties,
                 contentDescription = description,

@@ -200,7 +200,7 @@ class StudioAppBarKeyboardGroupsTest {
         focus(left)
         assertEquals("Switch deck, 1 of 3", state(left))
         press(left, Key.DirectionRight)
-        assertEquals("Show overview, 2 of 3", state(left))
+        assertEquals("Show Overview, 2 of 3", state(left))
         press(left, Key.MoveEnd)
         assertEquals("Jump to slide, 3 of 3", state(left))
         press(left, Key.MoveHome)
