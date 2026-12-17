@@ -27,7 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -39,11 +40,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -52,6 +59,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
+import dev.sebastiano.ciacola.ui.speedSearchTypingKeys
 import dev.sebastiano.ciacola.ui.iconKey
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
@@ -71,12 +80,15 @@ import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.InlineErrorBanner
 import org.jetbrains.jewel.ui.component.InlineInformationBanner
 import org.jetbrains.jewel.ui.component.OutlinedButton
+import org.jetbrains.jewel.ui.component.SpeedSearchArea
+import org.jetbrains.jewel.ui.component.SpeedSearchState
 import org.jetbrains.jewel.ui.component.Text
+import org.jetbrains.jewel.ui.component.rememberSpeedSearchState
+import org.jetbrains.jewel.ui.component.styling.SearchMatchStyle
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.ToggleableIconActionButton
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
-import org.jetbrains.jewel.ui.typography
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -359,18 +371,72 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                 )
             }
         } else {
-            GroupHeader(
-                text = "Slide comments (${store.comments.size})",
-                modifier = Modifier
+            // Jewel speed search (#240): typing while the list has focus filters the comments to
+            // those whose note matches and highlights the matches. The first Esc clears it.
+            val speedSearch = rememberSpeedSearchState()
+            // Jewel opens the search field just above the list, over this header's row. While it
+            // shows, the header keeps its space but draws nothing, so the field replaces it cleanly.
+            Box(
+                Modifier
                     .fillMaxWidth()
-                    .padding(start = InspectorTokens.SectionHorizontalPadding, end = InspectorTokens.SectionHorizontalPadding, top = 8.dp, bottom = 4.dp),
-            )
+                    .testTag("ciacola-review-comments-header")
+                    .then(if (speedSearch.isVisible) Modifier.alpha(0f) else Modifier),
+            ) {
+                GroupHeader(
+                    text = "Slide comments (${store.comments.size})",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = InspectorTokens.SectionHorizontalPadding, end = InspectorTokens.SectionHorizontalPadding, top = 8.dp, bottom = 4.dp),
+                )
+            }
             val listState = rememberLazyListState()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            val listFocus = remember { FocusRequester() }
+            val escapeLatch = remember { EscapeHoldLatch() }
+            // The list itself takes focus only from code: after a click on a card, or while the
+            // search shows. It is never a Tab stop of its own, so it needs no focus decoration;
+            // the search field shows where typing goes.
+            var listFocusAllowed by remember { mutableStateOf(false) }
+            var listFocused by remember { mutableStateOf(false) }
+            var focusInList by remember { mutableStateOf(false) }
+            val focusList: () -> Unit = {
+                listFocusAllowed = true
+                scope.launch {
+                    // Compose reads the new focus properties on the next frame, not at once.
+                    withFrameNanos { }
+                    runCatching { listFocus.requestFocus() }
+                    // Focus events arrive after the request: check a frame later, so a request that
+                    // did not land leaves no Tab stop behind.
+                    withFrameNanos { }
+                    if (!listFocused) listFocusAllowed = false
+                }
+            }
+            ReviewCommentSpeedSearchSync(speedSearch, store.comments.map { it.note })
+            LaunchedEffect(focusInList) { if (!focusInList) speedSearch.hideSearch() }
+            // A card that the filter hides cannot keep focus: the list takes it while the search shows.
+            LaunchedEffect(speedSearch.isVisible) {
+                if (speedSearch.isVisible && !listFocused) focusList()
+            }
+            val shownComments = reviewCommentsMatchingSearch(store.comments, speedSearch)
+            // Read here, not inside focusProperties: a change recomposes and updates the node.
+            val canFocusList = listFocusAllowed
+            SpeedSearchArea(state = speedSearch, modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val searchMatchStyle = this.searchMatchStyle
                 LazyColumn(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .focusRequester(listFocus)
+                        .onFocusChanged {
+                            // Only a real loss of focus ends it: Compose also reports a change of
+                            // the focus properties here, with the list not focused yet.
+                            if (listFocused && !it.isFocused) listFocusAllowed = false
+                            listFocused = it.isFocused
+                            focusInList = it.hasFocus
+                        }
+                        .speedSearchTypingKeys(this@SpeedSearchArea, escapeLatch)
+                        .semantics { contentDescription = "Slide comments" }
+                        .focusProperties { canFocus = canFocusList }
+                        .focusable()
                         .testTag("ciacola-review-comments-list"),
                     contentPadding = PaddingValues(
                         start = InspectorTokens.SectionHorizontalPadding,
@@ -380,14 +446,27 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    itemsIndexed(
-                        items = store.comments,
-                        key = { _, item -> item.id },
-                        contentType = { _, _ -> "review-comment-card" },
-                    ) { idx, item ->
+                    if (shownComments.isEmpty()) {
+                        item(key = "no-match", contentType = "review-comment-no-match") {
+                            Text(
+                                text = "No comments match the search.",
+                                style = inspectorBodyStyle(),
+                                color = globalColors.text.info,
+                                modifier = Modifier.testTag("ciacola-review-comments-no-match"),
+                            )
+                        }
+                    }
+                    items(
+                        items = shownComments,
+                        key = { it.value.id },
+                        contentType = { "review-comment-card" },
+                    ) { (idx, item) ->
                         ReviewCommentRowCard(
                             indexNumber = idx + 1,
                             item = item,
+                            speedSearch = speedSearch,
+                            searchMatchStyle = searchMatchStyle,
+                            onFocusList = focusList,
                             statusColor = statusPalette.colorFor(item.status),
                             agentConfigured = effectiveConvId.isNotBlank(),
                             pushAvailable = pushAvailable,
@@ -521,6 +600,9 @@ private fun ReviewToolbar(
 private fun ReviewCommentRowCard(
     indexNumber: Int,
     item: SlideReviewComment,
+    speedSearch: SpeedSearchState,
+    searchMatchStyle: SearchMatchStyle,
+    onFocusList: () -> Unit,
     statusColor: Color,
     agentConfigured: Boolean,
     pushAvailable: Boolean,
@@ -555,7 +637,11 @@ private fun ReviewCommentRowCard(
                 interactionSource = rowInteraction,
                 indication = null,
                 role = Role.Button,
-                onClick = onJumpToSlide,
+                onClick = {
+                    // A click gives the list focus, so typing next starts its speed search.
+                    onFocusList()
+                    onJumpToSlide()
+                },
             )
             .testTag("ciacola-review-card-${item.id}"),
     ) {
@@ -625,11 +711,11 @@ private fun ReviewCommentRowCard(
                 )
             }
 
-            Text(
-                text = item.note,
-                style = JewelTheme.typography.regular,
-                color = globalColors.text.normal,
-                modifier = Modifier.padding(top = 2.dp),
+            ReviewCommentNote(
+                note = item.note,
+                speedSearch = speedSearch,
+                searchMatchStyle = searchMatchStyle,
+                modifier = Modifier.testTag("ciacola-review-card-note-${item.id}"),
             )
 
             val deliveryError = item.deliveryError

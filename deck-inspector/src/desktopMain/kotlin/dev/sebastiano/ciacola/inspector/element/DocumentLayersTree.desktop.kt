@@ -111,6 +111,7 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Icon
 import org.jetbrains.jewel.ui.component.ProvideSearchMatchState
+import dev.sebastiano.ciacola.ui.speedSearchTypingKeys
 import org.jetbrains.jewel.ui.component.SpeedSearchArea
 import org.jetbrains.jewel.ui.component.SpeedSearchState
 import org.jetbrains.jewel.ui.component.Text
@@ -402,7 +403,7 @@ internal fun DocumentLayersTree(
                             menuRequest.value = row.node.id
                         }
                     }
-                    .layersSpeedSearchKeys(this@SpeedSearchArea, escapeLatch) { !rename.isActive }
+                    .speedSearchTypingKeys(this@SpeedSearchArea, escapeLatch) { !rename.isActive }
                     .rovingFocusGroup(
                         state = roving,
                         count = rows.size,
