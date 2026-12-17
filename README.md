@@ -55,6 +55,11 @@ Gradle checks that the cache matches before it starts the app. JetBrains Runtime
 it, but 25.0.3 does not: it runs the old classes from a stale cache. A missing or stale cache never
 stops the app and never prints an error. Add `-Pciacola.aot.run=false` to run without the cache.
 
+Gradle toolchains cannot ask for a patch version, so Gradle can pick an older JetBrains Runtime 25.
+`:deck:run`, `:deck:trainRunAotCache` and the package tasks therefore stop with an error when the
+runtime is older than 25.0.4.1. The error names the runtime that was found and how to fix it.
+`:deck:run -Pciacola.aot.run=false` uses no cache, so it has no such check.
+
 In the opt-in `ColdStartSpectreTest` (see below), the cache made Studio usable after a median of
 3.7 s instead of 5.2 s.
 

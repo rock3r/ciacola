@@ -14,9 +14,13 @@
 // A cache matches when the java launcher, the JVM options and every class path jar (path, size and
 // modification time) are the same as when it was recorded. Gradle checks this itself, before the
 // JVM starts. JetBrains Runtime 25.0.4.1 also checks the jars, but 25.0.3 does not: it uses a cache
-// after the jars change and then runs the old classes. A cache that does not match is never passed
-// to the JVM, and the JVM's own AOT messages are turned off, so a missing or stale cache never
-// prints an error or stops the run.
+// after the jars change and then runs the old classes (JDK-8377932). A cache that does not match is
+// never passed to the JVM, and the JVM's own AOT messages are turned off, so a missing or stale
+// cache never prints an error or stops the run.
+//
+// Gradle toolchains cannot ask for a patch version, so the run and the training stop with an error
+// when the toolchain's runtime is older than 25.0.4.1 (see JdkRuntimeVersion in buildSrc). A run
+// with -Pciacola.aot.run=false uses no cache and has no such check.
 //
 // Each cache file carries its fingerprint in its name (ciacola-<fingerprint>.aot), and each run
 // records to a pending file of its own and moves it into place only when it ends without an error.
@@ -28,6 +32,7 @@
 // node, build, transition and specimen, so the cache also helps the first transitions of every
 // deck. -Pciacola.aot.deck=<id> or -Pciacola.deck=<id> trains on one deck instead.
 
+import dev.sebastiano.ciacola.build.JdkRuntimeVersion
 import groovy.json.JsonSlurper
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -99,6 +104,21 @@ fun aotFingerprint(java: File, classpath: Iterable<File>, jvmArgs: List<String>)
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
+/**
+ * Stops the build when [launcher]'s runtime is too old for a JDK AOT cache, with a message that
+ * names the version it found, the minimum, and how to fix it. [user] names the task.
+ */
+fun requireAotSafeRuntime(launcher: JavaLauncher, user: String, otherFix: String? = null) {
+    val fix = listOfNotNull(JdkRuntimeVersion.TOOLCHAIN_FIX, otherFix).joinToString(" ")
+    val metadata = launcher.metadata
+    JdkRuntimeVersion.aotProblemForJavaHome(
+        metadata.installationPath.asFile.toPath(),
+        metadata.javaRuntimeVersion,
+        user,
+        fix,
+    )?.let { throw GradleException(it) }
+}
+
 /** Turns off the JVM's AOT messages, so a cache it cannot use never prints an error. */
 val quietAotLogging = listOf("-Xlog:aot=off", "-Xlog:cds=off")
 
@@ -119,6 +139,11 @@ afterEvaluate {
             if (!enabled) return@doFirst
             val fingerprint = aotFingerprint(javaLauncher.get().executablePath.asFile, classpath.files, jvmArgs.orEmpty())
                 ?: return@doFirst
+            requireAotSafeRuntime(
+                javaLauncher.get(),
+                ":deck:run",
+                "Or run with -Pciacola.aot.run=false, which starts the app without a cache.",
+            )
             val cache = aotCacheFile(cacheDir, fingerprint)
             if (cache.isFile && cache.length() > 0) {
                 jvmArgs(listOf("-XX:AOTCache=${cache.absolutePath}") + quietAotLogging)
@@ -182,6 +207,7 @@ afterEvaluate {
         systemProperty("ciacola.debug.exitAfterAutoAdvance", "true")
         systemProperty("apple.awt.UIElement", "true")
         doFirst {
+            requireAotSafeRuntime(javaLauncher.get(), ":deck:trainRunAotCache")
             // The app opens the first deck when it cannot find the requested one, which would
             // train the cache on the wrong deck. Fail instead. Like the app's deck discovery, match
             // the top-level "id" of each *.deck.json file, or its file name when it has no id.
