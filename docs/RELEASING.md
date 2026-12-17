@@ -98,10 +98,13 @@ The cache records the size and modification time of the app jar, and the JVM rej
 either one changes. On Windows the JVM compares the time to 100 ns. So the build keeps the jar's time
 exact from training to the user's disk:
 
-- Before training, it rounds the jar's time down to an even second. A zip keeps a DOS time with
-  2-second steps, so every unzip tool can then restore the exact time.
-- On macOS, Construo copies the jar into `Ciacola.app` with a new time. The package task gives it
-  back the time of the trained jar.
+- Before training, and again right before zipping, it sets every jar's time to one fixed value,
+  2024-01-01T00:00:00Z (`JarTimes` in `deck/build.gradle.kts`). Gradle compares only file contents,
+  so it can reuse a trained cache after the Roast step wrote the same jar with a new time. A fixed
+  time keeps that reused cache valid. It is an even second, because a zip keeps a DOS time with
+  2-second steps.
+- On macOS, Construo copies the jar into `Ciacola.app` with a new time. The package task checks
+  that the bundle's jar has the trained jar's bytes, then sets the same fixed time.
 - A DOS time has no time zone, and `ditto` and Archive Utility read only that time, unless the entry
   has the Info-ZIP 0x5855 field. The package task adds that field, with the UTC time, to every entry
   of every zip (`buildSrc`, `ZipUnixTimes`). `unzip` and `bsdtar` read the UTC time from the 0x5455

@@ -956,26 +956,35 @@ fun powerShellOrScript(spec: PackagingTarget, script: RegularFile): List<String>
 // The JDK AOT cache records the size and modification time of each jar on the class path, and
 // the JVM rejects the cache when either differs. These keep the shipped jars' times exact.
 object JarTimes {
-    fun roundToEvenSeconds(dir: File) {
-        dir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty().forEach { jar ->
-            val rounded = jar.lastModified() / 2000 * 2000
-            check(jar.setLastModified(rounded)) { "Cannot set the modification time of $jar" }
-            println("AOT training jar ${jar.name}: ${jar.length()} bytes, modified ${Instant.ofEpochMilli(rounded)}")
+    /**
+     * The modification time every packaged jar gets: 2024-01-01T00:00:00Z. It is fixed, so the same
+     * jar bytes always have the same time, and a cache that Gradle reuses (trainAotCache up to date)
+     * still matches. It is an even second, so a zip's DOS time can hold it exactly.
+     */
+    const val PINNED_MILLIS = 1_704_067_200_000L
+
+    /** Sets every jar in [dir] to [PINNED_MILLIS]. */
+    fun pin(dir: File, label: String) {
+        val jars = dir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty()
+        check(jars.isNotEmpty()) { "No jar in $dir" }
+        jars.forEach { jar ->
+            check(jar.setLastModified(PINNED_MILLIS)) { "Cannot set the modification time of $jar" }
+            println("$label jar ${jar.name}: ${jar.length()} bytes, modified ${Instant.ofEpochMilli(jar.lastModified())}")
         }
     }
 
-    /** Gives each jar in [toDir] the modification time of the jar with the same name and bytes in [fromDir]. */
-    fun copy(fromDir: File, toDir: File) {
-        val jars = fromDir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty()
-        check(jars.isNotEmpty()) { "No jar in $fromDir" }
+    /** Checks that each jar in [bundleDir] has the bytes of the trained jar in [trainedDir], then pins its time. */
+    fun pinBundle(trainedDir: File, bundleDir: File) {
+        val jars = trainedDir.listFiles { file -> file.isFile && file.name.endsWith(".jar") }.orEmpty()
+        check(jars.isNotEmpty()) { "No jar in $trainedDir" }
         jars.forEach { source ->
-            val target = toDir.resolve(source.name)
-            check(target.isFile) { "The app bundle has no ${source.name} in $toDir" }
+            val target = bundleDir.resolve(source.name)
+            check(target.isFile) { "The app bundle has no ${source.name} in $bundleDir" }
             check(source.readBytes().contentEquals(target.readBytes())) {
                 "${target.name} in the app bundle differs from the jar that the AOT cache was trained on"
             }
-            check(target.setLastModified(source.lastModified())) { "Cannot set the modification time of $target" }
         }
+        pin(bundleDir, "App bundle")
     }
 }
 
@@ -1133,21 +1142,25 @@ packagingTargets.forEach { spec ->
         )
         commandLine(powerShellOrScript(spec, script) + arguments)
         // The AOT cache records the modification time of each jar, and the JVM rejects the cache
-        // when a jar's time differs. Zip entries keep that time as a DOS time, which has 2-second
-        // steps, and some tools (ditto, for example) restore only the DOS time. So round the jar
-        // times down to an even second before training: then every unzip tool restores them exactly.
+        // when a jar's time differs. Gradle compares only file contents, so this task can be up to
+        // date after the Roast step wrote the same jar again with a new time. So the training run
+        // and the package always use one fixed time (see JarTimes), never the time on disk.
         val roastDirFile = roastDir.get().asFile
-        doFirst { JarTimes.roundToEvenSeconds(roastDirFile) }
+        inputs.property("pinnedJarTime", JarTimes.PINNED_MILLIS)
+        doFirst { JarTimes.pin(roastDirFile, "AOT training") }
     }
 
     tasks.matching { it.name == "package$cap" }.configureEach {
         dependsOn(trainAotCache)
+        // Pin the jar times again right before zipping: the Roast step or buildMacAppBundle (which
+        // copies the jar with a new time) may have run since training, even when training did not.
+        val roastDirFile = roastDir.get().asFile
+        inputs.property("pinnedJarTime", JarTimes.PINNED_MILLIS)
         if (spec.os == PackagingOs.MACOS) {
-            // buildMacAppBundle copies the jar into the bundle with a new modification time, so
-            // give it back the time of the jar that the cache was trained on.
-            val roastDirFile = roastDir.get().asFile
             val bundleMacOsDir = layout.buildDirectory.dir("construo/${spec.name}/Ciacola.app/Contents/MacOS").get().asFile
-            doFirst { JarTimes.copy(roastDirFile, bundleMacOsDir) }
+            doFirst { JarTimes.pinBundle(roastDirFile, bundleMacOsDir) }
+        } else {
+            doFirst { JarTimes.pin(roastDirFile, "Package") }
         }
         // Construo's zip keeps the jar's time as a DOS time (local time, no time zone) and as a UTC
         // time in the 0x5455 field. macOS ditto and Archive Utility read only the DOS time, so in
