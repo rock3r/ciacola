@@ -236,6 +236,7 @@ object StudioShortcutReference {
                 ShortcutKeys.Bound(StudioActions.SaveEdit),
             ),
             entry("Text on the stage", "New line", key(Key.Enter)),
+            entry("Text on the stage", "Paste text", ShortcutKeys.Bound(StudioActions.PasteText)),
             entry("Text on the stage", "Bold the selected characters, or the next text you type", ShortcutKeys.Bound(StudioActions.ToggleBold)),
             entry("Text on the stage", "Make the selected characters italic, or the next text you type", ShortcutKeys.Bound(StudioActions.ToggleItalic)),
             entry("Text on the stage", "Underline the selected characters, or the next text you type", ShortcutKeys.Bound(StudioActions.ToggleTextUnderline)),

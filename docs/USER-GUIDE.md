@@ -220,6 +220,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Speaker notes | Save and go back to the stage | `⎋` | `Escape` |
 | Text on the stage | Leave editing and keep the change | `⎋` / `⌘⏎` | `Escape` / `Ctrl+Enter` |
 | Text on the stage | New line | `⏎` | `Enter` |
+| Text on the stage | Paste text | `⌘V` / `⇧Insert` / `Paste` | `Ctrl+V` / `Shift+Insert` / `Paste` |
 | Text on the stage | Bold the selected characters, or the next text you type | `⌘B` | `Ctrl+B` |
 | Text on the stage | Make the selected characters italic, or the next text you type | `⌘I` | `Ctrl+I` |
 | Text on the stage | Underline the selected characters, or the next text you type | `⌘U` | `Ctrl+U` |

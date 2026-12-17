@@ -379,6 +379,14 @@ object StudioActions {
      */
     val TextFormatting: List<JewelAction> = listOf(ToggleBold, ToggleItalic, ToggleTextUnderline, FocusTextToolbar)
 
+    /**
+     * Pastes plain text into the text being edited on the stage: `⌘V` / `Ctrl+V`, `Shift+Insert` and
+     * the Paste key, the paste keys of a text field. The in-place editor binds it, so every paste key
+     * takes the same path there. It shares `⌘V` / `Ctrl+V` with [PasteElements]: the editor's binding
+     * is the nearer one while it has focus, so it wins there.
+     */
+    val PasteText: JewelAction = command("text.paste", "Paste Text", "Stage")
+
     /** Plays or pauses the timeline from the stage in Edit mode (`Space`). */
     val PlayPause: JewelAction = command("stage.playPause", "Play or Pause the Timeline", "Stage")
 
@@ -415,7 +423,7 @@ object StudioActions {
      * playhead arrows, and the [PanelKeys]. The Resize Panel keys are listed from the registry.
      */
     val ListedByHand: List<JewelAction>
-        get() = Presenting + SaveEdit + Cancel + StageAuthoring + TextFormatting + PanelKeys +
+        get() = Presenting + SaveEdit + Cancel + StageAuthoring + TextFormatting + PasteText + PanelKeys +
             listOf(PlayheadPreviousStep, PlayheadNextStep)
 
     /**
@@ -664,6 +672,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.ToggleItalic, stroke(Key.I, primary = true)),
                 define(StudioActions.ToggleTextUnderline, stroke(Key.U, primary = true)),
                 define(StudioActions.FocusTextToolbar, stroke(Key.F10, alt = true)),
+                define(StudioActions.PasteText, stroke(Key.V, primary = true), stroke(Key.Insert, shift = true), stroke(Key.Paste)),
                 define(StudioActions.PlayPause, stroke(Key.Spacebar)),
                 // Not ⌘M, which is Minimize on macOS.
                 define(StudioActions.PinReviewComment, stroke(Key.C), stroke(Key.M, primary = true, shift = true)),

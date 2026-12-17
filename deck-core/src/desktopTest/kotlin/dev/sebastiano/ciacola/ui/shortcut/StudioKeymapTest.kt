@@ -185,6 +185,9 @@ class StudioKeymapTest {
                 // ⌘A / Ctrl+A selects the stage's elements, or the timeline's tracks while it has focus.
                 JewelKeySequence(JewelKeyStroke(Key.A, ctrl = !keymap.isMac, meta = keymap.isMac)) to
                     setOf(StudioActions.SelectAllElements.id, StudioActions.TimelineSelectAll.id),
+                // ⌘V / Ctrl+V pastes the stage's elements, or text into the text edited on the stage while it has focus.
+                JewelKeySequence(JewelKeyStroke(Key.V, ctrl = !keymap.isMac, meta = keymap.isMac)) to
+                    setOf(StudioActions.PasteElements.id, StudioActions.PasteText.id),
             )
         }
         for (keymap in listOf(linux, mac)) {
