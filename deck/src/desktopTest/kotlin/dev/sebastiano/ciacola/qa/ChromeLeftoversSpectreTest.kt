@@ -117,47 +117,68 @@ class ChromeLeftoversSpectreTest {
         }
     }
 
-    /** Real Tab presses reach the Review mode HUD, and it keeps the keyboard. */
+    /**
+     * Real Tab presses reach the Review mode HUD as one Tab stop (#240), and it keeps the keyboard
+     * while Studio puts the keyboard back on the stage after the mode change. Inside the HUD, the
+     * arrows, Home and End move the highlight, and Enter or Space runs the highlighted control.
+     */
     private suspend fun QaStudio.reviewHudKeepsTheKeyboard(theme: String) {
+        val hud = "ciacola-review-mode-hud"
         val inspect = "ciacola-review-mode-inspect"
+        fun highlighted(): String? = onEdt { unmergedNode(hud)?.config?.getOrNull(SemanticsProperties.StateDescription) }
         onUi { studioWorkspace.switchMode(StudioMode.Edit) }
         settle()
         // F3 enters Review, as the user does. The Tab presses start at once, inside the time
         // where Studio puts the keyboard back on the stage after a mode change.
         inputFor(window).tap(KeyEvent.VK_F3)
         automator.waitForNode(tag = inspect, timeout = 5.seconds)
-        tabUntilFocused(inspect)
-        saveCrop("$theme-review-hud-inspect-focused.png", checkNotNull(tagBounds("ciacola-review-mode-hud")))
+        tabUntilFocused(hud)
+        assertEquals(false, isFocused(inspect), "the Inspect toggle is not a Tab stop of its own")
+        assertEquals("Inspect, 1 of 2", highlighted(), "the HUD takes the keyboard with Inspect highlighted")
+        saveCrop("$theme-review-hud-inspect-focused.png", checkNotNull(tagBounds(hud)))
         delay(2_500)
         settle()
-        assertEquals(true, isFocused(inspect), "the Inspect toggle keeps the keyboard after the mode settles")
+        assertEquals(true, isFocused(hud), "the HUD keeps the keyboard after the mode settles")
+        assertEquals("Inspect, 1 of 2", highlighted(), "Inspect stays highlighted after the mode settles")
 
         assertEquals(ToggleableState.On, toggleState(inspect), "Review mode starts with Inspect on")
         val slideBefore = onUi { controller.currentPresentedSceneIndex to controller.currentPresentedBeatIndex }
         press(KeyEvent.VK_SPACE)
         assertEquals(ToggleableState.Off, toggleState(inspect), "Space turns Inspect off")
-        assertEquals(slideBefore, onUi { controller.currentPresentedSceneIndex to controller.currentPresentedBeatIndex }, "Space on the toggle does not step the slide")
-        assertEquals(true, isFocused(inspect), "the toggle keeps the keyboard after Space")
+        assertEquals(slideBefore, onUi { controller.currentPresentedSceneIndex to controller.currentPresentedBeatIndex }, "Space on the HUD does not step the slide")
+        assertEquals(true, isFocused(hud), "the HUD keeps the keyboard after Space")
         press(KeyEvent.VK_ENTER)
         assertEquals(ToggleableState.On, toggleState(inspect), "Enter turns Inspect on")
 
+        // The arrows move the highlight, and never step the slide behind the HUD.
+        press(KeyEvent.VK_RIGHT)
+        assertEquals("Open panel, 2 of 2", highlighted(), "Right highlights Open panel")
+        saveCrop("$theme-review-hud-open-panel-focused.png", checkNotNull(tagBounds(hud)))
+        press(KeyEvent.VK_HOME)
+        assertEquals("Inspect, 1 of 2", highlighted(), "Home highlights Inspect")
+        press(KeyEvent.VK_END)
+        assertEquals("Open panel, 2 of 2", highlighted(), "End highlights Open panel")
+        assertEquals(slideBefore, onUi { controller.currentPresentedSceneIndex to controller.currentPresentedBeatIndex }, "the arrows on the HUD do not step the slide")
+
         onUi { reviewWindow.visible = false }
-        tabUntilFocused("ciacola-review-mode-open-panel")
+        settle()
         press(KeyEvent.VK_ENTER)
         automator.waitUntil(description = "Enter on Open panel shows the Review panel", timeout = 5.seconds) { reviewWindow.visible }
         onUi { reviewWindow.visible = false }
         settle()
 
-        // A focus move that is neither a click nor a Tab, right after the switch, stays put too.
+        // A focus move that is neither a click nor a Tab, right after the switch, stays put too. The
+        // HUD came back with the mode, so it starts again on Inspect.
         onUi { studioWorkspace.switchMode(StudioMode.Edit) }
         settle()
         onUi { studioWorkspace.switchMode(StudioMode.Review) }
         automator.waitForNode(tag = inspect, timeout = 5.seconds)
         settle()
-        focus(inspect)
+        focus(hud)
         delay(2_500)
         settle()
-        assertEquals(true, isFocused(inspect), "a programmatic focus move to the Inspect toggle is not undone")
+        assertEquals(true, isFocused(hud), "a programmatic focus move to the HUD is not undone")
+        assertEquals("Inspect, 1 of 2", highlighted(), "after a mode switch the HUD starts on Inspect")
         press(KeyEvent.VK_SPACE)
         assertEquals(ToggleableState.Off, toggleState(inspect), "Space turns Inspect off")
         onUi { studioWorkspace.switchMode(StudioMode.Edit) }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
+import dev.sebastiano.ciacola.ui.rememberRovingFocusState
+import dev.sebastiano.ciacola.ui.rovingFocusItem
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
@@ -47,6 +51,9 @@ internal fun reviewModeHudHint(inspectOn: Boolean, slideHasComments: Boolean): S
 /**
  * Studio's Review mode HUD, at the top right of the stage: a hint while the slide has no comments,
  * the Inspect toggle (click to comment) and Open panel. Stock Jewel controls only.
+ *
+ * The HUD is one Tab stop (#240). The arrow keys, `Home` and `End` move the highlight between
+ * Inspect and Open panel, and `Enter` or `Space` runs the highlighted control.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -60,6 +67,16 @@ internal fun BoxScope.StudioReviewModeHud(
     val globalColors = JewelTheme.globalColors
     val shape = RoundedCornerShape(6.dp)
     val keymap = StudioKeymap.Default
+    val items = ReviewModeHudItems
+    val roving = rememberRovingFocusState()
+    val ring = rememberAccessibleFocusRingColor()
+    fun run(item: ReviewHudItem) {
+        roving.current = items.indexOf(item)
+        when (item) {
+            ReviewHudItem.Inspect -> onToggleInspect()
+            else -> onOpenReviewPanel()
+        }
+    }
     Row(
         modifier = Modifier
             .align(Alignment.TopEnd)
@@ -67,10 +84,13 @@ internal fun BoxScope.StudioReviewModeHud(
             .onGloballyPositioned { coords -> if (coords.isAttached) onHudBoundsChanged(coords.boundsInRoot()) }
             .background(globalColors.panelBackground.copy(alpha = 0.92f), shape)
             .border(1.dp, globalColors.borders.normal, shape)
-            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+            // Open panel keeps a 3 dp gap for its focus ring, so the edges next to it are 3 dp thinner
+            // and the HUD keeps its size.
+            .padding(start = 10.dp, end = 1.dp, top = 1.dp, bottom = 1.dp)
             // Only buttons and toggles: Space and Enter activate the focused one. In Review mode
             // they would otherwise play or step the slide.
             .keepsActivationKeys()
+            .reviewHudGroup(roving, items, name = "Review mode", onActivate = ::run)
             .testTag("ciacola-review-mode-hud"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -82,8 +102,12 @@ internal fun BoxScope.StudioReviewModeHud(
             key = AllIconsKeys.General.InspectionsEye,
             contentDescription = "Inspect",
             value = inspectOn,
-            onValueChange = { onToggleInspect() },
-            modifier = Modifier.testTag("ciacola-review-mode-inspect").clipDisabledFilter(),
+            onValueChange = { run(ReviewHudItem.Inspect) },
+            focusable = false,
+            modifier = Modifier
+                .rovingFocusItem(roving, items.indexOf(ReviewHudItem.Inspect), ring)
+                .testTag("ciacola-review-mode-inspect")
+                .clipDisabledFilter(),
             tooltip = {
                 ShortcutTooltipContent(
                     description = "Inspect",
@@ -97,9 +121,18 @@ internal fun BoxScope.StudioReviewModeHud(
             },
         )
         Tooltip(tooltip = { ShortcutTooltipContent("Review panel", keymap.shortcutText(StudioActions.ReviewPanel)) }) {
-            OutlinedButton(onClick = onOpenReviewPanel, modifier = Modifier.testTag("ciacola-review-mode-open-panel")) {
-                Text("Open panel")
+            // The ring goes around the outlined button, with a gap: drawn on the button, it would hide its border.
+            Box(Modifier.rovingFocusItem(roving, items.indexOf(ReviewHudItem.OpenPanel), ring, cornerRadius = 7.dp).padding(3.dp)) {
+                OutlinedButton(
+                    onClick = { run(ReviewHudItem.OpenPanel) },
+                    modifier = Modifier.testTag("ciacola-review-mode-open-panel"),
+                ) {
+                    Text("Open panel")
+                }
             }
         }
     }
 }
+
+/** The Review mode HUD's controls, in the order they appear. */
+private val ReviewModeHudItems = listOf(ReviewHudItem.Inspect, ReviewHudItem.OpenPanel)

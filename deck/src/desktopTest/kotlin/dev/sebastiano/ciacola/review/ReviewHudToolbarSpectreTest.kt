@@ -32,6 +32,8 @@ import dev.sebastiano.ciacola.qa.runOnEdt
 import dev.sebastiano.ciacola.qa.screenshot
 import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import dev.sebastiano.ciacola.ui.decorateInTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
+import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import java.awt.event.KeyEvent
 import java.io.File
 import java.nio.file.Files
@@ -54,7 +56,9 @@ import org.junit.Rule
  * the dark and the light theme:
  * - It is cropped to `CIACOLA_SPECTRE_CAPTURE_DIR` as `<theme>-review-hud-toolbar.png`.
  * - Inspect and Timeline are toggles that report their state; no `●` glyph marks the timeline.
- * - Space toggles each one from the keyboard.
+ * - The toolbar is one Tab stop (#240): it takes the keyboard, the arrows and `Home` highlight a
+ *   toggle, and Space toggles the highlighted one. The highlighted toggle is cropped as
+ *   `<theme>-review-hud-toolbar-highlighted.png`.
  */
 @OptIn(ExperimentalJewelApi::class)
 class ReviewHudToolbarSpectreTest {
@@ -101,8 +105,11 @@ class ReviewHudToolbarSpectreTest {
                         timelineDockedProvider = { timelineDocked },
                         onToggleTimeline = { timelineDocked = !timelineDocked },
                     )
-                    review.decorator.decorateInTheme(isDark = isDark) {
-                        Box(Modifier.fillMaxSize()) { Easel(animatic) }
+                    // As in the Story window: one shortcut root, so the HUD's group can claim its keys.
+                    StudioShortcutRoot(rememberStudioShortcutHost()) {
+                        review.decorator.decorateInTheme(isDark = isDark) {
+                            Box(Modifier.fillMaxSize()) { Easel(animatic) }
+                        }
                     }
                 }
             }
@@ -118,11 +125,20 @@ class ReviewHudToolbarSpectreTest {
             assertEquals(ToggleableState.Off, toggleState(window, "ciacola-hud-toggle-timeline"), "Timeline starts off")
             assertEquals(ToggleableState.Off, toggleState(window, "ciacola-hud-toggle-inspect"), "Inspect starts off")
 
-            focusAndPress(window, "ciacola-hud-toggle-timeline", KeyEvent.VK_SPACE)
+            val hud = "ciacola-hud-toolbar"
+            focusAndPress(window, hud, KeyEvent.VK_RIGHT)
+            assertEquals("Timeline, 2 of 2", stateDescription(window, hud), "Right highlights Timeline")
+            saveCrop(window, hud, "$theme-review-hud-toolbar-highlighted.png")
+            SyntheticInput(window).tap(KeyEvent.VK_SPACE)
+            delay(400)
             assertTrue(timelineDocked, "Space toggles the timeline")
             assertEquals(ToggleableState.On, toggleState(window, "ciacola-hud-toggle-timeline"), "Timeline reads On")
 
-            focusAndPress(window, "ciacola-hud-toggle-inspect", KeyEvent.VK_SPACE)
+            SyntheticInput(window).tap(KeyEvent.VK_HOME)
+            delay(400)
+            assertEquals("Inspect, 1 of 2", stateDescription(window, hud), "Home highlights Inspect")
+            SyntheticInput(window).tap(KeyEvent.VK_SPACE)
+            delay(400)
             assertEquals(true, coordinatorRef.get()?.inspectModeEnabled, "Space turns Inspect on")
             assertEquals(ToggleableState.On, toggleState(window, "ciacola-hud-toggle-inspect"), "Inspect reads On")
             saveCrop(window, "ciacola-hud-toolbar", "$theme-review-hud-toolbar-on.png")
@@ -142,6 +158,11 @@ class ReviewHudToolbarSpectreTest {
     private suspend fun toggleState(window: ComposeWindow, tag: String): ToggleableState? {
         val node = unmergedNode(window, tag) ?: return null
         return runOnEdt { node.config.getOrNull(SemanticsProperties.ToggleableState) }
+    }
+
+    private suspend fun stateDescription(window: ComposeWindow, tag: String): String? {
+        val node = unmergedNode(window, tag) ?: return null
+        return runOnEdt { node.config.getOrNull(SemanticsProperties.StateDescription) }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)

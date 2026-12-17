@@ -16,6 +16,10 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -135,5 +139,66 @@ class ReviewModeEntryTest {
         onNodeWithTag("ciacola-review-mode-open-panel").performClick()
         waitForIdle()
         assertTrue(window.visible, "Open panel shows the Review panel")
+    }
+
+    /**
+     * The Review mode HUD is one Tab stop (#240). With the HUD focused, the coordinator reports that a
+     * stage overlay holds the keyboard, so Studio's focus return after a mode switch leaves it there.
+     * A HUD that comes back with the mode starts again on Inspect.
+     */
+    @Test
+    fun aTabFromTheStageReachesTheReviewModeHudAndStudioLeavesItThere() = runComposeUiTest {
+        val dir = Files.createTempDirectory("ciacola-review-mode-hud-focus")
+        val store = reviewStores.track(ReviewCommentStore(storyboardDir = dir.resolve(".storyboard"), workspaceRoot = dir))
+        var reviewMode by mutableStateOf(true)
+        lateinit var coordinator: ReviewStageCoordinator
+        setContent {
+            coordinator = rememberReviewStageCoordinator()
+            val deck = remember { buildFoundationTestStoryboard(stageDecorator = coordinator.stageDecorator) }
+            val animatic = rememberAnimatic(storyboard = { deck })
+            val window = rememberSlideReviewWindow(animatic = animatic, store = store, stageCoordinator = coordinator)
+            CompositionLocalProvider(
+                LocalReviewHudOwnedByAppBar provides true,
+                LocalStudioReviewModeActive provides reviewMode,
+            ) {
+                Box(Modifier.then(rememberStudioShortcutHost().resolverRootModifier)) {
+                    window.decorator.decorateInTheme(isDark = true) {
+                        Box(Modifier.size(1200.dp, 700.dp)) { Easel(animatic) }
+                    }
+                }
+            }
+        }
+        val hud = "ciacola-review-mode-hud"
+        fun highlighted() = onNodeWithTag(hud).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+        fun focusStageAndTab() {
+            runOnIdle { coordinator.stageFocusRequester.requestFocus() }
+            waitForIdle()
+            assertTrue(coordinator.stageHasFocus, "the review stage has the keyboard")
+            onNodeWithTag("ciacola-review-stage").performKeyInput { pressKey(Key.Tab) }
+            waitForIdle()
+        }
+        waitUntil(conditionDescription = "Review mode HUD shown", timeoutMillis = 5_000) {
+            onAllNodesWithTag(hud).fetchSemanticsNodes().size == 1
+        }
+
+        focusStageAndTab()
+        onNodeWithTag(hud).assertIsFocused()
+        assertTrue(coordinator.stageOverlayHasFocus, "Studio reads that the HUD holds the keyboard and leaves it there")
+        assertEquals("Inspect, 1 of 2", highlighted())
+        onNodeWithTag(hud).performKeyInput { pressKey(Key.DirectionRight) }
+        waitForIdle()
+        assertEquals("Open panel, 2 of 2", highlighted())
+
+        // Leave Review and come back: the HUD is new, and the first Tab lands on Inspect again.
+        runOnIdle { reviewMode = false }
+        waitForIdle()
+        assertFalse(coordinator.stageOverlayHasFocus, "the HUD left with the mode, so no overlay holds the keyboard")
+        runOnIdle { reviewMode = true }
+        waitUntil(conditionDescription = "Review mode HUD back", timeoutMillis = 5_000) {
+            onAllNodesWithTag(hud).fetchSemanticsNodes().size == 1
+        }
+        focusStageAndTab()
+        onNodeWithTag(hud).assertIsFocused()
+        assertEquals("Inspect, 1 of 2", highlighted())
     }
 }
