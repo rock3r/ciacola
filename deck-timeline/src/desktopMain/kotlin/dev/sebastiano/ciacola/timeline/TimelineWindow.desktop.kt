@@ -89,6 +89,8 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.FallbackFocusTarget
+import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
@@ -358,7 +360,8 @@ class DocumentTimelineWindow(
         get() = dockedInStoryWindow || detachedWindowVisible
 
     override val decorator: ContentDecorator = ContentDecorator { content ->
-        val fallbackFocusRequester = remember { FocusRequester() }
+        // Not a Tab stop: it takes the keyboard only when the recovery below asks for it.
+        val fallbackFocus = remember { FallbackFocusTarget() }
         var subtreeHasFocus by remember { mutableStateOf(false) }
         val overviewOpen = LocalOverviewOpen.current
         val presentingFullscreen = LocalPresentingFullscreen.current
@@ -380,7 +383,7 @@ class DocumentTimelineWindow(
                     this@DocumentTimelineWindow.onReturnFocusToStage?.invoke()
                     withFrameNanos {}
                     if (!subtreeHasFocus && !suppressFocusRecoveryProvider()) {
-                        runCatching { fallbackFocusRequester.requestFocus() }
+                        fallbackFocus.requestFocus()
                     }
                 }
             }
@@ -394,8 +397,7 @@ class DocumentTimelineWindow(
                     windowHasFocus = it.hasFocus
                     fallbackIsFocused = it.isFocused
                 }
-                .focusRequester(fallbackFocusRequester)
-                .focusable(),
+                .fallbackFocusTarget(fallbackFocus),
         ) {
             if (hideChrome) {
                 Box(Modifier.fillMaxSize().trackStoryFocus().testTag("ciacola-preview-viewport")) { stage() }
@@ -408,7 +410,9 @@ class DocumentTimelineWindow(
     @Composable
     private fun StudioDecoratedContent(content: @Composable () -> Unit) {
         var totalHeightPx by remember { mutableFloatStateOf(720f) }
-        val rootFocusRequester = remember { FocusRequester() }
+        // The docked root holds the keyboard for the timeline keys when nothing inside it does. It is
+        // not a Tab stop: it covers the stage and the panels and draws no focus ring.
+        val rootFocus = remember { FallbackFocusTarget() }
         val focusManager = LocalFocusManager.current
         val studioFocusState = remember { StudioA11yFocusState() }
         var rootHadFocus by remember { mutableStateOf(false) }
@@ -425,7 +429,7 @@ class DocumentTimelineWindow(
                     if (rootHadFocus && !hasFocus && !suppressFocusRecoveryProvider()) {
                         withFrameNanos { }
                         if (rootHadFocus && !rootHasFocus && !suppressFocusRecoveryProvider()) {
-                            runCatching { rootFocusRequester.requestFocus() }
+                            rootFocus.requestFocus()
                         }
                     }
                 }
@@ -441,7 +445,7 @@ class DocumentTimelineWindow(
                     onReturn.invoke()
                 } else {
                     runCatching {
-                        rootFocusRequester.requestFocus()
+                        rootFocus.requestFocus()
                         focusManager.moveFocus(FocusDirection.Next)
                     }
                 }
@@ -469,7 +473,6 @@ class DocumentTimelineWindow(
                                 rootIsFocused = state.isFocused
                                 dockedRootIsFocused = state.isFocused
                             }
-                            .focusRequester(rootFocusRequester)
                             .timelineRootCommandBindings(
                                 controller = controller,
                                 keysEnabled = authoringActive && !suppressShortcutsProvider() &&
@@ -477,7 +480,7 @@ class DocumentTimelineWindow(
                                 rootIsFocused = rootIsFocused,
                                 surface = TimelineSurface.Docked,
                             )
-                            .focusable(),
+                            .fallbackFocusTarget(rootFocus),
                     ) {
                         if (dockedInStoryWindow) {
                             Column(modifier = Modifier.weight(1f).fillMaxHeight()) {

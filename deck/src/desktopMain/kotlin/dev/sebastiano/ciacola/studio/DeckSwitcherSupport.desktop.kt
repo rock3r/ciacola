@@ -3,7 +3,6 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,9 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyShortcut
@@ -54,8 +50,10 @@ import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.sanitizeDeckId
+import dev.sebastiano.ciacola.ui.FallbackFocusTarget
 import dev.sebastiano.ciacola.ui.InspectorSectionState
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.studio.warmup.WarmUpNoticePosition
@@ -378,7 +376,7 @@ fun persistSelectedThemeForDeck(rootStoryboardDir: Path, deckId: String, themeNa
  *
  * All of them yield to a focused text field (a captured specimen keeps every key but `Page Down`,
  * `Page Up` and `Esc`), and to the Overview, which navigates on its own. Apply this at or above
- * the window's fallback focus target, before its `focusable()`.
+ * the window's fallback focus target, before its `fallbackFocusTarget()`.
  */
 @Composable
 fun Modifier.storyNavigationBindings(
@@ -626,33 +624,25 @@ class DeckMenuWindow(
     internal var deckIdState by mutableStateOf(activeDeckProvider().id)
 
     override val decorator: ContentDecorator = ContentDecorator { content ->
-        val fallbackFocusRequester = remember { FocusRequester() }
+        // Not a Tab stop: it takes the keyboard only when nothing in the window holds it.
+        val fallbackFocus = remember { FallbackFocusTarget() }
         var subtreeHasFocus by remember { mutableStateOf(false) }
-        var fallbackFocused by remember { mutableStateOf(false) }
-        var requestingFallbackFocus by remember { mutableStateOf(false) }
         val currentDeckId = deckIdState
 
         LaunchedEffect(subtreeHasFocus, currentDeckId) {
             if (!subtreeHasFocus && !isTextInputActiveProvider() && keyboardController?.isCaptured != true) {
-                requestingFallbackFocus = true
                 withFrameNanos {}
                 if (!subtreeHasFocus && !isTextInputActiveProvider() && keyboardController?.isCaptured != true) {
-                    runCatching { fallbackFocusRequester.requestFocus() }
+                    fallbackFocus.requestFocus()
                 }
-                requestingFallbackFocus = false
             }
         }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .onFocusChanged { state ->
-                    subtreeHasFocus = state.hasFocus
-                    fallbackFocused = state.isFocused
-                }
-                .focusRequester(fallbackFocusRequester)
-                .focusProperties { canFocus = requestingFallbackFocus || fallbackFocused }
-                // Keymap bindings come before focusable(), so they see the fallback target's focus too.
+                .onFocusChanged { state -> subtreeHasFocus = state.hasFocus }
+                // Keymap bindings come before the focus target, so they see the fallback target's focus too.
                 .then(shortcutBindings)
                 .storyNavigationBindings(
                     animaticProvider = animaticProvider,
@@ -661,7 +651,7 @@ class DeckMenuWindow(
                     keyboardController = keyboardController,
                     onBeforeNavigate = onBeforeNavigate,
                 )
-                .focusable(),
+                .fallbackFocusTarget(fallbackFocus),
         ) {
             content()
         }
