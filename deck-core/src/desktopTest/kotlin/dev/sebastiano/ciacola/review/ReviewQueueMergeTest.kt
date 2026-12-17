@@ -109,7 +109,9 @@ class ReviewQueueLockTest {
         holder.start()
         held.await()
 
-        val timeout = java.time.Duration.ofMillis(300)
+        // Two deadlines would make the wait at least twice this long, so the check below holds
+        // however much a busy machine adds on top: up to a whole timeout more than the wait.
+        val timeout = java.time.Duration.ofMillis(2_000)
         val startedAt = System.nanoTime()
         val failure = assertFailsWith<ReviewQueueFile.Busy> {
             ReviewQueueFile.withLock(dir, timeout) { }
@@ -120,7 +122,10 @@ class ReviewQueueLockTest {
 
         // The in-process wait and the file-lock wait used to carry a timeout each, so a caller
         // that asked for five seconds could block for ten and still be told it waited five.
-        assertTrue(waitedMillis < 600L, "waited ${waitedMillis}ms for a 300ms deadline")
+        assertTrue(
+            waitedMillis < 2 * timeout.toMillis(),
+            "waited ${waitedMillis}ms for a ${timeout.toMillis()}ms deadline",
+        )
         assertTrue(failure.message.orEmpty().isNotEmpty())
     }
 }
