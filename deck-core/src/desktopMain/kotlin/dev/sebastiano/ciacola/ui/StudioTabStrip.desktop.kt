@@ -27,6 +27,7 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.SimpleTabContent
 import org.jetbrains.jewel.ui.component.TabData
 import org.jetbrains.jewel.ui.component.TabStrip
+import org.jetbrains.jewel.ui.component.styling.TabColors
 import org.jetbrains.jewel.ui.component.styling.TabMetrics
 import org.jetbrains.jewel.ui.component.styling.TabStyle
 import org.jetbrains.jewel.ui.focusOutline
@@ -68,7 +69,7 @@ fun StudioTabStrip(
     tabHeight: Dp = 30.dp,
 ) {
     val base = JewelTheme.defaultTabStyle
-    val style = remember(base, tabHeight) { base.withTabHeight(tabHeight) }
+    val style = remember(base, tabHeight) { base.forStudioPanel(tabHeight) }
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val selectedIndex = tabs.indexOfFirst { it.selected }
@@ -133,9 +134,12 @@ private fun Modifier.tabChangeCue(cue: StudioChangeCue<*>, accent: Color, metric
     )
 }
 
-/** [this] style with tabs [height] tall: Jewel's default tab is 40dp, taller than Studio's panel headers. */
-private fun TabStyle.withTabHeight(height: Dp): TabStyle = TabStyle(
-    colors = colors,
+/**
+ * [this] style for a Studio panel header: tabs [height] tall (Jewel's default tab is 40dp, taller
+ * than Studio's panel headers) and colours from [studioPanelTabColors].
+ */
+private fun TabStyle.forStudioPanel(height: Dp): TabStyle = TabStyle(
+    colors = studioPanelTabColors(colors),
     metrics = TabMetrics(
         underlineThickness = metrics.underlineThickness,
         tabPadding = metrics.tabPadding,
@@ -146,6 +150,30 @@ private fun TabStyle.withTabHeight(height: Dp): TabStyle = TabStyle(
     icons = icons,
     contentAlpha = contentAlpha,
     scrollbarStyle = scrollbarStyle,
+)
+
+/**
+ * [base] with no fill behind a tab at rest, selected or disabled, like a tool window's tabs in the
+ * IDE: the panel shows through, and the underline alone marks the selected tab. Jewel's light
+ * default fills the whole strip white, a block on Studio's grey panels; its dark default already
+ * has no fill there, so the dark strip does not change. Hover and press keep Jewel's fill.
+ */
+internal fun studioPanelTabColors(base: TabColors): TabColors = TabColors(
+    background = Color.Unspecified,
+    backgroundDisabled = Color.Unspecified,
+    backgroundPressed = base.backgroundPressed,
+    backgroundHovered = base.backgroundHovered,
+    backgroundSelected = Color.Unspecified,
+    content = base.content,
+    contentDisabled = base.contentDisabled,
+    contentPressed = base.contentPressed,
+    contentHovered = base.contentHovered,
+    contentSelected = base.contentSelected,
+    underline = base.underline,
+    underlineDisabled = base.underlineDisabled,
+    underlinePressed = base.underlinePressed,
+    underlineHovered = base.underlineHovered,
+    underlineSelected = base.underlineSelected,
 )
 
 /**
