@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
@@ -164,5 +165,38 @@ class StudioAppBarGroupsAndIconsTest {
             val after = actions.filter { shown("ciacola-app-bar-$it") }
             assertEquals(before, after, "at $w dp the check moved actions into the overflow")
         }
+    }
+
+    @Test fun `a cut title's visible width ends at its text`() {
+        // The line's text ends at 86.2 px and the ellipsis after it is 9 px wide.
+        assertEquals(96, cutTitleVisibleWidth(measuredWidth = 100, lineRight = 86.2f, ellipsisWidth = 9))
+        // Never wider than the measured text, and an unknown line end keeps the measured width.
+        assertEquals(100, cutTitleVisibleWidth(measuredWidth = 100, lineRight = 95f, ellipsisWidth = 9))
+        assertEquals(100, cutTitleVisibleWidth(measuredWidth = 100, lineRight = Float.NaN, ellipsisWidth = 9))
+    }
+
+    @Test fun `the closing quote follows a cut title with no gap`() = runDesktopComposeUiTest(width = 600, height = 200) {
+        var room by mutableIntStateOf(200)
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.width(room.dp).height(40.dp)) {
+                    AppBarBreadcrumb(text = "Slide 2 of 5 · “Shared Move with a very long title” · Build 1 of 2", onOpenQuickJump = null)
+                }
+            }
+        }
+        // Before the fix the cut breadcrumb always filled its room, as wide as the ellipsized title's
+        // box. Now it ends at the text, so at most widths it is narrower than the room.
+        var narrower = 0
+        var cut = 0
+        for (width in 150..230 step 4) {
+            room = width
+            waitForIdle()
+            val bounds = onNodeWithTag("ciacola-app-bar-breadcrumb").getBoundsInRoot()
+            val used = bounds.right - bounds.left
+            assertTrue(used <= width.dp + 0.5.dp, "at $width dp the breadcrumb is $used wide")
+            cut++
+            if (used < width.dp - 0.5.dp) narrower++
+        }
+        assertTrue(narrower * 2 >= cut, "the cut breadcrumb ends at its text at most widths: $narrower of $cut")
     }
 }

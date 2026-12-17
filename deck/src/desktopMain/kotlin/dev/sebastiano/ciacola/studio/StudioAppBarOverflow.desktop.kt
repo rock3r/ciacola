@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import kotlin.math.ceil
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.ActionButton
 import org.jetbrains.jewel.ui.component.MenuScope
@@ -269,6 +270,9 @@ private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Mod
     val style = JewelTheme.typography.regular
     val color = JewelTheme.globalColors.text.info
     val parts = remember(short) { breadcrumbTitleParts(short) }
+    // Where the cut title's text ends. An ellipsized Text is as wide as the room it was given, and
+    // the cut falls on a whole glyph, so the visible text can end short of that width.
+    val titleEnd = remember { CutTitleEnd() }
     Layout(
         content = {
             Text(full, style = style, color = color, maxLines = 1, softWrap = false)
@@ -276,10 +280,21 @@ private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Mod
             if (parts != null) {
                 val (prefix, title, suffix) = parts
                 Text(prefix, style = style, color = color, maxLines = 1, softWrap = false)
-                Text(title, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    title,
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = {
+                        titleEnd.right = it.getLineRight(0)
+                        titleEnd.ellipsized = it.isLineEllipsized(0)
+                    },
+                )
                 Text(suffix, style = style, color = color, maxLines = 1, softWrap = false)
                 Text(title.take(1) + "\u2026", style = style, maxLines = 1, softWrap = false)
                 Text(prefix.removeSuffix(" · \u201C"), style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("\u2026", style = style, maxLines = 1, softWrap = false)
             } else {
                 Text(short, style = style, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -312,14 +327,34 @@ private fun BreadcrumbText(full: String, short: String, modifier: Modifier = Mod
         val open = checkNotNull(prefix)
         val close = checkNotNull(suffix)
         val title = measurables[3].measure(loose.copy(maxWidth = maxWidth - open.width - close.width))
+        // The closing quote follows the ellipsis directly, with no gap.
+        val ellipsisWidth = if (titleEnd.ellipsized) measurables[7].measure(unbounded).width else 0
+        val titleWidth = cutTitleVisibleWidth(title.width, titleEnd.right, ellipsisWidth)
         val height = maxOf(open.height, title.height, close.height)
-        layout(open.width + title.width + close.width, height) {
+        layout(open.width + titleWidth + close.width, height) {
             open.placeRelative(0, 0)
             title.placeRelative(open.width, 0)
-            close.placeRelative(open.width + title.width, 0)
+            close.placeRelative(open.width + titleWidth, 0)
         }
     }
 }
+
+/**
+ * The end of the cut breadcrumb title's line and whether an ellipsis follows it, written when its
+ * text is laid out. Not state: read in the same measure pass.
+ */
+private class CutTitleEnd {
+    var right: Float = Float.NaN
+    var ellipsized: Boolean = false
+}
+
+/**
+ * How much of a cut title's [measuredWidth] its text uses: up to [lineRight], the end of its one
+ * line's text, plus the [ellipsisWidth] drawn after it, rounded up. An unknown line end keeps the
+ * measured width.
+ */
+internal fun cutTitleVisibleWidth(measuredWidth: Int, lineRight: Float, ellipsisWidth: Int): Int =
+    if (lineRight.isNaN()) measuredWidth else (ceil(lineRight).toInt() + ellipsisWidth).coerceIn(0, measuredWidth)
 
 /**
  * `⋯` entries for the right-hand actions [AppBarOverflowRow] had no room for, in bar order, followed by
