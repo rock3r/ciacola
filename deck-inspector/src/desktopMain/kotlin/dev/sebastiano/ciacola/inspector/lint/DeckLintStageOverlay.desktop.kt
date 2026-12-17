@@ -45,6 +45,8 @@ import dev.sebastiano.ciacola.document.LocalRenderSession
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.ui.InspectorTooltip
 import dev.sebastiano.ciacola.ui.ProvideHostWindowDensity
+import dev.sebastiano.ciacola.ui.StageChromeScale
+import dev.sebastiano.ciacola.ui.StageWindowChrome
 import kotlin.math.roundToInt
 
 /** What a stage badge shows. None of it depends on the stage's size. */
@@ -96,6 +98,20 @@ fun DocumentDeckLintStageOverlay(
     val issues = controller.overlayIssuesFor(activeSlideId, activeBeatIndex)
     if (issues.isEmpty()) return
 
+    // The slide is scaled to fit the window. The callouts and badges keep the window's size.
+    val chromeScale = remember { StageChromeScale() }
+    StageWindowChrome(chromeScale, modifier) {
+        StageIssueCallouts(controller, issues, stageFormatSize, onSelectIssue)
+    }
+}
+
+@Composable
+private fun StageIssueCallouts(
+    controller: DocumentDeckLintController,
+    issues: List<DocumentLintIssue>,
+    stageFormatSize: IntSize,
+    onSelectIssue: ((DocumentLintIssue) -> Unit)?,
+) {
     val document = controller.store.document
     val highlightedId = controller.selectedIssueId
     // The badges sit on the slide and keep white text, so they keep one colour in every theme.
@@ -122,7 +138,7 @@ fun DocumentDeckLintStageOverlay(
     val placer = remember(labels, stageFormatSize) { StageIssueBadgePlacer(labels, stageFormatSize) }
 
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .testTag("ciacola-lint-overlay"),
     ) {
@@ -197,9 +213,9 @@ fun DocumentDeckLintStageOverlay(
             }
             val badgeWidthDp = with(density) { entry.badgeSize.width.toDp() }
             val badgeHeightDp = with(density) { entry.badgeSize.height.toDp() }
-            // The badge lives inside the slide, at the scene's density (2x). Its tooltip is a Jewel
-            // popup, which takes that density too, so give the popup the window's density and keep
-            // the scene's density for the badge itself.
+            // Outside a Studio window the badge stays at the scene's density (2x). Its tooltip is a
+            // Jewel popup, which would take that density too, so give the popup the window's density
+            // and keep the badge's own density for the badge itself.
             val sceneDensity = LocalDensity.current
             ProvideHostWindowDensity {
                 InspectorTooltip(sentence) {

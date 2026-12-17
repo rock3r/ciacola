@@ -168,7 +168,7 @@ internal fun textSizeLabel(size: Double): String =
  * The floating text toolbar of a stage overlay (#162). It shows while text is edited on the stage,
  * where it formats the selection (or the whole text at a collapsed caret), and while one text
  * element is selected and not edited, where it formats the whole text. [nodeBoundsPx] gives a
- * node's frame in the overlay's pixels; [stageSize] is the overlay's size.
+ * node's frame in the toolbar's pixels; [stageSize] is the stage's size in those pixels.
  *
  * It sits above the text, or below it when there is no room, and never leaves the stage. Its
  * buttons never take the keyboard on a click, so the text keeps its caret. `⌥F10` / `Alt+F10`
@@ -185,6 +185,11 @@ internal fun StageTextFormatToolbar(
     onRestoreStageFocus: (() -> Unit)?,
     /** Called when the toolbar's blur ends the edit, so the stage leaves the keyboard where it went (as the editor's own blur). */
     onBlurSave: () -> Unit = {},
+    /**
+     * The toolbar's pixels per pixel of the in-place editor. The editor lays its text out at the
+     * slide's scale; the toolbar is laid out at the window's (see `StageWindowChrome`).
+     */
+    editorPxScale: Float = 1f,
 ) {
     val controller = state.controller
     state.restoreStageFocus = onRestoreStageFocus
@@ -202,7 +207,7 @@ internal fun StageTextFormatToolbar(
     val targetId = if (editor != null) editingId else blockId
     val bounds: Pair<Rect, Rect?>? = when {
         !enabled || moving || targetId == null -> null
-        editor != null -> editor.bounds()
+        editor != null -> editor.bounds()?.let { (text, selection) -> text.scaled(editorPxScale) to selection?.scaled(editorPxScale) }
         else -> nodeBoundsPx(targetId)?.let { it to null }
     }
     val shown = bounds != null
