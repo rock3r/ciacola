@@ -1,6 +1,16 @@
 package dev.sebastiano.ciacola.review
 
 import androidx.compose.foundation.layout.Box
+import kotlin.test.assertEquals
+import dev.bnorm.storyboard.easel.Animatic
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -37,11 +47,13 @@ class ReviewCommentSpeedSearchTest {
     @get:Rule
     val reviewStores = ReviewStoreLeakRule()
 
-    private fun comment(id: String, note: String, createdAt: String) = SlideReviewComment(
+    private var animatic: Animatic? = null
+
+    private fun comment(id: String, note: String, createdAt: String, scene: Int) = SlideReviewComment(
         id = id,
-        sceneIndex = 0,
+        sceneIndex = scene,
         frameIndex = 0,
-        sceneCount = 1,
+        sceneCount = 3,
         frameCount = 1,
         sceneTitle = "Slide One",
         stageX = 100f,
@@ -64,22 +76,27 @@ class ReviewCommentSpeedSearchTest {
             ),
         )
         runBlocking {
-            store.submitComment(comment("rc-headline", "Make the headline bigger", "2026-12-01T10:00:00Z"), dispatchImmediate = false)
-            store.submitComment(comment("rc-chart", "Fix the chart colours", "2026-12-01T10:00:01Z"), dispatchImmediate = false)
-            store.submitComment(comment("rc-footer", "Align the footer", "2026-12-01T10:00:02Z"), dispatchImmediate = false)
+            store.submitComment(comment("rc-headline", "Make the headline bigger", "2026-12-01T10:00:00Z", scene = 0), dispatchImmediate = false)
+            store.submitComment(comment("rc-chart", "Fix the chart colours", "2026-12-01T10:00:01Z", scene = 1), dispatchImmediate = false)
+            store.submitComment(comment("rc-footer", "Align the footer", "2026-12-01T10:00:02Z", scene = 2), dispatchImmediate = false)
         }
         setContent {
             val coordinator = rememberReviewStageCoordinator()
             val storyboard = Storyboard.build(title = "ReviewSpeedSearch") {
-                scene(frames = listOf(0)) { Box(Modifier) }
+                repeat(3) { scene(frames = listOf(0)) { Box(Modifier) } }
             }
             val animatic = rememberAnimatic(storyboard = { storyboard })
+            this@ReviewCommentSpeedSearchTest.animatic = animatic
             val window = rememberSlideReviewWindow(animatic = animatic, store = store, stageCoordinator = coordinator)
                 .also { it.visible = true }
             // A window's shortcut host: the speed search claims typed keys through it.
             Box(Modifier.then(rememberStudioShortcutHost().resolverRootModifier)) {
                 CiacolaJewelTheme(isDark = true) {
-                    Box(Modifier.size(460.dp, 900.dp)) { window.Content() }
+                    Column {
+                        // A Tab stop before the panel, to count Tab presses from.
+                        Box(Modifier.size(10.dp).focusable().testTag("before-panel"))
+                        Box(Modifier.size(460.dp, 900.dp)) { window.Content() }
+                    }
                 }
             }
         }
@@ -94,7 +111,7 @@ class ReviewCommentSpeedSearchTest {
         waitForIdle()
     }
 
-    /** A click on a card gives the list focus; the list is not a Tab stop of its own. */
+    /** A click on a card gives the list focus and makes that card the current one. */
     private fun ComposeUiTest.focusListByClick() {
         card("rc-headline").performClick()
         waitForIdle()
@@ -159,5 +176,82 @@ class ReviewCommentSpeedSearchTest {
         card("rc-footer").assertExists()
         card("rc-chart").assertDoesNotExist()
         assertTrue(noteHasHighlight("rc-footer"))
+    }
+
+    private fun ComposeUiTest.currentComment(): String? =
+        list().fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription)
+
+    private fun ComposeUiTest.currentScene(): Int = runOnIdle { animatic!!.currentIndex.sceneIndex }
+
+    @Test
+    fun `the arrows, Home and End move the current comment and Enter goes to its slide`() = runComposeUiTest {
+        showPanel()
+        focusListByClick()
+        assertEquals("Comment 1, slide 1, 1 of 3", currentComment())
+
+        press(Key.DirectionDown.keyCode)
+        assertEquals("Comment 2, slide 2, 2 of 3", currentComment())
+        press(Key.MoveEnd.keyCode)
+        assertEquals("Comment 3, slide 3, 3 of 3", currentComment())
+        press(Key.DirectionDown.keyCode)
+        assertEquals("Comment 3, slide 3, 3 of 3", currentComment(), "Down stops at the last comment")
+        press(Key.MoveHome.keyCode)
+        assertEquals("Comment 1, slide 1, 1 of 3", currentComment())
+
+        press(Key.DirectionDown.keyCode, Key.Enter.keyCode)
+        assertEquals(1, currentScene(), "Enter goes to the current comment's slide, as a click does")
+        list().assertIsFocused()
+    }
+
+    @Test
+    fun `after a search the first match is current, so Enter opens it at once`() = runComposeUiTest {
+        showPanel()
+        focusListByClick()
+        press(Key.F.keyCode, Key.O.keyCode, Key.O.keyCode)
+        assertEquals("Comment 3, slide 3, 1 of 1", currentComment())
+        press(Key.Enter.keyCode)
+        assertEquals(2, currentScene())
+    }
+
+    @Test
+    fun `the list is one Tab stop and its card buttons are not Tab stops`() = runComposeUiTest {
+        showPanel()
+        onNodeWithTag("before-panel").requestFocus()
+        waitForIdle()
+        // Tab until the list has focus: no card button may take focus on the way.
+        val cardButtons = listOf("rc-headline", "rc-chart", "rc-footer").flatMap { id ->
+            listOf("ciacola-review-jump-$id", "ciacola-review-copy-prompt-$id", "ciacola-review-pin-more-$id")
+        }
+        var presses = 0
+        while (list().fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused) != true && presses < 20) {
+            onRoot().performKeyInput { pressKey(Key.Tab) }
+            waitForIdle()
+            presses++
+            for (tag in cardButtons) onNodeWithTag(tag, useUnmergedTree = true).assertIsNotFocused()
+        }
+        list().assertIsFocused()
+        // One more Tab leaves the list without stopping on any card button.
+        onRoot().performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        list().assertIsNotFocused()
+        for (tag in cardButtons) onNodeWithTag(tag, useUnmergedTree = true).assertIsNotFocused()
+        // Shift+Tab comes straight back to the list.
+        onRoot().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Tab) } }
+        waitForIdle()
+        list().assertIsFocused()
+    }
+
+    @Test
+    fun `Shift+F10 opens the current card's menu with every card action`() = runComposeUiTest {
+        showPanel()
+        focusListByClick()
+        press(Key.DirectionDown.keyCode)
+        list().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F10) } }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-card-menu-jump-rc-chart", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-review-card-menu-copy-rc-chart", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-review-card-menu-MarkApplied-rc-chart", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-review-card-menu-Discard-rc-chart", useUnmergedTree = true).assertExists()
+        onNodeWithTag("ciacola-review-card-menu-jump-rc-headline", useUnmergedTree = true).assertDoesNotExist()
     }
 }
