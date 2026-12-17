@@ -252,13 +252,6 @@ internal fun Modifier.timelinePanelCommandBindings(
     .shortcut(StudioActions.TimelineFindTrack, onInvoke = onFindTrack)
 
 /**
- * `Space` as play / pause on the focused track list ([trackListFocusGroup]): the list leaves `Space`
- * to this binding, so it plays as it does elsewhere in the timeline (`Enter` selects the highlighted row).
- */
-internal fun Modifier.trackRowSpaceBinding(controller: DocumentTimelineController): Modifier =
-    shortcut(StudioActions.PlayPause) { controller.togglePlayback() }
-
-/**
  * A timeline window root's keys: the transport keys while the root itself holds focus (during
  * playback, or after the clicked control goes away, it is the timeline's focus target), and Animation
  * Painter's copy and paste of builds and the timeline's [timelineCancelBinding] anywhere below it, the

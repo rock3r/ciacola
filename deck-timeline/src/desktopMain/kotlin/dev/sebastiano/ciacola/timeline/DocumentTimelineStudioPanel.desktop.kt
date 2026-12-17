@@ -635,14 +635,16 @@ private fun TimelineTrackList(
                 laneStartDp = { controller.viewport.layerColumnWidthDp.dp + 5.dp },
                 colors = guideColors,
             )
-            // Up/Down from a focused row step through the rows and scroll the list.
-            .shortcut(StudioActions.TimelineNextTrack, enabled = !textInputHasFocus) {
-                selectTrackRowFromKeyboard(+1)
-            }
-            .shortcut(StudioActions.TimelinePreviousTrack, enabled = !textInputHasFocus) {
-                selectTrackRowFromKeyboard(-1)
-            }
-            .trackListFocusGroup(controller, trackRoving, filteredTracks, model.trackRefsByTrackId, model.rowKeys)
+            // Up/Down on the focused list step through the rows and scroll it; Space plays and pauses.
+            .trackListFocusGroup(
+                controller = controller,
+                roving = trackRoving,
+                rows = filteredTracks,
+                refs = model.trackRefsByTrackId,
+                textInputHasFocus = textInputHasFocus,
+                onStepRow = ::selectTrackRowFromKeyboard,
+                rowKeys = model.rowKeys,
+            )
             .testTag("ciacola-doc-timeline-track-list"),
     ) {
         // Each item only reads its precomputed model: nothing is filtered or looked up per row (#235).
