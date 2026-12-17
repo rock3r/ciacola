@@ -124,6 +124,9 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 private const val LAYER_ROW_HEIGHT_DP = 22
 private const val LAYER_ICON_SIZE_DP = 16
+
+/** The expand / collapse toggle's column: a group's chevron hit target, and a leaf row's matching gap. */
+internal const val LAYER_TOGGLE_WIDTH_DP = 24
 private const val LAYERS_MAX_HEIGHT_DP = 176
 
 /** Layers list height: whole rows only, capped at [LAYERS_MAX_HEIGHT_DP] (8 rows). */
@@ -612,15 +615,19 @@ private fun LayerTreeRow(
                             }
                         }
                     }
-                    .padding(start = (4 + row.depth * 12).dp, end = 4.dp),
+                    // The toggle column starts at the row's edge: its 24dp hit target centres the chevron
+                    // where the 4dp inset and the old 16dp box did.
+                    .padding(start = (row.depth * 12).dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 if (row.hasChildren) {
                     val isCollapsed = collapsed[row.id] == true
+                    // The whole row height and LAYER_TOGGLE_WIDTH_DP wide, so the small chevron is easy to hit.
                     Box(
                         modifier = Modifier
-                            .size(16.dp)
+                            .width(LAYER_TOGGLE_WIDTH_DP.dp)
+                            .fillMaxHeight()
                             .clip(RoundedCornerShape(3.dp))
                             .focusProperties { canFocus = false }
                             .clickable(
@@ -643,7 +650,8 @@ private fun LayerTreeRow(
                         )
                     }
                 } else {
-                    Spacer(Modifier.width(12.dp))
+                    // As wide as a group's toggle, so leaf and group rows at one depth line up.
+                    Spacer(Modifier.width(LAYER_TOGGLE_WIDTH_DP.dp))
                 }
                 Row(
                     modifier = Modifier
