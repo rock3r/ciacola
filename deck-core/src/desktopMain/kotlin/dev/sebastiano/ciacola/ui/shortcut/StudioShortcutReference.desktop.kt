@@ -331,6 +331,13 @@ object StudioShortcutReference {
             entry("Review", "Inspect while held", ShortcutKeys.Label("hold ⌃", "hold Ctrl")),
             entry("Review", "Pin a comment at a point", ShortcutKeys.Label("⌃-Click", "Ctrl+Click")),
             entry("Review", "Send the comment / queue it", key(Key.Enter, primary = true), key(Key.Enter, primary = true, shift = true)),
+            // ReviewSidecarPanel's comments list: one Tab stop, arrow keys inside (rovingFocusGroup).
+            entry("Review comments", "Move between comments", key(Key.DirectionUp), key(Key.DirectionDown)),
+            entry("Review comments", "Go to the first / last comment", key(Key.MoveHome), key(Key.MoveEnd)),
+            entry("Review comments", "Go to the comment's slide", key(Key.Enter), key(Key.Spacebar)),
+            entry("Review comments", "Find a comment by its text", ShortcutKeys.Label("Type")),
+            entry("Review comments", "Clear the search", key(Key.Escape)),
+            entry("Review comments", "Open the comment's menu", ShortcutKeys.Bound(StudioActions.ShowContextMenu)),
         )
     }
 

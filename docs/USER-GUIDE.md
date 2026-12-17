@@ -285,6 +285,12 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Review | Inspect while held | `hold ⌃` | `hold Ctrl` |
 | Review | Pin a comment at a point | `⌃-Click` | `Ctrl+Click` |
 | Review | Send the comment / queue it | `⌘⏎` / `⇧⌘⏎` | `Ctrl+Enter` / `Ctrl+Shift+Enter` |
+| Review comments | Move between comments | `↑` / `↓` | `Up` / `Down` |
+| Review comments | Go to the first / last comment | `Home` / `End` | `Home` / `End` |
+| Review comments | Go to the comment's slide | `⏎` / `Space` | `Enter` / `Space` |
+| Review comments | Find a comment by its text | `Type` | `Type` |
+| Review comments | Clear the search | `⎋` | `Escape` |
+| Review comments | Open the comment's menu | `⇧F10` | `Shift+F10` |
 <!-- shortcuts:end -->
 
 Studio's splitters never take focus, as in IntelliJ. To resize a panel from the keyboard, put the focus anywhere in it and use the Resize Panel keys. Left and Right resize the inspector, or the Timeline layer column when the focus is in the Timeline. Up and Down resize the Timeline dock, the Issues dock, or the Speaker Notes pane. Make Panel Smallest and Make Panel Largest move the splitter to its limit. The splitter lights while it moves. Screen readers report each splitter as a slider with a name, such as "Inspector width", and its current value.

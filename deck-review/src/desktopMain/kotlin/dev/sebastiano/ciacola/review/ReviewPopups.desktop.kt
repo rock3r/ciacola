@@ -841,14 +841,19 @@ internal fun AnchoredSelectedPinPopup(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun ReviewActionsMenuButton(actions: List<PinAction>, onAction: (PinAction) -> Unit, tagSuffix: String = "") {
+internal fun ReviewActionsMenuButton(
+    actions: List<PinAction>,
+    onAction: (PinAction) -> Unit,
+    tagSuffix: String = "",
+    modifier: Modifier = Modifier,
+) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconActionButton(
             key = AllIconsKeys.Actions.More,
             contentDescription = "More actions",
             onClick = { expanded = !expanded },
-            modifier = Modifier.testTag("ciacola-review-pin-more$tagSuffix").clipDisabledFilter(),
+            modifier = modifier.testTag("ciacola-review-pin-more$tagSuffix").clipDisabledFilter(),
             tooltip = { Text("More actions") },
         )
         if (expanded) {
