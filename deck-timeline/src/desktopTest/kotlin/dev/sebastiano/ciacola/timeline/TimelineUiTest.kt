@@ -624,7 +624,7 @@ class TimelineUiTest {
         setTimelinePanel(controller, 640.dp)
         assertTrue(boundsOf("ciacola-doc-timeline-search").isEmpty(), "Filter starts collapsed to its icon at 640dp")
         // Any focused control inside the timeline panel.
-        val play = onNodeWithTag("ciacola-timeline-play", useUnmergedTree = true)
+        val play = onNodeWithTag("ciacola-timeline-transport-group", useUnmergedTree = true)
         play.requestFocus()
         waitForIdle()
         play.performKeyInput {
@@ -670,17 +670,17 @@ class TimelineUiTest {
         val controller = TimelineFixtures.controller()
         setTimelinePanel(controller, width)
         val search = onNodeWithTag("ciacola-doc-timeline-search", useUnmergedTree = true)
-        ctrlFFrom("ciacola-timeline-play")
+        ctrlFFrom("ciacola-timeline-transport-group")
         search.assertIsFocused()
         search.performTextInput("amb")
         waitForIdle()
 
         // Move focus to another timeline control; the filter stays open because it has a query.
-        onNodeWithTag("ciacola-timeline-play", useUnmergedTree = true).requestFocus()
+        onNodeWithTag("ciacola-timeline-transport-group", useUnmergedTree = true).requestFocus()
         waitForIdle()
         search.assertIsNotFocused()
 
-        ctrlFFrom("ciacola-timeline-play")
+        ctrlFFrom("ciacola-timeline-transport-group")
         search.assertIsFocused()
         assertEquals("amb", controller.trackSearchQuery)
     }
