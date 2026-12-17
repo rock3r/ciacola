@@ -100,6 +100,8 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     val source = sheets.source
 
     LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source?.isOffline() == true } }
+    // The candidates download through the font cache. Its HTTP client is built now, off the UI thread, so the first one does not wait for it.
+    LaunchedEffect(source) { withContext(Dispatchers.IO) { source?.warmUpDownloads() } }
     // Locks, the style range and Shuffle change the suggestions at once; the engine runs off the UI thread.
     LaunchedEffect(state.locks, state.options.register, state.options.preferVariable, state.history) {
         val next = withContext(Dispatchers.Default) { suggester.suggest(state) }

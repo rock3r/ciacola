@@ -10,6 +10,8 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import org.slf4j.LoggerFactory
 
 /**
  * Downloads one URL. The embedder reaches the network only through this interface, so tests use a
@@ -172,5 +174,23 @@ internal object GoogleFontsHttpClients {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .connectTimeout(it)
             .build()
+    }
+}
+
+/**
+ * Runs [warmUp] the first time [run] is called, and never again. A failure is logged at debug
+ * level and not thrown: a warm-up only saves time, so the first real request reports any error.
+ * [what] names the downloads in that log line. [run] blocks: call it off the UI thread.
+ */
+internal class GoogleFontsWarmUp(private val what: String, private val warmUp: () -> Unit) {
+    private val done = AtomicBoolean(false)
+
+    fun run() {
+        if (!done.compareAndSet(false, true)) return
+        runCatching(warmUp).onFailure { logger.debug("Could not prepare {}: {}", what, it.message) }
+    }
+
+    private companion object {
+        val logger = LoggerFactory.getLogger(GoogleFontsWarmUp::class.java)
     }
 }

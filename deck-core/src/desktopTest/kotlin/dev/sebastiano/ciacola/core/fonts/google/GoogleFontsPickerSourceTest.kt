@@ -117,6 +117,27 @@ class GoogleFontsPickerSourceTest {
     }
 
     @Test
+    fun `warming up the downloads prepares the font cache transport once and sends no request`() {
+        val source = DeckGoogleFontsPickerSource(location = { null }, transport = transport, cacheDir = cacheDir)
+
+        repeat(3) { source.warmUpDownloads() }
+
+        assertEquals(1, transport.warmUps.get(), "Only the first warm-up reaches the transport.")
+        assertEquals(emptyList(), transport.requests)
+    }
+
+    @Test
+    fun `a failed download warm-up is quiet`() {
+        val failing = object : GoogleFontsTransport by transport {
+            override fun warmUp() = throw IllegalStateException("No TLS provider")
+        }
+        val source = DeckGoogleFontsPickerSource(location = { null }, transport = failing, cacheDir = cacheDir)
+
+        source.warmUpDownloads()
+        source.warmUpDownloads()
+    }
+
+    @Test
     fun `the search leaves out families the deck declares and the bundled ones`() {
         val catalog = GoogleFontsCatalog(
             source = null,

@@ -108,6 +108,8 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
     val source = sheets.source
 
     LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source?.isOffline() == true } }
+    // The first preview should not wait for the HTTP client, so it is built now, off the UI thread.
+    LaunchedEffect(source) { withContext(Dispatchers.IO) { source?.previews?.warmUp() } }
     LaunchedEffect(filter, declared) {
         // The first search loads the catalog, so it runs off the UI thread.
         val found = withContext(Dispatchers.Default) { BrowseFonts.search(sheets.pairing.catalog, filter, declared) }
