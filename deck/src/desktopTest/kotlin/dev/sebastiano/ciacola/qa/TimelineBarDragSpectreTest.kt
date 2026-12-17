@@ -30,6 +30,9 @@ import org.junit.Rule
  *
  * - Esc with the mouse button still down cancels the drag: the bar goes back, the rest of the drag
  *   changes nothing, and no undo step is added. Before the fix every later move was its own undo step.
+ * - A "With previous" bar with its own delay stays under the pointer while the pointer holds still,
+ *   and the drop keeps the position the drag showed, as one undo step. Before the fix it jumped
+ *   between two positions.
  *
  * Set `CIACOLA_SPECTRE_CAPTURE_DIR` to save crops of the bar's row.
  */
@@ -109,6 +112,62 @@ class TimelineBarDragSpectreTest {
             assertEquals(startBefore, trackRef().trackPlan.startMs, "the rest of the drag changes nothing")
             assertEquals(docBefore, store.document, "the document is as it was before the drag")
             assertEquals(undoBefore, store.undoHistoryLabels(), "no undo step was added")
+        }
+    }
+
+    @Test
+    fun aDelayedWithPreviousBarStaysUnderThePointerAndTheDropKeepsIt(): Unit = runSpectreTest(timeout = 180.seconds) {
+        val studio = qa.launchStudio(deckId = "foundation", worker = "timeline-bar-delayed")
+        with(studio) {
+            val trackId = setUp()
+            val ref = trackRef()
+            assertTrue(ref.isUnsequenced, "the pulse plays with the step's other builds")
+            val bar = checkNotNull(onScreen("ciacola-doc-track-bar-$trackId")) { "the bar is on screen" }
+            val startBefore = ref.trackPlan.startMs
+            // The step's start: where the bar would sit with no delay of its own.
+            val origin = startBefore - DELAY_MS
+            val undoBefore = store.undoHistoryLabels()
+            val k = pointsPerMs()
+            val input = inputFor(window)
+            val x = bar.x + bar.width / 2
+            val y = bar.y + bar.height / 2
+            // The pointer x for a bar start [relMs] after the step's start.
+            fun pointerFor(relMs: Int) = x + ((relMs - DELAY_MS) * k).roundToInt()
+
+            input.mouseMove(x, y)
+            delay(60)
+            input.mousePress()
+            delay(60)
+            val shown = mutableListOf<Int>()
+            var beforeDrop = Int.MIN_VALUE
+            try {
+                // Past the step's start, so the bar stops there, then hold it there over several events.
+                for (rel in listOf(150, 80, 20, -40, -60, -62, -60, -62, -60)) {
+                    input.mouseMove(pointerFor(rel), y)
+                    delay(30)
+                    automator.waitForIdle()
+                    if (rel < 0) shown += trackRef().trackPlan.startMs - origin
+                }
+                saveRowCrop(trackId, "delayed-held-at-step-start.png")
+                // Then 40 ms on.
+                input.mouseMove(pointerFor(40), y)
+                delay(40)
+                automator.waitForIdle()
+                beforeDrop = trackRef().trackPlan.startMs - origin
+                saveRowCrop(trackId, "delayed-before-drop.png")
+            } finally {
+                input.mouseRelease()
+            }
+            settle()
+            val afterDrop = trackRef().trackPlan.startMs - origin
+            saveRowCrop(trackId, "delayed-after-drop.png")
+            println("BAR_DELAYED held starts=$shown before drop=$beforeDrop after drop=$afterDrop undo depth before=${undoBefore.size} after=${store.undoHistoryLabels().size}")
+            assertTrue(shown.all { it == 0 }, "the bar stays at the step's start while the pointer holds still there: $shown")
+            // The pointer aims at 40 ms; the timeline can scroll a little while the drag holds the bar at
+            // the step's start, so only the side of the delay is checked, not the exact millisecond.
+            assertTrue(beforeDrop in 1 until DELAY_MS, "the bar follows the pointer back off the step's start: $beforeDrop")
+            assertEquals(beforeDrop, afterDrop, "the drop keeps the position the drag showed")
+            assertEquals(undoBefore.size + 1, store.undoHistoryLabels().size, "the drag is one undo step")
         }
     }
 

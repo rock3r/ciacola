@@ -26,7 +26,12 @@ internal object DocumentTimelineTrackEdits {
         useActiveGesture: Boolean,
     ): Boolean {
         val clamped = newRelativeStartMs.coerceAtLeast(0)
-        val doc = c.store.document
+        // Every move of a drag is written onto the document as it was when the drag began (the open
+        // gesture's start), never onto the previous move's preview. So the delays this move keeps or
+        // replaces are read from that same document. Read from the preview, a bar with its own delay
+        // jumped between two positions under a still pointer, and the drop could keep nothing.
+        // Without an open gesture the edit applies to the committed document too.
+        val doc = c.store.committedDocument
         return when (ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> if (ref.isUnsequenced) {
                 val phaseDelay = DocumentTimelineMutationSupport.phaseDelayForBuild(doc, ref)
