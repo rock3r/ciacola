@@ -4,12 +4,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -81,12 +84,73 @@ internal class AppBarOverflowState {
 }
 
 /**
+ * Holds the App Bar's layout while one of its popups or menus is open.
+ *
+ * A background deck check changes the Issues entry's width, and [AppBarOverflowRow] then gives other
+ * actions their labels back or takes them away. The controls move, and an open popup would no longer
+ * sit under the control that opened it. While the layout is held, [AppBarOverflowRow] keeps the forms
+ * and the `⋯` contents it last chose. When the last popup closes, it lays the bar out again at once.
+ * A change of the bar's width (a window resize) still lays it out again, popup or not.
+ */
+@Stable
+internal class AppBarLayoutHold {
+    private var holders by mutableIntStateOf(0)
+
+    /** Whether a popup or menu holds the layout. A snapshot read: a layout that reads it runs again when it changes. */
+    val held: Boolean
+        get() = holders > 0
+
+    fun acquire() {
+        holders++
+    }
+
+    fun release() {
+        holders--
+    }
+}
+
+/** The App Bar's [AppBarLayoutHold], or `null` outside the App Bar. */
+internal val LocalAppBarLayoutHold = staticCompositionLocalOf<AppBarLayoutHold?> { null }
+
+/**
+ * Holds the App Bar's layout while this call stays in the composition. Call it from the branch that
+ * shows an App Bar popup or menu.
+ */
+@Composable
+internal fun HoldAppBarLayout() {
+    val hold = LocalAppBarLayoutHold.current ?: return
+    DisposableEffect(hold) {
+        hold.acquire()
+        onDispose { hold.release() }
+    }
+}
+
+/**
+ * Keeps the value it had when the App Bar's layout became held (see [AppBarLayoutHold]) until the
+ * hold ends. The Issues entry shows its counts from a held model, so a check that finishes while a
+ * popup is open does not change the entry's width. Not state: [pick] is called in composition, and
+ * the caller reads [AppBarLayoutHold.held] there.
+ */
+internal class HeldWhileOpen<T>(private var value: T) {
+    fun pick(live: T, held: Boolean): T {
+        if (!held) value = live
+        return value
+    }
+}
+
+/** The row width of [AppBarOverflowRow]'s last choice. Not state: read and written in measure. */
+private class ChosenAtWidth {
+    var width: Int = -1
+}
+
+/**
  * Lays out [slots] right-aligned with `⋯` ([overflow]) pinned at the end. Slots that [hasLabel] are
  * composed in both forms. Each pass measures everything once, then, while the row does not fit, drops
  * labels one slot at a time and after that leaves whole slots unplaced, both lowest
  * [AppBarSlot.collapseRank] first. [lateLabels] drop just before the first slot above rank 0 would
  * leave. A slot leaves with its whole [AppBarSlot.collapseGroup]. Nothing clips and nothing is
- * subcomposed; [state] records the choice for the `⋯` menu and for semantics.
+ * subcomposed; [state] records the choice for the `⋯` menu and for semantics. While [held] is
+ * true and the row keeps its width, the row keeps its last choice (see [AppBarLayoutHold]).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -102,11 +166,14 @@ internal fun AppBarOverflowRow(
      * quietest slots (collapse rank 0) have left, before any other slot leaves the bar.
      */
     lateLabels: Set<AppBarSlot> = emptySet(),
+    /** Whether a popup holds the layout; read in measure. */
+    held: () -> Boolean = { false },
     slotContent: @Composable (slot: AppBarSlot, labelled: Boolean, visible: Boolean) -> Unit,
     overflow: @Composable () -> Unit,
 ) {
     val collapseOrder = remember(slots) { slots.indices.sortedBy { slots[it].collapseRank } }
     val labelledSlots = remember(slots) { slots.map(hasLabel) }
+    val chosenAt = remember { ChosenAtWidth() }
 
     @Composable
     fun SlotForm(slot: AppBarSlot, labelled: Boolean, visible: Boolean) {
@@ -164,30 +231,20 @@ internal fun AppBarOverflowRow(
 
         val shown = BooleanArray(slots.size) { full[it].width > 0 }
         val items = full.toMutableList()
-        for (index in collapseOrder) {
-            if (usedWidth(items, shown) <= constraints.maxWidth) break
-            if (labelledSlots[index] && slots[index] !in lateLabels) items[index] = iconOnly[index]
-        }
-        var lateLabelsDropped = false
-        for (index in collapseOrder) {
-            if (usedWidth(items, shown) <= constraints.maxWidth) break
-            if (isPinned(slots[index]) || !shown[index]) continue
-            if (!lateLabelsDropped && slots[index].collapseRank > 0) {
-                lateLabelsDropped = true
-                for (late in slots.indices) {
-                    if (labelledSlots[late] && slots[late] in lateLabels) items[late] = iconOnly[late]
-                }
-                if (usedWidth(items, shown) <= constraints.maxWidth) break
+        if (held() && chosenAt.width == constraints.maxWidth) {
+            // A popup is open: keep the forms and `⋯` contents chosen before, so nothing moves under it.
+            for (index in slots.indices) {
+                if (slots[index] in state.hidden) shown[index] = false
+                if (labelledSlots[index] && slots[index] in state.unlabelled) items[index] = iconOnly[index]
             }
-            val group = slots[index].collapseGroup
-            for (other in slots.indices) {
-                if (slots[other] in group && !isPinned(slots[other])) shown[other] = false
-            }
+        } else {
+            chooseForms(slots, collapseOrder, labelledSlots, lateLabels, isPinned, iconOnly, items, shown) { usedWidth(items, shown) <= constraints.maxWidth }
+            chosenAt.width = constraints.maxWidth
+            val hidden = slots.filterIndexed { index, _ -> !shown[index] && full[index].width > 0 }.toSet()
+            val unlabelled = slots.filterIndexed { index, _ -> labelledSlots[index] && items[index] === iconOnly[index] }.toSet()
+            if (state.unlabelled != unlabelled) state.unlabelled = unlabelled
+            if (state.hidden != hidden) state.hidden = hidden
         }
-        val hidden = slots.filterIndexed { index, _ -> !shown[index] && full[index].width > 0 }.toSet()
-        val unlabelled = slots.filterIndexed { index, _ -> labelledSlots[index] && items[index] === iconOnly[index] }.toSet()
-        if (state.unlabelled != unlabelled) state.unlabelled = unlabelled
-        if (state.hidden != hidden) state.hidden = hidden
 
         val used = usedWidth(items, shown)
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else used
@@ -200,6 +257,43 @@ internal fun AppBarOverflowRow(
                 x += placeable.width + gap
             }
             more.placeRelative(x, (height - more.height) / 2)
+        }
+    }
+}
+
+/**
+ * Drops labels, then whole slots, lowest [AppBarSlot.collapseRank] first, until [fits]. Writes the
+ * choice into [items] (a slot's full or [iconOnly] form) and [shown].
+ */
+private fun chooseForms(
+    slots: List<AppBarSlot>,
+    collapseOrder: List<Int>,
+    labelledSlots: List<Boolean>,
+    lateLabels: Set<AppBarSlot>,
+    isPinned: (AppBarSlot) -> Boolean,
+    iconOnly: List<Placeable>,
+    items: MutableList<Placeable>,
+    shown: BooleanArray,
+    fits: () -> Boolean,
+) {
+    for (index in collapseOrder) {
+        if (fits()) break
+        if (labelledSlots[index] && slots[index] !in lateLabels) items[index] = iconOnly[index]
+    }
+    var lateLabelsDropped = false
+    for (index in collapseOrder) {
+        if (fits()) break
+        if (isPinned(slots[index]) || !shown[index]) continue
+        if (!lateLabelsDropped && slots[index].collapseRank > 0) {
+            lateLabelsDropped = true
+            for (late in slots.indices) {
+                if (labelledSlots[late] && slots[late] in lateLabels) items[late] = iconOnly[late]
+            }
+            if (fits()) break
+        }
+        val group = slots[index].collapseGroup
+        for (other in slots.indices) {
+            if (slots[other] in group && !isPinned(slots[other])) shown[other] = false
         }
     }
 }

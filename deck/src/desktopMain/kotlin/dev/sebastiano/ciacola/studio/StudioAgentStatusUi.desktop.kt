@@ -115,6 +115,7 @@ internal fun AgentStatusAppBarButton(
             }
         }
         if (expanded) {
+            HoldAppBarLayout()
             AgentStatusMenu(
                 explanation = explanation,
                 needsConnecting = needsConnecting,

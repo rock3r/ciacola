@@ -103,6 +103,11 @@ internal fun IssuesAppBarEntry(
     actions: StudioAppBarActions,
     compact: Boolean,
     onRestoreStageFocus: () -> Unit,
+    /**
+     * Where the badge takes its counts from. The App Bar passes the model it showed when one of its
+     * popups opened, so a check that finishes meanwhile does not change the entry's width.
+     */
+    badgeModel: StudioAppBarModel = model,
     labelled: Boolean = true,
     visible: Boolean = true,
     /**
@@ -118,12 +123,13 @@ internal fun IssuesAppBarEntry(
         modifier = Modifier.testTag(if (visible) "ciacola-app-bar-issues-entry" else ""),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val badgeLevel = badgeModel.insightsLevel
         IssuesBadgeButton(
-            errorCount = model.errorCount,
-            warningCount = model.warningCount,
-            insightCount = if (model.issuesAudited && level != InsightsLevel.Off) model.insightCount else null,
-            audited = model.issuesAudited,
-            copyInsightsError = if (level == InsightsLevel.All) model.copyInsightsError else null,
+            errorCount = badgeModel.errorCount,
+            warningCount = badgeModel.warningCount,
+            insightCount = if (badgeModel.issuesAudited && badgeLevel != InsightsLevel.Off) badgeModel.insightCount else null,
+            audited = badgeModel.issuesAudited,
+            copyInsightsError = if (badgeLevel == InsightsLevel.All) badgeModel.copyInsightsError else null,
             toggled = model.issuesOpen,
             compact = compact,
             labelled = labelled,
@@ -186,20 +192,13 @@ internal class InsightsOptionsAnchor {
         (if (labelled) labelledChevron else iconOnlyChevron)?.takeIf { it.isAttached }
 }
 
-/** The chevron bounds an open popup keeps, and the App Bar width they were taken at. */
-private class LatchedAnchor {
-    var rect: Rect? = null
-    var barWidth: Int = -1
-}
-
 /**
  * Shows the Insights options popup under the Issues entry's chevron while [popupState] is on.
  *
  * The App Bar composes the Issues entry in two forms and places one. The popup lives here, once, so
- * it is not closed and opened again when a deck check changes which form shows. It also keeps the
- * place where it opened: when a background check changes the entry's width and the actions around
- * it move, the popup stays where the user is looking. Only a change of the App Bar's width (the
- * window was resized) moves it to the chevron's new place.
+ * it is not closed and opened again when a window resize changes which form shows. While the popup
+ * is open it holds the App Bar's layout ([HoldAppBarLayout]), so a background deck check does not
+ * move the chevron; a window resize can, and the popup then moves with the chevron.
  *
  * Call it in the App Bar's root box, which [InsightsOptionsAnchor.bar] measures.
  */
@@ -216,10 +215,10 @@ internal fun BoxScope.InsightsOptionsPopupHost(
 ) {
     var popupExpanded by popupState
     if (!shown || !popupExpanded) return
-    val latch = remember { LatchedAnchor() }
+    HoldAppBarLayout()
     Layout(
         content = {
-            // The popup anchors to this box, which has the chevron's size and sits where it was.
+            // The popup anchors to this box, which has the chevron's size and sits where the chevron is.
             Box {
                 InsightsOptionsPopup(model, actions, onRestoreStageFocus, onClose = { popupExpanded = false })
             }
@@ -233,13 +232,7 @@ internal fun BoxScope.InsightsOptionsPopupHost(
         layout(constraints.maxWidth, constraints.maxHeight) {
             // Read in placement, after the App Bar's row has placed the chevron in this pass. A form
             // placed for the first time writes its place after the pass, and placement runs again.
-            if (latch.rect == null || latch.barWidth != constraints.maxWidth) {
-                anchor.chevronInBar(labelled())?.let {
-                    latch.rect = it
-                    latch.barWidth = constraints.maxWidth
-                }
-            }
-            val rect = latch.rect ?: return@layout
+            val rect = anchor.chevronInBar(labelled()) ?: return@layout
             box.place(rect.left.roundToInt(), rect.top.roundToInt())
         }
     }

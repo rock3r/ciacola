@@ -32,7 +32,8 @@ import org.jetbrains.jewel.ui.component.Text
 /**
  * A deck check that finishes in the background changes the Issues entry: its label, its width and,
  * short of room, which of its two forms the App Bar places. The Insights options popup must not close,
- * open again or move under the user when that happens.
+ * open again or move under the user when that happens. While it is open the App Bar keeps its layout,
+ * so the popup also stays lined up with the chevron; the check's result shows once it closes.
  */
 @OptIn(ExperimentalTestApi::class)
 class StudioInsightsPopupAnchorTest {
@@ -78,6 +79,11 @@ class StudioInsightsPopupAnchorTest {
 
     private fun ComposeUiTest.bounds(tag: String): DpRect = onNodeWithTag(tag).getBoundsInRoot()
 
+    /** Whether the App Bar shows the Issues entry's labelled form: its counts or `Issues`, not one icon. */
+    private fun ComposeUiTest.issuesLabelled(): Boolean = listOf("unchecked", "errors", "warnings", "insights").any {
+        onAllNodesWithTag("ciacola-app-bar-issues-$it", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
     private fun ComposeUiTest.popupCount(): Int = onAllNodesWithTag("ciacola-hector-popup").fetchSemanticsNodes().size
 
     @Test fun `a finished check neither recreates nor moves the open Insights popup`() =
@@ -92,8 +98,7 @@ class StudioInsightsPopupAnchorTest {
                     width = w
                     model = unchecked
                     waitForIdle()
-                    val formBefore = onAllNodesWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true)
-                        .fetchSemanticsNodes().isNotEmpty()
+                    val formBefore = issuesLabelled()
                     val chevronBefore = bounds("ciacola-app-bar-insights-menu")
                     onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
                     waitForIdle()
@@ -107,25 +112,29 @@ class StudioInsightsPopupAnchorTest {
                     model = result
                     waitForIdle()
 
-                    val chevronAfter = bounds("ciacola-app-bar-insights-menu")
-                    val formAfter = onAllNodesWithTag("ciacola-app-bar-issues-${if (result == clean) "clean" else "errors"}", useUnmergedTree = true)
-                        .fetchSemanticsNodes().isNotEmpty()
-                    if (abs((chevronAfter.left - chevronBefore.left).value) > 0.5f) sawChevronMove = true
-                    if (formBefore != formAfter) sawFormChange = true
+                    assertEquals(chevronBefore, bounds("ciacola-app-bar-insights-menu"), "at $w dp the chevron moved under the open popup")
+                    assertEquals(formBefore, issuesLabelled(), "at $w dp the Issues entry changed its form under the open popup")
 
                     assertEquals(1, popupCount(), "at $w dp the popup is still open after the check")
                     val after = onNodeWithTag("ciacola-hector-popup")
                     assertEquals(id, after.fetchSemanticsNode().id, "at $w dp the popup was closed and opened again")
-                    assertEquals(popupBefore, after.getBoundsInRoot(), "at $w dp the popup moved after the check")
+                    val popupAfter = after.getBoundsInRoot()
+                    assertEquals(popupBefore, popupAfter, "at $w dp the popup moved after the check")
+                    assertEquals(chevronBefore.right.value, popupAfter.right.value, 1f, "at $w dp the popup lines up with the chevron")
                     after.assertIsFocused()
 
                     after.performKeyInput { pressKey(Key.Escape) }
                     waitForIdle()
                     assertEquals(0, popupCount(), "at $w dp Esc closes the popup")
+
+                    // Closed, the App Bar lays itself out for the check's result.
+                    val chevronAfter = bounds("ciacola-app-bar-insights-menu")
+                    if (abs((chevronAfter.left - chevronBefore.left).value) > 0.5f) sawChevronMove = true
+                    if (formBefore != issuesLabelled()) sawFormChange = true
                 }
             }
-            assertTrue(sawChevronMove, "the sweep covers a check that moves the chevron")
-            assertTrue(sawFormChange, "the sweep covers a check that changes which form of the entry shows")
+            assertTrue(sawChevronMove, "the sweep covers a check that moves the chevron once the popup closes")
+            assertTrue(sawFormChange, "the sweep covers a check that changes which form of the entry shows once the popup closes")
         }
 
     @Test fun `the open Insights popup follows the chevron when the window is resized`() =

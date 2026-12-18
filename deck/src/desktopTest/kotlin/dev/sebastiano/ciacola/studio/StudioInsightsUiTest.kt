@@ -421,13 +421,12 @@ class StudioInsightsUiTest {
             waitForIdle()
             assertEquals(InsightsLevel.Structure, controller.level)
             onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
-            // Turning Insights on checks the deck in the background. Its result changes the Issues
-            // entry's width and moves the chevron (the open popup stays put): wait for it before the
-            // chevron is clicked again.
-            waitUntil(timeoutMillis = 10_000) {
-                onAllNodesWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
-            }
+            // Turning Insights on checks the deck in the background. While the popup is open, the
+            // App Bar keeps its layout and the Issues entry keeps showing "Issues"; its result shows
+            // once the popup closes. Wait for the check before the chevron is clicked again.
+            waitUntil(timeoutMillis = 10_000) { lint.auditScope != LintAuditScope.None && !lint.isAuditing }
             waitForIdle()
+            onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertExists()
 
             onNodeWithTag("ciacola-hector-level-all", useUnmergedTree = true).performClick()
             waitForIdle()
@@ -442,6 +441,8 @@ class StudioInsightsUiTest {
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
             onNodeWithTag("stage").assertIsFocused()
+            // Closed, the App Bar shows the check's result.
+            onNodeWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).assertDoesNotExist()
 
             // Reopen and click Show in Issues.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
@@ -469,11 +470,12 @@ class StudioInsightsUiTest {
                 .performKeyInput { pressKey(Key.DirectionLeft) }
             waitForIdle()
             assertEquals(InsightsLevel.Off, controller.level)
-            onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
             onNodeWithTag("ciacola-hector-popup").performKeyInput { pressKey(Key.Escape) }
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
             onNodeWithTag("stage").assertIsFocused()
+            // The Issues entry keeps its counts while the popup is open; closed, it drops the insights.
+            onNodeWithTag("ciacola-app-bar-issues-insights", useUnmergedTree = true).assertDoesNotExist()
 
             // Verify Check this slide via split button dropdown triggers check action.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
