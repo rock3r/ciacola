@@ -2,11 +2,13 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.IssueSeverity
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.effects.compileOrGetSkslEffect
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import org.jetbrains.skia.Bitmap
@@ -25,6 +27,16 @@ import org.jetbrains.skiko.graphicapi.MetalOffscreenContext
 
 /** The deck check code for a shader that compiles as SkSL but draws nothing on the GPU. */
 internal const val SKSL_GPU_DRAW_FAILED: String = "SKSL_GPU_DRAW_FAILED"
+
+/** The document checks that need no render: codec validation, fonts, and specimen shader draws. */
+internal fun DocumentDeckLintEngine.staticDeckIssues(
+    document: DeckDocument,
+    assetExists: ((String) -> Boolean)?,
+    deckDir: Path?,
+    onlySlideId: String? = null,
+): List<DocumentIssue> =
+    DeckDocumentCodec.validate(document, specimens, effects, assetExists) + deckFontIssues(document, deckDir) +
+        shaderDrawIssues(document, specimens, shaderDrawProbe, onlySlideId)
 
 /** Tells whether an SkSL shader that compiles as SkSL draws on the GPU backend that Studio uses. */
 fun interface SkslDrawProbe {
@@ -101,7 +113,7 @@ internal fun shaderDrawIssues(
  * The probe runs only on macOS. It uses its own Metal context for each draw, under a lock, so it
  * can run on any thread and shares no GPU state with the app's windows.
  */
-internal object MetalSkslDrawProbe : SkslDrawProbe {
+object MetalSkslDrawProbe : SkslDrawProbe {
 
     const val API_LABEL: String = "Metal"
 
@@ -109,8 +121,8 @@ internal object MetalSkslDrawProbe : SkslDrawProbe {
     private const val SIZE = 8
 
     /** Two opaque colors that a premultiplied 8-bit surface stores exactly. */
-    internal const val FIRST_BACKGROUND: Int = 0xFF13579B.toInt()
-    internal const val SECOND_BACKGROUND: Int = 0xFF9B5713.toInt()
+    const val FIRST_BACKGROUND: Int = 0xFF13579B.toInt()
+    const val SECOND_BACKGROUND: Int = 0xFF9B5713.toInt()
 
     /** Past this many distinct sources the memory starts again, so it never grows without limit. */
     private const val MAX_REMEMBERED = 256
