@@ -235,6 +235,8 @@ internal class DocumentStageHarness(
     backwardNavigation: BackwardNavigation = BackwardNavigation.Animated,
     /** When set, the stage registers its nodes here, as it does in Studio. */
     inspectionRegistry: StageInspectionRegistry? = null,
+    /** When set, receives the keys of the stacks and nodes that compose ([LocalNodeRecompositionObserver]). */
+    nodeRecompositionObserver: ((String) -> Unit)? = null,
 ) : AutoCloseable {
     val store: DeckDocumentStore = DeckDocumentStore(
         initialDocument = initialDocument,
@@ -280,6 +282,7 @@ internal class DocumentStageHarness(
             _animatic = a
             CompositionLocalProvider(
                 LocalStageInspectionRegistry provides inspectionRegistry,
+                LocalNodeRecompositionObserver provides nodeRecompositionObserver,
             ) {
                 Box(Modifier.fillMaxSize()) {
                     Easel(a, mode = sceneMode)

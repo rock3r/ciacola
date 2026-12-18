@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -22,6 +23,13 @@ import dev.sebastiano.ciacola.document.SlideSpec
  * parent's stable slide, which can be older than its nodes, so it keeps the anchors its parent
  * already read instead of reading them again. They are the only value read from the slide's nodes:
  * evaluation, code and chart nodes read only its id, beats, settled beat and transition.
+ *
+ * Leaf nodes go one step further. A drag on a Timeline bar writes a beat's stagger or phase timing
+ * on every pointer move, so the slide and the document change outside their nodes too. A leaf
+ * reads timing only through its [NodeEvalCache], which keeps the real context, so its composition
+ * does not need the new timing. [normalize] also stores a document and slide that stay the same
+ * object while only nodes and beat timing change, in [DocumentNodeRenderContext.leafDocument] and
+ * [DocumentNodeRenderContext.leafSlide]. [segmentStableLeafContext] composes the leaf with them.
  */
 internal class DocumentStableRenderInputs {
     private var lastDocument: DeckDocument? = null
@@ -29,15 +37,46 @@ internal class DocumentStableRenderInputs {
     private var lastSlide: SlideSpec? = null
     private var stableSlide: SlideSpec? = null
     private var stableAnchorIds: Set<String> = emptySet()
+    private var leafDocumentSource: DeckDocument? = null
+    private var leafDocument: DeckDocument? = null
+    private var leafSlideSource: SlideSpec? = null
+    private var leafSlide: SlideSpec? = null
 
-    /** [ctx] with a document and slide that stay the same object across node-only edits. */
+    /**
+     * [ctx] with a document and slide that stay the same object across node-only edits, and a leaf
+     * document and slide that also stay the same across beat timing edits.
+     */
     fun normalize(ctx: DocumentNodeRenderContext): DocumentNodeRenderContext {
         val document = document(ctx.document)
         val slide = slide(ctx.slide)
+        val leafDocument = leafDocument(document)
+        val leafSlide = leafSlide(slide)
         // A nested stack: the parent read the anchors from its live slide. Never replace them.
         val anchors = ctx.markAnchorIds ?: stableAnchorIds
-        if (document === ctx.document && slide === ctx.slide && ctx.markAnchorIds === anchors) return ctx
-        return ctx.copy(document = document, slide = slide, markAnchorIds = anchors)
+        if (document === ctx.document && slide === ctx.slide && ctx.markAnchorIds === anchors &&
+            leafDocument === ctx.leafDocument && leafSlide === ctx.leafSlide
+        ) {
+            return ctx
+        }
+        return ctx.copy(document = document, slide = slide, markAnchorIds = anchors, leafDocument = leafDocument, leafSlide = leafSlide)
+    }
+
+    private fun leafDocument(document: DeckDocument): DeckDocument {
+        val previous = leafDocument
+        if (leafDocumentSource === document && previous != null) return previous
+        leafDocumentSource = document
+        val stable = if (previous != null && sameOutsideNodesAndTiming(previous, document)) previous else document
+        leafDocument = stable
+        return stable
+    }
+
+    private fun leafSlide(slide: SlideSpec): SlideSpec {
+        val previous = leafSlide
+        if (leafSlideSource === slide && previous != null) return previous
+        leafSlideSource = slide
+        val stable = if (previous != null && sameOutsideNodesAndTiming(previous, slide)) previous else slide
+        leafSlide = stable
+        return stable
     }
 
     private fun document(document: DeckDocument): DeckDocument {
@@ -72,6 +111,29 @@ internal class DocumentStableRenderInputs {
             }
             return a.copy(slides = emptyList()) == b.copy(slides = emptyList())
         }
+
+        /** Whether [a] and [b] differ only in their nodes and in the timing of their beats. */
+        fun sameOutsideNodesAndTiming(a: SlideSpec, b: SlideSpec): Boolean {
+            if (a === b) return true
+            if (a.beats.size != b.beats.size) return false
+            for (i in a.beats.indices) {
+                if (a.beats[i].withoutTiming() != b.beats[i].withoutTiming()) return false
+            }
+            return a.copy(nodes = emptyList(), beats = emptyList()) == b.copy(nodes = emptyList(), beats = emptyList())
+        }
+
+        fun sameOutsideNodesAndTiming(a: DeckDocument, b: DeckDocument): Boolean {
+            if (a === b) return true
+            if (a.slides.size != b.slides.size) return false
+            for (i in a.slides.indices) {
+                if (!sameOutsideNodesAndTiming(a.slides[i], b.slides[i])) return false
+            }
+            return a.copy(slides = emptyList()) == b.copy(slides = emptyList())
+        }
+
+        /** The beat without the values that only time its builds: stagger, phases and auto-advance. */
+        private fun BeatSpec.withoutTiming(): BeatSpec =
+            if (stagger == null && phases == null && autoAdvanceMs == null) this else copy(stagger = null, phases = null, autoAdvanceMs = null)
     }
 }
 
