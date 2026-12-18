@@ -38,6 +38,7 @@ import dev.sebastiano.ciacola.inspector.sync.plainDeckErrorLocation
 import dev.sebastiano.ciacola.inspector.sync.plainDeckErrorMessage
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import java.nio.file.Path
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.DefaultButton
 import org.jetbrains.jewel.ui.component.Icon
@@ -68,6 +69,69 @@ fun studioNoUsableDeck(store: DeckDocumentStore): StudioNoUsableDeck? = when (va
     DeckLoadState.Loaded -> if (store.document.slides.isEmpty()) StudioNoUsableDeck.NoSlides else null
     DeckLoadState.Loading -> null
 }
+
+/**
+ * The one rule for what Studio can do while the deck has nothing to show. Every App Bar control, menu
+ * item and window key binding asks it, and [StudioWorkspaceController.runCommand] refuses what it
+ * does not allow, so a command that cannot do anything useful is disabled everywhere at once. Its
+ * tooltip says why ([unavailableReason]).
+ *
+ * - A file that did not load ([StudioNoUsableDeck.Unreadable], [StudioNoUsableDeck.NewerFormat])
+ *   keeps only the commands that need no deck: opening or switching decks, Edit mode, Studio's own
+ *   preferences, the panel keys and Help.
+ * - An empty deck ([StudioNoUsableDeck.NoSlides]) did load, so it also keeps the commands that change
+ *   the deck as a whole: Insert Slide, Undo, Redo and Deck Theme.
+ *
+ * Every other command needs a slide. A new command needs a slide too, unless it is added here.
+ */
+fun StudioNoUsableDeck?.allows(action: JewelAction): Boolean = when (this) {
+    null -> true
+    StudioNoUsableDeck.NoSlides -> action in CommandsWithoutADeck || action in CommandsOnAnEmptyDeck
+    else -> action in CommandsWithoutADeck
+}
+
+/** Whether a slide's own content (a text, a shape, an image) can be inserted: only with a slide to put it on. */
+val StudioNoUsableDeck?.allowsSlideContent: Boolean
+    get() = this == null
+
+/** Why [action] cannot run on this deck, for its tooltip, or `null` when [allows] lets it run. */
+fun StudioNoUsableDeck?.unavailableReason(action: JewelAction): String? =
+    if (this == null || allows(action)) null else reason
+
+/** Why a command that needs a slide is disabled, in a few plain words. */
+val StudioNoUsableDeck.reason: String
+    get() = when (this) {
+        is StudioNoUsableDeck.Unreadable -> "The deck file could not be opened"
+        is StudioNoUsableDeck.NewerFormat -> "The deck needs a newer version of Ciacola"
+        StudioNoUsableDeck.NoSlides -> "The deck has no slides. Add a slide first"
+    }
+
+private val CommandsWithoutADeck: Set<JewelAction> = buildSet {
+    addAll(
+        listOf(
+            StudioActions.OpenDeck,
+            StudioActions.EditMode,
+            StudioActions.KeyboardShortcuts,
+            StudioActions.ShowLogFile,
+            StudioActions.ReducedMotion,
+            StudioActions.PauseAmbientLoops,
+            StudioActions.Fullscreen,
+            StudioActions.Cancel,
+            StudioActions.SaveEdit,
+            StudioActions.InsertTabCharacter,
+            StudioActions.ResizePanelLeft,
+            StudioActions.ResizePanelRight,
+            StudioActions.ResizePanelUp,
+            StudioActions.ResizePanelDown,
+            StudioActions.ResizePanelToMinimum,
+            StudioActions.ResizePanelToMaximum,
+        ),
+    )
+    addAll(StudioActions.SwitchToDeck)
+}
+
+private val CommandsOnAnEmptyDeck: Set<JewelAction> =
+    setOf(StudioActions.InsertSlide, StudioActions.Undo, StudioActions.Redo, StudioActions.DeckTheme)
 
 /**
  * What the no-usable-deck panel needs from the Studio root: the open deck, the last deck that loaded

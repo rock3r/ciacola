@@ -163,6 +163,7 @@ class StudioShellWindow(
             RadioButtonItem(
                 text = "${tab.label} Inspector",
                 selected = ws.isStudioOpen && ws.activeTab == tab,
+                enabled = ws.noUsableDeck.allows(StudioActions.Inspector),
                 onClick = { ws.selectTabInStudio(tab) },
             )
         }
@@ -571,6 +572,7 @@ fun StudioAppBarHost(
             ?.styleGuides
             ?.let(StyleGuidePickerModel::from),
         agent = agent,
+        noUsableDeck = workspace.noUsableDeck,
     )
     val actions = remember(
         workspace,

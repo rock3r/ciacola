@@ -16,6 +16,8 @@ import dev.sebastiano.ciacola.ui.RovingFocusState
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rovingFocusGroup
 import dev.sebastiano.ciacola.ui.rovingFocusItem
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import org.jetbrains.jewel.foundation.shortcut.JewelAction
 
 /**
  * The App Bar's controls that take part in its keyboard groups, with the name a screen reader reads
@@ -157,13 +159,32 @@ internal fun appBarRightItems(slots: List<AppBarSlot>, hidden: Set<AppBarSlot>, 
         add(AppBarItem.More)
     }
 
-/** Whether the right group's [item] can run now. The arrows skip a disabled item. */
+/**
+ * Whether [item] can run now. The arrows skip a disabled item. A deck with nothing to show disables
+ * the items whose command needs a slide ([StudioNoUsableDeck.allows]).
+ */
 internal fun appBarItemEnabled(item: AppBarItem, model: StudioAppBarModel, actions: StudioAppBarActions): Boolean = when (item) {
-    AppBarItem.Undo -> model.canUndo
-    AppBarItem.Redo -> model.canRedo
+    AppBarItem.Undo -> model.canUndo && model.noUsableDeck.allows(StudioActions.Undo)
+    AppBarItem.Redo -> model.canRedo && model.noUsableDeck.allows(StudioActions.Redo)
     AppBarItem.Insert -> canInsertFromAppBar(model, actions)
-    else -> true
+    else -> item.command?.let { model.noUsableDeck.allows(it) } ?: true
 }
+
+/** The command an App Bar item runs, for the no-usable-deck rule; `null` for items that need no deck. */
+internal val AppBarItem.command: JewelAction?
+    get() = when (this) {
+        AppBarItem.Overview -> StudioActions.Overview
+        AppBarItem.Breadcrumb -> StudioActions.JumpToSlide
+        AppBarItem.Undo -> StudioActions.Undo
+        AppBarItem.Redo -> StudioActions.Redo
+        AppBarItem.Theme -> StudioActions.DeckTheme
+        AppBarItem.Insert -> StudioActions.InsertSlide
+        AppBarItem.Issues, AppBarItem.InsightsOptions -> StudioActions.Issues
+        AppBarItem.Timeline -> StudioActions.Timeline
+        AppBarItem.Presenter -> StudioActions.PresenterView
+        AppBarItem.Inspector -> StudioActions.Inspector
+        AppBarItem.DeckSwitcher, AppBarItem.Agent, AppBarItem.More -> null
+    }
 
 /**
  * What `Enter` or `Space` does on a highlighted [item]: the same action as a click. A control with

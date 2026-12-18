@@ -230,6 +230,7 @@ private fun MenuScope.ViewItems(
         RadioButtonItem(
             text = action.title,
             selected = workspace.mode == mode,
+            enabled = workspace.noUsableDeck.allows(action),
             shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
             onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu) { workspace.switchMode(mode) } },
         )
@@ -313,7 +314,8 @@ internal fun MenuScope.CommandItem(
 ) {
     Item(
         text = text,
-        enabled = enabled,
+        // A deck with nothing to show disables what needs a slide (StudioNoUsableDeck.allows).
+        enabled = enabled && workspace.noUsableDeck.allows(action),
         shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
         onClick = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onClick) },
     )
@@ -335,7 +337,7 @@ private fun MenuScope.WindowToggleItem(
     CheckboxItem(
         text = action.title,
         checked = isOn(),
-        enabled = onToggle != null,
+        enabled = onToggle != null && workspace.noUsableDeck.allows(action),
         shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
         onCheckedChange = { wanted ->
             workspace.runCommand(action, StudioCommandGate.Origin.Menu) {
@@ -356,6 +358,7 @@ private fun MenuScope.ToggleItem(
     CheckboxItem(
         text = action.title,
         checked = checked,
+        enabled = workspace.noUsableDeck.allows(action),
         shortcut = if (withShortcut) workspace.keymap.keyShortcut(action) else null,
         onCheckedChange = { workspace.runCommand(action, StudioCommandGate.Origin.Menu, onToggle) },
     )

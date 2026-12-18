@@ -55,6 +55,8 @@ internal fun IssuesBadgeButton(
     /** `false` for the App Bar's unplaced form: its parts carry no test tags. */
     tagged: Boolean = true,
     item: AppBarItem? = null,
+    /** Why the button is disabled (a deck with nothing to check), or `null` when it is enabled. */
+    disabledReason: String? = null,
     onRestoreStageFocus: () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -68,10 +70,11 @@ internal fun IssuesBadgeButton(
         description = copy.tooltipTitle,
         // The shortcut only shows or hides the dock, so it is shown only where the click does the same.
         shortcut = if (audited) StudioKeymap.Default.shortcutText(StudioActions.Issues) else null,
-        detail = copy.tooltipDetail,
+        detail = disabledReason ?: copy.tooltipDetail,
     ) {
         ToggleableIconButton(
             value = toggled,
+            enabled = disabledReason == null,
             onValueChange = {
                 if (item != null) roving?.highlight(item)
                 activation.run(onClick, onRestoreStageFocus, restoreBefore = false)

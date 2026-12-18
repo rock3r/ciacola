@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshotFlow
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
@@ -18,8 +19,17 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
 import dev.sebastiano.ciacola.timeline.reconcileRowsWithStageSelection
 import kotlinx.coroutines.launch
 
-/** Maps [DeckDocumentStore.sync] onto the plain-language App Bar save indicator. */
-fun studioSaveStateFor(store: DeckDocumentStore): StudioSaveState = when (store.sync) {
+/**
+ * Maps [DeckDocumentStore.sync] onto the plain-language App Bar save indicator. A file that did not
+ * load (broken, or a newer format) has nothing saved, so it reads [StudioSaveState.NotLoaded] whatever
+ * the sync state says.
+ */
+fun studioSaveStateFor(store: DeckDocumentStore): StudioSaveState = when (store.load) {
+    is DeckLoadState.Invalid, is DeckLoadState.ReadOnlyNewerFormat -> StudioSaveState.NotLoaded
+    DeckLoadState.Loaded, DeckLoadState.Loading -> saveStateForSync(store)
+}
+
+private fun saveStateForSync(store: DeckDocumentStore): StudioSaveState = when (store.sync) {
     is SyncState.ReadOnly -> StudioSaveState.ReadOnly
     is SyncState.Conflict -> StudioSaveState.Conflict
     is SyncState.WriteFailed -> StudioSaveState.Failed

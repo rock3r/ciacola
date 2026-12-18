@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.studioLinkTextColor
 import dev.sebastiano.ciacola.ui.studioErrorTextColor
 import dev.sebastiano.ciacola.ui.studioSecondaryTextColor
@@ -121,6 +122,9 @@ internal fun IssuesAppBarEntry(
 ) {
     var popupExpanded by popupState
     val level = model.insightsLevel
+    // A deck with nothing to show has nothing to check: the badge and its options are disabled.
+    val disabledReason = model.noUsableDeck.unavailableReason(StudioActions.Issues)
+    LaunchedEffect(disabledReason) { if (disabledReason != null) popupExpanded = false }
     Row(
         modifier = Modifier.testTag(if (visible) "ciacola-app-bar-issues-entry" else ""),
         verticalAlignment = Alignment.CenterVertically,
@@ -137,6 +141,7 @@ internal fun IssuesAppBarEntry(
             labelled = labelled,
             tagged = visible,
             item = AppBarItem.Issues,
+            disabledReason = disabledReason,
             onRestoreStageFocus = onRestoreStageFocus,
             onClick = { issuesBadgeClick(model, actions) },
         )
@@ -148,6 +153,7 @@ internal fun IssuesAppBarEntry(
         IconActionButton(
             key = AllIconsKeys.General.ChevronDown,
             contentDescription = description,
+            enabled = disabledReason == null,
             focusable = appBarItemFocusable(AppBarItem.InsightsOptions),
             onClick = {
                 roving?.highlight(AppBarItem.InsightsOptions)
@@ -166,7 +172,7 @@ internal fun IssuesAppBarEntry(
                 )
                 .testTag(if (visible) "ciacola-app-bar-insights-menu" else "")
                 .clipDisabledFilter(),
-            tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
+            tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = disabledReason ?: "Insights level: ${insightsLevelLabel(level)}") },
         )
     }
 }

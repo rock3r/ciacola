@@ -319,7 +319,13 @@ internal fun breadcrumbWithoutBuild(breadcrumb: String): String =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun AppBarBreadcrumb(
+    text: String,
+    onOpenQuickJump: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    /** Why Quick Jump is disabled (a deck with no slide to jump to), or `null` when it is enabled. */
+    disabledReason: String? = null,
+) {
     val short = remember(text) { breadcrumbWithoutBuild(text) }
     if (onOpenQuickJump == null) {
         BreadcrumbText(text, short, modifier.testTag("ciacola-app-bar-breadcrumb"))
@@ -331,7 +337,8 @@ internal fun AppBarBreadcrumb(text: String, onOpenQuickJump: (() -> Unit)?, modi
             roving?.highlight(AppBarItem.Breadcrumb)
             onOpenQuickJump()
         },
-        tooltip = { ShortcutTooltipContent("Jump to Slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide)) },
+        enabled = disabledReason == null,
+        tooltip = { ShortcutTooltipContent("Jump to Slide…", StudioKeymap.Default.shortcutText(StudioActions.JumpToSlide), disabledReason) },
         focusable = appBarItemFocusable(AppBarItem.Breadcrumb),
         modifier = modifier.appBarItem(AppBarItem.Breadcrumb).testTag("ciacola-app-bar-breadcrumb").clipDisabledFilter(),
     ) {
@@ -498,25 +505,25 @@ internal fun MenuScope.hiddenSlotItems(
             AppBarSlot.SaveState -> Unit
             // Always pinned (see AppBarSlot): it never moves into `⋯`.
             AppBarSlot.Agent -> Unit
-            AppBarSlot.Undo -> item(slot, model.undoTitle, enabled = model.canUndo, shortcut = keymap.shortcutText(StudioActions.Undo), onClick = actions.onUndo)
-            AppBarSlot.Redo -> item(slot, model.redoTitle, enabled = model.canRedo, shortcut = keymap.shortcutText(StudioActions.Redo), onClick = actions.onRedo)
+            AppBarSlot.Undo -> item(slot, model.undoTitle, enabled = appBarItemEnabled(AppBarItem.Undo, model, actions), shortcut = keymap.shortcutText(StudioActions.Undo), onClick = actions.onUndo)
+            AppBarSlot.Redo -> item(slot, model.redoTitle, enabled = appBarItemEnabled(AppBarItem.Redo, model, actions), shortcut = keymap.shortcutText(StudioActions.Redo), onClick = actions.onRedo)
             AppBarSlot.Theme -> item(
                 slot,
                 "Deck Theme…",
                 selected = model.themeOpen,
+                enabled = model.noUsableDeck.allows(StudioActions.DeckTheme),
                 shortcut = keymap.shortcutText(StudioActions.DeckTheme),
                 onClick = actions.onToggleTheme,
             )
             AppBarSlot.Insert -> {
-                val canInsert = model.mode == StudioMode.Edit &&
-                    model.saveState != StudioSaveState.ReadOnly &&
-                    (actions.onInsertElement != null || actions.onInsertSlide != null)
+                val canInsert = canInsertFromAppBar(model, actions)
+                val canInsertContent = canInsertContentFromAppBar(model, actions)
                 submenu(
                     enabled = canInsert,
                     submenu = {
                         selectableItem(
                             selected = false,
-                            enabled = canInsert && actions.onInsertElement != null,
+                            enabled = canInsertContent,
                             onClick = {
                                 onDone()
                                 actions.onInsertElement?.invoke(InsertElementKind.Text)
@@ -524,7 +531,7 @@ internal fun MenuScope.hiddenSlotItems(
                         ) { Text("Text", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-text")) }
                         selectableItem(
                             selected = false,
-                            enabled = canInsert && actions.onInsertElement != null,
+                            enabled = canInsertContent,
                             onClick = {
                                 onDone()
                                 actions.onInsertElement?.invoke(InsertElementKind.Shape)
@@ -532,7 +539,7 @@ internal fun MenuScope.hiddenSlotItems(
                         ) { Text("Shape", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insert-shape")) }
                         selectableItem(
                             selected = false,
-                            enabled = canInsert && actions.onInsertElement != null,
+                            enabled = canInsertContent,
                             onClick = {
                                 onDone()
                                 actions.onInsertElement?.invoke(InsertElementKind.Image)
@@ -557,15 +564,17 @@ internal fun MenuScope.hiddenSlotItems(
                 }
             }
             AppBarSlot.Issues -> {
+                val issuesAvailable = model.noUsableDeck.allows(StudioActions.Issues)
                 item(
                     slot,
                     if (model.issuesOpen) "Hide Issues" else "Show Issues",
+                    enabled = issuesAvailable,
                     shortcut = keymap.shortcutText(StudioActions.Issues),
                     onClick = actions.onToggleIssues,
                 )
                 // The Issues entry's Insights options, so they stay reachable when the entry is in `⋯`.
                 submenu(
-                    enabled = actions.onSelectInsightsLevel != null,
+                    enabled = issuesAvailable && actions.onSelectInsightsLevel != null,
                     submenu = {
                         for (level in InsightsLevel.entries) {
                             selectableItem(
@@ -586,11 +595,11 @@ internal fun MenuScope.hiddenSlotItems(
                 ) {
                     Text("Insights Level", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insights-level"))
                 }
-                selectableItem(selected = false, enabled = actions.onCheckDeckInsights != null && !model.isCheckingInsights, onClick = {
+                selectableItem(selected = false, enabled = issuesAvailable && actions.onCheckDeckInsights != null && !model.isCheckingInsights, onClick = {
                     onDone()
                     actions.onCheckDeckInsights?.invoke()
                 }) { Text("Check Deck", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-check-deck")) }
-                selectableItem(selected = false, enabled = actions.onOpenInsightsSettings != null, onClick = {
+                selectableItem(selected = false, enabled = issuesAvailable && actions.onOpenInsightsSettings != null, onClick = {
                     onDone()
                     actions.onOpenInsightsSettings?.invoke()
                 }) { Text("Insights Settings…", style = JewelTheme.typography.regular, modifier = Modifier.testTag("ciacola-overflow-insights-settings")) }
@@ -598,12 +607,14 @@ internal fun MenuScope.hiddenSlotItems(
             AppBarSlot.Timeline -> item(
                 slot,
                 if (model.timelineOpen) "Collapse Timeline Tracks" else "Expand Timeline Tracks",
+                enabled = model.noUsableDeck.allows(StudioActions.Timeline),
                 shortcut = keymap.shortcutText(StudioActions.Timeline),
                 onClick = actions.onToggleTimeline,
             )
             AppBarSlot.Presenter -> item(
                 slot,
                 if (model.presenterOpen) "Close Presenter View" else "Open Presenter View",
+                enabled = model.noUsableDeck.allows(StudioActions.PresenterView),
                 shortcut = keymap.shortcutText(StudioActions.PresenterView),
                 onClick = actions.onTogglePresenter,
             )

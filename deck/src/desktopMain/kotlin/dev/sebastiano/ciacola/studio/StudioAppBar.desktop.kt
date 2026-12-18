@@ -134,6 +134,8 @@ data class StudioAppBarModel(
     val undoLabel: String? = null,
     /** History label of the change Redo would redo (`DeckDocumentStore.redoLabel`), or `null`. */
     val redoLabel: String? = null,
+    /** Why the deck has nothing to show, or `null` when it has a slide. Disables what needs one (see [allows]). */
+    val noUsableDeck: StudioNoUsableDeck? = null,
 ) {
     /** `Undo Move slide`, or plain `Undo` when there is nothing to undo. */
     val undoTitle: String
@@ -314,7 +316,9 @@ fun StudioAppBar(
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = ModeSwitchGap - modePadding)
-                        .appBarGroup(roving.left, leftItems, "Deck navigation", isEnabled = { true }) { roving.activate(it, model, actions) }
+                        .appBarGroup(roving.left, leftItems, "Deck navigation", isEnabled = { appBarItemEnabled(it, model, actions) }) {
+                            roving.activate(it, model, actions)
+                        }
                         .testTag("ciacola-app-bar-left"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -326,6 +330,7 @@ fun StudioAppBar(
                         IconActionButton(
                             key = AllIconsKeys.Graph.Grid,
                             contentDescription = "Show Overview",
+                            enabled = model.noUsableDeck.allows(StudioActions.Overview),
                             focusable = appBarItemFocusable(AppBarItem.Overview),
                             onClick = {
                                 roving.highlight(AppBarItem.Overview)
@@ -333,7 +338,11 @@ fun StudioAppBar(
                             },
                             modifier = Modifier.appBarItem(AppBarItem.Overview).testTag("ciacola-app-bar-overview").clipDisabledFilter(),
                             tooltip = {
-                                ShortcutTooltipContent("Show Overview", StudioKeymap.Default.shortcutText(StudioActions.Overview))
+                                ShortcutTooltipContent(
+                                    "Show Overview",
+                                    StudioKeymap.Default.shortcutText(StudioActions.Overview),
+                                    model.noUsableDeck.unavailableReason(StudioActions.Overview),
+                                )
                             },
                         )
                     }
@@ -344,6 +353,7 @@ fun StudioAppBar(
                         AppBarBreadcrumb(
                             text = model.breadcrumb,
                             onOpenQuickJump = actions.onOpenQuickJump,
+                            disabledReason = model.noUsableDeck.unavailableReason(StudioActions.JumpToSlide),
                             modifier = Modifier.weight(1f, fill = false),
                         )
                     }
@@ -352,6 +362,7 @@ fun StudioAppBar(
                 StudioModeSegmentedControl(
                     mode = model.mode,
                     onSelectMode = actions.onSelectMode,
+                    noUsableDeck = model.noUsableDeck,
                     segmentWidth = if (narrow) 54.dp else 64.dp,
                     modifier = Modifier.padding(horizontal = modePadding),
                 )
@@ -442,7 +453,7 @@ private fun AppBarSlotContent(
             tooltip = model.undoTitle,
             shortcut = keymap.shortcutText(StudioActions.Undo),
             disabledReason = undoDisabledReason(model, "undo"),
-            enabled = model.canUndo,
+            enabled = appBarItemEnabled(AppBarItem.Undo, model, actions),
             testTag = "ciacola-app-bar-undo",
             item = AppBarItem.Undo,
             onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -455,7 +466,7 @@ private fun AppBarSlotContent(
                 tooltip = model.redoTitle,
                 shortcut = keymap.shortcutText(StudioActions.Redo),
                 disabledReason = undoDisabledReason(model, "redo"),
-                enabled = model.canRedo,
+                enabled = appBarItemEnabled(AppBarItem.Redo, model, actions),
                 testTag = "ciacola-app-bar-redo",
                 item = AppBarItem.Redo,
                 onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -469,6 +480,8 @@ private fun AppBarSlotContent(
             tooltip = if (model.themeOpen) "Hide Deck Theme" else "Show Deck Theme",
             shortcut = keymap.shortcutText(StudioActions.DeckTheme),
             toggled = model.themeOpen,
+            disabledReason = model.noUsableDeck.unavailableReason(StudioActions.DeckTheme),
+            enabled = model.noUsableDeck.allows(StudioActions.DeckTheme),
             showTooltip = !model.themeOpen,
             testTag = slotTag("ciacola-app-bar-theme"),
             item = AppBarItem.Theme,
@@ -510,6 +523,8 @@ private fun AppBarSlotContent(
             tooltip = if (model.timelineOpen) "Collapse Timeline Tracks" else "Expand Timeline Tracks",
             shortcut = keymap.shortcutText(StudioActions.Timeline),
             toggled = model.timelineOpen,
+            disabledReason = model.noUsableDeck.unavailableReason(StudioActions.Timeline),
+            enabled = model.noUsableDeck.allows(StudioActions.Timeline),
             testTag = slotTag("ciacola-app-bar-timeline"),
             item = AppBarItem.Timeline,
             onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -521,6 +536,8 @@ private fun AppBarSlotContent(
             tooltip = if (model.presenterOpen) "Close Presenter View" else "Open Presenter View",
             shortcut = keymap.shortcutText(StudioActions.PresenterView),
             toggled = model.presenterOpen,
+            disabledReason = model.noUsableDeck.unavailableReason(StudioActions.PresenterView),
+            enabled = model.noUsableDeck.allows(StudioActions.PresenterView),
             testTag = slotTag("ciacola-app-bar-presenter"),
             item = AppBarItem.Presenter,
             onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -537,13 +554,16 @@ private fun AppBarSlotContent(
                 key = AllIconsKeys.Actions.Properties,
                 contentDescription = description,
                 value = model.inspectorVisible,
+                enabled = model.noUsableDeck.allows(StudioActions.Inspector),
                 focusable = appBarItemFocusable(AppBarItem.Inspector),
                 onValueChange = {
                     roving?.highlight(AppBarItem.Inspector)
                     actions.onToggleInspector()
                 },
                 modifier = Modifier.appBarItem(AppBarItem.Inspector).testTag("ciacola-app-bar-inspector").clipDisabledFilter(),
-                tooltip = { ShortcutTooltipContent(description, keymap.shortcutText(StudioActions.Inspector)) },
+                tooltip = {
+                    ShortcutTooltipContent(description, keymap.shortcutText(StudioActions.Inspector), model.noUsableDeck.unavailableReason(StudioActions.Inspector))
+                },
             )
         }
     }
@@ -554,7 +574,12 @@ internal fun canInsertFromAppBar(
     actions: StudioAppBarActions,
 ): Boolean = model.mode == StudioMode.Edit &&
     model.saveState != StudioSaveState.ReadOnly &&
+    model.noUsableDeck.allows(StudioActions.InsertSlide) &&
     (actions.onInsertElement != null || actions.onInsertSlide != null)
+
+/** Whether Insert ▸ Text, Shape and Image can run: [canInsertFromAppBar] and a slide to put them on. */
+internal fun canInsertContentFromAppBar(model: StudioAppBarModel, actions: StudioAppBarActions): Boolean =
+    canInsertFromAppBar(model, actions) && model.noUsableDeck.allowsSlideContent && actions.onInsertElement != null
 
 @Composable
 private fun InsertAppBarButton(
@@ -567,6 +592,7 @@ private fun InsertAppBarButton(
     onExpandedChange: (Boolean) -> Unit,
 ) {
     val disabledReason = when {
+        model.noUsableDeck?.allows(StudioActions.InsertSlide) == false -> model.noUsableDeck.reason
         model.saveState == StudioSaveState.ReadOnly -> "This deck is read-only"
         model.mode != StudioMode.Edit -> "Switch to Edit mode to insert elements or slides"
         else -> "Insert is unavailable"
@@ -599,7 +625,7 @@ private fun InsertAppBarButton(
             ) {
                 selectableItem(
                     selected = false,
-                    enabled = actions.onInsertElement != null,
+                    enabled = canInsertContentFromAppBar(model, actions),
                     onClick = {
                         onExpandedChange(false)
                         actions.onInsertElement?.invoke(InsertElementKind.Text)
@@ -613,7 +639,7 @@ private fun InsertAppBarButton(
                 }
                 selectableItem(
                     selected = false,
-                    enabled = actions.onInsertElement != null,
+                    enabled = canInsertContentFromAppBar(model, actions),
                     onClick = {
                         onExpandedChange(false)
                         actions.onInsertElement?.invoke(InsertElementKind.Shape)
@@ -627,7 +653,7 @@ private fun InsertAppBarButton(
                 }
                 selectableItem(
                     selected = false,
-                    enabled = actions.onInsertElement != null,
+                    enabled = canInsertContentFromAppBar(model, actions),
                     onClick = {
                         onExpandedChange(false)
                         actions.onInsertElement?.invoke(InsertElementKind.Image)
@@ -698,6 +724,7 @@ private fun AppBarOverflowMenuButton(
                 // selected (Jewel's `selected` is a highlight, not a check mark).
                 selectableItem(
                     selected = false,
+                    enabled = model.noUsableDeck.allows(StudioActions.Inspector),
                     keybinding = StudioKeymap.Default.shortcutText(StudioActions.Inspector)?.let { setOf(it) },
                     onClick = {
                         expanded = false
@@ -713,7 +740,7 @@ private fun AppBarOverflowMenuButton(
                 separator()
                 selectableItem(
                     selected = false,
-                    enabled = !model.isExporting && actions.onExportPdf != null,
+                    enabled = !model.isExporting && actions.onExportPdf != null && model.noUsableDeck.allows(StudioActions.ExportPdf),
                     onClick = {
                         expanded = false
                         actions.onExportPdf?.invoke()
@@ -727,7 +754,7 @@ private fun AppBarOverflowMenuButton(
                 }
                 selectableItem(
                     selected = false,
-                    enabled = !model.isExporting && actions.onExportVideo != null,
+                    enabled = !model.isExporting && actions.onExportVideo != null && model.noUsableDeck.allows(StudioActions.ExportVideo),
                     onClick = {
                         expanded = false
                         actions.onExportVideo?.invoke()
@@ -789,13 +816,16 @@ fun StudioModeSegmentedControl(
     onSelectMode: (StudioMode) -> Unit,
     modifier: Modifier = Modifier,
     segmentWidth: Dp = 64.dp,
+    /** A deck with nothing to show stays in Edit: the switch is disabled, and Review and Present say why. */
+    noUsableDeck: StudioNoUsableDeck? = null,
 ) {
     val keymap = StudioKeymap.Default
     val buttons = StudioMode.entries.map { entry ->
+        val action = StudioActions.Modes[entry.ordinal]
         SegmentedControlButtonData(
             selected = entry == mode,
             content = {
-                ShortcutTooltip(entry.tooltip, keymap.shortcutText(StudioActions.Modes[entry.ordinal])) {
+                ShortcutTooltip(entry.tooltip, keymap.shortcutText(action), detail = noUsableDeck.unavailableReason(action)) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = entry.label,
@@ -815,6 +845,7 @@ fun StudioModeSegmentedControl(
     Box(modifier.keepsPlayheadArrows(), propagateMinConstraints = true) {
         SegmentedControl(
             buttons = buttons,
+            enabled = StudioActions.Modes.all { noUsableDeck.allows(it) },
             modifier = Modifier
                 .onKeyEvent { event ->
                     event.type == KeyEventType.KeyDown && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
@@ -896,7 +927,8 @@ internal fun AppBarButtonContent(icon: IconKey?, label: String?) {
 
 /** Why Undo or Redo ([verb]) is disabled: a read-only deck has no history, otherwise there is nothing to step. */
 internal fun undoDisabledReason(model: StudioAppBarModel, verb: String): String =
-    if (model.saveState == StudioSaveState.ReadOnly) "This deck is read-only" else "Nothing to $verb"
+    model.noUsableDeck.unavailableReason(StudioActions.Undo)
+        ?: if (model.saveState == StudioSaveState.ReadOnly) "This deck is read-only" else "Nothing to $verb"
 
 @Composable
 private fun AppBarDivider() {
@@ -913,6 +945,7 @@ private fun SaveStateIndicator(state: StudioSaveState, iconOnly: Boolean, testTa
         StudioSaveState.Saved -> globalColors.text.info
         StudioSaveState.Saving -> globalColors.text.info
         StudioSaveState.ReadOnly -> globalColors.text.info
+        StudioSaveState.NotLoaded -> globalColors.text.info
         StudioSaveState.Conflict, StudioSaveState.Failed, StudioSaveState.Invalid ->
             palette.redOrNull(if (isDark) 7 else 4) ?: globalColors.text.error
     }
@@ -927,7 +960,7 @@ private fun SaveStateIndicator(state: StudioSaveState, iconOnly: Boolean, testTa
                     .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(key = saveStateIcon(state), contentDescription = null)
+                saveStateIcon(state)?.let { Icon(key = it, contentDescription = null) }
             }
         } else {
             // Every state takes the width of the widest label, so a save state change never moves
@@ -972,10 +1005,16 @@ private fun saveStateTooltip(state: StudioSaveState): String = when (state) {
     StudioSaveState.Conflict -> "The file changed on disk; resolve the conflict in the sync banner"
     StudioSaveState.Failed -> "The last save failed; see the sync banner for details"
     StudioSaveState.Invalid -> "The file on disk is not valid JSON; see the sync banner"
+    StudioSaveState.NotLoaded -> "The deck file is not loaded, so there is nothing to save"
 }
 
-/** The compact save-state icon, used when the App Bar has no room for the text label. */
-internal fun saveStateIcon(state: StudioSaveState): IconKey = when (state) {
+/**
+ * The compact save-state icon, used when the App Bar has no room for the text label. A deck that did
+ * not load shows no icon at all: a check, an info mark or a warning would each claim something about
+ * a file Studio never read, and the panel below already explains the problem.
+ */
+internal fun saveStateIcon(state: StudioSaveState): IconKey? = when (state) {
+    StudioSaveState.NotLoaded -> null
     StudioSaveState.Saved -> AllIconsKeys.General.GreenCheckmark
     StudioSaveState.Saving -> AllIconsKeys.Actions.Refresh
     StudioSaveState.ReadOnly -> AllIconsKeys.General.Information

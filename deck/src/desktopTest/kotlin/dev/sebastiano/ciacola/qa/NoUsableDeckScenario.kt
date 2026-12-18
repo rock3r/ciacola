@@ -64,6 +64,10 @@ private object Tags {
     const val EMPTY_PANEL = "ciacola-no-usable-deck-empty"
     const val ADD_SLIDE = "ciacola-no-usable-deck-add-slide"
     const val REOPEN = "ciacola-no-usable-deck-reopen"
+    const val TRACKS = "ciacola-app-bar-timeline"
+    const val PRESENTER = "ciacola-app-bar-presenter"
+    const val INSERT = "ciacola-app-bar-insert"
+    const val SAVE_STATE = "ciacola-app-bar-save-state"
 }
 
 private class NoUsableDeckRun(private val decks: File, private val root: File, private val shots: File) {
@@ -112,6 +116,8 @@ private class NoUsableDeckRun(private val decks: File, private val root: File, p
         check(empty == "No slides", "the breadcrumb of an empty deck says No slides (was: ${breadcrumb()})")
         check(node(Tags.EMPTY_PANEL) != null, "the empty deck shows the empty-deck panel")
         check(node("ciacola-deck-switcher") != null, "the deck switcher stays with an empty deck")
+        checkDeckActionsDisabled("empty deck")
+        check(node(Tags.INSERT)?.isDisabled == false, "the empty deck keeps Insert in the App Bar")
         pressOnStory(StudioActions.PresentMode)
         delay(1_000)
         check(node("ciacola-deck-switcher") != null, "Present does not start with no slides")
@@ -155,6 +161,10 @@ private class NoUsableDeckRun(private val decks: File, private val root: File, p
         check(node("ciacola-app-bar-mode") != null, "$step: the App Bar stays with a broken deck")
         check(node("ciacola-deck-switcher") != null, "$step: the deck switcher stays with a broken deck")
         check(node(Tags.ERROR_PANEL) != null, "$step: the broken deck shows the in-place error panel")
+        checkDeckActionsDisabled(step)
+        check(node(Tags.INSERT)?.isDisabled == true, "$step: Insert is disabled with a broken deck")
+        val saveState = node(Tags.SAVE_STATE)?.contentDescription
+        check(saveState == "Save state: Not loaded", "$step: the save state is neutral with a broken deck (was: $saveState)")
         val text = texts(node(Tags.ERROR_PANEL)).joinToString(" | ")
         log("$step: error panel text: $text")
         check("${NoUsableDeckScenario.BROKEN_ID}.deck.json" in text, "$step: the error panel names the file")
@@ -163,6 +173,22 @@ private class NoUsableDeckRun(private val decks: File, private val root: File, p
         val title = storyWindow().let { (it as Frame).title }
         log("$step: window title '$title'")
         check(!title.startsWith(" ") && !title.startsWith("-"), "$step: the window title names the deck ('$title')")
+    }
+
+    /**
+     * Tracks and Presenter need a slide: both are disabled, and a click on them changes nothing. The
+     * Presenter window does not open.
+     */
+    private suspend fun checkDeckActionsDisabled(step: String) {
+        for ((tag, name) in listOf(Tags.TRACKS to "Tracks", Tags.PRESENTER to "Presenter")) {
+            val button = node(tag)
+            check(button?.isDisabled == true, "$step: $name is disabled in the App Bar (found: ${button != null})")
+            if (button != null) automator.click(button)
+        }
+        delay(1_000)
+        val presenterOpen = Window.getWindows().any { it.isShowing && it is Frame && it.title.endsWith(" - Presenter") }
+        check(!presenterOpen, "$step: a click on Presenter opens no Presenter window")
+        check(node("ciacola-deck-switcher") != null, "$step: the App Bar is still there after the clicks")
     }
 
     /** The active deck id that `session.json` remembers for the next launch, or `null` when none is saved. */

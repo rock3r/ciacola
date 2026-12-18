@@ -19,8 +19,10 @@ import kotlinx.serialization.json.jsonObject
  *
  * - Switching to the broken deck keeps the App Bar and the deck switcher, shows the file name and the
  *   error position in place, offers to reopen the previous deck, and does not make the broken deck the
- *   remembered deck. Starting the app on the broken deck shows the same panel.
- * - The empty deck says "No slides", does not start Present, and Add Slide adds one slide in one undo step.
+ *   remembered deck. Starting the app on the broken deck shows the same panel. Tracks, Presenter and
+ *   Insert are disabled, a click on them changes nothing, and the save state reads "Not loaded".
+ * - The empty deck says "No slides", does not start Present, has Tracks and Presenter disabled but keeps
+ *   Insert, and Add Slide adds one slide in one undo step.
  *
  * Each case runs [NoUsableDeckScenario] in its own JVM. Set `CIACOLA_SPECTRE_CAPTURE_DIR` to keep the
  * Story window screenshots.
