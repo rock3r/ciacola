@@ -247,6 +247,31 @@ internal data class TimelineNoTracksNote(
     val atEnd: Boolean,
 )
 
+/**
+ * The part of a [TimelinePanelModel] that the panel root reads in composition: no times. A bar drag
+ * re-plans the deck on every move and changes the rows' times and the deck's length, but leaves this
+ * equal, so the root does not recompose. The root reads times in effects, event handlers, layout and
+ * draw, through the model's state.
+ */
+@Immutable
+internal data class TimelinePanelStructure(
+    val slideCount: Int,
+    val trackCount: Int,
+    /** Per row, the slide it is listed under in the `All` scope. */
+    val groupScenes: List<Int?>,
+    val listItems: List<TimelineTrackListItem>,
+    val rowKeys: List<String>,
+    val noTracksNote: TimelineNoTracksNote?,
+)
+
+internal fun TimelinePanelModel.structure(): TimelinePanelStructure =
+    TimelinePanelStructure(slideCount, trackCount, groupScenes, listItems, rowKeys, noTracksNote)
+
+/** The [TimelinePanelStructure] of [model], as state that changes only when the structure changes. */
+@Composable
+internal fun rememberTimelinePanelStructure(model: State<TimelinePanelModel>): State<TimelinePanelStructure> =
+    remember(model) { derivedStateOf(structuralEqualityPolicy()) { model.value.structure() } }
+
 /** The [TimelinePanelModel] as state that changes only when what the panel shows changes. */
 @Composable
 internal fun rememberTimelinePanelModel(controller: DocumentTimelineController): State<TimelinePanelModel> =

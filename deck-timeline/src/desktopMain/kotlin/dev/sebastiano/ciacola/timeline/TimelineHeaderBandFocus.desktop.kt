@@ -45,6 +45,13 @@ internal sealed interface HeaderFocusItem {
     }
 }
 
+/** [this] item with the times of the same entry in [entries]. */
+internal fun HeaderFocusItem.current(entries: HeaderBandEntries): HeaderFocusItem = when (this) {
+    is HeaderFocusItem.Beat -> copy(entry = entries.current(entry))
+    is HeaderFocusItem.Transition -> copy(entry = entries.current(entry))
+    is HeaderFocusItem.AddToSlide -> copy(slide = entries.current(slide))
+}
+
 /** Whether [this] join holds a transition that plays, rather than an empty seam that offers to add one. */
 internal fun HeaderBandEntry.Transition.hasActiveTransition(): Boolean = info.hasActiveTransition()
 
@@ -128,11 +135,14 @@ internal fun RevealRovingHeaderItem(
     surface: TimelineSurface,
     /** The highlighted index for [items]; see [RovingFocusState.reconciled]. */
     index: Int,
+    /** The current plan's entries, for the item's times; [items] may come from a copy without times. */
+    entries: () -> HeaderBandEntries,
 ) {
     val item = items.getOrNull(index)
     LaunchedEffect(item?.key, roving.hasFocus) {
         if (!roving.hasFocus || item == null) return@LaunchedEffect
-        controller.viewport.revealHeaderRange(item.startMs, item.endMs, surface)
+        val shown = item.current(entries())
+        controller.viewport.revealHeaderRange(shown.startMs, shown.endMs, surface)
     }
 }
 

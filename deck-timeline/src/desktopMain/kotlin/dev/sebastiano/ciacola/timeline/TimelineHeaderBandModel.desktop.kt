@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.runtime.Immutable
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.TrackKind
 
 /**
@@ -54,6 +55,49 @@ sealed interface HeaderBandEntry {
         override val endMs: Int get() = info.startMs + info.segmentMs
         override val key: String get() = "trans:${info.fromSlideId}:${info.toSlideId}"
     }
+}
+
+/**
+ * [this] entry with its times set to 0, for the header band's composition. A bar drag re-plans the
+ * deck on every move: the steps after the dragged bar start later, and the dragged build's step gets
+ * a new delay in its [BeatSpec]. Their keys, labels and kinds stay the same. A step keeps no
+ * [BeatSpec] here, since the band does not show it. A transition keeps its length: it decides whether
+ * the join plays a transition.
+ */
+internal fun HeaderBandEntry.withoutTimes(): HeaderBandEntry = when (this) {
+    is HeaderBandEntry.Slide -> copy(startMs = 0, endMs = 0)
+    is HeaderBandEntry.Beat -> copy(info = info.copy(startMs = 0, segmentMs = 0, beatSpec = NO_BEAT_SPEC))
+    is HeaderBandEntry.Transition -> copy(info = info.copy(startMs = 0))
+}
+
+private val NO_BEAT_SPEC = BeatSpec()
+
+/**
+ * The header band's entries ([buildHeaderBandEntries]) split by kind, with lookups by key and scene.
+ *
+ * The band composes from a copy [withoutTimes], which stays equal while a bar drag only moves
+ * steps, so the band does not recompose on each move. It reads the times from the current plan's
+ * entries when it lays out, draws and handles events: [current] maps an entry of the copy to the
+ * same entry with its current times.
+ */
+@Immutable
+internal class HeaderBandEntries(val all: List<HeaderBandEntry>) {
+    val slides: List<HeaderBandEntry.Slide> = all.filterIsInstance<HeaderBandEntry.Slide>()
+    val beats: List<HeaderBandEntry.Beat> = all.filterIsInstance<HeaderBandEntry.Beat>()
+    val transitions: List<HeaderBandEntry.Transition> = all.filterIsInstance<HeaderBandEntry.Transition>()
+    val transitionsByFromScene: Map<Int, HeaderBandEntry.Transition> = transitions.associateBy { it.info.fromSceneIndex }
+    val transitionsByToScene: Map<Int, HeaderBandEntry.Transition> = transitions.associateBy { it.info.toSceneIndex }
+    private val byKey: Map<String, HeaderBandEntry> by lazy(LazyThreadSafetyMode.NONE) { all.associateBy { it.key } }
+
+    /** [entry] as these entries have it, or [entry] itself when it is gone. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : HeaderBandEntry> current(entry: T): T = (byKey[entry.key] as? T)?.takeIf { it::class == entry::class } ?: entry
+
+    fun withoutTimes(): HeaderBandEntries = HeaderBandEntries(all.map { it.withoutTimes() })
+
+    override fun equals(other: Any?): Boolean = other is HeaderBandEntries && other.all == all
+
+    override fun hashCode(): Int = all.hashCode()
 }
 
 /** Ordering used everywhere headers are listed: `(sceneIndex, kindOrder, startMs)`. */

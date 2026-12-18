@@ -57,28 +57,33 @@ internal fun List<TimelineTrackRow>.indexOfSelectedRow(
 internal fun Modifier.trackListFocusGroup(
     controller: DocumentTimelineController,
     roving: RovingFocusState,
-    rows: List<TimelineTrackRow>,
-    refs: Map<String, DocumentTimelineTrackRef>,
+    /** The list's items, in order, and their keys. */
+    items: List<TimelineTrackListItem>,
+    rowKeys: List<String>,
+    /**
+     * The rows with their times, and the refs of their tracks. Read when a key is handled, never here:
+     * a re-plan that only moves bars must not recompose the list's host.
+     */
+    rows: () -> List<TimelineTrackRow>,
+    refs: () -> Map<String, DocumentTimelineTrackRef>,
     textInputHasFocus: Boolean,
     onStepRow: (delta: Int) -> Unit,
-    /** The keys of [rows], worked out once per change of the rows. */
-    rowKeys: List<String> = rows.map { it.trackId },
 ): Modifier = this
     .observedShortcuts(TrackListBindings, TrackListKeys(controller, roving, textInputHasFocus, onStepRow))
     .rovingFocusGroup(
         state = roving,
-        count = rows.size,
+        count = rowKeys.size,
         name = "Tracks",
         columns = 1,
-        startIndex = { rows.indexOfSelectedRow(controller.selection, refs).takeIf { it >= 0 } ?: roving.current },
+        startIndex = { rows().indexOfSelectedRow(controller.selection, refs()).takeIf { it >= 0 } ?: roving.current },
         leavesKey = { event -> !event.key.isEnterKey() },
         // The rows change under the focused list when the playhead moves to another slide: keep the
         // highlight on the same track, or clamp it when that track is gone.
         itemKeys = rowKeys,
-        itemLabel = { rows.getOrNull(it)?.name.orEmpty() },
+        itemLabel = { items.getOrNull(it)?.view?.name.orEmpty() },
     ) { index, _ ->
-        val row = rows.getOrNull(index) ?: return@rovingFocusGroup
-        controller.activateTrackRow(row, refs[row.trackId])
+        val row = rows().getOrNull(index) ?: return@rovingFocusGroup
+        controller.activateTrackRow(row, refs()[row.trackId])
     }
 
 /**
