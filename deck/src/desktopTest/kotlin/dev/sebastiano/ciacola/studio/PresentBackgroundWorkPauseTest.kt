@@ -229,7 +229,13 @@ class PresentBackgroundWorkPauseTest {
 
             // Start a full-deck audit on appScope (as StudioBottomIssuesDockBody does). It runs off the UI thread, so
             // it waits after its third slide until Present mode has paused it: the audit is then still in flight.
-            lintController.fullDeckCheckProgressHook = { p -> if (p >= 3f / 6f) held.await(10, TimeUnit.SECONDS) }
+            val holding = CountDownLatch(1)
+            lintController.fullDeckCheckProgressHook = { p ->
+                if (p >= 3f / 6f) {
+                    holding.countDown()
+                    held.await(10, TimeUnit.SECONDS)
+                }
+            }
             lateinit var auditJob: Job
             runOnIdle {
                 auditJob = lintController.startFullDeckAudit(scope = appScope, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
@@ -237,6 +243,12 @@ class PresentBackgroundWorkPauseTest {
             waitUntil(timeoutMillis = 10_000) {
                 mainClock.advanceTimeByFrame()
                 lintController.auditedSlides >= 2
+            }
+            // The UI can see two slides done while the check, on its own thread, still works on the third.
+            // Count the cache only once the check waits at the hook, so the third slide cannot land after it.
+            waitUntil(timeoutMillis = 10_000) {
+                mainClock.advanceTimeByFrame()
+                holding.count == 0L
             }
             assertTrue(lintController.isAuditing, "Audit should still be in-flight after 2 slides")
             assertTrue(lintController.auditedSlides in 2 until 6)

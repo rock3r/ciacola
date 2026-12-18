@@ -39,10 +39,13 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.LocalAwtWindow
 import dev.bnorm.storyboard.Storyboard
@@ -119,14 +122,31 @@ private val log = LoggerFactory.getLogger("dev.sebastiano.ciacola.WarmUp")
 class PresentationWarmUp internal constructor(
     val controller: PresentationWarmUpController,
     internal val storyboard: @Composable () -> Storyboard,
-)
+) {
+    /**
+     * The slide the warm-up draws, recorded at the presenting size while the work runs, for
+     * [PresentationWarmUpStageUnderlay]. `null` when nothing is drawn.
+     */
+    internal var stageLayer: GraphicsLayer? by mutableStateOf(null)
+
+    /** The presenting sizes [stageLayer] is recorded at. */
+    internal var stageSize: PresentationStageSize? by mutableStateOf(null)
+
+    /**
+     * Where Present would show the slides now (see [presentationStageFor]), or `null` when no screen is
+     * known. The warm-up draws at this size.
+     */
+    internal var presentingStage: PresentationStageSize? by mutableStateOf(null)
+}
 
 /**
  * Warms the deck in the background while it is open in Studio.
  *
- * The warm-up draws every beat and every slide transition at fixed points in the small preview of
- * the Studio notice ([PresentationWarmUpPreview]), with its own animatic and render session
- * ([warmStoryboard]), so nothing it does reaches the live stage. That warms the work shared by the
+ * The warm-up draws every beat and every slide transition at fixed points, with its own animatic and
+ * render session ([warmStoryboard]), so nothing it does reaches the live stage. It draws each point
+ * at the size the slides have while presenting, hidden under the Studio stage
+ * ([PresentationWarmUpStageUnderlay]), and shows it small in the preview of the Studio notice
+ * ([PresentationWarmUpPreview]). That warms the work shared by the
  * whole process (class loading and compiled code, text and image caches) and the GPU context of the
  * Studio window, which is also the window that presents. It runs at low priority: one point at a
  * time with a pause between units, and only while Studio is visible. Mouse and key input do not hold
@@ -142,6 +162,10 @@ class PresentationWarmUp internal constructor(
  *
  * [sceneKey] gives everything that decides how a slide by scene index looks (see
  * [presentationWarmUpSceneKey]), so the warm-up can tell which units changed.
+ *
+ * [presentScreenMemory] is the remembered Present screen choice. With it, the warm-up draws for the
+ * screen and scale that Present will use (see [presentationStageFor]). When that screen changes, every
+ * unit is drawn again for the new one.
  */
 @Composable
 fun rememberPresentationWarmUp(
@@ -154,6 +178,7 @@ fun rememberPresentationWarmUp(
     hasSelection: () -> Boolean,
     gestureActive: () -> Boolean,
     warmStoryboard: @Composable () -> Storyboard,
+    presentScreenMemory: PresentScreenMemory? = null,
 ): PresentationWarmUp {
     val controller = remember { PresentationWarmUpController() }
     val latestAnimatic by rememberUpdatedState(animatic)
@@ -164,13 +189,16 @@ fun rememberPresentationWarmUp(
     val latestStoryboard by rememberUpdatedState(warmStoryboard)
 
     SideEffect { controller.presenting = presenting }
+    // Read again while the warm-up is on, so a screen plugged in, removed or changed moves it there.
+    val presentingStage = if (enabled) rememberPresentationStageSize(animatic.storyboard.format.size, presentScreenMemory) else null
 
     LaunchedEffect(controller) {
         snapshotFlow { controller.holdPolicy.holds(latestMode(), { latestHasSelection() }, { latestGestureActive() }) }
             .collect { controller.heldByPolicy = it }
     }
 
-    LaunchedEffect(controller, enabled, animatic, contentVersion) {
+    // A new presenting screen or scale needs other GPU programs: it requeues every unit, like an edit.
+    LaunchedEffect(controller, enabled, animatic, contentVersion, presentingStage) {
         if (!enabled) {
             controller.reset()
             return@LaunchedEffect
@@ -186,7 +214,8 @@ fun rememberPresentationWarmUp(
         val startState = states.indexOfFirst {
             it.sceneIndex == current.sceneIndex && it.frameIndex == current.frameIndex
         }.coerceAtLeast(0)
-        val plan = PresentationWarmUpPlanner.plan(states, startState = startState, sceneKey = latestSceneKey)
+        val sceneKeyForStage: (Int) -> Any? = { sceneIndex -> latestSceneKey(sceneIndex) to presentingStage }
+        val plan = PresentationWarmUpPlanner.plan(states, startState = startState, sceneKey = sceneKeyForStage)
         val scheduled = controller.schedule(plan)
         log.info(
             "Presentation warm-up scheduled: {} of {} units to draw, {} kept warm, {} requeued by edits",
@@ -197,12 +226,16 @@ fun rememberPresentationWarmUp(
         )
     }
 
-    return remember(controller) { PresentationWarmUp(controller) { latestStoryboard() } }
+    val warmUp = remember(controller) { PresentationWarmUp(controller) { latestStoryboard() } }
+    SideEffect { warmUp.presentingStage = presentingStage }
+    return warmUp
 }
 
 /**
- * The live preview in the Studio notice, and the place where the warm-up draws. It shows the slide
- * the warm-up is drawing, small, and draws nothing while the work is held.
+ * The live preview in the Studio notice, and the place where the warm-up composes its slides. It
+ * shows the slide the warm-up is drawing, small, and draws nothing while the work is held. The slide
+ * is laid out and recorded at the presenting size ([WarmUpStage]), so the GPU also compiles the
+ * programs that a full-screen slide needs.
  *
  * The warm-up draws here, in the Studio window, and not in a separate hidden window, because the
  * Studio window is also the window that presents: each window has its own GPU context, so drawing
@@ -254,7 +287,7 @@ internal fun PresentationWarmUpPreview(warmUp: PresentationWarmUp, modifier: Mod
             .testTag("ciacola-warmup-preview"),
     ) {
         val renderApi = (window as? ComposeWindow)?.let { composeWindow -> { composeWindow.renderApi.name } } ?: { "unknown" }
-        PresentationWarmUpIsolation { WarmUpRunner(controller, warmUp.storyboard(), watch, renderApi) }
+        PresentationWarmUpIsolation { WarmUpRunner(warmUp, warmUp.storyboard(), watch, renderApi) }
     }
 }
 
@@ -264,17 +297,36 @@ internal fun PresentationWarmUpPreview(warmUp: PresentationWarmUp, modifier: Mod
  */
 @Composable
 private fun WarmUpRunner(
-    controller: PresentationWarmUpController,
+    warmUp: PresentationWarmUp,
     storyboard: Storyboard,
     watch: WarmUpSurfaceWatch,
     renderApi: () -> String,
 ) {
+    val controller = warmUp.controller
     val provider = remember(storyboard) { { storyboard } }
     val warm = rememberAnimatic(storyboard = provider)
+    val stageLayer = rememberGraphicsLayer()
+    val stageSize = warmUp.presentingStage
+    DisposableEffect(warmUp, stageLayer, stageSize) {
+        warmUp.stageLayer = stageLayer.takeIf { stageSize != null }
+        warmUp.stageSize = stageSize
+        onDispose {
+            if (warmUp.stageLayer === stageLayer) {
+                warmUp.stageLayer = null
+                warmUp.stageSize = null
+            }
+        }
+    }
     // A hold removes the stage, so renderers with their own frame loop (particles) stop too. The loop
     // below then waits in awaitCanRun, and seeks again once the stage is back. A unit that a hold
     // stopped part-way goes on from its next point.
-    WarmUpContentWhileRunning(controller) { Easel(warm, modifier = Modifier.fillMaxSize()) }
+    WarmUpContentWhileRunning(controller) {
+        if (stageSize != null) {
+            WarmUpStage(stageLayer, stageSize) { Easel(warm, modifier = Modifier.fillMaxSize()) }
+        } else {
+            Easel(warm, modifier = Modifier.fillMaxSize())
+        }
+    }
     LaunchedEffect(warm, controller, watch) {
         var activeTotal = 0L
         val startedAt = System.nanoTime()

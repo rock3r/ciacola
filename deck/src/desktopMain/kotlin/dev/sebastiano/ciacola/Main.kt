@@ -528,6 +528,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Presentation warm-up: draws every beat and transition in the background while the deck is open
     // in Studio, so the first play of each transition while presenting has fewer slow frames.
     var warmUpEnabled by remember(rootStoryboardDir) { mutableStateOf(loadPresentationWarmUpEnabled(rootStoryboardDir)) }
+    val presentScreenMemory = remember(appScope, rootStoryboardDir) { dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(rootStoryboardDir, appScope) }
     val presentationWarmUp = rememberPresentationWarmUp(
         animatic = animatic,
         enabled = warmUpEnabled,
@@ -540,6 +541,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         hasSelection = { elementController.selectedNodeIds.isNotEmpty() },
         gestureActive = { studioWorkspace.hasAnyActiveGesture },
         warmStoryboard = renderPipelines.warmUpStoryboard,
+        presentScreenMemory = presentScreenMemory,
     )
 
     AutoAdvanceEffect(
@@ -837,9 +839,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         },
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess },
         commandBindings = studioCommandKeys,
-        presentScreenMemory = remember(appScope, rootStoryboardDir) {
-            dev.sebastiano.ciacola.studio.SessionPresentScreenMemory(rootStoryboardDir, appScope)
-        },
+        presentScreenMemory = presentScreenMemory,
     )
     // Kept once the frame is applied: this root read the holder above, so composition must not write it (#228).
     SideEffect {
