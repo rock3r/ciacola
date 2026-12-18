@@ -188,6 +188,7 @@ internal fun TextMorphPhaseLanes(
                             }
 
                             var completed = false
+                            var abandoned = false
                             try {
                                 // The move that crossed the drag threshold already counts.
                                 var lastX = startX
@@ -195,8 +196,11 @@ internal fun TextMorphPhaseLanes(
                                     while (true) {
                                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                         change.consume()
+                                        // Esc cancelled the gesture: the rest of this drag does nothing. Without an
+                                        // open gesture each move would be saved as an undo step of its own.
+                                        if (!abandoned && !controller.hasActiveGesture) abandoned = true
                                         // The release can carry the last bit of movement: apply it before committing.
-                                        if (change.position.x != lastX) {
+                                        if (!abandoned && change.position.x != lastX) {
                                             lastX = change.position.x
                                             if (!applyAt(lastX)) break
                                         }
@@ -207,7 +211,11 @@ internal fun TextMorphPhaseLanes(
                                     }
                                 }
                             } finally {
-                                if (completed) controller.commitActiveGesture() else controller.cancelActiveGesture()
+                                when {
+                                    abandoned -> Unit
+                                    completed -> controller.commitActiveGesture()
+                                    else -> controller.cancelActiveGesture()
+                                }
                             }
                         }
                     }
