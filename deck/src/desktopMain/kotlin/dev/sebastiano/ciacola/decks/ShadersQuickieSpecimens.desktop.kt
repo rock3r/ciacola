@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.replications.shaders.RenderShadersSpecimen
 import dev.sebastiano.ciacola.replications.shaders.ShadersSpecimenIds
+import dev.sebastiano.ciacola.replications.shaders.ShadersSpecimensCatalog
 
 /**
  * Builds the [DeckSpecimenRegistry] wiring all 14 live SkSL / Skia `RenderEffect` specimens for
@@ -15,9 +16,13 @@ import dev.sebastiano.ciacola.replications.shaders.ShadersSpecimenIds
  *
  * All 7 animated specimens declare `loop("time", periodMs = ...)` matching
  * `shaders-quickie-2025.deck.json`'s `loopPeriodsMs` keys (`"<ref>/time"`).
+ *
+ * Each specimen declares its SkSL source with `sksl(...)`, so the deck check can warn about names
+ * that break the shader on macOS.
  */
 fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     specimen(ShadersSpecimenIds.TRIPPY_KALEIDOSCOPE, label = "Trippy Kaleidoscope") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.TRIPPY_KALEIDOSCOPE))
         val time = loop(
             name = "time",
             label = "Kaleidoscope Orbit",
@@ -45,6 +50,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.JOURNEY_DUNES, label = "Journey Desert Dunes") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.JOURNEY_DUNES))
         val time = loop(
             name = "time",
             label = "Dunes Shimmer",
@@ -72,6 +78,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.HAZE_SCROLL_HEADER, label = "Haze Frosted Scroll Header") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.HAZE_SCROLL_HEADER))
         val time = loop(
             name = "time",
             label = "Haze Scroll Cycle",
@@ -91,6 +98,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.LIQUID_GLASS_LENS, label = "Liquid Glass Refractive Lens") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.LIQUID_GLASS_LENS))
         val time = loop(
             name = "time",
             label = "Liquid Glass Orbit",
@@ -110,6 +118,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.RAINDROPS_WINDOW, label = "Raindrops on Glass") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.RAINDROPS_WINDOW))
         val time = loop(
             name = "time",
             label = "Raindrops Fall",
@@ -137,6 +146,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.COLOR_EVOLUTION, label = "Flat RGBA Color Shader") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.COLOR_EVOLUTION))
         val r = uniformFloat(name = "r", default = 0f, range = 0f..1f, step = 0.01f, label = "Red")
         val g = uniformFloat(name = "g", default = 0f, range = 0f..1f, step = 0.01f, label = "Green")
         val b = uniformFloat(name = "b", default = 0f, range = 0f..1f, step = 0.01f, label = "Blue")
@@ -160,6 +170,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.LIVE_UV_STATIC, label = "Live UV Gradient (Static)") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.LIVE_UV_STATIC))
         val blue = uniformFloat(
             name = "blue",
             default = 1f,
@@ -182,6 +193,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.LIVE_UV_ANIMATED, label = "Live UV Gradient (Animated)") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.LIVE_UV_ANIMATED))
         val time = loop(
             name = "time",
             label = "Animated UV Cycle",
@@ -209,6 +221,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.SDF_GOAL_CIRCLE, label = "SDF Goal Circle") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.SDF_GOAL_CIRCLE))
         val radius = uniformFloat(
             name = "radius",
             default = 0.5f,
@@ -231,6 +244,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.SDF_RAW_DISTANCE, label = "SDF Raw Distance Field") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.SDF_RAW_DISTANCE))
         val radius = uniformFloat(
             name = "radius",
             default = 0.5f,
@@ -253,6 +267,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.SDF_STEP_CIRCLE, label = "SDF Step Circle") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.SDF_STEP_CIRCLE))
         val radius = uniformFloat(
             name = "radius",
             default = 0.5f,
@@ -275,6 +290,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.SDF_CSG_SUBTRACT, label = "SDF CSG Subtract") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.SDF_CSG_SUBTRACT))
         content {
             val isPresent = purpose == RenderPurpose.Present
             ProvideSurfaceBackground(Color.Black) {
@@ -289,6 +305,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.SDF_CSG_UNION_SUBTRACT, label = "SDF CSG Union & Subtract") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.SDF_CSG_UNION_SUBTRACT))
         content {
             val isPresent = purpose == RenderPurpose.Present
             ProvideSurfaceBackground(Color.Black) {
@@ -303,6 +320,7 @@ fun buildShadersQuickieSpecimens(): DeckSpecimenRegistry = deckSpecimens {
     }
 
     specimen(ShadersSpecimenIds.PLAID_HYPERSPACE_STARFIELD, label = "Plaid Hyperspace Starfield") {
+        sksl(ShadersSpecimensCatalog.allSkslSources.getValue(ShadersSpecimenIds.PLAID_HYPERSPACE_STARFIELD))
         val time = loop(
             name = "time",
             label = "Plaid Starfield Loop",

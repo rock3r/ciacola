@@ -563,6 +563,7 @@ object DeckDocumentCodec {
         if (decl == null) {
             issues += lintError("UNKNOWN_SPECIMEN_REF", addr, "Unknown specimen ref '${spec.ref}'.")
         } else {
+            DeckShaderValidation.validate(decl, addr, issues)
             for (diag in ParamResolver.validateMap(decl.params, spec.params)) {
                 issues += DocumentIssue(
                     severity = if (diag.isWarningOnly) IssueSeverity.LintWarning else IssueSeverity.LintError,
