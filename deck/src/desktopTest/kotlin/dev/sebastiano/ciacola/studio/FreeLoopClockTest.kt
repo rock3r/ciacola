@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +20,11 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.presenter.rememberPresenterWindow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 /**
  * The ambient loop clock is ticked by every window that shows loops: the Story window (stage and
@@ -98,6 +103,61 @@ class FreeLoopClockTest {
         clock.onFrame(-1L, 30_000_000_000L)
         clock.onFrame(30_000_000_000L, 30_100_000_000L)
         assertEquals(before + 100L, clock.millis.longValue)
+    }
+
+    @Test
+    fun aTickerStopsAskingForFramesOnceNothingReadsTheClock() = runTest {
+        val frames = BroadcastFrameClock()
+        val clock = FreeLoopClock()
+        val ticker = launch(frames) { clock.tickWhileRead() }
+        var nanos = 0L
+        fun frame() {
+            nanos += frameNanos
+            frames.sendFrame(nanos)
+            runCurrent()
+        }
+        runCurrent()
+        // A loop on the stage reads the clock on every frame: the ticker keeps asking for frames.
+        repeat(120) {
+            clock.millis.longValue
+            frame()
+        }
+        assertTrue(frames.hasAwaiters, "A read clock keeps ticking")
+        val readMillis = clock.millis.longValue
+        assertTrue(readMillis in 980L..1_000L, "The read clock runs at real speed: $readMillis ms")
+        // Nothing reads the clock any more, as on a slide with no loops. After about a second the
+        // ticker asks for no more frames, so an idle window draws nothing.
+        repeat(130) { frame() }
+        assertFalse(frames.hasAwaiters, "An unread clock must not keep asking for frames")
+        ticker.cancel()
+    }
+
+    @Test
+    fun aReadWakesAnIdleTickerAndTheLoopsGoOnWithoutAJump() = runTest {
+        val frames = BroadcastFrameClock()
+        val clock = FreeLoopClock()
+        val ticker = launch(frames) { clock.tickWhileRead() }
+        var nanos = 0L
+        fun frame() {
+            nanos += frameNanos
+            frames.sendFrame(nanos)
+            runCurrent()
+        }
+        runCurrent()
+        repeat(200) { frame() }
+        assertFalse(frames.hasAwaiters, "The unread ticker is idle")
+        val idleMillis = clock.millis.longValue
+        runCurrent()
+        assertTrue(frames.hasAwaiters, "A read wakes the ticker")
+        // Ten seconds pass while the ticker sleeps: the loops must not jump by that time.
+        nanos += 10_000_000_000L
+        repeat(61) {
+            clock.millis.longValue
+            frame()
+        }
+        val advanced = clock.millis.longValue - idleMillis
+        assertTrue(advanced in 480L..510L, "The clock goes on from where it stopped: advanced $advanced ms")
+        ticker.cancel()
     }
 
     @Test

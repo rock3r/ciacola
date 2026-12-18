@@ -15,6 +15,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.window.MenuScope
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.easel.EaselWindow
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 /**
  * The free-running ambient loop clock, ticked by [FreeLoopClockTicker] in the composition that
@@ -47,8 +51,42 @@ internal fun rememberFreeLoopClock(deckKey: String): FreeLoopClock = remember(de
 internal class FreeLoopClock {
     private val millisState = mutableLongStateOf(0L)
 
-    /** Elapsed milliseconds. Loop renderers read this. */
-    val millis: LongState get() = millisState
+    /**
+     * Elapsed milliseconds. Loop renderers read this. Each read counts as demand for the clock: a
+     * ticker stops asking for frames once nothing has read the clock for [IDLE_AFTER_NANOS], and
+     * the next read starts it again (see [FreeLoopClockTicker]).
+     */
+    val millis: LongState = object : LongState {
+        override val longValue: Long
+            get() {
+                recordRead()
+                return millisState.longValue
+            }
+    }
+
+    private val readCount = AtomicLong()
+    private val sleepingTickers = AtomicInteger()
+    private val wake = MutableStateFlow(0L)
+
+    /** How many times [millis] was read. Only the change matters. */
+    val reads: Long get() = readCount.get()
+
+    private fun recordRead() {
+        val count = readCount.incrementAndGet()
+        if (sleepingTickers.get() > 0) wake.value = count
+    }
+
+    /** Suspends until [millis] is read again after the ticker saw [seenReads] reads. */
+    suspend fun awaitRead(seenReads: Long) {
+        sleepingTickers.incrementAndGet()
+        try {
+            // A read between the ticker's last frame and this point must not be missed.
+            if (readCount.get() != seenReads) return
+            wake.first { it > seenReads }
+        } finally {
+            sleepingTickers.decrementAndGet()
+        }
+    }
 
     private var elapsedNanos = 0L
     private var latestFrameNanos = Long.MIN_VALUE
@@ -77,14 +115,27 @@ internal class FreeLoopClock {
         if (frameNanos > latestFrameNanos) latestFrameNanos = frameNanos
     }
 
-    private companion object {
-        const val NANOS_PER_MILLI = 1_000_000L
-        const val MAX_SKEW_NANOS = 1_000_000_000L
+    companion object {
+        private const val NANOS_PER_MILLI = 1_000_000L
+        private const val MAX_SKEW_NANOS = 1_000_000_000L
+
+        /**
+         * A ticker stops after this much frame time with no read of [millis]. One second keeps
+         * the clock running for a reader that looks only now and then. A slide with no loops reads
+         * the clock never, so an idle Studio draws no frames for it.
+         */
+        const val IDLE_AFTER_NANOS: Long = 1_000_000_000L
     }
 }
 
 /**
- * Advances [clock] on every frame of the calling window while [animate] is `true`.
+ * Advances [clock] on every frame of the calling window while [animate] is `true` and something
+ * reads the clock.
+ *
+ * Each tick asks the window for another frame. When nothing has read [FreeLoopClock.millis] for
+ * [FreeLoopClock.IDLE_AFTER_NANOS], for example on a slide with no loops, the ticker stops asking
+ * and waits for the next read. Otherwise an idle Studio would draw at the display rate forever. The
+ * clock does not count the time it waits, so loops go on from where they were.
  *
  * It must run in a window's composition, whose frame clock waits for the display. The application's
  * own composition (outside every window) has a frame clock that only yields to the event queue, so a
@@ -94,14 +145,37 @@ internal class FreeLoopClock {
 @Composable
 internal fun FreeLoopClockTicker(clock: FreeLoopClock, animate: Boolean) {
     LaunchedEffect(clock, animate) {
-        if (!animate) return@LaunchedEffect
+        if (animate) clock.tickWhileRead()
+    }
+}
+
+/**
+ * Advances this clock on every frame of the caller's frame clock, and stops asking for frames once
+ * nothing has read [FreeLoopClock.millis] for [FreeLoopClock.IDLE_AFTER_NANOS]. The next read
+ * starts it again. Never returns: cancel the caller to stop it.
+ */
+internal suspend fun FreeLoopClock.tickWhileRead() {
+    while (true) {
         var prevNanos = -1L
-        while (true) {
+        var seenReads = reads
+        var lastReadNanos = -1L
+        var idle = false
+        while (!idle) {
             withFrameNanos { nanos ->
-                clock.onFrame(prevNanos, nanos)
-                prevNanos = nanos
+                val readsNow = reads
+                if (readsNow != seenReads || lastReadNanos < 0L) {
+                    seenReads = readsNow
+                    lastReadNanos = nanos
+                }
+                if (nanos - lastReadNanos > FreeLoopClock.IDLE_AFTER_NANOS) {
+                    idle = true
+                } else {
+                    onFrame(prevNanos, nanos)
+                    prevNanos = nanos
+                }
             }
         }
+        awaitRead(seenReads)
     }
 }
 
