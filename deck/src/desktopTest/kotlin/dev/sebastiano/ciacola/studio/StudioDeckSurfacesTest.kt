@@ -231,6 +231,66 @@ class StudioDeckSurfacesTest {
         assertTrue(ws.issuesDockOpen, "and lets it open again")
     }
 
+    /**
+     * A deck that breaks and recovers while nothing that needs a deck is open still forgets what a
+     * mode change would bring back. Here the Issues dock and the Review panel were closed by entering
+     * Present, and the Presenter view was closed by hand, so no deck-dependent surface is open when
+     * the deck breaks.
+     */
+    @Test
+    fun aDeckThatBreaksWithNothingOpenStillForgetsWhatAModeChangeWouldRestore() = runComposeUiTest {
+        val ws = workspace(createLoadedTestDeckStore())
+        val fake = FakeWindows(ws)
+        var reviewPanel by mutableStateOf(false)
+        ws.isReviewPanelOpenProvider = { reviewPanel }
+        ws.onToggleReviewPanel = { reviewPanel = !reviewPanel }
+        ws.onOpenReviewPanel = { reviewPanel = true }
+        setContent {
+            LaunchedEffect(ws) { ws.followDeckUsability() }
+            Box(Modifier)
+        }
+        ws.switchMode(StudioMode.Review)
+        ws.issuesDockOpen = true
+        ws.switchMode(StudioMode.Present)
+        fake.presenter = false // The speaker closes the Presenter view.
+        waitForIdle()
+        assertTrue(ws.modeSurfaces.willRestore(StudioSurface.IssuesDock))
+        assertTrue(ws.modeSurfaces.willRestore(StudioSurface.ReviewPanel))
+        assertTrue(ws.modeSurfaces.openSurfacesThatNeedADeck().isEmpty(), "nothing that needs a deck is open")
+
+        ws.store = brokenStore()
+        waitForIdle()
+        ws.store = createLoadedTestDeckStore()
+        waitForIdle()
+        assertFalse(ws.modeSurfaces.willRestore(StudioSurface.IssuesDock), "the broken deck forgot the dock")
+        assertFalse(ws.modeSurfaces.willRestore(StudioSurface.ReviewPanel), "and the Review panel")
+        ws.switchMode(StudioMode.Edit)
+        assertFalse(ws.issuesDockOpen, "Edit does not bring back the dock from before the deck broke")
+    }
+
+    /**
+     * A deck switch can rebuild a side window and carry the old window's open state over to it
+     * (`CommittedWindowRef.carryVisibilityTo`). The rebuilt window is closed too.
+     */
+    @Test
+    fun aWindowRebuiltOpenByADeckSwitchCloses() = runComposeUiTest {
+        val ws = workspace(createLoadedTestDeckStore())
+        class Window(open: Boolean) { var visible by mutableStateOf(open) }
+        var current = Window(open = false)
+        ws.lintSidecarVisibleProvider = { current.visible }
+        ws.setLintSidecarVisible = { current.visible = it }
+        setContent {
+            LaunchedEffect(ws) { ws.followDeckUsability() }
+            Box(Modifier)
+        }
+        waitForIdle()
+        val rebuilt = Window(open = true)
+        current = rebuilt
+        ws.store = brokenStore()
+        waitForIdle()
+        assertFalse(rebuilt.visible, "the rebuilt Issues side window closes on the broken deck")
+    }
+
     /** Fake side windows and Presenter window, wired the way the Studio root wires the real ones. */
     private class FakeWindows(ws: StudioWorkspaceController) {
         var presenter by mutableStateOf(false)

@@ -181,13 +181,18 @@ class StudioModeSurfaces(private val noUsableDeck: () -> StudioNoUsableDeck? = {
 }
 
 /**
- * Keeps [StudioWorkspaceController.modeSurfaces] in step with the open deck for as long as it runs:
- * each time the deck stops being usable, or a surface that needs a deck opens while there is none,
- * that surface closes. The Studio root runs it in a `LaunchedEffect`.
+ * Keeps [StudioWorkspaceController.modeSurfaces] in step with the open deck for as long as it runs.
+ * The Studio root runs it in a `LaunchedEffect`.
+ *
+ * It watches the deck's state itself, not only the open surfaces. So every change into a deck with
+ * nothing to show runs [StudioModeSurfaces.closeWhatNeedsADeck], even when nothing is open at that
+ * moment: that also forgets what a mode change would have brought back. It also watches the open
+ * state of every surface that needs a deck, so one that opens while there is no usable deck (by any
+ * path, or as a window that a deck switch rebuilt open) closes at once.
  */
 internal suspend fun StudioWorkspaceController.followDeckUsability() {
-    snapshotFlow { modeSurfaces.openSurfacesThatNeedADeck() }
-        .collect { open -> if (open.isNotEmpty()) modeSurfaces.closeWhatNeedsADeck() }
+    snapshotFlow { noUsableDeck to modeSurfaces.openSurfacesThatNeedADeck() }
+        .collect { (deck, _) -> if (deck != null) modeSurfaces.closeWhatNeedsADeck() }
 }
 
 /** Connects the [StudioSurface]s that the workspace can open and close to [StudioWorkspaceController.modeSurfaces]. */
