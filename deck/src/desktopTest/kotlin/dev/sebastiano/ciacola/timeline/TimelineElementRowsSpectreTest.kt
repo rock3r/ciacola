@@ -96,8 +96,17 @@ class TimelineElementRowsSpectreTest {
     private fun QaStudio.titleChange(): Build.Change =
         store.document.slides[0].nodes.first { it.id == "title" }.builds.single() as Build.Change
 
+    /**
+     * Presses [keyCode] and waits for the deck to step to [expected].
+     *
+     * Under Gradle the test app is never the active app, so no window has the OS keyboard focus. After a
+     * click in the timeline, the timeline panel holds the keyboard as a fallback focus target, which
+     * publishes no `Focused` semantics. Spectre's own key press then finds no recipient. `input` sends
+     * the key to the Story window's canvas, as macOS does for the key window, and Compose routes it to
+     * the element that holds the keyboard.
+     */
     private suspend fun QaStudio.step(keyCode: Int, expected: Storyboard.Index) {
-        automator.pressKey(keyCode)
+        input.tap(keyCode)
         automator.waitUntil(description = "step to $expected (at ${animatic.presentedIndex})", timeout = 5.seconds) {
             animatic.presentedIndex == expected
         }
