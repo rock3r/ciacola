@@ -218,8 +218,10 @@ internal fun StageTextFormatToolbar(
     if (!shown) return
     val (block, selection) = checkNotNull(bounds)
 
-    val doc = controller.store.document
-    val payload = if (editor != null) controller.inlineEditingPayload() else RichTextFormatEdits.resolvedPayload(doc, controller.activeSlide()?.id ?: return, targetId!!, controller.activeBeat)
+    // Without build timing, so a Timeline bar drag does not recompose the toolbar (see chromeSlide).
+    val doc = controller.chromeDocument()
+    val chromeSlide = controller.chromeSlide()
+    val payload = if (editor != null) controller.inlineEditingPayload() else RichTextFormatEdits.resolvedPayload(doc, chromeSlide?.id ?: return, targetId!!, controller.activeBeat)
     payload ?: return
     val range = editor?.selection
     val revision = editor?.revision ?: 0
@@ -411,7 +413,7 @@ internal fun StageTextFormatToolbar(
                     if (values.colors.size > 1) {
                         Text("–", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info, modifier = Modifier.weight(1f))
                     } else {
-                        val slide = controller.activeSlide()?.palette?.let { doc.palettes[it] }
+                        val slide = chromeSlide?.palette?.let { doc.palettes[it] }
                         ColorSwatch(DocumentThemeResolver.resolveColor(single ?: "foreground", slide, DocumentThemeResolver.resolveThemeSpec(doc)), 14.dp, tag = "ciacola-text-toolbar-color-swatch")
                     }
                 }

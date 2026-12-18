@@ -74,17 +74,19 @@ internal fun Modifier.elementStageBindings(
     val arrange = free && stageFocused
     val hasSelection = controller.selectedNodeIds.isNotEmpty()
     val writable = !controller.store.isReadOnly
+    // Derived: a Timeline bar drag edits the slide and opens a transaction on every move (see StageChromeReads).
+    val reads = controller.stageChromeReads
 
     fun Modifier.arrange(action: JewelAction, enabledFor: Boolean, block: () -> Unit): Modifier =
         shortcut(action, enabled = arrange && enabledFor, onInvoke = block)
 
     var bindings = this
-        .elementCancelBinding(controller, enabled)
+        .elementCancelBinding(controller, enabled, reads.hasSomethingToCancel.value)
         .shortcut(StudioActions.SelectAllElements, enabled = free) { controller.selectAllOnCurrentSlide() }
         // Once per press: a held Enter must not commit the editor it opens, nor reopen it after a commit.
         .shortcut(
             StudioActions.EditText,
-            enabled = free && allowInlineEnter && (controller.canStartInlineEditForSelection() || StageTextToolbarKeys.canExplainReadOnly(controller)),
+            enabled = free && allowInlineEnter && (reads.canStartInlineEdit.value || StageTextToolbarKeys.canExplainReadOnly(controller)),
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
             // A read-only deck does not edit: Enter shows why, on the text.
@@ -118,7 +120,7 @@ internal fun Modifier.elementStageBindings(
         .stageTextToolbarBindings(controller, enabled = free)
         .shortcut(StudioActions.Undo, enabled = free) { controller.performUndo() }
         .shortcut(StudioActions.Redo, enabled = free) { controller.performRedo() }
-    val nudges = free && controller.canNudgeSelection()
+    val nudges = free && reads.canNudge.value
     for (nudge in StudioActions.Nudges) {
         bindings = bindings.shortcut(nudge.action, enabled = nudges) {
             val step = when (nudge.size) {

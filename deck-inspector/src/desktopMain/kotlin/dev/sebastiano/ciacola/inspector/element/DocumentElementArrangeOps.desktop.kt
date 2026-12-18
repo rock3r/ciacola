@@ -239,7 +239,7 @@ object DocumentElementArrangeOps {
         controller: DocumentElementInspectorController,
         nodeId: String,
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
-    ): Rect? = resolveArrangeNode(controller, nodeId, stageBoundsProvider = stageBoundsProvider)?.stageBounds
+    ): Rect? = resolveArrangeNode(controller, nodeId, controller.chromeDocument(), stageBoundsProvider)?.stageBounds
 
     /**
      * [nodeId]'s layout box in the space its ancestors' layers then transform: [nodeStageBounds],
@@ -253,7 +253,7 @@ object DocumentElementArrangeOps {
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
     ): Rect? {
         val layout = nodeStageBounds(controller, nodeId, stageBoundsProvider) ?: return null
-        val chain = controller.activeSlide()?.let { findAncestorChain(it.nodes, nodeId) } ?: return layout
+        val chain = controller.chromeSlide()?.let { findAncestorChain(it.nodes, nodeId) } ?: return layout
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
         if (!isPlacedFromFrame(node, chain)) return layout
         val frame = node.frame
@@ -311,7 +311,7 @@ object DocumentElementArrangeOps {
         stageBoundsProvider: ((String) -> Rect?)?,
         layoutOverride: Rect?,
     ): Pair<Affine2D, Size>? {
-        val slide = controller.activeSlide() ?: return null
+        val slide = controller.chromeSlide() ?: return null
         val chain = findAncestorChain(slide.nodes, nodeId) ?: return null
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
         val layout = layoutOverride ?: nodeChromeLayoutBounds(controller, nodeId, stageBoundsProvider) ?: return null
@@ -342,7 +342,7 @@ object DocumentElementArrangeOps {
         stageBoundsProvider: ((String) -> Rect?)? = controller.stageBoundsProvider,
     ): Rect {
         if (content == null) return layout
-        val chain = controller.activeSlide()?.let { findAncestorChain(it.nodes, nodeId) }
+        val chain = controller.chromeSlide()?.let { findAncestorChain(it.nodes, nodeId) }
             ?: return NodeContentExtent.clip(layout, content)
         val node = JsonMergePatch.resolveNodeAtBeat(chain.last(), controller.activeBeat)
         val (toStage, local) = measuredLocalMap(controller, chain, node, layout, stageBoundsProvider)

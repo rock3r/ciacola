@@ -250,7 +250,8 @@ internal object StageTextFormatOps {
     fun blockTargetId(controller: DocumentElementInspectorController): String? {
         if (controller.store.isReadOnly || controller.inlineEditingNodeId != null) return null
         val id = controller.selectedNodeIds.singleOrNull() ?: return null
-        val slide = controller.activeSlide() ?: return null
+        // The toolbar reads this in composition: no build timing, so a Timeline bar drag does not recompose it.
+        val slide = controller.chromeSlide() ?: return null
         val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
         if (!JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) return null
         return id.takeIf { JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat).text != null }

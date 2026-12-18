@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.inspectorAccent
 import java.awt.Cursor
@@ -313,7 +316,8 @@ internal fun StageSelectionHandlesOverlay(
     }
     val rotateDragRunning = rotateState?.activeHandle?.first == nodeId
     val smartGuides = LocalStageSmartGuides.current
-    val textPayload = if (groupStartRects == null) controller.selectedResolvedNode()?.text else null
+    // Read without build timing, so a Timeline bar drag does not recompose the handles (see chromeSlide).
+    val textPayload = if (groupStartRects == null) controller.chromeSelectedText() else null
     // A text box hugs its text: only its width resizes, from the side handles.
     val isTextBox = textPayload?.isTextBox == true
     val latestIsTextBox by rememberUpdatedState(isTextBox)
@@ -615,4 +619,11 @@ internal fun StageDimensionPill(
             maxLines = 1,
         )
     }
+}
+
+/** The selected node's text at the active build, read from [DocumentElementInspectorController.chromeSlide]. */
+private fun DocumentElementInspectorController.chromeSelectedText(): TextPayload? {
+    val id = selectedNodeId ?: return null
+    val node = chromeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, id) } ?: return null
+    return JsonMergePatch.resolveNodeAtBeat(node, activeBeat).text
 }
