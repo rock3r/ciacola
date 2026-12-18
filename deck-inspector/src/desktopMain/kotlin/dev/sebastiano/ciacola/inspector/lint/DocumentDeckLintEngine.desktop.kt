@@ -123,6 +123,8 @@ class DocumentDeckLintEngine(
     internal val maxCacheEntries: Int = 1_024,
     /** Memory for kept backdrop renders (see [LintBackdropRenderCache]); 0 renders every state again. */
     renderCacheMaxBytes: Long = DEFAULT_LINT_RENDER_CACHE_BYTES,
+    /** Finds specimen shaders that the GPU cannot draw (see [MetalSkslDrawProbe]). */
+    internal val shaderDrawProbe: SkslDrawProbe = MetalSkslDrawProbe,
 ) : AutoCloseable {
 
     private data class CachedSlideResult(
@@ -215,7 +217,7 @@ class DocumentDeckLintEngine(
 
         val assetExistsFn = buildAssetExistsFn(document.id, deckDir, assetsDir)
         val staticIssues = DeckDocumentCodec.validate(document, specimens, effects, assetExistsFn) +
-            deckFontIssues(document, deckDir)
+            deckFontIssues(document, deckDir) + shaderDrawIssues(document, specimens, shaderDrawProbe, onlySlideId = slide.id)
         for (docIssue in staticIssues) {
             // Deck-wide findings (an undeclared theme font) affect every slide, so a slide check lists them too.
             if (docIssue.address.contains(slide.id) || docIssue.isDeckWide()) {
@@ -407,7 +409,7 @@ class DocumentDeckLintEngine(
         // 1. Document-wide static validation (fast pure check).
         val assetExistsFn = buildAssetExistsFn(document.id, deckDir, assetsDir)
         val validationIssues = DeckDocumentCodec.validate(document, specimens, effects, assetExistsFn) +
-            deckFontIssues(document, deckDir)
+            deckFontIssues(document, deckDir) + shaderDrawIssues(document, specimens, shaderDrawProbe)
         for (docIssue in validationIssues) {
             val mapped = mapDocumentIssue(docIssue, document, defaultSlideIndex = 0)
             allIssues.putIfAbsent(mapped.id, mapped)
