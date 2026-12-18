@@ -89,24 +89,25 @@ class QuickSlideJumpDialogSpectreTest {
                 settle()
                 val presenterWin = openPresenterWindow()
                 val presenterInput = SyntheticInput(presenterWin)
-                awaitDashboardFocus()
+                awaitDashboardHoldsKeyboard()
 
                 var dialog = openJumpWith(presenterInput, owner = presenterWin)
                 capture(presenterWin, dialog, "presenter")
                 SyntheticInput(dialog).tap(KeyEvent.VK_ESCAPE)
                 awaitClosed(dialog)
                 assertEquals(0, animatic.currentIndex.sceneIndex, "Esc must not jump")
-                awaitDashboardFocus()
+                awaitDashboardHoldsKeyboard()
 
                 dialog = openJumpWith(presenterInput, owner = presenterWin)
                 jumpWithEnter(dialog, digit = KeyEvent.VK_3)
                 automator.waitUntil(description = "slide 3 shown (at ${animatic.currentIndex})", timeout = 5.seconds) {
                     animatic.currentIndex.sceneIndex == 2
                 }
-                awaitDashboardFocus()
+                awaitDashboardHoldsKeyboard()
+                // Space steps on only while the dashboard itself holds the keyboard, not one of its controls.
                 val before = animatic.currentIndex
-                presenterInput.tap(KeyEvent.VK_RIGHT)
-                automator.waitUntil(description = "→ in the Presenter window steps on from $before", timeout = 5.seconds) {
+                presenterInput.tap(KeyEvent.VK_SPACE)
+                automator.waitUntil(description = "Space in the Presenter window steps on from $before", timeout = 5.seconds) {
                     animatic.currentIndex != before
                 }
             }
@@ -231,9 +232,20 @@ class QuickSlideJumpDialogSpectreTest {
         automator.waitUntil(description = "the stage has the keyboard", timeout = 5.seconds) { review.stageHasFocus }
     }
 
-    private suspend fun QaStudio.awaitDashboardFocus() {
-        automator.waitUntil(description = "the Presenter dashboard has the keyboard", timeout = 5.seconds) {
-            automator.findOneByTestTag("ciacola-presenter-dashboard")?.isFocused == true
+    /**
+     * Waits until the Presenter dashboard itself holds the keyboard, as far as the semantics tree shows it.
+     *
+     * The dashboard is a fallback focus target. It takes the keyboard when the window opens and when the
+     * dialog closes, but it is not a Tab stop, so it publishes no `Focused` semantics
+     * (`PresenterDashboardFocusTest` checks that). Spectre reads focus only from those semantics, so it
+     * can never report the dashboard as focused. What it can see is that the dashboard is shown and that
+     * no control in the Presenter window shows focus. The keys sent next then prove that the dashboard
+     * has the keyboard: the dashboard's own bindings handle the Jump to Slide chord and `Space`.
+     */
+    private suspend fun QaStudio.awaitDashboardHoldsKeyboard() {
+        automator.waitUntil(description = "no Presenter control shows focus: the dashboard holds the keyboard", timeout = 5.seconds) {
+            val dashboard = automator.findOneByTestTag("ciacola-presenter-dashboard")
+            dashboard != null && automator.allNodes().none { it.surfaceId == dashboard.surfaceId && it.isFocused }
         }
     }
 
