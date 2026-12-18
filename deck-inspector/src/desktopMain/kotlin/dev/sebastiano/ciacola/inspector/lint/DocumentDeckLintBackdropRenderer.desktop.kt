@@ -2,11 +2,8 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
@@ -18,7 +15,6 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
@@ -40,7 +36,6 @@ import java.nio.IntBuffer
 import java.nio.file.Path
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -53,13 +48,16 @@ import org.jetbrains.skia.impl.BufferUtil
 
 private const val TRANSPARENT_HEX_COLOR: String = "#00000000"
 
+private val AUDIT_SCENE = LintBackdropSceneHost.SceneSpec(LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, density = 0.5f)
+
 internal data class RealSlideRenderResult(
     val buffer: StagePixelBuffer,
     val glyphBoundsByNodeId: Map<String, Rect>,
 )
 
 /**
- * Reused `480x270` (`Density(0.5f)`) real-slide renderer for pixel-fallback contrast audits.
+ * Reused `480x270` (`Density(0.5f)`) real-slide renderer for pixel-fallback contrast audits. It renders in
+ * the offscreen scene that all engines share (see [LintBackdropSceneHost]).
  *
  * Renders the real slide through [buildDocumentStoryboard] in an isolated [RenderSession.forStill]
  * with text glyphs masked to `#00000000`, capturing BOTH genuine rendered backdrop pixels (over real
@@ -88,11 +86,9 @@ internal class DocumentDeckLintBackdropRenderer(
         val config: DocumentRenderConfig,
     )
 
-    private var pixelScene: ImageComposeScene? = null
+    // The scene is shared by all engines (see [LintBackdropSceneHost]); the bitmaps belong to this renderer.
     private var pixelBitmap: Bitmap? = null
     private var pixelBuffer: SkiaBitmapPixelBuffer? = null
-    private val renderRequestState = mutableStateOf<RealSlideRenderRequest?>(null)
-    private val renderEpochState = mutableIntStateOf(0)
     private val renderCache = if (renderCacheMaxBytes > 0L) LintBackdropRenderCache(renderCacheMaxBytes) else null
 
     // Audits sample a kept render from this bitmap. Like the render bitmap, it is read on the check's thread.
@@ -109,7 +105,8 @@ internal class DocumentDeckLintBackdropRenderer(
         var bytes = cacheStats().bytes
         if (pixelBitmap != null) bytes += LINT_AUDIT_WIDTH.toLong() * LINT_AUDIT_HEIGHT.toLong() * 4L
         if (sampleBitmap != null) bytes += LINT_AUDIT_WIDTH.toLong() * LINT_AUDIT_HEIGHT.toLong() * 4L
-        return bytes
+        // The shared scene's surface. Every engine counts it, so a sum over engines counts it more than once.
+        return bytes + LintBackdropSceneHost.estimatedBytes()
     }
 
     fun renderRealSlideBackdropBuffer(
@@ -225,62 +222,44 @@ internal class DocumentDeckLintBackdropRenderer(
         }
     }
 
-    @OptIn(ExperimentalComposeUiApi::class)
     private fun renderOnSceneThread(
         request: RealSlideRenderRequest,
         stageWidth: Float,
         stageHeight: Float,
     ): Map<String, Rect>? {
         return runCatching {
-            val scene = pixelScene ?: ImageComposeScene(
-                width = LINT_AUDIT_WIDTH,
-                height = LINT_AUDIT_HEIGHT,
-                density = Density(0.5f),
-                coroutineContext = Dispatchers.Unconfined,
-            ) {
-                val req = renderRequestState.value
-                val epoch = renderEpochState.intValue
-                if (req != null) {
-                    key(epoch) {
-                        val storyboard = remember(req) {
-                            buildDocumentStoryboard(
-                                session = RenderSession.forStill(req.backdropDocument),
-                                config = req.config,
-                            )
-                        }
-                        val animatic = rememberAnimatic(
-                            initialIndex = Storyboard.Index(0, req.beat),
-                            storyboard = { storyboard },
-                        )
-                        Box(Modifier.fillMaxSize()) {
-                            Easel(animatic, mode = SceneMode.Preview)
-                        }
-                    }
-                }
-            }.also { pixelScene = it }
-
             val bitmap = pixelBitmap ?: Bitmap().apply {
                 allocPixels(ImageInfo(LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
             }.also { pixelBitmap = it }
             if (pixelBuffer == null) pixelBuffer = SkiaBitmapPixelBuffer(bitmap)
 
-            renderRequestState.value = request
-            renderEpochState.intValue++
-            Snapshot.sendApplyNotifications()
-
-            val image = scene.render(0L)
-            val ok = try {
-                image.readPixels(bitmap)
-            } finally {
-                image.close()
+            LintBackdropSceneHost.withScene(AUDIT_SCENE, content = { RealSlideBackdrop(request) }) { scene ->
+                val image = scene.render(0L)
+                val ok = try {
+                    image.readPixels(bitmap)
+                } finally {
+                    image.close()
+                }
+                if (ok) extractNodeGlyphBoundsFromSemantics(scene, stageWidth, stageHeight) else null
             }
-            if (!ok) return null
-
-            extractNodeGlyphBoundsFromSemantics(scene, stageWidth, stageHeight)
-        }.onFailure {
-            runCatching { pixelScene?.close() }
-            pixelScene = null
         }.getOrNull()
+    }
+
+    @Composable
+    private fun RealSlideBackdrop(request: RealSlideRenderRequest) {
+        val storyboard = remember(request) {
+            buildDocumentStoryboard(
+                session = RenderSession.forStill(request.backdropDocument),
+                config = request.config,
+            )
+        }
+        val animatic = rememberAnimatic(
+            initialIndex = Storyboard.Index(0, request.beat),
+            storyboard = { storyboard },
+        )
+        Box(Modifier.fillMaxSize()) {
+            Easel(animatic, mode = SceneMode.Preview)
+        }
     }
 
     /**
@@ -340,8 +319,6 @@ internal class DocumentDeckLintBackdropRenderer(
 
     override fun close() {
         OffscreenSceneThread.invokeAndWait {
-            runCatching { pixelScene?.close() }
-            pixelScene = null
             runCatching { pixelBitmap?.close() }
             pixelBitmap = null
             pixelBuffer = null

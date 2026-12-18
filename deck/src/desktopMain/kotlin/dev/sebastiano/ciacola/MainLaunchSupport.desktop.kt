@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.createDocumentFontResolver
+import dev.sebastiano.ciacola.inspector.lint.closeSharedDeckCheckScenes
 import dev.sebastiano.ciacola.studio.ActiveDeckSession
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationController
 import dev.sebastiano.ciacola.studio.StudioDeckSessionHolder
@@ -84,6 +85,12 @@ internal class StudioLaunch(
         thread(name = "ciacola-font-resolver-prewarm", isDaemon = true) {
             runCatching { createDocumentFontResolver(document, fontsDir) }
         }
+    }
+
+    /** Closes what outlives the Studio window on exit: the deck session and the deck check's shared scenes. */
+    fun close() {
+        sessions.close()
+        closeSharedDeckCheckScenes()
     }
 
     companion object {

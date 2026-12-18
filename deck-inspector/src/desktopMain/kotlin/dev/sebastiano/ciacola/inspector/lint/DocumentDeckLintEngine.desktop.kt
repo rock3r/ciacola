@@ -107,7 +107,7 @@ data class DocumentLintReport(
  * - **Static contrast fast-path:** computes WCAG 2.1 contrast analytically in `< 0.1 ms`
  *   with ZERO pixel readback for eligible text nodes.
  * - **Real `480x270` UI-thread pixel fallback:** renders the actual slide through
- *   [buildDocumentStoryboard] in an isolated [RenderSession.forStill] inside a single reused
+ *   [buildDocumentStoryboard] in an isolated [RenderSession.forStill] inside one shared (all engines)
  *   `ImageComposeScene(480, 270, Density(0.5f))` with text glyphs made transparent so real images,
  *   gradients, shapes, surfaces, and live SkSL/Jewel specimens are sampled accurately — reporting
  *   `CONTRAST_UNKNOWN` whenever a backdrop cannot be rendered or resolved (never inventing colors).
