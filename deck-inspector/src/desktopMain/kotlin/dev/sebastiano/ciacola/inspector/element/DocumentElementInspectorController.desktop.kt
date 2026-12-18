@@ -168,6 +168,9 @@ class DocumentElementInspectorController(
         private set
     var inlineOriginalText: String by mutableStateOf("")
         private set
+    /** Whether the in-place editor opens with all its text selected, so typing replaces it (a new text box). */
+    internal var inlineSelectAllOnStart: Boolean = false
+        private set
     var swallowNextEnterKeyUp: Boolean by mutableStateOf(false)
     /** Set by the in-place text editor: writes its last keystroke to the live preview, then returns the session's states, oldest first. */
     internal var inlineEditFlush: (() -> List<InPlaceTextSession.Snapshot>)? = null
@@ -949,7 +952,7 @@ class DocumentElementInspectorController(
     /** Whether [startInlineEditForSelection] would start an edit: one text element, present on this build, selected. */
     fun canStartInlineEditForSelection(): Boolean = DocumentElementInspectorKeys.inlineEditableSelectionId(this) != null
 
-    fun startInlineTextEdit(nodeId: String): Boolean {
+    fun startInlineTextEdit(nodeId: String, selectAll: Boolean = false): Boolean {
         if (store.isReadOnly) return false
         if (inlineEditingNodeId == nodeId) return true // Already editing it: keep the session and its text.
         saveInlineTextEdit() // Another node's session is saved first.
@@ -961,6 +964,7 @@ class DocumentElementInspectorController(
         selectedNodeId = nodeId
         inlineEditingNodeId = nodeId
         inlineOriginalText = text
+        inlineSelectAllOnStart = selectAll
         inlineStartSlideId = slide.id
         inlineStartBeat = activeBeat
         textInputHasFocus = true
@@ -1046,6 +1050,7 @@ class DocumentElementInspectorController(
         if (liveTextOwner == LiveTextOwner.Stage) cancelGesture()
         inlineEditingNodeId = null
         inlineOriginalText = ""
+        inlineSelectAllOnStart = false
         inlineStartSlideId = null
         inlineStartBeat = 0
         textInputHasFocus = false

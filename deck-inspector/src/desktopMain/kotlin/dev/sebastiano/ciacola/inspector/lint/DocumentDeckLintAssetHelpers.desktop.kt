@@ -340,3 +340,9 @@ internal object DocumentDeckLintAssets {
         slide = slide,
     )
 }
+
+/**
+ * Whether this issue is about the deck as a whole, not one slide: its address is `<root>` or under it
+ * (`<root>/themes/…`, `<root>/fonts/…`, `<root>/loopConfigs/…`).
+ */
+internal fun DocumentIssue.isDeckWide(): Boolean = address == "<root>" || address.startsWith("<root>/")

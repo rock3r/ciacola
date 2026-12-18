@@ -19,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -296,6 +298,11 @@ class StageAuthoringAndContextMenuTest {
             waitForIdle()
             assertEquals(3, store.document.slides[0].nodes.size)
             assertTrue(store.document.slides[0].nodes.last().text != null)
+            // The new text box opens in in-place editing. This host has no keymap for Esc, so end the session directly.
+            assertEquals(store.document.slides[0].nodes.last().id, controller.inlineEditingNodeId)
+            runOnIdle { controller.commitInlineTextEdit(controller.inlineOriginalText) }
+            waitForIdle()
+            assertEquals(null, controller.inlineEditingNodeId)
 
             // Right-click a separate empty canvas spot (around x=150, y=420) -> Insert Slide invokes callback.
             onNodeWithTag("ciacola-doc-stage-direct-edit").performMouseInput {

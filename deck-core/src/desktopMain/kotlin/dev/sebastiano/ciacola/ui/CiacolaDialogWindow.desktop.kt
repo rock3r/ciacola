@@ -25,6 +25,8 @@ import androidx.compose.ui.window.rememberDialogState
 import java.awt.KeyEventDispatcher
 import java.awt.KeyboardFocusManager
 import java.awt.Rectangle
+import java.awt.Toolkit
+import java.awt.Window
 import java.awt.event.KeyEvent as AwtKeyEvent
 import javax.swing.JComponent
 import javax.swing.Timer
@@ -36,9 +38,10 @@ import org.jetbrains.jewel.foundation.theme.JewelTheme
  * A modal dialog in its own native window, drawn with stock Jewel.
  *
  * The window that composes this dialog owns it. The dialog opens centred over that window, so it
- * shows on the same screen, also when that window is full screen on a second display. It takes the
- * keyboard while it is open and blocks input to its owner. When it closes, the owner gets the
- * keyboard back.
+ * shows on the same screen, also when that window is full screen on a second display, and it never
+ * goes past the edges of that screen. A dialog with a [minimumSize] smaller than [size] shrinks down
+ * to it to fit inside a small owner. The dialog takes the keyboard while it is open and blocks input
+ * to its owner. When it closes, the owner gets the keyboard back.
  *
  * A key that is still held down when the dialog closes (the `Enter` that confirmed it, or the `Esc`
  * that cancelled it) does not reach the owner: its repeats are dropped until the key is released.
@@ -55,13 +58,17 @@ fun CiacolaDialogWindow(
     size: DpSize,
     onCloseRequest: () -> Unit,
     resizable: Boolean = false,
+    minimumSize: DpSize = size,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
     content: @Composable () -> Unit,
 ) {
     val owner = LocalAwtWindow.current
     val isDark = JewelTheme.isDark
     val heldKeys = remember { HeldKeys() }
-    val position = remember(owner, size) { dialogPositionOver(owner?.bounds, size) }
-    val state = rememberDialogState(position = position, size = size)
+    val placement = remember(owner, size, minimumSize) {
+        dialogPlacementOver(owner?.bounds, usableScreenBounds(owner), size, minimumSize)
+    }
+    val state = rememberDialogState(position = placement.position, size = placement.size)
     DisposableEffect(heldKeys) {
         onDispose { heldKeys.dropRepeatsUntilReleased() }
     }
@@ -70,7 +77,7 @@ fun CiacolaDialogWindow(
         state = state,
         title = title,
         resizable = resizable,
-        onPreviewKeyEvent = heldKeys::track,
+        onPreviewKeyEvent = { event -> heldKeys.track(event) || onPreviewKeyEvent(event) },
     ) {
         // Jewel popups opened from the dialog (a text field's context menu) anchor to its own panel.
         val panel = remember(window) {
@@ -94,20 +101,52 @@ fun CiacolaDialogWindow(
     }
 }
 
+/** Where a dialog opens and how big it is. */
+internal data class DialogPlacement(val position: WindowPosition, val size: DpSize)
+
 /**
- * Where a dialog of [size] opens: centred over [ownerBounds], and inside them when it fits. With no
- * owner it opens in the middle of the screen.
+ * Where a dialog of [size] opens: centred over [ownerBounds] and inside [screenBounds]. A dialog
+ * larger than its owner shrinks toward the owner's size, but not below [minimumSize], and never grows
+ * past the screen. With no owner it opens in the middle of the screen.
  */
-internal fun dialogPositionOver(ownerBounds: Rectangle?, size: DpSize): WindowPosition {
-    if (ownerBounds == null || ownerBounds.width <= 0 || ownerBounds.height <= 0) {
-        return WindowPosition(Alignment.Center)
-    }
+internal fun dialogPlacementOver(
+    ownerBounds: Rectangle?,
+    screenBounds: Rectangle?,
+    size: DpSize,
+    minimumSize: DpSize = size,
+): DialogPlacement {
     // AWT window coordinates are in the same user-space units as WindowPosition's dp.
-    val width = size.width.value.toInt()
-    val height = size.height.value.toInt()
-    val x = ownerBounds.x + ((ownerBounds.width - width) / 2).coerceAtLeast(0)
-    val y = ownerBounds.y + ((ownerBounds.height - height) / 2).coerceAtLeast(0)
-    return WindowPosition(x.dp, y.dp)
+    val owner = ownerBounds?.takeIf { it.width > 0 && it.height > 0 }
+    val screen = screenBounds?.takeIf { it.width > 0 && it.height > 0 }
+    fun fit(wanted: Int, least: Int, ownerExtent: Int?, screenExtent: Int?): Int {
+        var extent = if (ownerExtent != null) minOf(wanted, maxOf(ownerExtent, least)) else wanted
+        if (screenExtent != null) extent = minOf(extent, screenExtent)
+        return extent
+    }
+    val width = fit(size.width.value.toInt(), minimumSize.width.value.toInt(), owner?.width, screen?.width)
+    val height = fit(size.height.value.toInt(), minimumSize.height.value.toInt(), owner?.height, screen?.height)
+    val fitted = DpSize(width.dp, height.dp)
+    if (owner == null) return DialogPlacement(WindowPosition(Alignment.Center), fitted)
+    var x = owner.x + (owner.width - width) / 2
+    var y = owner.y + (owner.height - height) / 2
+    if (screen != null) {
+        x = x.coerceIn(screen.x, screen.x + screen.width - width)
+        y = y.coerceIn(screen.y, screen.y + screen.height - height)
+    }
+    return DialogPlacement(WindowPosition(x.dp, y.dp), fitted)
+}
+
+/** The part of [window]'s screen that windows can use: the screen less the menu bar, Dock or task bar. */
+private fun usableScreenBounds(window: Window?): Rectangle? {
+    val config = window?.graphicsConfiguration ?: return null
+    val insets = runCatching { Toolkit.getDefaultToolkit().getScreenInsets(config) }.getOrNull() ?: return config.bounds
+    val screen = config.bounds
+    return Rectangle(
+        screen.x + insets.left,
+        screen.y + insets.top,
+        screen.width - insets.left - insets.right,
+        screen.height - insets.top - insets.bottom,
+    )
 }
 
 /**

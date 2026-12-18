@@ -367,6 +367,8 @@ internal object DocumentElementAuthoringOps {
         if (ok && newId != null) {
             if (controller.activeSlide()?.id == slide.id) {
                 controller.selectNode(newId)
+                // A new text box starts in in-place editing with its placeholder selected, as in Keynote.
+                if (kind == InsertElementKind.Text) controller.startInlineTextEdit(newId, selectAll = true)
             }
             return newId
         }
