@@ -353,8 +353,8 @@ class DocumentDeckLintEngine(
     }
 
     /**
-     * Audits the full deck on the UI thread in time-sliced, cancellable chunks (`sliceBudgetMs`
-     * target per frame).
+     * Audits the full deck in time-sliced, cancellable chunks (`sliceBudgetMs` per slice). Studio runs it
+     * off the UI thread (see [DocumentDeckLintController]); with a frame clock, slices follow frames.
      */
     suspend fun lintFullDeck(
         document: DeckDocument,

@@ -181,7 +181,7 @@ class DocumentDeckLintController(
     private var publicationTickets: Long = 0L
     private var lastPublishedTicket: Long = 0L
 
-    // Serializes engine work: a single-slide check runs off the UI thread, a full-deck audit on it.
+    // Serializes engine work. Single-slide checks and full-deck audits both run off the UI thread.
     private val engineLock = Mutex()
 
     private class SingleSlideOutcome(
@@ -195,6 +195,15 @@ class DocumentDeckLintController(
 
     /** Test hook: runs in a single-slide check off the caller's thread, after the engine and the sidecar read. */
     internal var afterSingleSlideCheck: (suspend (ticket: Long) -> Unit)? = null
+
+    /** Where full-deck checks run. Tests replace it; Studio keeps the low-priority [DeckCheckDispatcher]. */
+    internal var fullDeckCheckContext: CoroutineContext = DeckCheckDispatcher.dispatcher
+
+    /** Test hook: runs on the full-deck check's thread after each slide, before the check looks for edits. */
+    internal var fullDeckCheckProgressHook: ((Float) -> Unit)? = null
+
+    /** Test hook: runs on the publishing thread after a full-deck check's engine work, before the check looks for edits. */
+    internal var beforeFullDeckPublish: (suspend () -> Unit)? = null
 
     /**
      * How long the automatic check of the current slide waits after the last edit before it runs.
@@ -612,7 +621,7 @@ class DocumentDeckLintController(
             return Job().apply { complete() }
         }
         cancelAudit()
-        val slideTotal = store.document.slides.size.coerceAtLeast(1)
+        var slideTotal = store.document.slides.size.coerceAtLeast(1)
         val runId = ++activeRunId
         val targetEngine = engine
         val spec = PendingFullDeckAudit(
@@ -628,24 +637,40 @@ class DocumentDeckLintController(
         val effectiveIncludeStructural = includeStructuralInsights
         val job = scope.launch {
             try {
-                val report = engineLock.withLock {
-                    targetEngine.lintFullDeck(
-                        document = store.document,
-                        themeNames = spec.themeNames,
+                // The engine works off the UI thread on a snapshot of the document. An edit while it runs
+                // makes that snapshot stale: the run stops and starts again on the edited document. Slides
+                // that the stopped run finished come from the engine's cache, so a restart is cheap.
+                var checked: DocumentLintReport? = null
+                while (checked == null) {
+                    val document = store.document
+                    slideTotal = document.slides.size.coerceAtLeast(1)
+                    totalSlidesToAudit = slideTotal
+                    val progressSink = FullDeckProgressSink(this) { p ->
+                        if (activeRunId == runId && !isPaused && !closed) {
+                            progress = p
+                            auditedSlides = (p * slideTotal).roundToInt().coerceIn(0, slideTotal)
+                        }
+                    }
+                    val input = FullDeckCheckInput(
+                        document = document,
                         deckDir = deckDir,
                         assetsDir = assetsDir,
                         externalEditWarnings = externalEditWarningsProvider(),
-                        sliceBudgetMs = spec.sliceBudgetMs,
-                        ignoreStore = unfilteredIgnoreStore,
-                        includeStructuralInsights = effectiveIncludeStructural,
-                        onProgress = { p ->
-                            if (activeRunId == runId && !isPaused && !closed) {
-                                progress = p
-                                auditedSlides = (p * slideTotal).roundToInt().coerceIn(0, slideTotal)
-                            }
-                        },
                     )
+                    val outcome = runFullDeckCheckOffUiThread(targetEngine, input, spec, effectiveIncludeStructural, progressSink)
+                    progressSink.close()
+                    beforeFullDeckPublish?.invoke()
+                    // Checked here, on the publishing thread: no edit can land between this check and the
+                    // publication below.
+                    if (outcome != null && store.document === document) {
+                        checked = outcome
+                    } else {
+                        if (activeRunId != runId || isPaused || closed) return@launch
+                        progress = 0f
+                        auditedSlides = 0
+                    }
                 }
+                val report: DocumentLintReport = checked
                 if (activeRunId == runId && !isPaused && !closed) {
                     val currentIncludeStructural = includeStructuralInsights
                     val structuralAndLintIssues = if (currentIncludeStructural) {
@@ -702,6 +727,44 @@ class DocumentDeckLintController(
             isAuditing = false
         }
         return job
+    }
+
+    /**
+     * Runs [engine]'s full-deck check on [fullDeckCheckContext], away from the UI thread. Returns `null`
+     * when an edit made [input]'s document stale before the check finished.
+     *
+     * Only the pixel backdrop render that some text needs on a cache miss still runs on the UI thread:
+     * Compose lays out offscreen scenes on the AWT event thread (see [DocumentDeckLintBackdropRenderer]).
+     */
+    private suspend fun runFullDeckCheckOffUiThread(
+        engine: DocumentDeckLintEngine,
+        input: FullDeckCheckInput,
+        spec: PendingFullDeckAudit,
+        includeStructural: Boolean,
+        progressSink: FullDeckProgressSink,
+    ): DocumentLintReport? = try {
+        withContext(fullDeckCheckContext) {
+            // One check at a time per engine: its caches are not thread-safe.
+            engineLock.withLock {
+                engine.lintFullDeck(
+                    document = input.document,
+                    themeNames = spec.themeNames,
+                    deckDir = input.deckDir,
+                    assetsDir = input.assetsDir,
+                    externalEditWarnings = input.externalEditWarnings,
+                    sliceBudgetMs = spec.sliceBudgetMs,
+                    ignoreStore = unfilteredIgnoreStore,
+                    includeStructuralInsights = includeStructural,
+                    onProgress = { p ->
+                        fullDeckCheckProgressHook?.invoke(p)
+                        if (store.document !== input.document) throw StaleFullDeckCheck()
+                        progressSink.post(p)
+                    },
+                )
+            }
+        }
+    } catch (_: StaleFullDeckCheck) {
+        null
     }
 
     /**
