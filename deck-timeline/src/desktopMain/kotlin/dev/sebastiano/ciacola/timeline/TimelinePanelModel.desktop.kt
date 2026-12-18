@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,9 @@ internal data class TimelinePanelModel(
 ) {
     fun slideGroupLabel(sceneIndex: Int): String =
         slideGroupLabels.getOrNull(sceneIndex) ?: timelineSlideGroupLabel(null, sceneIndex)
+
+    /** [rows] by their track id, for the lookups made while bars are laid out, drawn and hit. */
+    val rowsById: Map<String, TimelineTrackRow> by lazy(LazyThreadSafetyMode.NONE) { rows.associateBy { it.trackId } }
 }
 
 internal fun DocumentTimelineController.timelinePanelModel(): TimelinePanelModel {
@@ -67,15 +71,13 @@ internal fun DocumentTimelineController.timelinePanelModel(): TimelinePanelModel
         val groupScene = groupScenes[index]
         val opensGroup = allScope && groupScene != null && (index == 0 || groupScenes[index - 1] != groupScene)
         TimelineTrackListItem(
-            row = row,
-            ref = refs[row.trackId],
+            view = timelineRowView(row, refs, document),
             noTracksNoteBefore = index == noTracksBeforeRow,
             groupHeaderScene = groupScene.takeIf { opensGroup },
             groupHeaderLabel = if (opensGroup) slideGroupLabels.getOrNull(groupScene!!) ?: timelineSlideGroupLabel(null, groupScene) else null,
-            expandableBlocks = row.blocks.mapNotNull { block ->
-                refs[block.trackId]?.takeIf { isExpandableTextTrack(it) }?.let { TimelineExpandableBlock(block, it) }
+            expandableBlocks = row.blocks.mapIndexedNotNull { barIndex, block ->
+                refs[block.trackId]?.takeIf { isExpandableTextTrack(it) }?.let { TimelineExpandableBlock(barIndex, block.id, block.trackId) }
             },
-            facts = timelineRowFacts(row, refs, document),
         )
     }
     return TimelinePanelModel(
@@ -104,11 +106,14 @@ internal fun DocumentTimelineController.timelinePanelModel(): TimelinePanelModel
 /**
  * One row of the track list, with everything its item shows worked out in advance: the list's
  * `items` block only reads it, so it filters and allocates nothing per row (#235).
+ *
+ * It holds no times. A bar drag moves the start of every later build on its slide, and an item that
+ * held those times would recompose its row on every move. The rows read the times when they lay
+ * out, draw or hit their bars, through [TimelineLiveRows].
  */
 @Immutable
 internal data class TimelineTrackListItem(
-    val row: TimelineTrackRow,
-    val ref: DocumentTimelineTrackRef?,
+    val view: TimelineRowView,
     /** The "No tracks on this slide" note ([TimelinePanelModel.noTracksNote]) sits above this row. */
     val noTracksNoteBefore: Boolean,
     /** In the `All` scope, the slide whose group header opens with this row; otherwise `null`. */
@@ -116,15 +121,13 @@ internal data class TimelineTrackListItem(
     val groupHeaderLabel: String?,
     /** This row's text bars that can show per-word rows. */
     val expandableBlocks: List<TimelineExpandableBlock>,
-    /** What the row's own content reads from the plan and the document. */
-    val facts: TimelineRowFacts,
 ) {
-    val key: String get() = row.trackId
+    val key: String get() = view.trackId
 
     /** Items of the same type have the same layout, so the list reuses their slots. */
     val contentType: String get() {
         val opensGroup = groupHeaderScene != null || noTracksNoteBefore
-        val loop = ref is DocumentTimelineTrackRef.LoopTrackBar
+        val loop = view.loopId != null
         return when {
             opensGroup && loop -> "loop-row-opening-group"
             opensGroup -> "track-row-opening-group"
@@ -135,31 +138,102 @@ internal data class TimelineTrackListItem(
 }
 
 /**
- * What one track row reads from the plan and the document, worked out with the panel model. The row
- * gets it as a parameter and reads no plan or document state of its own. So a bar drag, which
- * re-plans on every move, recomposes only the rows whose facts or bars change.
+ * What one track row shows that a re-plan does not move: its labels, the kind and colour of each
+ * bar, and the marks it draws. The row gets it as a parameter and reads no plan or document state
+ * in composition. Bar positions and sizes come from [TimelineLiveRows] in the layout phase, so a
+ * bar drag that shifts later builds recomposes none of their rows.
  */
 @Immutable
-internal data class TimelineRowFacts(
-    /** The track of each of the row's bars, and of each element track merged into it. */
-    val refs: Map<String, DocumentTimelineTrackRef?>,
+internal data class TimelineRowView(
+    val trackId: String,
+    /** The full description, for the tooltip. */
+    val label: String,
+    val name: String,
+    val kind: String?,
+    /** The row's own track and the track of each of its bars (see [memberTrackIds]). */
+    val memberTrackIds: List<String>,
+    /** The loop a loop row stands for; `null` for any other row. */
+    val loopId: String?,
+    /** The stage element the row animates, highlighted while the pointer is over it on the stage. */
+    val nodeId: String?,
     /** A word of one of the row's builds is placed by hand (`stagger.manual`). */
     val hasManualDelay: Boolean,
+    /** The row is taller: it shows a text morph's Exit, Move and Enter bars. */
+    val hasPhaseLanes: Boolean,
+    val bars: List<TimelineBarView>,
 )
 
-internal fun timelineRowFacts(
+/** What one bar of a [TimelineRowView] shows that a re-plan does not move. */
+@Immutable
+internal data class TimelineBarView(
+    /** The bar's [TimelineBlockBar.id]. */
+    val id: String,
+    val trackId: String,
+    val sceneIndex: Int,
+    val category: TrackCategory,
+    val autoReverse: Boolean,
+    /** The bar draws a dotted lead line from what it waits for ([TimelineBlockBar.leadAnchorMs]). */
+    val hasLeadLine: Boolean,
+    val isChained: Boolean,
+    /** The bar is a text morph that shows its Exit, Move and Enter bars under it. */
+    val isPhaseHost: Boolean,
+)
+
+internal fun timelineRowView(
     row: TimelineTrackRow,
     refs: Map<String, DocumentTimelineTrackRef>,
     document: DeckDocument,
-): TimelineRowFacts {
+): TimelineRowView {
     val memberIds = row.memberTrackIds()
-    val rowRefs = (memberIds + row.blocks.map { it.trackId }).distinct().associateWith { refs[it] }
-    return TimelineRowFacts(rowRefs, memberIds.any { hasManualStaggerOverride(document, rowRefs[it]) })
+    val ref = refs[row.trackId]
+    val barViews = row.blocks.map { b ->
+        TimelineBarView(
+            id = b.id,
+            trackId = b.trackId,
+            sceneIndex = b.sceneIndex,
+            category = b.category,
+            autoReverse = b.autoReverse,
+            hasLeadLine = b.leadAnchorMs != null,
+            isChained = b.isChained,
+            isPhaseHost = isTextMorphPhaseHost(refs[b.trackId]),
+        )
+    }
+    return TimelineRowView(
+        trackId = row.trackId,
+        label = row.label,
+        name = row.name,
+        kind = row.kind,
+        memberTrackIds = memberIds,
+        loopId = (ref as? DocumentTimelineTrackRef.LoopTrackBar)?.loopId,
+        nodeId = ref?.referencedNodeId(),
+        hasManualDelay = memberIds.any { hasManualStaggerOverride(document, refs[it]) },
+        hasPhaseLanes = barViews.any { it.isPhaseHost },
+        // A row without a track of its own draws no bars.
+        bars = if (ref != null) barViews else emptyList(),
+    )
 }
 
-/** A text bar of a row and its track, which can show per-word rows. */
+/**
+ * The rows as last planned, with their times. The track rows read them when they lay out, draw or
+ * hit their bars, never in composition, so a re-plan that only moves bars changes layout and draw.
+ */
+@Stable
+internal class TimelineLiveRows(private val model: State<TimelinePanelModel>) {
+    /** The rows the panel shows, in order: the range a `Shift`-click selects from. */
+    val rows: List<TimelineTrackRow> get() = model.value.rows
+
+    fun row(trackId: String): TimelineTrackRow? = model.value.rowsById[trackId]
+
+    /** Bar [barIndex] of row [rowId], as long as it is still the bar [barId]. */
+    fun bar(rowId: String, barIndex: Int, barId: String): TimelineBlockBar? {
+        val blocks = row(rowId)?.blocks ?: return null
+        return blocks.getOrNull(barIndex)?.takeIf { it.id == barId } ?: blocks.firstOrNull { it.id == barId }
+    }
+}
+
+/** A text bar of a row, which can show per-word rows: bar [barIndex] of the row, the bar [barId] of track [trackId]. */
 @Immutable
-internal data class TimelineExpandableBlock(val block: TimelineBlockBar, val ref: DocumentTimelineTrackRef)
+internal data class TimelineExpandableBlock(val barIndex: Int, val barId: String, val trackId: String)
 
 /** The `All` scope's note for an active slide that lists no rows of its own. */
 @Immutable

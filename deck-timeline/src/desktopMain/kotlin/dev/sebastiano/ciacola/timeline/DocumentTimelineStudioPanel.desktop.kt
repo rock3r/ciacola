@@ -49,7 +49,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -127,7 +126,10 @@ fun DocumentTimelineStudioPanel(
     val isDark = JewelTheme.isDark
     // The root reads this model, never the store or the plan, so an edit that changes no row, label
     // or time does not recompose it (#229). Event handlers read `controller.snapshot` when they run.
-    val model by rememberTimelinePanelModel(controller)
+    val modelState = rememberTimelinePanelModel(controller)
+    val model by modelState
+    // The rows with their times, for the track rows to read when they lay out and draw their bars.
+    val liveRows = remember(modelState) { TimelineLiveRows(modelState) }
     val fallbackFocusState = remember { StudioA11yFocusState() }
     val focusState = LocalStudioA11yFocusState.current ?: fallbackFocusState
     val listState = rememberLazyListState()
@@ -398,6 +400,7 @@ fun DocumentTimelineStudioPanel(
                         controller = controller,
                         surface = surface,
                         model = model,
+                        liveRows = liveRows,
                         listState = listState,
                         scope = scope,
                         textInputHasFocus = textInputHasFocus,
@@ -595,6 +598,7 @@ private fun TimelineTrackList(
     controller: DocumentTimelineController,
     surface: TimelineSurface,
     model: TimelinePanelModel,
+    liveRows: TimelineLiveRows,
     listState: LazyListState,
     scope: CoroutineScope,
     textInputHasFocus: Boolean,
@@ -623,12 +627,10 @@ private fun TimelineTrackList(
         trackRoving.current = nextIdx
         scope.launch { listState.revealItemInstantly(nextIdx) }
     }
-    val listItems = model.listItems
+    // The same list instance while the items stay equal. The list's content lambda then stays the
+    // same too, so a re-plan that only moves bars (each move of a bar drag) recomposes no item.
+    val listItems = remember(model.listItems) { model.listItems }
     val noTracksNote = model.noTracksNote
-    // One lambda for the list's lifetime that reads the latest rows, so a new plan (each move of a
-    // bar drag) does not hand every row a new lambda and recompose it.
-    val latestRows by rememberUpdatedState(filteredTracks)
-    val orderedRows: () -> List<TimelineTrackRow> = remember { { latestRows } }
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -657,7 +659,6 @@ private fun TimelineTrackList(
             key = { _, item -> item.key },
             contentType = { _, item -> item.contentType },
         ) { idx, item ->
-            val row = item.row
             StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackListItem)
             Column(modifier = Modifier.fillMaxWidth()) {
                 // `All` scope: a labelled slide group header opens each slide's tracks
@@ -670,12 +671,10 @@ private fun TimelineTrackList(
                 }
                 DocumentTrackRowItem(
                     controller = controller,
-                    row = row,
-                    ref = item.ref,
-                    facts = item.facts,
+                    view = item.view,
+                    liveRows = liveRows,
                     surface = surface,
                     onActiveDragCursorChange = onActiveDragCursorChange,
-                    orderedRows = orderedRows,
                     focusItem = Modifier.rovingFocusItem(trackRoving, idx, trackRing, cornerRadius = 0.dp, strokeWidth = 1.dp),
                 )
                 // Per-word rows: the words placed by hand, or every word while the
@@ -683,9 +682,10 @@ private fun TimelineTrackList(
                 for (expandable in item.expandableBlocks) {
                     TextFragmentSubRows(
                         controller = controller,
-                        ref = expandable.ref,
-                        trackAbsStartMs = expandable.block.startMs,
-                        showAll = controller.expandedTextTrackId == expandable.block.trackId,
+                        rowId = item.key,
+                        block = expandable,
+                        liveRows = liveRows,
+                        showAll = controller.expandedTextTrackId == expandable.trackId,
                         surface = surface,
                         onActiveDragCursorChange = onActiveDragCursorChange,
                     )

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -63,7 +64,14 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -77,7 +85,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,40 +117,43 @@ import org.jetbrains.jewel.ui.typography
 @Composable
 internal fun DocumentTrackRowItem(
     controller: DocumentTimelineController,
-    row: TimelineTrackRow,
-    ref: DocumentTimelineTrackRef?,
-    facts: TimelineRowFacts,
+    /** What the row shows that does not move. Its bars' times come from [liveRows]. */
+    view: TimelineRowView,
+    /** The planned rows with their times, read in the layout and draw phases and in event handlers. */
+    liveRows: TimelineLiveRows,
     surface: TimelineSurface,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
-    /** The rows the panel shows, in order: the range a `Shift`-click selects from. */
-    orderedRows: () -> List<TimelineTrackRow> = { listOf(row) },
     /** Makes the row an item of the track list's single Tab stop ([trackListFocusGroup]) and draws its ring. */
     focusItem: Modifier = Modifier,
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
+    val rowId = view.trackId
     // A merged row (see groupTrackRowsByElement) is selected when any of its bars is.
-    val memberIds = row.memberTrackIds()
     val selectedIds = controller.selectedTrackIds
-    val isSelected = memberIds.any { it in selectedIds }
-    // Worked out with the panel model, so the row reads no plan or document state: a re-plan that
-    // keeps them, such as each move of a drag on another row, recomposes no row (#229).
-    val refs = facts.refs
-    val hasManualDelay = facts.hasManualDelay
-    val hasPhaseLanes = row.blocks.any { isTextMorphPhaseHost(refs[it.trackId]) }
-    DisposableEffect(controller, row.trackId) {
-        onDispose { if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null }
+    val isSelected = view.memberTrackIds.any { it in selectedIds }
+    // Worked out with the panel model, and free of times, so the row reads no plan or document
+    // state: a re-plan that only moves bars, such as each move of a drag, recomposes no row (#229).
+    val hasPhaseLanes = view.hasPhaseLanes
+    val loopId = view.loopId
+    val isLoopRow = loopId != null
+    DisposableEffect(controller, rowId) {
+        onDispose { if (controller.hoveredTrackId == rowId) controller.hoveredTrackId = null }
     }
     val accent = studioAccentColor()
     val isNodeHighlighted = !isSelected && controller.highlightedNodeId != null &&
-        ref?.referencedNodeId() == controller.highlightedNodeId
-    val latestOrderedRows by rememberUpdatedState(orderedRows)
+        view.nodeId == controller.highlightedNodeId
     // The bar under the last right-click: a merged row's menu acts on that build, not the row's first.
-    var menuBarTrackId by remember(row.trackId) { mutableStateOf<String?>(null) }
+    var menuBarTrackId by remember(rowId) { mutableStateOf<String?>(null) }
     val askAgent = LocalReviewAgentRequester.current
-    val menuAnchors = rememberTimelineRowAnchorTracker(row.trackId)
+    val menuAnchors = rememberTimelineRowAnchorTracker(rowId)
     // No Material ripple: the row shows hover, selection and keyboard focus itself, like a Jewel list.
-    val rowInteraction = remember(row.trackId) { MutableInteractionSource() }
+    val rowInteraction = remember(rowId) { MutableInteractionSource() }
+    /** Selects the row as a click on its label does, with the row and track as planned now. */
+    fun activate() {
+        val row = liveRows.row(rowId) ?: return
+        controller.activateTrackRow(row, controller.snapshot.trackRefsByTrackId[rowId])
+    }
     val hoverTint = timelineHoverTint()
     val restFill = when {
         isSelected -> accent.copy(alpha = 0.20f)
@@ -153,19 +163,20 @@ internal fun DocumentTrackRowItem(
 
     CiacolaContextMenuArea(
         entries = {
-            val target = row.menuTargetTrackId(menuBarTrackId, controller.selectedTrackIds)
-            trackRowMenuEntries(controller, controller.snapshot.trackRefsByTrackId[target] ?: ref, askAgent, row.name, menuAnchors.anchor())
+            val refs = controller.snapshot.trackRefsByTrackId
+            val target = liveRows.row(rowId)?.menuTargetTrackId(menuBarTrackId, controller.selectedTrackIds) ?: rowId
+            trackRowMenuEntries(controller, refs[target] ?: refs[rowId], askAgent, view.name, menuAnchors.anchor())
         },
     ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackRowContent)
-    StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackRowContent, row.trackId)
+    StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackRowContent, rowId)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(if (hasPhaseLanes) DOC_PHASE_ROW_HEIGHT_DP else DOC_TRACK_ROW_HEIGHT_DP)
             // The hover is read when the row draws, so a pointer sweep repaints rows without recomposing them (#226).
             .drawBehind {
-                val fill = if (!isSelected && controller.hoveredTrackId == row.trackId) hoverTint else restFill
+                val fill = if (!isSelected && controller.hoveredTrackId == rowId) hoverTint else restFill
                 if (fill != Color.Transparent) drawRect(fill)
             }
             .then(focusItem)
@@ -176,29 +187,27 @@ internal fun DocumentTrackRowItem(
                     menuAnchors.onSecondaryPress(null, null)
                 }
             }
-            .onPointerEvent(PointerEventType.Enter) { controller.hoveredTrackId = row.trackId }
+            .onPointerEvent(PointerEventType.Enter) { controller.hoveredTrackId = rowId }
             .onPointerEvent(PointerEventType.Exit) {
-                if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null
+                if (controller.hoveredTrackId == rowId) controller.hoveredTrackId = null
             }
-            .timelineRowMultiSelectClicks(controller, row.trackId) { latestOrderedRows() }
+            .timelineRowMultiSelectClicks(controller, rowId) { liveRows.rows }
             .semantics { selected = isSelected }
             .then(
-                if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
+                if (loopId != null) {
                     // A loop row selects on click and opens its own timeline on double-click.
                     Modifier.combinedClickable(
                         interactionSource = rowInteraction,
                         indication = null,
-                        onClick = { controller.activateTrackRow(row, ref) },
-                        onDoubleClick = { controller.enterLoopSubComp(ref.loopId) },
+                        onClick = { activate() },
+                        onDoubleClick = { controller.enterLoopSubComp(loopId) },
                     )
                 } else {
-                    Modifier.clickable(interactionSource = rowInteraction, indication = null) {
-                        controller.activateTrackRow(row, ref)
-                    }
+                    Modifier.clickable(interactionSource = rowInteraction, indication = null) { activate() }
                 },
             )
             .onPlaced { menuAnchors.rowCoordinates = it }
-            .testTag("ciacola-doc-track-row-${row.trackId}"),
+            .testTag("ciacola-doc-track-row-$rowId"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Track Header cell.
@@ -210,21 +219,21 @@ internal fun DocumentTrackRowItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Tooltip(tooltip = { Text(trackRowTooltip(row)) }, modifier = Modifier.weight(1f)) {
-                TrackRowLabel(row)
+            Tooltip(tooltip = { Text(trackRowTooltip(view.label, view.kind)) }, modifier = Modifier.weight(1f)) {
+                TrackRowLabel(view)
             }
-            if (hasManualDelay) {
+            if (view.hasManualDelay) {
                 Tooltip(tooltip = { Text("Manual stagger override active — click track to inspect or reset") }) {
-                    TimelineManualOverrideIcon(row.trackId)
+                    TimelineManualOverrideIcon(rowId)
                 }
             }
-            if (ref is DocumentTimelineTrackRef.LoopTrackBar) {
+            if (loopId != null) {
                 IconActionButton(
                     key = AllIconsKeys.Actions.Forward,
                     contentDescription = "Open loop timeline",
-                    onClick = { controller.enterLoopSubComp(ref.loopId) },
+                    onClick = { controller.enterLoopSubComp(loopId) },
                     // Not a Tab stop: from the keyboard, Enter selects the loop and its Animate pane opens it.
-                    modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-timeline-open-loop-${ref.loopId}").clipDisabledFilter(),
+                    modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-timeline-open-loop-$loopId").clipDisabledFilter(),
                     tooltip = { Text("Open loop timeline (or double-click the loop)") },
                 )
             }
@@ -236,14 +245,12 @@ internal fun DocumentTrackRowItem(
         // Pointer drag is attached to this STATIONARY lane Box (keyed ONLY on stable `row.trackId`,
         // NEVER `pxPerMs` or `totalDurationMs`) so moving/resizing a bar past `segmentMs` never
         // self-cancels or suffers layout-shift coordinate feedback.
-        val isLoopRow = ref is DocumentTimelineTrackRef.LoopTrackBar
         val resizeHandleDp = 8.dp
         val resizeHandlePx = with(density) { resizeHandleDp.toPx() }
         val dragSlopPx = with(density) { 3.dp.toPx() }
         val resizeCursor = StudioPointerIcons.HorizontalResize
 
-        var activeDragMode by remember(row.trackId) { mutableIntStateOf(0) }
-        val latestRow by rememberUpdatedState(row)
+        var activeDragMode by remember(rowId) { mutableIntStateOf(0) }
         val latestOnDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
 
         Box(
@@ -264,12 +271,12 @@ internal fun DocumentTrackRowItem(
                 .onPointerEvent(PointerEventType.Press) { event ->
                     if (event.buttons.isSecondaryPressed) {
                         val x = event.changes.firstOrNull()?.position?.x ?: return@onPointerEvent
-                        val hit = latestRow.hitBar(controller, surface, x)
+                        val hit = liveRows.row(rowId)?.hitBar(controller, surface, x)
                         menuBarTrackId = hit?.first?.trackId
                         menuAnchors.onSecondaryPress(hit?.second, hit?.third)
                     }
                 }
-                .pointerInput(row.trackId, surface) {
+                .pointerInput(rowId, surface) {
                     var gestureOpen = false
                     try {
                         awaitEachGesture {
@@ -278,7 +285,7 @@ internal fun DocumentTrackRowItem(
                             if (currentEvent.keyboardModifiers.isMultiSelectClick()) return@awaitEachGesture
                             // A phase bar of a text morph handles its own press.
                             if (down.isConsumed) return@awaitEachGesture
-                            val r = latestRow
+                            val r = liveRows.row(rowId) ?: return@awaitEachGesture
                             val (b, left, width) = r.hitBar(controller, surface, down.position.x) ?: return@awaitEachGesture
                             val rf = controller.snapshot.trackRefsByTrackId[b.trackId] ?: return@awaitEachGesture
                             // Loop bars span their declaring slide(s); period is edited in Animate or Loop sub-comp.
@@ -329,7 +336,7 @@ internal fun DocumentTrackRowItem(
                             val group = controller.groupBarEditFor(
                                 b.trackId,
                                 if (dragMode == 1) TimelineBarEdge.Move else TimelineBarEdge.End,
-                            ) { id -> latestOrderedRows().rowIdShowing(id) }
+                            ) { id -> liveRows.rows.rowIdShowing(id) }
                             if (group == null) controller.selectTrack(b.trackId, b.id)
                             controller.onPointerSelection?.invoke()
                             gestureOpen = controller.beginGesture(
@@ -406,86 +413,84 @@ internal fun DocumentTrackRowItem(
                     }
                 },
         ) {
-            if (ref != null && row.blocks.isNotEmpty()) {
-                val taggedBars = HashSet<String>()
-                row.blocks.forEach { b ->
-                    val barRef = refs[b.trackId]
-                    val barSelected = b.trackId in selectedIds
-                    val barColor = timelineTrackBarColor(b.category)
-                    // The scroll and the zoom are read in the layout phase only, so they move and size the
-                    // bars without recomposing the row (#226).
-                    val viewport = controller.viewport
-                    val barLeftPx = { viewport.xForTime(b.startMs.toFloat(), surface) }
-                    val barWidthPx = { (b.durationMs * viewport.pxPerMs(surface)).coerceAtLeast(18f) }
-                    // A loop bar repeats its track id on every slide it spans.
-                    val firstBarOfTrack = taggedBars.add(b.trackId)
-                    val barTag = if (firstBarOfTrack) "ciacola-doc-track-bar-${b.trackId}" else "ciacola-doc-track-bar-${b.trackId}-${b.sceneIndex}"
-                    val barModifier = Modifier
-                        .offset { IntOffset(barLeftPx().roundToInt(), 0) }
-                        .timelineWidthPx { barWidthPx().roundToInt().toFloat() }
-                        .then(if (hasPhaseLanes) Modifier.height(DOC_PHASE_ROW_BAR_HEIGHT_DP) else Modifier.fillMaxHeight())
-                    // How long the bar waits after its trigger, from every source (the Delay field shows only the build's own delay).
-                    Tooltip(
-                        tooltip = {
-                            val waitMs = b.startMs - (b.leadAnchorMs ?: b.startMs)
-                            TimelineBarTooltipContent(b.label, b.autoReverse, "${b.startTrigger.describe(waitMs)} · ${b.durationMs} ms")
-                        },
-                        modifier = barModifier,
+            // The bars' times are read in the layout and draw phases only, so a re-plan that moves
+            // them (a drag on this row or an earlier one, a scroll, a zoom) does not recompose the row.
+            val viewport = controller.viewport
+            val taggedBars = HashSet<String>()
+            view.bars.forEachIndexed { barIndex, b ->
+                val barSelected = b.trackId in selectedIds
+                val barColor = timelineTrackBarColor(b.category)
+                fun live(): TimelineBlockBar? = liveRows.bar(rowId, barIndex, b.id)
+                val barLeftPx = { live()?.let { viewport.xForTime(it.startMs.toFloat(), surface) } ?: 0f }
+                val barWidthPx = { ((live()?.durationMs ?: 0) * viewport.pxPerMs(surface)).coerceAtLeast(18f) }
+                // A loop bar repeats its track id on every slide it spans.
+                val firstBarOfTrack = taggedBars.add(b.trackId)
+                val barTag = if (firstBarOfTrack) "ciacola-doc-track-bar-${b.trackId}" else "ciacola-doc-track-bar-${b.trackId}-${b.sceneIndex}"
+                val barModifier = Modifier
+                    .timelineSpanPx(leftPx = { barLeftPx().roundToInt().toFloat() }, widthPx = { barWidthPx().roundToInt().toFloat() })
+                    .then(if (hasPhaseLanes) Modifier.height(DOC_PHASE_ROW_BAR_HEIGHT_DP) else Modifier.fillMaxHeight())
+                // How long the bar waits after its trigger, from every source (the Delay field shows only the build's own delay).
+                Tooltip(
+                    tooltip = {
+                        live()?.let { bar ->
+                            val waitMs = bar.startMs - (bar.leadAnchorMs ?: bar.startMs)
+                            TimelineBarTooltipContent(bar.label, bar.autoReverse, "${bar.startTrigger.describe(waitMs)} · ${bar.durationMs} ms")
+                        }
+                    },
+                    modifier = barModifier,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(barColor.copy(alpha = if (barSelected) 0.95f else 0.72f))
+                            .border(
+                                width = if (barSelected) 1.5.dp else 1.dp,
+                                color = if (barSelected) timelineSelectedBarOutline(JewelTheme.isDark) else globalColors.borders.normal,
+                                shape = RoundedCornerShape(3.dp),
+                            )
+                            .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                            .testTag(barTag),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(barColor.copy(alpha = if (barSelected) 0.95f else 0.72f))
-                                .border(
-                                    width = if (barSelected) 1.5.dp else 1.dp,
-                                    color = if (barSelected) timelineSelectedBarOutline(JewelTheme.isDark) else globalColors.borders.normal,
-                                    shape = RoundedCornerShape(3.dp),
-                                )
-                                .then(if (!isLoopRow) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-                                .testTag(barTag),
-                        ) {
-                            if (b.autoReverse) {
-                                TimelineAutoReverseIcon(
-                                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 3.dp),
-                                    testTag = if (firstBarOfTrack) "ciacola-doc-track-autoreverse-${b.trackId}" else null,
-                                )
-                            }
-                            if (!isLoopRow) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.CenterEnd)
-                                        .timelineWidthPx { resizeHandlePx.coerceAtMost(barWidthPx() * 0.35f) }
-                                        .fillMaxHeight()
-                                        .background(Color.White.copy(alpha = 0.3f))
-                                        .pointerHoverIcon(resizeCursor, overrideDescendants = true)
-                                        .then(if (firstBarOfTrack) Modifier.testTag("ciacola-doc-track-resize-${b.trackId}") else Modifier),
-                                )
-                            }
+                        if (b.autoReverse) {
+                            TimelineAutoReverseIcon(
+                                modifier = Modifier.align(Alignment.CenterStart).padding(start = 3.dp),
+                                testTag = if (firstBarOfTrack) "ciacola-doc-track-autoreverse-${b.trackId}" else null,
+                            )
+                        }
+                        if (!isLoopRow) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .timelineWidthPx { resizeHandlePx.coerceAtMost(barWidthPx() * 0.35f) }
+                                    .fillMaxHeight()
+                                    .background(Color.White.copy(alpha = 0.3f))
+                                    .pointerHoverIcon(resizeCursor, overrideDescendants = true)
+                                    .then(if (firstBarOfTrack) Modifier.testTag("ciacola-doc-track-resize-${b.trackId}") else Modifier),
+                            )
                         }
                     }
-                    b.leadAnchorMs?.let { anchorMs ->
-                        TimelineLeadLine(
-                            anchorPx = { viewport.xForTime(anchorMs.toFloat(), surface) },
-                            barLeftPx = barLeftPx,
-                            chained = b.isChained,
-                            modifier = if (hasPhaseLanes) Modifier.height(DOC_PHASE_ROW_BAR_HEIGHT_DP) else Modifier.fillMaxHeight(),
-                            testTag = if (firstBarOfTrack) "ciacola-doc-track-lead-${b.trackId}" else null,
-                        )
-                    }
-                    if (barRef != null && isTextMorphPhaseHost(barRef)) {
-                        TextMorphPhaseLanes(
-                            controller = controller,
-                            ref = barRef,
-                            trackAbsStartMs = b.startMs,
-                            surface = surface,
-                            originPx = barLeftPx,
-                            modifier = Modifier
-                                .offset { IntOffset(barLeftPx().roundToInt(), 0) }
-                                .timelineWidthPx { barWidthPx().roundToInt().toFloat() }
-                                .padding(top = DOC_PHASE_ROW_BAR_HEIGHT_DP + 2.dp),
-                        )
-                    }
+                }
+                if (b.hasLeadLine) {
+                    TimelineLeadLine(
+                        anchorPx = { live()?.let { viewport.xForTime((it.leadAnchorMs ?: it.startMs).toFloat(), surface) } ?: 0f },
+                        barLeftPx = barLeftPx,
+                        chained = b.isChained,
+                        modifier = if (hasPhaseLanes) Modifier.height(DOC_PHASE_ROW_BAR_HEIGHT_DP) else Modifier.fillMaxHeight(),
+                        testTag = if (firstBarOfTrack) "ciacola-doc-track-lead-${b.trackId}" else null,
+                    )
+                }
+                if (b.isPhaseHost) {
+                    TextMorphPhaseLanes(
+                        controller = controller,
+                        trackId = b.trackId,
+                        trackAbsStartMs = { live()?.startMs ?: 0 },
+                        surface = surface,
+                        originPx = barLeftPx,
+                        modifier = Modifier
+                            .timelineSpanPx(leftPx = { barLeftPx().roundToInt().toFloat() }, widthPx = { barWidthPx().roundToInt().toFloat() })
+                            .padding(top = DOC_PHASE_ROW_BAR_HEIGHT_DP + 2.dp),
+                    )
                 }
             }
         }
@@ -502,24 +507,38 @@ internal fun DocumentTrackRowItem(
 @Composable
 internal fun TextFragmentSubRows(
     controller: DocumentTimelineController,
-    ref: DocumentTimelineTrackRef,
-    trackAbsStartMs: Int,
+    /** The row the text bar is on. */
+    rowId: String,
+    block: TimelineExpandableBlock,
+    /** The planned rows with their times, read in the layout phase and in the gesture. */
+    liveRows: TimelineLiveRows,
     showAll: Boolean,
     surface: TimelineSurface,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
 ) {
     val globalColors = JewelTheme.globalColors
     val density = LocalDensity.current
-    val manualMap = controller.currentFragmentManualDelays(ref)
-    val slots = controller.fragmentSlotsFor(ref).filter { showAll || it.address in manualMap }
+    val trackId = block.trackId
+    // The words and their hand-placed delays, relative to the bar: a re-plan that only moves the bar
+    // leaves them equal, so it does not recompose these rows.
+    val words by remember(controller, trackId) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            controller.snapshot.trackRefsByTrackId[trackId]?.let { ref ->
+                controller.fragmentSlotsFor(ref) to controller.currentFragmentManualDelays(ref)
+            }
+        }
+    }
+    val (allSlots, manualMap) = words ?: return
+    val slots = allSlots.filter { showAll || it.address in manualMap }
     if (slots.isEmpty()) return
     val viewport = controller.viewport
+    val trackAbsStartMs = { liveRows.bar(rowId, block.barIndex, block.barId)?.startMs ?: 0 }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(studioInsetFill())
-            .testTag("ciacola-timeline-expanded-text-${ref.trackId}"),
+            .testTag("ciacola-timeline-expanded-text-$trackId"),
     ) {
         // 2. Draggable per-fragment ticks inline on the master timeline scale.
         val baseTokenCounts = remember(slots) { computeFragmentBaseTokenCounts(slots) }
@@ -535,12 +554,11 @@ internal fun TextFragmentSubRows(
             )
             val dragSlopPx = with(density) { 3.dp.toPx() }
 
-            val latestRef by rememberUpdatedState(ref)
             val latestSlot by rememberUpdatedState(slot)
-            val latestTrackAbsStartMs by rememberUpdatedState(trackAbsStartMs)
             val latestOnDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
-            // Read in the layout phase and in the gesture only, so the scroll and the zoom do not recompose the rows (#226).
-            val leftPx = { viewport.xForTime((latestTrackAbsStartMs + latestSlot.startMs).toFloat(), surface) }
+            // Read in the layout phase and in the gesture only, so a re-plan that moves the bar, the
+            // scroll and the zoom do not recompose the rows (#226).
+            val leftPx = { viewport.xForTime((trackAbsStartMs() + latestSlot.startMs).toFloat(), surface) }
             val widthPx = { (latestSlot.durationMs * viewport.pxPerMs(surface)).coerceAtLeast(16f) }
 
             Row(
@@ -584,7 +602,7 @@ internal fun TextFragmentSubRows(
                         .clipToBounds()
                         .padding(vertical = 4.dp)
                         // Stationary lane drag keyed ONLY on stable (trackId, address, surface).
-                        .pointerInput(ref.trackId, slot.address, surface) {
+                        .pointerInput(trackId, slot.address, surface) {
                             var gestureOpen = false
                             try {
                                 awaitEachGesture {
@@ -594,7 +612,7 @@ internal fun TextFragmentSubRows(
                                     if (down.position.x !in (left - 4f)..(right + 4f)) return@awaitEachGesture
 
                                     val s = latestSlot
-                                    val baseOriginMs = latestTrackAbsStartMs
+                                    val baseOriginMs = trackAbsStartMs()
                                     val grabOffsetFromLeftPx = down.position.x - left
 
                                     var started = false
@@ -620,8 +638,9 @@ internal fun TextFragmentSubRows(
                                         val targetLeftPx = pointerX - grabOffsetFromLeftPx
                                         val targetAbsMs = controller.viewport.timeForX(targetLeftPx, surface).roundToInt()
                                         val nextMs = (targetAbsMs - baseOriginMs).coerceAtLeast(0)
+                                        val ref = controller.snapshot.trackRefsByTrackId[trackId] ?: return
                                         controller.setFragmentManualDelay(
-                                            ref = latestRef,
+                                            ref = ref,
                                             fragmentAddress = latestSlot.address,
                                             delayMs = nextMs,
                                             useActiveGesture = true,
@@ -665,8 +684,7 @@ internal fun TextFragmentSubRows(
                     Tooltip(tooltip = { Text(formatted.tooltipText(slot.startMs, slot.endMs)) }) {
                         Box(
                             modifier = Modifier
-                                .offset { IntOffset(leftPx().roundToInt(), 0) }
-                                .timelineWidthPx { widthPx().roundToInt().toFloat() }
+                                .timelineSpanPx(leftPx = { leftPx().roundToInt().toFloat() }, widthPx = { widthPx().roundToInt().toFloat() })
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(if (isManual) TimelineManualOverrideColor.copy(alpha = 0.85f) else accent.copy(alpha = 0.78f))
@@ -690,6 +708,41 @@ internal fun Modifier.timelineWidthPx(widthPx: () -> Float): Modifier = layout {
     layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
 }
 
+/**
+ * Places the content [leftPx] pixels from the start of its parent and gives it a width of [widthPx]
+ * pixels, as `offset { }` followed by [timelineWidthPx] does, in one layout node. Both are read in
+ * the layout phase: a re-plan, a scroll or a zoom that moves a bar relays it out without recomposing
+ * its row.
+ */
+internal fun Modifier.timelineSpanPx(leftPx: () -> Float, widthPx: () -> Float): Modifier =
+    this then TimelineSpanElement(leftPx, widthPx)
+
+private data class TimelineSpanElement(
+    val leftPx: () -> Float,
+    val widthPx: () -> Float,
+) : ModifierNodeElement<TimelineSpanNode>() {
+    override fun create(): TimelineSpanNode = TimelineSpanNode(leftPx, widthPx)
+
+    override fun update(node: TimelineSpanNode) {
+        node.leftPx = leftPx
+        node.widthPx = widthPx
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "timelineSpanPx"
+    }
+}
+
+private class TimelineSpanNode(var leftPx: () -> Float, var widthPx: () -> Float) : Modifier.Node(), LayoutModifierNode {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val width = constraints.constrainWidth(widthPx().toDp().roundToPx().coerceAtLeast(0))
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        return layout(placeable.width, placeable.height) {
+            placeable.placeRelative(leftPx().roundToInt(), 0)
+        }
+    }
+}
+
 internal fun hasManualStaggerOverride(
     document: DeckDocument,
     ref: DocumentTimelineTrackRef?,
@@ -711,7 +764,7 @@ internal fun hasManualStaggerOverride(
  * Only the name is shortened, so the type always shows.
  */
 @Composable
-private fun TrackRowLabel(row: TimelineTrackRow) {
+private fun TrackRowLabel(row: TimelineRowView) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -738,7 +791,10 @@ private fun TrackRowLabel(row: TimelineTrackRow) {
 }
 
 /** The full description of [row] for its tooltip, ending with its type. */
-internal fun trackRowTooltip(row: TimelineTrackRow): String {
-    val kind = row.kind ?: return row.label
-    return if (row.label.endsWith(kind)) row.label else "${row.label} · $kind"
+internal fun trackRowTooltip(row: TimelineTrackRow): String = trackRowTooltip(row.label, row.kind)
+
+/** The full description [label] of a row of type [kind], for its tooltip, ending with its type. */
+internal fun trackRowTooltip(label: String, kind: String?): String {
+    if (kind == null) return label
+    return if (label.endsWith(kind)) label else "$label · $kind"
 }

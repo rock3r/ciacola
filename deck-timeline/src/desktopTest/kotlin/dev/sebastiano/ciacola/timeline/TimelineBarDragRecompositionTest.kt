@@ -4,15 +4,26 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -87,7 +98,95 @@ class TimelineBarDragRecompositionTest {
         assertTrue(recomposed.getValue(aside.trackId) in 1..DRAG_STEPS + 2, "the dragged row: $recomposed")
     }
 
+    /**
+     * The common case on a real slide: the bar of an early build is dragged later, so the builds of
+     * every later step start later too. Their rows show the same labels, colours and selection, and
+     * their bars move in the layout phase only, so they do not recompose. They still end up where
+     * the new plan puts them.
+     */
+    @Test
+    fun `dragging a bar that shifts later builds recomposes no other row`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller(stepsDeck())
+        val surface = TimelineSurface.Docked
+        StudioCompositionProbe.listener = { counts.computeIfAbsent(it) { AtomicInteger() }.incrementAndGet() }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_300.dp, 420.dp)) { DocumentTimelineStudioPanel(controller = controller, surface = surface) }
+            }
+        }
+        waitForIdle()
+        val first = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "first" }
+        runOnIdle {
+            controller.viewport.setZoomDpPerMs(0.15f, anchorX = 0f, surface = surface)
+            controller.viewport.scrollHorizontallyTo(0f, surface)
+            val bar = controller.snapshot.snapshot.tracks.first { it.trackId == first.trackId }.blocks.first()
+            controller.selectTrack(first.trackId, bar.id)
+        }
+        waitForIdle()
+        val rowsBefore = runOnIdle { controller.timelinePanelModel().rows.associateBy { it.trackId } }
+        val shown = rowsBefore.keys.filter { rowCount(it) > 0 }
+        val others = shown - first.trackId
+        assertTrue(others.size >= 2, "the panel shows the later builds' rows: $shown")
+        val barLeftBefore = others.associateWith { barLeft(it) }
+        val before = shown.associateWith(::rowCount)
+        val itemsBefore = counts[StudioCompositionProbe.TimelineTrackListItem]?.get() ?: 0
+
+        val stepPx = runOnIdle { controller.viewport.pxPerMs(surface) * 25f }
+        onNodeWithTag("ciacola-doc-track-bar-${first.trackId}", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            repeat(DRAG_STEPS) { moveBy(Offset(stepPx, 0f)) }
+            release()
+        }
+        waitForIdle()
+
+        val rowsAfter = runOnIdle { controller.timelinePanelModel().rows.associateBy { it.trackId } }
+        val recomposed = shown.associateWith { rowCount(it) - before.getValue(it) }
+        val items = (counts[StudioCompositionProbe.TimelineTrackListItem]?.get() ?: 0) - itemsBefore
+        println("Shifting bar drag, $DRAG_STEPS moves, row recompositions: $recomposed, list items: $items")
+        val pxPerMs = runOnIdle { controller.viewport.pxPerMs(surface) }
+        for (id in others) {
+            val startBefore = rowsBefore.getValue(id).blocks.first().startMs
+            val startAfter = rowsAfter.getValue(id).blocks.first().startMs
+            assertTrue(startAfter > startBefore, "the drag moves the later build $id ($startBefore -> $startAfter ms)")
+            val moved = barLeft(id) - barLeftBefore.getValue(id)
+            val expected = (startAfter - startBefore) * pxPerMs
+            assertTrue(abs(moved - expected) <= 1.5f, "bar $id moved $moved px on screen, the plan says $expected px")
+            assertEquals(0, recomposed.getValue(id), "row $id only moves its bar, so it does not recompose")
+        }
+        assertTrue(items < DRAG_STEPS, "the list items do not recompose on each move: $items")
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.barLeft(trackId: String): Float =
+        onNodeWithTag("ciacola-doc-track-bar-$trackId", useUnmergedTree = true).fetchSemanticsNode()
+            .layoutInfo.coordinates.positionInRoot().x
+
     private companion object {
         const val DRAG_STEPS = 8
+
+        private fun text(id: String, y: Double, beat: Int) = NodeSpec(
+            id = id,
+            frame = FrameSpec(x = 120.0, y = y, w = 900.0, h = 100.0),
+            text = TextPayload(value = RichTextValue.Plain("Line $id"), style = "body"),
+            builds = listOf(Build.Enter(beat = beat, effect = "dissolve", durationMs = 300)),
+        )
+
+        /** One slide whose three builds each open their own step, one after the other. */
+        fun stepsDeck(): DeckDocument = DeckDocument(
+            id = "timeline-steps",
+            title = "Steps",
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+            defaultTheme = "dark",
+            slides = listOf(
+                SlideSpec(
+                    id = "steps",
+                    title = "Steps",
+                    beats = listOf(BeatSpec(), BeatSpec(), BeatSpec(), BeatSpec()),
+                    nodes = listOf(text("first", 100.0, beat = 1), text("second", 300.0, beat = 2), text("third", 500.0, beat = 3)),
+                ),
+            ),
+        )
     }
 }
