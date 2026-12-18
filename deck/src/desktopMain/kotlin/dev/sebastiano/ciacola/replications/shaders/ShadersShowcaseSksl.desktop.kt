@@ -557,14 +557,18 @@ internal object ShadersShowcaseSkslSources {
             float red2  = smoothstep(0.048, 0.020, abs(x - 0.57));
             // Deep royal-blue / indigo accent stripe
             float blue1 = smoothstep(0.068, 0.028, abs(x - 0.78));
-            // Fine bright cream-gold thread highlight
-            float thread = smoothstep(0.018, 0.006, abs(x - 0.90));
+            // Fine bright cream-gold thread highlight. Do not name a variable `thread`: it is a
+            // reserved word in the Metal shading language. Skia keeps this function out of line
+            // (it has two callers), so the name reaches Metal unchanged and a Metal compile of
+            // this shader fails. Skia then tries that compile again on every frame, which held
+            // the slide at about 75 fps on a 120 Hz display.
+            float threadLine = smoothstep(0.018, 0.006, abs(x - 0.90));
 
             float3 c = float3(0.0);
             c += float3(1.00, 0.68, 0.16) * (gold1 + gold2 * 0.88);
             c += float3(0.92, 0.10, 0.08) * (red1 + red2 * 0.85);
             c += float3(0.16, 0.18, 0.78) * blue1;
-            c += float3(0.98, 0.90, 0.72) * thread * 0.75;
+            c += float3(0.98, 0.90, 0.72) * threadLine * 0.75;
             return c;
         }
 
