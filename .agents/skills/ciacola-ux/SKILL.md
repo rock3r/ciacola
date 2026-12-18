@@ -119,6 +119,15 @@ Studio comes back to that mode (the Review panel in Review, the Issues dock in E
   `bindModeSurfaces`. Do not close it by hand in `switchMode` or in Clean Show Mode. Route its toggle
   through `mayOpen` if it can be reached while Studio is in Present.
 - In Edit and Review, a surface the user opens on purpose stays open until the next mode change.
+- The Presenter window is in `StudioSurface` too. It belongs to every mode, and Clean Show Mode keeps it.
+- **A surface that needs a deck follows the deck.** Each `StudioSurface` names the command that opens it
+  (`command`). While the deck has nothing to show, a surface whose command `StudioNoUsableDeck.allows`
+  refuses closes, and `mayOpen` refuses it (`StudioModeSurfaces.closeWhatNeedsADeck`, run by
+  `followDeckUsability` from the Studio root). It does not open again by itself on a usable deck. An empty
+  deck keeps Deck Theme and its font sheets. A new surface names its command.
+- **Side-window menu items use the same rule.** A side window's `Menu()` items sit in Studio's menu bar.
+  Each item reads `LocalStudioCommandAvailability` (`deck-core`) with its command, and `StudioMenus`
+  provides it from `StudioNoUsableDeck.allows`. A side window never learns about decks.
 - The presentation warm-up notice has a close button and closes on Esc while it has focus (Esc step 2).
   Closing it stops the warm-up until the preference is turned off and on, or Studio restarts. A paused
   notice leaves out its empty preview. On a stage smaller than 560 × 400 dp the notice is narrower, with a

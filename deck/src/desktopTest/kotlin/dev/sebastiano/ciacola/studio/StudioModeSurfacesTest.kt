@@ -176,13 +176,17 @@ class StudioModeSurfacesTest {
         }
         surfaces.onModeChanged(StudioMode.Present, StudioMode.Present)
         surfaces.cleanShow()
-        assertEquals(emptyList(), open.filterValues { it }.keys.toList(), "Clean Show Mode leaves nothing open")
+        assertEquals(
+            listOf(StudioSurface.PresenterWindow),
+            open.filterValues { it }.keys.toList(),
+            "Clean Show Mode leaves nothing open but the Presenter window, which is made for Present",
+        )
     }
 
     @Test
     fun everySurfaceDeclaresItsModesAndPresentOpensOnlyItsSideWindows() {
         val surfaces = StudioModeSurfaces()
-        val presentForms = setOf(StudioSurface.DeckThemeSideWindow, StudioSurface.IssuesSideWindow)
+        val presentForms = setOf(StudioSurface.DeckThemeSideWindow, StudioSurface.IssuesSideWindow, StudioSurface.PresenterWindow)
         for (surface in StudioSurface.entries) {
             assertTrue(surface.modes.isNotEmpty(), "$surface belongs to at least one mode")
             assertEquals(surface in presentForms, surface.belongsTo(StudioMode.Present), "$surface in Present")

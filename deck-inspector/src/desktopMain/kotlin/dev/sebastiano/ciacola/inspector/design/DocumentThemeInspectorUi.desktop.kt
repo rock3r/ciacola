@@ -117,6 +117,7 @@ import org.jetbrains.jewel.foundation.shortcut.claimShortcut
 import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
 import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.StudioTab
 import dev.sebastiano.ciacola.ui.StudioTabStrip
@@ -920,10 +921,14 @@ class DocumentThemeInspectorWindow(
     @Composable
     override fun MenuScope.Menu() {
         val themes = controller.availableThemeNames()
+        // The host turns theme changes off while it has no deck to change (LocalStudioCommandAvailability).
+        // Motion is a Studio preference and stays on.
+        val themeAllowed = LocalStudioCommandAvailability.current(StudioActions.DeckTheme)
         for (themeName in themes) {
             RadioButtonItem(
                 text = themeName,
                 selected = controller.activeThemeName == themeName,
+                enabled = themeAllowed,
                 onClick = { controller.selectTheme(themeName) },
             )
         }

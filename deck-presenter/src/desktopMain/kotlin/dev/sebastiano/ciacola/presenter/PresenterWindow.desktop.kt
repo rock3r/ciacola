@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.awt.Window as AwtWindow
@@ -99,12 +100,17 @@ class PresenterWindow(
         }
         val displays = controller.availableDisplays
         val readiness = controller.readinessStatus()
+        // The host turns these items off while it has no slide for them (LocalStudioCommandAvailability).
+        val allows = LocalStudioCommandAvailability.current
+        val presenterCommands = allows(StudioActions.PresenterView)
+        val presentCommands = allows(StudioActions.PresentMode)
 
         // With Studio's commands, Presenter View is View ▸ Presenter View, with its keys.
         if (commandBindings == null) {
             CheckboxItem(
                 text = "Show Presenter View",
                 checked = visible,
+                enabled = visible || presenterCommands, // An open window can always close.
                 shortcut = StudioKeymap.Default.keyShortcut(StudioActions.PresenterView),
             ) {
                 visible = it
@@ -113,18 +119,18 @@ class PresenterWindow(
         }
         Item(
             text = "Previous Build Step",
-            enabled = controller.canStepBackward,
+            enabled = presenterCommands && controller.canStepBackward,
             onClick = { controller.step(scope, AdvanceDirection.Backward) },
         )
         Item(
             text = "Next Build Step",
-            enabled = controller.canStepForward,
+            enabled = presenterCommands && controller.canStepForward,
             onClick = { controller.step(scope, AdvanceDirection.Forward) },
         )
         Item(
             text = StudioActions.JumpToSlide.title,
             shortcut = StudioKeymap.Default.keyShortcut(StudioActions.JumpToSlide),
-            enabled = !controller.isOverviewOpen && !controller.isExternalTextInputActive,
+            enabled = allows(StudioActions.JumpToSlide) && !controller.isOverviewOpen && !controller.isExternalTextInputActive,
             onClick = {
                 val presenterFocused = runCatching {
                     AwtWindow.getWindows()
@@ -140,14 +146,14 @@ class PresenterWindow(
         CheckboxItem(
             text = "Blackout Screen",
             checked = controller.curtain == StageCurtain.Blackout,
-            enabled = controller.isShowModeActive(),
+            enabled = presenterCommands && controller.isShowModeActive(),
         ) {
             controller.toggleCurtain(StageCurtain.Blackout)
         }
         CheckboxItem(
             text = "Whiteout Screen",
             checked = controller.curtain == StageCurtain.Whiteout,
-            enabled = controller.isShowModeActive(),
+            enabled = presenterCommands && controller.isShowModeActive(),
         ) {
             controller.toggleCurtain(StageCurtain.Whiteout)
         }
@@ -157,20 +163,21 @@ class PresenterWindow(
                 for (screen in displays) {
                     Item(
                         text = screen.label,
+                        enabled = presentCommands,
                         onClick = { controller.presentOnDisplay(screen) },
                     )
                 }
             }
             Item(
                 text = "Swap Audience & Presenter Displays",
-                enabled = displays.size >= 2,
+                enabled = presentCommands && displays.size >= 2,
                 onClick = { controller.swapAudienceAndPresenterDisplays() },
             )
         }
         Separator()
         Item(
             text = "Enter Clean Show Mode",
-            enabled = readiness.hasClosableAuthoringTools,
+            enabled = presentCommands && readiness.hasClosableAuthoringTools,
             onClick = { controller.enterCleanShowMode() },
         )
     }
