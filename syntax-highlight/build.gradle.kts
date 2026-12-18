@@ -100,7 +100,17 @@ kotlin {
     }
 
     js {
-        nodejs()
+        nodejs {
+            testTask {
+                useMocha {
+                    // Mocha stops any test that runs longer than 2 s by default. The lexer scaling
+                    // tests lex inputs of up to 16,000 repeats many times to compare medians, and on
+                    // a busy CI runner that takes longer than 2 s on Kotlin/JS. Their own assertions
+                    // bound the time, so this limit only has to catch a test that hangs.
+                    timeout = "60s"
+                }
+            }
+        }
     }
 
     sourceSets {
