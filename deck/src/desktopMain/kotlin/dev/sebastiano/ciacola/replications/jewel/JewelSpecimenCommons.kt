@@ -49,13 +49,39 @@ import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.sqrt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import org.jetbrains.jewel.foundation.theme.ThemeDefinition
 import org.jetbrains.jewel.intui.standalone.styling.default
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
+import org.jetbrains.jewel.intui.standalone.theme.createDefaultTextStyle
+import org.jetbrains.jewel.intui.standalone.theme.createEditorTextStyle
 import org.jetbrains.jewel.intui.standalone.theme.darkThemeDefinition
 import org.jetbrains.jewel.intui.standalone.theme.default
 import org.jetbrains.jewel.intui.standalone.theme.lightThemeDefinition
 import org.jetbrains.jewel.ui.ComponentStyling
 import org.jetbrains.jewel.ui.component.Text
+
+/**
+ * The Jewel theme definitions that specimen surfaces use, built once per process.
+ *
+ * Building a Jewel theme definition reads the Inter font file to measure line heights, once for
+ * the default text style and once for the editor text style. Specimen surfaces compose often, so
+ * they share these definitions instead of building new ones on every composition. Jewel builds the
+ * same two text styles for the dark and the light theme, so both themes share them too.
+ */
+internal object JewelSpecimenThemes {
+    private val defaultTextStyle by lazy { JewelTheme.createDefaultTextStyle() }
+    private val editorTextStyle by lazy { JewelTheme.createEditorTextStyle() }
+
+    private val dark: ThemeDefinition by lazy {
+        JewelTheme.darkThemeDefinition(defaultTextStyle = defaultTextStyle, editorTextStyle = editorTextStyle)
+    }
+    private val light: ThemeDefinition by lazy {
+        JewelTheme.lightThemeDefinition(defaultTextStyle = defaultTextStyle, editorTextStyle = editorTextStyle)
+    }
+
+    /** The dark or the light theme definition. */
+    fun definition(isDark: Boolean): ThemeDefinition = if (isDark) dark else light
+}
 
 /**
  * Isolated JetBrains Jewel IntUi sub-theme container for live slide specimens.
@@ -77,11 +103,7 @@ fun IsolatedJewelSurface(
     isInteractive: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val themeDefinition = if (isDark) {
-        JewelTheme.darkThemeDefinition()
-    } else {
-        JewelTheme.lightThemeDefinition()
-    }
+    val themeDefinition = JewelSpecimenThemes.definition(isDark)
     val resolvedSurface = surfaceColor ?: if (isDark) Color(0xFF1E1F22) else Color(0xFFF7F8FA)
     val resolvedBorder = borderColor ?: if (isDark) Color(0xFF393B40) else Color(0xFFD3D5DB)
     val shape = RoundedCornerShape(cornerRadius)

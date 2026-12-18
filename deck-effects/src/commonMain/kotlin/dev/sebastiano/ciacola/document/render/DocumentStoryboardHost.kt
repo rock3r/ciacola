@@ -58,7 +58,6 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.rememberDocCrossCarrier
 import dev.sebastiano.ciacola.document.rememberDocIntraCarrier
-import dev.sebastiano.ciacola.document.rootSegment
 import dev.sebastiano.ciacola.document.rootSegmentStructure
 import dev.sebastiano.ciacola.effects.LocalOverlayStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
@@ -307,7 +306,7 @@ fun documentSceneZIndex(
     reducedMotionOverride: Boolean? = null,
 ): Float {
     val doc = session.document
-    val nonSkipped = doc.slides.filterNot { it.skipped }
+    val nonSkipped = session.nonSkippedSlidesOf(doc)
     val slide = nonSkipped.getOrNull(index.sceneIndex) ?: return index.sceneIndex.toFloat()
     val clock = session.currentClock(
         fallbackSlide = slide,
@@ -508,14 +507,7 @@ private fun DocumentStageHostDecorator(
 
     // Bind mount-local root transition ONLY on animated mounts and unbind cleanly on dispose.
     session.BindMountTransition()
-    val clockReader = remember(rootTransition) {
-        object {
-            var cache: DocumentRenderCache = renderCache
-            val read: () -> DeckClock? = {
-                rootTransition?.rootSegment()?.let { rootSeg -> cache.deckClockFor(rootSeg) }
-            }
-        }
-    }
+    val clockReader = remember(rootTransition) { DeckClockReader(rootTransition, renderCache) }
     clockReader.cache = renderCache
     val clockProvider: () -> DeckClock? = clockReader.read
     val structuralClock: DeckClock? = rootTransition?.rootSegmentStructure()?.let(renderCache::structuralClockFor)
