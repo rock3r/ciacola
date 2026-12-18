@@ -3,6 +3,10 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SnapshotMutationPolicy
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.Build
@@ -109,11 +113,11 @@ internal fun TextMorphInspectorSection(
     nodeId: String,
     activeTrackRef: DocumentTimelineTrackRef?,
 ) {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId) ?: return
-    val text = node.text ?: return
-    val morphRef = textMorphTrackRef(controller, slideId, nodeId, activeTrackRef)
-        ?.takeIf { controller.currentTextMorphSpec(it) != null }
-    val current = effectiveTextMorphOption(node, morphRef?.buildIndex)
+    // One derived read: a bar drag moves builds but changes nothing this section shows.
+    val facts by remember(controller, slideId, nodeId, activeTrackRef) {
+        derivedStateOf(TextMorphFactsPolicy) { textMorphFacts(controller, slideId, nodeId, activeTrackRef) }
+    }
+    val (current, morphRef, captionBeat, hasMorph) = facts ?: return
     // Line has no button of its own: it shows only on a node that already morphs by line.
     val options = TextMorphByOption.entries.filter { it != TextMorphByOption.Line || it == current }
 
@@ -132,15 +136,40 @@ internal fun TextMorphInspectorSection(
             )
         }
         if (morphRef != null) {
-            if (morphRef != activeTrackRef) {
-                val beat = (node.builds.getOrNull(morphRef.buildIndex) as? Build.Change)?.beat
-                if (beat != null) MorphCaption("Phases of the text change in ${TimelineDisplayNames.beatLabel(beat)}")
-            }
+            if (captionBeat != null) MorphCaption("Phases of the text change in ${TimelineDisplayNames.beatLabel(captionBeat)}")
             TextMorphPhasesEditor(controller, morphRef)
-        } else if (text.morph != null) {
+        } else if (hasMorph) {
             MorphCaption("Phases show once a Build Step changes this text.")
         }
     }
+}
+
+/** What the Morph section shows for a text node: its Morph by, the text change whose phases it edits, and a caption. */
+private data class TextMorphFacts(
+    val current: TextMorphByOption,
+    val morphRef: DocumentTimelineTrackRef.SlideBuildTrack?,
+    val captionBeat: Int?,
+    val hasMorph: Boolean,
+)
+
+private fun textMorphFacts(
+    controller: DocumentTimelineController,
+    slideId: String,
+    nodeId: String,
+    activeTrackRef: DocumentTimelineTrackRef?,
+): TextMorphFacts? {
+    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId) ?: return null
+    val text = node.text ?: return null
+    val morphRef = textMorphTrackRef(controller, slideId, nodeId, activeTrackRef)
+        ?.takeIf { controller.currentTextMorphSpec(it) != null }
+    val captionBeat = morphRef?.takeIf { it != activeTrackRef }?.let { (node.builds.getOrNull(it.buildIndex) as? Build.Change)?.beat }
+    return TextMorphFacts(effectiveTextMorphOption(node, morphRef?.buildIndex), morphRef, captionBeat, text.morph != null)
+}
+
+/** Keeps the Morph section's facts while only the text change's times differ. */
+private object TextMorphFactsPolicy : SnapshotMutationPolicy<TextMorphFacts?> {
+    override fun equivalent(a: TextMorphFacts?, b: TextMorphFacts?): Boolean =
+        a == b || (a != null && b != null && a.copy(morphRef = b.morphRef) == b && sameIgnoringBuildTimes(a.morphRef, b.morphRef))
 }
 
 @Composable
@@ -166,10 +195,12 @@ private fun textMorphTrackRef(
     (activeTrackRef as? DocumentTimelineTrackRef.SlideBuildTrack)
         ?.takeIf { it.isTextMorph && it.slideId == slideId && it.nodeId == nodeId }
         ?.let { return it }
-    return controller.snapshot.trackRefsByTrackId.values
-        .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
-        .filter { it.isTextMorph && it.slideId == slideId && it.nodeId == nodeId }
-        .minByOrNull { it.buildIndex }
+    var first: DocumentTimelineTrackRef.SlideBuildTrack? = null
+    for (ref in controller.snapshot.trackRefsByTrackId.values) {
+        if (ref !is DocumentTimelineTrackRef.SlideBuildTrack || !ref.isTextMorph || ref.slideId != slideId || ref.nodeId != nodeId) continue
+        if (first == null || ref.buildIndex < first.buildIndex) first = ref
+    }
+    return first
 }
 
 /** Exit, move and enter timing of a text morph: one bar per phase, edited in place. */

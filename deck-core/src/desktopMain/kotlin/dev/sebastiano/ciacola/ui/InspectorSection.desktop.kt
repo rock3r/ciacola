@@ -40,6 +40,7 @@ fun InspectorSection(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.InspectorSection, testTag)
     var expanded by rememberInspectorSectionExpanded(testTag, initiallyExpanded)
     val toggle = { expanded = !expanded }
     val sectionModifier = if (fillHeight && expanded) modifier.fillMaxSize() else modifier.fillMaxWidth()

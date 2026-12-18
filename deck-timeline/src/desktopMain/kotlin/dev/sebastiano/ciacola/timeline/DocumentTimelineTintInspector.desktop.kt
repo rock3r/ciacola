@@ -75,8 +75,8 @@ internal fun BuildTintInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
-    val doc = controller.store.document
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return
+    // The node without its builds' delays, so a bar drag recomposes nothing here.
+    val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     val specs = DocumentTimelineTintEdits.colorArgs(build)
     if (specs.isEmpty()) return

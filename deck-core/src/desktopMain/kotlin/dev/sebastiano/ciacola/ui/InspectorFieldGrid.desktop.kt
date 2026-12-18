@@ -103,6 +103,7 @@ fun InspectorFieldGrid(
     tag: String = "ciacola-field-grid",
     cell: @Composable (index: Int) -> Unit,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.InspectorFieldGrid, tag)
     // The column count that the last layout pass chose. Only the test tag reads it, so the grid
     // recomposes when the count changes, not on every width change.
     val columns = remember { mutableIntStateOf(0) }

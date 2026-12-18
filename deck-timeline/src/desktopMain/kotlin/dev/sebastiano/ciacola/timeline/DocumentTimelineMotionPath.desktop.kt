@@ -191,7 +191,8 @@ internal fun BuildPathInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
+    // The node without its builds' delays, so a bar drag recomposes nothing here.
+    val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val (build, _) = DocumentTimelineMotionPathEdits.pathBuild(node, ref.buildIndex) ?: return
     val readOnly = controller.store.isReadOnly
     InspectorSection(title = "Path", testTag = "ciacola-animate-section-track-path") {

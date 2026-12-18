@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -192,12 +193,13 @@ internal fun BuildFontCycleInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
-    val doc = controller.store.document
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return
+    // The node without its builds' delays, and the declared families in a derived read, so a bar
+    // drag recomposes nothing here.
+    val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     if (!FontCycleEdits.appliesTo(build)) return
     val families = FontCycleEdits.familiesOf(build)
-    val declared = DeckFontFamilyChoices.declaredFamilies(doc.fonts)
+    val declared by remember(controller) { derivedStateOf { DeckFontFamilyChoices.declaredFamilies(controller.store.document.fonts) } }
     val installed = rememberInstalledFontFamilies()
     val enabled = !controller.store.isReadOnly && LocalInspectorEnabled.current
     val roving = rememberRovingFocusState()

@@ -67,6 +67,15 @@ object StudioCompositionProbe {
     /** One inspector number field, by its tag, each time it composes or recomposes. */
     const val InspectorNumberField: String = "inspector-number-field"
 
+    /** One inspector section (`InspectorSection`), by its test tag, each time it composes or recomposes. */
+    const val InspectorSection: String = "inspector-section"
+
+    /** One inspector row (`InspectorRow`), by its label, each time it composes or recomposes. */
+    const val InspectorRow: String = "inspector-row"
+
+    /** One inspector field grid (`InspectorFieldGrid`), by its tag, each time it composes or recomposes. */
+    const val InspectorFieldGrid: String = "inspector-field-grid"
+
     /** One inspector slider row (`CompactSliderRow`), each time it composes or recomposes. */
     const val CompactSliderRow: String = "compact-slider-row"
 

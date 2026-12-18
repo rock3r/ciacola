@@ -76,12 +76,14 @@ internal fun BuildAxesInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
-    val doc = controller.store.document
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return
+    // The node without its builds' delays, so a bar drag recomposes nothing here. Only an axis
+    // animation reads the document itself.
+    val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     val isChange = build is Build.Change
     val effect = DocumentTimelineAxisEdits.effectOf(build)
     if (!isChange && !DocumentTimelineAxisEdits.isAxisPreset(effect)) return
+    val doc = controller.store.document
     val themeName = controller.activeThemeName
     val (family, italic) = DocumentTimelineAxisEdits.textFace(doc, themeName, DocumentTimelineAxisEdits.nodeAtBuild(node, ref.buildIndex)) ?: return
     val allAxes = remember(family, italic, doc.id, doc.fonts) { controller.fontAxisCatalog.axesFor(family, italic) }
