@@ -37,11 +37,11 @@ class TimelineTrackListItemsTest {
         val model = controller.timelinePanelModel()
 
         assertTrue(model.rows.isNotEmpty())
-        assertEquals(model.rows, model.listItems.map { it.row }, "one item per row, in order")
+        assertEquals(model.rows.map { it.label }, model.listItems.map { it.view.label }, "one item per row, in order")
         assertEquals(model.rows.map { it.trackId }, model.listItems.map { it.key }, "the keys are the rows' tracks")
         assertEquals(model.rows.map { it.trackId }, model.rowKeys)
         assertEquals(model.listItems.size, model.listItems.map { it.key }.toSet().size, "keys are unique")
-        val leaked = model.listItems.filter { item -> skippedNodeIds.any { it in item.row.trackId } }
+        val leaked = model.listItems.filter { item -> skippedNodeIds.any { it in item.view.trackId } }
         assertTrue(leaked.isEmpty(), "no row of the skipped slide: ${leaked.map { it.key }}")
 
         // A group header opens each played slide, labelled by its place among the played slides: the
@@ -49,7 +49,8 @@ class TimelineTrackListItemsTest {
         val headers = model.listItems.mapNotNull { item -> item.groupHeaderScene?.let { it to item.groupHeaderLabel } }
         assertEquals(listOf(0 to "Slide 1 · Intro", 1 to "Slide 2 · Pulse field"), headers)
         model.listItems.forEach { item ->
-            assertEquals(item.ref, model.trackRefsByTrackId[item.key])
+            val ref = model.trackRefsByTrackId[item.key]
+            assertEquals((ref as? DocumentTimelineTrackRef.LoopTrackBar)?.loopId, item.view.loopId, "loop of ${item.key}")
             val opensGroup = item.groupHeaderScene != null
             assertEquals(opensGroup, item.contentType.endsWith("-opening-group"), "content type of ${item.key}")
         }
@@ -66,7 +67,8 @@ class TimelineTrackListItemsTest {
         assertTrue(model.listItems.all { it.groupHeaderScene == null && !it.noTracksNoteBefore })
         val types = model.listItems.associate { it.key to it.contentType }
         model.listItems.forEach { item ->
-            val expected = if (item.ref is DocumentTimelineTrackRef.LoopTrackBar) "loop-row" else "track-row"
+            val loop = model.trackRefsByTrackId[item.key] is DocumentTimelineTrackRef.LoopTrackBar
+            val expected = if (loop) "loop-row" else "track-row"
             assertEquals(expected, types[item.key])
         }
     }

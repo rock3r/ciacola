@@ -12,12 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -28,7 +29,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.SlotPhase
@@ -81,8 +81,13 @@ internal fun TimelineTrackRow.hitBar(
 @Composable
 internal fun TextMorphPhaseLanes(
     controller: DocumentTimelineController,
-    ref: DocumentTimelineTrackRef,
-    trackAbsStartMs: Int,
+    /** The text morph's track. */
+    trackId: String,
+    /**
+     * Where the morph's bar starts, in timeline ms. It is read in the layout phase and in gestures
+     * only, so a re-plan that moves the bar does not recompose the lanes.
+     */
+    trackAbsStartMs: () -> Int,
     surface: TimelineSurface,
     /**
      * The lane x position where [modifier] places this block of lanes (the morph bar's left edge).
@@ -92,15 +97,20 @@ internal fun TextMorphPhaseLanes(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val slots = ref.phaseSlots()
-    val phases = controller.resolvedTextMorphPhases(ref)
+    // The phases and their timings, relative to the morph: equal while a re-plan only moves the bar.
+    val lanes by remember(controller, trackId) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            controller.snapshot.trackRefsByTrackId[trackId]?.let { ref -> ref.phaseSlots() to controller.resolvedTextMorphPhases(ref) }
+        }
+    }
+    val (slots, phases) = lanes ?: return
     val viewport = controller.viewport
     val latestOriginPx by rememberUpdatedState(originPx)
     val latestTrackAbsStartMs by rememberUpdatedState(trackAbsStartMs)
     fun phaseLeftPx(delayMs: Int): Float =
-        viewport.xForTime((latestTrackAbsStartMs + delayMs).toFloat(), surface) - latestOriginPx()
+        viewport.xForTime((latestTrackAbsStartMs() + delayMs).toFloat(), surface) - latestOriginPx()
     fun phaseWidthPx(durationMs: Int): Float = (durationMs * viewport.pxPerMs(surface)).coerceAtLeast(10f)
-    val selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == ref.trackId }?.second
+    val selectedPhase = controller.selectedMorphPhase?.takeIf { it.first == trackId }?.second
     val dragSlopPx = with(density) { 3.dp.toPx() }
     val handlePx = with(density) { 6.dp.toPx() }
     val resizeCursor = StudioPointerIcons.HorizontalResize
@@ -131,7 +141,7 @@ internal fun TextMorphPhaseLanes(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(PHASE_LANE_HEIGHT_DP)
-                    .pointerInput(ref.trackId, phase, surface) {
+                    .pointerInput(trackId, phase, surface) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (currentEvent.keyboardModifiers.isMultiSelectClick()) return@awaitEachGesture
@@ -142,7 +152,6 @@ internal fun TextMorphPhaseLanes(
                             val resize = latestResizable && down.position.x >= right - handlePx
                             val baseDelay = latestDelayMs
                             val baseDuration = latestDurationMs
-                            val trackId = ref.trackId
 
                             fun select() {
                                 controller.selectTrack(trackId)
@@ -219,13 +228,15 @@ internal fun TextMorphPhaseLanes(
                             }
                         }
                     }
-                    .testTag("ciacola-timeline-phase-lane-${ref.trackId}-${phase.name.lowercase()}"),
+                    .testTag("ciacola-timeline-phase-lane-$trackId-${phase.name.lowercase()}"),
             ) {
                 Tooltip(
                     tooltip = { Text("${phase.name} · starts +$delayMs ms · $durationMs ms") },
                     modifier = Modifier
-                        .offset { IntOffset(phaseLeftPx(delayMs).roundToInt(), 0) }
-                        .timelineWidthPx { phaseWidthPx(durationMs).roundToInt().toFloat() }
+                        .timelineSpanPx(
+                            leftPx = { phaseLeftPx(delayMs).roundToInt().toFloat() },
+                            widthPx = { phaseWidthPx(durationMs).roundToInt().toFloat() },
+                        )
                         .fillMaxHeight(),
                 ) {
                     Box(
@@ -241,7 +252,7 @@ internal fun TextMorphPhaseLanes(
                                 selected = isSelected
                                 contentDescription = "${phase.name} phase, starts $delayMs ms after the morph, lasts $durationMs ms"
                             }
-                            .testTag("ciacola-timeline-phase-bar-${ref.trackId}-${phase.name.lowercase()}"),
+                            .testTag("ciacola-timeline-phase-bar-$trackId-${phase.name.lowercase()}"),
                     ) {
                         if (resizable) {
                             Box(
