@@ -40,6 +40,7 @@ import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.shortcut.claimKeyEvent
 import androidx.compose.ui.input.key.KeyEvent
+import dev.sebastiano.ciacola.ui.EditDrags
 
 @Composable
 internal fun SaturationValueCanvas(
@@ -90,6 +91,7 @@ internal fun SaturationValueCanvas(
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     val h = size.height.toFloat().coerceAtLeast(1f)
                     latestOnGestureStart()
+                    val drag = EditDrags.begin()
                     try {
                         latestOnSatValChanged(
                             (down.position.x / w).coerceIn(0f, 1f),
@@ -101,6 +103,8 @@ internal fun SaturationValueCanvas(
                             val ch = ev.changes.firstOrNull() ?: break
                             if (!ch.pressed) break
                             ch.consume()
+                            // Esc or Undo rolled the gesture back: the rest of this drag changes nothing.
+                            if (drag.cancelled) continue
                             latestOnSatValChanged(
                                 (ch.position.x / w).coerceIn(0f, 1f),
                                 (1f - ch.position.y / h).coerceIn(0f, 1f),
@@ -108,7 +112,8 @@ internal fun SaturationValueCanvas(
                             )
                         }
                     } finally {
-                        latestOnGestureEnd()
+                        EditDrags.end(drag)
+                        if (!drag.cancelled) latestOnGestureEnd()
                     }
                 }
             }
@@ -232,6 +237,7 @@ private fun HorizontalColorChannelBar(
                     runCatching { focusRequester.requestFocus() }
                     val w = size.width.toFloat().coerceAtLeast(1f)
                     latestOnGestureStart()
+                    val drag = EditDrags.begin()
                     try {
                         latestOnFractionChanged((down.position.x / w).coerceIn(0f, 1f), true)
                         while (true) {
@@ -239,10 +245,12 @@ private fun HorizontalColorChannelBar(
                             val ch = ev.changes.firstOrNull() ?: break
                             if (!ch.pressed) break
                             ch.consume()
+                            if (drag.cancelled) continue
                             latestOnFractionChanged((ch.position.x / w).coerceIn(0f, 1f), true)
                         }
                     } finally {
-                        latestOnGestureEnd()
+                        EditDrags.end(drag)
+                        if (!drag.cancelled) latestOnGestureEnd()
                     }
                 }
             }

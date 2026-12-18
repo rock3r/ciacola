@@ -81,6 +81,7 @@ import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isAltPressed
+import dev.sebastiano.ciacola.ui.EditDrags
 
 internal fun resolveBezierCoordinates(curve: Curve): Curve.Bezier = when (curve) {
     is Curve.Bezier -> curve
@@ -272,7 +273,7 @@ private fun DocumentSpringCurveControls(
             value = clampedDamping.toFloat(),
             valueRange = CurveEvaluator.SPRING_MIN_DAMPING.toFloat()..CurveEvaluator.SPRING_MAX_DAMPING.toFloat(),
             onValueChange = { raw ->
-                dampingDrag.onChange()
+                if (!dampingDrag.onChange()) return@Slider
                 val snapped = (raw * 100f).roundToInt() / 100.0
                 onCurveChanged(
                     curve.copy(damping = snapped.coerceIn(CurveEvaluator.SPRING_MIN_DAMPING, CurveEvaluator.SPRING_MAX_DAMPING)),
@@ -300,7 +301,7 @@ private fun DocumentSpringCurveControls(
             value = clampedStiffness.toFloat(),
             valueRange = CurveEvaluator.SPRING_MIN_STIFFNESS.toFloat()..CurveEvaluator.SPRING_MAX_STIFFNESS.toFloat(),
             onValueChange = { raw ->
-                stiffnessDrag.onChange()
+                if (!stiffnessDrag.onChange()) return@Slider
                 val snapped = ((raw / 10f).roundToInt() * 10.0)
                     .coerceIn(CurveEvaluator.SPRING_MIN_STIFFNESS, CurveEvaluator.SPRING_MAX_STIFFNESS)
                 onCurveChanged(curve.copy(stiffness = snapped), true)
@@ -403,6 +404,7 @@ private fun DocumentBezierCurveCanvas(
                         var current = start
                         var completedNormally = false
                         latestOnBegin()
+                        val drag = EditDrags.begin()
                         try {
                             while (true) {
                                 val ev = awaitPointerEvent()
@@ -412,6 +414,8 @@ private fun DocumentBezierCurveCanvas(
                                     break
                                 }
                                 ch.consume()
+                                // Esc rolled the gesture back: the rest of this drag changes nothing.
+                                if (drag.cancelled) continue
                                 val nx = ((ch.position.x / w).coerceIn(0f, 1f) * 100f).roundToInt() / 100.0
                                 val ny = ((1f - ch.position.y / h).coerceIn(-0.4f, 1.4f) * 100f).roundToInt() / 100.0
                                 current = if (dragP1) {
@@ -422,10 +426,11 @@ private fun DocumentBezierCurveCanvas(
                                 latestOnChanged(current)
                             }
                         } finally {
-                            if (completedNormally) {
-                                latestOnCommit()
-                            } else {
-                                latestOnCancel()
+                            EditDrags.end(drag)
+                            when {
+                                drag.cancelled -> Unit
+                                completedNormally -> latestOnCommit()
+                                else -> latestOnCancel()
                             }
                         }
                     }
