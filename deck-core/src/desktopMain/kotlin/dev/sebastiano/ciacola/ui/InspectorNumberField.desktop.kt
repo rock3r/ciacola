@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -256,10 +257,117 @@ fun InspectorNumberField(
     format: InspectorNumberFormat = InspectorNumberFormat(unit = suffix, decimals = decimals, trimTrailingZeros = trimTrailingZeros),
     labelIcon: IconKey? = null,
 ) {
+    // A field with an edit target gets callbacks that stay the same while the target does. A host that
+    // recomposes with new callbacks but the same value (each move of a drag elsewhere) then recomposes
+    // nothing in the field. The callbacks run only on input, so they are read when they run. Each
+    // target keeps its own, so a typed entry held across a target change still goes to the old target.
+    val callbacks = if (editTarget != null) {
+        val held = remember(editTarget) { NumberFieldCallbacks(editTarget, onValueChange, onBeginGesture, onCommitGesture, onNudge, onReset, onFocusChanged) }
+        SideEffect { held.update(onValueChange, onBeginGesture, onCommitGesture, onNudge, onReset, onFocusChanged) }
+        held
+    } else {
+        null
+    }
+    InspectorNumberFieldContent(
+        value = value,
+        onValueChange = callbacks?.valueChange ?: onValueChange,
+        tag = tag,
+        modifier = modifier,
+        label = label,
+        accessibleName = accessibleName,
+        labelWidth = labelWidth,
+        step = step,
+        // The bounds, not the range: a range is compared by identity, and callers often build a new one.
+        rangeStart = range.start,
+        rangeEnd = range.endInclusive,
+        enabled = enabled,
+        mixed = mixed,
+        textInputModifier = textInputModifier,
+        onBeginGesture = callbacks?.beginGesture ?: onBeginGesture,
+        onCommitGesture = callbacks?.commitGesture ?: onCommitGesture,
+        onNudge = if (onNudge == null) null else callbacks?.nudge ?: onNudge,
+        placeholder = placeholder,
+        tooltip = tooltip,
+        leading = leading,
+        onReset = if (onReset == null) null else callbacks?.reset ?: onReset,
+        onFocusChanged = callbacks?.focusChanged ?: onFocusChanged,
+        editTarget = callbacks?.target ?: editTarget,
+        scrubLink = scrubLink,
+        maxDigits = maxDigits,
+        format = format,
+        labelIcon = labelIcon,
+    )
+}
+
+/** The latest callbacks a host gave an [InspectorNumberField] for one edit target, behind stable lambdas. */
+private class NumberFieldCallbacks(
+    /** The target as first seen: an equal target is passed on as this instance, since `Any?` compares by identity. */
+    val target: Any,
+    private var onValueChange: (Double, Boolean) -> Unit,
+    private var onBeginGesture: () -> Unit,
+    private var onCommitGesture: () -> Unit,
+    private var onNudge: ((Double, Boolean) -> Unit)?,
+    private var onReset: (() -> Unit)?,
+    private var onFocusChanged: (Boolean) -> Unit,
+) {
+    fun update(
+        onValueChange: (Double, Boolean) -> Unit,
+        onBeginGesture: () -> Unit,
+        onCommitGesture: () -> Unit,
+        onNudge: ((Double, Boolean) -> Unit)?,
+        onReset: (() -> Unit)?,
+        onFocusChanged: (Boolean) -> Unit,
+    ) {
+        this.onValueChange = onValueChange
+        this.onBeginGesture = onBeginGesture
+        this.onCommitGesture = onCommitGesture
+        this.onNudge = onNudge
+        this.onReset = onReset
+        this.onFocusChanged = onFocusChanged
+    }
+
+    val valueChange: (Double, Boolean) -> Unit = { v, inGesture -> onValueChange(v, inGesture) }
+    val beginGesture: () -> Unit = { onBeginGesture() }
+    val commitGesture: () -> Unit = { onCommitGesture() }
+    val nudge: (Double, Boolean) -> Unit = { delta, inGesture -> onNudge?.invoke(delta, inGesture) }
+    val reset: () -> Unit = { onReset?.invoke() }
+    val focusChanged: (Boolean) -> Unit = { onFocusChanged(it) }
+}
+
+@Composable
+private fun InspectorNumberFieldContent(
+    value: Double,
+    onValueChange: (value: Double, inGesture: Boolean) -> Unit,
+    tag: String,
+    modifier: Modifier,
+    label: String,
+    accessibleName: String,
+    labelWidth: Dp,
+    step: Double,
+    rangeStart: Double,
+    rangeEnd: Double,
+    enabled: Boolean,
+    mixed: Boolean,
+    textInputModifier: Modifier,
+    onBeginGesture: () -> Unit,
+    onCommitGesture: () -> Unit,
+    onNudge: ((delta: Double, inGesture: Boolean) -> Unit)?,
+    placeholder: String,
+    tooltip: String?,
+    leading: (@Composable () -> Unit)?,
+    onReset: (() -> Unit)?,
+    onFocusChanged: (Boolean) -> Unit,
+    editTarget: Any?,
+    scrubLink: NumberScrubLink?,
+    maxDigits: Int,
+    format: InspectorNumberFormat,
+    labelIcon: IconKey?,
+) {
     require(accessibleName.isNotBlank()) {
         "InspectorNumberField '$tag' has no label, so it needs an accessibleName such as \"Delay, Exit\""
     }
     StudioCompositionProbe.composed(StudioCompositionProbe.InspectorNumberField, tag)
+    val range = remember(rangeStart, rangeEnd) { rangeStart..rangeEnd }
     val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val focusManager = LocalFocusManager.current

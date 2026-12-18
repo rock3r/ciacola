@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
+import dev.sebastiano.ciacola.ui.StudioCompositionProbe
 import dev.sebastiano.ciacola.ui.WindowRelativeWidth
 import dev.sebastiano.ciacola.ui.measureWindowInset
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
@@ -820,11 +821,15 @@ fun StudioModeSegmentedControl(
     noUsableDeck: StudioNoUsableDeck? = null,
 ) {
     val keymap = StudioKeymap.Default
-    val buttons = StudioMode.entries.map { entry ->
+    val latestOnSelectMode by rememberUpdatedState(onSelectMode)
+    // Built once for each mode and deck state: an App Bar recomposition (each move of a drag) passes
+    // the same list, so Jewel skips the segments.
+    val buttons = remember(mode, noUsableDeck, segmentWidth) { StudioMode.entries.map { entry ->
         val action = StudioActions.Modes[entry.ordinal]
         SegmentedControlButtonData(
             selected = entry == mode,
             content = {
+                StudioCompositionProbe.composed(StudioCompositionProbe.AppBarModeSegment, entry.name)
                 ShortcutTooltip(entry.tooltip, keymap.shortcutText(action), detail = noUsableDeck.unavailableReason(action)) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
@@ -838,9 +843,9 @@ fun StudioModeSegmentedControl(
                     }
                 }
             },
-            onSelect = { if (entry != mode) onSelectMode(entry) },
+            onSelect = { if (entry != mode) latestOnSelectMode(entry) },
         )
-    }
+    } }
     // The wrapper keeps ← / → from the window's playhead binding, so the arrows change the mode.
     Box(modifier.keepsPlayheadArrows(), propagateMinConstraints = true) {
         SegmentedControl(

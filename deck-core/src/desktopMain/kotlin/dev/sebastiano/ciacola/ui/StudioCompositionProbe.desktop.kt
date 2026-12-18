@@ -58,6 +58,12 @@ object StudioCompositionProbe {
     /** The Studio app root in `Main.kt`, each time it composes or recomposes. */
     const val StudioAppRoot: String = "studio-app-root"
 
+    /** One App Bar mode segment, by its mode, each time its content composes or recomposes. */
+    const val AppBarModeSegment: String = "app-bar-mode-segment"
+
+    /** One inspector choice control, by its control tag, each time its body composes or recomposes. */
+    const val InspectorChoiceControl: String = "inspector-choice-control"
+
     /** One inspector number field, by its tag, each time it composes or recomposes. */
     const val InspectorNumberField: String = "inspector-number-field"
 
