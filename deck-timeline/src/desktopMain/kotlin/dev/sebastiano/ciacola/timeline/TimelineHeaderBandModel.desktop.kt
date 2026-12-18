@@ -1,8 +1,14 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
+import androidx.compose.runtime.structuralEqualityPolicy
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.TrackKind
+import java.util.IdentityHashMap
 
 /**
  * One entry of the time-aligned header band: a slide segment, a beat tick inside it, or the
@@ -74,30 +80,112 @@ private val NO_BEAT_SPEC = BeatSpec()
 
 /**
  * The header band's entries ([buildHeaderBandEntries]) split by kind, with lookups by key and scene.
- *
- * The band composes from a copy [withoutTimes], which stays equal while a bar drag only moves
- * steps, so the band does not recompose on each move. It reads the times from the current plan's
- * entries when it lays out, draws and handles events: [current] maps an entry of the copy to the
- * same entry with its current times.
+ * Each lookup is built the first time it is read.
  */
 @Immutable
 internal class HeaderBandEntries(val all: List<HeaderBandEntry>) {
-    val slides: List<HeaderBandEntry.Slide> = all.filterIsInstance<HeaderBandEntry.Slide>()
-    val beats: List<HeaderBandEntry.Beat> = all.filterIsInstance<HeaderBandEntry.Beat>()
-    val transitions: List<HeaderBandEntry.Transition> = all.filterIsInstance<HeaderBandEntry.Transition>()
-    val transitionsByFromScene: Map<Int, HeaderBandEntry.Transition> = transitions.associateBy { it.info.fromSceneIndex }
-    val transitionsByToScene: Map<Int, HeaderBandEntry.Transition> = transitions.associateBy { it.info.toSceneIndex }
+    val slides: List<HeaderBandEntry.Slide> by lazy(LazyThreadSafetyMode.NONE) { all.filterIsInstance<HeaderBandEntry.Slide>() }
+    val beats: List<HeaderBandEntry.Beat> by lazy(LazyThreadSafetyMode.NONE) { all.filterIsInstance<HeaderBandEntry.Beat>() }
+    val transitions: List<HeaderBandEntry.Transition> by lazy(LazyThreadSafetyMode.NONE) {
+        all.filterIsInstance<HeaderBandEntry.Transition>()
+    }
+    val transitionsByFromScene: Map<Int, HeaderBandEntry.Transition> by lazy(LazyThreadSafetyMode.NONE) {
+        transitions.associateBy { it.info.fromSceneIndex }
+    }
+    val transitionsByToScene: Map<Int, HeaderBandEntry.Transition> by lazy(LazyThreadSafetyMode.NONE) {
+        transitions.associateBy { it.info.toSceneIndex }
+    }
     private val byKey: Map<String, HeaderBandEntry> by lazy(LazyThreadSafetyMode.NONE) { all.associateBy { it.key } }
+    private val indexByEntry: IdentityHashMap<HeaderBandEntry, Int> by lazy(LazyThreadSafetyMode.NONE) {
+        IdentityHashMap<HeaderBandEntry, Int>(all.size).also { map -> all.forEachIndexed { i, entry -> map[entry] = i } }
+    }
 
-    /** [entry] as these entries have it, or [entry] itself when it is gone. */
+    /** [entry] as these entries have it, found by its key, or [entry] itself when it is gone. */
     @Suppress("UNCHECKED_CAST")
-    fun <T : HeaderBandEntry> current(entry: T): T = (byKey[entry.key] as? T)?.takeIf { it::class == entry::class } ?: entry
+    fun <T : HeaderBandEntry> byKey(entry: T): T = (byKey[entry.key] as? T)?.takeIf { it::class == entry::class } ?: entry
 
+    /** The place of this very [entry] object in [all], or -1. */
+    fun indexOf(entry: HeaderBandEntry): Int = indexByEntry[entry] ?: -1
+
+    /** These entries with their times set to 0 ([HeaderBandEntry.withoutTimes]). */
     fun withoutTimes(): HeaderBandEntries = HeaderBandEntries(all.map { it.withoutTimes() })
+
+    /** Whether [live] has these entries in the same order, ignoring times. These entries have no times. */
+    fun isShapeOf(live: HeaderBandEntries): Boolean {
+        if (live.all.size != all.size) return false
+        for (i in all.indices) {
+            if (!all[i].isShapeOf(live.all[i])) return false
+        }
+        return true
+    }
 
     override fun equals(other: Any?): Boolean = other is HeaderBandEntries && other.all == all
 
     override fun hashCode(): Int = all.hashCode()
+}
+
+/**
+ * Whether [live] equals [this] entry without its times ([withoutTimes]). It compares field by field,
+ * so a re-plan does not copy each entry just to compare it.
+ */
+private fun HeaderBandEntry.isShapeOf(live: HeaderBandEntry): Boolean = when (this) {
+    is HeaderBandEntry.Slide -> live is HeaderBandEntry.Slide &&
+        sceneIndex == live.sceneIndex && slideId == live.slideId && label == live.label && title == live.title &&
+        beatCount == live.beatCount
+    is HeaderBandEntry.Beat -> live is HeaderBandEntry.Beat &&
+        label == live.label && info.slideId == live.info.slideId && info.sceneIndex == live.info.sceneIndex &&
+        info.beatIndex == live.info.beatIndex && info.participatingNodeIds == live.info.participatingNodeIds
+    is HeaderBandEntry.Transition -> live is HeaderBandEntry.Transition &&
+        label == live.label && info.fromSlideId == live.info.fromSlideId && info.toSlideId == live.info.toSlideId &&
+        info.fromSceneIndex == live.info.fromSceneIndex && info.toSceneIndex == live.info.toSceneIndex &&
+        info.segmentMs == live.info.segmentMs && info.transitionSpec == live.info.transitionSpec &&
+        info.participatingNodeIds == live.info.participatingNodeIds
+}
+
+/**
+ * The header band's entries for the current plan ([live]), and the same entries without their
+ * times ([shape]) for the band's composition.
+ *
+ * A bar drag re-plans the deck on every move. The steps after the dragged bar start later, but the
+ * entries keep their keys, labels and kinds, so [shape] stays the same object and the band does not
+ * recompose. The band reads the times when it lays out, draws and handles events: [current] maps an
+ * entry of [shape] to the same entry of [live].
+ *
+ * [shape] is copied only when the entries change in more than their times. [current] finds an entry
+ * by its place in [shape], so it does not build a key on each call.
+ */
+@Stable
+internal class HeaderBandTimes(build: () -> HeaderBandEntries) {
+    private val liveState = derivedStateOf(structuralEqualityPolicy(), build)
+    private var lastLive: HeaderBandEntries? = null
+    private var lastShape: HeaderBandEntries? = null
+
+    /** The entries without their times. Composition reads this. */
+    val shape: State<HeaderBandEntries> = derivedStateOf(referentialEqualityPolicy()) { shapeOf(live()) }
+
+    /** The current plan's entries. */
+    fun live(): HeaderBandEntries = liveState.value
+
+    /** [entry] of [shape] (or of an older shape) with its current times, or [entry] itself when it is gone. */
+    @Suppress("UNCHECKED_CAST")
+    fun <T : HeaderBandEntry> current(entry: T): T {
+        val now = live()
+        val index = shapeOf(now).indexOf(entry)
+        if (index >= 0) {
+            val found = now.all[index]
+            if (found::class == entry::class) return found as T
+        }
+        return now.byKey(entry)
+    }
+
+    private fun shapeOf(now: HeaderBandEntries): HeaderBandEntries {
+        val previous = lastShape
+        if (now === lastLive && previous != null) return previous
+        val shape = if (previous != null && previous.isShapeOf(now)) previous else now.withoutTimes()
+        lastLive = now
+        lastShape = shape
+        return shape
+    }
 }
 
 /** Ordering used everywhere headers are listed: `(sceneIndex, kindOrder, startMs)`. */

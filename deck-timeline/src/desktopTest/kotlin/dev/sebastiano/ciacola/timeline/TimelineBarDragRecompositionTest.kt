@@ -189,8 +189,6 @@ class TimelineBarDragRecompositionTest {
         fun beatStart(beatIndex: Int): Int =
             controller.snapshot.beatHeaders.first { it.slideId == "steps" && it.beatIndex == beatIndex }.startMs
         val laterBeats = listOf(2, 3)
-        println("DEBUG tags: " + onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.TestTag), useUnmergedTree = true).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.TestTag] }.filter { "header" in it })
-        println("DEBUG beats: " + controller.snapshot.beatHeaders.map { "${it.slideId}:${it.beatIndex}@${it.startMs}" })
         val startsBefore = runOnIdle { laterBeats.associateWith(::beatStart) }
         val totalBefore = runOnIdle { controller.snapshot.snapshot.totalDurationMs }
         val tickLeftBefore = laterBeats.associateWith { tickLeft(it) }
