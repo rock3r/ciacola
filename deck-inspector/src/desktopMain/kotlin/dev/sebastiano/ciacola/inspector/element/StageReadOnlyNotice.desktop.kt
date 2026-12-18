@@ -38,7 +38,7 @@ internal fun StageReadOnlyNotice(
 ) {
     val controller = state.controller
     val nodeId = state.readOnlyNoticeFor ?: return
-    val shown = controller.store.isReadOnly && controller.inlineEditingNodeId == null && controller.selectedNodeIds == setOf(nodeId)
+    val shown = controller.chromeIsReadOnly() && controller.inlineEditingNodeId == null && controller.selectedNodeIds == setOf(nodeId)
     LaunchedEffect(shown) { if (!shown) state.readOnlyNoticeFor = null }
     if (!shown) return
     val block = nodeBoundsPx(nodeId) ?: return

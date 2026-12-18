@@ -214,7 +214,7 @@ object StageTextToolbarKeys {
 
     /** Whether Enter on the selection would only explain that the read-only deck cannot be edited. */
     fun canExplainReadOnly(controller: DocumentElementInspectorController): Boolean =
-        controller.store.isReadOnly && StageTextToolbars.of(controller) != null &&
+        controller.chromeIsReadOnly() && StageTextToolbars.of(controller) != null &&
             DocumentElementInspectorKeys.inlineEditableSelectionId(controller, evenReadOnly = true) != null
 
     /** Shows the read-only notice on the selected text element, where Enter would have edited it. */
@@ -248,9 +248,10 @@ internal object StageTextFormatOps {
 
     /** The one selected text element on this build step that the toolbar formats whole, or `null`. */
     fun blockTargetId(controller: DocumentElementInspectorController): String? {
-        if (controller.store.isReadOnly || controller.inlineEditingNodeId != null) return null
+        // The toolbar reads this in composition: no build timing and no sync state, so a Timeline bar drag
+        // does not recompose it.
+        if (controller.chromeIsReadOnly() || controller.inlineEditingNodeId != null) return null
         val id = controller.selectedNodeIds.singleOrNull() ?: return null
-        // The toolbar reads this in composition: no build timing, so a Timeline bar drag does not recompose it.
         val slide = controller.chromeSlide() ?: return null
         val base = DocumentThemeResolver.findNode(slide.nodes, id) ?: return null
         if (!JsonMergePatch.isNodePresentAtBeat(base, controller.activeBeat)) return null

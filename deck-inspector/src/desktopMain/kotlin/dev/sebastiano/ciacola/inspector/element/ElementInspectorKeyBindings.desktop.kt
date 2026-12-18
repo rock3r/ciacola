@@ -73,9 +73,10 @@ internal fun Modifier.elementStageBindings(
     val free = enabled && !typing
     val arrange = free && stageFocused
     val hasSelection = controller.selectedNodeIds.isNotEmpty()
-    val writable = !controller.store.isReadOnly
-    // Derived: a Timeline bar drag edits the slide and opens a transaction on every move (see StageChromeReads).
+    // Derived: a Timeline bar drag edits the slide and opens a transaction on every move, and its first
+    // move marks a saved deck unsaved (see StageChromeReads).
     val reads = controller.stageChromeReads
+    val writable = !reads.isReadOnly.value
 
     fun Modifier.arrange(action: JewelAction, enabledFor: Boolean, block: () -> Unit): Modifier =
         shortcut(action, enabled = arrange && enabledFor, onInvoke = block)
