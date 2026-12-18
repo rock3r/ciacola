@@ -17,10 +17,12 @@ data class LintRenderCacheStats(
 /**
  * Keeps the result of each contrast backdrop render: its pixels and the glyph bounds of its text.
  *
- * The key holds every input of a render: the masked one-slide document, the beat, the render
- * configuration (theme, asset and font folders) and the content fingerprints of the assets that the
- * slide uses. Two renders with equal keys draw the same pixels, so a hit returns exactly what a new
- * render would return. Hits happen when one check renders the same state twice (two text nodes hidden
+ * The key is a SHA-256 digest of every input of a render: the masked one-slide document, the beat,
+ * the render configuration (theme, asset and font folders) and the content fingerprints of the assets
+ * that the slide uses. The cache holds no document, so the memory it charges is the memory it keeps.
+ * Two renders with equal inputs draw the same pixels, so a hit returns exactly what a new render would
+ * return. Two different inputs share a digest with a chance of about n²/2²⁵⁷ for n kept renders, which
+ * is far below any hardware error rate, so a collision cannot change a finding in practice. Hits happen when one check renders the same state twice (two text nodes hidden
  * behind the same overlays), and on later checks: an edit that only recolors text, moves a slide, or
  * changes a neighbor slide changes the slide's lint result key, but not its masked backdrop.
  *
@@ -35,7 +37,9 @@ internal class LintBackdropRenderCache(private val maxBytes: Long) {
         val height: Int,
         val glyphBoundsByNodeId: Map<String, Rect>,
     ) {
-        val bytes: Long get() = runs.size * 4L + glyphBoundsByNodeId.size * 96L + 64L
+        /** Pixel runs, glyph bounds (id characters, a Rect and map overhead) and the entry, key and map node. */
+        val bytes: Long = runs.size * 4L + 16L +
+            glyphBoundsByNodeId.keys.sumOf { 2L * it.length + 40L + 32L + 48L } + 48L + 96L + 128L
 
         /** Writes the pixels, as the renderer's bitmap held them, to [target] from its index 0. */
         fun decodeInto(target: IntBuffer) {
@@ -58,13 +62,13 @@ internal class LintBackdropRenderCache(private val maxBytes: Long) {
         }
     }
 
-    private val entries = LinkedHashMap<Any, Entry>(64, 0.75f, true)
+    private val entries = LinkedHashMap<RenderInputDigest, Entry>(64, 0.75f, true)
     private var storedBytes = 0L
     private var hits = 0
     private var misses = 0
 
     @Synchronized
-    fun get(key: Any): Entry? {
+    fun get(key: RenderInputDigest): Entry? {
         val entry = entries[key]
         if (entry != null) hits++ else misses++
         return entry
@@ -72,7 +76,7 @@ internal class LintBackdropRenderCache(private val maxBytes: Long) {
 
     /** Stores [pixels] (one value per pixel, rows without padding, read from index 0). */
     @Synchronized
-    fun put(key: Any, pixels: IntBuffer, width: Int, height: Int, glyphBoundsByNodeId: Map<String, Rect>) {
+    fun put(key: RenderInputDigest, pixels: IntBuffer, width: Int, height: Int, glyphBoundsByNodeId: Map<String, Rect>) {
         val entry = Entry(encodeRuns(pixels, width * height), width, height, HashMap(glyphBoundsByNodeId))
         if (entry.bytes > maxBytes) return
         entries.remove(key)?.let { storedBytes -= it.bytes }

@@ -33,12 +33,15 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.theme.contrastRatio
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.nio.IntBuffer
 import java.nio.file.Path
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -64,10 +67,15 @@ internal data class RealSlideRenderResult(
  * `SemanticsActions.GetTextLayoutResult`.
  *
  * When [renderCacheMaxBytes] is above zero, a [LintBackdropRenderCache] keeps each render's pixels and
- * glyph bounds, keyed by all inputs of the render, so a state that was rendered before is not rendered
- * again. [assetFingerprints] gives the content fingerprints of the assets that a one-slide document uses;
+ * glyph bounds, keyed by a digest of all inputs of the render (see [renderInputDigest]), so a state that
+ * was rendered before is not rendered again. [assetFingerprints] gives the content fingerprints of the assets that a one-slide document uses;
  * they are part of the key, so a changed asset file is rendered again.
  */
+/** The 256-bit digest of a render's inputs: the only key the render cache keeps. */
+internal data class RenderInputDigest(val w0: Long, val w1: Long, val w2: Long, val w3: Long)
+
+private val digestJson = Json { encodeDefaults = true }
+
 internal class DocumentDeckLintBackdropRenderer(
     private val specimens: DeckSpecimenRegistry,
     renderCacheMaxBytes: Long = 0L,
@@ -78,11 +86,6 @@ internal class DocumentDeckLintBackdropRenderer(
         val backdropDocument: DeckDocument,
         val beat: Int,
         val config: DocumentRenderConfig,
-    )
-
-    private data class RenderCacheKey(
-        val request: RealSlideRenderRequest,
-        val assetFingerprints: Map<String, String>,
     )
 
     private var pixelScene: ImageComposeScene? = null
@@ -122,7 +125,7 @@ internal class DocumentDeckLintBackdropRenderer(
         val stageWidth = document.stage.width.toFloat().coerceAtLeast(1f)
         val stageHeight = document.stage.height.toFloat().coerceAtLeast(1f)
         val cache = renderCache
-        val key = cache?.let { RenderCacheKey(request, assetFingerprints(request.backdropDocument, deckDir, assetsDir)) }
+        val key = cache?.let { renderInputDigest(request, assetFingerprints(request.backdropDocument, deckDir, assetsDir)) }
         if (cache != null && key != null) {
             cache.get(key)?.let { kept ->
                 val buffer = loadSampleBuffer(kept) ?: return null
@@ -142,6 +145,32 @@ internal class DocumentDeckLintBackdropRenderer(
             }
         }
         return RealSlideRenderResult(buffer, glyphBounds)
+    }
+
+    /**
+     * A SHA-256 digest of every input of a render, so the cache keeps no document. It covers the masked
+     * one-slide document (serialized with defaults, plus the one field that serialization skips,
+     * [SlideSpec.settledFromBeat]), the beat, the render configuration and the asset fingerprints. Each
+     * part is length-prefixed, so two different inputs cannot produce the same byte stream. The specimen
+     * registry is not hashed: it is fixed for this renderer, and so for its cache.
+     */
+    private fun renderInputDigest(request: RealSlideRenderRequest, assetFingerprints: Map<String, String>): RenderInputDigest {
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun part(text: String?) {
+            val bytes = (text ?: "").toByteArray(Charsets.UTF_8)
+            digest.update(ByteBuffer.allocate(5).put(if (text == null) 0 else 1).putInt(bytes.size).array())
+            digest.update(bytes)
+        }
+        part(digestJson.encodeToString(DeckDocument.serializer(), request.backdropDocument))
+        part(request.backdropDocument.slides.map { it.settledFromBeat }.toString())
+        part(request.beat.toString())
+        part(request.config.copy(specimens = DeckSpecimenRegistry.Empty).toString())
+        for ((asset, fingerprint) in assetFingerprints.toSortedMap()) {
+            part(asset)
+            part(fingerprint)
+        }
+        val words = ByteBuffer.wrap(digest.digest())
+        return RenderInputDigest(words.long, words.long, words.long, words.long)
     }
 
     private fun buildRequest(

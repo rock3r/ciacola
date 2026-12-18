@@ -30,6 +30,8 @@ class LintBackdropRenderCacheTest {
     private val width = 48
     private val height = 27
 
+    private fun digest(i: Int) = RenderInputDigest(i.toLong(), 0L, 0L, 0L)
+
     private fun decoded(entry: LintBackdropRenderCache.Entry): IntArray {
         val out = IntBuffer.allocate(width * height)
         entry.decodeInto(out)
@@ -48,12 +50,12 @@ class LintBackdropRenderCacheTest {
         val cache = LintBackdropRenderCache(maxBytes = 1L shl 20)
         val bounds = mapOf("title" to Rect(1f, 2f, 3f, 4f))
         patterns.forEachIndexed { i, pixels ->
-            cache.put(i, IntBuffer.wrap(pixels), width, height, bounds)
-            val entry = assertNotNull(cache.get(i))
+            cache.put(digest(i), IntBuffer.wrap(pixels), width, height, bounds)
+            val entry = assertNotNull(cache.get(digest(i)))
             assertTrue(pixels.contentEquals(decoded(entry)), "pattern $i")
             assertEquals(bounds, entry.glyphBoundsByNodeId)
         }
-        assertNull(cache.get("missing"))
+        assertNull(cache.get(digest(-1)))
         assertEquals(patterns.size, cache.stats().hits)
         assertEquals(1, cache.stats().misses)
     }
@@ -64,12 +66,12 @@ class LintBackdropRenderCacheTest {
         // Pixels without runs cost about 4 bytes each, so three renders fit and a fourth does not.
         val oneRender = width * height * 4L
         val cache = LintBackdropRenderCache(maxBytes = oneRender * 3 + oneRender / 2)
-        repeat(3) { key -> cache.put(key, IntBuffer.wrap(IntArray(width * height) { random.nextInt() }), width, height, emptyMap()) }
-        assertNotNull(cache.get(0)) // 0 becomes the most recently used.
-        cache.put(3, IntBuffer.wrap(IntArray(width * height) { random.nextInt() }), width, height, emptyMap())
-        assertNull(cache.get(1), "the least recently used render is dropped")
-        assertNotNull(cache.get(0))
-        assertNotNull(cache.get(3))
+        repeat(3) { key -> cache.put(digest(key), IntBuffer.wrap(IntArray(width * height) { random.nextInt() }), width, height, emptyMap()) }
+        assertNotNull(cache.get(digest(0))) // 0 becomes the most recently used.
+        cache.put(digest(3), IntBuffer.wrap(IntArray(width * height) { random.nextInt() }), width, height, emptyMap())
+        assertNull(cache.get(digest(1)), "the least recently used render is dropped")
+        assertNotNull(cache.get(digest(0)))
+        assertNotNull(cache.get(digest(3)))
         assertTrue(cache.stats().bytes <= oneRender * 3 + oneRender / 2)
     }
 
@@ -139,6 +141,66 @@ class LintBackdropRenderCacheTest {
             assertEquals(hits, engine.renderCacheStats().hits, "a new photo is not served from the cache")
             val fresh = DocumentDeckLintEngine(renderCacheMaxBytes = 0L).use { it.check(deck("#FFFFFF"), deckDir) }
             assertEquals(fresh, again)
+        }
+    }
+
+    /** Every object reachable from [root], walking fields of non-JDK classes and the contents of arrays, maps and collections. */
+    private fun reachable(root: Any): List<Any> {
+        val seen = java.util.IdentityHashMap<Any, Boolean>()
+        val queue = ArrayDeque<Any>().apply { add(root) }
+        while (queue.isNotEmpty()) {
+            val obj = queue.removeFirst()
+            if (seen.put(obj, true) != null) continue
+            when (obj) {
+                is Array<*> -> obj.filterNotNull().forEach(queue::add)
+                is Map<*, *> -> obj.forEach { (k, v) -> k?.let(queue::add); v?.let(queue::add) }
+                is Collection<*> -> obj.filterNotNull().forEach(queue::add)
+                is String, is Number, is IntArray, is ByteArray, is LongArray, is Boolean -> Unit
+                else -> {
+                    var type: Class<*>? = obj.javaClass
+                    while (type != null && !type.name.startsWith("java.")) {
+                        for (field in type.declaredFields) {
+                            if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
+                            field.isAccessible = true
+                            field.get(obj)?.let(queue::add)
+                        }
+                        type = type.superclass
+                    }
+                }
+            }
+        }
+        return seen.keys.toList()
+    }
+
+    @Test
+    fun `many slide versions with flat backdrops stay within the budget and keep no document`() {
+        val budget = 8L * 1024L
+        val versions = 120
+        DocumentDeckLintBackdropRenderer(dev.sebastiano.ciacola.document.DeckSpecimenRegistry.Empty, renderCacheMaxBytes = budget).use { renderer ->
+            repeat(versions) { v ->
+                // Each version has new text, so each is a new render input; the backdrop is one flat color.
+                val document = deck("#FFFFFF").let { doc ->
+                    doc.copy(
+                        slides = listOf(
+                            doc.slides.single().copy(
+                                background = Fill.Solid("#202020"),
+                                nodes = doc.slides.single().nodes.map { n ->
+                                    n.copy(text = n.text!!.copy(value = RichTextValue.Plain("Version $v of a caption")))
+                                },
+                            ),
+                        ),
+                    )
+                }
+                assertNotNull(renderer.renderRealSlideBackdropBuffer(document, document.slides.single(), 0, "dark", null, null))
+            }
+            val stats = renderer.cacheStats()
+            assertEquals(versions, stats.misses, "every version is a new input")
+            assertTrue(stats.bytes in 1..budget, "charged ${stats.bytes} bytes for a budget of $budget")
+            assertTrue(stats.entries in 2 until versions, "old versions are dropped: ${stats.entries} kept")
+            val cacheField = renderer.javaClass.getDeclaredField("renderCache").apply { isAccessible = true }
+            val held = reachable(checkNotNull(cacheField.get(renderer)))
+            val documents = held.filter { it is DeckDocument || it is SlideSpec || it is NodeSpec || it is TextPayload }
+            assertEquals(emptyList(), documents, "the cache holds no document, slide or node")
         }
     }
 }

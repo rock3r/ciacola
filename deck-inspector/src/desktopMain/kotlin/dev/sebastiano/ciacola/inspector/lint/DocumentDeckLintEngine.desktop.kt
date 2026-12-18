@@ -178,7 +178,8 @@ class DocumentDeckLintEngine(
                 bytes += 160L + (issue.id.length + issue.title.length + issue.detail.length) * 2L
             }
         }
-        // The 480x270 bitmaps (~518 KB each) and the kept backdrop renders.
+        // The 480x270 bitmaps (~518 KB each) and the kept backdrop renders, which hold no documents. Not counted:
+        // the deck-wide summary snapshot, which refers to the slides of the last fully checked document only.
         return bytes + backdropRenderer.estimatedBytes()
     }
 
