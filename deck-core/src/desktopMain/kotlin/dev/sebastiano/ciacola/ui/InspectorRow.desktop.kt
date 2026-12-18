@@ -62,6 +62,7 @@ fun InspectorRow(
     labelModifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.InspectorRow, label)
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = InspectorRowDefaults.MinHeight),
         verticalAlignment = Alignment.CenterVertically,

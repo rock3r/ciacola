@@ -25,7 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,93 +96,40 @@ internal fun DocumentTimelineRightInspector(
 
 @Composable
 private fun RightInspectorContent(controller: DocumentTimelineController) {
-    // Several timeline rows win over several stage elements: the rows are the more specific choice,
-    // and selecting them also selects their elements on stage.
-    if (controller.hasMultiRowSelection) {
-        val refs = controller.selectedTrackRefs()
-        if (refs.size > 1) {
+    // One derived read: a bar drag moves the selected build on every pointer move, but the target
+    // stays the same, so nothing below recomposes for it (see AnimateInspectorTargetPolicy).
+    val target by remember(controller) { derivedStateOf(AnimateInspectorTargetPolicy) { animateInspectorTarget(controller) } }
+    when (val t = target) {
+        is AnimateInspectorTarget.Tracks -> {
             DropUnconsumedAddAnimationRequest(controller)
-            return MultiTrackAnimateInspector(controller, refs)
+            MultiTrackAnimateInspector(controller, t.refs)
         }
-    }
-    multiElementSelection(controller)?.let { ids ->
-        DropUnconsumedAddAnimationRequest(controller)
-        return MultiElementAnimateInspector(controller, ids)
-    }
-    when (val sel = controller.selection) {
-        DocumentTimelineSelection.None -> {
-            // A node selected on stage with no specific track: show that node's own animations (never a transition track).
-            val nodeRef = stageNodeTrackRef(controller)
-            val highlightedId = controller.highlightedNodeId
-            val slideId = controller.currentPresentedSlideId
-            when {
-                nodeRef != null -> {
-                    val refSlideId = (nodeRef as? DocumentTimelineTrackRef.SlideBuildTrack)?.slideId
-                        ?: (nodeRef as? DocumentTimelineTrackRef.SpecimenTrackBar)?.slideId
-                        ?: slideId
-                    val refNodeId = nodeRef.referencedNodeId()
-                    if (refSlideId != null && refNodeId != null) {
-                        ElementAnimateInspector(
-                            controller = controller,
-                            slideId = refSlideId,
-                            nodeId = refNodeId,
-                            activeTrackRef = nodeRef,
-                        )
-                    } else {
-                        SelectedTrackInspectorSection(controller = controller, ref = nodeRef)
-                    }
-                }
-                highlightedId != null && slideId != null -> ElementAnimateInspector(
-                    controller = controller,
-                    slideId = slideId,
-                    nodeId = highlightedId,
-                    activeTrackRef = null,
-                )
-                else -> {
-                    DropUnconsumedAddAnimationRequest(controller)
-                    SlideAnimateOverview(controller)
-                }
-            }
-        }
-        is DocumentTimelineSelection.BeatHeader,
-        is DocumentTimelineSelection.TransitionHeader,
-        -> {
+        is AnimateInspectorTarget.Elements -> {
             DropUnconsumedAddAnimationRequest(controller)
-            DocumentMotionStaggerInspector(controller = controller, selection = sel)
+            MultiElementAnimateInspector(controller, t.nodeIds)
         }
-        is DocumentTimelineSelection.Loop -> {
-            val ref = controller.snapshot.trackRefsByTrackId["doc:loop:${sel.loopId}"]
-                as? DocumentTimelineTrackRef.LoopTrackBar ?: return
-            LoopWithElementAnimationsSection(controller = controller, ref = ref)
+        is AnimateInspectorTarget.Element -> key(t.site) {
+            ElementAnimateInspector(
+                controller = controller,
+                slideId = t.slideId,
+                nodeId = t.nodeId,
+                activeTrackRef = t.activeTrackRef,
+            )
         }
-        is DocumentTimelineSelection.Track -> {
-            val ref = controller.snapshot.trackRefsByTrackId[sel.trackId] ?: return
-            when (ref) {
-                is DocumentTimelineTrackRef.SlideBuildTrack -> ElementAnimateInspector(
-                    controller = controller,
-                    slideId = ref.slideId,
-                    nodeId = ref.nodeId,
-                    activeTrackRef = ref,
-                )
-                is DocumentTimelineTrackRef.SpecimenTrackBar -> ElementAnimateInspector(
-                    controller = controller,
-                    slideId = ref.slideId,
-                    nodeId = ref.nodeId,
-                    activeTrackRef = ref,
-                )
-                is DocumentTimelineTrackRef.TransitionTrackBar -> {
-                    DropUnconsumedAddAnimationRequest(controller)
-                    SelectedTrackInspectorSection(
-                        controller = controller,
-                        ref = ref,
-                    )
-                }
-                is DocumentTimelineTrackRef.LoopTrackBar -> LoopWithElementAnimationsSection(
-                    controller = controller,
-                    ref = ref,
-                )
-            }
+        is AnimateInspectorTarget.Track -> key(t.site) {
+            if (t.dropsAddRequest) DropUnconsumedAddAnimationRequest(controller)
+            SelectedTrackInspectorSection(controller = controller, ref = t.ref)
         }
+        is AnimateInspectorTarget.Loop -> key(t.site) { LoopWithElementAnimationsSection(controller = controller, ref = t.ref) }
+        is AnimateInspectorTarget.Header -> {
+            DropUnconsumedAddAnimationRequest(controller)
+            DocumentMotionStaggerInspector(controller = controller, selection = t.selection)
+        }
+        AnimateInspectorTarget.Overview -> {
+            DropUnconsumedAddAnimationRequest(controller)
+            SlideAnimateOverview(controller)
+        }
+        AnimateInspectorTarget.Nothing -> Unit
     }
 }
 
@@ -232,24 +181,12 @@ private fun ElementAnimateInspector(
     nodeId: String,
     activeTrackRef: DocumentTimelineTrackRef?,
 ) {
-    if (activeTrackRef != null) {
-        val plan = when (activeTrackRef) {
-            is DocumentTimelineTrackRef.SlideBuildTrack -> activeTrackRef.trackPlan
-            is DocumentTimelineTrackRef.SpecimenTrackBar -> activeTrackRef.trackPlan
-            else -> null
-        }
-        AnimateInspectorHeader(
-            title = stageNodeName(controller, slideId, nodeId),
-            caption = stageNodeSubtitle(controller, slideId, nodeId),
-            tag = "ciacola-animate-track-header",
-        )
-    } else {
-        AnimateInspectorHeader(
-            title = stageNodeName(controller, slideId, nodeId),
-            caption = stageNodeSubtitle(controller, slideId, nodeId),
-            tag = "ciacola-animate-node-header",
-        )
-    }
+    val header by remember(controller, slideId, nodeId) { derivedStateOf { animateHeaderFacts(controller, slideId, nodeId) } }
+    AnimateInspectorHeader(
+        title = header.title,
+        caption = header.caption,
+        tag = if (activeTrackRef != null) "ciacola-animate-track-header" else "ciacola-animate-node-header",
+    )
 
     ElementAnimationsSection(
         controller = controller,
@@ -267,22 +204,22 @@ private fun ElementAnimationsSection(
     nodeId: String,
     activeTrackRef: DocumentTimelineTrackRef?,
 ) {
-    val doc = controller.store.document
-    val slide = doc.slides.firstOrNull { it.id == slideId }
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, slideId, nodeId)
+    // The facts leave out the builds' delays and times, so a bar drag recomposes nothing here.
+    val facts by remember(controller, slideId, nodeId) { derivedStateOf { elementAnimationsFacts(controller, slideId, nodeId) } }
+    val hasNode = facts.hasNode
     val readOnly = controller.store.isReadOnly
 
     var headerAddMenuOpen by remember(slideId, nodeId) { mutableStateOf(false) }
     var emptyAddMenuOpen by remember(slideId, nodeId) { mutableStateOf(false) }
     LaunchedEffect(controller, controller.addAnimationMenuRequestNonce, controller.pendingAddAnimationMenuRequest, slideId, nodeId) {
         if (controller.pendingAddAnimationMenuRequest && controller.consumeAddAnimationMenuRequest()) {
-            if (!readOnly && node != null) {
+            if (!readOnly && hasNode) {
                 headerAddMenuOpen = true
             }
         }
     }
 
-    val builds = node?.builds.orEmpty()
+    val rows = facts.rows
     InspectorSection(
         title = "Animations",
         testTag = "ciacola-animate-animations",
@@ -291,21 +228,21 @@ private fun ElementAnimationsSection(
                 IconActionButton(
                     key = AllIconsKeys.General.Add,
                     contentDescription = "Add animation",
-                    enabled = !readOnly && node != null,
+                    enabled = !readOnly && hasNode,
                     onClick = { headerAddMenuOpen = !headerAddMenuOpen },
                     modifier = Modifier.testTag("ciacola-animate-add-button").clipDisabledFilter(),
                     tooltip = {
                         ShortcutTooltipContent("Add animation", shortcutText(StageEditingShortcuts.AddAnimation))
                     },
                 )
-                if (headerAddMenuOpen && node != null) {
+                if (headerAddMenuOpen && hasNode) {
                     AddAnimationPopupMenu(
                         controller = controller,
                         slideId = slideId,
                         nodeId = nodeId,
-                        nodeKind = node.kind,
-                        nodeOpacity = node.opacity,
-                        beatCount = slide?.beats?.size ?: 1,
+                        nodeKind = facts.nodeKind,
+                        nodeOpacity = facts.nodeOpacity,
+                        beatCount = facts.beatCount,
                         horizontalAlignment = Alignment.End,
                         onDismiss = { headerAddMenuOpen = false },
                     )
@@ -313,7 +250,7 @@ private fun ElementAnimationsSection(
             }
         },
     ) {
-        if (builds.isEmpty() && activeTrackRef == null) {
+        if (rows.isEmpty() && activeTrackRef == null) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -325,19 +262,19 @@ private fun ElementAnimationsSection(
                     Box {
                         DefaultButton(
                             onClick = { emptyAddMenuOpen = !emptyAddMenuOpen },
-                            enabled = !readOnly && node != null,
+                            enabled = !readOnly && hasNode,
                             modifier = Modifier.testTag("ciacola-animate-add-empty-button"),
                         ) {
                             Text("Add Animation…")
                         }
-                        if (emptyAddMenuOpen && node != null) {
+                        if (emptyAddMenuOpen && hasNode) {
                             AddAnimationPopupMenu(
                                 controller = controller,
                                 slideId = slideId,
                                 nodeId = nodeId,
-                                nodeKind = node.kind,
-                                nodeOpacity = node.opacity,
-                                beatCount = slide?.beats?.size ?: 1,
+                                nodeKind = facts.nodeKind,
+                                nodeOpacity = facts.nodeOpacity,
+                                beatCount = facts.beatCount,
                                 horizontalAlignment = Alignment.Start,
                                 onDismiss = { emptyAddMenuOpen = false },
                             )
@@ -346,12 +283,12 @@ private fun ElementAnimationsSection(
                 }
                 BuildClipboardRow(controller)
             }
-        } else if (builds.isNotEmpty()) {
+        } else if (rows.isNotEmpty()) {
             ElementBuildsList(
                 controller = controller,
                 slideId = slideId,
                 nodeId = nodeId,
-                builds = builds,
+                rows = rows,
                 activeBuildIndex = (activeTrackRef as? DocumentTimelineTrackRef.SlideBuildTrack)?.buildIndex,
                 readOnly = readOnly,
             )
@@ -363,17 +300,13 @@ private fun ElementAnimationsSection(
             controller = controller,
             ref = activeTrackRef,
             showHeader = false,
-            showMorphPhases = node?.text == null,
+            showMorphPhases = !facts.hasText,
         )
     }
     // A text node's Morph section shows with or without an animation, and holds its morph phases (#596).
-    if (node?.text != null) TextMorphInspectorSection(controller, slideId, nodeId, activeTrackRef)
+    if (facts.hasText) TextMorphInspectorSection(controller, slideId, nodeId, activeTrackRef)
 
-    val outgoingTransition = DocumentTimelineSelectionSupport.outgoingTransitionForNode(
-        snapshot = controller.snapshot,
-        slideId = slideId,
-        nodeId = nodeId,
-    )
+    val outgoingTransition = facts.transitionLink
     if (outgoingTransition != null) {
         Row(
             modifier = Modifier
@@ -383,7 +316,7 @@ private fun ElementAnimationsSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Link(
-                text = "Also moves in Slide ${outgoingTransition.fromSceneIndex + 1} → ${outgoingTransition.toSceneIndex + 1} · ${TimelineDisplayNames.transitionTypeName(outgoingTransition.transitionSpec.type)}",
+                text = outgoingTransition.text,
                 onClick = {
                     controller.selectTransitionHeader(
                         fromSlideId = outgoingTransition.fromSlideId,
@@ -417,7 +350,7 @@ private fun ElementBuildsList(
     controller: DocumentTimelineController,
     slideId: String,
     nodeId: String,
-    builds: List<Build>,
+    rows: List<AnimationRowFacts>,
     activeBuildIndex: Int?,
     readOnly: Boolean,
 ) {
@@ -427,7 +360,7 @@ private fun ElementBuildsList(
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val focusRingColor = rememberAccessibleFocusRingColor()
-        for ((idx, build) in builds.withIndex()) {
+        for ((idx, row) in rows.withIndex()) {
             val isSelected = idx == activeBuildIndex
             val rowInteraction = remember(slideId, nodeId, idx) { MutableInteractionSource() }
             val rowHovered by rowInteraction.collectIsHoveredAsState()
@@ -448,11 +381,9 @@ private fun ElementBuildsList(
             val rowContentColor = listStyle.colors.contentFor(itemState).value
             val cornerSize = listStyle.metrics.selectionBackgroundCornerSize
             val itemShape = RoundedCornerShape(cornerSize)
-            val matchingTrack = controller.snapshot.trackRefsByTrackId.values
-                .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
-                .firstOrNull { it.slideId == slideId && it.nodeId == nodeId && it.buildIndex == idx }
-            val canMoveUp = idx > 0 && builds[idx - 1].beat == build.beat
-            val canMoveDown = idx < builds.lastIndex && builds[idx + 1].beat == build.beat
+            val matchingTrackId = row.trackId
+            val canMoveUp = row.canMoveUp
+            val canMoveDown = row.canMoveDown
             var rowMenuOpen by remember(slideId, nodeId, idx) { mutableStateOf(false) }
             Row(
                 modifier = Modifier
@@ -468,9 +399,9 @@ private fun ElementBuildsList(
                     .clickable(
                         interactionSource = rowInteraction,
                         indication = null,
-                        enabled = matchingTrack != null,
+                        enabled = matchingTrackId != null,
                     ) {
-                        matchingTrack?.let { controller.selectTrack(it.trackId) }
+                        matchingTrackId?.let { controller.selectTrack(it) }
                     }
                     .semantics { selected = isSelected }
                     .padding(listStyle.metrics.innerPadding)
@@ -479,7 +410,7 @@ private fun ElementBuildsList(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = animationRowLabel(builds, idx, matchingTrack?.trackPlan?.durationMs),
+                    text = row.label,
                     style = studioLabelStyle().copy(
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     ),
@@ -488,7 +419,7 @@ private fun ElementBuildsList(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if ((builds[idx] as? Build.Emphasis)?.autoReverse == true) {
+                if (row.autoReverse) {
                     TimelineAutoReverseIcon(testTag = "ciacola-animate-build-row-autoreverse-$idx")
                 }
                 // Removing is a first-class row action, not only an item in the "…" menu; the
@@ -847,22 +778,13 @@ private fun SelectedTrackInspectorSection(
         is DocumentTimelineTrackRef.TransitionTrackBar -> ref.trackPlan
         is DocumentTimelineTrackRef.LoopTrackBar -> null
     } ?: return
-    val row = controller.snapshot.snapshot.tracks.firstOrNull { it.trackId == ref.trackId }
-    val isManualNode = hasManualStaggerOverride(controller.store.document, ref)
-    val nodeName = row?.label ?: TimelineDisplayNames.humanizeId(plan.nodeId)
+    // What the sections show beside the ref, in one derived read: a bar drag leaves it equal.
+    val facts by remember(controller, ref) { derivedStateOf { selectedTrackFacts(controller, ref, plan.nodeId) } }
+    val isManualNode = facts.isManualNode
+    val nodeName = facts.nodeName
 
     if (showHeader) {
-        val trackSlideId = when (ref) {
-            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.slideId
-            is DocumentTimelineTrackRef.SpecimenTrackBar -> ref.slideId
-            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.fromSlideId
-            is DocumentTimelineTrackRef.LoopTrackBar -> null
-        }
-        AnimateInspectorHeader(
-            title = trackSlideId?.let { stageNodeName(controller, it, plan.nodeId) } ?: nodeName,
-            caption = trackSlideId?.let { stageNodeSubtitle(controller, it, plan.nodeId) } ?: row?.blocks?.firstOrNull()?.label,
-            tag = "ciacola-animate-track-header",
-        )
+        AnimateInspectorHeader(title = facts.header.title, caption = facts.header.caption, tag = "ciacola-animate-track-header")
     }
 
     val resetManual: () -> Unit = {
@@ -893,7 +815,7 @@ private fun SelectedTrackInspectorSection(
     val moveElement = ref.magicMoveElement()
     if (moveElement != null) MagicMoveElementSection(controller, moveElement)
     // An unmatched element edits its own exit or enter: effect, direction, timing and stagger offset.
-    val unmatched = ref.magicMoveUnmatchedElement(controller.store.document)
+    val unmatched = facts.unmatched
     if (unmatched != null) MagicMoveUnmatchedSection(controller, unmatched)
     if (moveElement == null && unmatched == null) InspectorSection(
         title = "Timing",
@@ -943,24 +865,8 @@ private fun SelectedTrackInspectorSection(
                 )
             }
         }
-        if (ref is DocumentTimelineTrackRef.TransitionTrackBar) {
-            val sharedPhase = DocumentTimelineMutationSupport.phaseForTransitionKind(ref.trackPlan.kind)
-            if (sharedPhase != null) {
-                val sharedCount = controller.snapshot.trackRefsByTrackId.values
-                    .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
-                    .count { other ->
-                        other.fromSlideId == ref.fromSlideId && other.toSlideId == ref.toSlideId &&
-                            DocumentTimelineMutationSupport.phaseForTransitionKind(other.trackPlan.kind) == sharedPhase
-                    }
-                // "Shared by 1 element" is not sharing: the note appears only with others (#174).
-                if (sharedCount > 1) {
-                    Text(
-                        text = "${sharedPhase.name} duration is shared by $sharedCount elements",
-                        style = studioCaptionStyle(),
-                        color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f),
-                    )
-                }
-            }
+        facts.sharedPhaseNote?.let { note ->
+            Text(text = note, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
         }
         if (isManualNode) {
             Row(
@@ -995,8 +901,7 @@ private fun SelectedTrackInspectorSection(
         BuildPathInspectorSection(controller = controller, ref = ref)
     }
 
-    val fragmentSlots = controller.fragmentSlotsFor(ref)
-    if (fragmentSlots.isNotEmpty() || controller.currentTextMorphSpec(ref) != null) {
+    if (facts.showsFragments) {
         IntraTextFragmentStaggerEditor(controller = controller, trackRef = ref, showMorphPhases = showMorphPhases)
     }
 }

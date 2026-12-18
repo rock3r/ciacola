@@ -92,10 +92,12 @@ internal fun BuildColorListInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
-    val doc = controller.store.document
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return
+    // The node without its builds' delays, so a bar drag recomposes nothing here. Only a colour
+    // list effect reads the document itself, for its swatches.
+    val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     val spec = ColorListEdits.specFor(build) ?: return
+    val doc = controller.store.document
     val entries = ColorListEdits.entriesOf(build, spec)
     val enabled = !controller.store.isReadOnly && LocalInspectorEnabled.current
     val isSet = spec.name in BuildEffectEdits.argsOf(build)

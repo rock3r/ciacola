@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -195,15 +196,9 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
 @Composable
 internal fun BuildClipboardRow(controller: DocumentTimelineController) {
     var report by remember { mutableStateOf<String?>(null) }
-    val copied = controller.copiedBuilds
-    val inspected = controller.inspectedNode()
-    val inspectedNode = inspected?.let { (slideId, nodeId) ->
-        DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
-    }
-    val hasCopyableBuilds = inspected != null && inspectedNode != null &&
-        DocumentTimelineBuildClipboard.copy(inspected.first, inspectedNode) != null
-    val canPaste = copied != null && inspected != null && !controller.store.isReadOnly &&
-        inspected != (copied.sourceSlideId to copied.sourceNodeId)
+    // One derived read: a bar drag changes neither answer, so it recomposes nothing here.
+    val facts by remember(controller) { derivedStateOf { buildClipboardFacts(controller) } }
+    val (hasCopyableBuilds, canPaste, holding) = facts
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -231,8 +226,28 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
             enabled = canPaste,
         )
     }
-    val caption = report ?: copied?.let { "Holding ${it.builds.size} animations from ${stageNodeName(controller, it.sourceSlideId, it.sourceNodeId)} (${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)." }
+    val caption = report ?: holding
     if (caption != null) {
         Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
     }
+}
+
+/** What the clipboard row shows: whether Copy and Paste are enabled, and what it holds. */
+private data class BuildClipboardFacts(val canCopy: Boolean, val canPaste: Boolean, val holding: String?)
+
+private fun buildClipboardFacts(controller: DocumentTimelineController): BuildClipboardFacts {
+    val copied = controller.copiedBuilds
+    val inspected = controller.inspectedNode()
+    val inspectedNode = inspected?.let { (slideId, nodeId) ->
+        DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, slideId, nodeId)
+    }
+    val canCopy = inspected != null && inspectedNode != null &&
+        DocumentTimelineBuildClipboard.copy(inspected.first, inspectedNode) != null
+    val canPaste = copied != null && inspected != null && !controller.store.isReadOnly &&
+        inspected != (copied.sourceSlideId to copied.sourceNodeId)
+    val holding = copied?.let {
+        "Holding ${it.builds.size} animations from ${stageNodeName(controller, it.sourceSlideId, it.sourceNodeId)} " +
+            "(${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)."
+    }
+    return BuildClipboardFacts(canCopy, canPaste, holding)
 }

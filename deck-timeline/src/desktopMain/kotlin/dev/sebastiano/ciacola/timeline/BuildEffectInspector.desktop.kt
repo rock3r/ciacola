@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -62,7 +63,8 @@ import org.jetbrains.jewel.ui.icon.IconKey
  */
 @Composable
 internal fun BuildEffectInspectorSection(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack) {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
+    // The node without its builds' delays: a bar drag that changes the delay recomposes nothing here.
+    val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
     if (build is Build.Change) {
         BuildChangeInspectorSection(controller, ref, node, build)
@@ -308,13 +310,16 @@ private fun EffectPickerField(
         if (open) {
             // Axis effects need every face the text draws in at this build to have the axis. A
             // Change is checked as the element is before it, because the new effect replaces it.
+            // The node and build as they are now: [node] and [build] can hold delays from before a drag.
             val doc = controller.store.document
+            val liveNode = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: node
+            val liveBuild = liveNode.builds.getOrNull(ref.buildIndex) ?: build
             val themeName = controller.activeThemeName
-            val unavailable = remember(doc, themeName, node, ref.buildIndex, controller.fontAxisCatalog) {
+            val unavailable = remember(doc, themeName, liveNode, ref.buildIndex, controller.fontAxisCatalog) {
                 EffectAvailability.reasons(
                     doc = doc,
                     themeName = themeName,
-                    node = EffectAvailability.nodeForPicker(node, ref.buildIndex),
+                    node = EffectAvailability.nodeForPicker(liveNode, ref.buildIndex),
                     effects = controller.effects.all,
                     catalog = controller.fontAxisCatalog,
                 )
@@ -333,7 +338,7 @@ private fun EffectPickerField(
                 },
                 onDismiss = { open = false },
                 unavailableReason = { _, decl -> unavailable[decl.id] },
-                previewBy = BuildEffectEdits.byOf(build),
+                previewBy = BuildEffectEdits.byOf(liveBuild),
                 footer = onTurnIntoChange?.let { turn ->
                     {
                         // A Change is not an effect, so it is offered beside the list, as in the add menu.
@@ -348,7 +353,7 @@ private fun EffectPickerField(
                     }
                 },
                 stagePreview = { entry ->
-                    val next = BuildEffectEdits.withEffect(build, entry.kind, entry.declaration, node)
+                    val next = BuildEffectEdits.withEffect(liveBuild, entry.kind, entry.declaration, liveNode)
                     StageEffectPreview(ref.slideId, ref.nodeId, ref.buildIndex, next, stageSweepMs(next))
                 },
             )
@@ -398,12 +403,11 @@ private const val MAX_SEGMENTS = 4
  */
 @Composable
 private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack) {
-    val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return
-    val current = BuildStartEdits.startOf(slide, ref.nodeId, ref.buildIndex) ?: return
-    val available = BuildStartEdits.available(slide, ref.nodeId, ref.buildIndex)
-    val build = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)
-        ?.builds?.getOrNull(ref.buildIndex)
-    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedOffsetMs(ref, build))
+    // One derived read of the slide: a bar drag recomposes the row only when what it shows changes.
+    val facts by remember(controller, ref) {
+        derivedStateOf { buildStartFacts(controller, ref) }
+    }
+    val (current, available, autoWaitMs) = facts ?: return
     val options = if (current == BuildStart.WithSlide) listOf(BuildStart.WithSlide) else STARTS
     InspectorRow("Start", labelStyle = studioLabelStyle()) {
         CompositionLocalProvider(LocalInspectorEnabled provides (LocalInspectorEnabled.current && current != BuildStart.WithSlide)) {
@@ -428,14 +432,23 @@ private fun BuildStartRow(controller: DocumentTimelineController, ref: DocumentT
                     BuildStartEdits.setStart(doc, ref.slideId, ref.nodeId, ref.buildIndex, start)
                 }
                 if (applied) {
-                    controller.snapshot.trackRefsByTrackId.values
-                        .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
-                        .firstOrNull { it.slideId == ref.slideId && it.nodeId == ref.nodeId && it.buildIndex == index }
-                        ?.let { controller.selectTrack(it.trackId) }
+                    liveBuildTrackRef(controller, ref.slideId, ref.nodeId, index)?.let { controller.selectTrack(it.trackId) }
                 }
             }
         }
     }
+}
+
+/** What the Start row shows: the build's start, the starts it can take, and an auto-advance wait. */
+private data class BuildStartFacts(val current: BuildStart, val available: Set<BuildStart>, val autoWaitMs: Int?)
+
+private fun buildStartFacts(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack): BuildStartFacts? {
+    val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return null
+    val current = BuildStartEdits.startOf(slide, ref.nodeId, ref.buildIndex) ?: return null
+    val available = BuildStartEdits.available(slide, ref.nodeId, ref.buildIndex)
+    val build = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)?.builds?.getOrNull(ref.buildIndex)
+    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedOffsetMs(controller.liveRefOf(ref), build))
+    return BuildStartFacts(current, available, autoWaitMs)
 }
 
 /**
@@ -452,16 +465,16 @@ internal fun BuildDelayField(
     labelWidth: Dp = InspectorRowDefaults.LabelWidth,
     leading: (@Composable () -> Unit)? = InspectorRowDefaults.EmptyLeading,
 ) {
-    val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId) ?: return
-    val build = node.builds.getOrNull(ref.buildIndex) ?: return
-    val slide = controller.store.document.slides.firstOrNull { it.id == ref.slideId } ?: return
-    val inheritedMs = inheritedOffsetMs(ref, build)
-    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedMs)
+    // The one field a bar drag changes. It reads the live document and plan, so it alone recomposes.
+    val facts by remember(controller, ref) {
+        derivedStateOf { buildDelayFacts(controller, ref) }
+    }
+    val (delayMs, inheritedMs, autoWaitMs) = facts ?: return
     InspectorNumberField(
         label = "Delay",
         labelWidth = labelWidth,
         leading = leading,
-        value = autoWaitMs ?: build.delayMs ?: 0,
+        value = autoWaitMs ?: delayMs,
         tag = "track-delay",
         editTarget = ref.trackId,
         onValueChange = { v, g ->
@@ -481,12 +494,24 @@ internal fun BuildDelayField(
     )
 }
 
+/** What the Delay field shows and edits: the build's delay, the offset the plan adds, and an auto-advance wait. */
+private data class BuildDelayFacts(val delayMs: Int, val inheritedMs: Int, val autoWaitMs: Int?)
+
+private fun buildDelayFacts(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.SlideBuildTrack): BuildDelayFacts? {
+    val doc = controller.store.document
+    val build = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId)?.builds?.getOrNull(ref.buildIndex) ?: return null
+    val slide = doc.slides.firstOrNull { it.id == ref.slideId } ?: return null
+    val inheritedMs = inheritedOffsetMs(controller.liveRefOf(ref), build)
+    val autoWaitMs = BuildStartEdits.autoAdvanceWaitMs(slide, ref.nodeId, ref.buildIndex, inheritedMs)
+    return BuildDelayFacts(build.delayMs ?: 0, inheritedMs, autoWaitMs)
+}
+
 /**
  * The phase and stagger offsets the planner adds on top of [build]'s own `delayMs` (its planned start
  * minus that delay), so an auto-advance wait shows when the build really starts.
  */
-private fun inheritedOffsetMs(ref: DocumentTimelineTrackRef.SlideBuildTrack, build: Build?): Int =
-    (ref.trackPlan.startMs - (build?.delayMs ?: 0)).coerceAtLeast(0)
+private fun inheritedOffsetMs(ref: DocumentTimelineTrackRef.SlideBuildTrack?, build: Build?): Int =
+    ((ref?.trackPlan?.startMs ?: 0) - (build?.delayMs ?: 0)).coerceAtLeast(0)
 
 private val STARTS = listOf(BuildStart.OnClick, BuildStart.WithPrevious, BuildStart.AfterPrevious)
 
@@ -501,12 +526,14 @@ private class BuildArgEditor(
         }
     }
 
-    private fun currentArgs(): Map<String, JsonElement> {
+    // The build's arguments, in a derived state: a row reads them in composition, and a bar drag
+    // that changes only the build's delay leaves them equal, so it recomposes no row.
+    private val currentArgs = derivedStateOf {
         val node = DocumentTimelineMutationSupport.findNodeOnSlide(controller.store.document, ref.slideId, ref.nodeId)
-        return node?.builds?.getOrNull(ref.buildIndex)?.let(BuildEffectEdits::displayArgsOf).orEmpty()
+        node?.builds?.getOrNull(ref.buildIndex)?.let(BuildEffectEdits::displayArgsOf).orEmpty()
     }
 
-    override fun isModified(name: String) = name in currentArgs()
+    override fun isModified(name: String) = name in currentArgs.value
     override fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean) = set(spec.name, JsonPrimitive(value.toDouble()), inGesture)
     override fun setInt(spec: ParamSpec.IntParam, value: Int, inGesture: Boolean) = set(spec.name, JsonPrimitive(value), inGesture)
     override fun setBoolean(spec: ParamSpec.BooleanParam, value: Boolean) = set(spec.name, JsonPrimitive(value))
