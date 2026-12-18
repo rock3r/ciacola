@@ -27,7 +27,7 @@ data class PairFontsOptions(
  * The state of the Pair Fonts sheet, with no UI in it.
  *
  * [families] holds the font that each role's dropdown shows. The roles in [locked] keep their font;
- * the engine suggests the others. At most [MAX_LOCKS] roles can be locked, so at least one role is
+ * the engine suggests the others, and an open role shows the selected pairing's font ([showingKit]). At most [MAX_LOCKS] roles can be locked, so at least one role is
  * always open. [history] holds the companions that earlier rounds showed, so Shuffle never shows
  * them again. Every change to the locks or to the style range starts a new history.
  */
@@ -91,6 +91,16 @@ data class PairFontsState(
             (history.shownFor(role) + added[role].orEmpty()).distinct()
         }.filterValues { it.isNotEmpty() }
         return copy(history = PairingHistory(shownByRole, history.rounds + 1), selected = 0)
+    }
+
+    /**
+     * Shows the selected pairing in the role dropdowns: every open role takes its font from
+     * [kitFamilies]; the locked roles keep theirs. It keeps the suggestions, the history and the
+     * selection, so the bar always names what `Use pairing` will apply.
+     */
+    fun showingKit(kitFamilies: Map<FontRole, String>): PairFontsState {
+        val next = families + kitFamilies.filterKeys { it !in locked }
+        return if (next == families) this else copy(families = next)
     }
 
     /** Selects kit [index]. */

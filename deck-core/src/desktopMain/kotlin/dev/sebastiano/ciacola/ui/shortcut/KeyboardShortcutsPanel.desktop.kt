@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -83,7 +85,7 @@ fun KeyboardShortcutsPanel(
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 16.dp)) {
                     for ((context, group) in groups) {
                         item(key = "header-$context", contentType = "shortcut-group-header") {
-                            GroupHeader(context, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
+                            GroupHeader(context, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp).semantics { heading() })
                         }
                         items(group, key = { "row-$context-${it.title}" }, contentType = { "shortcut-row" }) { row -> ShortcutRow(row) }
                     }

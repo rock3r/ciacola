@@ -171,6 +171,7 @@ private fun TintColorRow(
                 }
                 // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::commitText)
+                .semantics { contentDescription = "$label hex" }
                 .testTag("ciacola-$tag-field"),
         )
         if (value != null && enabled) {

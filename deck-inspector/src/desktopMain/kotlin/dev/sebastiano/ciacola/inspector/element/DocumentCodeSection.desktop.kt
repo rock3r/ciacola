@@ -12,6 +12,8 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -190,6 +192,7 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, nod
             .saveEditShortcut { edit.commit() }
             // Esc reverts the edit.
             .shortcut(StudioActions.Cancel) { edit.revert() }
+            .semantics { contentDescription = "Code" }
             .testTag("ciacola-doc-code-source"),
     )
 }
@@ -226,6 +229,7 @@ private fun HighlightLinesField(
             .elementTextEdit(edit, controller)
             // Enter writes the lines; the field owns it ahead of the stage and timeline keys.
             .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
+            .semantics { contentDescription = "Highlighted lines" }
             .testTag("ciacola-doc-code-highlight"),
     )
 }

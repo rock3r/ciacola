@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.bnorm.storyboard.easel.LocalStageViewportHairline
+import dev.bnorm.storyboard.easel.LocalStageViewportHairlineColor
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
@@ -115,6 +116,7 @@ class StudioShellInteractionTest {
         lateinit var workspace: StudioWorkspaceController
         var hairline: Boolean? = null
         var pasteboard: Color? = null
+        var hairlineColor: Color? = null
         var panel: Color? = null
         val stageFocus = FocusRequester()
         setContent {
@@ -137,6 +139,7 @@ class StudioShellInteractionTest {
                         StudioShell(workspace = workspace, appBar = {}, themeSheet = {}) {
                             hairline = LocalStageViewportHairline.current
                             pasteboard = LocalStagePasteboardColor.current
+                            hairlineColor = LocalStageViewportHairlineColor.current
                             panel = JewelTheme.globalColors.panelBackground
                             Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("fake-stage"))
                         }
@@ -147,6 +150,11 @@ class StudioShellInteractionTest {
         waitForIdle()
         assertEquals(true, hairline, "Edit keeps the stage hairline as an authoring aid")
         assertEquals(panel, pasteboard, "Edit sets the pasteboard apart from the slide with the panel colour")
+        runOnIdle { workspace.switchMode(StudioMode.Review) }
+        waitForIdle()
+        assertEquals(true, hairline, "Review keeps the stage hairline, so the slide edge shows on a matching canvas")
+        assertEquals(null, hairlineColor, "Review draws the hairline in its resting colour, the same as Edit")
+        assertEquals(null, pasteboard, "Review keeps the deck background around the slide")
         runOnIdle { workspace.switchMode(StudioMode.Present) }
         waitForIdle()
         assertEquals(false, hairline, "Present never frames the slide with a hairline")
@@ -178,6 +186,7 @@ class StudioShellInteractionTest {
         assertEquals("Ctrl+K", quickJumpShortcutLabel("Windows 11"))
         assertEquals(Color.Black, studioShellBackground(chromeVisible = false, panelBackground = Color.Gray))
         assertEquals(Color.Gray, studioShellBackground(chromeVisible = true, panelBackground = Color.Gray))
+        assertEquals(listOf(true, true, false), listOf(StudioMode.Edit, StudioMode.Review, StudioMode.Present).map(::studioStageHairlineVisible))
     }
 
     @Test

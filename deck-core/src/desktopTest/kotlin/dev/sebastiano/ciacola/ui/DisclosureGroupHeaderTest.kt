@@ -47,6 +47,8 @@ class DisclosureGroupHeaderTest {
             fun config() = header.fetchSemanticsNode().config
             assertEquals(Role.Button, config()[SemanticsProperties.Role])
             assertEquals("Collapsed", config()[SemanticsProperties.StateDescription])
+            // A section title is a heading, so screen readers list it with the other headings.
+            assertTrue(SemanticsProperties.Heading in config(), "the header is a heading")
             onNodeWithTag("chevron", useUnmergedTree = true).assertExists()
             // The chevron is an icon, not a ▸ or ▾ text glyph.
             for (glyph in listOf("▸", "▾", "▶", "▼")) {

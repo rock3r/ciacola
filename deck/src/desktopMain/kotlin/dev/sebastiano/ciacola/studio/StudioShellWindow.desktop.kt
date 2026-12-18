@@ -299,9 +299,10 @@ internal fun StudioShell(
                     )
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    // The stage hairline and the panel-coloured pasteboard are authoring aids: Edit only,
-                    // never in Review or Present. Present letterboxes the slide in black, like a
-                    // projector, instead of in the deck background.
+                    // The panel-coloured pasteboard is an authoring aid for Edit only. The stage hairline shows
+                    // in Edit and Review, so the slide edge stays visible when the slide background matches
+                    // the canvas around it. Present never draws it, and letterboxes the slide in black,
+                    // like a projector, instead of in the deck background.
                     val editing = workspace.mode == StudioMode.Edit
                     val pasteboard = when (workspace.mode) {
                         StudioMode.Present -> Color.Black
@@ -314,7 +315,7 @@ internal fun StudioShell(
                     // The focus region tracker is snapshot state, so the cue follows focus as it moves.
                     val stageFocused = editing && StudioFocusRegion.Stage in workspace.focusRegions.focusedRegions
                     CompositionLocalProvider(
-                        LocalStageViewportHairline provides editing,
+                        LocalStageViewportHairline provides studioStageHairlineVisible(workspace.mode),
                         LocalStageViewportHairlineColor provides stageFocusColor.takeIf { stageFocused },
                         LocalStagePasteboardColor provides pasteboard,
                     ) {
@@ -395,6 +396,12 @@ private fun Modifier.measureShellWidth(workspace: StudioWorkspaceController): Mo
     val placeable = measurable.measure(constraints)
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
+
+/**
+ * Whether the stage draws its 1dp hairline in [mode]: in Edit and Review, never in Present. Both modes use
+ * the same hairline colour, so the slide edge reads the same in both.
+ */
+fun studioStageHairlineVisible(mode: StudioMode): Boolean = mode != StudioMode.Present
 
 /** Shell background: the chrome panel colour while authoring, black while presenting. */
 fun studioShellBackground(chromeVisible: Boolean, panelBackground: Color): Color =

@@ -41,6 +41,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -390,6 +392,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                     text = "Slide comments (${store.comments.size})",
                     modifier = Modifier
                         .fillMaxWidth()
+                        .semantics { heading() }
                         .padding(start = InspectorTokens.SectionHorizontalPadding, end = InspectorTokens.SectionHorizontalPadding, top = 8.dp, bottom = 4.dp),
                 )
             }

@@ -51,7 +51,8 @@ import org.junit.Rule
  * The Pair Fonts and Browse Google Fonts sheets (#39) in the full Studio window, on the sample
  * deck, in the dark and the light chrome.
  *
- * Pair Fonts opens from Deck Theme → Type → Font. Locking Body makes every suggestion keep it,
+ * Pair Fonts opens from Deck Theme → Type → Font. The open roles' dropdowns show the selected pairing.
+ * Locking Body makes every suggestion keep it,
  * Shuffle shows new companions, and Use pairing sets the theme's Display, Body and Code fonts in
  * one undo step. Browse Google Fonts opens from Design → Text → Font: the search and the category
  * strip narrow the list, a failed download shows an inline message, Add embeds the family and sets
@@ -216,22 +217,25 @@ class FontSheetsSpectreTest {
                 assertTrue(first.all { deckFamilies.getValue(FontRole.Display) in it }, "every pairing keeps the locked Display font: $first")
                 awaitPreviews()
                 captureDialog(sheet, "pair-fonts-$theme-1-open")
+                // The open roles' dropdowns show the selected pairing, the same fonts the audition names.
+                val shown = auditionFamilies()
+                for (role in listOf(FontRole.Body, FontRole.Code)) {
+                    automator.waitUntil(description = "the ${role.name} dropdown shows ${shown.getValue(role)}", timeout = 5.seconds) {
+                        roleDropdownText(role)?.contains(shown.getValue(role)) == true
+                    }
+                }
+                assertTrue(roleDropdownText(FontRole.Display)?.contains(deckFamilies.getValue(FontRole.Display)) == true, "the locked Display role keeps its font")
                 assertKitsDrawTheirFonts(sheet, first, fake)
-                val candidateBody = kitBands(sheet, BODY_BAND).first()
 
-                // Locking Body changes the suggestions at once: each keeps the deck's Body font.
+                // Locking Body keeps the font its dropdown shows and changes the suggestions at once: each keeps it.
+                val body = shown.getValue(FontRole.Body)
                 clickNode(sheet, FontSheetTags.PAIR_LOCK + "body")
-                val body = deckFamilies.getValue(FontRole.Body)
+                assertEquals(ToggleableState.On, automator.waitForNode(tag = FontSheetTags.PAIR_LOCK + "body", timeout = 5.seconds).toggleableState)
                 automator.waitUntil(description = "every pairing keeps $body", timeout = 20.seconds) {
                     kitDescriptions().let { kits -> kits.size == 4 && kits.all { body in it } }
                 }
                 awaitPreviews()
-                // The first kit's body line now uses the deck's own font, so it no longer matches the candidate's.
-                if (first.first().split(" · ").getOrNull(1)?.let(fake::fileOf) != null) {
-                    val change = difference(candidateBody, kitBands(sheet, BODY_BAND).first())
-                    println("FONT_SHEETS_DIFF body candidate / $body: ${"%.3f".format(change)}")
-                    assertTrue(change > MIN_DIFFERENCE, "locking Body redraws the body line in $body (difference $change)")
-                }
+                assertTrue(roleDropdownText(FontRole.Body)?.contains(body) == true, "the locked Body dropdown keeps $body")
                 assertTrue(automator.waitForNode(tag = FontSheetTags.PAIR_LOCK + "code", timeout = 2.seconds).isDisabled, "a third lock is off")
 
                 // Shuffle shows four new pairings.
@@ -406,6 +410,12 @@ class FontSheetsSpectreTest {
     private suspend fun QaStudio.awaitPreviews() {
         delay(1500)
         settle()
+    }
+
+    /** The text of [role]'s dropdown in the Pair Fonts bar. */
+    private fun QaStudio.roleDropdownText(role: FontRole): String? {
+        val tag = FontSheetTags.PAIR_FAMILY + role.name.lowercase()
+        return automator.findOneByTestTag(tag)?.text
     }
 
     /** The Display, Body and Code fonts the audition names. */

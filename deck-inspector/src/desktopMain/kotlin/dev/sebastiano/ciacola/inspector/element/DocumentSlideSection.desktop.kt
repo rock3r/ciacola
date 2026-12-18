@@ -133,6 +133,7 @@ private fun SlideTitleRow(controller: DocumentElementInspectorController, slide:
                     .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
                     // Esc puts the saved title back.
                     .shortcut(StudioActions.Cancel) { edit.revert() }
+                    .semantics { contentDescription = "Slide title" }
                     .testTag("ciacola-doc-slide-title"),
             )
         }
@@ -273,6 +274,7 @@ private fun ImageRows(
                 .elementTextEdit(edit, controller)
                 .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter))) { edit.commit() }
                 .shortcut(StudioActions.Cancel) { edit.revert() }
+                .semantics { contentDescription = "Background image source" }
                 .testTag("ciacola-doc-slide-image-src"),
         )
     }

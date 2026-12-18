@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -437,7 +438,7 @@ private fun <T> PreviewList(
             // Content types keep header slots and row slots apart when the list scrolls (#235).
             item(key = "header-${group.key}", contentType = PreviewHeaderContentType) {
                 Box(Modifier.fillMaxWidth().height(HEADER_HEIGHT), contentAlignment = Alignment.BottomStart) {
-                    GroupHeader(text = group.label, modifier = Modifier.fillMaxWidth().testTag(group.tag))
+                    GroupHeader(text = group.label, modifier = Modifier.fillMaxWidth().semantics { heading() }.testTag(group.tag))
                 }
             }
             items(group.items, key = { it.key }, contentType = { PreviewRowContentType }) { item ->
