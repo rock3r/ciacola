@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,23 +28,30 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
+import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
@@ -99,9 +107,10 @@ internal fun IssuesAppBarEntry(
     visible: Boolean = true,
     /**
      * Whether the Insights options popup is open. The App Bar passes one state to both forms of the
-     * entry, so the popup stays open when the entry gains or loses its counts.
+     * entry and shows the popup itself with [InsightsOptionsPopupHost], anchored through [anchor].
      */
-    popupState: MutableState<Boolean> = remember { mutableStateOf(false) },
+    popupState: MutableState<Boolean>,
+    anchor: InsightsOptionsAnchor,
 ) {
     var popupExpanded by popupState
     val level = model.insightsLevel
@@ -127,69 +136,168 @@ internal fun IssuesAppBarEntry(
         // The App Bar composes this entry twice (with and without labels) and places one: only the
         // placed one opens the popup.
         AppBarOpenRequests(AppBarItem.InsightsOptions) { if (visible) popupExpanded = true }
-        Box {
-            val description = "Insights options"
-            IconActionButton(
-                key = AllIconsKeys.General.ChevronDown,
-                contentDescription = description,
-                focusable = appBarItemFocusable(AppBarItem.InsightsOptions),
-                onClick = {
-                    roving?.highlight(AppBarItem.InsightsOptions)
-                    popupExpanded = !popupExpanded
-                },
-                modifier = Modifier.appBarItem(AppBarItem.InsightsOptions).testTag(if (visible) "ciacola-app-bar-insights-menu" else "").clipDisabledFilter(),
-                tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
-            )
-            if (visible && popupExpanded) {
-                HectorInsightsPopup(
-                    level = level,
-                    modelConfigured = model.insightsModelConfigured,
-                    isChecking = model.isCheckingInsights,
-                    copyInsightsError = model.copyInsightsError,
-                    onSelectLevel = { chosen -> actions.onSelectInsightsLevel?.invoke(chosen) },
-                    onCheckDeck = {
-                        popupExpanded = false
-                        actions.onCheckDeckInsights?.invoke()
-                        onRestoreStageFocus()
-                    },
-                    onCheckSlide = {
-                        popupExpanded = false
-                        actions.onCheckSlideInsights?.invoke()
-                        onRestoreStageFocus()
-                    },
-                    onShowInIssues = {
-                        popupExpanded = false
-                        actions.onShowInsightsInIssues?.invoke()
-                    },
-                    onConfigure = {
-                        popupExpanded = false
-                        actions.onOpenInsightsSettings?.invoke()
-                    },
-                    onDismiss = { fromEscape ->
-                        popupExpanded = false
-                        if (fromEscape) onRestoreStageFocus()
-                    },
-                    visualCritiqueState = model.visualCritiqueState,
-                    visualCritiqueAvailable = model.visualCritiqueAvailable,
-                    onStartVisualCritique = { actions.onStartVisualCritique?.invoke() },
-                    onCancelVisualCritique = { actions.onCancelVisualCritique?.invoke() },
-                    trendSummary = model.insightsTrendSummary,
-                    styleGuidePicker = model.styleGuidePicker,
-                    styleGuideActions = actions.styleGuideActions?.let { picker ->
-                        StyleGuidePickerActions(
-                            onSelect = picker.onSelect,
-                            onImport = {
-                                popupExpanded = false
-                                picker.onImport()
-                            },
-                            onCreate = picker.onCreate,
-                            onShown = picker.onShown,
-                        )
-                    },
-                )
+        val description = "Insights options"
+        IconActionButton(
+            key = AllIconsKeys.General.ChevronDown,
+            contentDescription = description,
+            focusable = appBarItemFocusable(AppBarItem.InsightsOptions),
+            onClick = {
+                roving?.highlight(AppBarItem.InsightsOptions)
+                popupExpanded = !popupExpanded
+            },
+            modifier = Modifier
+                .appBarItem(AppBarItem.InsightsOptions)
+                .then(if (visible) Modifier.onPlaced { anchor.setChevron(labelled, it) } else Modifier)
+                .testTag(if (visible) "ciacola-app-bar-insights-menu" else "")
+                .clipDisabledFilter(),
+            tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
+        )
+    }
+}
+
+/**
+ * Where the Insights options chevron sits in the App Bar. Each form of the Issues entry has its own
+ * chevron, which writes its place here once the App Bar has placed it; the App Bar's own box writes
+ * [bar].
+ */
+internal class InsightsOptionsAnchor {
+    var bar: LayoutCoordinates? = null
+    private var labelledChevron by mutableStateOf<LayoutCoordinates?>(null)
+    private var iconOnlyChevron by mutableStateOf<LayoutCoordinates?>(null)
+
+    fun setChevron(labelled: Boolean, coordinates: LayoutCoordinates) {
+        if (labelled) labelledChevron = coordinates else iconOnlyChevron = coordinates
+    }
+
+    /** The chevron's size in the form the App Bar shows, or `null` before that form was placed. */
+    fun chevronSize(labelled: Boolean): IntSize? = chevron(labelled)?.size
+
+    /**
+     * The bounds of the chevron of the form the App Bar shows, in the App Bar's space, or `null`
+     * before that form was placed. Read in placement, after the App Bar's row has placed it.
+     */
+    fun chevronInBar(labelled: Boolean): Rect? {
+        val bar = bar?.takeIf { it.isAttached } ?: return null
+        val chevron = chevron(labelled) ?: return null
+        return bar.localBoundingBoxOf(chevron, clipBounds = false)
+    }
+
+    private fun chevron(labelled: Boolean): LayoutCoordinates? =
+        (if (labelled) labelledChevron else iconOnlyChevron)?.takeIf { it.isAttached }
+}
+
+/** The chevron bounds an open popup keeps, and the App Bar width they were taken at. */
+private class LatchedAnchor {
+    var rect: Rect? = null
+    var barWidth: Int = -1
+}
+
+/**
+ * Shows the Insights options popup under the Issues entry's chevron while [popupState] is on.
+ *
+ * The App Bar composes the Issues entry in two forms and places one. The popup lives here, once, so
+ * it is not closed and opened again when a deck check changes which form shows. It also keeps the
+ * place where it opened: when a background check changes the entry's width and the actions around
+ * it move, the popup stays where the user is looking. Only a change of the App Bar's width (the
+ * window was resized) moves it to the chevron's new place.
+ *
+ * Call it in the App Bar's root box, which [InsightsOptionsAnchor.bar] measures.
+ */
+@Composable
+internal fun BoxScope.InsightsOptionsPopupHost(
+    model: StudioAppBarModel,
+    actions: StudioAppBarActions,
+    popupState: MutableState<Boolean>,
+    anchor: InsightsOptionsAnchor,
+    shown: Boolean,
+    /** Whether the App Bar shows the Issues entry's labelled form; read when the popup is placed. */
+    labelled: () -> Boolean,
+    onRestoreStageFocus: () -> Unit,
+) {
+    var popupExpanded by popupState
+    if (!shown || !popupExpanded) return
+    val latch = remember { LatchedAnchor() }
+    Layout(
+        content = {
+            // The popup anchors to this box, which has the chevron's size and sits where it was.
+            Box {
+                InsightsOptionsPopup(model, actions, onRestoreStageFocus, onClose = { popupExpanded = false })
             }
+        },
+        modifier = Modifier.matchParentSize(),
+    ) { measurables, constraints ->
+        val size = anchor.chevronSize(labelled())
+        val box = measurables.single().measure(
+            Constraints.fixed(size?.width ?: 0, size?.height ?: 0),
+        )
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            // Read in placement, after the App Bar's row has placed the chevron in this pass. A form
+            // placed for the first time writes its place after the pass, and placement runs again.
+            if (latch.rect == null || latch.barWidth != constraints.maxWidth) {
+                anchor.chevronInBar(labelled())?.let {
+                    latch.rect = it
+                    latch.barWidth = constraints.maxWidth
+                }
+            }
+            val rect = latch.rect ?: return@layout
+            box.place(rect.left.roundToInt(), rect.top.roundToInt())
         }
     }
+}
+
+@Composable
+private fun InsightsOptionsPopup(
+    model: StudioAppBarModel,
+    actions: StudioAppBarActions,
+    onRestoreStageFocus: () -> Unit,
+    onClose: () -> Unit,
+) {
+    HectorInsightsPopup(
+        level = model.insightsLevel,
+        modelConfigured = model.insightsModelConfigured,
+        isChecking = model.isCheckingInsights,
+        copyInsightsError = model.copyInsightsError,
+        onSelectLevel = { chosen -> actions.onSelectInsightsLevel?.invoke(chosen) },
+        onCheckDeck = {
+            onClose()
+            actions.onCheckDeckInsights?.invoke()
+            onRestoreStageFocus()
+        },
+        onCheckSlide = {
+            onClose()
+            actions.onCheckSlideInsights?.invoke()
+            onRestoreStageFocus()
+        },
+        onShowInIssues = {
+            onClose()
+            actions.onShowInsightsInIssues?.invoke()
+        },
+        onConfigure = {
+            onClose()
+            actions.onOpenInsightsSettings?.invoke()
+        },
+        onDismiss = { fromEscape ->
+            onClose()
+            if (fromEscape) onRestoreStageFocus()
+        },
+        visualCritiqueState = model.visualCritiqueState,
+        visualCritiqueAvailable = model.visualCritiqueAvailable,
+        onStartVisualCritique = { actions.onStartVisualCritique?.invoke() },
+        onCancelVisualCritique = { actions.onCancelVisualCritique?.invoke() },
+        trendSummary = model.insightsTrendSummary,
+        styleGuidePicker = model.styleGuidePicker,
+        styleGuideActions = actions.styleGuideActions?.let { picker ->
+            StyleGuidePickerActions(
+                onSelect = picker.onSelect,
+                onImport = {
+                    onClose()
+                    picker.onImport()
+                },
+                onCreate = picker.onCreate,
+                onShown = picker.onShown,
+            )
+        },
+    )
 }
 
 /**

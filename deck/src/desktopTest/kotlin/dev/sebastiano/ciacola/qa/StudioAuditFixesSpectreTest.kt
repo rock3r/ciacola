@@ -44,6 +44,8 @@ import org.junit.Rule
  * - Deck Theme > Type shows a role's size the same way in the role list and in the editor;
  * - App Bar tooltips use the same Title Case words as the menus;
  * - a deck check does not push App Bar actions into `⋯`, and zero counts do not show;
+ * - a deck check that finishes while the Insights options popup is open leaves the popup open and
+ *   where it was;
  * - a cut breadcrumb title ends right at its closing quote;
  * - the Presenter top bar shows the same deck title as the App Bar.
  *
@@ -209,6 +211,45 @@ class StudioAuditFixesSpectreTest {
             assertEquals("Hide Inspector", tooltip, "the Inspector tooltip uses the menu's words")
             assertEquals(before, after, "a deck check keeps the same actions on the App Bar")
             assertTrue(badgeTexts.orEmpty().none { it == "0" }, "a zero count does not show: $badgeTexts")
+        }
+    }
+
+    @Test
+    fun insightsPopupStaysPutWhenACheckFinishes(): Unit = runWithNativePopups {
+        val studio = launch("insights-popup", DeckThemePreset.StageDark, windowSize = DpSize(1200.dp, 800.dp))
+        with(studio) {
+            restOnBeat(sceneIndex = 1, frameIndex = 0)
+            settle()
+            val lint = studioWorkspace.lintController
+            assertEquals(LintAuditScope.None, lint.auditScope, "the deck starts unchecked")
+            val chevronBefore = bounds("ciacola-app-bar-insights-menu")
+            automator.click(checkNotNull(automator.findOneByTestTag("ciacola-app-bar-insights-menu")))
+            automator.waitUntil(description = "the Insights popup opens", timeout = 5.seconds) {
+                automator.findOneByTestTag("ciacola-hector-popup") != null && popupWindows().isNotEmpty()
+            }
+            delay(300)
+            settle()
+            val popupsBefore = popupWindows()
+            val boundsBefore = runOnEdt { popupsBefore.map { it.bounds } }
+            saveComposite(chevronBefore, "9-insights-popup-before-check.png", grow = 280, popups = popupsBefore)
+
+            // The check finishes in the background while the popup is open.
+            onUi { lint.startFullDeckAudit(CoroutineScope(Dispatchers.Main), listOf("dark")) }
+            automator.waitUntil(description = "the deck check finishes", timeout = 30.seconds) {
+                !lint.isAuditing && lint.auditScope == LintAuditScope.Deck
+            }
+            delay(300)
+            settle()
+            settle()
+            val chevronAfter = bounds("ciacola-app-bar-insights-menu")
+            val popupsAfter = popupWindows()
+            val boundsAfter = runOnEdt { popupsAfter.map { it.bounds } }
+            saveComposite(chevronBefore, "9-insights-popup-after-check.png", grow = 280, popups = popupsAfter)
+            println("STUDIO_AUDIT insights popup chevron $chevronBefore -> $chevronAfter popup $boundsBefore -> $boundsAfter")
+
+            assertTrue(automator.findOneByTestTag("ciacola-hector-popup") != null, "the popup is still open after the check")
+            assertEquals(popupsBefore, popupsAfter, "the popup was not closed and opened again")
+            assertEquals(boundsBefore, boundsAfter, "the popup did not move")
         }
     }
 

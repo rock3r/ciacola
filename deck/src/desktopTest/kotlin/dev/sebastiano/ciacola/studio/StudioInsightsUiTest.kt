@@ -16,6 +16,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -71,6 +72,7 @@ import dev.sebastiano.ciacola.inspector.insights.SystemOneQuestion
 import dev.sebastiano.ciacola.inspector.insights.SystemOneRequest
 import dev.sebastiano.ciacola.inspector.insights.SystemOneResponse
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.LintAuditScope
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -93,6 +95,16 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 
 @OptIn(ExperimentalTestApi::class, ExperimentalPathApi::class)
 class StudioInsightsUiTest {
+
+    /**
+     * Waits for the slide check the Issues dock starts when it opens. Its result changes the Issues
+     * entry and moves the Insights options chevron, so a click on the chevron must not start while it
+     * runs: the chevron could move between the click's press and its release.
+     */
+    private fun ComposeUiTest.waitForTheDockSlideCheck(lint: DocumentDeckLintController) {
+        waitUntil(timeoutMillis = 10_000L) { lint.auditScope != LintAuditScope.None && !lint.isAuditing }
+        waitForIdle()
+    }
 
     private fun testPaths(root: Path): CiacolaAppPaths = CiacolaAppPaths(
         configDir = root.resolve("config"),
@@ -410,7 +422,8 @@ class StudioInsightsUiTest {
             assertEquals(InsightsLevel.Structure, controller.level)
             onNodeWithTag("ciacola-hector-no-model-row").assertDoesNotExist()
             // Turning Insights on checks the deck in the background. Its result changes the Issues
-            // entry's width and so moves the popup: wait for it before the next click.
+            // entry's width and moves the chevron (the open popup stays put): wait for it before the
+            // chevron is clicked again.
             waitUntil(timeoutMillis = 10_000) {
                 onAllNodesWithTag("ciacola-app-bar-issues-unchecked", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
             }
@@ -471,6 +484,9 @@ class StudioInsightsUiTest {
             waitForIdle()
             onNodeWithTag("ciacola-hector-popup").assertDoesNotExist()
             onNodeWithTag("stage").assertIsFocused()
+            // The slide check runs in the background and moves the chevron when it finishes.
+            waitUntil(timeoutMillis = 10_000L) { !lint.isAuditing && !controller.isRunningCopyInsights }
+            waitForIdle()
 
             // Reopen and click inline Configure… -> opens the Insights Settings dialog, which takes focus.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
@@ -909,6 +925,7 @@ class StudioInsightsUiTest {
                 }
             }
             waitForIdle()
+            waitForTheDockSlideCheck(lint)
 
             // Trigger Check deck from Hector popup -> copy check fails with HTTP 401.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
@@ -1045,6 +1062,7 @@ class StudioInsightsUiTest {
                 }
             }
             waitForIdle()
+            waitForTheDockSlideCheck(lint)
 
             // Start combined check from Hector popup -> copy check waits on gate.
             onNodeWithTag("ciacola-app-bar-insights-menu").performClick()
