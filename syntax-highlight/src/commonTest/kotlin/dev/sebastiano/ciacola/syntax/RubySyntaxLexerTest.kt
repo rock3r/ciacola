@@ -828,31 +828,49 @@ class RubySyntaxLexerTest {
         smallCount: Int = 4_000,
         largeCount: Int = 16_000,
         maxLargeMillis: Long = 1_500L,
+        rounds: Int = 5,
         buildInput: (Int) -> String,
     ) {
-        // Warm up JIT/runtime before timing the 4x growth ratio (O(N) ~4x vs O(N^2) ~16x).
+        // Warm up the JIT/runtime on other sizes before timing the 4x growth ratio
+        // (O(N) ~4x vs O(N^2) ~16x), so neither measured size gets a head start.
         RubySyntaxLexer.lex(buildInput(500))
+        RubySyntaxLexer.lex(buildInput(8_000))
 
         val smallInput = buildInput(smallCount)
-        val smallMark = TimeSource.Monotonic.markNow()
-        val smallTokens = RubySyntaxLexer.lex(smallInput)
-        val smallMs = smallMark.elapsedNow().inWholeMilliseconds
-        assertLosslessInvariants(code = smallInput, tokens = smallTokens, label = "ruby:scale-small:$label")
-
         val largeInput = buildInput(largeCount)
-        val largeMark = TimeSource.Monotonic.markNow()
-        val largeTokens = RubySyntaxLexer.lex(largeInput)
-        val largeMs = largeMark.elapsedNow().inWholeMilliseconds
-        assertLosslessInvariants(code = largeInput, tokens = largeTokens, label = "ruby:scale-large:$label")
+        assertLosslessInvariants(code = smallInput, tokens = RubySyntaxLexer.lex(smallInput), label = "ruby:scale-small:$label")
+        assertLosslessInvariants(code = largeInput, tokens = RubySyntaxLexer.lex(largeInput), label = "ruby:scale-large:$label")
+
+        fun lexMillis(input: String): Long {
+            val mark = TimeSource.Monotonic.markNow()
+            RubySyntaxLexer.lex(input)
+            return mark.elapsedNow().inWholeMilliseconds
+        }
+
+        // Alternate the two sizes and compare medians, so one slow moment on a busy machine
+        // cannot decide the result.
+        val smallSamples = LongArray(rounds)
+        val largeSamples = LongArray(rounds)
+        repeat(rounds) { round ->
+            if (round % 2 == 0) {
+                smallSamples[round] = lexMillis(smallInput)
+                largeSamples[round] = lexMillis(largeInput)
+            } else {
+                largeSamples[round] = lexMillis(largeInput)
+                smallSamples[round] = lexMillis(smallInput)
+            }
+        }
+        val smallMs = smallSamples.sorted()[rounds / 2]
+        val largeMs = largeSamples.sorted()[rounds / 2]
 
         assertTrue(
             largeMs <= maxLargeMillis,
-            "[$label] Lexing $largeCount repeats took ${largeMs}ms (limit: ${maxLargeMillis}ms)",
+            "[$label] Lexing $largeCount repeats took a median of ${largeMs}ms (limit: ${maxLargeMillis}ms)",
         )
         val maxScaledMillis = maxOf(smallMs * 10L, 250L)
         assertTrue(
             largeMs <= maxScaledMillis,
-            "[$label] 4x input growth ($smallCount -> $largeCount) scaled superlinearly: ${smallMs}ms -> ${largeMs}ms (limit: ${maxScaledMillis}ms)",
+            "[$label] 4x input growth ($smallCount -> $largeCount) scaled superlinearly: median ${smallMs}ms -> ${largeMs}ms (limit: ${maxScaledMillis}ms)",
         )
     }
 
