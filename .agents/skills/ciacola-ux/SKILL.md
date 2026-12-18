@@ -100,6 +100,30 @@ timeline, app bar, popups, and keyboard flows.
     timeline itself show no cue.
   Do not use the cue for changes the user makes in place, and do not animate the panels instead.
 
+## Mode-Owned Windows and Overlays
+
+Every Studio window or overlay that is not the stage declares the modes it belongs to in `StudioSurface`
+(`deck`, `studio/StudioModeSurfaces.desktop.kt`). `StudioModeSurfaces` runs on every mode change, from the
+workspace's `mode` setter, so every path into a mode goes through it. It closes each open surface that does
+not belong to the new mode. A surface with `restoresOnReturn` that was open in its own mode opens again when
+Studio comes back to that mode (the Review panel in Review, the Issues dock in Edit and Review).
+
+- Present opens only the surfaces that belong to it (`StudioModeSurfaces.mayOpen`). Only the Deck Theme
+  and Issues side windows do. They are the Present form of the Deck Theme dialog and the Issues dock. A
+  toggle for any other surface is refused in Present, and its menu item is disabled. Tools that need Edit
+  (`F6`, Insights settings, Show Issues) switch Studio to Edit first.
+- Every time Studio sets the mode to Present, Clean Show Mode closes every surface, the side windows too
+  (`StudioModeSurfaces.cleanShow`). This also runs when Studio is already in Present, for example from the
+  Presenter view's Close Tools button.
+- Add a new window, dock or floating overlay to `StudioSurface`, and bind its open state in
+  `bindModeSurfaces`. Do not close it by hand in `switchMode` or in Clean Show Mode. Route its toggle
+  through `mayOpen` if it can be reached while Studio is in Present.
+- In Edit and Review, a surface the user opens on purpose stays open until the next mode change.
+- The presentation warm-up notice has a close button and closes on Esc while it has focus (Esc step 2).
+  Closing it stops the warm-up until the preference is turned off and on, or Studio restarts. A paused
+  notice leaves out its empty preview. On a stage smaller than 560 × 400 dp the notice is narrower, with a
+  small preview beside its title, so it stays on the stage and off the timeline and the Issues dock.
+
 ## Jewel-First Build Check
 
 `./gradlew :deck-core:jewelFirstCheck` (part of `check`) fails when Studio UI code uses a raw Compose API that has a
@@ -142,7 +166,8 @@ below.
 2. Esc closes the newest temporary surface, one per press, in the order they opened: a popup, a dialog (Deck
    Theme and Insights Settings are dialogs), or the Issues dock. A dialog closes on its own Esc; when a field inside
    it reverts and gives up focus, focus returns to the dialog, so the next Esc closes it. The Issues dock closes
-   while it has focus (its header, tab strip and Collapse button included); without focus it stays open. In a dialog or picker with a filter, the first Esc clears the filter. The
+   while it has focus (its header, tab strip and Collapse button included); without focus it stays open.
+   The presentation warm-up notice follows the same rule. In a dialog or picker with a filter, the first Esc clears the filter. The
    surface below, if one is still open, gets the keyboard back; otherwise the stage does.
 3. Esc cancels a gesture: a drag on the stage, in the timeline or in the inspector. The mouse button is still
    down, so the rest of that drag must change nothing and its release must commit nothing. A pointer loop

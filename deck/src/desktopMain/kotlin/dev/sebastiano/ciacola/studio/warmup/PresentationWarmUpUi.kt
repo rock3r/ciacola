@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.ComposeWindow
@@ -339,8 +340,10 @@ private fun WarmUpRunner(
  * The small Studio notice: what the warm-up is doing, a live preview of the slide it draws, how far
  * it got, Pause/Resume and Present now. When the whole deck is drawn it says "Presentation ready"
  * for [PresentationWarmUpController.readyNoticeMillis], or until its close button is clicked, then goes away. It is never shown
- * while presenting. Its frame uses Jewel's popup style ([warmUpNoticeFrame]), whose shadow sets it
- * apart from the stage and panels under it. [dragHandle] goes on its title, the part the user drags
+ * while presenting. The close button of the working panel ([onClose]) closes the notice and stops the
+ * warm-up ([PresentationWarmUpController.dismiss]). On a small stage ([compact]) the notice is narrower,
+ * with a small preview beside its title. Its frame uses Jewel's popup style ([warmUpNoticeFrame]), whose
+ * shadow sets it apart from the stage and panels under it. [dragHandle] goes on its title, the part the user drags
  * it by (see [PresentationWarmUpNoticeLayer]).
  *
  * The notice changes calmly, as IntelliJ's background-task notices do: it fades in and out, and the
@@ -356,6 +359,8 @@ fun PresentationWarmUpNotice(
     onPresentNow: () -> Unit,
     modifier: Modifier = Modifier,
     dragHandle: Modifier = Modifier,
+    compact: Boolean = false,
+    onClose: () -> Unit = { warmUp.controller.dismiss() },
 ) {
     val controller = warmUp.controller
     var showReady by remember { mutableStateOf(false) }
@@ -378,6 +383,7 @@ fun PresentationWarmUpNotice(
     // Never shown while presenting, not even as it fades out: Present must not wait for it.
     if (controller.presenting) return
     val shown = when {
+        controller.dismissed -> null
         controller.phase == WarmUpPhase.Warming -> WarmUpNoticeContent.Working
         showReady -> WarmUpNoticeContent.Ready
         else -> null
@@ -396,7 +402,7 @@ fun PresentationWarmUpNotice(
     ) {
         Box(
             modifier = Modifier
-                .width(280.dp)
+                .width(if (compact) COMPACT_NOTICE_WIDTH else NOTICE_WIDTH)
                 .testTag("ciacola-warmup-notice")
                 .warmUpNoticeFrame(JewelTheme.popupContainerStyle)
                 .padding(NOTICE_INSET),
@@ -412,7 +418,11 @@ fun PresentationWarmUpNotice(
                 label = "warm-up notice",
             ) { target ->
                 when (target) {
-                    WarmUpNoticeContent.Working -> WarmUpWorkingContent(warmUp, onPresentNow, dragHandle)
+                    WarmUpNoticeContent.Working -> if (compact) {
+                        WarmUpCompactContent(warmUp, onPresentNow, dragHandle, onClose)
+                    } else {
+                        WarmUpWorkingContent(warmUp, onPresentNow, dragHandle, onClose)
+                    }
                     WarmUpNoticeContent.Ready -> WarmUpReadyContent(dragHandle, onDismiss = { showReady = false })
                 }
             }
@@ -436,10 +446,28 @@ private fun noticeResizeSpec(motion: StudioMotionValues): FiniteAnimationSpec<In
 private fun noticeIncomingFadeSpec(motion: StudioMotionValues): FiniteAnimationSpec<Float> =
     if (motion.isReduced) snap() else tween(durationMillis = 125, delayMillis = NOTICE_RESIZE_MS / 2, easing = LinearEasing)
 
-/** The full panel: title, live preview, progress, status, Pause/Resume and Present now. */
+/** The width of the full notice panel. */
+private val NOTICE_WIDTH = 280.dp
+
+/** The width of the small notice that a small stage shows ([WarmUpNoticePlacement.isCompact]). */
+private val COMPACT_NOTICE_WIDTH = 240.dp
+
+/** The width of the live preview in the small notice. */
+private val COMPACT_PREVIEW_WIDTH = 64.dp
+
+/**
+ * The full panel: title with its close button, live preview, progress, status, Pause/Resume and
+ * Present now. While the user pauses, the warm-up draws nothing, so the panel leaves out the preview
+ * instead of showing an empty box.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun WarmUpWorkingContent(warmUp: PresentationWarmUp, onPresentNow: () -> Unit, dragHandle: Modifier) {
+private fun WarmUpWorkingContent(
+    warmUp: PresentationWarmUp,
+    onPresentNow: () -> Unit,
+    dragHandle: Modifier,
+    onClose: () -> Unit,
+) {
     val controller = warmUp.controller
     @Suppress("UNUSED_VARIABLE")
     val version = controller.progressVersion
@@ -449,8 +477,11 @@ private fun WarmUpWorkingContent(warmUp: PresentationWarmUp, onPresentNow: () ->
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Optimising presentation", modifier = Modifier.fillMaxWidth().then(dragHandle))
-        PresentationWarmUpPreview(warmUp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Optimising presentation", modifier = Modifier.weight(1f).then(dragHandle))
+            WarmUpCloseButton(onClose)
+        }
+        if (!controller.userPaused) PresentationWarmUpPreview(warmUp)
         HorizontalProgressBar(
             progress = progress?.fraction ?: 0f,
             modifier = Modifier.fillMaxWidth().testTag("ciacola-warmup-progress"),
@@ -460,30 +491,98 @@ private fun WarmUpWorkingContent(warmUp: PresentationWarmUp, onPresentNow: () ->
             color = colors.text.info,
             modifier = Modifier.testTag("ciacola-warmup-status"),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = { controller.togglePause() },
-                modifier = Modifier.testTag("ciacola-warmup-pause"),
-            ) { Text(if (controller.userPaused) "Resume" else "Pause") }
-            Tooltip(
-                tooltip = {
-                    Text(
-                        PRESENT_NOW_TOOLTIP,
-                        modifier = Modifier.widthIn(max = PRESENT_NOW_TOOLTIP_MAX_WIDTH)
-                            .testTag("ciacola-warmup-present-now-tooltip"),
-                    )
-                },
-                style = JewelTheme.tooltipStyle.let { base -> remember(base) { immediateTooltipStyle(base) } },
-                // Above the button, so the note never covers it.
-                tooltipPlacement = TooltipAboveComponent,
-            ) {
-                DefaultButton(
-                    onClick = onPresentNow,
-                    modifier = Modifier.testTag("ciacola-warmup-present-now"),
-                ) { Text("Present now") }
+        WarmUpActionButtons(controller, onPresentNow)
+    }
+}
+
+/**
+ * The small notice for a small stage: a small live preview beside the title, progress and status,
+ * with the close button, and Pause or Resume and Present now under them. It covers only a corner of
+ * the stage, never the timeline under it. While the user pauses, it leaves out the preview too.
+ */
+@Composable
+private fun WarmUpCompactContent(
+    warmUp: PresentationWarmUp,
+    onPresentNow: () -> Unit,
+    dragHandle: Modifier,
+    onClose: () -> Unit,
+) {
+    val controller = warmUp.controller
+    @Suppress("UNUSED_VARIABLE")
+    val version = controller.progressVersion
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("ciacola-warmup-compact"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!controller.userPaused) PresentationWarmUpPreview(warmUp, Modifier.width(COMPACT_PREVIEW_WIDTH))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Optimising presentation",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().then(dragHandle),
+                )
+                HorizontalProgressBar(
+                    progress = controller.progress?.fraction ?: 0f,
+                    modifier = Modifier.fillMaxWidth().testTag("ciacola-warmup-progress"),
+                )
+                Text(
+                    warmUpStatusText(controller),
+                    color = JewelTheme.globalColors.text.info,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("ciacola-warmup-status"),
+                )
             }
+            WarmUpCloseButton(onClose)
+        }
+        WarmUpActionButtons(controller, onPresentNow)
+    }
+}
+
+/** Pause or Resume, and Present now with its note. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WarmUpActionButtons(controller: PresentationWarmUpController, onPresentNow: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = { controller.togglePause() },
+            modifier = Modifier.testTag("ciacola-warmup-pause"),
+        ) { Text(if (controller.userPaused) "Resume" else "Pause") }
+        Tooltip(
+            tooltip = {
+                Text(
+                    PRESENT_NOW_TOOLTIP,
+                    modifier = Modifier.widthIn(max = PRESENT_NOW_TOOLTIP_MAX_WIDTH)
+                        .testTag("ciacola-warmup-present-now-tooltip"),
+                )
+            },
+            style = JewelTheme.tooltipStyle.let { base -> remember(base) { immediateTooltipStyle(base) } },
+            // Above the button, so the note never covers it.
+            tooltipPlacement = TooltipAboveComponent,
+        ) {
+            DefaultButton(
+                onClick = onPresentNow,
+                modifier = Modifier.testTag("ciacola-warmup-present-now"),
+            ) { Text("Present now") }
         }
     }
+}
+
+/** What the close button of the working notice says: closing it also stops the warm-up. */
+internal const val WARM_UP_CLOSE_TOOLTIP = "Close and stop optimising"
+
+/** The close button of the working notice. Esc does the same while the notice has focus. */
+@Composable
+private fun WarmUpCloseButton(onClose: () -> Unit) {
+    AppBarButton(
+        icon = AllIconsKeys.Actions.Close,
+        label = null,
+        tooltip = WARM_UP_CLOSE_TOOLTIP,
+        testTag = "ciacola-warmup-close",
+        onClick = onClose,
+    )
 }
 
 /** The one-line "Presentation ready" row, with its close button. */

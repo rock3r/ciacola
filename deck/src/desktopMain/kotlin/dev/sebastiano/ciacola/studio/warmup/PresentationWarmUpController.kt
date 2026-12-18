@@ -56,6 +56,13 @@ class PresentationWarmUpController {
     var userPaused: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * Set by the close button of the Studio notice, or Esc while the notice has focus. The warm-up
+     * draws inside the notice, so closing it stops the work until [reset] or [reopen].
+     */
+    var dismissed: Boolean by mutableStateOf(false)
+        private set
+
     /** Decides when the user's work holds the warm-up. Studio uses [STUDIO_WARM_UP_HOLD_POLICY]. */
     var holdPolicy: WarmUpHoldPolicy by mutableStateOf(STUDIO_WARM_UP_HOLD_POLICY)
 
@@ -112,7 +119,7 @@ class PresentationWarmUpController {
     /** `true` when units are left and nothing holds the work. */
     val canRun: Boolean
         get() = phase == WarmUpPhase.Warming && !userPaused && !heldByPolicy && !presenting && !awaitingPlan &&
-            !surfaceHidden
+            !surfaceHidden && !dismissed
 
     /** The next unit to draw, or `null` when none is left. */
     val nextUnit: WarmUpUnit? get() = pending.firstOrNull()
@@ -189,6 +196,11 @@ class PresentationWarmUpController {
         userPaused = !userPaused
     }
 
+    /** Closes the Studio notice and stops the work, keeping what is drawn. See [dismissed]. */
+    fun dismiss() {
+        dismissed = true
+    }
+
     /** Forgets every drawn unit and stops, for example when warm-up is turned off or the deck changes. */
     fun reset() {
         phase = WarmUpPhase.Idle
@@ -198,6 +210,7 @@ class PresentationWarmUpController {
         planKeys = emptySet()
         clearPartial()
         userPaused = false
+        dismissed = false
         awaitingPlan = false
         progressVersion++
     }

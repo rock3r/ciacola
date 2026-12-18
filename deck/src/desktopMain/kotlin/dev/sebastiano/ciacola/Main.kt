@@ -47,7 +47,6 @@ import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWin
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
-import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
@@ -83,6 +82,7 @@ import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
 import dev.sebastiano.ciacola.studio.awaitNextDrawnFrame
+import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.rememberStudioDeckLintWindow
 import dev.sebastiano.ciacola.studio.clearDesktopQuitHandler
 import dev.sebastiano.ciacola.studio.createDebouncedNotesFontSizeSaver
@@ -800,16 +800,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onSendToReview = sendIssueToReview,
     )
 
-    fun closeAuthoringChrome() {
-        timelineWindow.dockedInStoryWindow = false
-        timelineWindow.detachedWindowVisible = false
-        themeWindow.visible = false
-        lintWindow.visible = false
-        elementController.saveInlineTextEdit()
-        elementController.selectNode(null)
-        reviewStageCoordinator.inspectModeEnabled = false
-        reviewStageCoordinator.dismissActivePopups()
-    }
+    // Side windows and overlays close on the mode change itself (StudioModeSurfaces).
+    fun closeAuthoringChrome() = closeStudioAuthoringChrome(timelineWindow, elementController, reviewStageCoordinator)
 
     val speakerNotesMemo = remember(store) { DocumentSpeakerNotesMemo() }
     val presenterWindow = rememberPresenterWindow(

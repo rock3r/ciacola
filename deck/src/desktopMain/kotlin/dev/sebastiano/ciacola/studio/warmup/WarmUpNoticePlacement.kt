@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +16,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -123,6 +127,18 @@ internal object WarmUpNoticePlacement {
         height = maxOf(previous.height, measured.height).coerceAtMost(maxOf(max.height, measured.height)),
     )
 
+    /**
+     * Whether a stage viewport of [stage] (in dp) is too small for the full notice. The full panel is
+     * about 280 dp square; on a smaller stage it would cover half the slide, and reach down over the
+     * timeline transport and the Issues dock. There the notice is the small one instead: narrower,
+     * with a small preview beside its title. With no stage (not laid out yet), the notice is full.
+     */
+    fun isCompact(stage: DpSize?): Boolean =
+        stage != null && (stage.width < FULL_NOTICE_MIN_STAGE.width || stage.height < FULL_NOTICE_MIN_STAGE.height)
+
+    /** The smallest stage viewport that shows the full notice: see [isCompact]. */
+    val FULL_NOTICE_MIN_STAGE: DpSize = DpSize(560.dp, 400.dp)
+
     private fun freeSpace(area: Int, notice: Int, marginPx: Int): Int = (area - notice - 2 * marginPx).coerceAtLeast(0)
 }
 
@@ -155,6 +171,12 @@ private class WarmUpNoticeGeometry {
     /** The size the notice is placed by: see [WarmUpNoticePlacement.anchorSize]. */
     var notice: IntSize = IntSize.Zero
     var marginPx: Int = 0
+
+    /** Whether the last layout placed the small notice ([WarmUpNoticePlacement.isCompact]). */
+    var compact: Boolean = false
+
+    /** Whether the last layout placed a paused notice, which has no preview. */
+    var paused: Boolean = false
 
     /** The layer's top-left corner in the window, to read the stage bounds in layer pixels. */
     var originInWindow: Offset by mutableStateOf(Offset.Zero)
@@ -193,9 +215,19 @@ fun PresentationWarmUpNoticeLayer(
     onPresentNow: () -> Unit,
     modifier: Modifier = Modifier,
     stageBoundsInWindow: () -> Rect? = { null },
+    onClose: () -> Unit = { warmUp.controller.dismiss() },
+    onFocusChanged: (Boolean) -> Unit = {},
 ) {
     val geometry = remember { WarmUpNoticeGeometry() }
     val latestStageBounds by rememberUpdatedState(stageBoundsInWindow)
+    val density = LocalDensity.current
+    // Changes only when the stage crosses the size limit, so a resize never recomposes the notice otherwise.
+    val compact by remember(density) {
+        derivedStateOf {
+            val stage = latestStageBounds()?.size
+            WarmUpNoticePlacement.isCompact(stage?.let { with(density) { DpSize(it.width.toDp(), it.height.toDp()) } })
+        }
+    }
     val latestPosition by rememberUpdatedState(position)
     val latestChange by rememberUpdatedState(onPositionChange)
     val latestCommit by rememberUpdatedState(onPositionCommit)
@@ -223,7 +255,16 @@ fun PresentationWarmUpNoticeLayer(
             .testTag("ciacola-warmup-drag-handle")
     }
     Layout(
-        content = { PresentationWarmUpNotice(warmUp, onPresentNow = onPresentNow, dragHandle = dragHandle) },
+        content = {
+            PresentationWarmUpNotice(
+                warmUp,
+                onPresentNow = onPresentNow,
+                modifier = Modifier.onFocusChanged { onFocusChanged(it.hasFocus) },
+                dragHandle = dragHandle,
+                compact = compact,
+                onClose = onClose,
+            )
+        },
         modifier = modifier.onPlaced { geometry.originInWindow = it.positionInWindow() },
     ) { measurables, constraints ->
         val marginPx = WARM_UP_NOTICE_MARGIN.roundToPx()
@@ -237,6 +278,14 @@ fun PresentationWarmUpNoticeLayer(
             height = (layer.height - 2 * marginPx).coerceAtLeast(0),
         )
         val placeable = measurables.firstOrNull()?.measure(Constraints(maxWidth = max.width, maxHeight = max.height))
+        val paused = warmUp.controller.userPaused
+        if (compact != geometry.compact || paused != geometry.paused) {
+            // The other layout, or the panel without its preview, has another size: place it by its
+            // own size. In the default bottom-right place, Pause and Resume then stay under the pointer.
+            geometry.compact = compact
+            geometry.paused = paused
+            geometry.notice = IntSize.Zero
+        }
         layout(layer.width, layer.height) {
             if (placeable == null) {
                 // Gone: the next notice is placed by its own size.
