@@ -134,7 +134,14 @@ class PresentationWarmUpNoticeDragSpectreTest {
                 val withPopup = saveScreenshot("warmup-notice-next-to-effect-browser.png")
                 val popup = checkNotNull(automator.findOneByTestTag("ciacola-animate-add-menu")).boundsInWindow
                 saveCloseUp(withPopup, popup, scale, "effect-browser-frame-closeup.png")
-                automator.pressKey(KeyEvent.VK_ESCAPE)
+                // Esc closes it. Under Gradle the test app is never the active app, so no window has
+                // the keyboard, and here the popup is drawn inside the window: Spectre's own key press
+                // then finds no recipient. `input` sends the key to the window's canvas instead, as
+                // macOS does for the key window, and Compose hands it to the popup.
+                input.tap(KeyEvent.VK_ESCAPE)
+                automator.waitUntil(description = "Esc closes the effect browser", timeout = 5.seconds) {
+                    automator.findByTestTag("ciacola-animate-add-menu").isEmpty()
+                }
                 settle()
             } finally {
                 JewelFlags.useCustomPopupRenderer = previousRenderer
