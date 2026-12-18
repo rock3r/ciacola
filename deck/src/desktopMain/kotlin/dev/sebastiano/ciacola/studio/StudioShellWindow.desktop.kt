@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.studio
 
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.prewarmNativePopups
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
@@ -243,9 +244,13 @@ internal fun StudioShell(
     }
     LaunchedEffect(Unit) {
         // Off the UI thread, once Studio has settled: the first Deck Theme open no longer loads and
-        // runs the Kotlin lexer for its code preview inside a frame (#514).
+        // runs the Kotlin lexer for its code preview inside a frame (#514), and the first native
+        // popup (the Insights options, a menu, a tooltip) no longer starts the runtime API.
         delay(PANEL_PREWARM_DELAY_MS)
-        withContext(Dispatchers.Default) { prewarmThemeInspector() }
+        withContext(Dispatchers.Default) {
+            prewarmThemeInspector()
+            prewarmNativePopups()
+        }
     }
 
     CompositionLocalProvider(
