@@ -135,11 +135,19 @@ fun interface SimForce {
     fun apply(store: ParticleStore, dt: Float, strength: Float, invMass: Float, context: SimForceContext)
 }
 
-/** Read-only step context handed to [SimForce]s. */
+/**
+ * Step context handed to [SimForce]s. Each simulation owns one context per force, so a force keeps
+ * its scratch and derived data in [local] rather than in itself: a [SimConfig] (and its forces) can
+ * then be stepped by two simulations on different threads at once, for example a pre-roll computed
+ * in the background (see [ParticleSimulation.computePreRoll]).
+ */
 class SimForceContext(val seed: Int, val fieldIndex: Int) {
     /** Simulation time at the start of the current step, in seconds. */
     var timeSec: Float = 0f
         internal set
+
+    /** Per-simulation data of this force (scratch arrays, tables derived from [seed]). */
+    internal var local: Any? = null
 }
 
 /**

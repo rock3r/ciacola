@@ -105,6 +105,15 @@ class SimSchedule(events: List<SimEvent> = emptyList()) {
         }
     }
 
+    /**
+     * `true` when this schedule and [other] have the same events before [tick], so a simulation is in
+     * the same state at the start of [tick] under both (events on [tick] apply during that step).
+     */
+    fun agreesBefore(other: SimSchedule, tick: Long): Boolean {
+        val diff = firstDifference(other) ?: return true
+        return diff >= tick
+    }
+
     override fun equals(other: Any?): Boolean = other is SimSchedule && other.events == events
 
     override fun hashCode(): Int = events.hashCode()
