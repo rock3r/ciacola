@@ -12,8 +12,9 @@ import androidx.compose.runtime.staticCompositionLocalOf
 /**
  * The Presenter window's ticking clock state.
  *
- * [PresenterDashboard] calls [tick] every 250 ms. Only the leaf composables that show the time read
- * this state, so a tick recomposes those leaves and not the whole Presenter window.
+ * [PresenterDashboard] calls [tick] every 250 ms. A tick changes state only when the wall clock text
+ * changes or the talk timer runs. Only the leaf composables that show the time read this state, so a
+ * tick recomposes those leaves and not the whole Presenter window.
  */
 @Stable
 internal class PresenterClock(private val controller: PresenterController) {
@@ -32,7 +33,9 @@ internal class PresenterClock(private val controller: PresenterController) {
 
     fun tick() {
         wallClock = controller.wallClockText()
-        tickCount++
+        // A stopped or paused timer does not change with time, and its state is snapshot state that
+        // the elapsed time already reads. A tick then writes nothing, so an idle window draws nothing.
+        if (controller.timer.runState == TimerRunState.Running) tickCount++
     }
 }
 

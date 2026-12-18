@@ -5,6 +5,7 @@ package dev.sebastiano.ciacola.presenter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,9 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
+import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -186,13 +190,23 @@ class PresenterWindow(
     override fun Content() {
         val isDark = currentPresetProvider() == DeckThemePreset.StageDark
         windowContentDecorator.decorate {
-            CiacolaJewelTheme(isDark = isDark) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    PresenterDashboard(
-                        controller = controller,
-                        // F2 closes this window; the inline notes editor yields every key but this one.
-                        modifier = (commandBindings ?: Modifier).shortcut(StudioActions.PresenterView) { visible = false },
-                    )
+            // The slide previews here are copies of the live stage. Stage nodes register their bounds
+            // and text layouts in the stage registries by element id, so a preview would overwrite
+            // the stage's records with its own sizes, and the stage would overwrite them back. Each
+            // record wakes the other window, so both drew on every display refresh while idle.
+            CompositionLocalProvider(
+                LocalStageInspectionRegistry provides null,
+                LocalStageInteractiveRegistry provides null,
+                LocalStageDragPreview provides null,
+            ) {
+                CiacolaJewelTheme(isDark = isDark) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        PresenterDashboard(
+                            controller = controller,
+                            // F2 closes this window; the inline notes editor yields every key but this one.
+                            modifier = (commandBindings ?: Modifier).shortcut(StudioActions.PresenterView) { visible = false },
+                        )
+                    }
                 }
             }
         }
