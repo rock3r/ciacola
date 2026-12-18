@@ -76,6 +76,8 @@ import org.jetbrains.jewel.ui.component.InfoText
 import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.typography
+import dev.sebastiano.ciacola.ui.EditDrag
+import dev.sebastiano.ciacola.ui.EditDrags
 
 /**
  * Human-readable presentation model for a `PieceSchedule` fragment address (`-begins#0` -> `"begins" (exit)`).
@@ -449,6 +451,15 @@ internal fun InteractivePhaseBarsEditor(
                                         var dragSeedCurve: Curve? = null
                                         var dragAccumPx = 0f
                                         var gestureOpen = false
+                                        var drag: EditDrag? = null
+                                        // Ends the drag; a drag that Esc cancelled leaves its gesture alone: it is gone.
+                                        fun endDrag(finish: () -> Unit) {
+                                            activeDragLabel = null
+                                            gestureOpen = false
+                                            val ended = drag?.also(EditDrags::end)
+                                            drag = null
+                                            if (ended?.cancelled != true) finish()
+                                        }
                                         try {
                                             detectHorizontalDragGestures(
                                                 onDragStart = {
@@ -461,19 +472,17 @@ internal fun InteractivePhaseBarsEditor(
                                                     gestureOpen = true
                                                     latestOnSelected(phase)
                                                     latestOnBegin(phase)
+                                                    drag = EditDrags.begin()
                                                 },
-                                                onDragEnd = {
-                                                    activeDragLabel = null
-                                                    gestureOpen = false
-                                                    latestOnCommit()
-                                                },
-                                                onDragCancel = {
-                                                    activeDragLabel = null
-                                                    gestureOpen = false
-                                                    latestOnCancel()
-                                                },
+                                                onDragEnd = { endDrag(latestOnCommit) },
+                                                onDragCancel = { endDrag(latestOnCancel) },
                                                 onHorizontalDrag = { change, dragAmount ->
                                                     change.consume()
+                                                    // Esc rolled the gesture back: the rest of this drag changes nothing.
+                                                    if (drag?.cancelled == true) {
+                                                        activeDragLabel = null
+                                                        return@detectHorizontalDragGestures
+                                                    }
                                                     dragAccumPx += dragAmount
                                                     val nextDelay = (((dragBaseDelay + (dragAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
                                                         .coerceAtLeast(0)
@@ -483,11 +492,7 @@ internal fun InteractivePhaseBarsEditor(
                                                 },
                                             )
                                         } finally {
-                                            if (gestureOpen) {
-                                                activeDragLabel = null
-                                                gestureOpen = false
-                                                latestOnCancel()
-                                            }
+                                            if (gestureOpen) endDrag(latestOnCancel)
                                         }
                                     }
                                     .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-bar"),
@@ -504,6 +509,14 @@ internal fun InteractivePhaseBarsEditor(
                                             var resizeSeedCurve: Curve? = null
                                             var resizeAccumPx = 0f
                                             var gestureOpen = false
+                                            var drag: EditDrag? = null
+                                            fun endDrag(finish: () -> Unit) {
+                                                activeDragLabel = null
+                                                gestureOpen = false
+                                                val ended = drag?.also(EditDrags::end)
+                                                drag = null
+                                                if (ended?.cancelled != true) finish()
+                                            }
                                             try {
                                                 detectHorizontalDragGestures(
                                                     onDragStart = {
@@ -515,19 +528,16 @@ internal fun InteractivePhaseBarsEditor(
                                                         activeDragLabel = "${resizeBaseDur}ms"
                                                         gestureOpen = true
                                                         latestOnBegin(phase)
+                                                        drag = EditDrags.begin()
                                                     },
-                                                    onDragEnd = {
-                                                        activeDragLabel = null
-                                                        gestureOpen = false
-                                                        latestOnCommit()
-                                                    },
-                                                    onDragCancel = {
-                                                        activeDragLabel = null
-                                                        gestureOpen = false
-                                                        latestOnCancel()
-                                                    },
+                                                    onDragEnd = { endDrag(latestOnCommit) },
+                                                    onDragCancel = { endDrag(latestOnCancel) },
                                                     onHorizontalDrag = { change, dragAmount ->
                                                         change.consume()
+                                                        if (drag?.cancelled == true) {
+                                                            activeDragLabel = null
+                                                            return@detectHorizontalDragGestures
+                                                        }
                                                         resizeAccumPx += dragAmount
                                                         val nextDur = (((resizeBaseDur + (resizeAccumPx * laneMetrics.msPerPx).roundToInt()) / 5) * 5)
                                                             .coerceAtLeast(0)
@@ -537,11 +547,7 @@ internal fun InteractivePhaseBarsEditor(
                                                     },
                                                 )
                                             } finally {
-                                                if (gestureOpen) {
-                                                    activeDragLabel = null
-                                                    gestureOpen = false
-                                                    latestOnCancel()
-                                                }
+                                                if (gestureOpen) endDrag(latestOnCancel)
                                             }
                                         }
                                         .testTag("ciacola-$tagPrefix-phase-${phase.name.lowercase()}-resize"),

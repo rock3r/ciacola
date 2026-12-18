@@ -225,7 +225,7 @@ private fun AxisSliderRow(
                 valueRange = valueRange,
                 enabled = enabled,
                 onValueChange = { raw ->
-                    drag.onChange()
+                    if (!drag.onChange()) return@Slider
                     val snapped = (raw.coerceIn(valueRange.start, valueRange.endInclusive) * scale).roundToLong() / scale
                     if (snapped != value) onChange(snapped)
                 },

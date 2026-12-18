@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -135,7 +138,11 @@ fun ModifiedDot(
  * One 24dp row pairing a small, tactile slider with its numeric readout (opacity, font axes).
  * Slider drags are coalesced into one gesture by the caller. The readout is [valueText] followed by
  * [valueUnit], drawn as [InspectorNumberText] so it reads like every number field: format both with
- * an [InspectorNumberFormat].
+ * an [InspectorNumberFormat]. While a drag runs, [dragValueText], when given, formats the dragged value.
+ *
+ * Esc or Undo can roll the gesture back while the button is still down ([EditDrags]). The slider
+ * then shows the caller's value again, the rest of the drag changes nothing, and the release does
+ * not call [onGestureEnd].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -152,10 +159,12 @@ fun CompactSliderRow(
     onGestureEnd: () -> Unit,
     labelWidth: Dp = 72.dp,
     valueUnit: String = "",
+    dragValueText: ((Float) -> String)? = null,
 ) {
     val clampedExternal = value.coerceIn(valueRange.start, valueRange.endInclusive)
-    var dragging by remember(tagPrefix) { mutableStateOf(false) }
+    var drag by remember(tagPrefix) { mutableStateOf<EditDrag?>(null) }
     var pointerPressed by remember(tagPrefix) { mutableStateOf(false) }
+    val interactions = remember(tagPrefix) { DragTrackingInteractionSource() }
     // The drag's own value. At rest the slider shows the caller's value, read here and in the
     // change callback, so composition never writes this state back (#228).
     var local by remember(tagPrefix) { mutableFloatStateOf(clampedExternal) }
@@ -163,14 +172,17 @@ fun CompactSliderRow(
     StudioCompositionProbe.composed(StudioCompositionProbe.CompactSliderRow)
     val latestStart by rememberUpdatedState(onGestureStart)
     val latestEnd by rememberUpdatedState(onGestureEnd)
-    DisposableEffect(tagPrefix) {
-        onDispose {
-            if (dragging) {
-                dragging = false
-                latestEnd()
-            }
-        }
+    // A cancelled drag's gesture is already gone: it ends without committing.
+    fun endDrag() {
+        val ended = drag ?: return
+        drag = null
+        EditDrags.end(ended)
+        if (!ended.cancelled) latestEnd()
     }
+    DisposableEffect(tagPrefix) {
+        onDispose { endDrag() }
+    }
+    val live = drag?.takeUnless { it.cancelled } != null
     InspectorRow(
         label = label,
         modifier = Modifier.height(InspectorTokens.RowHeight),
@@ -180,13 +192,16 @@ fun CompactSliderRow(
     ) {
         Slider(
             enabled = LocalInspectorEnabled.current,
-            value = if (dragging) local else clampedExternal,
+            value = if (live) local else clampedExternal,
             valueRange = valueRange,
             onValueChange = { raw ->
-                if (!dragging && !pointerPressed && abs(raw - latestExternal) < 1e-5f) return@Slider
-                if (!dragging) {
-                    dragging = true
+                val current = drag
+                if (current == null && !pointerPressed && abs(raw - latestExternal) < 1e-5f) return@Slider
+                if (current == null) {
                     latestStart()
+                    drag = EditDrags.begin()
+                } else if (current.cancelled) {
+                    return@Slider
                 }
                 local = raw
                 onChange(raw)
@@ -194,11 +209,9 @@ fun CompactSliderRow(
             onValueChangeFinished = {
                 // Keep a single transaction open for the entire physical pointer press even if
                 // Slider internally hands off between its tap and drag modifiers mid-press.
-                if (dragging && !pointerPressed) {
-                    dragging = false
-                    latestEnd()
-                }
+                if (!pointerPressed) endDrag()
             },
+            interactionSource = interactions,
             modifier = Modifier
                 .weight(1f)
                 .height(InspectorTokens.RowHeight)
@@ -212,22 +225,50 @@ fun CompactSliderRow(
                             } while (event.changes.any { it.pressed })
                         } finally {
                             pointerPressed = false
-                            if (dragging) {
-                                dragging = false
-                                latestEnd()
-                            }
+                            // A slider drag still applies its last moves after the release, then
+                            // ends itself in `onValueChangeFinished`. Ending here would open a
+                            // second gesture for those moves: one drag, two undo steps.
+                            if (!interactions.dragging) endDrag()
                         }
                     }
                 }
                 .testTag("ciacola-$tagPrefix-slider"),
         )
         InspectorNumberText(
-            text = valueText,
+            text = if (live && dragValueText != null) dragValueText(local) else valueText,
             unit = valueUnit,
             enabled = LocalInspectorEnabled.current,
             modifier = Modifier.width(48.dp),
             tag = "ciacola-$tagPrefix-value",
         )
+    }
+}
+
+/**
+ * The slider's interaction source, which also knows whether the slider's drag is running. It learns
+ * it when the drag starts or stops, not one frame later as a collected flow would.
+ */
+private class DragTrackingInteractionSource(
+    private val delegate: MutableInteractionSource = MutableInteractionSource(),
+) : MutableInteractionSource by delegate {
+    var dragging: Boolean = false
+        private set
+
+    override suspend fun emit(interaction: Interaction) {
+        track(interaction)
+        delegate.emit(interaction)
+    }
+
+    override fun tryEmit(interaction: Interaction): Boolean {
+        track(interaction)
+        return delegate.tryEmit(interaction)
+    }
+
+    private fun track(interaction: Interaction) {
+        when (interaction) {
+            is DragInteraction.Start -> dragging = true
+            is DragInteraction.Stop, is DragInteraction.Cancel -> dragging = false
+        }
     }
 }
 
@@ -270,35 +311,28 @@ fun SteppedSliderRow(
     modified: Boolean = false,
 ) {
     val clampedExternal = snapSliderValue(value, valueRange, step)
-    var dragging by remember(tagPrefix) { mutableStateOf(false) }
-    var dragValue by remember(tagPrefix) { mutableStateOf(clampedExternal) }
     var lastEmitted by remember(tagPrefix) { mutableStateOf(clampedExternal) }
-    val shown = if (dragging && formatValue != null) formatValue(dragValue) else valueLabel
     CompactSliderRow(
         label = label,
         value = clampedExternal,
         valueRange = valueRange,
-        valueText = shown,
+        valueText = valueLabel,
+        dragValueText = formatValue?.let { format -> { raw: Float -> format(snapSliderValue(raw, valueRange, step)) } },
         tagPrefix = tagPrefix,
         modified = modified,
         onReset = onReset,
         onGestureStart = {
-            dragging = true
             lastEmitted = clampedExternal
             onBeginGesture()
         },
         onChange = { raw ->
             val snapped = snapSliderValue(raw, valueRange, step)
-            dragValue = snapped
             if (snapped != lastEmitted) {
                 lastEmitted = snapped
                 onChanged(snapped, true)
             }
         },
-        onGestureEnd = {
-            dragging = false
-            onCommitGesture()
-        },
+        onGestureEnd = onCommitGesture,
     )
 }
 

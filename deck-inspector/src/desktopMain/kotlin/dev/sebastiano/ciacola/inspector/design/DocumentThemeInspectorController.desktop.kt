@@ -38,6 +38,7 @@ import java.nio.file.AccessDeniedException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import dev.sebastiano.ciacola.ui.EditDrags
 
 /** Status feedback for code scheme selection/import operations in [DocumentThemeInspectorController]. */
 @Immutable
@@ -190,16 +191,15 @@ class DocumentThemeInspectorController(
 
     fun cancelGesture(): Boolean {
         val tx = activeTx
-        if (tx != null && tx.isActive) {
-            activeTx = null
-            tx.cancel()
-            return true
+        when {
+            tx != null && tx.isActive -> tx.cancel()
+            store.hasOpenTransaction -> store.cancelActiveTransaction()
+            else -> return false
         }
-        if (store.hasOpenTransaction) {
-            store.cancelActiveTransaction()
-            return true
-        }
-        return false
+        activeTx = null
+        // The pointer drag that wrote through the gesture writes nothing more ([EditDrags]).
+        EditDrags.cancel()
+        return true
     }
 
     // ── Theme Preset & Colors ────────────────────────────────────────────────────────────────────

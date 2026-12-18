@@ -23,6 +23,7 @@ import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.ui.EditDrags
 import dev.sebastiano.ciacola.ui.StudioChangeCue
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -816,21 +817,18 @@ class DocumentTimelineController(
         refreshSnapshot()
     }
 
+    /** Rolls back the open gesture, and stops the pointer drag that writes through it ([EditDrags]). */
     fun cancelActiveGesture(): Boolean {
         val tx = activeGestureTx
-        if (tx != null && tx.isActive) {
-            activeGestureTx = null
-            tx.cancel()
-            refreshSnapshot()
-            return true
+        when {
+            tx != null && tx.isActive -> tx.cancel()
+            store.hasOpenTransaction -> store.cancelActiveTransaction()
+            else -> return false
         }
-        if (store.hasOpenTransaction) {
-            activeGestureTx = null
-            store.cancelActiveTransaction()
-            refreshSnapshot()
-            return true
-        }
-        return false
+        activeGestureTx = null
+        EditDrags.cancel()
+        refreshSnapshot()
+        return true
     }
 
     internal fun applyDocumentMutation(

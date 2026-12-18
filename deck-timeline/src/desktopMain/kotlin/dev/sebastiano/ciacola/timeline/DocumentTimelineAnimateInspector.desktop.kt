@@ -758,7 +758,7 @@ private fun LoopPeriodInspectorSection(
                 value = ref.effectivePeriodMs.toFloat().coerceIn(200f, 20_000f),
                 valueRange = 200f..20_000f,
                 onValueChange = { raw ->
-                    periodDrag.onChange()
+                    if (!periodDrag.onChange()) return@Slider
                     val snapped = ((raw / 50f).roundToInt() * 50L).coerceAtLeast(200L)
                     controller.setLoopPeriodMs(ref.loopId, snapped, useActiveGesture = true)
                 },
@@ -791,7 +791,7 @@ private fun LoopPeriodInspectorSection(
                 valueRange = 0f..pauseSliderMax,
                 enabled = maxPauseMs > 0L && LocalInspectorEnabled.current,
                 onValueChange = { raw ->
-                    pauseDrag.onChange()
+                    if (!pauseDrag.onChange()) return@Slider
                     val snapped = ((raw / 50f).roundToInt() * 50L).coerceIn(0L, maxPauseMs)
                     controller.setLoopPauseMs(ref.loopId, snapped, useActiveGesture = true)
                 },

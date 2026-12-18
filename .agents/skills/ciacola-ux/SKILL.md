@@ -144,7 +144,11 @@ below.
    it reverts and gives up focus, focus returns to the dialog, so the next Esc closes it. The Issues dock closes
    while it has focus (its header, tab strip and Collapse button included); without focus it stays open. In a dialog or picker with a filter, the first Esc clears the filter. The
    surface below, if one is still open, gets the keyboard back; otherwise the stage does.
-3. Esc cancels a gesture: a drag on the stage, in the timeline or in the inspector.
+3. Esc cancels a gesture: a drag on the stage, in the timeline or in the inspector. The mouse button is still
+   down, so the rest of that drag must change nothing and its release must commit nothing. A pointer loop
+   checks that its gesture is still open. A slider, curve handle, phase bar or picker that writes through an
+   edit gesture takes an `EditDrag` from `EditDrags.begin()` (deck-core `ui/`), skips every write once it is
+   `cancelled`, and calls `EditDrags.end()` on release. The controllers cancel it when they roll back a gesture.
 4. Esc clears the whole selection in one press: every selected element and timeline row.
 5. Esc leaves Present or Review for Edit, or closes the Overview. In Edit, Esc stops after step 4.
 

@@ -42,6 +42,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import dev.sebastiano.ciacola.ui.EditDrags
 
 /**
  * Document-backed Element Inspector and Stage Direct Edit controller.
@@ -350,16 +351,15 @@ class DocumentElementInspectorController(
         gestureStartDocument = null
         liveTextEdit = null
         val tx = activeTx
-        if (tx != null && tx.isActive) {
-            activeTx = null
-            tx.cancel()
-            return true
+        when {
+            tx != null && tx.isActive -> tx.cancel()
+            store.hasOpenTransaction -> store.cancelActiveTransaction()
+            else -> return false
         }
-        if (store.hasOpenTransaction) {
-            store.cancelActiveTransaction()
-            return true
-        }
-        return false
+        activeTx = null
+        // The pointer drag that wrote through the gesture writes nothing more ([EditDrags]).
+        EditDrags.cancel()
+        return true
     }
 
     /** Undo commits a live text edit first, so it is undone as one step and can be redone. */
