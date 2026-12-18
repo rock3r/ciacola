@@ -127,6 +127,8 @@ interface SpecimenScope {
  * @param codeGeneration The hot-reload generation that built [content]. See [SpecimenCodeReloads].
  * @param contentSite Where `content {}` was called. Recorded only in hot-reload runs, to find
  *   which specimen threw when its content recomposes on its own.
+ * @param skslSources The SkSL shaders the specimen draws, declared with [SpecimenBuilder.sksl], so
+ *   the deck check can look at them.
  */
 @Immutable
 data class SpecimenDeclaration(
@@ -138,7 +140,13 @@ data class SpecimenDeclaration(
     val content: @Composable SpecimenScope.() -> Unit,
     val codeGeneration: Int = SpecimenCodeReloads.currentStamp,
     val contentSite: SpecimenContentSite? = null,
+    val skslSources: List<String> = emptyList(),
 ) {
+    /** Metal reserved words that [skslSources] declare as names (see [SkslMetalReservedNames]). */
+    val metalReservedNames: List<SkslReservedName> by lazy {
+        skslSources.flatMap(SkslMetalReservedNames::findDeclared).distinctBy { it.word }
+    }
+
     private val paramsByName: Map<String, ParamSpec<*>> = params.associateBy { it.name }
     private val tracksByName: Map<String, TrackHandle> = tracks.associateBy { it.name }
     private val loopsByName: Map<String, LoopHandle> = loops.associateBy { it.name }
@@ -199,6 +207,7 @@ class SpecimenBuilder internal constructor(
     private val loops = mutableListOf<LoopHandle>()
     private var contentBlock: (@Composable SpecimenScope.() -> Unit)? = null
     private var contentSite: SpecimenContentSite? = null
+    private val skslSources = mutableListOf<String>()
 
     private fun claimName(name: String, kind: String) {
         require(name.isNotBlank()) { "Specimen '$id' $kind name must not be blank." }
@@ -332,6 +341,14 @@ class SpecimenBuilder internal constructor(
         return handle
     }
 
+    /**
+     * Declares an SkSL shader that this specimen draws. The deck check then warns about names in it
+     * that break the shader on macOS. Call it once for each shader.
+     */
+    fun sksl(source: String) {
+        skslSources += source
+    }
+
     fun content(block: @Composable SpecimenScope.() -> Unit) {
         require(contentBlock == null) { "Specimen '$id' may declare content {} only once." }
         contentBlock = block
@@ -348,6 +365,7 @@ class SpecimenBuilder internal constructor(
             loops = loops.toList(),
             content = block,
             contentSite = contentSite,
+            skslSources = skslSources.toList(),
         )
     }
 }

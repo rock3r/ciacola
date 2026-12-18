@@ -2,9 +2,12 @@ package dev.sebastiano.ciacola.replications.shaders
 
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.decks.OffscreenGpuContext
+import dev.sebastiano.ciacola.decks.buildShadersQuickieSpecimens
+import dev.sebastiano.ciacola.document.SkslMetalReservedNames
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -21,7 +24,8 @@ import org.jetbrains.skia.Surface
  * shading language. Skia passes the names of a function that it does not inline to Metal
  * unchanged, so a Metal compile of the shader failed. Skia tried that compile again on every
  * frame, which slowed the slide down, and an offscreen Metal surface drew nothing at all. These
- * tests keep the shaders free of such names and check that they draw on the GPU the app uses.
+ * tests keep the shaders free of such names, with the word list in [SkslMetalReservedNames], and
+ * check that they draw on the GPU the app uses.
  */
 class PlaidStarfieldShaderTest {
 
@@ -29,23 +33,26 @@ class PlaidStarfieldShaderTest {
         const val WIDTH: Int = 960
         const val HEIGHT: Int = 540
 
-        /** Metal shading language words that SkSL accepts as names. */
-        val METAL_RESERVED_WORDS: List<String> =
-            listOf("thread", "threadgroup", "threadgroup_imageblock", "device", "constant", "kernel", "vertex", "fragment", "ray_data", "object_data")
-
-        val COMMENT: Regex = Regex("""/\*[\s\S]*?\*/|//[^\r\n]*""")
     }
 
     private val directShaders: Map<String, String> =
         ShadersSpecimensCatalog.allSkslSources.filterValues { "uniform shader" !in it }
 
+    /** Uses the same check as the deck check's warning on user shaders. */
     @Test
     fun noShaderUsesAMetalReservedWordAsAName() {
         for ((id, sksl) in ShadersSpecimensCatalog.allSkslSources) {
-            val code = sksl.replace(COMMENT, " ")
-            for (word in METAL_RESERVED_WORDS) {
-                assertTrue(!Regex("""\b$word\b""").containsMatchIn(code), "$id uses the Metal reserved word '$word'")
-            }
+            val found = SkslMetalReservedNames.findDeclared(sksl)
+            assertTrue(found.isEmpty(), "$id declares Metal reserved words: ${found.map { "${it.word} (line ${it.line})" }}")
+        }
+    }
+
+    @Test
+    fun everyShaderSpecimenDeclaresItsSourceForTheDeckCheck() {
+        val declared = buildShadersQuickieSpecimens().all.filter { it.skslSources.isNotEmpty() }
+        assertEquals(ShadersSpecimensCatalog.allSkslSources.keys, declared.map { it.id }.toSet())
+        for (decl in declared) {
+            assertEquals(listOf(ShadersSpecimensCatalog.allSkslSources.getValue(decl.id)), decl.skslSources, decl.id)
         }
     }
 
