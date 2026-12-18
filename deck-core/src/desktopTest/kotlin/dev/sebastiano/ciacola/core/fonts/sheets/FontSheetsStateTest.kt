@@ -57,6 +57,24 @@ class FontSheetsStateTest {
     }
 
     @Test
+    fun `the selected pairing fills the open role dropdowns and leaves the locked ones`() {
+        val state = PairFontsState.initial(deckFamilies, FontRole.Display).withOptions(PairFontsOptions(showDetails = true)).select(2)
+        val kit = mapOf(FontRole.Display to "Fraunces", FontRole.Body to "Epunda Slab", FontRole.Code to "Spline Sans Mono")
+        val shown = state.showingKit(kit)
+        assertEquals(mapOf(FontRole.Display to "Inter", FontRole.Body to "Epunda Slab", FontRole.Code to "Spline Sans Mono"), shown.families)
+        // Only the dropdowns change: the locks, the selection, the options and the history stay.
+        assertEquals(state.locked, shown.locked)
+        assertEquals(state.locks, shown.locks)
+        assertEquals(2, shown.selected)
+        assertEquals(state.options, shown.options)
+        assertEquals(state.history, shown.history)
+        // Locking an open role now keeps the font the dropdown shows.
+        assertEquals("Epunda Slab", shown.toggleLock(FontRole.Body).locks[FontRole.Body])
+        // Showing the same pairing again changes nothing.
+        assertTrue(shown.showingKit(kit) === shown)
+    }
+
+    @Test
     fun `Pair locks a monospaced family as Code and keeps the picker role otherwise`() {
         val mono = assertNotNull(catalog.family("JetBrains Mono"))
         val serif = assertNotNull(catalog.family("Bitter"))

@@ -255,6 +255,7 @@ internal fun DocumentTextSection(
                 .trackAuthoringTextInputFocus()
                 // Tab leaves the field like any other; ⌥Tab types a tab character (#513).
                 .multiLineTextFieldTabKeys(textFieldState)
+                .semantics { contentDescription = "Text" }
                 .testTag("ciacola-doc-text-value-input"),
         )
 

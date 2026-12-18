@@ -39,6 +39,8 @@ import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -46,6 +48,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -88,6 +91,7 @@ import dev.sebastiano.ciacola.theme.ReducedMotionMode
 import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CompactSliderRow
+import dev.sebastiano.ciacola.ui.InspectorRow
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
@@ -364,6 +368,7 @@ private fun rememberThemeSpec(controller: DocumentThemeInspectorController): Sta
 private fun HexField(
     value: String,
     tag: String,
+    accessibleName: String,
     onCommit: (String) -> Unit,
     modifier: Modifier = Modifier,
     allowEmpty: Boolean = false,
@@ -440,7 +445,11 @@ private fun HexField(
                 revert()
                 focusManager.clearFocus()
             }
-            .semantics { if (invalid) this.error("Enter a colour as #RRGGBB or #AARRGGBB") }
+            .semantics {
+                // The row's visible label names the field for assistive technology.
+                contentDescription = accessibleName
+                if (invalid) this.error("Enter a colour as #RRGGBB or #AARRGGBB")
+            }
             .trackAuthoringTextInputFocus()
             .testTag(tag),
     )
@@ -681,6 +690,7 @@ private fun ThemeColorsEditorSection(
                 HexField(
                     value = hexText,
                     tag = "ciacola-doc-theme-color-$token",
+                    accessibleName = "${humanizeTokenKey(token)} hex",
                     scopeKey = controller.activeThemeName,
                     onCommit = { candidate -> if (parseHexColorOrNull(candidate) != null) controller.setThemeColor(token, candidate) },
                     modifier = Modifier.width(96.dp),
@@ -704,7 +714,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
             valueText = "$durationMs ms",
             tagPrefix = "doc-theme-motion-duration",
             modified = motion?.durationMs != null,
-            onReset = null,
+            onReset = if (controller.store.isReadOnly) null else ({ controller.resetMotionDefaultDuration() }),
             onGestureStart = { controller.beginGesture("Adjust theme default duration") },
             onChange = { raw ->
                 val snapped = ((raw / 10f).roundToInt() * 10).coerceIn(50, 2000)
@@ -714,10 +724,9 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
                 }
             },
             onGestureEnd = { controller.commitGesture() },
-            labelWidth = 72.dp,
         )
-        Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
-            Text("Curve", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
+        // The same row grid as Duration: an empty dot column, then the shared label column.
+        InspectorRow(label = "Curve", modifier = Modifier.height(InspectorTokens.RowHeight), labelStyle = inspectorBodyStyle()) {
             InspectorMenuComboBox(
                 labelContent = { Text(themeCurveLabel(motion?.curve), style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-theme-motion-curve-label")) },
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-motion-curve"),
@@ -743,8 +752,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
             )
         }
         val currentTransType = motion?.transition?.type ?: TransitionType.Dissolve
-        Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically) {
-            Text("Transition", style = inspectorBodyStyle(), color = inspectorSecondaryTextColor(), modifier = Modifier.width(81.dp))
+        InspectorRow(label = "Transition", modifier = Modifier.height(InspectorTokens.RowHeight), labelStyle = inspectorBodyStyle()) {
             InspectorMenuComboBox(
                 labelContent = { Text(transitionDisplayName(TransitionSpec(type = currentTransType)), style = inspectorBodyStyle()) },
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-theme-motion-transition"),
@@ -772,6 +780,17 @@ private fun ThemePalettesEditorSection(
     }
     val paletteSpec = paletteSpecState.value
     val colors = JewelTheme.globalColors
+    val addPalette: () -> Unit = { controller.addPalette("palette-${paletteNames.size + 1}") }
+    // The empty state's button goes away once it adds a palette: the keyboard moves on to the new
+    // palette's selector, so it never drops out of the dialog (and the dialog's Esc keeps working).
+    val selectorFocus = remember { FocusRequester() }
+    var focusSelector by remember { mutableStateOf(false) }
+    LaunchedEffect(focusSelector, activePaletteName) {
+        if (focusSelector && activePaletteName != null) {
+            runCatching { selectorFocus.requestFocus() }
+            focusSelector = false
+        }
+    }
 
     InspectorSection(
         title = "Slide palettes",
@@ -780,7 +799,7 @@ private fun ThemePalettesEditorSection(
             IconActionButton(
                 key = AllIconsKeys.General.Add,
                 contentDescription = "Add palette",
-                onClick = { controller.addPalette("palette-${paletteNames.size + 1}") },
+                onClick = addPalette,
                 enabled = !controller.store.isReadOnly,
                 modifier = Modifier.testTag("ciacola-doc-palette-add").clipDisabledFilter(),
                 tooltip = { Text("Add a slide palette") },
@@ -789,12 +808,21 @@ private fun ThemePalettesEditorSection(
     ) {
         if (activePaletteName == null || paletteSpec == null) {
             Text("This deck has no slide palettes yet.", style = inspectorBodyStyle(), color = colors.text.info)
+            // The empty state carries its own creation control, not only the header's + button.
+            OutlinedButton(
+                onClick = {
+                    addPalette()
+                    focusSelector = true
+                },
+                enabled = !controller.store.isReadOnly,
+                modifier = Modifier.testTag("ciacola-doc-palette-empty-add"),
+            ) { Text("Add Palette") }
             return@InspectorSection
         }
         Row(Modifier.fillMaxWidth().height(InspectorTokens.RowHeight), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             InspectorMenuComboBox(
                 labelContent = { Text(humanizeTokenKey(activePaletteName), style = inspectorBodyStyle()) },
-                modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-doc-palette-selector"),
+                modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).focusRequester(selectorFocus).testTag("ciacola-doc-palette-selector"),
                 content = {
                     for (p in paletteNames) {
                         selectableItem(selected = p == activePaletteName, onClick = { controller.selectedPaletteName = p }) {
@@ -827,6 +855,7 @@ private fun ThemePalettesEditorSection(
                 HexField(
                     value = value.orEmpty(),
                     tag = "ciacola-doc-palette-$slotName",
+                    accessibleName = "${humanizeTokenKey(slotName)} hex",
                     allowEmpty = true,
                     scopeKey = activePaletteName,
                     onCommit = { raw ->

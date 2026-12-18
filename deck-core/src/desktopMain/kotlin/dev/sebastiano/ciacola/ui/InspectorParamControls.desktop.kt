@@ -455,6 +455,7 @@ fun ParamSpecRows(
                                 }
                             }
                             .trackAuthoringTextInputFocus()
+                            .semantics { contentDescription = spec.label }
                             .testTag("ciacola-$tagPrefix-${spec.name}"),
                     )
                 }

@@ -132,6 +132,10 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     }
 
     val selectedKit = kits.getOrNull(state.selected)
+    // The open roles' dropdowns show the selected pairing, so the bar names what Use pairing applies.
+    LaunchedEffect(selectedKit) {
+        if (selectedKit != null) state = state.showingKit(suggester.familiesOf(selectedKit))
+    }
     val roles = selectedKit?.let(suggester::familiesOf) ?: state.families
     val config = remember(sheets.deckDir, sheets.themeName, source) { sheets.renderConfig() }
     val busy = work is FontSheetWork.Working

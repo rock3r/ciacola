@@ -482,6 +482,14 @@ class DocumentThemeInspectorController(
         theme.copy(motion = motion.copy(durationMs = durationMs.coerceAtLeast(0)))
     }
 
+    /** Removes the theme's own default duration, so slides fall back to the built-in one. */
+    fun resetMotionDefaultDuration(): Boolean =
+        mutateActiveTheme("Reset theme motion duration") { theme ->
+            val motion = theme.motion ?: return@mutateActiveTheme theme
+            if (motion.durationMs == null) return@mutateActiveTheme theme
+            theme.copy(motion = motion.copy(durationMs = null))
+        }
+
     fun setMotionDefaultCurve(curve: Curve): Boolean =
         mutateActiveTheme("Edit theme motion curve") { theme ->
             val motion = theme.motion ?: ThemeMotionDefaults()

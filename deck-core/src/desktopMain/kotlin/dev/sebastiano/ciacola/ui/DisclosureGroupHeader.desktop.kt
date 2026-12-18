@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -37,7 +38,7 @@ fun disclosureStateDescription(expanded: Boolean): String = if (expanded) "Expan
  * The whole header toggles. Only the header takes focus (Enter or Space toggles it), so the group is
  * one Tab stop, and it draws Jewel's focus outline while focused. The chevron is a Jewel icon button
  * that toggles too, but it is not a Tab stop. The header is a button whose state is "Expanded" or
- * "Collapsed"; the chevron's own name says what a click does.
+ * "Collapsed", and it is a heading; the chevron's own name says what a click does.
  *
  * [modifier] goes on the header before its click handler (set the height and the test tag there);
  * [contentPadding] goes inside it, so the padding still takes clicks. The chevron is tagged [chevronTestTag] when it is set.
@@ -68,6 +69,8 @@ fun DisclosureGroupHeader(
             .semantics {
                 role = Role.Button
                 stateDescription = disclosureStateDescription(expanded)
+                // A section title: screen readers list it with the other headings.
+                heading()
             }
             .padding(contentPadding),
         startComponent = {
