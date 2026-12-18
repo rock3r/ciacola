@@ -79,6 +79,7 @@ import dev.sebastiano.ciacola.review.LocalReviewHudOwnedByAppBar
 import dev.sebastiano.ciacola.review.LocalStudioReviewModeActive
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUp
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpNoticeLayer
+import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpStageUnderlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -331,6 +332,13 @@ internal fun StudioShell(
                         LocalStageViewportHairlineColor provides stageFocusColor.takeIf { stageFocused },
                         LocalStagePasteboardColor provides pasteboard,
                     ) {
+                        if (chromeVisible && warmUp != null) {
+                            PresentationWarmUpStageUnderlay(
+                                warmUp = warmUp,
+                                coverColor = studioShellBackground(chromeVisible, chromeBackground),
+                                modifier = Modifier.matchParentSize(),
+                            )
+                        }
                         content()
                     }
                     if (chromeVisible && warmUp != null && StudioSurface.WarmUpNotice.belongsTo(workspace.mode)) {
