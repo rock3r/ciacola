@@ -262,6 +262,7 @@ class DocumentDeckLintPauseResumeTest {
         val controller = DocumentDeckLintController(store)
         controller.pauseForPresenting()
         lateinit var panelScope: CoroutineScope
+        val held = CountDownLatch(1)
 
         try {
             setContent {
@@ -294,7 +295,9 @@ class DocumentDeckLintPauseResumeTest {
             onNodeWithTag("ciacola-doc-lint-paused-banner", useUnmergedTree = true).assertDoesNotExist()
             onNodeWithTag("ciacola-doc-lint-audit-slide", useUnmergedTree = true).assertIsEnabled()
 
-            // Starting a full-deck audit then pausing lets the user cancel the paused audit from the toolbar.
+            // Starting a full-deck audit then pausing lets the user cancel the paused audit from the toolbar. The
+            // audit runs off the UI thread; it waits after its first slide until the pause, so it is still in flight.
+            controller.fullDeckCheckProgressHook = { held.await(10, TimeUnit.SECONDS) }
             runOnIdle {
                 controller.startFullDeckAudit(scope = panelScope, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
             }
@@ -302,6 +305,8 @@ class DocumentDeckLintPauseResumeTest {
             assertTrue(controller.isAuditing)
 
             runOnIdle { controller.pauseForPresenting() }
+            controller.fullDeckCheckProgressHook = null
+            held.countDown()
             repeat(2) { mainClock.advanceTimeByFrame() }
             assertTrue(controller.hasPausedAudit)
             onNodeWithTag("ciacola-doc-lint-paused-banner", useUnmergedTree = true).assertExists()
@@ -311,6 +316,7 @@ class DocumentDeckLintPauseResumeTest {
             assertFalse(controller.hasPausedAudit)
             onNodeWithTag("ciacola-doc-lint-audit-all", useUnmergedTree = true).assertIsNotEnabled()
         } finally {
+            held.countDown()
             controller.close()
         }
     }

@@ -199,8 +199,11 @@ class DocumentDeckLintController(
     /** Where full-deck checks run. Tests replace it; Studio keeps the low-priority [DeckCheckDispatcher]. */
     internal var fullDeckCheckContext: CoroutineContext = DeckCheckDispatcher.dispatcher
 
-    /** Test hook: runs on the full-deck check's thread after each slide, before the check looks for edits. */
-    internal var fullDeckCheckProgressHook: ((Float) -> Unit)? = null
+    /**
+     * Test hook: runs on the full-deck check's thread after each slide, with the progress so far, before the
+     * check looks for edits. A test can block in it to hold a check in flight.
+     */
+    var fullDeckCheckProgressHook: ((Float) -> Unit)? = null
 
     /** Test hook: runs on the publishing thread after a full-deck check's engine work, before the check looks for edits. */
     internal var beforeFullDeckPublish: (suspend () -> Unit)? = null
