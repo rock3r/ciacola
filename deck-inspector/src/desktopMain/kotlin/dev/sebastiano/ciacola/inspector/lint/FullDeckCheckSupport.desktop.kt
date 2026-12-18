@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import androidx.compose.runtime.MonotonicFrameClock
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocumentIssue
+import java.awt.EventQueue
 import java.nio.file.Path
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -11,6 +13,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -74,5 +78,33 @@ internal class FullDeckProgressSink(
 
     fun close() {
         closed.set(true)
+    }
+}
+
+/**
+ * Spaces the pixel renders that a full-deck check sends to the AWT event thread when the check runs on
+ * another thread, so Studio frames run between renders. Before each render the check waits as long as the
+ * previous render took, which leaves the event thread idle at least half the time. When the check's
+ * context has a Compose frame clock, the render then also waits for the next frame, so it starts right
+ * after a frame and has the whole frame interval to run in. On the event thread itself the pacer does
+ * nothing: there the check already yields to frames between renders.
+ */
+internal class EventThreadRenderPacer {
+    private var renderStartNs = 0L
+    private var lastRenderEndNs = 0L
+    private var lastRenderNs = 0L
+
+    suspend fun beforeRender() {
+        if (EventQueue.isDispatchThread()) return
+        val waitNs = lastRenderNs - (System.nanoTime() - lastRenderEndNs)
+        if (waitNs > 0L) delay((waitNs + 999_999L) / 1_000_000L)
+        currentCoroutineContext()[MonotonicFrameClock]?.withFrameNanos { }
+        renderStartNs = System.nanoTime()
+    }
+
+    fun afterRender() {
+        if (EventQueue.isDispatchThread() || renderStartNs == 0L) return
+        lastRenderEndNs = System.nanoTime()
+        lastRenderNs = lastRenderEndNs - renderStartNs
     }
 }

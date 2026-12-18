@@ -735,6 +735,7 @@ class DocumentDeckLintController(
      *
      * Only the pixel backdrop render that some text needs on a cache miss still runs on the UI thread:
      * Compose lays out offscreen scenes on the AWT event thread (see [DocumentDeckLintBackdropRenderer]).
+     * [EventThreadRenderPacer] spaces those renders so that Studio frames run between them.
      */
     private suspend fun runFullDeckCheckOffUiThread(
         engine: DocumentDeckLintEngine,
