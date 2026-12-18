@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import java.awt.EventQueue
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -353,8 +354,8 @@ class DocumentDeckLintEngine(
     }
 
     /**
-     * Audits the full deck on the UI thread in time-sliced, cancellable chunks (`sliceBudgetMs`
-     * target per frame).
+     * Audits the full deck in time-sliced, cancellable chunks (`sliceBudgetMs` per slice). Studio runs it
+     * off the UI thread (see [DocumentDeckLintController]); with a frame clock, slices follow frames.
      */
     suspend fun lintFullDeck(
         document: DeckDocument,
@@ -371,9 +372,10 @@ class DocumentDeckLintEngine(
         val totalStartNs = System.nanoTime()
         val resolvedThemes = themeNames.ifEmpty { listOf(DocumentThemeResolver.resolveActiveThemeName(document)) }.distinct()
         val slices = LintSliceRecorder()
-        // Pace UI-thread full-deck audits with Compose frames when a MonotonicFrameClock is active,
-        // while keeping headless coroutine tests non-blocking via yield().
-        val hasFrameClock = currentCoroutineContext()[MonotonicFrameClock] != null
+        val renderPacer = EventThreadRenderPacer()
+        // Pace a full-deck audit on the UI thread with Compose frames when a MonotonicFrameClock is active. Off the
+        // UI thread (Studio's background check, headless tests) frames do not matter: slices only yield().
+        val hasFrameClock = currentCoroutineContext()[MonotonicFrameClock] != null && EventQueue.isDispatchThread()
 
         suspend fun maybeYieldSlice(force: Boolean = false) {
             val elapsedMs = slices.elapsedMs()
@@ -485,8 +487,8 @@ class DocumentDeckLintEngine(
                         themeName = themeName,
                         deckDir = deckDir,
                         assetsDir = assetsDir,
-                        onBeforePixelRender = { maybeYieldSlice(force = true) },
-                        onAfterPixelRender = { maybeYieldSlice(force = true) },
+                        onBeforePixelRender = { maybeYieldSlice(force = true); renderPacer.beforeRender() },
+                        onAfterPixelRender = { renderPacer.afterRender(); maybeYieldSlice(force = true) },
                     )
                     putCachedSlide(cacheKey, computed)
                     computed

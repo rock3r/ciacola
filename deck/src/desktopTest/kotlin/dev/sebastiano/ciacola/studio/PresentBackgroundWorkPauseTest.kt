@@ -58,6 +58,8 @@ import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -66,6 +68,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -141,6 +144,7 @@ class PresentBackgroundWorkPauseTest {
         var presenterOpen by mutableStateOf(false)
         lateinit var workspace: StudioWorkspaceController
         lateinit var appScope: CoroutineScope
+        val held = CountDownLatch(1)
 
         try {
             setContent {
@@ -223,14 +227,16 @@ class PresentBackgroundWorkPauseTest {
                 lintController.auditScope == LintAuditScope.Slide
             }
 
-            // Start a full-deck audit on appScope (as StudioBottomIssuesDockBody does) and advance two slides.
+            // Start a full-deck audit on appScope (as StudioBottomIssuesDockBody does). It runs off the UI thread, so
+            // it waits after its third slide until Present mode has paused it: the audit is then still in flight.
+            lintController.fullDeckCheckProgressHook = { p -> if (p >= 3f / 6f) held.await(10, TimeUnit.SECONDS) }
+            lateinit var auditJob: Job
             runOnIdle {
-                lintController.startFullDeckAudit(scope = appScope, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
+                auditJob = lintController.startFullDeckAudit(scope = appScope, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
             }
-            var frames = 0
-            while (lintController.auditedSlides < 2 && frames < 20) {
+            waitUntil(timeoutMillis = 10_000) {
                 mainClock.advanceTimeByFrame()
-                frames++
+                lintController.auditedSlides >= 2
             }
             assertTrue(lintController.isAuditing, "Audit should still be in-flight after 2 slides")
             assertTrue(lintController.auditedSlides in 2 until 6)
@@ -239,6 +245,12 @@ class PresentBackgroundWorkPauseTest {
 
             // 1. Entering Present mode hides the Issues dock and pauses the in-flight audit without error.
             runOnIdle { workspace.switchMode(StudioMode.Present) }
+            lintController.fullDeckCheckProgressHook = null
+            held.countDown()
+            waitUntil(timeoutMillis = 10_000) {
+                mainClock.advanceTimeByFrame()
+                auditJob.isCompleted
+            }
             repeat(5) { mainClock.advanceTimeByFrame() }
             assertTrue(lintController.isPaused, "Lint controller must be paused in Present mode")
             assertFalse(lintController.isAuditing, "In-flight audit must stop while presenting")
@@ -290,6 +302,7 @@ class PresentBackgroundWorkPauseTest {
                 "Resumed audit must complete remaining slides and report s6 contrast issue",
             )
         } finally {
+            held.countDown()
             lintController.close()
         }
     }
