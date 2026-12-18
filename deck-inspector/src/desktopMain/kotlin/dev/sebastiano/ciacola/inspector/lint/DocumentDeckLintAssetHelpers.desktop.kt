@@ -329,6 +329,16 @@ internal object DocumentDeckLintAssets {
         )
     }
 
+    /** Errors first, then by slide, beat, code and id. */
+    fun sortIssues(issues: Collection<DocumentLintIssue>): List<DocumentLintIssue> =
+        issues.sortedWith(
+            compareBy<DocumentLintIssue> { it.severity.ordinal }
+                .thenBy { it.slideIndex }
+                .thenBy { it.beatIndex }
+                .thenBy { it.code }
+                .thenBy { it.id },
+        )
+
     fun slideDeckWideSummaryKey(
         document: DeckDocument,
         slide: SlideSpec,

@@ -8,9 +8,7 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.CrossSlideGeometry
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.hidesRepeatOriginal
-import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
-import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.DocumentIssue
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -123,6 +121,8 @@ class DocumentDeckLintEngine(
     internal val maxCacheEntries: Int = 1_024,
     /** Memory for kept backdrop renders (see [LintBackdropRenderCache]); 0 renders every state again. */
     renderCacheMaxBytes: Long = DEFAULT_LINT_RENDER_CACHE_BYTES,
+    /** Finds specimen shaders that the GPU cannot draw (see [MetalSkslDrawProbe]). */
+    internal val shaderDrawProbe: SkslDrawProbe = MetalSkslDrawProbe,
 ) : AutoCloseable {
 
     private data class CachedSlideResult(
@@ -214,8 +214,7 @@ class DocumentDeckLintEngine(
         var dedupCount = 0
 
         val assetExistsFn = buildAssetExistsFn(document.id, deckDir, assetsDir)
-        val staticIssues = DeckDocumentCodec.validate(document, specimens, effects, assetExistsFn) +
-            deckFontIssues(document, deckDir)
+        val staticIssues = staticDeckIssues(document, assetExistsFn, deckDir, onlySlideId = slide.id)
         for (docIssue in staticIssues) {
             // Deck-wide findings (an undeclared theme font) affect every slide, so a slide check lists them too.
             if (docIssue.address.contains(slide.id) || docIssue.isDeckWide()) {
@@ -406,8 +405,7 @@ class DocumentDeckLintEngine(
 
         // 1. Document-wide static validation (fast pure check).
         val assetExistsFn = buildAssetExistsFn(document.id, deckDir, assetsDir)
-        val validationIssues = DeckDocumentCodec.validate(document, specimens, effects, assetExistsFn) +
-            deckFontIssues(document, deckDir)
+        val validationIssues = staticDeckIssues(document, assetExistsFn, deckDir)
         for (docIssue in validationIssues) {
             val mapped = mapDocumentIssue(docIssue, document, defaultSlideIndex = 0)
             allIssues.putIfAbsent(mapped.id, mapped)
@@ -1070,27 +1068,13 @@ class DocumentDeckLintEngine(
     private fun collectCrossSlideIssuesForNeighbor(document: DeckDocument, slideIndex: Int, out: MutableMap<String, DocumentLintIssue>) =
         DocumentDeckLintAssets.collectCrossSlideIssuesForNeighbor(document, slideIndex, out)
 
-    private fun mapDocumentIssue(
-        issue: DocumentIssue,
-        document: DeckDocument,
-        defaultSlideIndex: Int,
-        source: DocumentLintSource = DocumentLintSource.StaticValidation,
-    ): DocumentLintIssue = DocumentDeckLintAssets.mapDocumentIssue(issue, document, defaultSlideIndex, source)
+    private fun mapDocumentIssue(issue: DocumentIssue, document: DeckDocument, defaultSlideIndex: Int, source: DocumentLintSource = DocumentLintSource.StaticValidation) =
+        DocumentDeckLintAssets.mapDocumentIssue(issue, document, defaultSlideIndex, source)
 
     private fun putCachedSlide(key: String, value: CachedSlideResult) {
         slideCache[key] = value
-        while (slideCache.size > maxCacheEntries) {
-            val oldest = slideCache.keys.firstOrNull() ?: break
-            slideCache.remove(oldest)
-        }
+        while (slideCache.size > maxCacheEntries) slideCache.remove(slideCache.keys.first())
     }
 
-    private fun sortIssues(issues: Collection<DocumentLintIssue>): List<DocumentLintIssue> =
-        issues.sortedWith(
-            compareBy<DocumentLintIssue> { it.severity.ordinal }
-                .thenBy { it.slideIndex }
-                .thenBy { it.beatIndex }
-                .thenBy { it.code }
-                .thenBy { it.id },
-        )
+    private fun sortIssues(issues: Collection<DocumentLintIssue>) = DocumentDeckLintAssets.sortIssues(issues)
 }
