@@ -46,9 +46,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -357,9 +359,9 @@ fun StudioAppBar(
                     state = overflowState,
                     slots = slots,
                     spacing = if (narrow) 2.dp else 4.dp,
-                    // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
-                    // quiet default and gives up its room first, like before.
-                    isPinned = { it == AppBarSlot.Agent || (it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved) },
+                    // The save state and the agent status never leave the bar. Each keeps one width in
+                    // every state, so a save warning or an agent change never moves the bar.
+                    isPinned = { it == AppBarSlot.SaveState || it == AppBarSlot.Agent },
                     // The Issues entry's counts are its label. Short of room, it shows one icon before any
                     // action moves into `⋯`, so a deck check never pushes an action off the bar.
                     lateLabels = setOf(AppBarSlot.Issues),
@@ -927,18 +929,37 @@ private fun SaveStateIndicator(state: StudioSaveState, iconOnly: Boolean, testTa
                 Icon(key = saveStateIcon(state), contentDescription = null)
             }
         } else {
-            Text(
-                text = state.label,
-                style = JewelTheme.typography.regular,
-                color = tint,
-                maxLines = 1,
-                textAlign = TextAlign.End,
+            // Every state takes the width of the widest label, so a save state change never moves
+            // the bar. The other labels are measured for their width, but not placed.
+            Layout(
+                content = {
+                    for (each in StudioSaveState.entries) {
+                        Text(
+                            text = each.label,
+                            style = JewelTheme.typography.regular,
+                            color = tint,
+                            maxLines = 1,
+                            textAlign = TextAlign.End,
+                            modifier = if (each == state) Modifier else Modifier.clearAndSetSemantics {},
+                        )
+                    }
+                },
                 modifier = Modifier
                     .widthIn(min = 64.dp)
                     .padding(horizontal = 4.dp)
                     .semantics { contentDescription = description }
                     .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
-            )
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val labels = measurables.map { it.measure(loose) }
+                val width = maxOf(constraints.minWidth, labels.maxOf { it.width })
+                val height = maxOf(constraints.minHeight, labels.maxOf { it.height })
+                val shown = labels[state.ordinal]
+                layout(width, height) {
+                    // End-aligned, like the label was before.
+                    shown.placeRelative(width - shown.width, (height - shown.height) / 2)
+                }
+            }
         }
     }
 }

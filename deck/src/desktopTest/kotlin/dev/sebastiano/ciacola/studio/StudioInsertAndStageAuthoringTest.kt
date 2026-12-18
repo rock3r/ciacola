@@ -345,11 +345,11 @@ class StudioInsertAndStageAuthoringTest {
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-theme", useUnmergedTree = true).fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-undo").fetchSemanticsNodes().size)
         assertEquals(0, onAllNodesWithTag("ciacola-app-bar-redo").fetchSemanticsNodes().size)
-        assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().size)
         onNodeWithTag("ciacola-app-bar-undo", useUnmergedTree = true).assertIsNotDisplayed()
         onNodeWithTag("ciacola-app-bar-redo", useUnmergedTree = true).assertIsNotDisplayed()
-        // The save state has a label and an icon form, so a hidden one keeps no tagged node at all.
-        assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).fetchSemanticsNodes().size)
+        // The save state never leaves the bar. It has a label and an icon form; only the icon keeps a tagged node.
+        val saveState480 = onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(saveState480.left >= bar580.left && saveState480.right <= overflow580.left, "the save state fits at 480dp: $saveState480")
         assertEquals(1, onAllNodesWithTag("ciacola-app-bar-overflow", useUnmergedTree = true).fetchSemanticsNodes().size)
 
         onNodeWithTag("ciacola-app-bar-overflow").performClick()

@@ -131,8 +131,10 @@ class StudioAppBarOverflowTest {
 
     @Test fun `820dp keeps everything reachable`() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(820)
-        // "Saved" is the first to leave the bar, and it never becomes a disabled ⋯ row (#205).
-        assertEquals(null, bounds("ciacola-app-bar-save-state"), "a Saved state is the first to leave the bar")
+        // "Saved" stays on the bar as a quiet icon, so a save warning never has to find room. It never
+        // becomes a disabled ⋯ row (#205).
+        val saved = checkNotNull(bounds("ciacola-app-bar-save-state")) { "the save state stays on the bar at 820dp" }
+        assertTrue(saved.width <= with(density) { 32.dp.toPx() }, "Saved is icon-only at 820dp: $saved")
         assertReachable(820)
         assertEquals(0, onAllNodesWithTag("ciacola-overflow-savestate", useUnmergedTree = true).fetchSemanticsNodes().size)
     }

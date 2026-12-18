@@ -190,9 +190,9 @@ internal class InsightsOptionsAnchor {
     private var chevronMoves by mutableIntStateOf(0)
 
     /**
-     * Called when a chevron is positioned. A slot that must show at once (see [AppBarLayoutHold])
-     * can move the chevron while the popup is open, with no change of the bar's width. A move is
-     * counted, so the popup is placed again under the chevron.
+     * Called when a chevron is positioned. If the App Bar ever has to choose its layout again while
+     * the popup is open (see [AppBarLayoutHold]), the chevron can move with no change of the bar's
+     * width. A move is counted, so the popup is placed again under the chevron.
      */
     fun chevronPositioned(labelled: Boolean, coordinates: LayoutCoordinates) {
         val bar = bar?.takeIf { it.isAttached } ?: return

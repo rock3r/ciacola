@@ -45,9 +45,9 @@ import org.jetbrains.jewel.ui.typography
  * The App Bar's right-hand actions, in display order. When the bar runs out of room they move into
  * `⋯` in [collapseRank] order (0 first). Presenter is the last to go; the inspector toggle goes before
  * Issues and Timeline because `⋯` always lists Show / Hide Inspector anyway. Save state never
- * moves into `⋯`: a pinned slot (see `AppBarOverflowRow`'s `isPinned`) only loses its label, and an
- * unpinned save state simply leaves the bar. The agent status is always pinned: whether anybody is
- * listening must stay visible, so at worst it shrinks to its status dot.
+ * moves into `⋯`: it is pinned (see `AppBarOverflowRow`'s `isPinned`), so at worst it loses its
+ * label, and a save warning never has to wait for room. The agent status is always pinned too:
+ * whether anybody is listening must stay visible, so at worst it shrinks to its status dot.
  */
 internal enum class AppBarSlot(val collapseRank: Int) {
     SaveState(0),
@@ -90,9 +90,9 @@ internal class AppBarOverflowState {
  * actions their labels back or takes them away. The controls move, and an open popup would no longer
  * sit under the control that opened it. While the layout is held, [AppBarOverflowRow] keeps the forms
  * and the `⋯` contents it last chose. When the last popup closes, it lays the bar out again at once.
- * A change of the bar's width (a window resize) still lays it out again, popup or not. Only cosmetic
- * changes wait: a slot that becomes pinned (an unsaved or failed save state, the agent status) shows
- * at once, and an open popup moves with its control if that shifts the bar.
+ * A change of the bar's width (a window resize) still lays it out again, popup or not. The save state
+ * and the agent status never leave the bar and keep one width in every state, so a save warning shows
+ * at once without moving anything. If the kept choice ever stops fitting, the row chooses again.
  */
 @Stable
 internal class AppBarLayoutHold {
@@ -233,17 +233,22 @@ internal fun AppBarOverflowRow(
 
         val shown = BooleanArray(slots.size) { full[it].width > 0 }
         val items = full.toMutableList()
-        if (held() && chosenAt.width == constraints.maxWidth) {
+        var keep = held() && chosenAt.width == constraints.maxWidth
+        if (keep) {
             // A popup is open: keep the forms and `⋯` contents chosen before, so nothing moves under it.
-            // Only cosmetic choices wait. A slot that became pinned meanwhile (a save failure, a file
-            // conflict) is urgent: it comes back on the bar now, even if the bar then moves.
-            val hidden = state.hidden.filterTo(mutableSetOf()) { !isPinned(it) }
             for (index in slots.indices) {
-                if (slots[index] in hidden) shown[index] = false
+                if (slots[index] in state.hidden) shown[index] = false
                 if (labelledSlots[index] && slots[index] in state.unlabelled) items[index] = iconOnly[index]
             }
-            if (state.hidden != hidden) state.hidden = hidden
-        } else {
+            // The pinned slots keep one width in every state, so the kept choice still fits. If it
+            // ever does not, choose again: the row never places anything outside itself.
+            if (usedWidth(items, shown) > constraints.maxWidth) {
+                keep = false
+                shown.indices.forEach { shown[it] = full[it].width > 0 }
+                items.indices.forEach { items[it] = full[it] }
+            }
+        }
+        if (!keep) {
             chooseForms(slots, collapseOrder, labelledSlots, lateLabels, isPinned, iconOnly, items, shown) { usedWidth(items, shown) <= constraints.maxWidth }
             chosenAt.width = constraints.maxWidth
             val hidden = slots.filterIndexed { index, _ -> !shown[index] && full[index].width > 0 }.toSet()
