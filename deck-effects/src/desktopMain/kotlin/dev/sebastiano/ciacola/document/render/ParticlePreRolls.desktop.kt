@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.sim.SimConfig
 import dev.sebastiano.ciacola.sim.SimPreRoll
 import dev.sebastiano.ciacola.sim.SimSchedule
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.PriorityBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -41,7 +42,8 @@ internal object ParticlePreRolls {
         @Suppress("UNCHECKED_CAST")
         (PriorityBlockingQueue<Task>() as PriorityBlockingQueue<Runnable>),
     ) { runnable ->
-        Thread(runnable, "ciacola-particle-pre-roll").apply {
+        Executors.defaultThreadFactory().newThread(runnable).apply {
+            name = "ciacola-particle-pre-roll"
             isDaemon = true
             priority = Thread.MIN_PRIORITY
         }
