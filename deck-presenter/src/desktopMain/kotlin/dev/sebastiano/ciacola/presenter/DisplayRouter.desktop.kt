@@ -130,7 +130,11 @@ private object SwingEdtTransitionScheduler : DisplayTransitionScheduler {
 private fun isMacOsPlatform(): Boolean =
     System.getProperty("os.name").orEmpty().contains("mac", ignoreCase = true)
 
-private fun defaultAwtScreens(): List<DisplayScreenInfo> = try {
+/**
+ * The connected screens as AWT reports them now. Present plans its screens from this list, so other code
+ * that must predict where Present goes reads it too.
+ */
+fun awtDisplayScreens(): List<DisplayScreenInfo> = try {
     val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
     val primary = runCatching { env.defaultScreenDevice }.getOrNull()
     env.screenDevices.mapIndexed { index, device ->
@@ -173,7 +177,7 @@ class AwtDisplayRouter internal constructor(
         },
     ) : this(
         targetLister = { windowLister().map(::ComposeDisplayWindowTarget) },
-        screensProvider = ::defaultAwtScreens,
+        screensProvider = ::awtDisplayScreens,
         scheduler = SwingEdtTransitionScheduler,
         clockMillis = System::currentTimeMillis,
         isMacOs = isMacOsPlatform(),

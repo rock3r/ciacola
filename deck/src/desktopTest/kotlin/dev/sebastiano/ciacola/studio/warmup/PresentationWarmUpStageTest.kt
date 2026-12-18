@@ -10,14 +10,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.presenter.DisplayScreenInfo
+import dev.sebastiano.ciacola.presenter.InMemoryPresentScreenMemory
+import dev.sebastiano.ciacola.presenter.PresentScreenPlanner
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import java.awt.Rectangle
@@ -29,26 +34,85 @@ import kotlin.test.assertTrue
 
 class PresentationWarmUpStageTest {
     @Test
-    fun `the stage is the whole screen with the slide fitted to the deck aspect ratio`() {
+    fun `the stage is the whole screen in its own pixels with the slide fitted to the deck`() {
         assertEquals(
-            PresentationStageSize(screen = DpSize(1728.dp, 1117.dp), slide = DpSize(1728.dp, 972.dp)),
-            presentationStageSize(Rectangle(0, 0, 1728, 1117), IntSize(1280, 720)),
+            PresentationStageSize(screen = IntSize(3456, 2234), slide = IntSize(3456, 1944), density = 2f),
+            presentationStageSize(Rectangle(0, 0, 1728, 1117), 2f, IntSize(1280, 720)),
         )
         assertEquals(
-            PresentationStageSize(screen = DpSize(1920.dp, 1080.dp), slide = DpSize(1920.dp, 1080.dp)),
-            presentationStageSize(Rectangle(100, 0, 1920, 1080), IntSize(1920, 1080)),
+            PresentationStageSize(screen = IntSize(1920, 1080), slide = IntSize(1920, 1080), density = 1f),
+            presentationStageSize(Rectangle(100, 0, 1920, 1080), 1f, IntSize(1920, 1080)),
         )
         assertEquals(
-            PresentationStageSize(screen = DpSize(1920.dp, 1080.dp), slide = DpSize(1440.dp, 1080.dp)),
-            presentationStageSize(Rectangle(0, 0, 1920, 1080), IntSize(1024, 768)),
+            PresentationStageSize(screen = IntSize(1920, 1080), slide = IntSize(1440, 1080), density = 1f),
+            presentationStageSize(Rectangle(0, 0, 1920, 1080), 1f, IntSize(1024, 768)),
         )
     }
 
     @Test
     fun `there is no stage without a screen or a deck size`() {
-        assertNull(presentationStageSize(null, IntSize(1280, 720)))
-        assertNull(presentationStageSize(Rectangle(0, 0, 0, 0), IntSize(1280, 720)))
-        assertNull(presentationStageSize(Rectangle(0, 0, 1920, 1080), IntSize(0, 720)))
+        assertNull(presentationStageSize(null, 1f, IntSize(1280, 720)))
+        assertNull(presentationStageSize(Rectangle(0, 0, 0, 0), 1f, IntSize(1280, 720)))
+        assertNull(presentationStageSize(Rectangle(0, 0, 1920, 1080), 1f, IntSize(0, 720)))
+        assertNull(presentationStageSize(Rectangle(0, 0, 1920, 1080), 0f, IntSize(1280, 720)))
+        assertNull(presentationStageFor(emptyList(), memory = null, deckSize = DECK))
+    }
+
+    @Test
+    fun `a Retina laptop warming for a 1x external screen uses the external screen's pixels`() {
+        val stage = presentationStageFor(listOf(LAPTOP_2X, EXTERNAL_1X), memory = null, deckSize = DECK, scaleOf = ::scaleOf)
+        assertEquals(PresentationStageSize(IntSize(1920, 1080), IntSize(1920, 1080), density = 1f), stage)
+    }
+
+    @Test
+    fun `a 1x laptop warming for a Retina external screen uses the external screen's pixels`() {
+        val laptop = LAPTOP_2X.copy(id = "laptop-1x", bounds = Rectangle(0, 0, 1440, 900))
+        val external = EXTERNAL_1X.copy(id = "external-2x", bounds = Rectangle(1440, 0, 2560, 1440))
+        val scales = mapOf("laptop-1x" to 1f, "external-2x" to 2f)
+        val stage = presentationStageFor(listOf(laptop, external), memory = null, deckSize = DECK) { scales.getValue(it.id) }
+        assertEquals(PresentationStageSize(IntSize(5120, 2880), IntSize(5120, 2880), density = 2f), stage)
+    }
+
+    @Test
+    fun `with one screen, or mirrored screens, the stage is that screen at its own scale`() {
+        val stage = presentationStageFor(listOf(LAPTOP_2X), memory = null, deckSize = DECK, scaleOf = ::scaleOf)
+        assertEquals(PresentationStageSize(IntSize(3456, 2234), IntSize(3456, 1944), density = 2f), stage)
+    }
+
+    @Test
+    fun `the remembered slides screen wins, as it does for Present`() {
+        val screens = listOf(LAPTOP_2X, EXTERNAL_1X)
+        val memory = InMemoryPresentScreenMemory(initial = mapOf(PresentScreenPlanner.layoutKey(screens) to LAPTOP_2X.id))
+        val stage = presentationStageFor(screens, memory, deckSize = DECK, scaleOf = ::scaleOf)
+        assertEquals(PresentationStageSize(IntSize(3456, 2234), IntSize(3456, 1944), density = 2f), stage)
+    }
+
+    @Test
+    fun `the warm-up slide is laid out in the presenting display's pixels and density`() {
+        // Studio on a Retina screen (density 2) warming for a 1x external screen.
+        val stage = PresentationStageSize(screen = IntSize(1920, 1080), slide = IntSize(1920, 1080), density = 1f)
+        var seenDensity = 0f
+        var seenSize = IntSize.Zero
+        var layer: GraphicsLayer? = null
+        val scene = ImageComposeScene(width = 400, height = 300, density = Density(2f)) {
+            val stageLayer = rememberGraphicsLayer().also { layer = it }
+            Box(Modifier.size(64.dp, 36.dp)) {
+                WarmUpStage(stageLayer, stage) {
+                    seenDensity = LocalDensity.current.density
+                    Box(Modifier.fillMaxSize().onSizeChanged { seenSize = it }.background(Color.Red))
+                }
+            }
+        }
+        val recordedSize = try {
+            scene.render()
+            scene.render()
+            checkNotNull(layer).size
+        } finally {
+            scene.close()
+        }
+        assertEquals(1f, seenDensity)
+        assertEquals(IntSize(1920, 1080), seenSize)
+        assertEquals(IntSize(1920, 1080), recordedSize)
     }
 
     @Test
@@ -135,7 +199,13 @@ class PresentationWarmUpStageTest {
         val SHELL = Color(0xFF2B2D30)
 
         /** Larger than the 200 × 120 window, so the underlay draws more than one tile. */
-        val STAGE = PresentationStageSize(screen = DpSize(320.dp, 200.dp), slide = DpSize(320.dp, 180.dp))
+        val STAGE = PresentationStageSize(screen = IntSize(320, 200), slide = IntSize(320, 180), density = 1f)
+
+        val DECK = IntSize(1920, 1080)
+        val LAPTOP_2X = DisplayScreenInfo("laptop", "Laptop", Rectangle(0, 0, 1728, 1117), isPrimary = true, isBuiltIn = true)
+        val EXTERNAL_1X = DisplayScreenInfo("external", "External", Rectangle(1728, 0, 1920, 1080), isPrimary = false, isBuiltIn = false)
+
+        fun scaleOf(screen: DisplayScreenInfo): Float = if (screen.id == "laptop") 2f else 1f
 
         fun unusedStoryboard(): Storyboard = error("The test never composes the warm-up storyboard")
     }

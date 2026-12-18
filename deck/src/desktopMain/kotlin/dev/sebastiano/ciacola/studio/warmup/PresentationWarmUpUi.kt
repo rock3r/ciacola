@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.LocalAwtWindow
 import dev.bnorm.storyboard.Storyboard
@@ -130,6 +131,12 @@ class PresentationWarmUp internal constructor(
 
     /** The presenting sizes [stageLayer] is recorded at. */
     internal var stageSize: PresentationStageSize? by mutableStateOf(null)
+
+    /**
+     * Where Present would show the slides now (see [presentationStageFor]), or `null` when no screen is
+     * known. The warm-up draws at this size.
+     */
+    internal var presentingStage: PresentationStageSize? by mutableStateOf(null)
 }
 
 /**
@@ -155,6 +162,10 @@ class PresentationWarmUp internal constructor(
  *
  * [sceneKey] gives everything that decides how a slide by scene index looks (see
  * [presentationWarmUpSceneKey]), so the warm-up can tell which units changed.
+ *
+ * [presentScreenMemory] is the remembered Present screen choice. With it, the warm-up draws for the
+ * screen and scale that Present will use (see [presentationStageFor]). When that screen changes, every
+ * unit is drawn again for the new one.
  */
 @Composable
 fun rememberPresentationWarmUp(
@@ -167,6 +178,7 @@ fun rememberPresentationWarmUp(
     hasSelection: () -> Boolean,
     gestureActive: () -> Boolean,
     warmStoryboard: @Composable () -> Storyboard,
+    presentScreenMemory: PresentScreenMemory? = null,
 ): PresentationWarmUp {
     val controller = remember { PresentationWarmUpController() }
     val latestAnimatic by rememberUpdatedState(animatic)
@@ -177,13 +189,16 @@ fun rememberPresentationWarmUp(
     val latestStoryboard by rememberUpdatedState(warmStoryboard)
 
     SideEffect { controller.presenting = presenting }
+    // Read again while the warm-up is on, so a screen plugged in, removed or changed moves it there.
+    val presentingStage = if (enabled) rememberPresentationStageSize(animatic.storyboard.format.size, presentScreenMemory) else null
 
     LaunchedEffect(controller) {
         snapshotFlow { controller.holdPolicy.holds(latestMode(), { latestHasSelection() }, { latestGestureActive() }) }
             .collect { controller.heldByPolicy = it }
     }
 
-    LaunchedEffect(controller, enabled, animatic, contentVersion) {
+    // A new presenting screen or scale needs other GPU programs: it requeues every unit, like an edit.
+    LaunchedEffect(controller, enabled, animatic, contentVersion, presentingStage) {
         if (!enabled) {
             controller.reset()
             return@LaunchedEffect
@@ -199,7 +214,8 @@ fun rememberPresentationWarmUp(
         val startState = states.indexOfFirst {
             it.sceneIndex == current.sceneIndex && it.frameIndex == current.frameIndex
         }.coerceAtLeast(0)
-        val plan = PresentationWarmUpPlanner.plan(states, startState = startState, sceneKey = latestSceneKey)
+        val sceneKeyForStage: (Int) -> Any? = { sceneIndex -> latestSceneKey(sceneIndex) to presentingStage }
+        val plan = PresentationWarmUpPlanner.plan(states, startState = startState, sceneKey = sceneKeyForStage)
         val scheduled = controller.schedule(plan)
         log.info(
             "Presentation warm-up scheduled: {} of {} units to draw, {} kept warm, {} requeued by edits",
@@ -210,7 +226,9 @@ fun rememberPresentationWarmUp(
         )
     }
 
-    return remember(controller) { PresentationWarmUp(controller) { latestStoryboard() } }
+    val warmUp = remember(controller) { PresentationWarmUp(controller) { latestStoryboard() } }
+    SideEffect { warmUp.presentingStage = presentingStage }
+    return warmUp
 }
 
 /**
@@ -288,7 +306,7 @@ private fun WarmUpRunner(
     val provider = remember(storyboard) { { storyboard } }
     val warm = rememberAnimatic(storyboard = provider)
     val stageLayer = rememberGraphicsLayer()
-    val stageSize = rememberPresentationStageSize(storyboard.format.size)
+    val stageSize = warmUp.presentingStage
     DisposableEffect(warmUp, stageLayer, stageSize) {
         warmUp.stageLayer = stageLayer.takeIf { stageSize != null }
         warmUp.stageSize = stageSize

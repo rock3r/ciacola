@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
@@ -137,8 +137,9 @@ class PresentationWarmUpStagePixelTest {
                         val layer = rememberGraphicsLayer()
                         val warmUp = PresentationWarmUp(runningController()) { warmStoryboard }
                         val stage = PresentationStageSize(
-                            screen = DpSize((slideWidth * 1.5f).dp, (slideHeight * 1.6f).dp),
-                            slide = DpSize((slideWidth * 1.5f).dp, (slideHeight * 1.5f).dp),
+                            screen = IntSize((slideWidth * 1.5f).toInt(), (slideHeight * 1.6f).toInt()),
+                            slide = IntSize((slideWidth * 1.5f).toInt(), (slideHeight * 1.5f).toInt()),
+                            density = 1f,
                         )
                         DisposableEffect(layer) {
                             warmUp.stageLayer = layer

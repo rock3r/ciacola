@@ -2,14 +2,13 @@ package dev.sebastiano.ciacola.studio.warmup
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.awt.LocalAwtWindow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -20,36 +19,63 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.presenter.DisplayScreenInfo
+import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.presenter.PresentScreenPlanner
-import java.awt.GraphicsEnvironment
-import java.awt.HeadlessException
+import dev.sebastiano.ciacola.presenter.awtDisplayScreens
 import java.awt.Rectangle
-import java.awt.Window
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
- * What Present shows: the whole [screen], with the [slide] fitted to the deck's aspect ratio and
- * centred in it.
+ * What Present shows, in pixels of the display that shows the slides: the whole [screen], with the
+ * [slide] fitted to the deck's aspect ratio and centred in it. [density] is that display's scale (2 on
+ * a Retina screen), which Present's window uses when it lays the slides out there.
  */
-internal data class PresentationStageSize(val screen: DpSize, val slide: DpSize)
+internal data class PresentationStageSize(val screen: IntSize, val slide: IntSize, val density: Float)
 
 /**
- * The sizes that Present uses on [screen] for a deck of [deckSize], or `null` when no screen is known.
- * AWT screen bounds are in the same units as Compose `dp`.
+ * The sizes that Present uses on a display with [screen] bounds (in AWT units, the same as Compose
+ * `dp`) and [scale] pixels per unit, for a deck of [deckSize]. `null` when no screen is known.
  */
-internal fun presentationStageSize(screen: Rectangle?, deckSize: IntSize): PresentationStageSize? {
-    if (screen == null || screen.width <= 0 || screen.height <= 0) return null
+internal fun presentationStageSize(screen: Rectangle?, scale: Float, deckSize: IntSize): PresentationStageSize? {
+    if (screen == null || screen.width <= 0 || screen.height <= 0 || scale <= 0f) return null
     if (deckSize.width <= 0 || deckSize.height <= 0) return null
-    val fit = min(screen.width.toFloat() / deckSize.width, screen.height.toFloat() / deckSize.height)
+    val screenPx = IntSize((screen.width * scale).roundToInt(), (screen.height * scale).roundToInt())
+    val fit = min(screenPx.width.toFloat() / deckSize.width, screenPx.height.toFloat() / deckSize.height)
     return PresentationStageSize(
-        screen = DpSize(screen.width.dp, screen.height.dp),
-        slide = DpSize((deckSize.width * fit).dp, (deckSize.height * fit).dp),
+        screen = screenPx,
+        slide = IntSize((deckSize.width * fit).roundToInt(), (deckSize.height * fit).roundToInt()),
+        density = scale,
     )
 }
+
+/**
+ * The sizes Present would use now: on the screen that [PresentScreenPlanner] picks from [screens] and
+ * the remembered choice in [memory], as Present itself does when it starts, at that screen's own
+ * scale ([scaleOf]). With one screen, or several that mirror each other (AWT then reports one), that
+ * is the window's own screen.
+ */
+internal fun presentationStageFor(
+    screens: List<DisplayScreenInfo>,
+    memory: PresentScreenMemory?,
+    deckSize: IntSize,
+    scaleOf: (DisplayScreenInfo) -> Float = ::displayScale,
+): PresentationStageSize? {
+    val plan = if (memory != null) PresentScreenPlanner.plan(screens, memory) else PresentScreenPlanner.plan(screens)
+    val slides = plan?.slides ?: return null
+    return presentationStageSize(slides.bounds, scaleOf(slides), deckSize)
+}
+
+/** The pixels per AWT unit of [screen]: 2 on a Retina screen, 1 when unknown. */
+private fun displayScale(screen: DisplayScreenInfo): Float =
+    screen.device?.defaultConfiguration?.defaultTransform?.scaleX?.toFloat()?.takeIf { it > 0f } ?: 1f
 
 /**
  * Where to put a viewport of [viewport] pixels over a stage of [stage] pixels so the copies together
@@ -69,36 +95,21 @@ internal fun warmUpTileOffsets(stage: Int, viewport: Int): List<Int> {
 }
 
 /**
- * The sizes Present would use, on the screen that [PresentScreenPlanner] picks with no remembered
- * choice: the window's own screen when there is one screen, and an external screen when there are
- * more.
+ * The sizes Present would use (see [presentationStageFor]), read again every few seconds, so a screen
+ * that is plugged in, removed or changed while the warm-up runs moves the warm-up to it.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun rememberPresentationStageSize(deckSize: IntSize): PresentationStageSize? {
-    val window = LocalAwtWindow.current
-    return remember(window, deckSize) { presentationStageSize(presentationScreenBounds(window), deckSize) }
+internal fun rememberPresentationStageSize(deckSize: IntSize, memory: PresentScreenMemory?): PresentationStageSize? {
+    val stage by produceState(presentationStageFor(awtDisplayScreens(), memory, deckSize), deckSize, memory) {
+        while (true) {
+            delay(STAGE_RECHECK_MS)
+            value = presentationStageFor(awtDisplayScreens(), memory, deckSize)
+        }
+    }
+    return stage
 }
 
-private fun presentationScreenBounds(window: Window?): Rectangle? {
-    val screens = try {
-        val env = GraphicsEnvironment.getLocalGraphicsEnvironment()
-        val primary = runCatching { env.defaultScreenDevice }.getOrNull()
-        env.screenDevices.mapIndexed { index, device ->
-            DisplayScreenInfo(
-                id = device.iDstring ?: "display-$index",
-                label = "Display ${index + 1}",
-                bounds = device.defaultConfiguration.bounds,
-                isPrimary = device === primary,
-                device = device,
-            )
-        }
-    } catch (_: HeadlessException) {
-        emptyList()
-    }
-    if (screens.size <= 1) return window?.graphicsConfiguration?.bounds ?: screens.firstOrNull()?.bounds
-    return PresentScreenPlanner.plan(screens)?.slides?.bounds
-}
+private const val STAGE_RECHECK_MS = 2_000L
 
 /**
  * Lays [content] out at the size of the whole presenting screen and records its drawing into [layer].
@@ -118,11 +129,11 @@ internal fun WarmUpStage(layer: GraphicsLayer, stageSize: PresentationStageSize,
         Modifier.fillMaxSize().drawWithContent {
             // The stage below only records into the layer: it draws nothing here itself.
             drawContent()
-            val slideWidth = stageSize.slide.width.toPx()
-            val slideHeight = stageSize.slide.height.toPx()
+            val slideWidth = stageSize.slide.width.toFloat()
+            val slideHeight = stageSize.slide.height.toFloat()
             if (slideWidth <= 0f || slideHeight <= 0f) return@drawWithContent
-            val slideLeft = (stageSize.screen.width.toPx() - slideWidth) / 2f
-            val slideTop = (stageSize.screen.height.toPx() - slideHeight) / 2f
+            val slideLeft = (stageSize.screen.width - slideWidth) / 2f
+            val slideTop = (stageSize.screen.height - slideHeight) / 2f
             val fit = min(size.width / slideWidth, size.height / slideHeight)
             translate((size.width - slideWidth * fit) / 2f, (size.height - slideHeight * fit) / 2f) {
                 scale(fit, pivot = Offset.Zero) {
@@ -133,13 +144,21 @@ internal fun WarmUpStage(layer: GraphicsLayer, stageSize: PresentationStageSize,
             }
         },
     ) {
+        // Sized in the presenting display's pixels, and laid out at that display's density, so the slide
+        // has the same pixel sizes as in Present even when Studio is on a screen with another scale.
+        val presentingDensity = Density(stageSize.density, LocalDensity.current.fontScale)
         Box(
             Modifier
                 .wrapContentSize(Alignment.TopStart, unbounded = true)
-                .requiredSize(stageSize.screen)
+                .layout { measurable, _ ->
+                    val width = stageSize.screen.width
+                    val height = stageSize.screen.height
+                    val placeable = measurable.measure(Constraints.fixed(width, height))
+                    layout(width, height) { placeable.place(0, 0) }
+                }
                 .drawWithContent { layer.record { this@drawWithContent.drawContent() } },
         ) {
-            content()
+            CompositionLocalProvider(LocalDensity provides presentingDensity) { content() }
         }
     }
 }
@@ -162,7 +181,7 @@ fun PresentationWarmUpStageUnderlay(warmUp: PresentationWarmUp, coverColor: Colo
             val layer = warmUp.stageLayer ?: return@drawBehind
             val stageSize = warmUp.stageSize ?: return@drawBehind
             if (!controller.canRun || layer.isReleased) return@drawBehind
-            val stage = IntSize(stageSize.screen.width.roundToPx(), stageSize.screen.height.roundToPx())
+            val stage = stageSize.screen
             for (y in warmUpTileOffsets(stage.height, size.height.toInt())) {
                 for (x in warmUpTileOffsets(stage.width, size.width.toInt())) {
                     translate(-x.toFloat(), -y.toFloat()) { drawLayer(layer) }
