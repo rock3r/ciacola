@@ -88,6 +88,24 @@ class RenderSession private constructor(
     private var lastRawDocument: DeckDocument? = null
     private var lastRenderedDocument: DeckDocument? = null
 
+    /**
+     * The slides of [document] that are not skipped, filtered once per document instead of once
+     * per call (clocks and scene stacking read this in every frame).
+     */
+    val nonSkippedSlides: List<SlideSpec>
+        get() = nonSkippedSlidesOf(document)
+
+    /** Same as [nonSkippedSlides], for a [doc] that the caller already read from [document]. */
+    fun nonSkippedSlidesOf(doc: DeckDocument): List<SlideSpec> {
+        // One field holds the document and its list, so a reader never pairs a list with the
+        // wrong document.
+        val cached = lastNonSkipped
+        if (cached != null && cached.first === doc) return cached.second
+        return doc.slides.filterNot { it.skipped }.also { lastNonSkipped = doc to it }
+    }
+
+    private var lastNonSkipped: Pair<DeckDocument, List<SlideSpec>>? = null
+
     private val retainedStore = mutableMapOf<String, Any>()
     private val movableSlots = mutableMapOf<String, @Composable (@Composable () -> Unit) -> Unit>()
     private val mountedLoopCounts = HashMap<String, Int>()
@@ -158,7 +176,7 @@ class RenderSession private constructor(
         fallbackSlide: SlideSpec? = null,
         fallbackFrame: Frame<Int> = Frame.Value(0),
     ): DeckClock {
-        val nonSkipped = document.slides.filterNot { it.skipped }
+        val nonSkipped = nonSkippedSlides
         val root = boundRootTransition?.rootSegment()
         if (root != null) {
             return DeckClock.fromRootSegment(root, nonSkipped)
@@ -179,7 +197,7 @@ class RenderSession private constructor(
         fallbackSlide: SlideSpec? = null,
         fallbackFrame: Frame<Int> = Frame.Value(0),
     ): DeckClock {
-        val nonSkipped = document.slides.filterNot { it.skipped }
+        val nonSkipped = nonSkippedSlides
         val root = boundRootTransition?.rootSegmentStructure()
         if (root != null) {
             return DeckClock.fromRootSegment(root, nonSkipped)
@@ -204,7 +222,7 @@ class RenderSession private constructor(
         reducedMotion: Boolean = false,
     ): Float {
         val doc = document
-        val nonSkipped = doc.slides.filterNot { it.skipped }
+        val nonSkipped = nonSkippedSlidesOf(doc)
         val slide = nonSkipped.getOrNull(index.sceneIndex) ?: return index.sceneIndex.toFloat()
         val clock = currentStructuralClock(fallbackSlide = slide, fallbackFrame = Frame.Value(index.frameIndex.coerceAtLeast(0)))
         val effectiveThemeName = themeName ?: doc.defaultTheme
@@ -233,7 +251,7 @@ class RenderSession private constructor(
         index: Storyboard.Index,
         defaultHoldMs: Long = 400L,
     ): Duration {
-        val nonSkipped = document.slides.filterNot { it.skipped }
+        val nonSkipped = nonSkippedSlides
         val slide = nonSkipped.getOrNull(index.sceneIndex)
         val beatMs = slide?.beats?.getOrNull(index.frameIndex)?.autoAdvanceMs?.toLong()
         return (beatMs ?: defaultHoldMs).coerceAtLeast(0L).milliseconds

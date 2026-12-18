@@ -1,10 +1,6 @@
 package dev.bnorm.storyboard.easel
 
 import androidx.compose.animation.core.AnimationVector
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.AnimationVector2D
-import androidx.compose.animation.core.AnimationVector3D
-import androidx.compose.animation.core.AnimationVector4D
 import androidx.compose.animation.core.TargetBasedAnimation
 import androidx.compose.animation.core.Transition
 import kotlin.math.abs
@@ -52,25 +48,91 @@ val Transition<*>.segmentProgressFraction: Float
         return (root.playTimeNanos.toDouble() / effective.toDouble()).toFloat().coerceIn(0f, 1f)
     }
 
-fun Transition<*>.effectiveSegmentDurationNanos(): Long {
-    if (currentState == targetState) return 0L
-    var longest = 0L
-    for (state in animations) {
-        if (state.animation.changesSegmentValue()) longest = maxOf(longest, state.animation.durationNanos)
+/**
+ * The longest duration among the animations in this transition tree that change their value in the
+ * active segment, or `0` while this transition rests.
+ *
+ * The walk allocates nothing per call: it uses index loops over the snapshot lists, and it checks
+ * whether an animation changes its value only when that animation could raise the result.
+ */
+fun Transition<*>.effectiveSegmentDurationNanos(): Long = longestChangingDurationNanos(floorNanos = 0L, memo = null)
+
+/**
+ * Same result as [effectiveSegmentDurationNanos]. [memo] remembers, per animation, whether it
+ * changes its value, so repeated calls in one frame (one per animated node) do not convert the
+ * animation's values to vectors again.
+ */
+fun Transition<*>.effectiveSegmentDurationNanos(memo: SegmentValueChangeMemo): Long =
+    longestChangingDurationNanos(floorNanos = 0L, memo = memo)
+
+// The maximum does not depend on the order of the walk, so an animation that cannot beat the
+// longest duration found so far does not need the (more expensive) value-change check.
+private fun Transition<*>.longestChangingDurationNanos(floorNanos: Long, memo: SegmentValueChangeMemo?): Long {
+    if (currentState == targetState) return floorNanos
+    var longest = floorNanos
+    val animations = animations
+    for (i in 0 until animations.size) {
+        val animation = animations[i].animation
+        val duration = animation.durationNanos
+        if (duration > longest && (memo?.changesValue(animation) ?: animation.changesSegmentValue())) {
+            longest = duration
+        }
     }
-    for (child in transitions) longest = maxOf(longest, child.effectiveSegmentDurationNanos())
+    val children = transitions
+    for (i in 0 until children.size) {
+        longest = children[i].longestChangingDurationNanos(longest, memo)
+    }
     return longest
 }
 
-private fun <T, V : AnimationVector> TargetBasedAnimation<T, V>.changesSegmentValue(): Boolean {
-    val from = typeConverter.convertToVector(initialValue).vectorComponents()
-    val to = typeConverter.convertToVector(targetValue).vectorComponents()
-    return from.indices.any { abs(from[it] - to[it]) > 1e-3f }
+/**
+ * Remembers whether each [TargetBasedAnimation] changes its value in the active segment, keyed on
+ * the animation and on the identity of its initial and target values. When Compose retargets an
+ * animation, it creates a new animation or assigns new value objects to it, so a remembered answer
+ * stays correct while the animation and both value references are the same.
+ *
+ * Not thread-safe: use one instance per render mount.
+ */
+class SegmentValueChangeMemo {
+    private class Entry(var initialValue: Any?, var targetValue: Any?, var changes: Boolean)
+
+    private val entries = HashMap<TargetBasedAnimation<*, *>, Entry>()
+
+    internal fun changesValue(animation: TargetBasedAnimation<*, *>): Boolean {
+        val initialValue = animation.initialValue
+        val targetValue = animation.targetValue
+        val entry = entries[animation]
+        if (entry != null && entry.initialValue === initialValue && entry.targetValue === targetValue) {
+            return entry.changes
+        }
+        val changes = animation.changesSegmentValue()
+        if (entry != null) {
+            entry.initialValue = initialValue
+            entry.targetValue = targetValue
+            entry.changes = changes
+        } else {
+            if (entries.size >= MAX_ENTRIES) entries.clear()
+            entries[animation] = Entry(initialValue, targetValue, changes)
+        }
+        return changes
+    }
+
+    /** Forgets every remembered animation, for example when a new segment starts. */
+    fun clear() {
+        entries.clear()
+    }
+
+    private companion object {
+        const val MAX_ENTRIES = 4096
+    }
 }
 
-private fun AnimationVector.vectorComponents(): FloatArray = when (this) {
-    is AnimationVector1D -> floatArrayOf(value)
-    is AnimationVector2D -> floatArrayOf(v1, v2)
-    is AnimationVector3D -> floatArrayOf(v1, v2, v3)
-    is AnimationVector4D -> floatArrayOf(v1, v2, v3, v4)
+@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+private fun <T, V : AnimationVector> TargetBasedAnimation<T, V>.changesSegmentValue(): Boolean {
+    val from = typeConverter.convertToVector(initialValue)
+    val to = typeConverter.convertToVector(targetValue)
+    for (i in 0 until from.size) {
+        if (abs(from[i] - to[i]) > 1e-3f) return true
+    }
+    return false
 }

@@ -17,6 +17,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.SegmentValueChangeMemo
 import dev.bnorm.storyboard.easel.effectiveSegmentDurationNanos
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
@@ -181,9 +182,10 @@ data class RootSegment(
  * and only if the root transition's states are [Animatic.State] instances.
  *
  * Returns `null` on non-Animatic mounts (such as `ScenePreview`). Never performs an unchecked cast.
+ * A [memo] only makes repeated calls cheaper; the result is the same with or without it.
  */
 @Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
-fun Transition<*>.rootSegment(): RootSegment? {
+fun Transition<*>.rootSegment(memo: SegmentValueChangeMemo? = null): RootSegment? {
     var root: Transition<*> = this
     while (root.parentTransition != null) {
         root = root.parentTransition!!
@@ -200,7 +202,12 @@ fun Transition<*>.rootSegment(): RootSegment? {
             effMs = 0f,
         )
     }
-    val effectiveNanos = root.effectiveSegmentDurationNanos().takeIf { it > 0L } ?: root.totalDurationNanos
+    val longestNanos = if (memo != null) {
+        root.effectiveSegmentDurationNanos(memo)
+    } else {
+        root.effectiveSegmentDurationNanos()
+    }
+    val effectiveNanos = longestNanos.takeIf { it > 0L } ?: root.totalDurationNanos
     return RootSegment(
         from = current.index,
         to = target.index,
