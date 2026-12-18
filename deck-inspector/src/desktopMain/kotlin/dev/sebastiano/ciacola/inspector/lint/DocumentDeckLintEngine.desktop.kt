@@ -210,7 +210,8 @@ class DocumentDeckLintEngine(
         val staticIssues = DeckDocumentCodec.validate(document, specimens, effects, assetExistsFn) +
             deckFontIssues(document, deckDir)
         for (docIssue in staticIssues) {
-            if (docIssue.address.contains(slide.id) || docIssue.address == "<root>") {
+            // Deck-wide findings (an undeclared theme font) affect every slide, so a slide check lists them too.
+            if (docIssue.address.contains(slide.id) || docIssue.isDeckWide()) {
                 val mapped = mapDocumentIssue(docIssue, document, defaultSlideIndex = slideIndex)
                 allIssues.putIfAbsent(mapped.id, mapped)
             }

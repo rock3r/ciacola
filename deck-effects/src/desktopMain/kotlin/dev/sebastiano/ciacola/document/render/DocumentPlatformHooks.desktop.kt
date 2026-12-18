@@ -6,19 +6,12 @@ import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
 import dev.sebastiano.ciacola.effects.loupeBitmapSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import dev.bnorm.storyboard.text.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -590,15 +583,7 @@ actual fun DocumentImagePayloadView(
             modifier = modifier.loupeBitmapSource(lensBitmap, contentScale, colorFilter),
         )
     } else {
-        Box(
-            modifier = modifier
-                .background(Color(0x3322222A), RoundedCornerShape(6.dp))
-                .border(1.dp, Color(0x88FF9F1C), RoundedCornerShape(6.dp))
-                .padding(8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = "Missing image: $src", color = Color(0xFFFF9F1C))
-        }
+        MissingImagePlaceholder(src = src, modifier = modifier)
     }
 }
 

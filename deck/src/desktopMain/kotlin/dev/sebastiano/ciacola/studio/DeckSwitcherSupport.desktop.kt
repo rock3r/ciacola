@@ -56,6 +56,7 @@ import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.studio.warmup.WarmUpNoticePosition
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineDispatcher
@@ -452,9 +453,7 @@ fun DeckSwitcherDropdown(
     var expanded by remember { mutableStateOf(false) }
     var liveEntries by remember(entries) { mutableStateOf(entries) }
     val focusManager = LocalFocusManager.current
-    val shortcutHint = remember(liveEntries) {
-        liveEntries.indices.take(9).joinToString(" / ") { deckShortcutText(it).orEmpty() }
-    }
+    val shortcutHint = remember(liveEntries) { deckSwitchShortcutHint(liveEntries.size) }
     val listedEntries = remember(liveEntries, activeDeck) {
         if (liveEntries.any { it.id == activeDeck.id && it.externalFilePath == activeDeck.externalFilePath }) {
             liveEntries
@@ -483,7 +482,7 @@ fun DeckSwitcherDropdown(
     AppBarOpenRequests(AppBarItem.DeckSwitcher) { if (!expanded) openPopup() }
     Box(modifier = modifier.appBarItem(AppBarItem.DeckSwitcher)) {
         // A stock Jewel toolbar button with the title and a chevron, like the IDE's project widget (#152).
-        Tooltip(tooltip = { Text(if (shortcutHint.isNotEmpty()) "Switch deck ($shortcutHint)" else "Switch deck") }) {
+        Tooltip(tooltip = { ShortcutTooltipContent("Switch deck", shortcutHint) }) {
             ActionButton(
                 onClick = {
                     roving?.highlight(AppBarItem.DeckSwitcher)
@@ -721,5 +720,19 @@ fun rememberDeckMenuWindow(
 }
 
 /** The keymap's `Switch to Deck N` binding for the deck at [index] (`⌥⌘1` / `Ctrl+Alt+1`). */
-private fun deckShortcutText(index: Int): String? =
-    StudioActions.SwitchToDeck.getOrNull(index)?.let { StudioKeymap.Default.shortcutText(it) }
+private fun deckShortcutText(index: Int, keymap: StudioKeymap = StudioKeymap.Default): String? =
+    StudioActions.SwitchToDeck.getOrNull(index)?.let { keymap.shortcutText(it) }
+
+/**
+ * The shortcut hint of the deck switcher's tooltip, from the keymap: the chord of the first deck, or
+ * the range from the first deck's chord to the last bound one ("⌥⌘1 … ⌥⌘4", written as in the
+ * Keyboard Shortcuts list). `null` with no deck.
+ */
+internal fun deckSwitchShortcutHint(deckCount: Int, keymap: StudioKeymap = StudioKeymap.Default): String? {
+    val bound = (0 until deckCount.coerceAtMost(StudioActions.SwitchToDeck.size)).mapNotNull { deckShortcutText(it, keymap) }
+    return when (bound.size) {
+        0 -> null
+        1 -> bound.first()
+        else -> "${bound.first()} … ${bound.last()}"
+    }
+}

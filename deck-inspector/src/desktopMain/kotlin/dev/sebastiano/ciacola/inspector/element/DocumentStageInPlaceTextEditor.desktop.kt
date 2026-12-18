@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.placeCursorAtEnd
+import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -147,7 +148,10 @@ internal fun DocumentStageInPlaceTextEditor(
     val windowInfo = LocalWindowInfo.current
     val accent = inspectorAccent()
     val halo = selectionHaloFor(LocalDeckTheme.current.colors.background)
-    val state = remember(editingNodeId) { TextFieldState(controller.inlineOriginalText).apply { edit { placeCursorAtEnd() } } }
+    // A new text box opens with its placeholder selected, so the first keystroke replaces it.
+    val state = remember(editingNodeId) {
+        TextFieldState(controller.inlineOriginalText).apply { edit { if (controller.inlineSelectAllOnStart) selectAll() else placeCursorAtEnd() } }
+    }
     val session = remember(editingNodeId) { InPlaceTextSession() }
     // Only the deck's themes, not the whole document: each keystroke writes the document, and the editor
     // (with its field) must not recompose for it.

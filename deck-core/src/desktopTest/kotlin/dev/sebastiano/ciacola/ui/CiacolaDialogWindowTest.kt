@@ -20,24 +20,49 @@ class CiacolaDialogWindowTest {
         // An owner full screen on a second display, to the right of a 1512-point-wide laptop screen.
         val owner = Rectangle(1512, 0, 1920, 1080)
 
-        val position = dialogPositionOver(owner, DpSize(420.dp, 400.dp))
+        val placement = dialogPlacementOver(owner, owner, DpSize(420.dp, 400.dp))
 
-        assertEquals(WindowPosition((1512 + 750).dp, 340.dp), position)
+        assertEquals(DialogPlacement(WindowPosition((1512 + 750).dp, 340.dp), DpSize(420.dp, 400.dp)), placement)
     }
 
     @Test
-    fun aDialogLargerThanItsOwnerStartsAtTheOwnersCorner() {
-        val owner = Rectangle(-1280, 200, 300, 200)
+    fun aDialogLargerThanItsOwnerStaysCentredOnItAndOnTheScreen() {
+        // The Story window at its 640×420 minimum size near the left edge of the screen.
+        val screen = Rectangle(0, 33, 1728, 1084)
+        val owner = Rectangle(20, 200, 640, 420)
 
-        val position = dialogPositionOver(owner, DpSize(420.dp, 400.dp))
+        val placement = dialogPlacementOver(owner, screen, DpSize(700.dp, 640.dp))
 
-        assertEquals(WindowPosition((-1280).dp, 200.dp), position)
+        // Centred on the owner it would start at x = -10: the screen edge stops it at 0.
+        assertEquals(DialogPlacement(WindowPosition(0.dp, 90.dp), DpSize(700.dp, 640.dp)), placement)
+    }
+
+    @Test
+    fun aDialogWithAMinimumSizeShrinksToFitInsideASmallOwner() {
+        val screen = Rectangle(0, 33, 1728, 1084)
+        val owner = Rectangle(200, 200, 640, 420)
+
+        val placement = dialogPlacementOver(owner, screen, DpSize(560.dp, 640.dp), minimumSize = DpSize(400.dp, 320.dp))
+
+        assertEquals(DialogPlacement(WindowPosition(240.dp, 200.dp), DpSize(560.dp, 420.dp)), placement)
+        val tiny = dialogPlacementOver(Rectangle(200, 200, 300, 200), screen, DpSize(560.dp, 640.dp), DpSize(400.dp, 320.dp))
+        assertEquals(DpSize(400.dp, 320.dp), tiny.size, "never below the minimum size")
+    }
+
+    @Test
+    fun aDialogNeverGrowsPastTheScreen() {
+        val screen = Rectangle(0, 25, 800, 575)
+
+        val placement = dialogPlacementOver(Rectangle(0, 25, 800, 575), screen, DpSize(560.dp, 640.dp))
+
+        assertEquals(DialogPlacement(WindowPosition(120.dp, 25.dp), DpSize(560.dp, 575.dp)), placement)
     }
 
     @Test
     fun aDialogWithoutOwnerOpensInTheMiddleOfTheScreen() {
-        assertEquals(WindowPosition(Alignment.Center), dialogPositionOver(null, DpSize(420.dp, 400.dp)))
-        assertEquals(WindowPosition(Alignment.Center), dialogPositionOver(Rectangle(), DpSize(420.dp, 400.dp)))
+        val center = WindowPosition(Alignment.Center)
+        assertEquals(center, dialogPlacementOver(null, null, DpSize(420.dp, 400.dp)).position)
+        assertEquals(center, dialogPlacementOver(Rectangle(), null, DpSize(420.dp, 400.dp)).position)
     }
 
     @Test
