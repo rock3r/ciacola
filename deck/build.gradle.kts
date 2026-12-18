@@ -81,6 +81,7 @@ tasks.named<Test>("desktopTest") {
         "ciacola.videoExportOutDir",
         "ciacola.videoExportSpansDir",
         "ciacola.updateShortcutDocs",
+        "ciacola.deckCheckBenchmark",
     ).forEach { key ->
         providers.systemProperty(key).orNull?.let { systemProperty(key, it) }
     }
