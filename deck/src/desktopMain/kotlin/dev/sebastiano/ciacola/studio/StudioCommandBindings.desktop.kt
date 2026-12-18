@@ -50,7 +50,12 @@ private fun command(
     enabled: (StudioWorkspaceController) -> Boolean = { it.keysFree },
     repeatPolicy: ShortcutRepeatPolicy = ShortcutRepeatPolicy.RepeatWhileHeld,
     block: (StudioWorkspaceController) -> Unit,
-) = ObservedShortcut(action, repeatPolicy = repeatPolicy, enabled = enabled) { workspace ->
+) = ObservedShortcut<StudioWorkspaceController>(
+    action,
+    repeatPolicy = repeatPolicy,
+    // A deck with nothing to show frees the keys of commands that need a slide (StudioNoUsableDeck.allows).
+    enabled = { workspace: StudioWorkspaceController -> enabled(workspace) && workspace.noUsableDeck.allows(action) },
+) { workspace ->
     workspace.runCommand(action, StudioCommandGate.Origin.Keyboard) { block(workspace) }
 }
 

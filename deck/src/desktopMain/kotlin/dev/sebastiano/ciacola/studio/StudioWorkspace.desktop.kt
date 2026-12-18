@@ -125,6 +125,9 @@ enum class StudioSaveState(val label: String) {
     Conflict("Conflict"),
     Failed("Save failed"),
     Invalid("File invalid"),
+
+    /** The deck file did not load (broken or too new): there is nothing to save, so nothing is claimed. */
+    NotLoaded("Not loaded"),
 }
 
 /**
@@ -974,7 +977,8 @@ class StudioWorkspaceController(
      * binding seeing the same key press run it once.
      */
     fun runCommand(action: JewelAction, origin: StudioCommandGate.Origin, block: () -> Unit): Boolean =
-        commandGate.run(action.id, origin, block)
+        // A deck with nothing to show refuses the commands that need a slide (StudioNoUsableDeck.allows).
+        noUsableDeck.allows(action) && commandGate.run(action.id, origin, block)
 
     /** Whether a text field or inline stage text edit holds the keyboard (document undo must yield). */
     val isTextEditingActive: Boolean
