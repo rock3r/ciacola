@@ -206,6 +206,9 @@ class DocumentElementInspectorController(
 
     fun activeSlide(): SlideSpec? = slideIn(store.document)
 
+    /** The stage overlay's reads, derived so a Timeline bar drag does not recompose it (see [StageChromeReads]). */
+    internal val stageChromeReads: StageChromeReads by lazy { StageChromeReads(this) }
+
     fun activeSlideNodes(): List<NodeSpec> =
         activeSlide()?.let { DocumentThemeResolver.flattenNodes(it.nodes) }.orEmpty()
 

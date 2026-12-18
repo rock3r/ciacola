@@ -63,12 +63,14 @@ import dev.sebastiano.ciacola.document.ManualDelayRemapNotice
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.inspector.StageOutlineStyle
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.stageAncestorIdsOf
 import dev.sebastiano.ciacola.inspector.stageOutlineStyleFor
 import dev.sebastiano.ciacola.inspector.visibleAlphaOf
@@ -169,16 +171,19 @@ fun DocumentStageDirectEditOverlay(
     val interactiveRegistry = LocalStageInteractiveRegistry.current
     val stageDragPreview = LocalStageDragPreview.current
     val safeScale = stageScale.coerceAtLeast(0.05f)
-    val slide = controller.activeSlide()
-    val stageWidth = controller.store.document.stage.width.toFloat().coerceAtLeast(1f)
-    val stageHeight = controller.store.document.stage.height.toFloat().coerceAtLeast(1f)
+    // Read without build timing, so a Timeline bar drag does not recompose the stage chrome (see
+    // chromeSlide). Hit testing and the chrome read only geometry and content from these.
+    val slide = controller.chromeSlide()
+    val chromeDocument = controller.chromeDocument()
+    val stageWidth = chromeDocument.stage.width.toFloat().coerceAtLeast(1f)
+    val stageHeight = chromeDocument.stage.height.toFloat().coerceAtLeast(1f)
     // Only nodes on stage at the playhead take hover, clicks, marquee and drags and get an outline. A node
     // whose build-in has not started, or whose build-out has finished, is skipped, so the pointer reaches
     // what is visible under it. The renderer's timeline decides; a node it has not registered falls back
     // to its presence on the active build.
     val offStageIds = inspectionRegistry?.offStageIds.orEmpty()
-    val resolvedNodes = remember(slide, controller.activeBeat, controller.store.revision, offStageIds) {
-        controller.activeSlideNodes()
+    val resolvedNodes = remember(slide, controller.activeBeat, offStageIds) {
+        slide?.let { DocumentThemeResolver.flattenNodes(it.nodes) }.orEmpty()
             .filter { stageNodeIsInteractive(it, controller.activeBeat, inspectionRegistry, offStageIds) }
             .map { JsonMergePatch.resolveNodeAtBeat(it, controller.activeBeat) }
     }
@@ -670,6 +675,7 @@ fun DocumentStageDirectEditOverlay(
             CompositionLocalProvider(LocalStageSmartGuides provides smartGuides) {
                 StageSelectionChrome(
                     controller = controller,
+                    slide = slide,
                     resolvedNodes = resolvedNodes,
                     safeScale = chromePxScale,
                     overlaySizePx = chromeSizePx,
@@ -804,6 +810,8 @@ private fun MarqueeRect(marqueeStage: Rect, scale: Float) {
 @Composable
 private fun StageSelectionChrome(
     controller: DocumentElementInspectorController,
+    /** The active slide without build timing ([DocumentElementInspectorController.chromeSlide]): read its structure only. */
+    slide: SlideSpec?,
     resolvedNodes: List<NodeSpec>,
     safeScale: Float,
     overlaySizePx: IntSize,
@@ -825,7 +833,6 @@ private fun StageSelectionChrome(
     // A ⌘-drag on a handle rotates; the handles report the angle here for the readout.
     val rotateState = remember { StageRotateState() }
 
-    val slide = controller.activeSlide()
     val inspectionRegistry = LocalStageInspectionRegistry.current
 
     // Drawn rects place the outline, handles and hit boxes; layout rects (the authored frame) feed
@@ -841,7 +848,7 @@ private fun StageSelectionChrome(
                 r = drawnRect(node, layout) ?: layout
             }
         }
-        if (DocumentElementArrangeOps.hasSelfOrAncestorIn(controller.activeSlide(), node.id, controller.dragPreviewNodeIds)) {
+        if (DocumentElementArrangeOps.hasSelfOrAncestorIn(slide, node.id, controller.dragPreviewNodeIds)) {
             val moveX = controller.dragPreviewDeltaX.toFloat()
             val moveY = controller.dragPreviewDeltaY.toFloat()
             r = r.translate(moveX, moveY)
