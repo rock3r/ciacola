@@ -23,6 +23,9 @@ import kotlinx.serialization.json.jsonObject
  *   Insert are disabled, a click on them changes nothing, and the save state reads "Not loaded".
  * - The empty deck says "No slides", does not start Present, has Tracks and Presenter disabled but keeps
  *   Insert, and Add Slide adds one slide in one undo step.
+ * - The Issues dock, the Presenter window and the Deck Theme dialog, open on a usable deck, close when
+ *   Studio switches to the broken deck, and their keys cannot open them there. Back on a usable deck
+ *   they stay closed until their keys open them again.
  *
  * Each case runs [NoUsableDeckScenario] in its own JVM. Set `CIACOLA_SPECTRE_CAPTURE_DIR` to keep the
  * Story window screenshots.

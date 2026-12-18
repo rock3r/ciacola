@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioFocusRegionTracker
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadSpace
 import dev.sebastiano.ciacola.ui.shortcut.studioFocusRegion
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.resizePanelKeys
@@ -664,7 +665,12 @@ class DocumentTimelineWindow(
             extraMenu()
             Separator()
         }
-        Item(text = "Zoom Timeline to Fit", onClick = { controller.viewport.animated { zoomToFit() } })
+        Item(
+            text = "Zoom Timeline to Fit",
+            // The host turns it off while it has no slide to show (LocalStudioCommandAvailability).
+            enabled = LocalStudioCommandAvailability.current(StudioActions.Timeline),
+            onClick = { controller.viewport.animated { zoomToFit() } },
+        )
     }
 
     @Composable

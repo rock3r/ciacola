@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -11,7 +12,9 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.review.SlideReviewWindow
+import dev.sebastiano.ciacola.studio.StudioSurface
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.followDeckUsability
 import dev.sebastiano.ciacola.studio.wireReviewAndWorkspaceCallbacks
 import kotlinx.coroutines.CoroutineScope
 
@@ -51,6 +54,8 @@ internal fun BindStudioRootCallbacks(
     appScope: CoroutineScope,
 ) {
     val revision = rememberLatestProvider(documentRevision)
+    // Windows and docks that need a slide close while the deck has none (StudioModeSurfaces).
+    LaunchedEffect(studioWorkspace) { studioWorkspace.followDeckUsability() }
     SideEffect {
         studioWorkspace.isTextInputActiveProvider = isAnyTextInputActive
         studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
@@ -59,7 +64,14 @@ internal fun BindStudioRootCallbacks(
             studioWorkspace.themeSheetOpen || studioWorkspace.insightsSettingsOpen || reviewStageCoordinator.inspectModeEnabled ||
                 reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
         }
-        studioWorkspace.onTogglePresenter = { presenterWindowProvider()?.let { it.visible = !it.visible } }
+        studioWorkspace.onTogglePresenter = {
+            presenterWindowProvider()?.let { window ->
+                // An open window always closes; it opens only when the deck has a slide for it.
+                if (window.visible || studioWorkspace.modeSurfaces.mayOpen(StudioSurface.PresenterWindow, studioWorkspace.mode)) {
+                    window.visible = !window.visible
+                }
+            }
+        }
         studioWorkspace.isPresenterOpenProvider = { presenterWindowProvider()?.visible == true }
         studioWorkspace.onSelectDeckByIndex = onSelectDeckByIndex
         studioWorkspace.designSidecarVisibleProvider = { themeWindow.visible }

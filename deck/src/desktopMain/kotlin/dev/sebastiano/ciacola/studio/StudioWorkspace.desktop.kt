@@ -192,7 +192,7 @@ class StudioWorkspaceController(
     /** Typed text held outside the document; [prepareToLeaveDeck] and starting Present flush it. */
     val pendingTextEdits: PendingTextEdits = PendingTextEdits()
     /** Closes and restores the windows and overlays that belong to each mode ([StudioSurface]). */
-    val modeSurfaces: StudioModeSurfaces = StudioModeSurfaces()
+    val modeSurfaces: StudioModeSurfaces = StudioModeSurfaces(noUsableDeck = { noUsableDeck })
     private var modeState: StudioMode by mutableStateOf(StudioMode.Edit)
 
     /**
@@ -736,12 +736,13 @@ class StudioWorkspaceController(
             setDesignSidecarVisible(false)
             if (themeSheetOpen) {
                 closeDeckThemeDialog()
-            } else {
+            } else if (modeSurfaces.mayOpen(StudioSurface.DeckThemeDialog, mode)) {
                 insightsSettingsOpen = false
                 themeSheetOpen = true
             }
         } else {
-            setDesignSidecarVisible(!designSidecarVisibleProvider())
+            val open = designSidecarVisibleProvider()
+            if (open || modeSurfaces.mayOpen(StudioSurface.DeckThemeSideWindow, mode)) setDesignSidecarVisible(!open)
         }
     }
 
@@ -777,6 +778,7 @@ class StudioWorkspaceController(
     }
 
     fun showIssuesDock() {
+        if (!modeSurfaces.mayOpen(StudioSurface.IssuesDock, StudioMode.Edit)) return
         if (mode == StudioMode.Present) {
             mode = StudioMode.Edit
         }
@@ -787,9 +789,10 @@ class StudioWorkspaceController(
     fun toggleDeckLinter() {
         if (mode != StudioMode.Present) {
             setLintSidecarVisible(false)
-            issuesDockOpen = !issuesDockOpen
+            if (issuesDockOpen || modeSurfaces.mayOpen(StudioSurface.IssuesDock, mode)) issuesDockOpen = !issuesDockOpen
         } else {
-            setLintSidecarVisible(!lintSidecarVisibleProvider())
+            val open = lintSidecarVisibleProvider()
+            if (open || modeSurfaces.mayOpen(StudioSurface.IssuesSideWindow, mode)) setLintSidecarVisible(!open)
         }
     }
 
@@ -1011,7 +1014,7 @@ class StudioWorkspaceController(
             timelineWindow?.let { tw ->
                 if (tw.detachedWindowVisible) {
                     dockTimelineInMainWindow()
-                } else {
+                } else if (StudioSurface.DetachedTimeline.isAllowedOn(noUsableDeck)) { // F6 in Present leaves Present below.
                     tw.dockedInStoryWindow = false
                     tw.detachedWindowVisible = true
                 }

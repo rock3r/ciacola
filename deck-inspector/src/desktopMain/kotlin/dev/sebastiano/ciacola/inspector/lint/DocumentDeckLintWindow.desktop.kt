@@ -82,6 +82,8 @@ import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.VerticalScrollbar
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /**
  * Standalone [EaselWindow] hosting [DocumentDeckLintPanel] (`F8`) and the `Linter` menu bar.
@@ -134,10 +136,12 @@ class DocumentDeckLintWindow(
     @Composable
     override fun MenuScope.Menu() {
         val checkingCopy = isCheckingCopyInsightsProvider()
+        // The host turns the checks off while it has no slide to check (LocalStudioCommandAvailability).
+        val checksAllowed = LocalStudioCommandAvailability.current(StudioActions.Issues)
         // Showing the panel is View ▸ Issues, with its keys; this menu keeps the panel's own checks.
         Item(
             text = "Lint Current Slide",
-            enabled = !controller.isAuditing && !controller.isPaused,
+            enabled = checksAllowed && !controller.isAuditing && !controller.isPaused,
             onClick = {
                 if (!controller.isPaused) {
                     val slideIdx = currentSlideIndexProvider()
@@ -157,7 +161,8 @@ class DocumentDeckLintWindow(
                 controller.isPaused -> "Audit Full Deck (Paused while presenting)"
                 else -> "Audit Full Deck"
             },
-            enabled = !controller.isPaused || controller.isAuditing || controller.hasPausedAudit || checkingCopy,
+            // A running check can always be cancelled; a new one needs the host's go-ahead.
+            enabled = controller.isAuditing || controller.hasPausedAudit || checkingCopy || (checksAllowed && !controller.isPaused),
             onClick = {
                 when {
                     controller.isAuditing || controller.hasPausedAudit || checkingCopy -> {

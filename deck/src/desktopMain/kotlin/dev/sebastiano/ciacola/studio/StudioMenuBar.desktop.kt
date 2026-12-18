@@ -6,9 +6,12 @@ import dev.sebastiano.ciacola.document.HistoryActionNames
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.inspector.element.DocumentMarkOps
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.window.MenuBarScope
 import androidx.compose.ui.window.MenuScope
 import dev.sebastiano.ciacola.core.logging.CiacolaLogging
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -66,9 +69,24 @@ val StudioMenuTitles: List<String> = listOf("File", "Edit", "View", "Deck", "Sho
  * Studio's whole menu bar: File, Edit, View, Deck, Show, Window and Help, in macOS order. Studio
  * labels and accelerators come from [StudioWorkspaceController.keymap], so every accelerator uses the
  * host OS's primary modifier.
+ *
+ * The side windows' items in [sections] follow the same rule as Studio's own items: they read
+ * [LocalStudioCommandAvailability], which asks [StudioNoUsableDeck.allows] for the open deck.
  */
 @Composable
 fun MenuBarScope.StudioMenus(
+    workspace: StudioWorkspaceController,
+    actions: StudioMenuActions,
+    sections: StudioMenuSections,
+) {
+    val availability = remember(workspace) { { action: JewelAction -> workspace.noUsableDeck.allows(action) } }
+    CompositionLocalProvider(LocalStudioCommandAvailability provides availability) {
+        StudioMenusContent(workspace, actions, sections)
+    }
+}
+
+@Composable
+private fun MenuBarScope.StudioMenusContent(
     workspace: StudioWorkspaceController,
     actions: StudioMenuActions,
     sections: StudioMenuSections,

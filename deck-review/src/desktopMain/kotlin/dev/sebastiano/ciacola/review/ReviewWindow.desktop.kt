@@ -42,6 +42,7 @@ import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.shortcut.shortcut
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
 /**
@@ -117,12 +118,15 @@ class SlideReviewWindow(
                 it.id !in store.claimedIds
         }
         val appliedCount = store.comments.count { it.status == ReviewCommentStatus.Applied }
+        // The host turns these off while it has no slide to review (LocalStudioCommandAvailability).
+        val reviewAllowed = LocalStudioCommandAvailability.current(StudioActions.ReviewPanel)
 
         // Switching to Review mode and the Review panel are in the View menu, with their keys; this
         // menu keeps the review-only settings and commands.
         CheckboxItem(
             text = "Show Stage Pins & Toolbar",
             checked = stageCoordinator.showStageBadges,
+            enabled = reviewAllowed,
         ) {
             stageCoordinator.showStageBadges = it
         }
@@ -135,7 +139,7 @@ class SlideReviewWindow(
                 agentConfigured || queuedCount == 0 -> "Send Queued Comments ($queuedCount)"
                 else -> "Configure Agent to Send ($queuedCount)…"
             },
-            enabled = queuedCount > 0 && pushAvailable,
+            enabled = reviewAllowed && queuedCount > 0 && pushAvailable,
             onClick = {
                 if (store.effectiveConversationId().isBlank()) {
                     openForAgentConfiguration()
@@ -146,7 +150,7 @@ class SlideReviewWindow(
         )
         Item(
             text = "Clear Applied Comments ($appliedCount)",
-            enabled = appliedCount > 0,
+            enabled = reviewAllowed && appliedCount > 0,
             onClick = { store.clearAppliedComments() },
         )
     }

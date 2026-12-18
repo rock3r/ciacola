@@ -141,19 +141,56 @@ private class NoUsableDeckRun(private val decks: File, private val root: File, p
         delay(1_000)
         check(rememberedDeckId() == DeckCatalog.FOUNDATION_ID, "a deck that loads becomes the remembered deck (${rememberedDeckId()})")
 
+        // The surfaces that need a deck, open on a usable deck: the Issues dock, the Presenter window
+        // and the Deck Theme dialog (last, because it is a dialog of its own).
+        toggleDeckSurfaces()
+        checkDeckSurfaces("a usable deck opens", open = true)
+        shot("usable-deck-surfaces-open")
+
         // A broken deck keeps the App Bar and does not replace the remembered deck.
         switchTo(NoUsableDeckScenario.BROKEN_ID)
         waitForTag(Tags.ERROR_PANEL, timeoutMs = 10_000)
         delay(1_000)
         shot("switch-to-broken-deck")
+        checkDeckSurfaces("switching to a broken deck closes", open = false)
         checkBrokenDeckScreen("switch")
         check(rememberedDeckId() == DeckCatalog.FOUNDATION_ID, "a deck that fails to load is not remembered (${rememberedDeckId()})")
+        toggleDeckSurfaces()
+        checkDeckSurfaces("the keys on a broken deck do not reopen", open = false)
         val reopen = node(Tags.REOPEN)
         check(reopen != null, "the error panel offers to reopen the previous deck")
         if (reopen != null) automator.click(reopen) else switchTo(DeckCatalog.FOUNDATION_ID)
         check(waitForBreadcrumb { it.startsWith("Slide ") } != null, "Reopen goes back to the previous deck")
         delay(800)
         shot("after-reopen")
+        checkDeckSurfaces("a usable deck again does not reopen by itself", open = false)
+        toggleDeckSurfaces()
+        checkDeckSurfaces("the keys on a usable deck open again", open = true)
+        shot("after-reopen-surfaces-open")
+        toggleDeckSurfaces(reversed = true)
+        checkDeckSurfaces("the same keys close", open = false)
+    }
+
+    /** Presses Issues, Presenter View and Deck Theme on the Story window, Deck Theme last unless [reversed]. */
+    private suspend fun toggleDeckSurfaces(reversed: Boolean = false) {
+        val keys = listOf(StudioActions.Issues, StudioActions.PresenterView, StudioActions.DeckTheme)
+        for (action in if (reversed) keys.reversed() else keys) {
+            pressOnStory(action)
+            delay(1_200)
+        }
+        delay(800)
+    }
+
+    /** Checks that the Issues dock, the Presenter window and the Deck Theme dialog are all [open] (or all closed). */
+    private fun checkDeckSurfaces(step: String, open: Boolean) {
+        val state = if (open) "open" else "closed"
+        check((node("ciacola-issues-dock") != null) == open, "$step: the Issues dock is $state")
+        check(titledWindowShowing { it.endsWith(" - Presenter") } == open, "$step: the Presenter window is $state")
+        check(titledWindowShowing { it == "Deck Theme" } == open, "$step: the Deck Theme dialog is $state")
+    }
+
+    private fun titledWindowShowing(accept: (String) -> Boolean): Boolean = Window.getWindows().any { window ->
+        window.isShowing && ((window as? Frame)?.title ?: (window as? java.awt.Dialog)?.title)?.let(accept) == true
     }
 
     private suspend fun checkBrokenDeckScreen(step: String) {
