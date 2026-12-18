@@ -159,6 +159,83 @@ class TimelineBarDragRecompositionTest {
         assertTrue(items < DRAG_STEPS, "the list items do not recompose on each move: $items")
     }
 
+    /**
+     * The same drag also moves the later build steps, so the header band draws their ticks at new
+     * places, and the deck gets longer. The panel root, the header band and the transport bar read
+     * those times only when they lay out, draw or handle an event, so they do not recompose on each
+     * move. The ticks still end up where the new plan puts them.
+     */
+    @Test
+    fun `dragging a bar that shifts later build steps does not recompose the panel chrome`() = runComposeUiTest {
+        val controller = TimelineFixtures.controller(stepsDeck())
+        val surface = TimelineSurface.Docked
+        StudioCompositionProbe.listener = { counts.computeIfAbsent(it) { AtomicInteger() }.incrementAndGet() }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_300.dp, 420.dp)) { DocumentTimelineStudioPanel(controller = controller, surface = surface) }
+            }
+        }
+        waitForIdle()
+        val first = controller.snapshot.trackRefsByTrackId.values
+            .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .first { it.nodeId == "first" }
+        runOnIdle {
+            controller.viewport.setZoomDpPerMs(0.08f, anchorX = 0f, surface = surface)
+            controller.viewport.scrollHorizontallyTo(0f, surface)
+            val bar = controller.snapshot.snapshot.tracks.first { it.trackId == first.trackId }.blocks.first()
+            controller.selectTrack(first.trackId, bar.id)
+        }
+        waitForIdle()
+        fun beatStart(beatIndex: Int): Int =
+            controller.snapshot.beatHeaders.first { it.slideId == "steps" && it.beatIndex == beatIndex }.startMs
+        val laterBeats = listOf(2, 3)
+        val startsBefore = runOnIdle { laterBeats.associateWith(::beatStart) }
+        val totalBefore = runOnIdle { controller.snapshot.snapshot.totalDurationMs }
+        val tickLeftBefore = laterBeats.associateWith { tickLeft(it) }
+        val chrome = listOf(
+            StudioCompositionProbe.TimelinePanelRoot,
+            StudioCompositionProbe.TimelineHeaderBand,
+            StudioCompositionProbe.TimelineTransportBar,
+        )
+        val stepPx = runOnIdle { controller.viewport.pxPerMs(surface) * 50f }
+        val bar = onNodeWithTag("ciacola-doc-track-bar-${first.trackId}", useUnmergedTree = true)
+        // The press focuses the panel, and the first move starts the drag (the drag cursor, the
+        // gesture flag, the step's first hand-placed delay): those may recompose once each. Only the
+        // moves after that are counted.
+        bar.performMouseInput {
+            moveTo(center)
+            press()
+            moveBy(Offset(stepPx, 0f))
+        }
+        waitForIdle()
+        val before = chrome.associateWith { counts[it]?.get() ?: 0 }
+        repeat(DRAG_STEPS) {
+            bar.performMouseInput { moveBy(Offset(stepPx, 0f)) }
+            waitForIdle()
+        }
+        val recomposed = chrome.associateWith { (counts[it]?.get() ?: 0) - before.getValue(it) }
+        bar.performMouseInput { release() }
+        waitForIdle()
+        println("Shifting bar drag, $DRAG_STEPS moves, chrome recompositions: $recomposed")
+        assertTrue(runOnIdle { controller.snapshot.snapshot.totalDurationMs } > totalBefore, "the drag makes the deck longer")
+        val pxPerMs = runOnIdle { controller.viewport.pxPerMs(surface) }
+        for (beat in laterBeats) {
+            val startBefore = startsBefore.getValue(beat)
+            val startAfter = runOnIdle { beatStart(beat) }
+            assertTrue(startAfter > startBefore, "the drag moves build step $beat ($startBefore -> $startAfter ms)")
+            val moved = tickLeft(beat) - tickLeftBefore.getValue(beat)
+            val expected = (startAfter - startBefore) * pxPerMs
+            assertTrue(abs(moved - expected) <= 1.5f, "tick $beat moved $moved px on screen, the plan says $expected px")
+        }
+        for (scope in chrome) {
+            assertEquals(0, recomposed.getValue(scope), "$scope does not recompose on each move: $recomposed")
+        }
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.tickLeft(beatIndex: Int): Float =
+        onNodeWithTag("ciacola-header-beat-steps-$beatIndex", useUnmergedTree = true).fetchSemanticsNode()
+            .layoutInfo.coordinates.positionInRoot().x
+
     private fun androidx.compose.ui.test.ComposeUiTest.barLeft(trackId: String): Float =
         onNodeWithTag("ciacola-doc-track-bar-$trackId", useUnmergedTree = true).fetchSemanticsNode()
             .layoutInfo.coordinates.positionInRoot().x

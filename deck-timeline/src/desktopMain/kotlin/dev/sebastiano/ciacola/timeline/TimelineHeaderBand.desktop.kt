@@ -136,19 +136,32 @@ internal fun TimelineHeaderBand(
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
 ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.TimelineHeaderBand)
-    val docSnapshot = controller.snapshot
-    val document = controller.store.document
-    val entries = remember(docSnapshot, document) {
-        val activeSlides = document.slides.filter { !it.skipped }
-        buildHeaderBandEntries(docSnapshot) { slideId, sceneIdx ->
-            (activeSlides.firstOrNull { it.id == slideId } ?: activeSlides.getOrNull(sceneIdx))?.let { DeckDisplayNames.slideName(it, controller.specimens) }
+    // The current plan's entries. Composition never reads them: layout, draw and event handlers do,
+    // through `live()`, so a re-plan that only moves steps (each move of a bar drag) does not
+    // recompose the band.
+    val bandTimes = remember(controller) {
+        // The slides' names. Each move of a bar drag edits the document, but the names stay equal, so
+        // the entries below are built once per re-plan, when the plan changes.
+        val names = derivedStateOf(structuralEqualityPolicy()) {
+            controller.store.document.slides.filter { !it.skipped }.map { it.id to DeckDisplayNames.slideName(it, controller.specimens) }
+        }
+        HeaderBandTimes {
+            val activeNames = names.value
+            HeaderBandEntries(
+                buildHeaderBandEntries(controller.snapshot) { slideId, sceneIdx ->
+                    val byId = activeNames.indexOfFirst { it.first == slideId }
+                    activeNames.getOrNull(if (byId >= 0) byId else sceneIdx)?.second
+                },
+            )
         }
     }
-    val slides = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Slide>() }
-    val beats = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Beat>() }
-    val transitions = remember(entries) { entries.filterIsInstance<HeaderBandEntry.Transition>() }
-    val transitionsByFromScene = remember(transitions) { transitions.associateBy { it.info.fromSceneIndex } }
-    val transitionsByToScene = remember(transitions) { transitions.associateBy { it.info.toSceneIndex } }
+    fun live(): HeaderBandEntries = bandTimes.live()
+    // What composition reads: the same entries without their times. Every time comes from `live()`.
+    val bandEntries by bandTimes.shape
+    val entries = bandEntries.all
+    val slides = bandEntries.slides
+    val beats = bandEntries.beats
+    val transitions = bandEntries.transitions
 
     val colors = JewelTheme.globalColors
     val accent = studioAccentColor()
@@ -163,7 +176,6 @@ internal fun TimelineHeaderBand(
     val viewport = controller.viewport
     val latestOnActiveDragCursorChange by rememberUpdatedState(onActiveDragCursorChange)
     val scrubCursor = StudioPointerIcons.HorizontalResize
-    val totalMs = docSnapshot.snapshot.totalDurationMs.coerceAtLeast(1)
     val activeScene = controller.currentPresentedSceneIndex
     val selection = controller.selection
     // Derived, so a zoom recomposes the band only when the scrubber comes or goes (#226).
@@ -173,9 +185,6 @@ internal fun TimelineHeaderBand(
         }
     }
     val segmentsHeight = if (showScrubber) HEADER_BAND_HEIGHT - SCRUBBER_HEIGHT else HEADER_BAND_HEIGHT
-
-    val latestSlides by rememberUpdatedState(slides)
-    val latestBeats by rememberUpdatedState(beats)
 
     val selectedBeat = selection as? DocumentTimelineSelection.BeatHeader
     val selectedTrans = selection as? DocumentTimelineSelection.TransitionHeader
@@ -198,7 +207,7 @@ internal fun TimelineHeaderBand(
     // Composition only reads where the highlight lands; the band's focus group moves it once the frame
     // is applied, so this scope never writes the state it reads (#228).
     val rovingIndex = roving.reconciled(focusKeys)
-    RevealRovingHeaderItem(controller, roving, focusItems, surface, rovingIndex)
+    RevealRovingHeaderItem(controller, roving, focusItems, surface, rovingIndex, bandTimes)
     val focusedItem = if (roving.hasFocus) focusItems.getOrNull(rovingIndex) else null
     fun focusIndexOf(key: String): Int = focusItems.indexOfFirst { it.key == key }
 
@@ -292,8 +301,8 @@ internal fun TimelineHeaderBand(
                 itemLabel = { focusItems.getOrNull(it)?.label.orEmpty() },
             ) { index, _ ->
                 when (val item = focusItems.getOrNull(index)) {
-                    is HeaderFocusItem.Beat -> controller.activateHeaderBeat(item.entry.info, surface)
-                    is HeaderFocusItem.Transition -> controller.activateHeaderTransition(item.entry.info, surface)
+                    is HeaderFocusItem.Beat -> controller.activateHeaderBeat(bandTimes.current(item.entry).info, surface)
+                    is HeaderFocusItem.Transition -> controller.activateHeaderTransition(bandTimes.current(item.entry).info, surface)
                     is HeaderFocusItem.AddToSlide -> addMenuOpen = true
                     null -> Unit
                 }
@@ -314,6 +323,7 @@ internal fun TimelineHeaderBand(
         val altFill = if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.09f)
         val hasSelectedTransition = selectedTrans != null
 
+        // `transition` with its current times.
         fun activeTransitionPillSpan(transition: HeaderBandEntry.Transition?): Pair<Float, Float>? {
             if (transition == null || !transition.hasActiveTransition()) return null
             val tx0 = viewport.xForTime(transition.startMs.toFloat(), surface)
@@ -329,16 +339,18 @@ internal fun TimelineHeaderBand(
         }
 
         /**
-         * [slide]'s clip as drawn now. With [atRest] the empty seams count as closed, so a title laid
-         * out in that span keeps its text while a neighbour's `+` pops open (#515).
+         * [slide]'s clip as drawn now. [slide] comes from the current plan's entries (`live()`). With
+         * [atRest] the empty seams count as closed, so a title laid out in that span keeps its text while
+         * a neighbour's `+` pops open (#515).
          */
         fun slideVisualSpan(
             slide: HeaderBandEntry.Slide,
             settledRightSeam: Boolean = false,
             atRest: Boolean = false,
         ): SlideHeaderVisualSpan {
-            val inTr = transitionsByToScene[slide.sceneIndex]
-            val outTr = transitionsByFromScene[slide.sceneIndex]
+            val now = live()
+            val inTr = now.transitionsByToScene[slide.sceneIndex]
+            val outTr = now.transitionsByFromScene[slide.sceneIndex]
             // Neighboring slide clips meet cleanly at each transition midpoint (Premiere Pro style),
             // then step back around active transition pills and popping empty seams so borders,
             // titles, and `+` buttons never overlap a straddling transition pill.
@@ -377,7 +389,7 @@ internal fun TimelineHeaderBand(
         // and composition reads only whether it fits, so the spring does not recompose the band (#226).
         val activeAddButtonLeft by rememberUpdatedState {
             if (activeSlide != null && addButtonAllowed) {
-                val activeSpan = slideVisualSpan(activeSlide, settledRightSeam = true)
+                val activeSpan = slideVisualSpan(bandTimes.current(activeSlide), settledRightSeam = true)
                 addBeatButtonLeft(activeSpan.leftX, activeSpan.rightX, widthPx, activeBtnPx, minSlackPx = 8f * density.density)
             } else {
                 null
@@ -463,7 +475,8 @@ internal fun TimelineHeaderBand(
         CiacolaContextMenuArea(
             entries = {
                 val ms = viewport.timeForX(slideMenuPointerX, surface).roundToInt()
-                val slide = latestSlides.lastOrNull { ms >= it.startMs } ?: latestSlides.firstOrNull()
+                val liveSlides = live().slides
+                val slide = liveSlides.lastOrNull { ms >= it.startMs } ?: liveSlides.firstOrNull()
                 slide?.let { TimelineSlideMenus.entriesFor(controller, it.slideId) }.orEmpty()
             },
         ) {
@@ -479,9 +492,10 @@ internal fun TimelineHeaderBand(
                     detectTapGestures { offset ->
                         viewport.markSurfaceActive(surface)
                         val ms = viewport.timeForX(offset.x, surface).roundToInt()
-                        val slide = latestSlides.lastOrNull { ms >= it.startMs } ?: latestSlides.firstOrNull()
+                        val now = live()
+                        val slide = now.slides.lastOrNull { ms >= it.startMs } ?: now.slides.firstOrNull()
                             ?: return@detectTapGestures
-                        val base = latestBeats.firstOrNull { it.info.sceneIndex == slide.sceneIndex && it.info.beatIndex == 0 }
+                        val base = now.beats.firstOrNull { it.info.sceneIndex == slide.sceneIndex && it.info.beatIndex == 0 }
                         controller.seekToMs(slide.startMs, allowCrossSlide = true)
                         if (base != null) {
                             controller.selectBeatHeader(base.info.slideId, 0)
@@ -494,7 +508,9 @@ internal fun TimelineHeaderBand(
         ) {
             val labelStyle = TextStyle(fontSize = 11.sp, color = segmentInk, fontWeight = FontWeight.Medium)
             val activeLabelStyle = labelStyle.copy(fontWeight = FontWeight.SemiBold)
-            for (slide in slides) {
+            // Read while drawing: a re-plan redraws the band.
+            val now = live()
+            for (slide in now.slides) {
                 val span = slideVisualSpan(slide)
                 val x0 = span.leftX
                 val x1 = span.rightX
@@ -537,7 +553,7 @@ internal fun TimelineHeaderBand(
             }
 
             // Draw Premiere Pro-style straddling transition pills and expressive hover `+` squircles.
-            for (t in transitions) {
+            for (t in now.transitions) {
                 val hasTr = t.hasActiveTransition()
                 val midMs = (t.startMs + t.endMs) / 2f
                 val midX = viewport.xForTime(midMs, surface)
@@ -651,7 +667,7 @@ internal fun TimelineHeaderBand(
                 drawLine(TimelinePlayheadColor, Offset(playX, 0f), Offset(playX, segPx), strokeWidth = 1.5f * density.density)
             }
 
-            for (slide in slides) {
+            for (slide in now.slides) {
                 // Lay the title out in the clip at rest, then clip it to the clip as drawn now: a
                 // popping `+` beside it moves or covers the title but never changes its text (#515).
                 val span = slideVisualSpan(slide)
@@ -729,11 +745,12 @@ internal fun TimelineHeaderBand(
         // when a tick comes into view or leaves it (#226).
         val visibleBeats by remember(beats, viewport, surface, widthPx, tickHalfPx) {
             derivedStateOf(structuralEqualityPolicy()) {
-                beats.filter { viewport.xForTime(it.startMs.toFloat(), surface) in -tickHalfPx..(widthPx + tickHalfPx) }
+                beats.filter { viewport.xForTime(bandTimes.current(it).startMs.toFloat(), surface) in -tickHalfPx..(widthPx + tickHalfPx) }
             }
         }
         for (beat in visibleBeats) {
-            val x = { viewport.xForTime(beat.startMs.toFloat(), surface) }
+            // Read in the layout and draw phases: a bar drag moves the later steps on every move.
+            val x = { viewport.xForTime(bandTimes.current(beat).startMs.toFloat(), surface) }
             val info = beat.info
             val isSel = selectedBeat?.slideId == info.slideId && selectedBeat.beatIndex == info.beatIndex
             val slideTitle = slides.firstOrNull { it.sceneIndex == info.sceneIndex }?.title ?: "Slide ${info.sceneIndex + 1}"
@@ -741,12 +758,12 @@ internal fun TimelineHeaderBand(
             // beat tick's visual bar overlaps an adjacent active transition pill (including beat 0 at
             // `inTr.endMs` and narrow-zoom `minHitWidth`-clamped pills), hide the bottom tick bar
             // while keeping the tick's hit target, tooltip, and context menu mounted.
-            val seamInTr = if (info.beatIndex == 0) transitionsByToScene[info.sceneIndex] else null
+            val seamInTr = if (info.beatIndex == 0) bandEntries.transitionsByToScene[info.sceneIndex] else null
             // Read when the tick draws, so the spring does not recompose the band (#226).
             val coveredByPoppedSquircle = {
                 seamInTr != null &&
                     !seamInTr.hasActiveTransition() &&
-                    seamInTr.startMs == beat.startMs &&
+                    bandTimes.current(seamInTr).startMs == bandTimes.current(beat).startMs &&
                     emptyPopProgress(seamInTr.key) > 0.02f
             }
             val tickVisualHalfPx = with(density) { (if (isSel) 1.5.dp else 1.dp).toPx() }
@@ -755,8 +772,9 @@ internal fun TimelineHeaderBand(
                 return x() + tickVisualHalfPx >= pillLeft && x() - tickVisualHalfPx <= pillRight
             }
             val coveredByActiveTransition = {
-                overlapsActiveTransition(transitionsByToScene[info.sceneIndex]) ||
-                    overlapsActiveTransition(transitionsByFromScene[info.sceneIndex])
+                val now = live()
+                overlapsActiveTransition(now.transitionsByToScene[info.sceneIndex]) ||
+                    overlapsActiveTransition(now.transitionsByFromScene[info.sceneIndex])
             }
             // Offset lives on the outermost box so hover, tooltip and context-menu hit areas follow the tick.
             val tickCoords = remember(info.slideId, info.beatIndex) { arrayOfNulls<LayoutCoordinates>(1) }
@@ -783,7 +801,7 @@ internal fun TimelineHeaderBand(
                             .background(if (tickHovered) timelineHoverTint() else Color.Transparent)
                             .rovingFocusItem(roving, focusIndexOf(beat.key), focusRing, cornerRadius = 2.dp)
                             .clickable(interactionSource = tickInteraction, indication = null) {
-                                controller.activateHeaderBeat(info, surface)
+                                controller.activateHeaderBeat(bandTimes.current(beat).info, surface)
                             }
                             .semantics { contentDescription = "${beat.label} of $slideTitle" }
                             .testTag("ciacola-header-beat-${info.slideId}-${info.beatIndex}"),
@@ -814,7 +832,7 @@ internal fun TimelineHeaderBand(
                 .fillMaxWidth()
                 .height(segmentsHeight),
         ) {
-            for (t in transitions) {
+            for (t in live().transitions) {
                 if (t.hasActiveTransition()) continue
                 val midMs = (t.startMs + t.endMs) / 2f
                 val midX = viewport.xForTime(midMs, surface)
@@ -868,9 +886,15 @@ internal fun TimelineHeaderBand(
         // 3. Transition joins: centered >=12.dp hit areas with Hand cursor, hover spring, and contextual tooltips.
         // Only the seams in view are composed, as for the ticks above. The cull allows for the widest
         // hit area a seam can get, and each seam reads its place and width in the layout phase (#226).
-        fun seamSpanPx(t: HeaderBandEntry.Transition): Float =
-            viewport.xForTime(t.endMs.toFloat(), surface) - viewport.xForTime(t.startMs.toFloat(), surface)
-        fun seamMidX(t: HeaderBandEntry.Transition): Float = viewport.xForTime((t.startMs + t.endMs) / 2f, surface)
+        // At the seam's current times: read in the layout phase and in derived states only.
+        fun seamSpanPx(shown: HeaderBandEntry.Transition): Float {
+            val t = bandTimes.current(shown)
+            return viewport.xForTime(t.endMs.toFloat(), surface) - viewport.xForTime(t.startMs.toFloat(), surface)
+        }
+        fun seamMidX(shown: HeaderBandEntry.Transition): Float {
+            val t = bandTimes.current(shown)
+            return viewport.xForTime((t.startMs + t.endMs) / 2f, surface)
+        }
         val visibleTransitions by remember(transitions, viewport, surface, widthPx, minHitPx, addSquirclePx) {
             derivedStateOf(structuralEqualityPolicy()) {
                 transitions.filter { t ->
@@ -907,7 +931,7 @@ internal fun TimelineHeaderBand(
             CiacolaContextMenuArea(
                 state = pillMenu,
                 entries = {
-                    transitionPillMenuEntries(controller, t.info, askAgent, pillCoords[0]?.timelineMenuAnchor(windowToken))
+                    transitionPillMenuEntries(controller, bandTimes.current(t).info, askAgent, pillCoords[0]?.timelineMenuAnchor(windowToken))
                 },
             ) {
             Tooltip(
@@ -925,7 +949,7 @@ internal fun TimelineHeaderBand(
                         .rovingFocusItem(roving, focusIndexOf(t.key), focusRing)
                         // No Material ripple: hovering pops the transition squircle instead.
                         .clickable(interactionSource = null, indication = null) {
-                            controller.activateHeaderTransition(t.info, surface)
+                            controller.activateHeaderTransition(bandTimes.current(t).info, surface)
                         }
                         .semantics { contentDescription = tooltipText }
                         .testTag("ciacola-header-transition-${t.info.fromSlideId}-${t.info.toSlideId}"),
@@ -963,8 +987,8 @@ internal fun TimelineHeaderBand(
             ViewportScrubber(
                 controller = controller,
                 surface = surface,
-                slides = slides,
-                totalMs = totalMs,
+                slides = { live().slides },
+                totalMs = { controller.snapshot.snapshot.totalDurationMs.coerceAtLeast(1) },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
@@ -978,8 +1002,9 @@ internal fun TimelineHeaderBand(
 private fun ViewportScrubber(
     controller: DocumentTimelineController,
     surface: TimelineSurface,
-    slides: List<HeaderBandEntry.Slide>,
-    totalMs: Int,
+    /** Read while drawing and in event handlers, so a re-plan does not recompose the scrubber. */
+    slides: () -> List<HeaderBandEntry.Slide>,
+    totalMs: () -> Int,
     modifier: Modifier,
 ) {
     val viewport = controller.viewport
@@ -993,7 +1018,7 @@ private fun ViewportScrubber(
             .pointerInput(surface, controller, viewport) {
                 fun centerOn(xPx: Float) {
                     val w = size.width.toFloat().coerceAtLeast(1f)
-                    val ms = (xPx / w).coerceIn(0f, 1f) * latestTotal
+                    val ms = (xPx / w).coerceIn(0f, 1f) * latestTotal()
                     val visibleMs = viewport.timeForX(viewport.viewportWidthPx(surface), surface) - viewport.timeForX(0f, surface)
                     val startMs = (ms - visibleMs / 2f).coerceAtLeast(0f)
                     viewport.scrollHorizontallyTo(startMs * viewport.pxPerMs(surface), surface)
@@ -1013,7 +1038,7 @@ private fun ViewportScrubber(
                 detectTapGestures { offset ->
                     viewport.markSurfaceActive(surface)
                     val w = size.width.toFloat().coerceAtLeast(1f)
-                    val ms = (offset.x / w).coerceIn(0f, 1f) * latestTotal
+                    val ms = (offset.x / w).coerceIn(0f, 1f) * latestTotal()
                     val visibleMs = viewport.timeForX(viewport.viewportWidthPx(surface), surface) - viewport.timeForX(0f, surface)
                     viewport.scrollHorizontallyTo((ms - visibleMs / 2f).coerceAtLeast(0f) * viewport.pxPerMs(surface), surface)
                 }
@@ -1021,8 +1046,8 @@ private fun ViewportScrubber(
             .testTag("ciacola-header-viewport-scrubber"),
     ) {
         drawRect(track, Offset.Zero, size)
-        val total = totalMs.toFloat().coerceAtLeast(1f)
-        for (s in slides) {
+        val total = totalMs().toFloat().coerceAtLeast(1f)
+        for (s in slides()) {
             if (s.sceneIndex % 2 == 1) {
                 val x0 = s.startMs / total * size.width
                 val x1 = s.endMs / total * size.width

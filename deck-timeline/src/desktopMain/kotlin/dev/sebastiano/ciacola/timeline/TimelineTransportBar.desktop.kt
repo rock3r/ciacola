@@ -241,7 +241,6 @@ internal fun transportIconTint(enabled: Boolean): Color =
 @Composable
 internal fun DocumentTimelineTransportBar(
     controller: DocumentTimelineController,
-    docSnapshot: DocumentTimelineSnapshot,
     canvasWidthPx: Int,
     surface: TimelineSurface = TimelineSurface.Docked,
     leadingToolbarContent: (@Composable () -> Unit)? = null,
@@ -395,7 +394,6 @@ internal fun DocumentTimelineTransportBar(
 
                 TransportPlayheadReadout(
                     controller,
-                    docSnapshot,
                     compact = effectiveCompactTimecode,
                     onGoToSlide = if (onGoToSlide != null) ({ click(TransportItem.Readout) }) else null,
                     modifier = Modifier.transport(TransportItem.Readout),
@@ -852,9 +850,9 @@ private fun transportPlayheadLocation(
 /** The readout's text: the time in the ruler's format for this timeline (the loop's own, inside a loop) and the place. */
 private fun transportReadoutText(
     controller: DocumentTimelineController,
-    docSnapshot: DocumentTimelineSnapshot,
     compact: Boolean,
 ): String {
+    val docSnapshot = controller.snapshot
     val nowMs = transportNowMs(controller)
     val readoutTotalMs = controller.activeSubCompLoopRef()?.effectivePeriodMs?.toInt() ?: docSnapshot.snapshot.totalDurationMs
     val readoutTime = formatTimelineReadoutTime(nowMs, readoutTotalMs)
@@ -870,23 +868,23 @@ private fun transportReadoutText(
  * The [PlayheadReadout] of the transport bar. The time changes on every frame of playback or a
  * scrub, so the readout's text reads the playhead in the layout and draw phases. Composition reads
  * only the place in words, which changes at build steps and slides, so playback recomposes nothing
- * here between those (#226).
+ * here between those (#226). The plan is read the same way: a bar drag re-plans on every move, and
+ * recomposes the readout only when the place in words changes.
  */
 @Composable
 private fun TransportPlayheadReadout(
     controller: DocumentTimelineController,
-    docSnapshot: DocumentTimelineSnapshot,
     compact: Boolean,
     onGoToSlide: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.TimelinePlayheadReadout)
-    val description by remember(controller, docSnapshot) {
+    val description by remember(controller) {
         derivedStateOf {
-            "Playhead · ${transportPlayheadLocation(controller, docSnapshot, transportNowMs(controller)).description()}"
+            "Playhead · ${transportPlayheadLocation(controller, controller.snapshot, transportNowMs(controller)).description()}"
         }
     }
-    val text = remember(controller, docSnapshot, compact) { { transportReadoutText(controller, docSnapshot, compact) } }
+    val text = remember(controller, compact) { { transportReadoutText(controller, compact) } }
     PlayheadReadout(text = text, description = description, onGoToSlide = onGoToSlide, modifier = modifier)
 }
 

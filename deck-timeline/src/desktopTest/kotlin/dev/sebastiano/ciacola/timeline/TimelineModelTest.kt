@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.runtime.mutableStateOf
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
@@ -23,6 +24,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class TimelineModelTest {
@@ -76,6 +78,44 @@ class TimelineModelTest {
         assertEquals(entries, entries.sortedWith(HEADER_BAND_ORDER))
         val labels = entries.filterIsInstance<HeaderBandEntry.Slide>().map { it.label }
         assertEquals(listOf("Slide 1", "Slide 2", "Slide 3"), labels, "Untitled slides fall back to plain names")
+    }
+
+    @Test
+    fun headerBandKeepsItsShapeWhileOnlyTimesChange() {
+        fun snap(shiftMs: Int, transitionMs: Int = 0, nodes: List<String> = emptyList()) = DocumentTimelineSnapshot.Empty.copy(
+            snapshot = DeckTimelineSnapshot(
+                totalDurationMs = 3_000 + shiftMs,
+                slides = listOf(SlideSectionBar(0, "A", 0, 1_000 + shiftMs, 0, 0, 2), SlideSectionBar(1, "B", 1_000 + shiftMs, 3_000 + shiftMs, 0, 0, 1)),
+                eventBeats = emptyList(),
+                tracks = emptyList(),
+            ),
+            beatHeaders = listOf(
+                DocumentBeatHeaderInfo("a", 0, 0, 0, 500, BeatSpec(), nodes),
+                DocumentBeatHeaderInfo("a", 0, 1, 500 + shiftMs, 500, BeatSpec(stagger = Stagger(manual = mapOf("n" to shiftMs))), nodes),
+                DocumentBeatHeaderInfo("b", 1, 0, 1_000 + shiftMs, 2_000, BeatSpec(), emptyList()),
+            ),
+            transitionHeaders = listOf(
+                DocumentTransitionHeaderInfo("a", "b", 0, 1, 1_000 + shiftMs, transitionMs, TransitionSpec(type = TransitionType.None), emptyList()),
+            ),
+        )
+        val plan = mutableStateOf(snap(0))
+        val times = HeaderBandTimes { HeaderBandEntries(buildHeaderBandEntries(plan.value)) }
+        val shape = times.shape.value
+        val laterStep = shape.beats.first { it.info.beatIndex == 1 }
+        assertEquals(500, times.current(laterStep).startMs)
+
+        // A bar drag: the later step and the next slide start later, and the step's delay changes.
+        plan.value = snap(200)
+        assertSame(shape, times.shape.value, "only the times changed, so the shape is the same object")
+        assertEquals(shape, times.live().withoutTimes())
+        assertEquals(700, times.current(laterStep).startMs)
+        assertEquals(1_200, times.current(shape.slides.last()).startMs)
+        // Each kind of change outside the times gives a new shape.
+        for (changed in listOf(snap(200, transitionMs = 300), snap(200, nodes = listOf("n")))) {
+            val live = HeaderBandEntries(buildHeaderBandEntries(changed))
+            assertFalse(shape.isShapeOf(live), "the entries changed in more than their times")
+            assertTrue(live.withoutTimes() != shape)
+        }
     }
 
     @Test
