@@ -22,10 +22,15 @@ import androidx.compose.runtime.staticCompositionLocalOf
  * to answer an unsaved-changes prompt), and nothing flushes again. So while [isLeaving] is `true`,
  * every registered field is read-only: [RegisterPendingTextEdit] returns it for the field to use.
  * When the leave is cancelled, [isLeaving] turns `false` and the fields can be edited again.
+ *
+ * Undo and Redo from the App Bar or the Edit menu act on such a field as `⌘Z` / `Ctrl+Z` and
+ * `⇧⌘Z` / `Ctrl+Shift+Z` in the field do. Undo calls [revertTyping]: a focused field with typed text
+ * puts its text back, and the document is not stepped. Redo calls [flushAll] first, so the typed text
+ * is saved before the redo, as leaving the field would save it.
  */
 @Stable
 class PendingTextEdits {
-    private class Entry(val flush: () -> Unit)
+    private class Entry(val flush: () -> Unit, val revert: () -> Boolean)
 
     private val entries = LinkedHashSet<Entry>()
 
@@ -44,9 +49,13 @@ class PendingTextEdits {
     val size: Int
         get() = entries.size
 
-    /** Registers [flush]; call the returned function to unregister it. */
-    fun register(flush: () -> Unit): () -> Unit {
-        val entry = Entry(flush)
+    /**
+     * Registers [flush], and [revert] for [revertTyping]; call the returned function to unregister them.
+     * [revert] puts back the field's text when the field has focus and holds typed text that is not
+     * saved, and returns whether it did.
+     */
+    fun register(flush: () -> Unit, revert: () -> Boolean = { false }): () -> Unit {
+        val entry = Entry(flush, revert)
         entries += entry
         return { entries -= entry }
     }
@@ -55,21 +64,33 @@ class PendingTextEdits {
     fun flushAll() {
         for (entry in entries.toList()) entry.flush()
     }
+
+    /**
+     * Puts back the text of the focused field that holds typed text not saved yet, as the field's own
+     * Undo does. Returns `true` when a field did, so the caller does not also undo the document.
+     */
+    fun revertTyping(): Boolean {
+        var reverted = false
+        for (entry in entries.toList()) reverted = entry.revert() || reverted
+        return reverted
+    }
 }
 
 /** The [PendingTextEdits] of the Studio window; `null` where nothing leaves (previews, tests). */
 val LocalPendingTextEdits = staticCompositionLocalOf<PendingTextEdits?> { null }
 
 /**
- * Registers [flush] with [LocalPendingTextEdits] while this call is in the composition. Returns
- * whether a leave is in progress; the field must then be read-only (see [PendingTextEdits.isLeaving]).
+ * Registers [flush] and [revert] with [LocalPendingTextEdits] while this call is in the composition
+ * (see [PendingTextEdits.register]). Returns whether a leave is in progress; the field must then be
+ * read-only (see [PendingTextEdits.isLeaving]).
  */
 @Composable
-fun RegisterPendingTextEdit(flush: () -> Unit): Boolean {
+fun RegisterPendingTextEdit(flush: () -> Unit, revert: () -> Boolean = { false }): Boolean {
     val registry = LocalPendingTextEdits.current ?: return false
     val latestFlush by rememberUpdatedState(flush)
+    val latestRevert by rememberUpdatedState(revert)
     DisposableEffect(registry) {
-        val unregister = registry.register { latestFlush() }
+        val unregister = registry.register(flush = { latestFlush() }, revert = { latestRevert() })
         onDispose { unregister() }
     }
     return registry.isLeaving

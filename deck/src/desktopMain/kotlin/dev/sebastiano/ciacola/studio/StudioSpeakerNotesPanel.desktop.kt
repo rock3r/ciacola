@@ -98,6 +98,13 @@ class SpeakerNotesDraft(
         }
     }
 
+    /** Drops the pending text without saving it. */
+    fun discard() {
+        job?.cancel()
+        job = null
+        pending = null
+    }
+
     /** Saves any pending text at once. Returns `false` when the save was refused (the text stays pending). */
     fun flush(): Boolean {
         job?.cancel()
@@ -188,7 +195,18 @@ private fun SpeakerNotesField(
     DisposableEffect(draft) { onDispose { draft.flush() } }
     // Quitting, switching decks and starting Present do not wait for the pause: they flush it.
     // While Studio is leaving the deck the notes are read-only: the draft was already flushed.
-    val leaving = RegisterPendingTextEdit { draft.flush() }
+    // Undo from the App Bar or a menu while typing here drops the text not saved yet, as `⌘Z` in the field does.
+    val leaving = RegisterPendingTextEdit(
+        flush = { draft.flush() },
+        revert = {
+            val typed = focused && draft.hasPending
+            if (typed) {
+                draft.discard()
+                state.setTextAndPlaceCursorAtEnd(latestDocumentNotes(latestStore, slideId, beatIndex))
+            }
+            typed
+        },
+    )
 
     TextArea(
         state = state,

@@ -90,6 +90,19 @@ data class HistoryEntry(
     val mergeKey: Any? = null,
     /** The [DeckDocumentStore.revision] this entry's edit produced, so a merge knows nothing came after it. */
     val revisionAfter: Long = -1L,
+    /** Where the edit was made, so Undo and Redo can show it; `null` for an outside change. */
+    val target: HistoryTarget? = null,
+)
+
+/**
+ * Where an undoable edit was made: the slide and Build Step on stage, and the selected elements,
+ * when the edit started. It holds ids and a number only, never slide text.
+ */
+@Immutable
+data class HistoryTarget(
+    val slideId: String?,
+    val beat: Int,
+    val nodeIds: Set<String>,
 )
 
 /**
@@ -320,6 +333,20 @@ class DeckDocumentStore(
      * the new edit, and the typed text becomes its own undo step. A re-entrant call is skipped.
      */
     var beforeEdit: (() -> Unit)? = null
+
+    /**
+     * Runs on the UI thread when an edit or gesture starts, outside the state lock. The Studio sets it
+     * to report where the edit is made; the undo step keeps that [HistoryTarget].
+     */
+    var historyTargetProvider: (() -> HistoryTarget?)? = null
+
+    /** Where the edit that [undo] would undo was made, or `null` when unknown. */
+    val undoTarget: HistoryTarget?
+        get() = withDocumentLock(stateLock) { undoStack.lastOrNull()?.target }
+
+    /** Where the edit that [redo] would redo was made, or `null` when unknown. */
+    val redoTarget: HistoryTarget?
+        get() = withDocumentLock(stateLock) { redoStack.lastOrNull()?.target }
     private var runningBeforeEdit = false
 
     private fun runBeforeEdit() {
@@ -341,14 +368,15 @@ class DeckDocumentStore(
 
     private fun beginTransaction(label: String, mergeKey: Any?): EditTransaction? {
         runBeforeEdit()
-        return openTransaction(label, mergeKey)
+        val target = historyTargetProvider?.invoke()
+        return openTransaction(label, mergeKey, target)
     }
 
-    private fun openTransaction(label: String, mergeKey: Any?): EditTransaction? = mutateState {
+    private fun openTransaction(label: String, mergeKey: Any?, target: HistoryTarget?): EditTransaction? = mutateState {
         if (load != DeckLoadState.Loaded || isReadOnly || activeTransaction != null) {
             return@mutateState null
         }
-        val tx = ActiveEditTransaction(label = label, snapshotAtBegin = committedDocumentState, mergeKey = mergeKey)
+        val tx = ActiveEditTransaction(label = label, snapshotAtBegin = committedDocumentState, mergeKey = mergeKey, target = target)
         activeTransaction = tx
         refreshHistoryFlags()
         tx
@@ -385,7 +413,7 @@ class DeckDocumentStore(
         mutateState {
             if (activeTransaction != null || isReadOnly || undoStack.isEmpty()) return@mutateState
             val popped = undoStack.removeLast()
-            pushCapped(redoStack, HistoryEntry(popped.label, committedDocumentState))
+            pushCapped(redoStack, HistoryEntry(popped.label, committedDocumentState, target = popped.target))
             committedDocumentState = popped.document
             previewDocumentState = null
             lintIssues = issues
@@ -409,7 +437,7 @@ class DeckDocumentStore(
         mutateState {
             if (isReadOnly || activeTransaction != null || redoStack.isEmpty()) return@mutateState
             val popped = redoStack.removeLast()
-            pushCapped(undoStack, HistoryEntry(popped.label, committedDocumentState))
+            pushCapped(undoStack, HistoryEntry(popped.label, committedDocumentState, target = popped.target))
             committedDocumentState = popped.document
             previewDocumentState = null
             lintIssues = issues
@@ -639,6 +667,7 @@ class DeckDocumentStore(
         override val label: String,
         private val snapshotAtBegin: DeckDocument,
         private val mergeKey: Any? = null,
+        private val target: HistoryTarget? = null,
     ) : EditTransaction {
         override var isActive: Boolean = true
             private set
@@ -699,7 +728,7 @@ class DeckDocumentStore(
                     // The same burst: the entry keeps the document from before its first edit.
                     undoStack[undoStack.lastIndex] = top.copy(revisionAfter = revision + 1)
                 } else {
-                    pushCapped(undoStack, HistoryEntry(label, snapshotAtBegin, mergeKey, revision + 1))
+                    pushCapped(undoStack, HistoryEntry(label, snapshotAtBegin, mergeKey, revision + 1, target))
                 }
                 redoStack.clear()
                 committedDocumentState = candidate

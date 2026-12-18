@@ -60,6 +60,13 @@ internal class ElementTextEdit(val state: TextFieldState, private val save: (Str
         state.setTextAndPlaceCursorAtEnd(documentText)
         invalid = false
     }
+
+    /** Undo from the App Bar or a menu while typing here: puts the document's text back, as `⌘Z` in the field does. */
+    fun revertTyping(): Boolean {
+        val typed = focused && state.text.toString() != documentText
+        if (typed) revert()
+        return typed
+    }
 }
 
 /** An [ElementTextEdit] showing [documentText]; [save] returns `false` for text it cannot write. */
@@ -78,7 +85,7 @@ internal fun rememberElementTextEdit(documentText: String, save: (String) -> Boo
     }
     DisposableEffect(edit) { onDispose { edit.commit() } }
     // Quitting or switching decks neither blurs nor disposes the field before the save: it flushes it.
-    edit.readOnly = RegisterPendingTextEdit { edit.commit() }
+    edit.readOnly = RegisterPendingTextEdit(flush = { edit.commit() }, revert = { edit.revertTyping() })
     return edit
 }
 

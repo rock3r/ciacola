@@ -1,0 +1,129 @@
+package dev.sebastiano.ciacola.studio
+
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.HistoryTarget
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Undo and Redo show what they change, as in Keynote: they go to the slide and Build Step of the
+ * change and select the elements it touched that still exist. A deck-wide change (the theme) stays
+ * on the slide on stage.
+ */
+class StudioUndoShowsTheChangeTest {
+
+    private fun workspace(): StudioWorkspaceController {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        return StudioWorkspaceController(
+            store = store,
+            timelineController = DocumentTimelineController(store = store, specimens = specimens),
+            elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+            themeController = DocumentThemeInspectorController(store = store),
+            lintController = DocumentDeckLintController(store = store, specimens = specimens),
+        )
+    }
+
+    /** Puts the stage on [slideId] at [beat], as the stage-to-inspector sync does. */
+    private fun StudioWorkspaceController.goTo(slideId: String, beat: Int = 0) {
+        val scene = store.document.slides.filter { !it.skipped }.indexOfFirst { it.id == slideId }
+        elementController.selectLocation(slideId, beat)
+        timelineController.updatePresentedLocation(slideId, scene, beat)
+    }
+
+    private fun StudioWorkspaceController.exists(slideId: String, nodeId: String): Boolean =
+        store.document.slides.first { it.id == slideId }.nodes.any { it.id == nodeId }
+
+    @Test
+    fun `undoing a delete on another slide goes to that slide and selects the element again`() {
+        val ws = workspace()
+        ws.goTo(BEATS)
+        ws.elementController.selectNode(EYEBROW)
+        assertTrue(DocumentElementArrangeOps.deleteSelectedNodes(ws.elementController))
+        assertFalse(ws.exists(BEATS, EYEBROW))
+        ws.goTo(OTHER)
+        ws.elementController.selectNode(null)
+
+        assertTrue(ws.undo())
+
+        assertTrue(ws.exists(BEATS, EYEBROW))
+        assertEquals(BEATS, ws.elementController.activeSlideId, "Undo goes to the slide it changed")
+        assertEquals(BEATS, ws.timelineController.currentPresentedSlideId)
+        assertEquals(setOf(EYEBROW), ws.elementController.selectedNodeIds, "Undo selects the element it brought back")
+    }
+
+    @Test
+    fun `redoing a delete goes back to its slide and leaves nothing selected`() {
+        val ws = workspace()
+        ws.goTo(BEATS)
+        ws.elementController.selectNode(EYEBROW)
+        DocumentElementArrangeOps.deleteSelectedNodes(ws.elementController)
+        ws.undo()
+        ws.goTo(OTHER)
+        ws.elementController.selectNode(OTHER_EYEBROW)
+
+        assertTrue(ws.redo())
+
+        assertFalse(ws.exists(BEATS, EYEBROW))
+        assertEquals(BEATS, ws.elementController.activeSlideId)
+        assertEquals(emptySet(), ws.elementController.selectedNodeIds, "the deleted element cannot be selected")
+    }
+
+    @Test
+    fun `undo goes to the Build Step of the change and selects what it changed`() {
+        val ws = workspace()
+        ws.goTo(BEATS, beat = 2)
+        ws.elementController.selectNode(PROSE)
+        assertTrue(ws.elementController.nudgeSelectedNodes(10.0, 0.0))
+        ws.goTo(OTHER)
+        ws.elementController.selectNode(OTHER_EYEBROW)
+
+        assertTrue(ws.undo())
+
+        assertEquals(BEATS, ws.elementController.activeSlideId)
+        assertEquals(2, ws.elementController.activeBeat, "Undo goes to the Build Step the edit was made on")
+        assertEquals(setOf(PROSE), ws.elementController.selectedNodeIds)
+    }
+
+    @Test
+    fun `a theme change is deck-wide, so Undo stays on the slide on stage`() {
+        val ws = workspace()
+        ws.goTo(BEATS)
+        assertTrue(ws.themeController.setThemeColor("accent", "#FF0000"))
+        ws.goTo(OTHER)
+        ws.elementController.selectNode(OTHER_EYEBROW)
+
+        assertTrue(ws.undo())
+
+        assertEquals(OTHER, ws.elementController.activeSlideId)
+        assertEquals(setOf(OTHER_EYEBROW), ws.elementController.selectedNodeIds)
+    }
+
+    @Test
+    fun `each undo step records where it was made, by ids only`() {
+        val ws = workspace()
+        ws.goTo(BEATS, beat = 1)
+        ws.elementController.selectNode(EYEBROW)
+        DocumentElementArrangeOps.deleteSelectedNodes(ws.elementController)
+        val made = HistoryTarget(slideId = BEATS, beat = 1, nodeIds = setOf(EYEBROW))
+        assertEquals(made, ws.store.undoTarget)
+        ws.undo()
+        assertEquals(made, ws.store.redoTarget, "Redo keeps where the edit was made")
+    }
+
+    private companion object {
+        const val BEATS = "beats"
+        const val EYEBROW = "s1:eyebrow"
+        const val PROSE = "s1:prose"
+        const val OTHER = "highlighted-code"
+        const val OTHER_EYEBROW = "s4:eyebrow"
+    }
+}

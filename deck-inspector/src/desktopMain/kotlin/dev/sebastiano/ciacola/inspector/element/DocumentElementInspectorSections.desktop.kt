@@ -69,6 +69,7 @@ import dev.sebastiano.ciacola.ui.ParamSpecRows
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
 import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
+import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -204,6 +205,16 @@ internal fun DocumentTextSection(
         if (!stageOwnsText()) controller.cancelLiveTextEdit() // Never the stage editor's preview.
         textFieldState.setTextAndPlaceCursorAtEnd(original)
     }
+    // Undo from the App Bar or a menu while typing here acts as ⌘Z in the field: the typed text goes
+    // away and no undo step is added. Redo saves the typed text first, as leaving the field would.
+    RegisterPendingTextEdit(
+        flush = { if (isFocused) commitLiveEdit() },
+        revert = {
+            val typed = isFocused && !stageOwnsText() && (inspectorEditOpen() || textFieldState.text.toString() != textAtFocus)
+            if (typed) cancelLiveEdit()
+            typed
+        },
+    )
 
     fun modified(field: String) = textTargets.any { t ->
         if (beat > 0) isKeyPatchedAtBeat(t.base, beat, listOf("text", field)) else false

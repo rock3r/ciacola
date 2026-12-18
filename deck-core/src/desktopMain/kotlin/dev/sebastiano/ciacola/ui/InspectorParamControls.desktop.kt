@@ -436,6 +436,16 @@ fun ParamSpecRows(
                 LaunchedEffect(resolved, fieldFocused) {
                     if (!fieldFocused && tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
                 }
+                // Undo from the App Bar or a menu while typing here puts the value back, as `⌘Z` in the
+                // field does. Redo and leaving the deck save the typed value first, as leaving the field would.
+                RegisterPendingTextEdit(
+                    flush = { if (fieldFocused && tfState.text.toString() != resolved) editor.setString(spec, tfState.text.toString()) },
+                    revert = {
+                        val typed = fieldFocused && tfState.text.toString() != resolved
+                        if (typed) tfState.setTextAndPlaceCursorAtEnd(resolved)
+                        typed
+                    },
+                )
                 InspectorRow(
                     label = spec.label,
                     labelStyle = inspectorBodyStyle(),

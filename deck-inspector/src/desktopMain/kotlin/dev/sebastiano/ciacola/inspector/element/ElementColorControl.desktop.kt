@@ -240,6 +240,8 @@ internal fun ColorPopoverContent(
     val hexText = resolved?.toHexString(includeAlpha = resolved.alpha < 0.999f) ?: ""
     val hexState = rememberTextFieldState(if (currentValue?.trim()?.startsWith("#") == true) currentValue.trim() else hexText)
     var hexFocused by remember { mutableStateOf(false) }
+    // The text when the field took focus: Undo from the App Bar or a menu puts it back.
+    var hexAtFocus by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(hexText) { if (!hexFocused) hexState.setTextAndPlaceCursorAtEnd(hexText) }
 
     fun commitHex() {
@@ -249,7 +251,15 @@ internal fun ColorPopoverContent(
     }
     // A hex typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck.
     // While Studio is leaving the deck the field is read-only: its text was already flushed.
-    val leaving = RegisterPendingTextEdit { if (hexFocused) commitHex() }
+    val leaving = RegisterPendingTextEdit(
+        flush = { if (hexFocused) commitHex() },
+        revert = {
+            val atFocus = hexAtFocus
+            val typed = hexFocused && atFocus != null && hexState.text.toString() != atFocus
+            if (typed) hexState.setTextAndPlaceCursorAtEnd(atFocus!!)
+            typed
+        },
+    )
 
     Column(
         modifier = Modifier
@@ -327,6 +337,7 @@ internal fun ColorPopoverContent(
                     .weight(1f)
                     .onFocusChanged { st ->
                         if (hexFocused && !st.isFocused) commitHex()
+                        if (!hexFocused && st.isFocused) hexAtFocus = hexState.text.toString()
                         hexFocused = st.isFocused
                         onFocusChanged(st.isFocused)
                     }

@@ -421,7 +421,15 @@ private fun HexField(
     // A value typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck;
     // an invalid one stays in the field, as on blur it would be reverted rather than written.
     // While Studio is leaving the deck the field is read-only: its text was already flushed.
-    val leaving = RegisterPendingTextEdit { if (focused && tfState.text.toString() != syncedText) tryCommit() }
+    // Undo from the App Bar or a menu while typing here puts the colour back, as `⌘Z` in the field does.
+    val leaving = RegisterPendingTextEdit(
+        flush = { if (focused && tfState.text.toString() != syncedText) tryCommit() },
+        revert = {
+            val typed = focused && tfState.text.toString() != syncedText
+            if (typed) revert()
+            typed
+        },
+    )
 
     TextField(
         state = tfState,

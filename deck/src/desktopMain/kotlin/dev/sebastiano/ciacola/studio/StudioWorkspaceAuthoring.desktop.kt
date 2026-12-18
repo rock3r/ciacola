@@ -252,15 +252,22 @@ internal fun StudioWorkspaceController.cancelAnyActiveGestureImpl(): Boolean {
 internal fun StudioWorkspaceController.undoImpl(): Boolean {
     // With the stage text editor open, document undo waits: the edit stays open with its text.
     if (elementController.inlineEditingNodeId != null) return false
+    // Undo from the App Bar or a menu while a field holds typed text not saved yet acts as ⌘Z in that
+    // field: the text goes back and the document is not stepped. Without this, the click would
+    // commit the text and undo it, and then the field, losing focus, would save the text again.
+    if (pendingTextEdits.revertTyping()) return true
     elementController.commitLiveTextEdit()
     // Undo during a drag or a scrub cancels it: the stage shows the change going away.
     if (cancelAnyActiveGesture()) return true
     if (!store.canUndo) return false
     val undone = store.document
+    val target = store.undoTarget
     val before = timelineController.refreshSnapshot()
     store.undo()
     // Re-plans now, and shows a cue on the build steps the undo changed, if any (#514).
     timelineController.cueReplanSince(before)
+    // As in Keynote: show the slide and Build Step the undo changed, with its elements selected.
+    historyReveal(target, before = undone, after = store.document)?.let(::showHistoryReveal)
     pruneSelectionAfterHistoryChange(undoneDocument = undone)
     dismissEditNotice()
     return true
@@ -268,11 +275,17 @@ internal fun StudioWorkspaceController.undoImpl(): Boolean {
 
 internal fun StudioWorkspaceController.redoImpl(): Boolean {
     if (elementController.inlineEditingNodeId != null) return false
+    // A field's typed text is saved first, as leaving the field would save it. That ends the redo
+    // history, so Redo then does nothing, as ⇧⌘Z in the field does nothing to the document.
+    pendingTextEdits.flushAll()
     elementController.commitLiveTextEdit()
     if (!store.canRedo) return false
+    val redone = store.document
+    val target = store.redoTarget
     val before = timelineController.refreshSnapshot()
     store.redo()
     timelineController.cueReplanSince(before)
+    historyReveal(target, before = redone, after = store.document)?.let(::showHistoryReveal)
     pruneSelectionAfterHistoryChange(undoneDocument = null)
     dismissEditNotice()
     return true
