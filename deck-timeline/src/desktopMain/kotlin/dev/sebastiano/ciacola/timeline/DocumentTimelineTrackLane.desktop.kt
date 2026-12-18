@@ -38,7 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -114,6 +112,7 @@ internal fun DocumentTrackRowItem(
     controller: DocumentTimelineController,
     row: TimelineTrackRow,
     ref: DocumentTimelineTrackRef?,
+    facts: TimelineRowFacts,
     surface: TimelineSurface,
     onActiveDragCursorChange: (PointerIcon?) -> Unit = {},
     /** The rows the panel shows, in order: the range a `Shift`-click selects from. */
@@ -127,17 +126,10 @@ internal fun DocumentTrackRowItem(
     val memberIds = row.memberTrackIds()
     val selectedIds = controller.selectedTrackIds
     val isSelected = memberIds.any { it in selectedIds }
-    // Derived from the plan and the document, so a re-plan that keeps them recomposes no row (#229).
-    val planFacts by remember(controller, row) {
-        derivedStateOf(structuralEqualityPolicy()) {
-            val all = controller.snapshot.trackRefsByTrackId
-            val document = controller.store.document
-            val rowRefs = (memberIds + row.blocks.map { it.trackId }).distinct().associateWith { all[it] }
-            rowRefs to memberIds.any { hasManualStaggerOverride(document, rowRefs[it]) }
-        }
-    }
-    // This row's bars only: the rest of the plan is not read here.
-    val (refs, hasManualDelay) = planFacts
+    // Worked out with the panel model, so the row reads no plan or document state: a re-plan that
+    // keeps them, such as each move of a drag on another row, recomposes no row (#229).
+    val refs = facts.refs
+    val hasManualDelay = facts.hasManualDelay
     val hasPhaseLanes = row.blocks.any { isTextMorphPhaseHost(refs[it.trackId]) }
     DisposableEffect(controller, row.trackId) {
         onDispose { if (controller.hoveredTrackId == row.trackId) controller.hoveredTrackId = null }
@@ -166,6 +158,7 @@ internal fun DocumentTrackRowItem(
         },
     ) {
     StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackRowContent)
+    StudioCompositionProbe.composed(StudioCompositionProbe.TimelineTrackRowContent, row.trackId)
     Row(
         modifier = Modifier
             .fillMaxWidth()

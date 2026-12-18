@@ -189,6 +189,7 @@ fun DocumentTimelineCurveEditor(
                 onBezierChanged = { updated -> onCurveChanged(updated, true) },
             )
             DocumentBezierNumericInputsRow(
+                targetKey = targetKey,
                 bezier = bezier,
                 onBeginGesture = onBeginGesture,
                 onCommitGesture = onCommitGesture,
@@ -526,6 +527,8 @@ private fun Modifier.bezierHandleOffset(x: Double, y: Double): Modifier = layout
 /** The four control points as one aligned 2×2 grid of shared number fields (#150). */
 @Composable
 private fun DocumentBezierNumericInputsRow(
+    /** What the curve belongs to: a typed point goes to the curve it was typed for. */
+    targetKey: String,
     bezier: Curve.Bezier,
     onBeginGesture: () -> Unit,
     onCommitGesture: () -> Unit,
@@ -555,6 +558,7 @@ private fun DocumentBezierNumericInputsRow(
                 onBezierChanged(updated, inGesture)
             },
             tag = "bezier-$name",
+            editTarget = targetKey,
             range = if (index % 2 == 0) BEZIER_X_RANGE else BEZIER_Y_RANGE,
             step = 0.01,
             decimals = 2,

@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Modifier
@@ -81,35 +84,99 @@ fun <T> InspectorChoiceControl(
     tagSegmentsForWindowTests: Boolean = false,
     icon: (T) -> IconKey? = { null },
 ) {
-    fun Modifier.optionTag(option: T): Modifier = tag(option)?.let { testTag(it) } ?: this
+    // What each option shows, worked out here. The body below takes it as one immutable value, so a
+    // caller that recomposes with equal options (each move of a timeline drag, say) recomposes no
+    // segment. The callback only runs on a click, so it is read when it runs.
+    val choices = ChoiceOptions(
+        items = options.map { option ->
+            ChoiceOption(option, label(option), description(option), tag(option), isAvailable(option), tooltip(option), icon(option))
+        },
+        selected = selected,
+        selectedLabel = selected?.let(label),
+    )
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val select: (T) -> Unit = remember { { option -> latestOnSelect(option) } }
+    InspectorChoiceControlContent(
+        choices = choices,
+        onSelect = select,
+        modifier = modifier,
+        enabled = enabled,
+        preferSegments = preferSegments,
+        fillWidth = fillWidth,
+        controlTag = controlTag,
+        placeholder = placeholder,
+        textStyle = textStyle,
+        segmentedButtonStyle = segmentedButtonStyle,
+        tagSegmentsForWindowTests = tagSegmentsForWindowTests,
+    )
+}
+
+/** One option of an [InspectorChoiceControl] and what it shows. */
+@Immutable
+private data class ChoiceOption<T>(
+    val value: T,
+    val label: String,
+    val description: String,
+    val tag: String?,
+    val available: Boolean,
+    val tooltip: String?,
+    val icon: IconKey?,
+)
+
+/**
+ * The options of an [InspectorChoiceControl] and the selected one. Immutable: an option is a value
+ * (an enum entry, an index, a name), and the control never changes one.
+ */
+@Immutable
+private data class ChoiceOptions<T>(val items: List<ChoiceOption<T>>, val selected: T?, val selectedLabel: String?)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun <T> InspectorChoiceControlContent(
+    choices: ChoiceOptions<T>,
+    onSelect: (T) -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    preferSegments: Boolean,
+    fillWidth: Boolean,
+    controlTag: String?,
+    placeholder: String,
+    textStyle: TextStyle,
+    segmentedButtonStyle: SegmentedControlButtonStyle,
+    tagSegmentsForWindowTests: Boolean,
+) {
+    StudioCompositionProbe.composed(StudioCompositionProbe.InspectorChoiceControl, controlTag.orEmpty())
+    val options = choices.items
+    val selected = choices.selected
+    fun Modifier.optionTag(option: ChoiceOption<T>): Modifier = option.tag?.let { testTag(it) } ?: this
 
     @Composable
-    fun SegmentLabel(option: T, probe: Boolean, tagged: Boolean) {
+    fun SegmentLabel(option: ChoiceOption<T>, probe: Boolean, tagged: Boolean) {
         // Jewel segments cannot be disabled one by one (and impose their own text colour):
         // an unavailable one is faded and inert.
         val labelModifier = if (probe) {
             Modifier
         } else {
             Modifier
-                .alpha(if (isAvailable(option)) 1f else UNAVAILABLE_ALPHA)
-                .semantics { contentDescription = description(option) }
+                .alpha(if (option.available) 1f else UNAVAILABLE_ALPHA)
+                .semantics { contentDescription = option.description }
                 .then(if (tagged) Modifier.optionTag(option) else Modifier)
         }
-        val key = icon(option)
+        val key = option.icon
         if (key != null) {
             // The semantics above name the icon: it adds no description of its own.
             Icon(key = key, contentDescription = null, modifier = labelModifier)
         } else {
-            Text(label(option), maxLines = 1, softWrap = false, modifier = labelModifier)
+            Text(option.label, maxLines = 1, softWrap = false, modifier = labelModifier)
         }
     }
 
     @Composable
-    fun SegmentText(option: T, probe: Boolean) {
+    fun SegmentText(option: ChoiceOption<T>, probe: Boolean) {
         if (!probe && tagSegmentsForWindowTests) {
             Box {
                 SegmentLabel(option, probe = false, tagged = false)
-                tag(option)?.let { optionTag ->
+                option.tag?.let { optionTag ->
                     Spacer(Modifier.matchParentSize().semantics(mergeDescendants = true) {}.testTag(optionTag))
                 }
             }
@@ -137,36 +204,35 @@ fun <T> InspectorChoiceControl(
             },
             buttons = options.map { option ->
                 SegmentedControlButtonData(
-                    selected = option == selected,
+                    selected = option.value == selected,
                     content = { _ ->
-                        val tip = if (probe) null else tooltip(option)
+                        val tip = if (probe) null else option.tooltip
                         if (tip == null) {
                             SegmentText(option, probe)
                         } else {
                             Tooltip(tooltip = { Text(tip) }, tooltipPlacement = TooltipAboveComponent) { SegmentText(option, probe) }
                         }
                     },
-                    onSelect = { if (!probe && option != selected && isAvailable(option)) onSelect(option) },
+                    onSelect = { if (!probe && option.value != selected && option.available) onSelect(option.value) },
                 )
             },
         )
     }
 
-
     @Composable
     fun Menu() {
         InspectorMenuComboBox(
-            labelContent = { Text(selected?.let(label) ?: placeholder, style = textStyle, maxLines = 1) },
+            labelContent = { Text(choices.selectedLabel ?: placeholder, style = textStyle, maxLines = 1) },
             enabled = enabled,
             modifier = Modifier.fillMaxWidth().then(if (controlTag != null) Modifier.testTag("$controlTag-menu") else Modifier),
             content = {
                 for (option in options) {
                     selectableItem(
-                        selected = option == selected,
-                        enabled = isAvailable(option),
-                        onClick = { if (option != selected) onSelect(option) },
+                        selected = option.value == selected,
+                        enabled = option.available,
+                        onClick = { if (option.value != selected) onSelect(option.value) },
                     ) {
-                        Text(label(option), style = textStyle, modifier = Modifier.optionTag(option))
+                        Text(option.label, style = textStyle, modifier = Modifier.optionTag(option))
                     }
                 }
             },

@@ -17,6 +17,15 @@ object StudioCompositionProbe {
         listener?.invoke(scope)
     }
 
+    /**
+     * Like [composed], for one [item] of a repeated scope (a row, a field). The listener gets
+     * `scope:item`. The name is built only while a test listens.
+     */
+    fun composed(scope: String, item: String) {
+        val listener = listener ?: return
+        listener("$scope:$item")
+    }
+
     const val ElementInspectorRoot: String = "element-inspector-root"
     const val ThemeInspectorRoot: String = "theme-inspector-root"
     const val TimelinePanelRoot: String = "timeline-panel-root"
@@ -48,6 +57,15 @@ object StudioCompositionProbe {
 
     /** The Studio app root in `Main.kt`, each time it composes or recomposes. */
     const val StudioAppRoot: String = "studio-app-root"
+
+    /** One App Bar mode segment, by its mode, each time its content composes or recomposes. */
+    const val AppBarModeSegment: String = "app-bar-mode-segment"
+
+    /** One inspector choice control, by its control tag, each time its body composes or recomposes. */
+    const val InspectorChoiceControl: String = "inspector-choice-control"
+
+    /** One inspector number field, by its tag, each time it composes or recomposes. */
+    const val InspectorNumberField: String = "inspector-number-field"
 
     /** One inspector slider row (`CompactSliderRow`), each time it composes or recomposes. */
     const val CompactSliderRow: String = "compact-slider-row"
