@@ -202,8 +202,8 @@ class ClickerKeysTest {
             // The Presenter window's content root: its shortcut host, then the dashboard.
             Box(Modifier.size(1120.dp, 680.dp).shortcutTestHost()) { presenterWindow.Content() }
         }
-        waitForIdle()
-        onNodeWithTag("ciacola-presenter-dashboard").requestFocus()
+        // The dashboard takes the keyboard by itself when it opens: it is not a Tab stop and has no
+        // focus action of its own.
         waitForIdle()
         return animatic to presenterWindow
     }

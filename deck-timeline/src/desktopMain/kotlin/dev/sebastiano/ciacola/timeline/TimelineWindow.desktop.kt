@@ -24,7 +24,6 @@ import dev.sebastiano.ciacola.ui.studioSplitterSemantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -69,8 +68,6 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -673,7 +670,9 @@ class DocumentTimelineWindow(
     @Composable
     override fun Content() {
         val isDark = currentPresetProvider() == DeckThemePreset.StageDark
-        val rootFocusRequester = remember { FocusRequester() }
+        // The window's root holds the keyboard for the timeline keys when nothing inside it does. It
+        // is not a Tab stop: it covers the whole window and draws no focus ring.
+        val rootFocus = remember { FallbackFocusTarget() }
         val studioFocusState = remember { StudioA11yFocusState() }
         var rootHadFocus by remember { mutableStateOf(false) }
         var rootHasFocus by remember { mutableStateOf(false) }
@@ -681,7 +680,7 @@ class DocumentTimelineWindow(
         val hoistedPane = trailingPane
         LaunchedEffect(Unit) {
             if (!suppressShortcutsProvider()) {
-                runCatching { rootFocusRequester.requestFocus() }
+                rootFocus.requestFocus()
             }
         }
         LaunchedEffect(controller) {
@@ -691,7 +690,7 @@ class DocumentTimelineWindow(
                     if (rootHadFocus && !hasFocus && !suppressShortcutsProvider()) {
                         withFrameNanos { }
                         if (rootHadFocus && !rootHasFocus && !suppressShortcutsProvider()) {
-                            runCatching { rootFocusRequester.requestFocus() }
+                            rootFocus.requestFocus()
                         }
                     }
                 }
@@ -710,7 +709,6 @@ class DocumentTimelineWindow(
                         rootHasFocus = state.hasFocus
                         rootIsFocused = state.isFocused
                     }
-                    .focusRequester(rootFocusRequester)
                     // The playhead keys, the same as in the Story window; the timeline's own bindings below
                     // are nearer, so they win where they have one.
                     .playheadKeyBindings(
@@ -734,7 +732,7 @@ class DocumentTimelineWindow(
                         rootIsFocused = rootIsFocused,
                         surface = TimelineSurface.Detached,
                     )
-                    .focusable()
+                    .fallbackFocusTarget(rootFocus)
                     .testTag("ciacola-timeline-studio"),
             ) {
                 CiacolaJewelTheme(isDark = isDark) {

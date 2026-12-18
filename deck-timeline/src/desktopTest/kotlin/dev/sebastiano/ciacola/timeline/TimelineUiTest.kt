@@ -543,7 +543,7 @@ class TimelineUiTest {
         waitForIdle()
         val before = controller.selection
         val panel = onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true)
-        panel.requestFocus()
+        focusTimelinePanel()
         waitForIdle()
         panel.performKeyInput { pressKey(Key.DirectionDown) }
         waitForIdle()
@@ -693,7 +693,7 @@ class TimelineUiTest {
 
     private fun ComposeUiTest.focusPanelAndPress(key: Key) {
         val panel = onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true)
-        panel.requestFocus()
+        focusTimelinePanel()
         waitForIdle()
         panel.performKeyInput { pressKey(key) }
         waitForIdle()

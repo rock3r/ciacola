@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.FallbackFocusTarget
+import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.StudioScrollGutter
@@ -20,7 +22,6 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -53,9 +54,7 @@ import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.FocusRequester
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
 import dev.sebastiano.ciacola.ui.rovingFocusItem
@@ -216,7 +215,9 @@ fun DocumentTimelineStudioPanel(
 
     val openLoopRef = controller.activeSubCompLoopRef()
     val filterFocusRequest = remember { TrackFilterFocusRequest() }
-    val panelFocusRequester = remember { FocusRequester() }
+    // The panel holds the keyboard for its keys after a press in it. It is not a Tab stop: it
+    // covers the whole timeline and draws no focus ring, so Tab goes to the controls inside it.
+    val panelFocus = remember { FallbackFocusTarget() }
     var childHoldsFocus by remember { mutableStateOf(false) }
     var panelFocused by remember { mutableStateOf(false) }
     // Only while the panel itself has focus: a focused row binds its own, curve handles claim the
@@ -283,11 +284,11 @@ fun DocumentTimelineStudioPanel(
             // Initial pass and no consumption: rows, bars and fields still get the press. While a
             // timeline text field holds focus the press is left alone, so clicking to move its caret
             // never blurs it (blur commits or reverts the edit).
-            .pointerInput(panelFocusRequester) {
+            .pointerInput(panelFocus) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (!(childHoldsFocus && focusState.textInputHasFocus)) {
-                        runCatching { panelFocusRequester.requestFocus() }
+                        panelFocus.requestFocus()
                     }
                 }
             }
@@ -295,8 +296,7 @@ fun DocumentTimelineStudioPanel(
                 childHoldsFocus = it.hasFocus && !it.isFocused
                 panelFocused = it.isFocused
             }
-            .focusRequester(panelFocusRequester)
-            .focusable()
+            .fallbackFocusTarget(panelFocus)
             .testTag("ciacola-doc-timeline-panel"),
     ) {
         PlanReadingTransportBar(

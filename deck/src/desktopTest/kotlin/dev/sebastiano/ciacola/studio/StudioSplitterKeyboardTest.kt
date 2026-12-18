@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
@@ -24,9 +25,9 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
@@ -263,8 +264,13 @@ class StudioSplitterKeyboardTest {
         val timeline = studio.timeline
         press(workspace, StudioActions.Timeline)
         assertTrue(timeline.timelineExpanded)
-        // The focus anywhere in the timeline panel, as after a click in it.
-        onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true).requestFocus()
+        // The focus anywhere in the timeline panel, as after a click in it. The panel is not a Tab stop
+        // and has no focus action, so the test presses its top-left corner, outside its controls.
+        onNodeWithTag("ciacola-doc-timeline-panel", useUnmergedTree = true).performMouseInput {
+            moveTo(Offset(1f, 1f))
+            press()
+            release()
+        }
         settle()
         val start = timeline.splitFraction
         assertSplitterSemantics(dockSplitter, "Timeline height")

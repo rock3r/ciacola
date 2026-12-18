@@ -14,6 +14,9 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -125,6 +128,32 @@ class ThemeColorPickerTest {
         assertEquals(picked, store.accent())
         runOnIdle { store.undo() }
         assertNull(store.accent(), "one undo removes the whole picker session")
+    }
+
+    @Test
+    fun `the open popover holds the keyboard but is not a Tab stop`() = runComposeUiTest {
+        showTheme()
+        onNodeWithTag("ciacola-doc-theme-color-swatch-accent", useUnmergedTree = true).performClick()
+        waitForIdle()
+        val popover = onNodeWithTag("design-color-accent-popover", useUnmergedTree = true)
+        val config = popover.fetchSemanticsNode().config
+        assertFalse(SemanticsProperties.Focused in config, "the popover must not be focusable by traversal")
+        assertFalse(SemanticsActions.RequestFocus in config, "the popover must have no focus action")
+        val focusedInside = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true) and
+            hasAnyAncestor(hasTestTag("design-color-accent-popover"))
+        assertTrue(
+            onAllNodes(focusedInside, useUnmergedTree = true).fetchSemanticsNodes().isEmpty(),
+            "no control in the popover is focused when it opens",
+        )
+        // Tab goes to a control inside, which shows focus.
+        popover.performKeyInput { pressKey(Key.Tab) }
+        waitForIdle()
+        val stop = onAllNodes(focusedInside, useUnmergedTree = true)
+        assertEquals(1, stop.fetchSemanticsNodes().size, "Tab stops on one control inside the popover")
+        // Esc still closes it from there.
+        popover.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        popover.assertDoesNotExist()
     }
 
     @Test

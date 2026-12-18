@@ -3,16 +3,15 @@
 package dev.sebastiano.ciacola.inspector.design
 
 import dev.bnorm.storyboard.easel.isEnterKey
+import dev.sebastiano.ciacola.ui.FallbackFocusTarget
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -169,7 +168,9 @@ internal fun ThemeColorSwatchPicker(
             val positionProvider = remember(density) {
                 ColorPopoverPositionProvider(gapPx = with(density) { 4.dp.roundToPx() }, marginPx = with(density) { 8.dp.roundToPx() })
             }
-            val focusRequester = remember { FocusRequester() }
+            // The popover holds the keyboard when it opens, so Esc reaches it. It is not a Tab stop:
+            // it covers the whole popup and draws no focus ring.
+            val popoverFocus = remember { FallbackFocusTarget() }
             // Jewel's popup container gives the popover the native popup window's rounded corners,
             // border and shadow. A bare Popup opens a square, opaque window whose corners show black
             // around a rounded background.
@@ -190,8 +191,7 @@ internal fun ThemeColorSwatchPicker(
                     Column(
                         modifier = Modifier
                             .width(268.dp)
-                            .focusRequester(focusRequester)
-                            .focusable()
+                            .fallbackFocusTarget(popoverFocus)
                             .padding(10.dp)
                             .testTag("design-color-$tokenId-popover"),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -227,7 +227,7 @@ internal fun ThemeColorSwatchPicker(
                     }
                 }
             }
-            LaunchedEffect(Unit) { focusRequester.requestFocus() }
+            LaunchedEffect(Unit) { popoverFocus.requestFocus() }
         }
     }
 }

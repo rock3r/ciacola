@@ -4,7 +4,17 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.onFocusChanged
@@ -112,5 +122,60 @@ class FallbackFocusTargetTest {
         assertEquals(listOf("inside-1", "inside-2", "before"), forward)
         assertEquals(listOf("inside-2", "inside-1", "before"), backward)
         assertFalse(probe.everFocused, "the target is never a Tab stop")
+    }
+
+    @Test
+    fun anOuterTargetTakesTheKeyboardBackWhenAFocusedInnerTargetLeaves() = runComposeUiTest {
+        val outer = FallbackFocusTarget()
+        val inner = FallbackFocusTarget()
+        var showInner by mutableStateOf(true)
+        var outerFocused = false
+        var keys = 0
+        setContent {
+            Box(
+                Modifier
+                    .size(100.dp)
+                    .onFocusChanged { outerFocused = it.isFocused }
+                    .onKeyEvent { if (it.type == KeyEventType.KeyDown) keys++; false }
+                    .fallbackFocusTarget(outer),
+            ) {
+                if (showInner) Box(Modifier.size(50.dp).fallbackFocusTarget(inner))
+            }
+        }
+        assertTrue(runOnIdle { inner.requestFocus() })
+        waitForIdle()
+        runOnIdle { showInner = false }
+        waitForIdle()
+        assertTrue(runOnIdle { outer.requestFocus() }, "the outer target takes the keyboard after the inner one left")
+        waitForIdle()
+        assertTrue(outerFocused, "the outer target holds the keyboard")
+        onRoot().performKeyInput { pressKey(Key.A) }
+        assertEquals(1, keys, "keys reach the outer target")
+    }
+
+    @Test
+    fun theKeyboardLeavesAFocusedTargetThatLeavesTheComposition() = runComposeUiTest {
+        val outer = FallbackFocusTarget()
+        val inner = FallbackFocusTarget()
+        var showInner by mutableStateOf(true)
+        var outerHasFocus = false
+        setContent {
+            Box(Modifier.size(100.dp).onFocusChanged { outerHasFocus = it.hasFocus }.fallbackFocusTarget(outer)) {
+                Column {
+                    Box(Modifier.size(10.dp).focusable())
+                    if (showInner) {
+                        Column(Modifier.size(50.dp).fallbackFocusTarget(inner)) {
+                            Box(Modifier.size(10.dp).focusable())
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(runOnIdle { inner.requestFocus() })
+        waitForIdle()
+        assertTrue(outerHasFocus)
+        runOnIdle { showInner = false }
+        waitForIdle()
+        assertFalse(outerHasFocus, "no node holds the keyboard once the focused target has left")
     }
 }
