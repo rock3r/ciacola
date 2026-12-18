@@ -188,7 +188,7 @@ fun main(args: Array<String>) {
         null
     }
     ciacolaApplication(smokeDirectory, launch)
-    launch?.sessions?.close()
+    launch?.close()
     StudioHotReload.relaunchIfRequested()
     CiacolaLogging.logExit()
     CiacolaLogging.shutdown()
