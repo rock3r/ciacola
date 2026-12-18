@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -69,11 +70,77 @@ internal class ParticleRuntime(
     val physics: PhysicsVisuals?,
     /** When the node appears on its slide: the simulation clock starts then. */
     val appearance: SimAppearance,
+    /**
+     * Identifies everything [simulation]'s config was built from, so its pre-roll can be shared
+     * with other render sessions (see [requestParticlePreRoll]); `null` to never share it.
+     */
+    val preRollKey: Any? = null,
 ) {
-    /** The simulation state at slide time [slideMs], [clock] having just been updated to it. */
-    fun stateAtSlideMs(slideMs: Double): SimState {
-        simulation.schedule = SimScript.schedule(events, clock, preRollMs, appearance.originMs(clock))
+    private var preRollTask: ParticlePreRollTask? = null
+
+    /**
+     * The simulation state at slide time [slideMs], [clock] having just been updated to it.
+     *
+     * The first state shown needs the whole pre-roll, which can take over 100 ms. With
+     * [deferPreRoll] (live playback, which draws again on the next frame) that work runs on a
+     * background thread: this returns `null`, so nothing is drawn, until it is done. The clock keeps
+     * running meanwhile, so the system then shows the state at the current time, as if it had run at
+     * 1x all along. Without [deferPreRoll] (stills, export, scrubbing) the state is always computed,
+     * using a finished background pre-roll when there is one.
+     */
+    fun stateAtSlideMs(slideMs: Double, deferPreRoll: Boolean = false): SimState? {
+        updateSchedule()
+        val ready = simulation.isPreRollReady || usePreRoll(start = deferPreRoll, wait = deferPreRoll)
+        if (!ready && deferPreRoll) return null
         return simulation.stateAtMs(appearance.localMs(clock, slideMs))
+    }
+
+    /** Starts the background pre-roll now, ahead of the first frame, when there is one to compute. */
+    fun startPreRoll() {
+        if (simulation.isPreRollReady) return
+        updateSchedule()
+        usePreRoll(start = true, wait = false)
+    }
+
+    private fun updateSchedule() {
+        simulation.schedule = SimScript.schedule(events, clock, preRollMs, appearance.originMs(clock))
+    }
+
+    /** The task the first frame has waited for already; later frames do not wait again. */
+    private var waitedFor: ParticlePreRollTask? = null
+
+    /**
+     * Hands a finished background pre-roll to [simulation]. With [start], starts the work if none
+     * matches the current schedule. With [wait], the first frame that finds the work running waits
+     * up to [PRE_ROLL_WAIT_MS] for it, so a short pre-roll still shows on that frame. Returns `true`
+     * when [simulation] may be stepped now: the pre-roll is ready, or the background work failed
+     * and the pre-roll must be simulated here.
+     */
+    private fun usePreRoll(start: Boolean, wait: Boolean): Boolean {
+        val sim = simulation
+        val schedule = sim.schedule
+        val task = preRollTask?.takeIf { it.schedule.agreesBefore(schedule, sim.preRollTick) }
+            ?: findParticlePreRoll(preRollKey, schedule, sim.preRollTick)
+            ?: if (start) requestParticlePreRoll(preRollKey, sim.config, schedule, sim.preRollTick) else return false
+        preRollTask = task
+        if (!task.isDone) {
+            if (!wait || waitedFor === task) return false
+            waitedFor = task
+            if (!task.await(PRE_ROLL_WAIT_MS)) return false
+        }
+        val result = task.result ?: return true
+        // A matching schedule makes the adoption succeed; if it still fails, simulate here.
+        sim.adoptPreRoll(result)
+        return true
+    }
+
+    private companion object {
+        /**
+         * How long the frame that starts a background pre-roll waits for it. Short pre-rolls (a few
+         * thousand particle steps) finish within this and show at once; long ones skip a few frames
+         * instead of holding one frame for their whole duration.
+         */
+        const val PRE_ROLL_WAIT_MS = 4L
     }
 }
 
@@ -304,6 +371,10 @@ private fun ParticlesCanvas(
     val frameNanos = remember { mutableLongStateOf(0L) }
     // A mirror redraws every frame too, to follow the stage while it rests on a beat.
     val ticking = exportFrame == null && (mode == SimClockMode.Live || mirrorSource != null)
+    // Live playback draws every frame, so it can wait for a background pre-roll (see
+    // ParticleRuntime.stateAtSlideMs); every other mode needs the exact state on its first frame.
+    val deferPreRoll = exportFrame == null && mode == SimClockMode.Live && mirrorSource == null
+    if (deferPreRoll) SideEffect { runtime.startPreRoll() }
     if (ticking) {
         LaunchedEffect(runtime) {
             // Time while ticking was off (paused loops, a mirror) never counts as elapsed: the
@@ -324,6 +395,8 @@ private fun ParticlesCanvas(
         val frameTick = frameNanos.longValue
         val source = mirrorSource?.particleRuntimeOrNull(retainKey)
         val shown = if (source != null) {
+            // The stage's own frame computes (or waits for) the pre-roll; the mirror never does.
+            if (!source.simulation.isPreRollReady) return@Canvas
             source to source.simulation.stateAtMs(source.appearance.localMs(source.clock, source.clock.simMs))
         } else {
             val clock = clockProvider()
@@ -341,7 +414,7 @@ private fun ParticlesCanvas(
             val timing = (if (mode == SimClockMode.Playhead || mode == SimClockMode.Live) session.playheadSlideTiming(slide.id) else null)
                 ?.let { if (settledBeat != null) runtime.clock.settledPlayheadTiming(it, settledBeat) else it }
             val simMs = runtime.clock.update(segment, clock.t, clock.effMs, nowMs, mode, timing)
-            runtime to runtime.stateAtSlideMs(simMs)
+            runtime to (runtime.stateAtSlideMs(simMs, deferPreRoll) ?: return@Canvas)
         }
         val (owner, state) = shown
         val layerAlpha = layerAlphaProvider?.invoke()?.coerceIn(0f, 1f) ?: 1f
@@ -405,20 +478,31 @@ private fun obtainRuntime(
     if (current != null && current.configKey == configKey && existing.builds == rawNode.builds) return current
     val physics = resolvePhysics(payload, rawNode, slideNodes, frameW, frameH, colorResolver, textPieces)
     val events = ParticlesSimMapping.beatEvents(payload, rawNode.builds, physics?.mapping)
+    // The config is a pure function of these arguments, so recording what the lookups returned gives
+    // a key that matches exactly the configs that simulate the same (see ParticleRuntime.preRollKey).
+    val resolvedColors = ArrayList<Pair<String, Int?>>()
+    val resolvedTargets = ArrayList<List<Float>?>()
     val config = ParticlesSimMapping.config(
         payload = payload,
         frameW = frameW,
         frameH = frameH,
-        colorOf = { token -> colorResolver.resolveOrNull(token)?.toArgb() },
+        colorOf = { token -> colorResolver.resolveOrNull(token)?.toArgb().also { resolvedColors += token to it } },
         defaultColor = defaultColor,
-        textTargets = textTargets,
+        textTargets = { field -> textTargets(field).also { resolvedTargets += it?.toList() } },
         physics = physics?.mapping,
     )
+    // Physics bodies come from measured text too; they are not recorded, so such systems keep
+    // their pre-roll to themselves.
+    val preRollKey = if (physics == null && config.preRollMs > 0.0) {
+        listOf(payload, frameW, frameH, defaultColor, resolvedColors, resolvedTargets)
+    } else {
+        null
+    }
     // Keep the recorded beat timings across unrelated edits so a live slide does not jump back to
     // canonical; new beat or still timings need a new clock.
     val timings = payload.beatMs to payload.stillMs
     val clock = current?.takeIf { it.clockTimings == timings }?.clock ?: ParticlesSimMapping.clock(payload)
-    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings, physics, appearance)
+    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings, physics, appearance, preRollKey)
     val holder = session.getOrPutRetained(retainKey) { ParticleRuntimeHolder() }
     holder.runtime = runtime
     holder.builds = rawNode.builds

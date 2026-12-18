@@ -129,19 +129,25 @@ class TurbulenceField(
     falloff: SimFalloff? = null,
     affects: BooleanArray? = null,
 ) : SimField(falloff, affects) {
-    private var noise: GradientNoise? = null
-    private var z = 0f
     private val inv = if (scale > 0f) 1f / scale else 1f
-    private val sample = FloatArray(3)
+
+    /** Noise table and scratch of one simulation (kept in its [SimForceContext]). */
+    private class Local(val noise: GradientNoise) {
+        var z = 0f
+        val sample = FloatArray(3)
+    }
 
     override fun prepare(context: SimForceContext) {
-        val n = noise
-        if (n == null || n.seed != fieldSeed(context)) noise = GradientNoise(fieldSeed(context))
-        z = context.timeSec * evolution
+        val local = context.local as? Local
+        val l = if (local == null || local.noise.seed != fieldSeed(context)) Local(GradientNoise(fieldSeed(context))) else local
+        l.z = context.timeSec * evolution
+        context.local = l
     }
 
     override fun applyTo(store: ParticleStore, i: Int, dt: Float, k: Float, context: SimForceContext) {
-        noise!!.sample(store.x[i] * inv, store.y[i] * inv, z, sample)
+        val l = context.local as Local
+        val sample = l.sample
+        l.noise.sample(store.x[i] * inv, store.y[i] * inv, l.z, sample)
         // Curl of the noise potential: (dn/dy, -dn/dx).
         store.vx[i] += sample[2] * force * k * dt
         store.vy[i] += -sample[1] * force * k * dt
@@ -218,10 +224,14 @@ class PathField(
     falloff: SimFalloff? = null,
     affects: BooleanArray? = null,
 ) : SimField(falloff, affects) {
-    private val nearest = FloatArray(4)
     private val index = PathIndex(path)
 
+    override fun prepare(context: SimForceContext) {
+        if (context.local !is FloatArray) context.local = FloatArray(4)
+    }
+
     override fun applyTo(store: ParticleStore, i: Int, dt: Float, k: Float, context: SimForceContext) {
+        val nearest = context.local as FloatArray
         val px = store.x[i]
         val py = store.y[i]
         if (!index.nearest(px, py, nearest)) return
@@ -271,21 +281,17 @@ class GoalField(
     affects: BooleanArray? = null,
 ) : SimField(falloff, affects) {
     private val count = targets.size / 2
-    private var order: IntArray? = null
-    private var orderSeed = 0
 
     override fun prepare(context: SimForceContext) {
-        val seed = context.seed * 31 + context.fieldIndex
-        if (order == null || orderSeed != seed) {
-            order = shuffled(count, seed)
-            orderSeed = seed
-        }
+        // The context's seed and field index never change, so the order is dealt once per simulation.
+        if (context.local !is IntArray) context.local = shuffled(count, context.seed * 31 + context.fieldIndex)
     }
 
     override fun applyTo(store: ParticleStore, i: Int, dt: Float, k: Float, context: SimForceContext) {
         if (count == 0) return
+        val order = context.local as IntArray
         val slot = targetSlot(store.emitter[i], store.serial[i])
-        val t = order!![slot] * 2
+        val t = order[slot] * 2
         val ax = (targets[t] - store.x[i]) * force - store.vx[i] * damping
         val ay = (targets[t + 1] - store.y[i]) * force - store.vy[i] * damping
         store.vx[i] += ax * k * dt

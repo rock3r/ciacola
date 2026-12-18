@@ -1,0 +1,92 @@
+package dev.sebastiano.ciacola.document.render
+
+import dev.sebastiano.ciacola.sim.ParticleSimulation
+import dev.sebastiano.ciacola.sim.SimConfig
+import dev.sebastiano.ciacola.sim.SimPreRoll
+import dev.sebastiano.ciacola.sim.SimSchedule
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.PriorityBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
+internal actual fun requestParticlePreRoll(
+    key: Any?,
+    config: SimConfig,
+    schedule: SimSchedule,
+    preRollTick: Long,
+): ParticlePreRollTask = ParticlePreRolls.request(key, config, schedule, preRollTick)
+
+internal actual fun findParticlePreRoll(key: Any?, schedule: SimSchedule, preRollTick: Long): ParticlePreRollTask? =
+    ParticlePreRolls.find(key, schedule, preRollTick)
+
+/**
+ * Computes particle pre-rolls on one low-priority background thread, newest request first (the
+ * system on screen usually asked last), and keeps the last [MAX_KEPT] keyed results.
+ */
+internal object ParticlePreRolls {
+    private const val MAX_KEPT = 8
+
+    private val order = AtomicLong()
+
+    private val kept = object : LinkedHashMap<Any, Task>(MAX_KEPT, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Task>): Boolean = size > MAX_KEPT
+    }
+
+    private val executor = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS,
+        // Executed tasks are always Tasks, so the queue can order them.
+        @Suppress("UNCHECKED_CAST")
+        (PriorityBlockingQueue<Task>() as PriorityBlockingQueue<Runnable>),
+    ) { runnable ->
+        Thread(runnable, "ciacola-particle-pre-roll").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
+    @Synchronized
+    fun find(key: Any?, schedule: SimSchedule, preRollTick: Long): Task? =
+        key?.let { kept[it] }?.takeIf { !it.failed && it.schedule.agreesBefore(schedule, preRollTick) }
+
+    /** `true` when the work finished without a result. */
+    private val Task.failed: Boolean get() = isDone && result == null
+
+    @Synchronized
+    fun request(key: Any?, config: SimConfig, schedule: SimSchedule, preRollTick: Long): Task {
+        find(key, schedule, preRollTick)?.let { return it }
+        val task = Task(config, schedule, order.incrementAndGet())
+        if (key != null) kept[key] = task
+        executor.execute(task)
+        return task
+    }
+
+    class Task(
+        private val config: SimConfig,
+        override val schedule: SimSchedule,
+        private val sequence: Long,
+    ) : ParticlePreRollTask, Runnable, Comparable<Task> {
+        private val finished = CountDownLatch(1)
+
+        @Volatile
+        override var result: SimPreRoll? = null
+            private set
+
+        override val isDone: Boolean get() = finished.count == 0L
+
+        override fun await(timeoutMs: Long): Boolean = timeoutMs > 0 && finished.await(timeoutMs, TimeUnit.MILLISECONDS) || isDone
+
+        override fun run() {
+            // Without a result (an exception), the UI thread simulates the pre-roll itself, as it did
+            // before, and sees the error there.
+            try {
+                result = ParticleSimulation.computePreRoll(config, schedule)
+            } finally {
+                finished.countDown()
+            }
+        }
+
+        // Newest first.
+        override fun compareTo(other: Task): Int = other.sequence.compareTo(sequence)
+    }
+}

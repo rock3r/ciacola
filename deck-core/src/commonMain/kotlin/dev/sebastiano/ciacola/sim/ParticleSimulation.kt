@@ -74,6 +74,10 @@ class SimState(config: SimConfig, capacity: Int = config.maxParticles) {
  * checkpoint and re-simulates when it moves backward. Checkpoints are thinned (every other one
  * dropped, interval doubled) once [maxCheckpoints] is reached, so memory stays bounded however
  * long a slide rests.
+ *
+ * The state at the end of the configured pre-roll ([preRollTick]) is always kept as a checkpoint.
+ * A long pre-roll can be computed ahead of time, off the UI thread, with [computePreRoll] and handed
+ * over with [adoptPreRoll]; [isPreRollReady] tells whether a seek still has the pre-roll to simulate.
  */
 class ParticleSimulation(
     val config: SimConfig,
@@ -102,8 +106,38 @@ class ParticleSimulation(
             if (diff != null) invalidateAfter(diff)
         }
 
+    /** The step at which the configured pre-roll ends: the state the node shows when it appears. */
+    val preRollTick: Long = SimTime.ticksAt(config.preRollMs)
+
     init {
         checkpoints += working.snapshot(config)
+    }
+
+    /**
+     * `true` when the state at the end of the pre-roll is known, so reaching any later step no longer
+     * simulates the pre-roll. Always `true` without a pre-roll.
+     */
+    val isPreRollReady: Boolean
+        get() = preRollTick == 0L || working.tick == preRollTick || checkpoints.any { it.tick == preRollTick }
+
+    /**
+     * Takes over [preRoll], the end-of-pre-roll state computed by [computePreRoll] (usually on
+     * another thread), so reaching later steps no longer simulates the pre-roll. The state is copied,
+     * so one [SimPreRoll] can serve several simulations of the same config.
+     *
+     * Returns `false`, and changes nothing, when [preRoll] does not belong to this simulation: it
+     * ends at another step, or the current [schedule] has an event before [preRollTick] that the
+     * pre-roll's schedule did not have (or the other way round). The adopted state is then exactly
+     * the one [stateAt] would have computed itself.
+     */
+    fun adoptPreRoll(preRoll: SimPreRoll): Boolean {
+        if (preRollTick == 0L || preRoll.state.tick != preRollTick) return false
+        if (!preRoll.schedule.agreesBefore(schedule, preRollTick)) return false
+        if (isPreRollReady) return true
+        // Every checkpoint is before the pre-roll's end here, so the new one goes last.
+        checkpoints += preRoll.state.snapshot(config)
+        if (working.tick < preRollTick) working.copyFrom(preRoll.state)
+        return true
     }
 
     /** Number of checkpoints currently held. */
@@ -121,7 +155,8 @@ class ParticleSimulation(
         }
         while (working.tick < target) {
             step(working)
-            if (working.tick % checkpointInterval == 0L && (checkpoints.last().tick < working.tick)) {
+            val atPreRollEnd = working.tick == preRollTick
+            if ((atPreRollEnd || working.tick % checkpointInterval == 0L) && (checkpoints.last().tick < working.tick)) {
                 addCheckpoint()
             }
         }
@@ -139,8 +174,9 @@ class ParticleSimulation(
     private fun addCheckpoint() {
         checkpoints += working.snapshot(config)
         if (checkpoints.size > maxCheckpoints) {
-            // Keep the initial state and every other checkpoint, and space new ones further apart.
-            val kept = checkpoints.filterIndexed { i, _ -> i % 2 == 0 }
+            // Keep the initial state, the end of the pre-roll and every other checkpoint, and space
+            // new ones further apart.
+            val kept = checkpoints.filterIndexed { i, c -> i % 2 == 0 || c.tick == preRollTick }
             checkpoints.clear()
             checkpoints += kept
             checkpointInterval *= 2
@@ -290,6 +326,17 @@ class ParticleSimulation(
     }
 
     companion object {
+        /**
+         * Simulates [config]'s pre-roll under [schedule] on a separate simulation and returns its end
+         * state, for [adoptPreRoll]. Safe to call on any thread while other simulations of the same
+         * [config] run: forces keep their per-simulation data in their [SimForceContext].
+         */
+        fun computePreRoll(config: SimConfig, schedule: SimSchedule): SimPreRoll {
+            // Checkpoints on the way are not needed: this simulation is thrown away.
+            val sim = ParticleSimulation(config, schedule, initialCheckpointInterval = Long.MAX_VALUE)
+            return SimPreRoll(schedule, sim.stateAt(sim.preRollTick).snapshot(config))
+        }
+
         /** A checkpoint every quarter second of simulation time to start with. */
         const val DEFAULT_CHECKPOINT_INTERVAL: Long = SimTime.STEP_HZ / 4L
 
@@ -369,4 +416,16 @@ class ParticleSimulation(
             return floatArrayOf((minX + maxX) / 2f, (minY + maxY) / 2f)
         }
     }
+}
+
+/**
+ * The state at the end of a simulation's pre-roll, computed by [ParticleSimulation.computePreRoll]
+ * under [schedule]. Immutable once built, so it can be handed between threads and shared.
+ */
+class SimPreRoll internal constructor(val schedule: SimSchedule, internal val state: SimState) {
+    /** The step the pre-roll ends at. */
+    val tick: Long get() = state.tick
+
+    /** Hash of the pre-roll's end state, for determinism checks. */
+    fun contentHash(): Long = state.contentHash()
 }
