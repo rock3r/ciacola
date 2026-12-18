@@ -19,7 +19,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -273,25 +278,56 @@ internal class GridPropertyEditor(
         controller.resetPropertyAtCurrentBeat("Reset ${property.label}", property.keyPath)
     }
 
-    fun isModified(): Boolean {
-        val beat = controller.activeBeat
-        return targets.any { t ->
-            if (beat > 0) {
-                isKeyPatchedAtBeat(t.base, beat, property.keyPath)
-            } else {
-                val default = property.defaultValue ?: return@any false
-                val v = property.read(controller, t) ?: return@any false
-                kotlin.math.abs(v - default) > 1e-6
-            }
-        }
-    }
+    fun isModified(): Boolean = property.isModified(controller, targets)
 
-    fun sharedValue(): Double? = sharedValueOrMixed(targets.mapNotNull { property.read(controller, it) })
+    fun sharedValue(): Double? = property.sharedValue(controller, targets)
 
     /** The placeholder when [sharedValue] is `null`: the property's own one when no target has a value. */
-    fun placeholder(): String = property.emptyPlaceholder
-        ?.takeIf { targets.all { property.read(controller, it) == null } }
-        ?: MIXED_VALUE_PLACEHOLDER
+    fun placeholder(): String = property.placeholder(controller, targets)
+}
+
+/** Whether any of [targets] sets this property on the active build, or differs from its default on the first. */
+internal fun GridProperty.isModified(controller: DocumentElementInspectorController, targets: List<EditTarget>): Boolean {
+    val beat = controller.activeBeat
+    return targets.any { t ->
+        if (beat > 0) {
+            isKeyPatchedAtBeat(t.base, beat, keyPath)
+        } else {
+            val default = defaultValue ?: return@any false
+            val v = read(controller, t) ?: return@any false
+            kotlin.math.abs(v - default) > 1e-6
+        }
+    }
+}
+
+/** The value every one of [targets] has, or `null` when they differ (Mixed) or none has one. */
+internal fun GridProperty.sharedValue(controller: DocumentElementInspectorController, targets: List<EditTarget>): Double? =
+    sharedValueOrMixed(targets.mapNotNull { read(controller, it) })
+
+/** The placeholder when [sharedValue] is `null`: the property's own one when no target has a value. */
+internal fun GridProperty.placeholder(controller: DocumentElementInspectorController, targets: List<EditTarget>): String =
+    emptyPlaceholder?.takeIf { targets.all { read(controller, it) == null } } ?: MIXED_VALUE_PLACEHOLDER
+
+/** What a [GridPropertyField] shows. Equal values recompose nothing below the field. */
+@Immutable
+private data class GridFieldShown(
+    val value: Double?,
+    val placeholder: String,
+    val modified: Boolean,
+    val canReset: Boolean,
+    val enabled: Boolean,
+)
+
+/**
+ * Where a typed entry goes: the elements, slide and build shown while it was typed. The field keeps
+ * one for each edit target it shows, so an entry typed before the selection or the build changes
+ * still lands where it was typed. Its commit lambda stays the same while the target does, so a
+ * document edit that keeps the field's value does not recompose the field.
+ */
+private class GridTypedEntry(val editTarget: Any) {
+    var targets: List<EditTarget> = emptyList()
+    var at: NodeEditTarget? = null
+    var measured: Map<String, Rect>? = null
 }
 
 @Composable
@@ -304,43 +340,70 @@ internal fun GridPropertyField(
     tooltipOverride: String? = null,
 ) {
     val editor = remember(property.tag, controller) { GridPropertyEditor(controller, property, targets) }
-    editor.targets = targets
-    editor.property = property
-    val effectiveEnabled = enabled && !controller.store.isReadOnly
-    val canReset = effectiveEnabled && (controller.activeBeat > 0 || property.resetAtBase)
-    val shared = editor.sharedValue()
-    val modified = canReset && editor.isModified()
-    val onReset: (() -> Unit)? = if (canReset) editor::reset else null
+    // What the field shows, read through one derived state: a stage drag or an edit that leaves the
+    // value as it was does not recompose the field (a drag moves X and Y, not W or H).
+    val shown by remember(controller, property, targets, enabled) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val effectiveEnabled = enabled && !controller.store.isReadOnly
+            val canReset = effectiveEnabled && (controller.activeBeat > 0 || property.resetAtBase)
+            GridFieldShown(
+                value = property.sharedValue(controller, targets),
+                placeholder = property.placeholder(controller, targets),
+                modified = canReset && property.isModified(controller, targets),
+                canReset = canReset,
+                enabled = effectiveEnabled,
+            )
+        }
+    }
+    val ids = targets.map { it.id }
     // The elements, slide and build shown now: a typed entry is saved there, also if they change first.
-    val at = controller.nodeEditTarget(targets.map { it.id })
+    val at = controller.nodeEditTarget(ids)
+    val entry = remember(editor, at ?: ids) { GridTypedEntry(at ?: ids) }
     // X and Y place a node against the stage as measured on this build, so a typed entry keeps that.
-    val measured = if (property.writeBatch != null) DocumentElementArrangeOps.measuredStageBounds(controller, targets.map { it.id }) else null
+    val measured = if (property.writeBatch != null) DocumentElementArrangeOps.measuredStageBounds(controller, ids) else null
+    SideEffect {
+        editor.targets = targets
+        editor.property = property
+        entry.targets = targets
+        entry.at = at
+        entry.measured = measured
+    }
+    val onValueChange: (Double, Boolean) -> Unit = remember(editor, entry) {
+        { v, _ -> editor.commit(v, to = entry.targets, at = entry.at, measured = entry.measured) }
+    }
+    val onNudge: (Double, Boolean) -> Unit = remember(editor) {
+        { delta, inGesture -> if (inGesture) editor.scrub(delta) else editor.step(delta) }
+    }
+    val onBeginGesture: () -> Unit = remember(editor) { editor::scrubStart }
+    val onCommitGesture: () -> Unit = remember(editor) { editor::scrubEnd }
+    val reset: () -> Unit = remember(editor) { editor::reset }
+    val onReset = if (shown.canReset) reset else null
     InspectorNumberField(
         label = property.label,
         accessibleName = property.accessibleName.ifBlank { property.tag },
-        value = shared ?: 0.0,
-        mixed = shared == null,
-        placeholder = editor.placeholder(),
+        value = shown.value ?: 0.0,
+        mixed = shown.value == null,
+        placeholder = shown.placeholder,
         // A typed value sets every selected element; drags and arrows move each one by the same amount.
         // A typed entry goes to the elements selected and the build shown when it was typed, also if
         // the selection or the build changes first.
-        onValueChange = { v, _ -> editor.commit(v, to = targets, at = at, measured = measured) },
-        onNudge = { delta, inGesture -> if (inGesture) editor.scrub(delta) else editor.step(delta) },
-        onBeginGesture = editor::scrubStart,
-        onCommitGesture = editor::scrubEnd,
+        onValueChange = onValueChange,
+        onNudge = onNudge,
+        onBeginGesture = onBeginGesture,
+        onCommitGesture = onCommitGesture,
         tag = property.tag,
-        editTarget = at ?: targets.map { it.id },
+        editTarget = entry.editTarget,
         modifier = modifier,
         labelWidth = property.labelWidth,
         labelIcon = property.labelIcon,
         step = property.step,
         range = property.range,
         format = property.format,
-        leading = { ModifiedDot(modified = modified, label = property.label, tag = property.tag, onReset = onReset) },
+        leading = { ModifiedDot(modified = shown.modified, label = property.label, tag = property.tag, onReset = onReset) },
         onReset = onReset,
         onFocusChanged = { controller.textInputHasFocus = it },
         tooltip = tooltipOverride ?: property.tooltip,
-        enabled = effectiveEnabled,
+        enabled = shown.enabled,
     )
 }
 

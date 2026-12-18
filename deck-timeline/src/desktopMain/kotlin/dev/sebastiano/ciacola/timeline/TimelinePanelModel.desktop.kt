@@ -6,6 +6,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
+import dev.sebastiano.ciacola.document.DeckDocument
 
 /**
  * What the Timeline panel root shows, derived from the plan, the document and the track filter.
@@ -74,6 +75,7 @@ internal fun DocumentTimelineController.timelinePanelModel(): TimelinePanelModel
             expandableBlocks = row.blocks.mapNotNull { block ->
                 refs[block.trackId]?.takeIf { isExpandableTextTrack(it) }?.let { TimelineExpandableBlock(block, it) }
             },
+            facts = timelineRowFacts(row, refs, document),
         )
     }
     return TimelinePanelModel(
@@ -114,6 +116,8 @@ internal data class TimelineTrackListItem(
     val groupHeaderLabel: String?,
     /** This row's text bars that can show per-word rows. */
     val expandableBlocks: List<TimelineExpandableBlock>,
+    /** What the row's own content reads from the plan and the document. */
+    val facts: TimelineRowFacts,
 ) {
     val key: String get() = row.trackId
 
@@ -128,6 +132,29 @@ internal data class TimelineTrackListItem(
             else -> "track-row"
         }
     }
+}
+
+/**
+ * What one track row reads from the plan and the document, worked out with the panel model. The row
+ * gets it as a parameter and reads no plan or document state of its own. So a bar drag, which
+ * re-plans on every move, recomposes only the rows whose facts or bars change.
+ */
+@Immutable
+internal data class TimelineRowFacts(
+    /** The track of each of the row's bars, and of each element track merged into it. */
+    val refs: Map<String, DocumentTimelineTrackRef?>,
+    /** A word of one of the row's builds is placed by hand (`stagger.manual`). */
+    val hasManualDelay: Boolean,
+)
+
+internal fun timelineRowFacts(
+    row: TimelineTrackRow,
+    refs: Map<String, DocumentTimelineTrackRef>,
+    document: DeckDocument,
+): TimelineRowFacts {
+    val memberIds = row.memberTrackIds()
+    val rowRefs = (memberIds + row.blocks.map { it.trackId }).distinct().associateWith { refs[it] }
+    return TimelineRowFacts(rowRefs, memberIds.any { hasManualStaggerOverride(document, rowRefs[it]) })
 }
 
 /** A text bar of a row and its track, which can show per-word rows. */

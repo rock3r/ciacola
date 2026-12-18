@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -624,7 +625,10 @@ private fun TimelineTrackList(
     }
     val listItems = model.listItems
     val noTracksNote = model.noTracksNote
-    val orderedRows: () -> List<TimelineTrackRow> = remember(filteredTracks) { { filteredTracks } }
+    // One lambda for the list's lifetime that reads the latest rows, so a new plan (each move of a
+    // bar drag) does not hand every row a new lambda and recompose it.
+    val latestRows by rememberUpdatedState(filteredTracks)
+    val orderedRows: () -> List<TimelineTrackRow> = remember { { latestRows } }
     LazyColumn(
         state = listState,
         modifier = modifier
@@ -668,6 +672,7 @@ private fun TimelineTrackList(
                     controller = controller,
                     row = row,
                     ref = item.ref,
+                    facts = item.facts,
                     surface = surface,
                     onActiveDragCursorChange = onActiveDragCursorChange,
                     orderedRows = orderedRows,

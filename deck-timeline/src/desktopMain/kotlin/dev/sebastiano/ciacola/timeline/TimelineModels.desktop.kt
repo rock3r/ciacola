@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.runtime.Immutable
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
 import java.util.Locale
@@ -126,7 +127,11 @@ internal fun timelineLeadAnchorMs(track: dev.sebastiano.ciacola.document.TrackPl
  * One timeline row. [label] is the full description (build or target slide, and element) for the
  * tooltip and the search. The track list shows [name] (the element) followed by [kind] (`Enter`,
  * `Change`, `Exit`, `Magic Move`, `Loop`) in the secondary text colour.
+ *
+ * Immutable: the plan builds a new row for each change and never edits [blocks]. Compose compares
+ * rows by value, so a re-plan that leaves a row equal does not recompose it.
  */
+@Immutable
 data class TimelineTrackRow(
     val trackId: String,
     val label: String,

@@ -259,6 +259,7 @@ fun InspectorNumberField(
     require(accessibleName.isNotBlank()) {
         "InspectorNumberField '$tag' has no label, so it needs an accessibleName such as \"Delay, Exit\""
     }
+    StudioCompositionProbe.composed(StudioCompositionProbe.InspectorNumberField, tag)
     val isEnabled = enabled && LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val focusManager = LocalFocusManager.current
