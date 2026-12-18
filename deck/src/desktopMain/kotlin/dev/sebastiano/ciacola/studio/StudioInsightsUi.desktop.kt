@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -153,7 +155,15 @@ internal fun IssuesAppBarEntry(
             },
             modifier = Modifier
                 .appBarItem(AppBarItem.InsightsOptions)
-                .then(if (visible) Modifier.onPlaced { anchor.setChevron(labelled, it) } else Modifier)
+                .then(
+                    if (visible) {
+                        Modifier
+                            .onPlaced { anchor.setChevron(labelled, it) }
+                            .onGloballyPositioned { anchor.chevronPositioned(labelled, it) }
+                    } else {
+                        Modifier
+                    },
+                )
                 .testTag(if (visible) "ciacola-app-bar-insights-menu" else "")
                 .clipDisabledFilter(),
             tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
@@ -174,6 +184,29 @@ internal class InsightsOptionsAnchor {
     fun setChevron(labelled: Boolean, coordinates: LayoutCoordinates) {
         if (labelled) labelledChevron = coordinates else iconOnlyChevron = coordinates
     }
+
+    /** Where each form's chevron sat in the bar when it was last positioned. */
+    private val lastChevron = arrayOfNulls<Rect>(2)
+    private var chevronMoves by mutableIntStateOf(0)
+
+    /**
+     * Called when a chevron is positioned. A slot that must show at once (see [AppBarLayoutHold])
+     * can move the chevron while the popup is open, with no change of the bar's width. A move is
+     * counted, so the popup is placed again under the chevron.
+     */
+    fun chevronPositioned(labelled: Boolean, coordinates: LayoutCoordinates) {
+        val bar = bar?.takeIf { it.isAttached } ?: return
+        if (!coordinates.isAttached) return
+        val now = bar.localBoundingBoxOf(coordinates, clipBounds = false)
+        val index = if (labelled) 1 else 0
+        if (now != lastChevron[index]) {
+            lastChevron[index] = now
+            chevronMoves++
+        }
+    }
+
+    /** Read in placement, so the popup is placed again when the chevron moves. */
+    fun observeMoves(): Int = chevronMoves
 
     /** The chevron's size in the form the App Bar shows, or `null` before that form was placed. */
     fun chevronSize(labelled: Boolean): IntSize? = chevron(labelled)?.size
@@ -232,6 +265,7 @@ internal fun BoxScope.InsightsOptionsPopupHost(
         layout(constraints.maxWidth, constraints.maxHeight) {
             // Read in placement, after the App Bar's row has placed the chevron in this pass. A form
             // placed for the first time writes its place after the pass, and placement runs again.
+            anchor.observeMoves()
             val rect = anchor.chevronInBar(labelled()) ?: return@layout
             box.place(rect.left.roundToInt(), rect.top.roundToInt())
         }

@@ -90,7 +90,9 @@ internal class AppBarOverflowState {
  * actions their labels back or takes them away. The controls move, and an open popup would no longer
  * sit under the control that opened it. While the layout is held, [AppBarOverflowRow] keeps the forms
  * and the `⋯` contents it last chose. When the last popup closes, it lays the bar out again at once.
- * A change of the bar's width (a window resize) still lays it out again, popup or not.
+ * A change of the bar's width (a window resize) still lays it out again, popup or not. Only cosmetic
+ * changes wait: a slot that becomes pinned (an unsaved or failed save state, the agent status) shows
+ * at once, and an open popup moves with its control if that shifts the bar.
  */
 @Stable
 internal class AppBarLayoutHold {
@@ -233,10 +235,14 @@ internal fun AppBarOverflowRow(
         val items = full.toMutableList()
         if (held() && chosenAt.width == constraints.maxWidth) {
             // A popup is open: keep the forms and `⋯` contents chosen before, so nothing moves under it.
+            // Only cosmetic choices wait. A slot that became pinned meanwhile (a save failure, a file
+            // conflict) is urgent: it comes back on the bar now, even if the bar then moves.
+            val hidden = state.hidden.filterTo(mutableSetOf()) { !isPinned(it) }
             for (index in slots.indices) {
-                if (slots[index] in state.hidden) shown[index] = false
+                if (slots[index] in hidden) shown[index] = false
                 if (labelledSlots[index] && slots[index] in state.unlabelled) items[index] = iconOnly[index]
             }
+            if (state.hidden != hidden) state.hidden = hidden
         } else {
             chooseForms(slots, collapseOrder, labelledSlots, lateLabels, isPinned, iconOnly, items, shown) { usedWidth(items, shown) <= constraints.maxWidth }
             chosenAt.width = constraints.maxWidth

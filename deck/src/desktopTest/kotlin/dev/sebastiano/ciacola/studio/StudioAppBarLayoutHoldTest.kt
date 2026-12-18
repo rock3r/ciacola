@@ -208,6 +208,86 @@ class StudioAppBarLayoutHoldTest {
             }
         }
 
+    @Test fun `a save warning shows at once while a popup is open, and the popup stays with its control`() =
+        runDesktopComposeUiTest(width = 1_600, height = 600) {
+            var width by mutableIntStateOf(1_400)
+            var model by mutableStateOf(withIssues)
+            showAppBar({ model }, { width })
+            fun saveStateShown() = onAllNodesWithTag("ciacola-app-bar-save-state", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            // The widest bar where Saved has moved to `⋯`, so the warning has to come back while held.
+            var narrow = 1_400
+            while (saveStateShown()) {
+                narrow -= 20
+                assertTrue(narrow >= 600, "Saved moves to `⋯` at some width")
+                width = narrow
+                waitForIdle()
+            }
+            val testedPopups = mutableSetOf<BarPopup>()
+            for (w in narrow downTo narrow - 200 step 40) {
+                for (warning in StudioSaveState.entries - StudioSaveState.Saved) {
+                    width = w
+                    model = withIssues
+                    waitForIdle()
+                    assertTrue(!saveStateShown(), "at $w dp Saved is in `⋯`")
+                    val before = barLayout()
+                    for (popup in BarPopup.entries) {
+                        val trigger = before[popup.trigger] ?: continue // In `⋯` at this width.
+                        val where = "${popup.name} at $w dp, ${warning.name}"
+                        onNodeWithTag(popup.trigger, useUnmergedTree = true).performClick()
+                        waitForIdle()
+                        assertEquals(1, popupCount(popup), "$where: the popup opens")
+                        val id = onNodeWithTag(popup.popup).fetchSemanticsNode().id
+                        if (popup != BarPopup.Insights) {
+                            onNodeWithTag(popup.popup).performKeyInput { pressKey(Key.DirectionDown) }
+                            waitForIdle()
+                        }
+                        val focusBefore = focusInside(popup)
+                        assertNotNull(focusBefore, "$where: the open popup has the keyboard")
+
+                        // A save fails, or the file changes on disk, while the popup is open.
+                        model = withIssues.copy(saveState = warning)
+                        waitForIdle()
+
+                        assertTrue(saveStateShown(), "$where: the save warning waits for the popup to close")
+                        if (popup == BarPopup.Insert && warning == StudioSaveState.ReadOnly) {
+                            // A read-only deck takes no inserts, so the Insert menu closes; that is not the hold.
+                            assertEquals(0, popupCount(popup), "$where: the Insert menu stays open on a read-only deck")
+                            model = withIssues
+                            waitForIdle()
+                            continue
+                        }
+                        assertEquals(1, popupCount(popup), "$where: the popup is still open")
+                        val after = onNodeWithTag(popup.popup)
+                        assertEquals(id, after.fetchSemanticsNode().id, "$where: the popup was closed and opened again")
+                        if (popup == BarPopup.More) {
+                            // The save entry leaves `⋯` for the bar; it may have been the focused item.
+                            assertTrue("ciacola-overflow-savestate" !in overflowEntries(), "$where: `⋯` still lists the save state")
+                            after.performKeyInput { pressKey(Key.DirectionDown) }
+                            waitForIdle()
+                            assertNotNull(focusInside(popup), "$where: the arrow keys still move inside `⋯`")
+                        } else {
+                            assertEquals(focusBefore, focusInside(popup), "$where: the popup lost the keyboard")
+                        }
+                        val triggerNow = onNodeWithTag(popup.trigger, useUnmergedTree = true).getBoundsInRoot()
+                        assertEquals(trigger, triggerNow, "$where: the warning moved the popup's control")
+                        if (popup == BarPopup.Insights) {
+                            assertEquals(triggerNow.right.value, after.getBoundsInRoot().right.value, 1f, "$where: the popup lines up with the chevron")
+                        }
+
+                        after.performKeyInput { pressKey(Key.Escape) }
+                        waitForIdle()
+                        assertEquals(0, popupCount(popup), "$where: Esc closes the popup")
+                        assertTrue(saveStateShown(), "$where: the warning stays after the popup closes")
+                        testedPopups += popup
+                        model = withIssues
+                        waitForIdle()
+                    }
+                }
+            }
+            assertTrue(BarPopup.Insights in testedPopups, "the sweep opens the Insights popup")
+            assertTrue(BarPopup.More in testedPopups, "the sweep opens the `⋯` menu")
+        }
+
     @Test fun `the Insert menu stays open when a window resize changes the Insert label`() =
         runDesktopComposeUiTest(width = 1_600, height = 600) {
             var width by mutableIntStateOf(1_400)
