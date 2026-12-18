@@ -92,7 +92,10 @@ internal class ParticleRuntime(
         updateSchedule()
         val ready = simulation.isPreRollReady || usePreRoll(start = deferPreRoll, wait = deferPreRoll)
         if (!ready && deferPreRoll) return null
-        return simulation.stateAtMs(appearance.localMs(clock, slideMs))
+        val state = simulation.stateAtMs(appearance.localMs(clock, slideMs))
+        // Simulated here: keep it for the next session that shows this system live.
+        if (!ready && preRollKey != null) simulation.preRoll()?.let { keepParticlePreRoll(preRollKey, it) }
+        return state
     }
 
     /** Starts the background pre-roll now, ahead of the first frame, when there is one to compute. */

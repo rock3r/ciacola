@@ -17,6 +17,8 @@ internal actual fun requestParticlePreRoll(
     preRollTick: Long,
 ): ParticlePreRollTask = ParticlePreRolls.request(key, config, schedule, preRollTick)
 
+internal actual fun keepParticlePreRoll(key: Any, preRoll: SimPreRoll) = ParticlePreRolls.keep(key, preRoll)
+
 internal actual fun findParticlePreRoll(key: Any?, schedule: SimSchedule, preRollTick: Long): ParticlePreRollTask? =
     ParticlePreRolls.find(key, schedule, preRollTick)
 
@@ -61,8 +63,14 @@ internal object ParticlePreRolls {
         return task
     }
 
+    @Synchronized
+    fun keep(key: Any, preRoll: SimPreRoll) {
+        if (find(key, preRoll.schedule, preRoll.tick)?.isDone == true) return
+        kept[key] = Task(null, preRoll.schedule, order.incrementAndGet()).also { it.finish(preRoll) }
+    }
+
     class Task(
-        private val config: SimConfig,
+        private val config: SimConfig?,
         override val schedule: SimSchedule,
         private val sequence: Long,
     ) : ParticlePreRollTask, Runnable, Comparable<Task> {
@@ -76,11 +84,16 @@ internal object ParticlePreRolls {
 
         override fun await(timeoutMs: Long): Boolean = timeoutMs > 0 && finished.await(timeoutMs, TimeUnit.MILLISECONDS) || isDone
 
+        fun finish(preRoll: SimPreRoll) {
+            result = preRoll
+            finished.countDown()
+        }
+
         override fun run() {
             // Without a result (an exception), the UI thread simulates the pre-roll itself, as it did
             // before, and sees the error there.
             try {
-                result = ParticleSimulation.computePreRoll(config, schedule)
+                result = ParticleSimulation.computePreRoll(checkNotNull(config), schedule)
             } finally {
                 finished.countDown()
             }

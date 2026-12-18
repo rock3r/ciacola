@@ -121,6 +121,16 @@ class ParticleSimulation(
         get() = preRollTick == 0L || working.tick == preRollTick || checkpoints.any { it.tick == preRollTick }
 
     /**
+     * The end-of-pre-roll state once it is known (see [isPreRollReady]), as a copy other
+     * simulations of the same config can [adoptPreRoll]; `null` before that or without a pre-roll.
+     */
+    fun preRoll(): SimPreRoll? {
+        if (preRollTick == 0L) return null
+        val state = checkpoints.lastOrNull { it.tick == preRollTick } ?: working.takeIf { it.tick == preRollTick } ?: return null
+        return SimPreRoll(schedule, state.snapshot(config))
+    }
+
+    /**
      * Takes over [preRoll], the end-of-pre-roll state computed by [computePreRoll] (usually on
      * another thread), so reaching later steps no longer simulates the pre-roll. The state is copied,
      * so one [SimPreRoll] can serve several simulations of the same config.

@@ -32,3 +32,9 @@ internal expect fun requestParticlePreRoll(key: Any?, config: SimConfig, schedul
 
 /** The finished or running work for [key] that matches [schedule], without starting any. */
 internal expect fun findParticlePreRoll(key: Any?, schedule: SimSchedule, preRollTick: Long): ParticlePreRollTask?
+
+/**
+ * Keeps [preRoll], simulated on the UI thread (a still, the warm-up, a seek), under [key] unless a
+ * matching pre-roll is kept already, so that a later live arrival of the same system finds it.
+ */
+internal expect fun keepParticlePreRoll(key: Any, preRoll: SimPreRoll)

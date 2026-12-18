@@ -86,4 +86,17 @@ class ParticlesPreRollTest {
         assertEquals(ParticleSimulation(config).stateAtMs(100.0).contentHash(), state.contentHash())
         assertEquals(SimTime.ticksAt(100.0 + config.preRollMs) - second.simulation.preRollTick, second.simulation.stepsSimulated)
     }
+
+    @Test
+    fun aPreRollSimulatedOnTheUiThreadServesLaterLiveArrivals() {
+        val key = listOf("kept", 24)
+        // A still (or the warm-up) simulates the pre-roll itself and keeps it.
+        val still = runtime(config(seed = 24), key)
+        assertNotNull(still.stateAtSlideMs(0.0, deferPreRoll = false))
+        // A live arrival in another session then shows its first frame without any wait.
+        val live = runtime(config(seed = 24), key)
+        val state = assertNotNull(live.stateAtSlideMs(50.0, deferPreRoll = true))
+        assertEquals(ParticleSimulation(config(seed = 24)).stateAtMs(50.0).contentHash(), state.contentHash())
+        assertEquals(SimTime.ticksAt(50.0 + 8000.0) - live.simulation.preRollTick, live.simulation.stepsSimulated)
+    }
 }
