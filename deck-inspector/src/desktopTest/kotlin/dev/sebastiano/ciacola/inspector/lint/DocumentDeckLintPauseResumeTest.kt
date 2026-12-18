@@ -22,6 +22,8 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,7 +31,10 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 
 @OptIn(ExperimentalTestApi::class)
@@ -74,15 +79,25 @@ class DocumentDeckLintPauseResumeTest {
         val store = DeckDocumentStore(syntheticDeck(slideCount = 8), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store)
         try {
+            // The check runs off this thread. It stops after its third slide until the pause below happened.
+            val slidesDone = CountDownLatch(1)
+            val paused = CountDownLatch(1)
+            controller.fullDeckCheckProgressHook = { p ->
+                if (p >= 3f / 8f && slidesDone.count > 0L) {
+                    slidesDone.countDown()
+                    paused.await(10, TimeUnit.SECONDS)
+                }
+            }
             val initialJob = controller.startFullDeckAudit(
                 scope = this,
                 themeNames = listOf("dark", "light"),
                 sliceBudgetMs = 0.0,
             )
 
+            withContext(Dispatchers.IO) { assertTrue(slidesDone.await(10, TimeUnit.SECONDS)) }
             var steps = 0
-            while (controller.auditedSlides < 2 && controller.isAuditing && steps < 200) {
-                yield()
+            while (controller.auditedSlides < 2 && steps < 200) {
+                delay(5)
                 steps++
             }
             assertTrue(controller.isAuditing, "Expected audit to still be in-flight before pause")
@@ -91,13 +106,15 @@ class DocumentDeckLintPauseResumeTest {
             assertTrue(cachedBeforePause >= 2, "Expected already-audited slides to be cached before pause")
 
             controller.pauseForPresenting()
+            paused.countDown()
+            controller.fullDeckCheckProgressHook = null
             assertTrue(controller.isPaused)
             assertFalse(controller.isAuditing)
             assertTrue(controller.hasPausedAudit)
             assertNull(controller.lastError)
 
-            repeat(10) { yield() }
-            assertTrue(initialJob.isCancelled || initialJob.isCompleted)
+            initialJob.join()
+            assertTrue(initialJob.isCancelled)
             assertFalse(controller.isAuditing)
             assertTrue(controller.hasPausedAudit)
             assertNull(controller.lastError)
