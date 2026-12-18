@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -251,6 +252,10 @@ fun StudioAppBar(
     // The bar spans the window in Studio, so its inset starts at 0.
     val barWidth = remember { WindowRelativeWidth(initialInsetPx = 0) }
     val widthClass by rememberAppBarWidthClass(barWidth, NarrowAppBarWidth, BreadcrumbMinWidth)
+    // One open state for both forms of the Issues entry (see AppBarOverflowRow); the popup itself is
+    // shown once, by InsightsOptionsPopupHost below.
+    val insightsPopup = remember { mutableStateOf(false) }
+    val insightsAnchor = remember { InsightsOptionsAnchor() }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -259,7 +264,8 @@ fun StudioAppBar(
             // (light window paint showing through under dark-theme text). Always paint the panel colour.
             .background(studioChromeBackground())
             .testTag("ciacola-studio-app-bar")
-            .measureWindowInset(barWidth, LocalWindowInfo.current),
+            .measureWindowInset(barWidth, LocalWindowInfo.current)
+            .onPlaced { insightsAnchor.bar = it },
     ) {
         val narrow = widthClass.narrow
         val showBreadcrumb = widthClass.showBreadcrumb
@@ -331,8 +337,6 @@ fun StudioAppBar(
                     modifier = Modifier.padding(horizontal = modePadding),
                 )
 
-                // One state for both forms of the Issues entry (see AppBarOverflowRow).
-                val insightsPopup = remember { mutableStateOf(false) }
                 AppBarOverflowRow(
                     state = overflowState,
                     slots = slots,
@@ -358,7 +362,7 @@ fun StudioAppBar(
                         }
                         .testTag("ciacola-app-bar-right"),
                     slotContent = { slot, labelled, visible ->
-                        AppBarSlotContent(slot, model, actions, labelled, visible, narrow, insightsPopup)
+                        AppBarSlotContent(slot, model, actions, labelled, visible, narrow, insightsPopup, insightsAnchor)
                     },
                     overflow = {
                         AppBarOverflowMenuButton(
@@ -374,6 +378,18 @@ fun StudioAppBar(
             Orientation.Horizontal,
             Modifier.fillMaxWidth().align(Alignment.BottomCenter),
         )
+        CompositionLocalProvider(LocalAppBarRoving provides roving) {
+            InsightsOptionsPopupHost(
+                model = model,
+                actions = actions,
+                popupState = insightsPopup,
+                anchor = insightsAnchor,
+                // In `⋯` the entry has no chevron to open under.
+                shown = AppBarSlot.Issues !in overflowState.hidden,
+                labelled = { AppBarSlot.Issues !in overflowState.unlabelled },
+                onRestoreStageFocus = actions.onRestoreStageFocus,
+            )
+        }
     }
 }
 
@@ -388,6 +404,7 @@ private fun AppBarSlotContent(
     visible: Boolean,
     narrow: Boolean,
     insightsPopup: MutableState<Boolean>,
+    insightsAnchor: InsightsOptionsAnchor,
 ) {
     val keymap = StudioKeymap.Default
     val roving = LocalAppBarRoving.current
@@ -461,6 +478,7 @@ private fun AppBarSlotContent(
             labelled = labelled,
             visible = visible,
             popupState = insightsPopup,
+            anchor = insightsAnchor,
         )
         AppBarSlot.Timeline -> AppBarButton(
             icon = AllIconsKeys.General.Layout,
