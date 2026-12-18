@@ -160,9 +160,10 @@ class StudioInspectorToggleTest {
     }
 
     @Test
-    fun aNarrowBarDropsTheSavedStateWithoutAMenuRow() = runDesktopComposeUiTest(width = 1_600, height = 400) {
+    fun aNarrowBarKeepsTheSavedStateAsAQuietIconWithoutAMenuRow() = runDesktopComposeUiTest(width = 1_600, height = 400) {
         showAppBar(820, saveState = StudioSaveState.Saved)
-        assertEquals(0, onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().size)
+        val saveState = onAllNodesWithTag("ciacola-app-bar-save-state").fetchSemanticsNodes().single()
+        assertTrue(saveState.boundsInRoot.width <= with(density) { 32.dp.toPx() }, "icon-only at 820dp: ${saveState.boundsInRoot}")
         assertNoSaveStateMenuRow()
     }
 

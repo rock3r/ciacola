@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -103,6 +105,11 @@ internal fun IssuesAppBarEntry(
     actions: StudioAppBarActions,
     compact: Boolean,
     onRestoreStageFocus: () -> Unit,
+    /**
+     * Where the badge takes its counts from. The App Bar passes the model it showed when one of its
+     * popups opened, so a check that finishes meanwhile does not change the entry's width.
+     */
+    badgeModel: StudioAppBarModel = model,
     labelled: Boolean = true,
     visible: Boolean = true,
     /**
@@ -118,12 +125,13 @@ internal fun IssuesAppBarEntry(
         modifier = Modifier.testTag(if (visible) "ciacola-app-bar-issues-entry" else ""),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val badgeLevel = badgeModel.insightsLevel
         IssuesBadgeButton(
-            errorCount = model.errorCount,
-            warningCount = model.warningCount,
-            insightCount = if (model.issuesAudited && level != InsightsLevel.Off) model.insightCount else null,
-            audited = model.issuesAudited,
-            copyInsightsError = if (level == InsightsLevel.All) model.copyInsightsError else null,
+            errorCount = badgeModel.errorCount,
+            warningCount = badgeModel.warningCount,
+            insightCount = if (badgeModel.issuesAudited && badgeLevel != InsightsLevel.Off) badgeModel.insightCount else null,
+            audited = badgeModel.issuesAudited,
+            copyInsightsError = if (badgeLevel == InsightsLevel.All) badgeModel.copyInsightsError else null,
             toggled = model.issuesOpen,
             compact = compact,
             labelled = labelled,
@@ -147,7 +155,15 @@ internal fun IssuesAppBarEntry(
             },
             modifier = Modifier
                 .appBarItem(AppBarItem.InsightsOptions)
-                .then(if (visible) Modifier.onPlaced { anchor.setChevron(labelled, it) } else Modifier)
+                .then(
+                    if (visible) {
+                        Modifier
+                            .onPlaced { anchor.setChevron(labelled, it) }
+                            .onGloballyPositioned { anchor.chevronPositioned(labelled, it) }
+                    } else {
+                        Modifier
+                    },
+                )
                 .testTag(if (visible) "ciacola-app-bar-insights-menu" else "")
                 .clipDisabledFilter(),
             tooltip = { ShortcutTooltipContent(description, shortcut = null, detail = "Insights level: ${insightsLevelLabel(level)}") },
@@ -169,6 +185,29 @@ internal class InsightsOptionsAnchor {
         if (labelled) labelledChevron = coordinates else iconOnlyChevron = coordinates
     }
 
+    /** Where each form's chevron sat in the bar when it was last positioned. */
+    private val lastChevron = arrayOfNulls<Rect>(2)
+    private var chevronMoves by mutableIntStateOf(0)
+
+    /**
+     * Called when a chevron is positioned. If the App Bar ever has to choose its layout again while
+     * the popup is open (see [AppBarLayoutHold]), the chevron can move with no change of the bar's
+     * width. A move is counted, so the popup is placed again under the chevron.
+     */
+    fun chevronPositioned(labelled: Boolean, coordinates: LayoutCoordinates) {
+        val bar = bar?.takeIf { it.isAttached } ?: return
+        if (!coordinates.isAttached) return
+        val now = bar.localBoundingBoxOf(coordinates, clipBounds = false)
+        val index = if (labelled) 1 else 0
+        if (now != lastChevron[index]) {
+            lastChevron[index] = now
+            chevronMoves++
+        }
+    }
+
+    /** Read in placement, so the popup is placed again when the chevron moves. */
+    fun observeMoves(): Int = chevronMoves
+
     /** The chevron's size in the form the App Bar shows, or `null` before that form was placed. */
     fun chevronSize(labelled: Boolean): IntSize? = chevron(labelled)?.size
 
@@ -186,20 +225,13 @@ internal class InsightsOptionsAnchor {
         (if (labelled) labelledChevron else iconOnlyChevron)?.takeIf { it.isAttached }
 }
 
-/** The chevron bounds an open popup keeps, and the App Bar width they were taken at. */
-private class LatchedAnchor {
-    var rect: Rect? = null
-    var barWidth: Int = -1
-}
-
 /**
  * Shows the Insights options popup under the Issues entry's chevron while [popupState] is on.
  *
  * The App Bar composes the Issues entry in two forms and places one. The popup lives here, once, so
- * it is not closed and opened again when a deck check changes which form shows. It also keeps the
- * place where it opened: when a background check changes the entry's width and the actions around
- * it move, the popup stays where the user is looking. Only a change of the App Bar's width (the
- * window was resized) moves it to the chevron's new place.
+ * it is not closed and opened again when a window resize changes which form shows. While the popup
+ * is open it holds the App Bar's layout ([HoldAppBarLayout]), so a background deck check does not
+ * move the chevron; a window resize can, and the popup then moves with the chevron.
  *
  * Call it in the App Bar's root box, which [InsightsOptionsAnchor.bar] measures.
  */
@@ -216,10 +248,10 @@ internal fun BoxScope.InsightsOptionsPopupHost(
 ) {
     var popupExpanded by popupState
     if (!shown || !popupExpanded) return
-    val latch = remember { LatchedAnchor() }
+    HoldAppBarLayout()
     Layout(
         content = {
-            // The popup anchors to this box, which has the chevron's size and sits where it was.
+            // The popup anchors to this box, which has the chevron's size and sits where the chevron is.
             Box {
                 InsightsOptionsPopup(model, actions, onRestoreStageFocus, onClose = { popupExpanded = false })
             }
@@ -233,13 +265,8 @@ internal fun BoxScope.InsightsOptionsPopupHost(
         layout(constraints.maxWidth, constraints.maxHeight) {
             // Read in placement, after the App Bar's row has placed the chevron in this pass. A form
             // placed for the first time writes its place after the pass, and placement runs again.
-            if (latch.rect == null || latch.barWidth != constraints.maxWidth) {
-                anchor.chevronInBar(labelled())?.let {
-                    latch.rect = it
-                    latch.barWidth = constraints.maxWidth
-                }
-            }
-            val rect = latch.rect ?: return@layout
+            anchor.observeMoves()
+            val rect = anchor.chevronInBar(labelled()) ?: return@layout
             box.place(rect.left.roundToInt(), rect.top.roundToInt())
         }
     }

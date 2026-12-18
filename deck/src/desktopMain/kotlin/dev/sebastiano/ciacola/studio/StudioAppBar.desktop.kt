@@ -46,9 +46,11 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -252,10 +254,16 @@ fun StudioAppBar(
     // The bar spans the window in Studio, so its inset starts at 0.
     val barWidth = remember { WindowRelativeWidth(initialInsetPx = 0) }
     val widthClass by rememberAppBarWidthClass(barWidth, NarrowAppBarWidth, BreadcrumbMinWidth)
-    // One open state for both forms of the Issues entry (see AppBarOverflowRow); the popup itself is
-    // shown once, by InsightsOptionsPopupHost below.
+    // The Issues entry and Insert compose in two forms (see AppBarOverflowRow). Each keeps one open
+    // state for both forms here, so a form switch never closes its popup. The Insights popup itself
+    // is shown once, by InsightsOptionsPopupHost below.
     val insightsPopup = remember { mutableStateOf(false) }
     val insightsAnchor = remember { InsightsOptionsAnchor() }
+    val insertMenu = remember { mutableStateOf(false) }
+    // While any of the bar's popups is open, the bar keeps its layout (see AppBarLayoutHold), and
+    // the Issues entry keeps the counts it showed, which are its label.
+    val layoutHold = remember { AppBarLayoutHold() }
+    val issuesBadgeModel = remember { HeldWhileOpen(model) }.pick(model, layoutHold.held)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -280,7 +288,17 @@ fun StudioAppBar(
         val rightItems = appBarRightItems(slots, overflowState.hidden, hasAgent = model.agent != null)
         if (roving.leftItems != leftItems) roving.leftItems = leftItems
         if (roving.rightItems != rightItems) roving.rightItems = rightItems
-        CompositionLocalProvider(LocalAppBarRoving provides roving) {
+        val canInsert = canInsertFromAppBar(model, actions)
+        val insertShown = AppBarSlot.Insert in slots && AppBarSlot.Insert !in overflowState.hidden
+        LaunchedEffect(canInsert, insertShown) {
+            if (!canInsert || !insertShown) insertMenu.value = false
+        }
+        val issuesShown = AppBarSlot.Issues !in overflowState.hidden
+        LaunchedEffect(issuesShown) {
+            // In `⋯` the entry has no chevron to open under; `⋯` lists the Insights options instead.
+            if (!issuesShown) insightsPopup.value = false
+        }
+        CompositionLocalProvider(LocalAppBarRoving provides roving, LocalAppBarLayoutHold provides layoutHold) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -341,12 +359,13 @@ fun StudioAppBar(
                     state = overflowState,
                     slots = slots,
                     spacing = if (narrow) 2.dp else 4.dp,
-                    // Anything but "Saved" needs attention, so it stays on the bar as an icon. "Saved" is the
-                    // quiet default and gives up its room first, like before.
-                    isPinned = { it == AppBarSlot.Agent || (it == AppBarSlot.SaveState && model.saveState != StudioSaveState.Saved) },
+                    // The save state and the agent status never leave the bar. Each keeps one width in
+                    // every state, so a save warning or an agent change never moves the bar.
+                    isPinned = { it == AppBarSlot.SaveState || it == AppBarSlot.Agent },
                     // The Issues entry's counts are its label. Short of room, it shows one icon before any
                     // action moves into `⋯`, so a deck check never pushes an action off the bar.
                     lateLabels = setOf(AppBarSlot.Issues),
+                    held = { layoutHold.held },
                     hasLabel = {
                         it == AppBarSlot.Issues ||
                             it == AppBarSlot.SaveState ||
@@ -362,7 +381,7 @@ fun StudioAppBar(
                         }
                         .testTag("ciacola-app-bar-right"),
                     slotContent = { slot, labelled, visible ->
-                        AppBarSlotContent(slot, model, actions, labelled, visible, narrow, insightsPopup, insightsAnchor)
+                        AppBarSlotContent(slot, model, actions, labelled, visible, narrow, insightsPopup, insightsAnchor, insertMenu, issuesBadgeModel)
                     },
                     overflow = {
                         AppBarOverflowMenuButton(
@@ -378,14 +397,13 @@ fun StudioAppBar(
             Orientation.Horizontal,
             Modifier.fillMaxWidth().align(Alignment.BottomCenter),
         )
-        CompositionLocalProvider(LocalAppBarRoving provides roving) {
+        CompositionLocalProvider(LocalAppBarRoving provides roving, LocalAppBarLayoutHold provides layoutHold) {
             InsightsOptionsPopupHost(
                 model = model,
                 actions = actions,
                 popupState = insightsPopup,
                 anchor = insightsAnchor,
-                // In `⋯` the entry has no chevron to open under.
-                shown = AppBarSlot.Issues !in overflowState.hidden,
+                shown = issuesShown,
                 labelled = { AppBarSlot.Issues !in overflowState.unlabelled },
                 onRestoreStageFocus = actions.onRestoreStageFocus,
             )
@@ -405,6 +423,9 @@ private fun AppBarSlotContent(
     narrow: Boolean,
     insightsPopup: MutableState<Boolean>,
     insightsAnchor: InsightsOptionsAnchor,
+    insertMenu: MutableState<Boolean>,
+    /** The model the Issues entry takes its counts from: [model], or the one it showed when a popup opened. */
+    issuesBadgeModel: StudioAppBarModel,
 ) {
     val keymap = StudioKeymap.Default
     val roving = LocalAppBarRoving.current
@@ -454,11 +475,10 @@ private fun AppBarSlotContent(
             onClick = actions.onToggleTheme,
         )
         AppBarSlot.Insert -> {
-            var insertExpanded by remember { mutableStateOf(false) }
+            // One open state for both forms (see StudioAppBar), which also closes it when Insert
+            // moves into `⋯` or cannot insert.
+            var insertExpanded by insertMenu
             val canInsert = canInsertFromAppBar(model, actions)
-            LaunchedEffect(visible, canInsert) {
-                if (!visible || !canInsert) insertExpanded = false
-            }
             AppBarOpenRequests(AppBarItem.Insert) { if (visible && canInsert) insertExpanded = true }
             InsertAppBarButton(
                 model = model,
@@ -472,6 +492,7 @@ private fun AppBarSlotContent(
         }
         AppBarSlot.Issues -> IssuesAppBarEntry(
             model = model,
+            badgeModel = issuesBadgeModel,
             actions = actions,
             compact = narrow,
             onRestoreStageFocus = actions.onRestoreStageFocus,
@@ -563,6 +584,7 @@ private fun InsertAppBarButton(
             onClick = { onExpandedChange(!expanded) },
         )
         if (expanded && canInsert) {
+            HoldAppBarLayout()
             PopupMenu(
                 onDismissRequest = {
                     onExpandedChange(false)
@@ -657,6 +679,8 @@ private fun AppBarOverflowMenuButton(
         )
         AppBarOpenRequests(AppBarItem.More) { expanded = true }
         if (expanded) {
+            // Keeps the `⋯` entries the same while the menu is open.
+            HoldAppBarLayout()
             PopupMenu(
                 onDismissRequest = {
                     expanded = false
@@ -905,18 +929,37 @@ private fun SaveStateIndicator(state: StudioSaveState, iconOnly: Boolean, testTa
                 Icon(key = saveStateIcon(state), contentDescription = null)
             }
         } else {
-            Text(
-                text = state.label,
-                style = JewelTheme.typography.regular,
-                color = tint,
-                maxLines = 1,
-                textAlign = TextAlign.End,
+            // Every state takes the width of the widest label, so a save state change never moves
+            // the bar. The other labels are measured for their width, but not placed.
+            Layout(
+                content = {
+                    for (each in StudioSaveState.entries) {
+                        Text(
+                            text = each.label,
+                            style = JewelTheme.typography.regular,
+                            color = tint,
+                            maxLines = 1,
+                            textAlign = TextAlign.End,
+                            modifier = if (each == state) Modifier else Modifier.clearAndSetSemantics {},
+                        )
+                    }
+                },
                 modifier = Modifier
                     .widthIn(min = 64.dp)
                     .padding(horizontal = 4.dp)
                     .semantics { contentDescription = description }
                     .then(if (testTag.isEmpty()) Modifier else Modifier.testTag(testTag)),
-            )
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val labels = measurables.map { it.measure(loose) }
+                val width = maxOf(constraints.minWidth, labels.maxOf { it.width })
+                val height = maxOf(constraints.minHeight, labels.maxOf { it.height })
+                val shown = labels[state.ordinal]
+                layout(width, height) {
+                    // End-aligned, like the label was before.
+                    shown.placeRelative(width - shown.width, (height - shown.height) / 2)
+                }
+            }
         }
     }
 }

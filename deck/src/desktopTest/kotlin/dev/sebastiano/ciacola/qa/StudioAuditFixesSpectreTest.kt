@@ -44,8 +44,8 @@ import org.junit.Rule
  * - Deck Theme > Type shows a role's size the same way in the role list and in the editor;
  * - App Bar tooltips use the same Title Case words as the menus;
  * - a deck check does not push App Bar actions into `⋯`, and zero counts do not show;
- * - a deck check that finishes while the Insights options popup is open leaves the popup open and
- *   where it was;
+ * - a deck check that finishes while the Insights options popup is open leaves the popup open,
+ *   where it was and lined up with its chevron; the App Bar shows the result once the popup closes;
  * - a cut breadcrumb title ends right at its closing quote;
  * - the Presenter top bar shows the same deck title as the App Bar.
  *
@@ -231,7 +231,7 @@ class StudioAuditFixesSpectreTest {
             settle()
             val popupsBefore = popupWindows()
             val boundsBefore = runOnEdt { popupsBefore.map { it.bounds } }
-            saveComposite(chevronBefore, "9-insights-popup-before-check.png", grow = 280, popups = popupsBefore)
+            saveComposite(boundsBefore.fold(chevronBefore) { acc, it -> acc.union(it) }, "9-insights-popup-before-check.png", grow = 60, popups = popupsBefore)
 
             // The check finishes in the background while the popup is open.
             onUi { lint.startFullDeckAudit(CoroutineScope(Dispatchers.Main), listOf("dark")) }
@@ -244,12 +244,31 @@ class StudioAuditFixesSpectreTest {
             val chevronAfter = bounds("ciacola-app-bar-insights-menu")
             val popupsAfter = popupWindows()
             val boundsAfter = runOnEdt { popupsAfter.map { it.bounds } }
-            saveComposite(chevronBefore, "9-insights-popup-after-check.png", grow = 280, popups = popupsAfter)
+            saveComposite(boundsAfter.fold(chevronAfter) { acc, it -> acc.union(it) }, "9-insights-popup-after-check.png", grow = 60, popups = popupsAfter)
             println("STUDIO_AUDIT insights popup chevron $chevronBefore -> $chevronAfter popup $boundsBefore -> $boundsAfter")
 
             assertTrue(automator.findOneByTestTag("ciacola-hector-popup") != null, "the popup is still open after the check")
             assertEquals(popupsBefore, popupsAfter, "the popup was not closed and opened again")
             assertEquals(boundsBefore, boundsAfter, "the popup did not move")
+            // The App Bar keeps its layout while the popup is open, so the popup stays lined up with the chevron.
+            assertEquals(chevronBefore, chevronAfter, "the chevron did not move under the open popup")
+            val popupBounds = boundsBefore.single()
+            val gapBefore = (popupBounds.x + popupBounds.width) - (chevronBefore.x + chevronBefore.width)
+            val gapAfter = (boundsAfter.single().x + boundsAfter.single().width) - (chevronAfter.x + chevronAfter.width)
+            assertEquals(gapBefore, gapAfter, "the popup's right edge keeps its place against the chevron's")
+
+            // Closed, the App Bar shows the check's result.
+            // A click outside closes the popup: on the current mode's segment, which does nothing else.
+            awtClick(bounds("ciacola-app-bar-mode-edit").center())
+            automator.waitUntil(description = "the Insights popup closes", timeout = 5.seconds) {
+                automator.findOneByTestTag("ciacola-hector-popup") == null
+            }
+            delay(300)
+            settle()
+            val chevronClosed = bounds("ciacola-app-bar-insights-menu")
+            cropWindow(bounds("ciacola-app-bar-right"), "9-insights-popup-closed-app-bar.png", margin = 6)
+            println("STUDIO_AUDIT insights popup closed: chevron $chevronAfter -> $chevronClosed")
+            assertTrue(automator.findOneByTestTag("ciacola-app-bar-issues-unchecked") == null, "the Issues entry shows the check's result once the popup closes")
         }
     }
 
