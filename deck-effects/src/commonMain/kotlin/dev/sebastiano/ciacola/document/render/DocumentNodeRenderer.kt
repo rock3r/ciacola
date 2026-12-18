@@ -135,6 +135,13 @@ internal data class DocumentNodeRenderContext(
     val stageRecordRefresher: StageNodeRecordRefresher? = null,
     /** Ids of the texts a mark on the live slide anchors to; `null` reads them from [slide]. */
     val markAnchorIds: Set<String>? = null,
+    /**
+     * [document] kept the same object while only nodes and beat timing change; `null` outside a
+     * stack. Leaf nodes compose with it: see [DocumentStableRenderInputs].
+     */
+    val leafDocument: DeckDocument? = null,
+    /** [slide] kept the same object while only nodes and beat timing change; see [leafDocument]. */
+    val leafSlide: SlideSpec? = null,
 ) {
     /** Live [DeckClock] for callers that read it inside draw/layout/evaluation scopes. */
     val clock: DeckClock
@@ -179,13 +186,16 @@ internal fun isSegmentStableLeaf(desc: StructuralNodeDescriptor): Boolean =
  * The context a segment-stable leaf ([isSegmentStableLeaf]) is composed with. The fields that
  * change with every playback segment are fixed, so the context stays equal from one segment to
  * the next and the leaf skips recomposition when nothing it shows has changed. The leaf's
- * [NodeEvalCache] keeps the real context for evaluation.
+ * [NodeEvalCache] keeps the real context for evaluation. For the same reason the leaf gets the
+ * document and slide that stay the same while only beat timing changes, as a Timeline bar drag does.
  *
  * [keepBeatIndex] keeps the real beat for an inspection registry that records it without a
  * [DocumentNodeRenderContext.stageRecordRefresher].
  */
 internal fun DocumentNodeRenderContext.segmentStableLeafContext(keepBeatIndex: Boolean): DocumentNodeRenderContext =
     copy(
+        document = leafDocument ?: document,
+        slide = leafSlide ?: slide,
         beatIndex = if (keepBeatIndex) beatIndex else 0,
         structuralClock = SEGMENT_STABLE_CLOCK,
         segmentPlan = SegmentPlan.Empty,
