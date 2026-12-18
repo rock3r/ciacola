@@ -33,10 +33,15 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.theme.contrastRatio
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import java.nio.IntBuffer
 import java.nio.file.Path
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +49,7 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
+import org.jetbrains.skia.impl.BufferUtil
 
 private const val TRANSPARENT_HEX_COLOR: String = "#00000000"
 
@@ -59,9 +65,21 @@ internal data class RealSlideRenderResult(
  * with text glyphs masked to `#00000000`, capturing BOTH genuine rendered backdrop pixels (over real
  * images, gradients, shapes, and live SkSL/Jewel specimens) AND laid-out glyph bounds from Compose
  * `SemanticsActions.GetTextLayoutResult`.
+ *
+ * When [renderCacheMaxBytes] is above zero, a [LintBackdropRenderCache] keeps each render's pixels and
+ * glyph bounds, keyed by a digest of all inputs of the render (see [renderInputDigest]), so a state that
+ * was rendered before is not rendered again. [assetFingerprints] gives the content fingerprints of the assets that a one-slide document uses;
+ * they are part of the key, so a changed asset file is rendered again.
  */
+/** The 256-bit digest of a render's inputs: the only key the render cache keeps. */
+internal data class RenderInputDigest(val w0: Long, val w1: Long, val w2: Long, val w3: Long)
+
+private val digestJson = Json { encodeDefaults = true }
+
 internal class DocumentDeckLintBackdropRenderer(
     private val specimens: DeckSpecimenRegistry,
+    renderCacheMaxBytes: Long = 0L,
+    private val assetFingerprints: (DeckDocument, Path?, Path?) -> Map<String, String> = { _, _, _ -> emptyMap() },
 ) : AutoCloseable {
 
     private data class RealSlideRenderRequest(
@@ -75,9 +93,24 @@ internal class DocumentDeckLintBackdropRenderer(
     private var pixelBuffer: SkiaBitmapPixelBuffer? = null
     private val renderRequestState = mutableStateOf<RealSlideRenderRequest?>(null)
     private val renderEpochState = mutableIntStateOf(0)
+    private val renderCache = if (renderCacheMaxBytes > 0L) LintBackdropRenderCache(renderCacheMaxBytes) else null
 
-    val hasAllocatedBitmap: Boolean
-        get() = pixelBitmap != null
+    // Audits sample a kept render from this bitmap. Like the render bitmap, it is read on the check's thread.
+    private var sampleBitmap: Bitmap? = null
+    private var sampleBuffer: SkiaBitmapPixelBuffer? = null
+
+    fun cacheStats(): LintRenderCacheStats = renderCache?.stats() ?: LintRenderCacheStats(0, 0, 0, 0L)
+
+    fun clearCache() {
+        renderCache?.clear()
+    }
+
+    fun estimatedBytes(): Long {
+        var bytes = cacheStats().bytes
+        if (pixelBitmap != null) bytes += LINT_AUDIT_WIDTH.toLong() * LINT_AUDIT_HEIGHT.toLong() * 4L
+        if (sampleBitmap != null) bytes += LINT_AUDIT_WIDTH.toLong() * LINT_AUDIT_HEIGHT.toLong() * 4L
+        return bytes
+    }
 
     fun renderRealSlideBackdropBuffer(
         document: DeckDocument,
@@ -87,14 +120,60 @@ internal class DocumentDeckLintBackdropRenderer(
         deckDir: Path?,
         assetsDir: Path?,
         excludedOverlayNodeIds: Set<String> = emptySet(),
-    ): RealSlideRenderResult? = OffscreenSceneThread.invokeAndWait {
+    ): RealSlideRenderResult? {
+        val request = buildRequest(document, slide, beat, themeName, deckDir, assetsDir, excludedOverlayNodeIds)
+        val stageWidth = document.stage.width.toFloat().coerceAtLeast(1f)
+        val stageHeight = document.stage.height.toFloat().coerceAtLeast(1f)
+        val cache = renderCache
+        val key = cache?.let { renderInputDigest(request, assetFingerprints(request.backdropDocument, deckDir, assetsDir)) }
+        if (cache != null && key != null) {
+            cache.get(key)?.let { kept ->
+                val buffer = loadSampleBuffer(kept) ?: return null
+                return RealSlideRenderResult(buffer, kept.glyphBoundsByNodeId)
+            }
+        }
         // The scene must be laid out on the AWT event thread: Compose posts its RectList callbacks
         // there, and they corrupt a scene that another thread is laying out at the same time.
-        renderOnSceneThread(document, slide, beat, themeName, deckDir, assetsDir, excludedOverlayNodeIds)
+        val glyphBounds = OffscreenSceneThread.invokeAndWait {
+            renderOnSceneThread(request, stageWidth, stageHeight)
+        } ?: return null
+        // Audits sample the render bitmap itself, here on the check's thread, until the next render.
+        val buffer = checkNotNull(pixelBuffer)
+        if (cache != null && key != null) {
+            pixelBitmap?.let { bitmap ->
+                withPixels(bitmap) { pixels -> cache.put(key, pixels, LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, glyphBounds) }
+            }
+        }
+        return RealSlideRenderResult(buffer, glyphBounds)
     }
 
-    @OptIn(ExperimentalComposeUiApi::class)
-    private fun renderOnSceneThread(
+    /**
+     * A SHA-256 digest of every input of a render, so the cache keeps no document. It covers the masked
+     * one-slide document (serialized with defaults, plus the one field that serialization skips,
+     * [SlideSpec.settledFromBeat]), the beat, the render configuration and the asset fingerprints. Each
+     * part is length-prefixed, so two different inputs cannot produce the same byte stream. The specimen
+     * registry is not hashed: it is fixed for this renderer, and so for its cache.
+     */
+    private fun renderInputDigest(request: RealSlideRenderRequest, assetFingerprints: Map<String, String>): RenderInputDigest {
+        val digest = MessageDigest.getInstance("SHA-256")
+        fun part(text: String?) {
+            val bytes = (text ?: "").toByteArray(Charsets.UTF_8)
+            digest.update(ByteBuffer.allocate(5).put(if (text == null) 0 else 1).putInt(bytes.size).array())
+            digest.update(bytes)
+        }
+        part(digestJson.encodeToString(DeckDocument.serializer(), request.backdropDocument))
+        part(request.backdropDocument.slides.map { it.settledFromBeat }.toString())
+        part(request.beat.toString())
+        part(request.config.copy(specimens = DeckSpecimenRegistry.Empty).toString())
+        for ((asset, fingerprint) in assetFingerprints.toSortedMap()) {
+            part(asset)
+            part(fingerprint)
+        }
+        val words = ByteBuffer.wrap(digest.digest())
+        return RenderInputDigest(words.long, words.long, words.long, words.long)
+    }
+
+    private fun buildRequest(
         document: DeckDocument,
         slide: SlideSpec,
         beat: Int,
@@ -102,7 +181,7 @@ internal class DocumentDeckLintBackdropRenderer(
         deckDir: Path?,
         assetsDir: Path?,
         excludedOverlayNodeIds: Set<String>,
-    ): RealSlideRenderResult? {
+    ): RealSlideRenderRequest {
         val backdropSlide = hideTextGlyphsInSlide(slide, excludedOverlayNodeIds).copy(skipped = false)
         val backdropDoc = document.copy(slides = listOf(backdropSlide))
         val assetsRootDir = (assetsDir ?: deckDir)?.toAbsolutePath()?.toString()
@@ -116,7 +195,42 @@ internal class DocumentDeckLintBackdropRenderer(
             baseDensity = 2f,
             isEditMode = false,
         )
+        return RealSlideRenderRequest(
+            backdropDocument = backdropDoc,
+            beat = beat.coerceIn(0, (backdropSlide.beats.size - 1).coerceAtLeast(0)),
+            config = renderConfig,
+        )
+    }
 
+    private fun loadSampleBuffer(kept: LintBackdropRenderCache.Entry): SkiaBitmapPixelBuffer? {
+        val bitmap = sampleBitmap ?: Bitmap().apply {
+            allocPixels(ImageInfo(LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
+        }.also { sampleBitmap = it }
+        withPixels(bitmap) { pixels -> kept.decodeInto(pixels) } ?: return null
+        return sampleBuffer ?: SkiaBitmapPixelBuffer(bitmap).also { sampleBuffer = it }
+    }
+
+    /**
+     * Runs [block] on the pixels of [bitmap], without a copy: one value per pixel, in the bitmap's own byte
+     * order. Returns null when the bitmap has no pixels or its rows are padded.
+     */
+    private fun <T> withPixels(bitmap: Bitmap, block: (IntBuffer) -> T): T? {
+        if (bitmap.rowBytes != LINT_AUDIT_WIDTH * 4) return null
+        val pixmap = bitmap.peekPixels() ?: return null
+        return try {
+            val bytes = BufferUtil.getByteBufferFromPointer(pixmap.addr, LINT_AUDIT_WIDTH * LINT_AUDIT_HEIGHT * 4)
+            block(bytes.order(ByteOrder.nativeOrder()).asIntBuffer())
+        } finally {
+            pixmap.close()
+        }
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun renderOnSceneThread(
+        request: RealSlideRenderRequest,
+        stageWidth: Float,
+        stageHeight: Float,
+    ): Map<String, Rect>? {
         return runCatching {
             val scene = pixelScene ?: ImageComposeScene(
                 width = LINT_AUDIT_WIDTH,
@@ -148,13 +262,9 @@ internal class DocumentDeckLintBackdropRenderer(
             val bitmap = pixelBitmap ?: Bitmap().apply {
                 allocPixels(ImageInfo(LINT_AUDIT_WIDTH, LINT_AUDIT_HEIGHT, ColorType.BGRA_8888, ColorAlphaType.PREMUL))
             }.also { pixelBitmap = it }
-            val buffer = pixelBuffer ?: SkiaBitmapPixelBuffer(bitmap).also { pixelBuffer = it }
+            if (pixelBuffer == null) pixelBuffer = SkiaBitmapPixelBuffer(bitmap)
 
-            renderRequestState.value = RealSlideRenderRequest(
-                backdropDocument = backdropDoc,
-                beat = beat.coerceIn(0, (backdropSlide.beats.size - 1).coerceAtLeast(0)),
-                config = renderConfig,
-            )
+            renderRequestState.value = request
             renderEpochState.intValue++
             Snapshot.sendApplyNotifications()
 
@@ -166,12 +276,7 @@ internal class DocumentDeckLintBackdropRenderer(
             }
             if (!ok) return null
 
-            val glyphBounds = extractNodeGlyphBoundsFromSemantics(
-                scene = scene,
-                stageWidth = document.stage.width.toFloat().coerceAtLeast(1f),
-                stageHeight = document.stage.height.toFloat().coerceAtLeast(1f),
-            )
-            RealSlideRenderResult(buffer = buffer, glyphBoundsByNodeId = glyphBounds)
+            extractNodeGlyphBoundsFromSemantics(scene, stageWidth, stageHeight)
         }.onFailure {
             runCatching { pixelScene?.close() }
             pixelScene = null
@@ -233,12 +338,18 @@ internal class DocumentDeckLintBackdropRenderer(
         return ratios[(ratios.size / 10).coerceIn(0, ratios.lastIndex)]
     }
 
-    override fun close() = OffscreenSceneThread.invokeAndWait {
-        runCatching { pixelScene?.close() }
-        pixelScene = null
-        runCatching { pixelBitmap?.close() }
-        pixelBitmap = null
-        pixelBuffer = null
+    override fun close() {
+        OffscreenSceneThread.invokeAndWait {
+            runCatching { pixelScene?.close() }
+            pixelScene = null
+            runCatching { pixelBitmap?.close() }
+            pixelBitmap = null
+            pixelBuffer = null
+        }
+        runCatching { sampleBitmap?.close() }
+        sampleBitmap = null
+        sampleBuffer = null
+        renderCache?.clear()
     }
 
     @OptIn(ExperimentalComposeUiApi::class)

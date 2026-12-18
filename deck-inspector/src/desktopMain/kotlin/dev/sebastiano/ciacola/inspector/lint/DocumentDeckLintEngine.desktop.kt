@@ -121,6 +121,8 @@ class DocumentDeckLintEngine(
     val effects: BuildEffectRegistry = BuildEffectRegistry.Standard,
     internal val fontResolverTag: String = "default",
     internal val maxCacheEntries: Int = 1_024,
+    /** Memory for kept backdrop renders (see [LintBackdropRenderCache]); 0 renders every state again. */
+    renderCacheMaxBytes: Long = DEFAULT_LINT_RENDER_CACHE_BYTES,
 ) : AutoCloseable {
 
     private data class CachedSlideResult(
@@ -151,16 +153,22 @@ class DocumentDeckLintEngine(
     private val slideCache = LinkedHashMap<String, CachedSlideResult>(256, 0.75f, true)
     // Concurrent: the controller reads asset fingerprints on the UI thread while a slide check runs.
     private val assetStatCache = ConcurrentHashMap<Path, AssetStatCacheEntry>()
-    private val backdropRenderer = DocumentDeckLintBackdropRenderer(specimens)
+    private val backdropRenderer = DocumentDeckLintBackdropRenderer(specimens, renderCacheMaxBytes) { doc, deckDir, assetsDir ->
+        computeAssetFingerprints(deckDir, doc, slideIndex = 0, assetsDir = assetsDir)
+    }
     private var lastFullDeckSummarySnapshot: DeckWideSummarySnapshot? = null
 
     fun clearCache() {
         slideCache.clear()
         assetStatCache.clear()
+        backdropRenderer.clearCache()
         lastFullDeckSummarySnapshot = null
     }
 
     fun cacheEntryCount(): Int = slideCache.size
+
+    /** Hits, misses and size of the backdrop render cache since this engine was created. */
+    fun renderCacheStats(): LintRenderCacheStats = backdropRenderer.cacheStats()
 
     fun estimateCacheMemoryBytes(): Long {
         var bytes = 64L * slideCache.size
@@ -170,11 +178,9 @@ class DocumentDeckLintEngine(
                 bytes += 160L + (issue.id.length + issue.title.length + issue.detail.length) * 2L
             }
         }
-        // Account for 480x270 bitmap if allocated (~518 KB).
-        if (backdropRenderer.hasAllocatedBitmap) {
-            bytes += LINT_AUDIT_WIDTH.toLong() * LINT_AUDIT_HEIGHT.toLong() * 4L
-        }
-        return bytes
+        // The 480x270 bitmaps (~518 KB each) and the kept backdrop renders, which hold no documents. Not counted:
+        // the deck-wide summary snapshot, which refers to the slides of the last fully checked document only.
+        return bytes + backdropRenderer.estimatedBytes()
     }
 
     /**
@@ -874,7 +880,7 @@ class DocumentDeckLintEngine(
 
                 for ((entry, req) in pendingPixelEntries) {
                     val fg = req.foreground
-                    val missingBackdropReason = findMissingBackdropAssetReason(
+                    val missingBackdropReason = DocumentDeckLintAssets.findMissingBackdropAssetReason(
                         entry = entry,
                         allNodes = laidOut,
                         slide = slide,
@@ -985,15 +991,6 @@ class DocumentDeckLintEngine(
             deckWideSummary = summary,
         )
     }
-
-    private fun findMissingBackdropAssetReason(
-        entry: LaidOutNode,
-        allNodes: List<LaidOutNode>,
-        slide: SlideSpec,
-        deckId: String,
-        deckDir: Path?,
-        assetsDir: Path?,
-    ): String? = DocumentDeckLintAssets.findMissingBackdropAssetReason(entry, allNodes, slide, deckId, deckDir, assetsDir)
 
     private fun buildAssetExistsFn(deckId: String, deckDir: Path?, assetsDir: Path?): ((String) -> Boolean)? =
         DocumentDeckLintAssets.buildAssetExistsFn(deckId, deckDir, assetsDir)
