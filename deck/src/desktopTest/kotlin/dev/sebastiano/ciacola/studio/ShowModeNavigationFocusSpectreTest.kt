@@ -186,10 +186,10 @@ class ShowModeNavigationFocusSpectreTest {
                 animatic.presentedIndex != before
             }
 
-            // Dispatch F2 directly to the focused Presenter window -> closes Presenter View.
-            presenterInput.keyPress(KeyEvent.VK_F2)
-            delay(30)
-            presenterInput.keyRelease(KeyEvent.VK_F2)
+            // Dispatch F2 directly to the focused Presenter window -> closes Presenter View. The press closes
+            // the window, so the release has no showing window left to go to. Send both to the Presenter
+            // window's canvas, as macOS does for the window that was the key window when the key went down.
+            presenterInput.tapInRootWindow(KeyEvent.VK_F2)
             automator.waitUntil(description = "F2 in Presenter window closes Presenter View", timeout = 5.seconds) {
                 !presenterWindow.visible && presenterComposeWindow == null
             }

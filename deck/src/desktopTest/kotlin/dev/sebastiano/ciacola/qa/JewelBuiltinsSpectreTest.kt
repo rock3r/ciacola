@@ -90,8 +90,12 @@ class JewelBuiltinsSpectreTest {
             b.y >= listBounds.y && b.y + b.height <= listBounds.y + listBounds.height
         }.toSet()
         var presses = 0
+        // Under Gradle no window has the OS keyboard focus. After the click, the timeline panel holds the
+        // keyboard as a fallback focus target, which publishes no `Focused` semantics, so Spectre's own key
+        // press finds no recipient. `input` sends the key to the window's canvas, as macOS does for the key
+        // window, and Compose routes it to the element that holds the keyboard.
         while (presses < MAX_PRESSES) {
-            automator.pressKey(KeyEvent.VK_DOWN)
+            input.tap(KeyEvent.VK_DOWN)
             presses++
             automator.waitForIdle()
             val selected = selectedRowTag()
