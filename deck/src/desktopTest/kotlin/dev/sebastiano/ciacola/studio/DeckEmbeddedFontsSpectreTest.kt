@@ -151,9 +151,18 @@ class DeckEmbeddedFontsSpectreTest {
                 }
                 settle()
                 val fontItem = openElementFontPicker()
-                // Top to bottom: Theme default (the menu's copy, below the dropdown's own label),
-                // In this deck with the embedded family, then Built-in.
-                fun topOf(label: String) = automator.findByText(label, exact = true).maxOf { it.boundsOnScreen.y }
+                // Top to bottom: Theme default (the menu's copy, not the dropdown's own label),
+                // In this deck with the embedded family, then Built-in. The menu can open above or
+                // below the dropdown, so only text outside the dropdown counts.
+                val dropdownBox = checkNotNull(fontItem.boundsOnScreen) { "the font dropdown has no bounds" }
+                fun topOf(label: String): Int {
+                    val inMenu = automator.findByText(label, exact = true).filter { node ->
+                        val box = node.boundsOnScreen
+                        box != null && !dropdownBox.contains(box.centerX, box.centerY)
+                    }
+                    check(inMenu.isNotEmpty()) { "the open font menu shows '$label'" }
+                    return inMenu.minOf { it.boundsOnScreen.y }
+                }
                 val order = listOf("Theme default", "In this deck", FAMILY, "Built-in", "Roboto").map(::topOf)
                 assertEquals(order.sorted(), order, "the menu lists Theme default, In this deck, then Built-in")
                 captureAround(fontItem, "element-font-picker-$theme")
