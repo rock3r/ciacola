@@ -21,7 +21,8 @@ import dev.sebastiano.ciacola.ui.NumberFieldScrubs
  * Esc press takes the first step that has something to do, and only that step:
  * 1. A focused text field or editor keeps Esc for itself (it reverts, cancels or leaves).
  * 2. Close the newest temporary surface: a popup or dialog (each handles Esc in its own window,
- *    the Deck Theme and Insights settings dialogs included), or the Issues dock while it has focus.
+ *    the Deck Theme and Insights settings dialogs included), or the Issues dock or the warm-up
+ *    notice while it has focus.
  *    The stage then gets the keyboard ([closeNewestTemporarySurface]).
  * 3. Cancel a gesture: a drag on the stage, in the timeline or in the inspector ([cancelGestureForEscape]).
  * 4. Clear the whole selection in one press: every selected element and timeline row ([clearWholeSelection]).
@@ -36,20 +37,25 @@ internal object StudioEscapeChain
 internal enum class StudioPanel { DeckTheme, Issues, Inspector }
 
 /**
- * Whether Esc step 2 has a temporary surface to close in the Story window: the Issues dock while it
- * has focus. The Deck Theme and Insights settings dialogs are modal windows that handle Esc in their
- * own window, so the Story window never sees that Esc.
+ * Whether Esc step 2 has a temporary surface to close in the Story window: the Issues dock or the
+ * presentation warm-up notice while it has focus. The Deck Theme and Insights settings dialogs are
+ * modal windows that handle Esc in their own window, so the Story window never sees that Esc.
  */
 internal val StudioWorkspaceController.hasTemporarySurfaceToClose: Boolean
-    get() = issuesDockOpen && issuesDockHasFocus
+    get() = (issuesDockOpen && issuesDockHasFocus) || warmUpNoticeHasFocus
 
 /**
- * Esc step 2: closes the Issues dock while it has focus. On its own and without focus it stays open,
- * so Esc on the stage never closes it from afar. The stage then gets the keyboard.
+ * Esc step 2: closes the warm-up notice or the Issues dock, whichever has focus. Without focus each
+ * stays open, so Esc on the stage never closes it from afar. The stage then gets the keyboard.
  */
 internal fun StudioWorkspaceController.closeNewestTemporarySurface(): Boolean {
     if (!hasTemporarySurfaceToClose) return false
-    closeIssuesDock()
+    if (warmUpNoticeHasFocus) {
+        warmUpNoticeHasFocus = false
+        dismissWarmUpNotice?.invoke()
+    } else {
+        closeIssuesDock()
+    }
     pendingPanelFocus = null
     restoreStageFocusSettled()
     return true

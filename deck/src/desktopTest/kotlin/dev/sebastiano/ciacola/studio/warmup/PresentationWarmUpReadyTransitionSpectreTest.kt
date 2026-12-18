@@ -51,13 +51,16 @@ class PresentationWarmUpReadyTransitionSpectreTest {
             automator.waitUntil(description = "the warm-up starts in Studio", timeout = 15.seconds) {
                 warmUpController.phase == WarmUpPhase.Warming
             }
-            // One short pass, held by Pause until the frames below are ready to record.
-            onUi {
+            // One short pass, held until the frames below are ready to record. The hold is a pending
+            // re-plan, not Pause: a paused notice leaves out its preview, so it has another size.
+            val units = onUi {
                 warmUpController.readyNoticeMillis = 600_000L
                 val plan = PresentationWarmUpPlanner.plan(animatic.stateDescriptors)
                 warmUpController.reset()
-                warmUpController.schedule(plan.take(2).map { it.copy(key = "transition" to it.key) })
-                warmUpController.togglePause()
+                plan.take(2).map { it.copy(key = "transition" to it.key) }.also {
+                    warmUpController.schedule(it)
+                    warmUpController.onContentChanged()
+                }
             }
             automator.waitForNode(tag = "ciacola-warmup-preview", timeout = 10.seconds)
             settle()
@@ -70,7 +73,7 @@ class PresentationWarmUpReadyTransitionSpectreTest {
 
             // Let the pass finish, and record the notice as it changes to "Presentation ready".
             val samples = mutableListOf<Rect>()
-            onUi { warmUpController.togglePause() }
+            onUi { warmUpController.schedule(units) }
             var frameIndex = 0
             var readySince = 0L
             val deadline = System.currentTimeMillis() + 20_000L

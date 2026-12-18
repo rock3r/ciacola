@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -321,7 +322,15 @@ internal fun StudioShell(
                     ) {
                         content()
                     }
-                    if (chromeVisible && warmUp != null) {
+                    if (chromeVisible && warmUp != null && StudioSurface.WarmUpNotice.belongsTo(workspace.mode)) {
+                        SideEffect {
+                            workspace.dismissWarmUpNotice = {
+                                warmUp.controller.dismiss()
+                                workspace.restoreStageFocusSettled()
+                            }
+                        }
+                        // A notice that goes away with focus in it must not keep Esc for itself.
+                        DisposableEffect(workspace) { onDispose { workspace.warmUpNoticeHasFocus = false } }
                         PresentationWarmUpNoticeLayer(
                             warmUp = warmUp,
                             position = { workspace.warmUpNoticePosition },
@@ -331,6 +340,11 @@ internal fun StudioShell(
                             modifier = Modifier.matchParentSize(),
                             // Over the stage only, never over the inspector and its Speaker Notes (#508).
                             stageBoundsInWindow = { workspace.timelineWindow?.stageViewportBoundsInWindow },
+                            onClose = {
+                                workspace.warmUpNoticeHasFocus = false
+                                workspace.dismissWarmUpNotice?.invoke()
+                            },
+                            onFocusChanged = { workspace.warmUpNoticeHasFocus = it },
                         )
                     }
                 }

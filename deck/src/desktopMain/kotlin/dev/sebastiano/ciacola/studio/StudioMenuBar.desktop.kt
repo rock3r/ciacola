@@ -275,7 +275,7 @@ private fun MenuScope.ViewItems(
         enabled = workspace.onToggleReviewInspect != null,
         withShortcut = withShortcut,
     ) { workspace.onToggleReviewInspect?.invoke() }
-    WindowToggleItem(workspace, StudioActions.ReviewPanel, workspace.isReviewPanelOpenProvider, withShortcut, workspace.onToggleReviewPanel)
+    WindowToggleItem(workspace, StudioActions.ReviewPanel, workspace.isReviewPanelOpenProvider, withShortcut, workspace.reviewPanelToggle)
     Separator()
     sections.stageWindowItems(this)
     Separator()

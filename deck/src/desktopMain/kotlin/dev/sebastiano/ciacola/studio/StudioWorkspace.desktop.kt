@@ -182,8 +182,31 @@ class StudioWorkspaceController(
 
     /** Typed text held outside the document; [prepareToLeaveDeck] and starting Present flush it. */
     val pendingTextEdits: PendingTextEdits = PendingTextEdits()
-    var mode: StudioMode by mutableStateOf(StudioMode.Edit)
-        private set
+    /** Closes and restores the windows and overlays that belong to each mode ([StudioSurface]). */
+    val modeSurfaces: StudioModeSurfaces = StudioModeSurfaces()
+    private var modeState: StudioMode by mutableStateOf(StudioMode.Edit)
+
+    /**
+     * The Studio mode. Every change closes and restores the surfaces of the modes ([modeSurfaces]).
+     * Setting Present runs Clean Show Mode each time, even when Studio is already in Present.
+     */
+    var mode: StudioMode
+        get() = modeState
+        private set(value) {
+            val previous = modeState
+            modeState = value
+            modeSurfaces.onModeChanged(previous, value)
+            if (value == StudioMode.Present) modeSurfaces.cleanShow()
+        }
+
+    /**
+     * The Review panel toggle for its shortcut and menu item, or null while Present refuses to open
+     * the panel ([StudioModeSurfaces.mayOpen]). An open panel can always close.
+     */
+    val reviewPanelToggle: (() -> Unit)?
+        get() = onToggleReviewPanel?.takeIf {
+            isReviewPanelOpenProvider() || modeSurfaces.mayOpen(StudioSurface.ReviewPanel, mode)
+        }
     private var themeSheetOpenState: Boolean by mutableStateOf(false)
     private var insightsSettingsOpenState: Boolean by mutableStateOf(false)
 
@@ -280,6 +303,12 @@ class StudioWorkspaceController(
     var onSpeakerNotesSplitPersisted: ((Float) -> Unit)? = null
 
     /** Where the presentation warm-up notice sits over the stage. The user moves it by its title. */
+    /** Whether the presentation warm-up notice holds keyboard focus, so Esc closes it ([StudioEscapeChain]). */
+    var warmUpNoticeHasFocus: Boolean by mutableStateOf(false)
+
+    /** Closes the presentation warm-up notice; the Studio shell sets it. */
+    internal var dismissWarmUpNotice: (() -> Unit)? = null
+
     var warmUpNoticePosition: WarmUpNoticePosition by mutableStateOf(WarmUpNoticePosition.Default)
 
     /** Saves the warm-up notice position when a move ends; set by [bindWarmUpNoticePersistence]. */
@@ -451,6 +480,7 @@ class StudioWorkspaceController(
 
     init {
         bindControllerHooks()
+        bindModeSurfaces()
     }
 
     /** Shows [message] in the banner under the App Bar, replacing any earlier one. */
@@ -648,8 +678,6 @@ class StudioWorkspaceController(
                 elementController.saveInlineTextEdit()
                 elementController.selectNode(null)
                 onCaptureReviewTargetNodeId?.invoke(capturedNodeId)
-                themeSheetOpen = false
-                insightsSettingsOpen = false
                 // Reviewing is stage-first: fold the editing chrome so pins and comments get the room.
                 timelineWindow?.dockedInStoryWindow = false
                 setReviewInspectMode(true)
@@ -664,9 +692,6 @@ class StudioWorkspaceController(
                 pendingTextEdits.flushAll() // Notes drafts and field values too, before the panels close.
                 cancelAnyActiveGesture()
                 elementController.selectNode(null)
-                themeSheetOpen = false
-                insightsSettingsOpen = false
-                issuesDockOpen = false
                 setReviewInspectMode(false)
                 onEnterCleanShowMode?.invoke()
             }
@@ -684,10 +709,6 @@ class StudioWorkspaceController(
     fun markPresentMode() {
         lintController.pauseForPresenting()
         insightsController?.pauseForPresenting()
-        themeSheetOpen = false
-        insightsSettingsOpen = false
-        fontSheets.close()
-        issuesDockOpen = false
         mode = StudioMode.Present
     }
 

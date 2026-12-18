@@ -73,7 +73,7 @@ private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> =
     },
     command(StudioActions.PresenterView) { it.onTogglePresenter?.invoke() },
     command(StudioActions.SwitchReviewEdit) { it.onToggleReviewInspect?.invoke() },
-    command(StudioActions.ReviewPanel) { it.onToggleReviewPanel?.invoke() },
+    command(StudioActions.ReviewPanel) { it.reviewPanelToggle?.invoke() },
     command(StudioActions.Timeline) { it.toggleStudioTimeline() },
     command(StudioActions.DetachedTimeline) { it.toggleDetachedTimeline() },
     // A panel opened from the keyboard takes focus, and closing the focused one returns it to the stage.
