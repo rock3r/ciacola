@@ -279,7 +279,9 @@ internal fun rememberMainRenderPipelines(
         activeDeck.id, currentDoc, activeSpecimens, resolvedThemeName, studioWorkspace, timelineController,
         lintController, insightsController, liveConfig, liveSession, animaticBox, { windowMinimizedHolder[0] },
     )
-    val liveStoryboard = rememberDocumentStoryboard(session = liveSession, config = effectiveLiveConfig)
+    // A file that failed to load has no title of its own: the window keeps the deck's catalog title.
+    val liveTitle = activeDeck.title.takeIf { currentDoc.title.isBlank() && currentDoc.id.isBlank() }
+    val liveStoryboard = rememberDocumentStoryboard(session = liveSession, config = effectiveLiveConfig, title = liveTitle)
     // Isolated RenderSession #7: the presentation warm-up draws the live slides without any
     // authoring decorator, click handler or keyboard capture, and without the playback tracker.
     val warmUpConfig = liveConfig.copy(

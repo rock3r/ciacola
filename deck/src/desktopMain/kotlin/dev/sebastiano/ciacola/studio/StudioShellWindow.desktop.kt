@@ -298,7 +298,12 @@ internal fun StudioShell(
                         onDismiss = { workspace.clearImageImportError() },
                     )
                 }
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val noUsableDeck = workspace.noUsableDeck
+                if (noUsableDeck != null) {
+                    // A broken or empty deck: the App Bar stays, so the deck switcher and Open… still work.
+                    LaunchedEffect(Unit) { if (workspace.mode != StudioMode.Edit) workspace.switchMode(StudioMode.Edit) }
+                    StudioNoUsableDeckPanel(workspace, noUsableDeck, Modifier.weight(1f).fillMaxWidth())
+                } else Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     // The panel-coloured pasteboard is an authoring aid for Edit only. The stage hairline shows
                     // in Edit and Review, so the slide edge stays visible when the slide background matches
                     // the canvas around it. Present never draws it, and letterboxes the slide in black,

@@ -96,6 +96,7 @@ import dev.sebastiano.ciacola.studio.loadPersistedSpeakerNotesSplitFraction
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
+import dev.sebastiano.ciacola.studio.BindNoUsableDeck
 import dev.sebastiano.ciacola.studio.persistSelectedThemeForDeck
 import dev.sebastiano.ciacola.studio.requestCurrentSlideImageExport
 import dev.sebastiano.ciacola.studio.pickCodeSchemeFile
@@ -572,9 +573,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
     SideEffect { studioWorkspace.pendingTextEdits.leavingProvider = leavingDeck }
     SideEffect { launch.safeExit.prepareToLeave = { prepareToLeaveDeck(studioWorkspace, elementController, presenterWindowHolder?.controller) } }
 
-    fun isSameDeckTarget(a: DeckEntry, b: DeckEntry): Boolean =
-        a.id == b.id && a.externalFilePath == b.externalFilePath
-
     fun performSwitchToDeck(target: DeckEntry, decksDirOverride: String? = null) {
         if (isSameDeckTarget(target, activeSession.entry) && switchingToDeckId == null) return
         if (target.id == switchingToDeckId && target.externalFilePath == null) return
@@ -613,7 +611,6 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 reviewStageCoordinator.preferredTargetNodeId = null
                 reviewStageCoordinator.dismissActivePopups()
                 presenterWindowHolder?.controller?.cancelEditingNotes()
-                persistActiveDeckId(rootStoryboardDir, target.id)
                 sessions.switchTo(nextSession) { switchingToDeckId = null }
                 awaitNextDrawnFrame()
                 deckSwitchTimer.markFirstFrameDrawn()
@@ -658,6 +655,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         sessionOpenedExternalDecks.removeAll { it.externalFilePath == entry.externalFilePath }
         sessionOpenedExternalDecks.add(entry)
         requestSwitchToDeck(entry)
+    }
+    BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, { requestSwitchToDeck(it) }) {
+        if (deckSwitchCount > 0) persistActiveDeckId(rootStoryboardDir, it.id)
     }
 
     val latestReviewStore by rememberUpdatedState(reviewStore)

@@ -248,6 +248,7 @@ fun rememberDocumentSyncGateWindow(
                         controller = sync,
                         onAllowClose = onAllowClose,
                         isAudiencePresentingProvider = { latestIsAudiencePresenting() },
+                        unusableFileInContent = true,
                     ) {
                         content()
                     }

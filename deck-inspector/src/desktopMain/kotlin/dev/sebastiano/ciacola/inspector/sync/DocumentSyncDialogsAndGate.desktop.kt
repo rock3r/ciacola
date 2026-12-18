@@ -454,6 +454,11 @@ fun DocumentLoadStateGate(
     isAudiencePresentingProvider: () -> Boolean = { false },
     targetFilePath: String = controller.fileSync.targetFile.toString(),
     reloadShimmerState: ExternalReloadShimmerState = remember(controller) { ExternalReloadShimmerState() },
+    /**
+     * When `true`, an invalid or newer-format file does not replace the whole window: [loadedContent]
+     * composes and shows its own error state, so the window's chrome (deck switcher, Open…) stays.
+     */
+    unusableFileInContent: Boolean = false,
     loadedContent: @Composable () -> Unit,
 ) {
     val palette = rememberSyncBannerPalette()
@@ -519,6 +524,9 @@ fun DocumentLoadStateGate(
                         )
                     }
                 }
+
+                is DeckLoadState.Invalid if unusableFileInContent -> Box(Modifier.fillMaxSize()) { loadedContent() }
+                is DeckLoadState.ReadOnlyNewerFormat if unusableFileInContent -> Box(Modifier.fillMaxSize()) { loadedContent() }
 
                 is DeckLoadState.Invalid -> {
                     DocumentInvalidLoadScreen(

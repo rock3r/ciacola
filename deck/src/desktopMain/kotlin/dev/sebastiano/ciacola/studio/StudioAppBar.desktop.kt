@@ -186,7 +186,7 @@ class StudioAppBarActions(
  * Plain-language location breadcrumb: `Slide 3 of 136 · "Title" · Build 1 of 2`.
  *
  * Blank titles fall back to omitting the title segment (the slide number already reads
- * `Slide N`), and single-build slides omit the build segment.
+ * `Slide N`), and single-build slides omit the build segment. A deck with no slides reads `No slides`.
  */
 fun formatStudioBreadcrumb(
     sceneIndex: Int,
@@ -195,7 +195,8 @@ fun formatStudioBreadcrumb(
     beatIndex: Int,
     beatCount: Int,
 ): String {
-    val count = sceneCount.coerceAtLeast(1)
+    if (sceneCount <= 0) return "No slides"
+    val count = sceneCount
     val slide = "Slide ${(sceneIndex + 1).coerceIn(1, count)} of $count"
     val cleanTitle = title?.trim()?.trim(*BreadcrumbQuoteChars)?.trim()?.takeIf { it.isNotEmpty() }
     val builds = beatCount.coerceAtLeast(1)

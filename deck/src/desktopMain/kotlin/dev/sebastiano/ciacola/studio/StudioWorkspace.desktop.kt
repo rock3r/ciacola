@@ -180,6 +180,12 @@ class StudioWorkspaceController(
     /** Collapsed and expanded inspector sections, by section id, shared by the Design and Animate tabs. */
     val inspectorSections: InspectorSectionState = InspectorSectionState()
 
+    /** The open deck and the last one that loaded, for the panel shown when the deck has nothing to show. */
+    val deckFallback: StudioDeckFallback = StudioDeckFallback()
+
+    /** Why the open deck has no slide to show (a broken file or no slides), or `null` when it has one. */
+    val noUsableDeck: StudioNoUsableDeck? get() = studioNoUsableDeck(store)
+
     /** Typed text held outside the document; [prepareToLeaveDeck] and starting Present flush it. */
     val pendingTextEdits: PendingTextEdits = PendingTextEdits()
     var mode: StudioMode by mutableStateOf(StudioMode.Edit)
@@ -626,6 +632,8 @@ class StudioWorkspaceController(
      * mode with the review panel, and `Present` enters Clean Show Mode.
      */
     fun switchMode(target: StudioMode) {
+        // Review and Present need a slide: with a broken or empty deck, Studio stays in Edit.
+        if (target != StudioMode.Edit && noUsableDeck != null) return
         if (target != mode) {
             when {
                 target == StudioMode.Present -> CiacolaLoggers.Present.info("Entering Present mode from {} mode", mode)
@@ -682,6 +690,7 @@ class StudioWorkspaceController(
 
     /** Records an externally entered Clean Show Mode (e.g. the Presenter readiness banner). */
     fun markPresentMode() {
+        if (noUsableDeck != null) return
         lintController.pauseForPresenting()
         insightsController?.pauseForPresenting()
         themeSheetOpen = false

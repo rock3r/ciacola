@@ -79,3 +79,7 @@ internal fun BindStudioRootCallbacks(
         )
     }
 }
+
+/** Whether [a] and [b] open the same deck: the same id and the same external file, if any. */
+internal fun isSameDeckTarget(a: DeckEntry, b: DeckEntry): Boolean =
+    a.id == b.id && a.externalFilePath == b.externalFilePath
