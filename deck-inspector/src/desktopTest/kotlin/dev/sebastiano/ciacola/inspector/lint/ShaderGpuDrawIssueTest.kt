@@ -31,10 +31,18 @@ class ShaderGpuDrawIssueTest {
         const val FIRST_BACKGROUND_COLOR = "half4 main(float2 p) { return half4(19.0 / 255.0, 87.0 / 255.0, 155.0 / 255.0, 1.0); }"
 
         /**
-         * A local variable named `thread`, a Metal reserved word. Measured for #732: the Metal
-         * compile of such a shader fails, and an offscreen Metal surface draws nothing.
+         * A local variable named `thread`, a Metal reserved word, in a function that Skia does not
+         * inline (two callers and an early return), as in the plaid starfield shader before #729.
+         * The Metal compile of such a shader fails, and an offscreen Metal surface draws nothing.
          */
-        const val METAL_FAILS = "half4 main(float2 p) { float thread = fract(p.x / 4.0); return half4(half(thread), 0.3, 0.6, 1.0); }"
+        const val METAL_FAILS = """
+            float stripe(float x, float w) {
+                float thread = fract(x * w);
+                if (thread > 0.9) { return 1.0; }
+                return step(0.5, thread) * thread;
+            }
+            half4 main(float2 p) { return half4(half(stripe(p.x, 0.25)), half(stripe(p.y, 0.5)), 0.6, 1.0); }
+        """
 
         /** A marker that must never reach an issue message. */
         const val SOURCE_MARKER = "sourceMarkerValue"
