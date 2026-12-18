@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerKeyboardModifiers
@@ -113,14 +117,11 @@ fun DocumentTimelineController.deleteSelectedBuilds(): Boolean {
 @Composable
 internal fun MultiTrackAnimateInspector(controller: DocumentTimelineController, refs: List<DocumentTimelineTrackRef>) {
     val builds = refs.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
-    val rows = controller.snapshot.snapshot.tracks.associateBy { it.trackId }
-    val names = refs.map { ref -> rows[ref.trackId]?.label ?: TimelineDisplayNames.humanizeId(ref.referencedNodeId() ?: ref.trackId) }
+    // The row and element names in one derived read: a drag on the selected bars leaves them equal.
+    val names by remember(controller, refs) { derivedStateOf { multiTrackNames(controller, refs) } }
     val allBuilds = builds.size == refs.size
     val title = if (allBuilds) "${animationsLabel(refs.size)} selected" else "${refs.size} tracks selected"
-    val elementNames = refs.mapNotNull { ref -> ref.referencedNodeId() }.distinct().map { id ->
-        val slideId = (refs.firstOrNull { it.referencedNodeId() == id } as? DocumentTimelineTrackRef.SlideBuildTrack)?.slideId
-        slideId?.let { stageNodeName(controller, it, id) } ?: TimelineDisplayNames.humanizeId(id)
-    }
+    val elementNames = names.elements
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-animate-multi-track")) {
         AnimateInspectorHeader(
@@ -162,7 +163,7 @@ internal fun MultiTrackAnimateInspector(controller: DocumentTimelineController, 
             ) {
                 for ((index, ref) in refs.withIndex()) {
                     Link(
-                        text = names[index],
+                        text = names.rows[index],
                         onClick = { controller.selectRow(ref.trackId) },
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("ciacola-animate-multi-track-row-${ref.trackId}"),
@@ -171,4 +172,18 @@ internal fun MultiTrackAnimateInspector(controller: DocumentTimelineController, 
             }
         }
     }
+}
+
+/** The names the Animate tab shows for several selected rows: one per row, and their elements. */
+@Immutable
+internal data class MultiTrackNames(val rows: List<String>, val elements: List<String>)
+
+internal fun multiTrackNames(controller: DocumentTimelineController, refs: List<DocumentTimelineTrackRef>): MultiTrackNames {
+    val rows = controller.snapshot.snapshot.tracks.associateBy { it.trackId }
+    val rowNames = refs.map { ref -> rows[ref.trackId]?.label ?: TimelineDisplayNames.humanizeId(ref.referencedNodeId() ?: ref.trackId) }
+    val elementNames = refs.mapNotNull { ref -> ref.referencedNodeId() }.distinct().map { id ->
+        val slideId = (refs.firstOrNull { it.referencedNodeId() == id } as? DocumentTimelineTrackRef.SlideBuildTrack)?.slideId
+        slideId?.let { stageNodeName(controller, it, id) } ?: TimelineDisplayNames.humanizeId(id)
+    }
+    return MultiTrackNames(rowNames, elementNames)
 }

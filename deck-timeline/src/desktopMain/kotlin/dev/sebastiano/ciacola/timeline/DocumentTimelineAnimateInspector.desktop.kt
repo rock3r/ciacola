@@ -782,6 +782,9 @@ private fun SelectedTrackInspectorSection(
     val facts by remember(controller, ref) { derivedStateOf { selectedTrackFacts(controller, ref, plan.nodeId) } }
     val isManualNode = facts.isManualNode
     val nodeName = facts.nodeName
+    // The pane keeps [ref] while a drag changes only its times, so the Start field reads the live
+    // start. Only its cell reads it, so a drag recomposes that cell and nothing else.
+    val liveStartMs by remember(controller, ref) { derivedStateOf { controller.liveTrackRef(ref).barPlan?.startMs ?: plan.startMs } }
 
     if (showHeader) {
         AnimateInspectorHeader(title = facts.header.title, caption = facts.header.caption, tag = "ciacola-animate-track-header")
@@ -837,10 +840,10 @@ private fun SelectedTrackInspectorSection(
                         label = "Start",
                         labelWidth = labelWidth,
                         leading = null,
-                        value = plan.startMs,
+                        value = liveStartMs,
                         tag = "track-start",
                         editTarget = ref.trackId,
-                        onValueChange = { v, g -> controller.dragTrackBarStart(ref, v, useActiveGesture = g) },
+                        onValueChange = { v, g -> controller.dragTrackBarStart(controller.liveTrackRef(ref), v, useActiveGesture = g) },
                         onBeginGesture = { controller.beginGesture("Move start of $nodeName") },
                         onCommitGesture = { controller.commitActiveGesture() },
                         suffix = "ms",
@@ -856,7 +859,7 @@ private fun SelectedTrackInspectorSection(
                     value = plan.durationMs,
                     tag = "track-duration",
                     editTarget = ref.trackId,
-                    onValueChange = { v, g -> controller.resizeTrackBarDuration(ref, v, useActiveGesture = g) },
+                    onValueChange = { v, g -> controller.resizeTrackBarDuration(controller.liveTrackRef(ref), v, useActiveGesture = g) },
                     onBeginGesture = { controller.beginGesture("Resize duration of $nodeName") },
                     onCommitGesture = { controller.commitActiveGesture() },
                     suffix = "ms",

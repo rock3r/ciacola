@@ -51,6 +51,25 @@ class BuildTimingEquivalenceTest {
         assertTrue(DocumentBuildTimingPolicy.equivalent(doc(), doc(childDelayMs = 25)))
     }
 
+    /** [doc] with a dissolve out of its slide, delayed by [delayMs], with [manualMs] for element `a`. */
+    private fun withTransition(delayMs: Int? = null, manualMs: Int? = null, durationMs: Int = 500): DeckDocument {
+        val transition = TransitionSpec(
+            type = TransitionType.Dissolve,
+            delayMs = delayMs,
+            durationMs = durationMs,
+            stagger = manualMs?.let { Stagger(manual = mapOf("a" to it)) },
+        )
+        return doc().let { d -> d.copy(slides = d.slides.map { it.copy(transition = transition) }) }
+    }
+
+    @Test
+    fun `slides that differ only in their transition's start times are equivalent`() {
+        assertTrue(BuildTimingEquivalence.sameIgnoringBuildTiming(withTransition(), withTransition(delayMs = 120, manualMs = 40)))
+        assertTrue(SlideBuildTimingPolicy.equivalent(withTransition().slides[0], withTransition(delayMs = 60).slides[0]))
+        assertFalse(BuildTimingEquivalence.sameIgnoringBuildTiming(withTransition(), withTransition(durationMs = 900)), "the transition's duration")
+        assertFalse(BuildTimingEquivalence.sameIgnoringBuildTiming(doc(), withTransition()), "a new transition")
+    }
+
     @Test
     fun `any other change is not build timing`() {
         assertFalse(BuildTimingEquivalence.sameIgnoringBuildTiming(doc(), doc(title = "Renamed")), "a text edit")

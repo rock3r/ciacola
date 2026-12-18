@@ -6,7 +6,8 @@ import androidx.compose.runtime.SnapshotMutationPolicy
  * Compares documents and slides without the times that start their builds.
  *
  * A drag on a Timeline bar edits the document on every pointer move. It writes the dragged build's
- * own delay, or its step's stagger, phase or auto-advance timing. The Studio chrome on the stage
+ * own delay, or its step's stagger, phase or auto-advance timing. A drag on a transition bar writes
+ * the slide transition's delay, or its stagger offset for one element. The Studio chrome on the stage
  * shows nothing that depends on these times. It composes from a document or slide read in a derived
  * state with [DocumentBuildTimingPolicy] or [SlideBuildTimingPolicy], so a drag does not recompose it.
  *
@@ -36,7 +37,8 @@ object BuildTimingEquivalence {
         for (i in a.nodes.indices) {
             if (!sameIgnoringBuildTiming(a.nodes[i], b.nodes[i])) return false
         }
-        return a.copy(nodes = emptyList(), beats = emptyList()) == b.copy(nodes = emptyList(), beats = emptyList())
+        return a.copy(nodes = emptyList(), beats = emptyList(), transition = a.transition?.withoutTiming()) ==
+            b.copy(nodes = emptyList(), beats = emptyList(), transition = b.transition?.withoutTiming())
     }
 
     /** Whether [a] and [b] differ at most in their builds' delays, here and in their children. */
@@ -60,6 +62,9 @@ object BuildTimingEquivalence {
 
     /** The beat without the values that only time its builds: stagger, phases and auto-advance. */
     private fun BeatSpec.withoutTiming(): BeatSpec = copy(stagger = null, phases = null, autoAdvanceMs = null)
+
+    /** The transition without the values that only time it: its delay, stagger and phases. */
+    private fun TransitionSpec.withoutTiming(): TransitionSpec = copy(delayMs = null, stagger = null, phases = null)
 
     private fun Build.withDelayMs(delayMs: Int?): Build = when (this) {
         is Build.Enter -> copy(delayMs = delayMs)

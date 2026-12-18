@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,10 +127,16 @@ internal fun SharedStepFields(
     }
 
     if (showDelay) {
-        val document = controller.store.document
-        val delays = tracks.map { t ->
-            DocumentTimelineMutationSupport.findNodeOnSlide(document, t.slideId, t.nodeId)?.builds?.getOrNull(t.buildIndex)?.delayMs ?: 0
-        }.distinct()
+        // The builds' own delays, in a derived state that only the Delay row reads: a drag on the
+        // selected bars that changes no delay recomposes nothing here.
+        val delays by remember(controller, tracks) {
+            derivedStateOf {
+                val document = controller.store.document
+                tracks.map { t ->
+                    DocumentTimelineMutationSupport.findNodeOnSlide(document, t.slideId, t.nodeId)?.builds?.getOrNull(t.buildIndex)?.delayMs ?: 0
+                }.distinct()
+            }
+        }
         val delayScrub = rememberNumberScrubLink()
         InspectorRow("Delay", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(delayScrub)) {
             InspectorNumberField(
