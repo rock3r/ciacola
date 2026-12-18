@@ -27,12 +27,14 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -41,7 +43,8 @@ import kotlin.test.assertTrue
  * text toolbar, all in `StageWindowChrome`) shows nothing that depends on that time, so it must not
  * recompose on a move. Before this was the case, the overlay read the live document and the store's
  * revision, and its stage key bindings read the live slide and the open transaction. So each move
- * recomposed the overlay and all of its chrome.
+ * recomposed the overlay and all of its chrome. The first move on a saved deck also changes the
+ * store's sync state, which the chrome read to know whether the deck is read-only.
  */
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeRuntimeApi::class)
 class StageChromeBuildTimingDragRecompositionTest {
@@ -120,15 +123,16 @@ class StageChromeBuildTimingDragRecompositionTest {
         waitForIdle()
         onNodeWithTag("ciacola-doc-stage-selection-outline").assertExists("the selection shows")
 
-        // The first edit marks the saved deck dirty. The chrome reads the sync state (for read-only
-        // decks), so that one edit recomposes it; a drag's later moves are what this test measures.
-        runOnIdle { store.edit("Move animation start") { doc(manualMs = 5) } }
+        // The first move marks the saved deck unsaved. The chrome asks whether the deck is read-only,
+        // which the store works out from its sync state, so that move is measured too.
+        assertEquals(SyncState.Saved, store.sync, "the deck starts saved")
         val staggerMoves = (1..DRAG_MOVES).map { step ->
             scopesDuring(counter) { store.edit("Move animation start") { doc(manualMs = step * 25) } }
         }
         val delayMoves = (1..DRAG_MOVES).map { step ->
             scopesDuring(counter) { store.edit("Move animation start") { doc(manualMs = DRAG_MOVES * 25, delayMs = step * 25) } }
         }
+        assertEquals(SyncState.Dirty, store.sync, "the moves marked the deck unsaved")
         println("Stage chrome scopes per move: stagger $staggerMoves, delay $delayMoves")
         (staggerMoves + delayMoves).forEachIndexed { move, scopes ->
             assertTrue(scopes <= MAX_SCOPES_PER_MOVE, "move ${move + 1} entered $scopes scopes, more than $MAX_SCOPES_PER_MOVE")

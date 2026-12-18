@@ -33,6 +33,13 @@ internal class StageChromeReads(controller: DocumentElementInspectorController) 
 
     /** Whether `Esc` has something to end ([hasSomethingToCancel]). It reads the open transaction. */
     val hasSomethingToCancel: State<Boolean> = derivedStateOf { controller.hasSomethingToCancel() }
+
+    /**
+     * Whether the deck is read-only ([dev.sebastiano.ciacola.document.DeckDocumentStore.isReadOnly]).
+     * The store works this out from its sync state, and the first edit on a saved deck moves that
+     * state from saved to unsaved. The answer stays the same, so the chrome must not recompose.
+     */
+    val isReadOnly: State<Boolean> = derivedStateOf { controller.store.isReadOnly }
 }
 
 /** The active slide for the stage chrome, kept while only build timing changes. Never read a time from it. */
@@ -40,3 +47,6 @@ internal fun DocumentElementInspectorController.chromeSlide(): SlideSpec? = stag
 
 /** The live document for the stage chrome, kept while only build timing changes. Never read a time from it. */
 internal fun DocumentElementInspectorController.chromeDocument(): DeckDocument = stageChromeReads.document.value
+
+/** Whether the deck is read-only, for the stage chrome: it changes only when the answer changes, not on every sync state change. */
+internal fun DocumentElementInspectorController.chromeIsReadOnly(): Boolean = stageChromeReads.isReadOnly.value
