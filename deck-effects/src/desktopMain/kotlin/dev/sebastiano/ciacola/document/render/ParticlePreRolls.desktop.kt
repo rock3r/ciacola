@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
 import dev.sebastiano.ciacola.sim.ParticleSimulation
 import dev.sebastiano.ciacola.sim.SimConfig
 import dev.sebastiano.ciacola.sim.SimPreRoll
@@ -22,6 +23,48 @@ internal actual fun keepParticlePreRoll(key: Any, preRoll: SimPreRoll) = Particl
 
 internal actual fun findParticlePreRoll(key: Any?, schedule: SimSchedule, preRollTick: Long): ParticlePreRollTask? =
     ParticlePreRolls.find(key, schedule, preRollTick)
+
+internal actual fun noteParticlePreRoll(systemId: String, source: ParticlePreRollSource) =
+    ParticlePreRollStats.record(systemId) { it.copy(ready = it.ready + (source to (it.ready[source] ?: 0) + 1)) }
+
+internal actual fun noteParticlePreRollFramesSkipped(systemId: String, frames: Int, waitedMs: Long) {
+    // Only the node id: never slide text.
+    CiacolaLoggers.Effects.debug(
+        "Particle system {} drew {} frames without particles ({} ms) while its pre-warm ran in the background",
+        systemId,
+        frames,
+        waitedMs,
+    )
+    ParticlePreRollStats.record(systemId) { it.copy(framesSkipped = it.framesSkipped + frames) }
+}
+
+/**
+ * Counts, per particle system (node id), how its pre-roll became ready and how many live frames it
+ * skipped while waiting for one. Read by tests and diagnostics; [reset] starts a new count.
+ */
+object ParticlePreRollStats {
+    /** One system's counts. */
+    data class Counts(val ready: Map<ParticlePreRollSource, Int> = emptyMap(), val framesSkipped: Int = 0) {
+        fun readyFrom(source: ParticlePreRollSource): Int = ready[source] ?: 0
+    }
+
+    private val counts = HashMap<String, Counts>()
+
+    @Synchronized
+    internal fun record(systemId: String, change: (Counts) -> Counts) {
+        counts[systemId] = change(counts[systemId] ?: Counts())
+    }
+
+    /** The counts since the last [reset]. */
+    @Synchronized
+    fun snapshot(): Map<String, Counts> = counts.toMap()
+
+    @Synchronized
+    fun reset() = counts.clear()
+
+    /** Background pre-rolls queued or running now. */
+    val pendingBackground: Int get() = ParticlePreRolls.pending
+}
 
 /**
  * Computes particle pre-rolls on one low-priority background thread, newest request first (the
@@ -64,6 +107,9 @@ internal object ParticlePreRolls {
         executor.execute(task)
         return task
     }
+
+    /** Background pre-rolls queued or running now. */
+    val pending: Int get() = executor.queue.size + executor.activeCount
 
     @Synchronized
     fun keep(key: Any, preRoll: SimPreRoll) {

@@ -52,6 +52,7 @@ import dev.sebastiano.ciacola.theme.LocalAmbientLoopsPaused
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 
 /**
  * Simulation and beat clock of one particles node, retained per render session so stepping
@@ -75,8 +76,17 @@ internal class ParticleRuntime(
      * with other render sessions (see [requestParticlePreRoll]); `null` to never share it.
      */
     val preRollKey: Any? = null,
+    /** The node id, for diagnostics only (see [noteParticlePreRoll]). */
+    val systemId: String = "",
 ) {
     private var preRollTask: ParticlePreRollTask? = null
+
+    /** `true` once this runtime started background work for its pre-roll. */
+    private var startedBackground = false
+
+    /** Live frames drawn without particles while the pre-roll ran, and when the first one was. */
+    private var framesSkipped = 0
+    private var firstSkip: TimeSource.Monotonic.ValueTimeMark? = null
 
     /**
      * The simulation state at slide time [slideMs], [clock] having just been updated to it.
@@ -91,10 +101,16 @@ internal class ParticleRuntime(
     fun stateAtSlideMs(slideMs: Double, deferPreRoll: Boolean = false): SimState? {
         updateSchedule()
         val ready = simulation.isPreRollReady || usePreRoll(start = deferPreRoll, wait = deferPreRoll)
-        if (!ready && deferPreRoll) return null
+        if (!ready && deferPreRoll) {
+            if (framesSkipped++ == 0) firstSkip = TimeSource.Monotonic.markNow()
+            return null
+        }
         val state = simulation.stateAtMs(appearance.localMs(clock, slideMs))
-        // Simulated here: keep it for the next session that shows this system live.
-        if (!ready && preRollKey != null) simulation.preRoll()?.let { keepParticlePreRoll(preRollKey, it) }
+        if (!ready) {
+            notePreRollReady(ParticlePreRollSource.UiThread)
+            // Simulated here: keep it for the next session that shows this system live.
+            if (preRollKey != null) simulation.preRoll()?.let { keepParticlePreRoll(preRollKey, it) }
+        }
         return state
     }
 
@@ -124,7 +140,12 @@ internal class ParticleRuntime(
         val schedule = sim.schedule
         val task = preRollTask?.takeIf { it.schedule.agreesBefore(schedule, sim.preRollTick) }
             ?: findParticlePreRoll(preRollKey, schedule, sim.preRollTick)
-            ?: if (start) requestParticlePreRoll(preRollKey, sim.config, schedule, sim.preRollTick) else return false
+            ?: if (start) {
+                startedBackground = true
+                requestParticlePreRoll(preRollKey, sim.config, schedule, sim.preRollTick)
+            } else {
+                return false
+            }
         preRollTask = task
         if (!task.isDone) {
             if (!wait || waitedFor === task) return false
@@ -133,8 +154,18 @@ internal class ParticleRuntime(
         }
         val result = task.result ?: return true
         // A matching schedule makes the adoption succeed; if it still fails, simulate here.
-        sim.adoptPreRoll(result)
+        if (sim.adoptPreRoll(result)) {
+            notePreRollReady(if (startedBackground) ParticlePreRollSource.Background else ParticlePreRollSource.Cache)
+        }
         return true
+    }
+
+    private fun notePreRollReady(source: ParticlePreRollSource) {
+        noteParticlePreRoll(systemId, source)
+        if (framesSkipped > 0) {
+            noteParticlePreRollFramesSkipped(systemId, framesSkipped, firstSkip?.elapsedNow()?.inWholeMilliseconds ?: 0L)
+            framesSkipped = 0
+        }
     }
 
     private companion object {
@@ -505,7 +536,7 @@ private fun obtainRuntime(
     // canonical; new beat or still timings need a new clock.
     val timings = payload.beatMs to payload.stillMs
     val clock = current?.takeIf { it.clockTimings == timings }?.clock ?: ParticlesSimMapping.clock(payload)
-    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings, physics, appearance, preRollKey)
+    val runtime = ParticleRuntime(configKey, ParticleSimulation(config), clock, events, config.preRollMs, timings, physics, appearance, preRollKey, rawNode.id)
     val holder = session.getOrPutRetained(retainKey) { ParticleRuntimeHolder() }
     holder.runtime = runtime
     holder.builds = rawNode.builds

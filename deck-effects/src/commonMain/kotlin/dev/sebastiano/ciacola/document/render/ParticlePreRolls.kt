@@ -38,3 +38,24 @@ internal expect fun findParticlePreRoll(key: Any?, schedule: SimSchedule, preRol
  * matching pre-roll is kept already, so that a later live arrival of the same system finds it.
  */
 internal expect fun keepParticlePreRoll(key: Any, preRoll: SimPreRoll)
+
+/** How one particle system's pre-roll became ready in one render session, for diagnostics. */
+enum class ParticlePreRollSource {
+    /** A finished pre-roll that another session computed or kept: nothing was simulated, no frame was skipped. */
+    Cache,
+
+    /** This session started the background work. */
+    Background,
+
+    /** This session simulated the pre-roll on the UI thread (a still, an export, a seek). */
+    UiThread,
+}
+
+/** Records that [systemId]'s pre-roll became ready from [source]. [systemId] is the node id. */
+internal expect fun noteParticlePreRoll(systemId: String, source: ParticlePreRollSource)
+
+/**
+ * Records that live playback drew [systemId] (the node id) for [frames] frames without particles
+ * over [waitedMs] while its pre-roll ran in the background. Logged at debug level.
+ */
+internal expect fun noteParticlePreRollFramesSkipped(systemId: String, frames: Int, waitedMs: Long)
