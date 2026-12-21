@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runComposeUiTest
@@ -240,6 +242,88 @@ class ProductionKeyboardPolicyTest {
             waitForIdle()
             assertEquals(1, overviewOpenedCount, "Second Esc after leaving capture should open Overview")
         }
+
+    @Test
+    fun presentingKeysStepTheDeckOverAFocusedSpecimen_untilEnterGivesAKeyboardSpecimenTheKeys() = runComposeUiTest {
+        var buttonClicks = 0
+        var fieldText by mutableStateOf("hi")
+        val registry = deckSpecimens {
+            specimen("kb.form") {
+                content {
+                    BasicTextField(fieldText, onValueChange = { fieldText = it }, modifier = Modifier.testTag("spec-field"))
+                }
+            }
+            specimen("ptr.form") {
+                content { Box(Modifier.fillMaxSize().clickable { buttonClicks++ }.testTag("ptr-button")) }
+            }
+        }
+        fun specimenNode(id: String, x: Double, interactive: String, ref: String) = NodeSpec(
+            id = id,
+            frame = FrameSpec(x, 100.0, 400.0, 300.0),
+            interactive = interactive,
+            specimen = SpecimenPayload(ref = ref),
+        )
+        val doc = DeckDocument(
+            id = "kb-specimens",
+            slides = listOf(
+                SlideSpec(
+                    id = "s1",
+                    beats = List(5) { BeatSpec() },
+                    nodes = listOf(
+                        specimenNode("kb-spec", x = 100.0, interactive = "keyboard", ref = "kb.form"),
+                        specimenNode("ptr-spec", x = 700.0, interactive = "pointer", ref = "ptr.form"),
+                    ),
+                ),
+            ),
+        )
+        val controller = DocumentKeyboardCaptureController()
+        val session = RenderSession.forPresent(documentProvider = { doc })
+        val storyboard = buildDocumentStoryboard(
+            session = session,
+            config = DocumentRenderConfig(specimens = registry, keyboardController = controller),
+        )
+        lateinit var animatic: Animatic
+        setContent {
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            Box(
+                Modifier.fillMaxSize().shortcutTestHost().storyNavigationBindings(
+                    animaticProvider = { animatic },
+                    isTextInputActive = { false },
+                    isStudioOpen = { false },
+                    keyboardController = controller,
+                ),
+            ) {
+                Easel(animatic, mode = SceneMode.Preview)
+            }
+        }
+        waitForIdle()
+        fun press(tag: String, key: Key): Int {
+            onNodeWithTag(tag).performKeyInput { pressKey(key) }
+            waitForIdle()
+            return animatic.targetIndex.frameIndex
+        }
+
+        onNodeWithTag("ptr-button").requestFocus()
+        waitForIdle()
+        assertEquals(1, press("ptr-button", Key.DirectionRight))
+        assertEquals(2, press("ptr-button", Key.Spacebar), "Space steps the deck")
+        assertEquals(1, press("ptr-button", Key.Backspace))
+        assertEquals(0, buttonClicks, "and never presses a button inside a specimen")
+
+        onNodeWithTag("spec-field").requestFocus()
+        waitForIdle()
+        assertEquals(2, press("spec-field", Key.DirectionRight), "focus alone does not capture the keyboard")
+        assertEquals(2, press("spec-field", Key.Enter), "Enter on a keyboard specimen does not step")
+        assertTrue(controller.isCaptured, "it gives the specimen the keyboard")
+        assertEquals(2, press("spec-field", Key.DirectionLeft), "a captured specimen keeps the arrows")
+        onNodeWithTag("spec-field").performTextInput("!")
+        waitForIdle()
+        assertTrue("!" in fieldText, "and gets the typing: $fieldText")
+
+        assertEquals(2, press("spec-field", Key.Escape))
+        assertFalse(controller.isCaptured, "Esc gives the keys back to the deck")
+        assertEquals(3, press("spec-field", Key.DirectionRight))
+    }
 
     @Test
     fun overviewPerThumbnailStoryboard_isolatesEachThumbnailIntoOwnStillRenderSession() = runComposeUiTest {

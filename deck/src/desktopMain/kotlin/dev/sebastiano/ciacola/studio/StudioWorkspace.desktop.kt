@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
@@ -170,7 +172,9 @@ class StudioWorkspaceController(
         set(value) {
             value?.onDockInMainWindow = ::dockTimelineInMainWindow
             // The docked Issues tab's focus covers its header (the tab strip and Collapse), so Esc closes it from there.
-            value?.onAlternateBottomFocusChanged = { issuesDockHasFocus = it }
+            value?.alternateBottomModifier = Modifier
+                .onFocusChanged { issuesDockHasFocus = it.hasFocus }
+                .closeFocusedSurfaceOnEscape(this)
             timelineWindowState = value
         }
     var currentSlideIndexProvider: () -> Int = { timelineController.currentPresentedSceneIndex }
