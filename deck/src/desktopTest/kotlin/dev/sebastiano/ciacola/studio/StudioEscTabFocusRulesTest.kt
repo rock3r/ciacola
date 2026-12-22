@@ -66,6 +66,7 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineSelection
+import dev.sebastiano.ciacola.timeline.DocumentTimelineTrackRef
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -702,6 +703,36 @@ class StudioEscTabFocusRulesTest {
                 escape(KeyEventType.KeyUp)
             }
         }
+    }
+
+    @Test
+    fun `a held Esc in the Layers list clears the selection and keeps the open loop timeline`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        val timeline = workspace.timelineController
+        val element = workspace.elementController
+        val node = workspace.store.document.slides.first().nodes.first()
+        val loop = timeline.snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.LoopTrackBar>().first()
+        runOnIdle {
+            timeline.enterLoopSubComp(loop.loopId)
+            element.selectNode(node.id)
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-layers-list", useUnmergedTree = true).requestFocus()
+        waitForIdle()
+        assertTrue("ciacola-doc-layers-list" in focusedTags(), "precondition: the Layers list has focus: ${focusedTags()}")
+        assertEquals(node.id, element.selectedNodeId, "precondition: an element is selected")
+        assertEquals(loop.loopId, timeline.activeSubCompLoopId, "precondition: a loop timeline is open")
+
+        // One physical press, held: the key-down, the auto-repeats, then the key-up.
+        escape(KeyEventType.KeyDown)
+        assertEquals(null, element.selectedNodeId, "Esc clears the selected element first")
+        repeat(3) { escape(KeyEventType.KeyDown) }
+        assertEquals(loop.loopId, timeline.activeSubCompLoopId, "the held Esc keeps the loop timeline open")
+        escape(KeyEventType.KeyUp)
+
+        escape(KeyEventType.KeyDown)
+        assertEquals(null, timeline.activeSubCompLoopId, "a second press leaves the loop timeline")
+        escape(KeyEventType.KeyUp)
     }
 
     /**
