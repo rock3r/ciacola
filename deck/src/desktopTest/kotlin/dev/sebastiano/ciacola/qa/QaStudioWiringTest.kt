@@ -103,7 +103,12 @@ class QaStudioWiringTest {
 
     private class Shown(val workspace: StudioWorkspaceController, val animatic: Animatic)
 
-    private fun ComposeUiTest.showSharedWiring(): Shown {
+    /**
+     * Shows one window's content over the shared wiring: the Presenter dashboard, or a stand-in for
+     * the Story window. Never both: the dashboard takes back focus lost inside its own scene, and in
+     * the app the two are separate windows.
+     */
+    private fun ComposeUiTest.showSharedWiring(presenter: Boolean): Shown {
         val store = createLoadedTestDeckStore()
         val timelineController = DocumentTimelineController(store = store)
         val elementController = DocumentElementInspectorController(store = store)
@@ -139,10 +144,13 @@ class QaStudioWiringTest {
                 nextPreviewStoryboardProvider = null,
             )
             val storyKeys = rememberStoryShortcutBindings(workspace, presenterWindow, { animatic }, rememberCoroutineScope())
-            Box(Modifier.size(100.dp, 40.dp).shortcutTestHost().then(storyKeys)) {
-                Box(Modifier.size(100.dp, 40.dp).testTag(STORY).focusable())
+            if (presenter) {
+                Box(Modifier.size(1120.dp, 680.dp).shortcutTestHost()) { presenterWindow.Content() }
+            } else {
+                Box(Modifier.size(100.dp, 40.dp).shortcutTestHost().then(storyKeys)) {
+                    Box(Modifier.size(100.dp, 40.dp).testTag(STORY).focusable())
+                }
             }
-            Box(Modifier.size(1120.dp, 680.dp).shortcutTestHost()) { presenterWindow.Content() }
         }
         waitForIdle()
         return Shown(workspace, animatic)
@@ -150,7 +158,7 @@ class QaStudioWiringTest {
 
     @Test
     fun escInThePresenterWindowStopsPresenting() = runComposeUiTest {
-        val workspace = showSharedWiring().workspace
+        val workspace = showSharedWiring(presenter = true).workspace
         runOnIdle { workspace.switchMode(StudioMode.Present) }
         waitForIdle()
 
@@ -162,7 +170,7 @@ class QaStudioWiringTest {
 
     @Test
     fun theStoryWindowStepsSlidesInEditMode() = runComposeUiTest {
-        val shown = showSharedWiring()
+        val shown = showSharedWiring(presenter = false)
         assertTrue(shown.workspace.isStudioOpen, "precondition: the docked timeline opens Studio")
         onNodeWithTag(STORY).requestFocus()
         waitForIdle()
