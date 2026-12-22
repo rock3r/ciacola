@@ -28,7 +28,8 @@ import dev.sebastiano.ciacola.document.TransitionSpec
  * Leaf nodes go one step further. A drag on a Timeline bar writes a beat's stagger or phase timing
  * on every pointer move, or a slide transition's delay or stagger offset, so the slide and the
  * document change outside their nodes too. A leaf reads timing only through its [NodeEvalCache],
- * which keeps the real context, so its composition does not need the new timing. [normalize] also
+ * which keeps the real context, or from the segment plan, which [timingStableContext] keeps. So its
+ * composition does not need the new timing from the slide or document. [normalize] also
  * stores a document and slide that stay the same object while only nodes and timing change, in
  * [DocumentNodeRenderContext.leafDocument] and [DocumentNodeRenderContext.leafSlide].
  * [segmentStableLeafContext] and [timingStableContext] compose the leaf with them. Both also drop

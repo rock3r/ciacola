@@ -180,7 +180,8 @@ class BuildTimingDragNodeRecompositionTest {
         return copy(slides = listOf(first.copy(beats = beats, nodes = first.nodes + image)) + slides.drop(1))
     }
 
-    private class Counted(
+    /** A stage that counts what composes. Other tests of timing drags use it too. */
+    internal class Counted(
         initial: DeckDocument,
         index: Storyboard.Index,
         config: DocumentRenderConfig = DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFontsDirPath()),
@@ -497,6 +498,14 @@ class BuildTimingDragNodeRecompositionTest {
             assertNotEquals(stable(still), stable(byCharacter), "a new text delivery reaches the node")
         }
         assertEquals(250, DocumentStableRenderInputs().normalize(timed).incomingTransition?.delayMs, "evaluation keeps the real times")
+    }
+
+    @Test
+    fun `a new plan for the playing segment reaches a node that skips other timing edits`() {
+        val base = ctxOf(doc())
+        val retimed = base.copy(segmentPlan = SegmentPlan(tracks = emptyList(), segmentMs = 300))
+        assertEquals(base.timingStableContext(), base.copy(heldLoopProvider = { null }).timingStableContext())
+        assertNotEquals(base.timingStableContext(), retimed.timingStableContext())
     }
 
     @Test
