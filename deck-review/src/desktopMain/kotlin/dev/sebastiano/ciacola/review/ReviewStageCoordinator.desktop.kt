@@ -732,10 +732,21 @@ private fun ReviewStageLayer(
                 false
             }
             .pointerInput(coordinator) {
-                // Initial pass, nothing consumed: children still receive the press.
+                // Nothing is consumed here: children still receive the press.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (!coordinator.stageHasFocus && coordinator.claimFocusOnPressProvider()) {
+                        runCatching { coordinator.stageFocusRequester.requestFocus() }
+                    }
+                    // A press that nothing consumes (an empty part of the slide) also reaches the slide
+                    // surface around the stage, which takes the keyboard for itself in the Main pass. Take
+                    // it back at the end of this same press event, and only from there: a popup or editor
+                    // that the press opens takes focus later, and so does anything the user moves it to.
+                    val heldFocus = coordinator.stageHasFocus
+                    awaitPointerEvent(PointerEventPass.Final)
+                    if (heldFocus && !coordinator.stageHasFocus &&
+                        !coordinator.isAudiencePresentingProvider() && coordinator.claimFocusOnPressProvider()
+                    ) {
                         runCatching { coordinator.stageFocusRequester.requestFocus() }
                     }
                 }

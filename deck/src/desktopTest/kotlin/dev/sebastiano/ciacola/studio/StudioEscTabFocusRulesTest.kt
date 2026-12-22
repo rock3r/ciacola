@@ -345,7 +345,7 @@ class StudioEscTabFocusRulesTest {
             assertEquals(stage, focusedTags().firstOrNull())
         }
 
-    /** Puts the keyboard on the slide surface around the stage, as a click on an empty part of the slide does. */
+    /** Puts the keyboard on the slide surface around the stage, which shows no focus. */
     private fun ComposeUiTest.focusSlideSurface(studio: Studio) {
         runOnIdle { studio.slideSurfaceFocus.requestFocus() }
         waitForIdle()
@@ -354,7 +354,7 @@ class StudioEscTabFocusRulesTest {
     }
 
     @Test
-    fun `Esc in the Deck Theme dialog focuses the stage after a click on an empty part of the slide`() = runComposeUiTest {
+    fun `Esc in the Deck Theme dialog focuses the stage when the slide surface had the keyboard`() = runComposeUiTest {
         val studio = showStudio(slideSurface = true)
         focusSlideSurface(studio)
         press(studio.workspace, StudioActions.DeckTheme)
@@ -377,7 +377,7 @@ class StudioEscTabFocusRulesTest {
     }
 
     @Test
-    fun `closing Insights Settings focuses the stage after a click on an empty part of the slide`() = runComposeUiTest {
+    fun `closing Insights Settings focuses the stage when the slide surface had the keyboard`() = runComposeUiTest {
         val studio = showStudio(slideSurface = true)
         focusSlideSurface(studio)
         openAndCloseInsightsSettings(studio.workspace)

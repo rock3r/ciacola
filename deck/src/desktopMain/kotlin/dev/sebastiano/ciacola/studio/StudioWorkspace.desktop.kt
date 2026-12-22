@@ -782,8 +782,8 @@ class StudioWorkspaceController(
     /**
      * Gives the keyboard back where it was when a settings dialog opened. The Studio window keeps its
      * focused control while a modal dialog is open, so a control needs no help here. In every other case
-     * the stage gets the keyboard: the stage had it, or it was on the slide surface around the stage
-     * (where a click on an empty part of the slide leaves it), on a focus fallback, or nowhere.
+     * the stage gets the keyboard: the stage had it, or it was on the slide surface around the stage,
+     * on a focus fallback, or nowhere.
      */
     private fun returnFocusAfterDialog() {
         if (stageGetsFocusAfterDialog) restoreStageFocusSettled()
