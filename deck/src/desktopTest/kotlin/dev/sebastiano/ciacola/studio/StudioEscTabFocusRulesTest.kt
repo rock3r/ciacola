@@ -32,6 +32,7 @@ import androidx.compose.ui.test.KeyInjectionScope
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -289,6 +290,27 @@ class StudioEscTabFocusRulesTest {
         mainClock.advanceTimeBy(500)
         waitForIdle()
         assertTrue(StudioSettingsDialogTags.DECK_THEME in focusedTags(), "the dialog takes focus: ${focusedTags()}")
+    }
+
+    @Test
+    fun `a held Esc that closes a theme colour's picker keeps the Deck Theme dialog open`() = runComposeUiTest {
+        val workspace = showStudio().workspace
+        press(workspace, StudioActions.DeckTheme)
+        onNodeWithTag("ciacola-doc-theme-color-swatch-accent", useUnmergedTree = true).performScrollTo().performClick()
+        waitForIdle()
+
+        // One physical press, held: each event goes to the picker while it is open, then to the dialog.
+        val picker = "design-color-accent-popover"
+        fun pickerIsOpen() = onAllNodesWithTag(picker, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(pickerIsOpen(), "precondition: the picker is open")
+        for (type in List(4) { KeyEventType.KeyDown } + KeyEventType.KeyUp) {
+            if (!pickerIsOpen() && !workspace.themeSheetOpen) break
+            onNodeWithTag(if (pickerIsOpen()) picker else StudioSettingsDialogTags.DECK_THEME, useUnmergedTree = true)
+                .performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
+        assertFalse(pickerIsOpen(), "Esc closes the picker")
+        assertTrue(workspace.themeSheetOpen, "and the held key does not close the dialog under it")
     }
 
     @Test

@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.inspector.design
 
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.FallbackFocusTarget
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
@@ -171,6 +172,7 @@ internal fun ThemeColorSwatchPicker(
             // The popover holds the keyboard when it opens, so Esc reaches it. It is not a Tab stop:
             // it covers the whole popup and draws no focus ring.
             val popoverFocus = remember { FallbackFocusTarget() }
+            val escapeLatch = remember { EscapeHoldLatch() }
             // Jewel's popup container gives the popover the native popup window's rounded corners,
             // border and shadow. A bare Popup opens a square, opaque window whose corners show black
             // around a rounded background.
@@ -180,12 +182,9 @@ internal fun ThemeColorSwatchPicker(
                 popupProperties = PopupProperties(focusable = true),
                 popupPositionProvider = positionProvider,
                 // Esc reverts the colour and closes the popover. Left by hand: the popup treats Esc as a
-                // back press and dismisses itself (committing) before its content would see the key.
-                onPreviewKeyEvent = { ev ->
-                    if (ev.key != Key.Escape) return@PopupContainer false
-                    if (ev.type == KeyEventType.KeyDown) close(revert = true)
-                    true
-                },
+                // back press and dismisses itself (committing) before its content would see the key. It
+                // closes on the key-up, so a held Esc does not close the dialog under it too.
+                onPreviewKeyEvent = { ev -> escapeLatch.closeOnRelease(ev) { close(revert = true) } },
             ) {
                 StudioPopupShortcutRoot {
                     Column(

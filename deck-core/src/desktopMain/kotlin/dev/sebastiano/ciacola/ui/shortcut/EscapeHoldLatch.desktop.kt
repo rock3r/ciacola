@@ -50,6 +50,16 @@ class EscapeHoldLatch(
         return held
     }
 
+    /**
+     * The whole `Esc` handling of a popup whose `Esc` only closes it: runs [onClose] on the key-up and
+     * takes every `Esc` event until then. Returns `false` for any other key.
+     */
+    fun closeOnRelease(event: KeyEvent, onClose: () -> Unit): Boolean {
+        if (event.key != Key.Escape) return false
+        if (!isHeldRepeat(event) && event.type == KeyEventType.KeyDown) latch(onRelease = onClose)
+        return true
+    }
+
     private companion object {
         /** The keymap engine's own `OnceUntilRelease` latch window. */
         const val DEFAULT_EXPIRY_MILLIS = 1_200L
