@@ -3,7 +3,6 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -103,7 +102,7 @@ class LoopSubCompNavigationTest {
     fun `Esc in the timeline leaves the sub-comp`() {
         val (controller, ref) = loopController()
         controller.enterLoopSubComp(ref.loopId)
-        assertTrue(handleTimelineShortcut(controller, Key.Escape, isCommandDown = false, isShiftDown = false, textInputHasFocus = false))
+        assertTrue(controller.cancelInnermost())
         assertNull(controller.activeSubCompLoopId)
     }
 

@@ -1,13 +1,5 @@
 package dev.sebastiano.ciacola.timeline
 
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckStructureEdits
@@ -413,18 +405,4 @@ private fun DocumentTimelineController.selectSlideBuildTrackImpl(
             snapshot.beatHeader(slideId, seekToBeatIfNeeded)?.let { seekToMs(it.startMs) }
         }
     }
-}
-
-internal fun DocumentTimelineController.handleTimelineKeyEventImpl(
-    ev: KeyEvent,
-    textInputHasFocus: Boolean,
-    osName: String,
-): Boolean =
-    ev.type == KeyEventType.KeyDown && !ev.isAltPressed &&
-        handleShortcut(ev.key, isPrimaryTimelineCommandDown(ev, osName), ev.isShiftPressed, textInputHasFocus)
-
-private fun isPrimaryTimelineCommandDown(ev: KeyEvent, osName: String): Boolean {
-    val lower = osName.lowercase()
-    val isMac = "mac" in lower || "darwin" in lower
-    return if (isMac) ev.isMetaPressed && !ev.isCtrlPressed else ev.isCtrlPressed && !ev.isMetaPressed
 }

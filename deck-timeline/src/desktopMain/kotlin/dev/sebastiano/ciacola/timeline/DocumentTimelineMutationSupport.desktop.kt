@@ -1,7 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.Curve
@@ -31,40 +30,6 @@ import kotlin.math.roundToInt
 
 internal const val SEGMENT_PLANNER_DEFAULT_DURATION_MS: Int = 500
 internal const val AUTO_CURRENT_SLIDE_TRACK_THRESHOLD: Int = 80
-
-internal fun handleTimelineShortcut(
-    controller: DocumentTimelineController,
-    key: Key,
-    isCommandDown: Boolean,
-    isShiftDown: Boolean,
-    textInputHasFocus: Boolean,
-): Boolean {
-    if (!isCommandDown && key == Key.Escape) {
-        // A focused text field (e.g. the track filter) handles its own Esc first.
-        if (textInputHasFocus) return false
-        if (controller.cancelActiveGesture()) return true
-        // A play-once preview (a picker's play-on-choose) stops before anything is deselected.
-        if (controller.stopPlayOncePreview()) return true
-        if (controller.activeSubCompLoopId != null) {
-            controller.exitLoopSubComp()
-            return true
-        }
-        if (controller.selection != DocumentTimelineSelection.None) {
-            controller.clearSelection()
-            return true
-        }
-        return false
-    }
-    // Animation Painter: Cmd/Ctrl+Shift+C copies the inspected node's builds, +V pastes them.
-    if (!textInputHasFocus && isCommandDown && isShiftDown && (key == Key.C || key == Key.V)) {
-        return if (key == Key.C) controller.copyBuildsOfInspectedNode() else controller.pasteBuildsOntoInspectedNode() != null
-    }
-    if (!textInputHasFocus && isCommandDown && key == Key.Z) {
-        if (isShiftDown) controller.performRedo() else controller.performUndo()
-        return true
-    }
-    return false
-}
 
 /**
  * Filter scope for tracks & headers shown in the analytical Timeline Studio.

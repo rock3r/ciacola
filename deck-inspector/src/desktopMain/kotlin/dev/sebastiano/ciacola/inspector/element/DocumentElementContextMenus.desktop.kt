@@ -2,16 +2,6 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isAltPressed
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckStructureEdits
@@ -35,7 +25,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 
 /**
- * Clipboard, element/slide authoring, context-menu, and shortcut helpers backing
+ * Clipboard, element/slide authoring, and context-menu helpers backing
  * [DocumentElementArrangeOps].
  */
 internal object DocumentElementAuthoringOps {
@@ -458,46 +448,6 @@ internal object DocumentElementAuthoringOps {
         }
     }
 
-    fun handleShortcut(
-        controller: DocumentElementInspectorController,
-        key: Key,
-        isCtrlPressed: Boolean,
-        isMetaPressed: Boolean,
-        isShiftPressed: Boolean,
-        isAltPressed: Boolean,
-        isStageFocused: Boolean,
-        textInputHasFocus: Boolean,
-        osName: String,
-        onAddAnimation: ((String) -> Unit)?,
-    ): Boolean {
-        if (textInputHasFocus || controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
-        if (!isStageFocused || isAltPressed) return false
-
-        val primaryCmd = isPrimaryCommandDown(isCtrlPressed, isMetaPressed, osName)
-        if (!isCtrlPressed && !isMetaPressed && !isShiftPressed && (key == Key.Delete || key == Key.Backspace)) {
-            return deleteSelectedNodes(controller)
-        }
-        if (primaryCmd && !isShiftPressed) {
-            return when (key) {
-                Key.D -> duplicateSelectedNodes(controller)
-                Key.C -> copySelectedNodes(controller)
-                Key.X -> cutSelectedNodes(controller)
-                Key.V -> pasteNodes(controller)
-                Key.RightBracket -> bringSelectedNodesForward(controller)
-                Key.LeftBracket -> sendSelectedNodesBackward(controller)
-                else -> false
-            }
-        }
-        if (primaryCmd && isShiftPressed && key == Key.A) {
-            val targetId = controller.selectedNodeId ?: return false
-            if (controller.store.isReadOnly) return false
-            val cb = onAddAnimation ?: return false
-            cb(targetId)
-            return true
-        }
-        return false
-    }
-
     fun buildNodeContextMenuEntries(
         controller: DocumentElementInspectorController,
         targetNodeIds: Set<String>,
@@ -673,80 +623,8 @@ internal object DocumentElementAuthoringOps {
         .map { ContextMenuItem(it.label, it.onClick) }
 }
 
-/** Keyboard routing for the Design inspector and stage direct-edit overlay. */
+/** What the selection lets the stage keys do; the keys themselves are keymap bindings ([elementStageBindings]). */
 internal object DocumentElementInspectorKeys {
-
-    private val arrowKeys = setOf(Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown)
-
-    fun handleKeyEvent(
-        controller: DocumentElementInspectorController,
-        ev: KeyEvent,
-        allowInlineEnter: Boolean = false,
-        isStageFocused: Boolean = DocumentElementArrangeOps.hostCallbacksFor(controller)?.isStageFocused?.invoke() ?: false,
-        osName: String = System.getProperty("os.name").orEmpty(),
-        allowNudge: Boolean = true,
-    ): Boolean {
-        if (ev.type == KeyEventType.KeyUp) {
-            if (controller.swallowNextEnterKeyUp && ev.key.isEnterKey()) {
-                controller.swallowNextEnterKeyUp = false
-                return true
-            }
-        }
-        if (allowNudge && handleNudge(controller, ev)) return true
-        val isCommandDown = DocumentElementArrangeOps.isPrimaryCommandDown(ev.isCtrlPressed, ev.isMetaPressed, osName)
-        if (ev.type == KeyEventType.KeyDown && isCommandDown && !ev.isAltPressed && !ev.isShiftPressed && ev.key == Key.A) {
-            if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) return false
-            return controller.selectAllOnCurrentSlide()
-        }
-        if (ev.type != KeyEventType.KeyDown || ev.isAltPressed) return false
-        if (allowInlineEnter &&
-            !ev.isCtrlPressed &&
-            !ev.isMetaPressed &&
-            !ev.isShiftPressed &&
-            ev.key.isEnterKey()
-        ) {
-            if (controller.swallowNextEnterKeyUp) return true
-            if (controller.startInlineEditForSelection()) {
-                controller.swallowNextEnterKeyUp = true
-                return true
-            }
-        }
-        if (DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = ev.key,
-                isCtrlPressed = ev.isCtrlPressed,
-                isMetaPressed = ev.isMetaPressed,
-                isShiftPressed = ev.isShiftPressed,
-                isAltPressed = ev.isAltPressed,
-                isStageFocused = isStageFocused,
-                textInputHasFocus = controller.textInputHasFocus || controller.inlineEditingNodeId != null,
-                osName = osName,
-            )
-        ) {
-            return true
-        }
-        return handleShortcut(controller, ev.key, isCommandDown, ev.isShiftPressed)
-    }
-
-    /**
-     * Arrow keys nudge the selection by `1` stage unit, `Alt`/`Option` or `Shift` by `10`, and
-     * `Alt+Shift` by `25`. Consumes both key-down and key-up so nudging never advances slides.
-     */
-    fun handleNudge(controller: DocumentElementInspectorController, ev: KeyEvent): Boolean {
-        if (ev.key !in arrowKeys) return false
-        if (ev.isMetaPressed || ev.isCtrlPressed) return false
-        if (!canNudge(controller)) return false
-        if (ev.type != KeyEventType.KeyDown) return ev.type == KeyEventType.KeyUp
-        val step = StageArrangeMath.nudgeStep(isAltPressed = ev.isAltPressed, isShiftPressed = ev.isShiftPressed)
-        val (dx, dy) = when (ev.key) {
-            Key.DirectionLeft -> -step to 0.0
-            Key.DirectionRight -> step to 0.0
-            Key.DirectionUp -> 0.0 to -step
-            else -> 0.0 to step
-        }
-        controller.nudgeSelectedNodes(dx, dy)
-        return true
-    }
 
     /**
      * The one selected text element that Enter would edit in place, present on this build, or `null`
@@ -772,40 +650,6 @@ internal object DocumentElementInspectorKeys {
         if (controller.selectedNodeIds.isEmpty() || controller.store.isReadOnly) return false
         // Nothing positionable is selected on this build: leave the arrows to slide navigation.
         return DocumentElementArrangeOps.presentTargetIds(controller).any { !DocumentElementArrangeOps.isFlowChild(controller, it) }
-    }
-
-    fun handleShortcut(
-        controller: DocumentElementInspectorController,
-        key: Key,
-        isCommandDown: Boolean,
-        isShiftDown: Boolean,
-    ): Boolean {
-        if (!isCommandDown && key == Key.Escape) {
-            // Esc outside the stage editor saves its text; only the editor's own Esc or Cancel discards.
-            if (controller.inlineEditingNodeId != null) {
-                controller.saveInlineTextEdit()
-                return true
-            }
-            if (controller.cancelGesture()) return true
-            if (controller.dragPreviewNodeId != null) {
-                controller.cancelStageDragPreview()
-                return true
-            }
-            if (controller.selectedNodeId != null) {
-                controller.selectNode(null)
-                return true
-            }
-            return false
-        }
-        if (isCommandDown && key == Key.Z) {
-            if (controller.textInputHasFocus || controller.inlineEditingNodeId != null) {
-                // Keep local ⌘Z inside focused text input.
-                return false
-            }
-            if (isShiftDown) controller.performRedo() else controller.performUndo()
-            return true
-        }
-        return false
     }
 }
 

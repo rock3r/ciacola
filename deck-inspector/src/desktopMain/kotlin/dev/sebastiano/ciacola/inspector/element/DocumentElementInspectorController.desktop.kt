@@ -7,8 +7,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
@@ -1059,29 +1057,6 @@ class DocumentElementInspectorController(
         textInputHasFocus = false
     }
 
-    /**
-     * Routes keyboard shortcuts while respecting focus discipline (see [DocumentElementInspectorKeys]):
-     * arrow nudging (`1` / `Alt` or `Shift` `10` / `Alt+Shift` `25` stage units), `Cmd+A`, `Esc`,
-     * and `⌘Z` / `⇧⌘Z` (never intercepted while a text input has focus).
-     *
-     * With [externalInputActive] (a focused authoring text field or a
-     * keyboard-captured interactive specimen) arrows, `⌘A` and every other shortcut are yielded.
-     */
-    fun handleKeyEvent(ev: KeyEvent, externalInputActive: Boolean = false, allowInlineEnter: Boolean = false): Boolean =
-        if (externalInputActive) false else DocumentElementInspectorKeys.handleKeyEvent(this, ev, allowInlineEnter)
-
-    /** Alias of [handleKeyEvent] for stage-level key routing. */
-    fun handleStageKeyEvent(ev: KeyEvent): Boolean = handleKeyEvent(ev)
-
-    /** Arrow-key nudging of the selection; consumes the key so nudging never advances slides. */
-    fun handleStageNudgeKeyEvent(ev: KeyEvent): Boolean = DocumentElementInspectorKeys.handleNudge(this, ev)
-
     /** Whether the arrow keys nudge the selection (see [DocumentElementInspectorKeys.canNudge]). */
     fun canNudgeSelection(): Boolean = DocumentElementInspectorKeys.canNudge(this)
-
-    fun handleShortcut(
-        key: Key,
-        isCommandDown: Boolean = false,
-        isShiftDown: Boolean = false,
-    ): Boolean = DocumentElementInspectorKeys.handleShortcut(this, key, isCommandDown, isShiftDown)
 }

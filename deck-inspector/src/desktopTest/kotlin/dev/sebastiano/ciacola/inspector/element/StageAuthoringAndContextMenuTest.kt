@@ -8,7 +8,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.MouseButton
@@ -47,7 +46,6 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -98,129 +96,6 @@ class StageAuthoringAndContextMenuTest {
     )
 
     @Test
-    fun arrangeShortcutsRequireStageFocusAndRespectOsModifiersAndTextInput() {
-        val store = DeckDocumentStore(twoSlideDoc(), initialLoad = DeckLoadState.Loaded)
-        val controller = DocumentElementInspectorController(store)
-        controller.selectLocation("s1", 0)
-        controller.selectNode("headline")
-
-        // When stage is NOT focused, Delete/Backspace/Duplicate/Copy/Z-order are ignored.
-        assertFalse(
-            DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = Key.Delete,
-                isStageFocused = false,
-            ),
-        )
-        assertEquals(2, store.document.slides[0].nodes.size)
-
-        // When textInputHasFocus is true, Delete/Cmd+D are ignored.
-        assertFalse(
-            DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = Key.Delete,
-                isStageFocused = true,
-                textInputHasFocus = true,
-            ),
-        )
-        assertFalse(
-            DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = Key.D,
-                isCtrlPressed = true,
-                isStageFocused = true,
-                textInputHasFocus = true,
-                osName = "Linux",
-            ),
-        )
-
-        // OS-aware chord check: Meta+D on Linux does not trigger; Ctrl+D on Linux does; Meta+D on macOS does.
-        assertFalse(
-            DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = Key.D,
-                isCtrlPressed = false,
-                isMetaPressed = true,
-                isStageFocused = true,
-                osName = "Linux",
-            ),
-        )
-        assertTrue(
-            DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = Key.D,
-                isCtrlPressed = true,
-                isMetaPressed = false,
-                isStageFocused = true,
-                osName = "Linux",
-            ),
-        )
-        assertEquals(3, store.document.slides[0].nodes.size)
-        val dupId = controller.selectedNodeId!!
-        assertNotEquals("headline", dupId)
-
-        // macOS Meta+D duplicates with Meta.
-        assertTrue(
-            DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = Key.D,
-                isCtrlPressed = false,
-                isMetaPressed = true,
-                isStageFocused = true,
-                osName = "Mac OS X",
-            ),
-        )
-        assertEquals(4, store.document.slides[0].nodes.size)
-
-        // Delete & Backspace remove selected nodes cleanly.
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.Backspace, isStageFocused = true))
-        assertEquals(3, store.document.slides[0].nodes.size)
-        controller.selectNode(dupId)
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.Delete, isStageFocused = true))
-        assertEquals(2, store.document.slides[0].nodes.size)
-
-        // Copy + Paste onto another slide.
-        controller.selectNode("headline")
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.C, isCtrlPressed = true, isStageFocused = true, osName = "Linux"))
-        controller.selectLocation("s2", 0)
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.V, isCtrlPressed = true, isStageFocused = true, osName = "Linux"))
-        assertEquals(1, store.document.slides[1].nodes.size)
-        assertNotEquals("headline", store.document.slides[1].nodes[0].id)
-
-        // Cut removes from source and pastes back.
-        controller.selectLocation("s1", 0)
-        controller.selectNode("card")
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.X, isCtrlPressed = true, isStageFocused = true, osName = "Linux"))
-        assertEquals(1, store.document.slides[0].nodes.size)
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.V, isCtrlPressed = true, isStageFocused = true, osName = "Linux"))
-        assertEquals(2, store.document.slides[0].nodes.size)
-
-        // Bring forward / Send backward via Ctrl+] / Ctrl+[.
-        controller.selectNode("headline")
-        assertEquals(0, store.document.slides[0].nodes.indexOfFirst { it.id == "headline" })
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.RightBracket, isCtrlPressed = true, isStageFocused = true, osName = "Linux"))
-        assertEquals(1, store.document.slides[0].nodes.indexOfFirst { it.id == "headline" })
-        assertTrue(DocumentElementArrangeOps.handleShortcut(controller, Key.LeftBracket, isCtrlPressed = true, isStageFocused = true, osName = "Linux"))
-        assertEquals(0, store.document.slides[0].nodes.indexOfFirst { it.id == "headline" })
-
-        // Ctrl/Cmd+Shift+A triggers onAddAnimation.
-        var addAnimTarget: String? = null
-        assertTrue(
-            DocumentElementArrangeOps.handleShortcut(
-                controller = controller,
-                key = Key.A,
-                isCtrlPressed = false,
-                isMetaPressed = true,
-                isShiftPressed = true,
-                isStageFocused = true,
-                osName = "Mac OS X",
-                onAddAnimation = { addAnimTarget = it },
-            ),
-        )
-        assertEquals("headline", addAnimTarget)
-    }
-
-    @Test
     fun stageContextMenuCoversElementsAndEmptyCanvas() = runComposeUiTest {
         val store = DeckDocumentStore(twoSlideDoc(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentElementInspectorController(store)
@@ -232,7 +107,6 @@ class StageAuthoringAndContextMenuTest {
         DocumentElementArrangeOps.registerHostCallbacks(
             controller,
             StageHostCallbacks(
-                isStageFocused = { true },
                 onAddAnimation = { addAnimId = it },
                 onInsertSlide = { insertSlideCalls++ },
                 onPickImageAsset = {

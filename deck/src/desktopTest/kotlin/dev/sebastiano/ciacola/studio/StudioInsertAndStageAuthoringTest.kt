@@ -944,7 +944,6 @@ class StudioInsertAndStageAuthoringTest {
         DocumentElementArrangeOps.registerHostCallbacks(
             controller,
             StageHostCallbacks(
-                isStageFocused = { true },
                 onAddAnimation = {},
                 onInsertSlide = {},
             ),

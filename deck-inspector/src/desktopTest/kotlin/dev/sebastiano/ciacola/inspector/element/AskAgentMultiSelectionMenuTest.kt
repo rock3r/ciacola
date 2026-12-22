@@ -119,7 +119,7 @@ class AskAgentMultiSelectionMenuTest {
         val requester = RecordingRequester()
         DocumentElementArrangeOps.registerHostCallbacks(
             controller,
-            StageHostCallbacks(isStageFocused = { true }, onAskAgent = requester),
+            StageHostCallbacks(onAskAgent = requester),
         )
         val stageFocus = FocusRequester()
         try {

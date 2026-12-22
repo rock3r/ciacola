@@ -7,8 +7,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
@@ -1082,17 +1080,4 @@ class DocumentTimelineController(
         buildIndex: Int,
         targetBeat: Int? = null,
     ): Boolean = duplicateBuildImpl(slideId, nodeId, buildIndex, targetBeat)
-
-    fun handleKeyEvent(
-        ev: KeyEvent,
-        textInputHasFocus: Boolean = false,
-        osName: String = System.getProperty("os.name").orEmpty(),
-    ): Boolean = handleTimelineKeyEventImpl(ev, textInputHasFocus, osName)
-
-    fun handleShortcut(
-        key: Key,
-        isCommandDown: Boolean = false,
-        isShiftDown: Boolean = false,
-        textInputHasFocus: Boolean = false,
-    ): Boolean = handleTimelineShortcut(this, key, isCommandDown, isShiftDown, textInputHasFocus)
 }

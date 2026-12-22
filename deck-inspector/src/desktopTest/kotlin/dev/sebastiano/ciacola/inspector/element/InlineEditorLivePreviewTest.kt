@@ -342,7 +342,7 @@ class InlineEditorLivePreviewTest {
         val (store, c) = editing(RichTextValue.Plain("Hello"))
         c.previewInlineTextEdits(listOf(TextRangeEdit(start = 5, removedLength = 0, insertedText = "!")), "Hello!")
 
-        assertTrue(c.handleShortcut(Key.Escape))
+        assertTrue(c.cancelInnermost())
 
         assertNull(c.inlineEditingNodeId)
         assertEquals("Hello!", text(store), "only the editor's own Esc or Cancel discards")

@@ -3,7 +3,6 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -347,7 +346,7 @@ class DocumentTimelineAndStaggerTest {
         assertTrue(controller.beginGesture("Resize card-a"))
         assertTrue(controller.resizeTrackBarDuration(cardARef, 720, useActiveGesture = true))
         assertEquals(720, (store.document.slides[0].nodes.first { it.id == "card-a" }.builds[0] as Build.Enter).durationMs)
-        assertTrue(controller.handleShortcut(Key.Escape))
+        assertTrue(controller.cancelInnermost())
         assertEquals(initialDoc, store.document)
         assertFalse(store.canUndo)
 

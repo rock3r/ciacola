@@ -58,6 +58,7 @@ import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.TextMorphGranularity
+import dev.sebastiano.ciacola.inspector.element.cancelInnermost
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentLoadStateGate
 import dev.sebastiano.ciacola.inspector.sync.ExternalReloadShimmerState
@@ -434,20 +435,15 @@ class DocumentStudioInspectorTest {
         assertTrue(elementController.beginGesture("Drag to cancel"))
         assertTrue(elementController.setOpacity(0.2, useActiveGesture = true))
         assertEquals(0.2, elementController.selectedResolvedNode()?.opacity)
-        assertTrue(elementController.handleShortcut(Key.Escape))
+        assertTrue(elementController.cancelInnermost())
         assertEquals(initialDoc, store.document)
         assertFalse(store.canUndo)
 
-        // 4. Focused inline text field keeps local ⌘Z (does NOT pop DeckDocumentStore undo stack)!
+        // 4. Opening an inline text edit leaves the earlier opacity edit in place.
         assertTrue(elementController.setOpacity(0.85))
         assertTrue(store.canUndo)
         assertTrue(elementController.startInlineTextEdit("headline"))
         assertTrue(elementController.textInputHasFocus)
-        // Pressing ⌘Z while text field has focus MUST return false and leave opacity = 0.85!
-        assertFalse(
-            elementController.handleShortcut(Key.Z, isCommandDown = true),
-            "⌘Z must stay local while text input is focused",
-        )
         assertEquals(0.85, elementController.selectedResolvedNode()?.opacity)
 
         // 5. Commit inline text edit via UTF-16 range provenance -> remaps/prunes manual delays with notice!
@@ -470,8 +466,8 @@ class DocumentStudioInspectorTest {
             "Pruning manual fragment delay must surface a user notice banner/toast",
         )
 
-        // Now that focus left the text field, ⌘Z DOES undo the committed inline text edit!
-        assertTrue(elementController.handleShortcut(Key.Z, isCommandDown = true))
+        // Undo takes back the committed inline text edit.
+        elementController.performUndo()
         assertEquals("A shader is a function", elementController.selectedResolvedNode()?.text?.value?.plainText)
     }
 

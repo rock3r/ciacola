@@ -28,7 +28,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
@@ -500,19 +499,14 @@ class InPlaceTextEditorTest {
                 },
             ) {
                 CiacolaJewelTheme(isDark = true) {
-                    Box(
-                        Modifier
-                            .size(960.dp, 540.dp)
-                            .focusRequester(stageFocus)
-                            .focusable()
-                            .onKeyEvent { ev -> DocumentElementInspectorKeys.handleKeyEvent(controller, ev, allowInlineEnter = true) }
-                            .testTag("test-stage-root"),
-                    ) {
+                    Box(Modifier.size(960.dp, 540.dp)) {
                         DocumentStageDirectEditOverlay(
                             controller = controller,
                             stageScale = 0.5f,
                             onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } },
-                        )
+                        ) {
+                            Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("test-stage-root"))
+                        }
                     }
                 }
             }
