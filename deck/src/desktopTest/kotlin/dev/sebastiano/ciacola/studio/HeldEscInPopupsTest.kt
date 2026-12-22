@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -25,6 +26,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.buildFoundationTestStoryboard
@@ -53,6 +56,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Rule
 
 /** One held Esc closes a popup and stops there: its repeats never act on the window under the popup (#513). */
@@ -88,16 +93,35 @@ class HeldEscInPopupsTest {
         assertFalse(isShown(popup), "Esc closes $popup")
     }
 
-    private fun ComposeUiTest.showReviewMode(): Pair<StudioWorkspaceController, ReviewStageCoordinator> {
+    private data class ReviewSetup(
+        val workspace: StudioWorkspaceController,
+        val coordinator: ReviewStageCoordinator,
+        val animatic: Animatic,
+    )
+
+    private lateinit var scope: CoroutineScope
+
+    private fun jumpTo(animatic: Animatic, index: Storyboard.Index) {
+        scope.launch { animatic.jumpTo(index) }
+    }
+
+    private fun newReviewStore(): ReviewCommentStore {
         val dir = Files.createTempDirectory("ciacola-held-esc")
-        val store = reviewStores.track(ReviewCommentStore(storyboardDir = dir.resolve(".storyboard"), workspaceRoot = dir))
+        return reviewStores.track(ReviewCommentStore(storyboardDir = dir.resolve(".storyboard"), workspaceRoot = dir))
+    }
+
+    private fun ComposeUiTest.showReviewMode(
+        store: ReviewCommentStore = newReviewStore(),
+    ): ReviewSetup {
         lateinit var workspace: StudioWorkspaceController
         lateinit var coordinator: ReviewStageCoordinator
+        lateinit var animatic: Animatic
         setContent {
+            scope = rememberCoroutineScope()
             workspace = rememberWorkspace()
             coordinator = rememberReviewStageCoordinator()
             val deck = remember { buildFoundationTestStoryboard(stageDecorator = coordinator.stageDecorator) }
-            val animatic = rememberAnimatic(storyboard = { deck })
+            animatic = rememberAnimatic(storyboard = { deck })
             val window = rememberSlideReviewWindow(animatic = animatic, store = store, stageCoordinator = coordinator)
             Box(Modifier.size(960.dp, 540.dp).studioKeyTestHost(workspace)) {
                 window.decorator.decorateInTheme(isDark = true) { Easel(animatic) }
@@ -111,7 +135,7 @@ class HeldEscInPopupsTest {
             coordinator.stageFocusRequester.requestFocus()
         }
         waitForIdle()
-        return workspace to coordinator
+        return ReviewSetup(workspace, coordinator, animatic)
     }
 
     private fun ComposeUiTest.openComposer(coordinator: ReviewStageCoordinator) {
@@ -119,6 +143,18 @@ class HeldEscInPopupsTest {
         mainClock.advanceTimeBy(250)
         waitForIdle()
         assertNotNull(coordinator.pendingSelection, "precondition: the composer is open")
+    }
+
+    private fun ComposeUiTest.openPinPopup(coordinator: ReviewStageCoordinator) {
+        openComposer(coordinator)
+        onNodeWithTag("ciacola-review-note-input").performTextInput("Check the contrast")
+        waitForIdle()
+        onNodeWithTag("ciacola-review-queue-button").performClick()
+        waitUntil(timeoutMillis = 5_000) { coordinator.pendingSelection == null && isShown("ciacola-review-pin-1") }
+        onNodeWithTag("ciacola-review-pin-1").performClick()
+        mainClock.advanceTimeBy(250)
+        waitForIdle()
+        assertTrue(isShown(PIN_POPUP), "precondition: the pin's popup is open")
     }
 
     @Test
@@ -135,19 +171,43 @@ class HeldEscInPopupsTest {
     @Test
     fun aHeldEscThatClosesAPinsPopupStaysInReview() = runComposeUiTest {
         val (workspace, coordinator) = showReviewMode()
-        openComposer(coordinator)
-        onNodeWithTag("ciacola-review-note-input").performTextInput("Check the contrast")
-        waitForIdle()
-        onNodeWithTag("ciacola-review-queue-button").performClick()
-        waitUntil(timeoutMillis = 5_000) { coordinator.pendingSelection == null && isShown("ciacola-review-pin-1") }
-        onNodeWithTag("ciacola-review-pin-1").performClick()
-        mainClock.advanceTimeBy(250)
-        waitForIdle()
+        openPinPopup(coordinator)
 
-        holdEsc(popup = "ciacola-review-pin-popup", below = REVIEW_STAGE)
+        holdEsc(popup = PIN_POPUP, below = REVIEW_STAGE)
 
         assertNull(coordinator.selectedPinCommentId)
         assertEquals(StudioMode.Review, workspace.mode, "the held key does not leave Review")
+    }
+
+    @Test
+    fun onceAPinsCommentIsGoneTheNextEscLeavesReview() = runComposeUiTest {
+        val store = newReviewStore()
+        val (workspace, coordinator) = showReviewMode(store)
+        openPinPopup(coordinator)
+        // As when an agent resolves the comment while its popup is open.
+        runOnIdle { store.deleteComment(store.comments.single().id) }
+        waitUntil(timeoutMillis = 5_000) { !isShown(PIN_POPUP) }
+        waitForIdle()
+
+        onNodeWithTag(REVIEW_STAGE, useUnmergedTree = true).performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        waitForIdle()
+        assertEquals(StudioMode.Edit, workspace.mode, "one Esc leaves Review, as with no popup")
+    }
+
+    @Test
+    fun aPinsPopupStaysClosedAfterLeavingItsBuildStep() = runComposeUiTest {
+        val (_, coordinator, animatic) = showReviewMode()
+        openPinPopup(coordinator)
+        val steps = animatic.storyboard.indices
+
+        runOnIdle { jumpTo(animatic, steps[1]) }
+        waitUntil(timeoutMillis = 5_000) { !isShown(PIN_POPUP) }
+        runOnIdle { jumpTo(animatic, steps[0]) }
+        waitUntil(timeoutMillis = 5_000) { isShown("ciacola-review-pin-1") }
+        mainClock.advanceTimeBy(250)
+        waitForIdle()
+
+        assertFalse(isShown(PIN_POPUP), "coming back does not open the popup again")
     }
 
     @Test
@@ -195,5 +255,6 @@ class HeldEscInPopupsTest {
 
     private companion object {
         const val REVIEW_STAGE = "ciacola-review-stage"
+        const val PIN_POPUP = "ciacola-review-pin-popup"
     }
 }

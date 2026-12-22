@@ -495,6 +495,11 @@ private fun ReviewOuterWindowOverlay(
 
             val activePinId = coordinator.selectedPinCommentId
             val activePinComment = currentSlideComments.firstOrNull { it.id == activePinId }
+            // The comment was resolved or belongs to another build step: its popup is gone, so the pin is no
+            // longer selected. Otherwise the next Esc would go to a popup nobody sees.
+            SideEffect {
+                if (activePinId != null && activePinComment == null) coordinator.selectedPinCommentId = null
+            }
             if (activePinComment != null && pending == null) {
                 AnchoredSelectedPinPopup(
                     comment = activePinComment,
