@@ -198,6 +198,7 @@ private class EscTabFocusRun(private val theme: String) {
      */
     private suspend fun deckThemeSheet() {
         focusStage()
+        println("esc-tab-focus: focus before the Deck Theme key: ${focusName()}")
         press(StudioActions.DeckTheme)
         themeSheetTakesFocus("key")
         press(StudioActions.Cancel)
@@ -322,20 +323,22 @@ private class EscTabFocusRun(private val theme: String) {
         delay(200)
         capture("ask-agent-typed")
         val popup = checkNotNull(node("ciacola-review-composer-popup")).boundsOnScreen
+        val stageBehind = focusedNodes().any { it.testTag == REVIEW_STAGE }
+        println("esc-tab-focus: focus before the first Tab in the Ask Agent popup: ${focusName()}")
         tab()
         delay(300)
         val leftField = !focusName().contains("ciacola-review-note-input")
-        check("tab-leaves-ask-agent-note", leftField && focusOnlyInside(popup), focusName())
+        check("tab-leaves-ask-agent-note", leftField && focusOnlyInside(popup, stageBehind), focusName())
         val forward = mutableListOf(focusName())
         var reached = false
-        var stayedInPopup = focusOnlyInside(popup)
+        var stayedInPopup = focusOnlyInside(popup, stageBehind)
         repeat(6) {
             val name = focusName()
             if (name.contains("ciacola-review-queue-button") || name.contains("ciacola-review-send-button")) reached = true
             tab()
             delay(250)
             forward += focusName()
-            stayedInPopup = stayedInPopup && focusOnlyInside(popup)
+            stayedInPopup = stayedInPopup && focusOnlyInside(popup, stageBehind)
         }
         println("esc-tab-focus: ask agent Tab order: ${forward.joinToString(" -> ")}")
         capture("ask-agent-tab")
@@ -352,7 +355,7 @@ private class EscTabFocusRun(private val theme: String) {
                 keyWith(KeyEvent.VK_TAB, KeyEvent.VK_SHIFT)
                 delay(250)
                 backward += focusName()
-                backwardInPopup = backwardInPopup && focusOnlyInside(popup)
+                backwardInPopup = backwardInPopup && focusOnlyInside(popup, stageBehind)
                 backToNote = focusName().contains("ciacola-review-note-input")
             }
         }
@@ -435,15 +438,22 @@ private class EscTabFocusRun(private val theme: String) {
 
     private fun focusInside(bounds: Rectangle): Boolean = focusedNodes().any { bounds.contains(it.centerOnScreen) }
 
-    /** Focus is in [bounds] and nowhere else: a Tab that moves focus in the window under a popup fails it. */
-    private fun focusOnlyInside(bounds: Rectangle): Boolean = focusedNodes().let { nodes ->
-        nodes.isNotEmpty() && nodes.all { bounds.contains(it.centerOnScreen) }
+    /**
+     * Tab moved focus only in the popup at [bounds]. The popup is a window with its own focus, and the
+     * Story window keeps its own while it is in the background: a stage that had the keyboard before the
+     * popup opened still reports focus. So the stage may be focused behind the popup, but nothing else in
+     * the Story window may be, and the stage must stay as it was before the first Tab ([stageBehind]): a
+     * Tab that moves focus in the Story window takes it from the stage.
+     */
+    private fun focusOnlyInside(bounds: Rectangle, stageBehind: Boolean): Boolean {
+        val (stage, others) = focusedNodes().partition { it.testTag == REVIEW_STAGE }
+        return stage.isNotEmpty() == stageBehind && others.isNotEmpty() && others.all { bounds.contains(it.centerOnScreen) }
     }
 
     private fun stageHasFocus(): Boolean {
-        val stage = node("ciacola-review-stage")?.boundsOnScreen ?: return false
+        val stage = node(REVIEW_STAGE)?.boundsOnScreen ?: return false
         // The stage itself (or a node on it), not the window's focus root around the whole window.
-        return focusedNodes().any { it.testTag == "ciacola-review-stage" || stage.contains(it.boundsOnScreen) }
+        return focusedNodes().any { it.testTag == REVIEW_STAGE || stage.contains(it.boundsOnScreen) }
     }
 
     private fun notesFocused(): Boolean = focusedNodes().any { it.testTag == SpeakerNotesPanelTags.FIELD }
@@ -486,7 +496,7 @@ private class EscTabFocusRun(private val theme: String) {
 
     /** An empty corner of the stage: takes the keyboard without selecting an element. */
     private suspend fun focusStage() {
-        val stage = checkNotNull(waitForTag("ciacola-review-stage", timeoutMs = 5_000)).boundsOnScreen
+        val stage = checkNotNull(waitForTag(REVIEW_STAGE, timeoutMs = 5_000)).boundsOnScreen
         click(stage.x + 6, stage.y + stage.height - 6)
         press(StudioActions.Cancel)
         delay(300)
@@ -562,6 +572,7 @@ private class EscTabFocusRun(private val theme: String) {
 
     private companion object {
         const val THEME_SHEET = "ciacola-theme-dialog"
+        const val REVIEW_STAGE = "ciacola-review-stage"
         const val ISSUES_DOCK = "ciacola-issues-dock"
     }
 }

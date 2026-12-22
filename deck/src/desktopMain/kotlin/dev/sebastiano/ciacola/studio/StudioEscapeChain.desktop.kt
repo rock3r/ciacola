@@ -194,6 +194,26 @@ internal fun Modifier.panelFocusContainer(focus: PanelFocus): Modifier =
     onFocusChanged { focus.hasFocus = it.hasFocus }.focusRequester(focus.requester).focusGroup()
 
 /**
+ * Whether something in the Story window other than the stage holds the keyboard and must keep it: a
+ * text field, a popup, Studio chrome, a stage HUD, an authoring control or the Overview. The slide
+ * surface around the stage and the window's focus fallbacks do not count: they show no focus, and
+ * the stage's own keys do not work from them.
+ */
+internal val StudioWorkspaceController.isControlFocused: Boolean
+    get() = isTextInputActiveProvider() || chromeHasFocus || isStageOverlayFocusedProvider() || overviewOpen ||
+        timelineWindow?.focusOnAuthoringControl == true
+
+/**
+ * Closes the Keyboard Shortcuts dialog. The stage gets the keyboard, unless a control in the Story
+ * window or an open settings dialog holds it: the Story window keeps its focus under a modal dialog.
+ */
+internal fun StudioWorkspaceController.closeShortcutsDialog() {
+    if (!shortcutsDialogOpen) return
+    shortcutsDialogOpen = false
+    if (!themeSheetOpen && !insightsSettingsOpen && !isControlFocused) restoreStageFocusSettled()
+}
+
+/**
  * Gives the stage the keyboard now and again over the next frames, until it holds it: closing a
  * panel can move the stage in the layout, which drops the focus it was just given.
  */

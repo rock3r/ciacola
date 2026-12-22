@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -173,6 +174,10 @@ class ReviewStageCoordinator : ReviewStageBridge {
 
     var pendingSelection by mutableStateOf<PendingReviewSelection?>(null)
     var selectedPinCommentId by mutableStateOf<String?>(null)
+
+    /** Whether the comment composer or a pin's popup is open. */
+    internal val reviewPopupOpen: Boolean get() = pendingSelection != null || selectedPinCommentId != null
+
     var composerDraftText by mutableStateOf("")
 
     fun clearComposerDraft() {
@@ -694,7 +699,7 @@ private fun ReviewStageLayer(
 
     // When a popup (composer or pin) closes, give the keyboard back to the stage so ←/→ and Esc
     // keep working without clicking the slide first.
-    val popupOpen = coordinator.pendingSelection != null || coordinator.selectedPinCommentId != null
+    val popupOpen = coordinator.reviewPopupOpen
     var popupWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(popupOpen) {
         if (!popupOpen && popupWasOpen) {
@@ -714,6 +719,8 @@ private fun ReviewStageLayer(
             .fillMaxSize()
             .testTag("ciacola-review-stage")
             .onFocusChanged { coordinator.stageHasFocus = it.hasFocus }
+            // On the way up, so a text field or a live specimen in the slide takes its keys first.
+            .onKeyEvent { coordinator.reviewPopupOpen && coordinator.reviewPopupOwnsKey(it) }
             .focusRequester(coordinator.stageFocusRequester)
             .reviewPinCommentBinding(coordinator, scope, enabled = !isAudiencePresenting)
             .focusable()
@@ -732,10 +739,21 @@ private fun ReviewStageLayer(
                 false
             }
             .pointerInput(coordinator) {
-                // Initial pass, nothing consumed: children still receive the press.
+                // Nothing is consumed here: children still receive the press.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (!coordinator.stageHasFocus && coordinator.claimFocusOnPressProvider()) {
+                        runCatching { coordinator.stageFocusRequester.requestFocus() }
+                    }
+                    // A press that nothing consumes (an empty part of the slide) also reaches the slide
+                    // surface around the stage, which takes the keyboard for itself in the Main pass. Take
+                    // it back at the end of this same press event, and only from there: a popup or editor
+                    // that the press opens takes focus later, and so does anything the user moves it to.
+                    val heldFocus = coordinator.stageHasFocus
+                    awaitPointerEvent(PointerEventPass.Final)
+                    if (heldFocus && !coordinator.stageHasFocus &&
+                        !coordinator.isAudiencePresentingProvider() && coordinator.claimFocusOnPressProvider()
+                    ) {
                         runCatching { coordinator.stageFocusRequester.requestFocus() }
                     }
                 }

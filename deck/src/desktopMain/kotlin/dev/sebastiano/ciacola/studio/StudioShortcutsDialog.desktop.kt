@@ -25,7 +25,7 @@ import dev.sebastiano.ciacola.ui.shortcut.escapeClearsQueryFirst
 internal fun StudioShortcutsDialog(workspace: StudioWorkspaceController) {
     if (!workspace.shortcutsDialogOpen) return
     val rows = remember(workspace.keymap) { StudioShortcutReference.rows(workspace.keymap.isMac, workspace.keymap) }
-    val close = { workspace.shortcutsDialogOpen = false }
+    val close = { workspace.closeShortcutsDialog() }
     val query = rememberTextFieldState()
     val escapeLatch = remember { EscapeHoldLatch() }
     CiacolaDialogWindow(

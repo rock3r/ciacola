@@ -323,6 +323,9 @@ private fun ReviewOuterWindowOverlay(
 
     var outerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
+    // A deck reload can drop the open composer for a moment before it comes back: it still shows then.
+    fun reviewPopupShown(): Boolean = coordinator.reviewPopupOpen || rebuildRestoredSelection != null
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -334,14 +337,20 @@ private fun ReviewOuterWindowOverlay(
             // Esc closes the comment composer (keeping its draft) or the selected pin's popup.
             .shortcut(
                 StudioActions.Cancel,
-                enabled = coordinator.pendingSelection != null || rebuildRestoredSelection != null ||
-                    coordinator.selectedPinCommentId != null,
+                enabled = reviewPopupShown(),
             ) {
                 if (coordinator.pendingSelection != null || rebuildRestoredSelection != null) {
                     dismissComposerPreservingDraft()
                 } else {
                     coordinator.dismissActivePopups()
                 }
+            }
+            // For the slide surface itself, which acts on a key before it could bubble up to here. The stage
+            // stops its own keys (ReviewStageLayer), after a text field in the slide has had them, and the
+            // HUD's buttons keep theirs.
+            .onPreviewKeyEvent { ev ->
+                reviewPopupShown() && !coordinator.stageHasFocus && !coordinator.stageOverlayHasFocus &&
+                    coordinator.reviewPopupOwnsKey(ev)
             }
             // Left by hand: "inspect while Ctrl is held" follows the Ctrl key's own down and up events,
             // and the keymap never sees a lone modifier key.
