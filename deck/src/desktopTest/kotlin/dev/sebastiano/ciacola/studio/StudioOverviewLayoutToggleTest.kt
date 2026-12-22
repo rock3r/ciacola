@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
@@ -47,14 +50,18 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class StudioOverviewLayoutToggleTest {
 
-    private val deck = Storyboard.build(title = "OverviewLayoutToggle") {
-        repeat(8) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
+    private fun deckOf(slides: Int, title: String = "OverviewLayoutToggle") = Storyboard.build(title = title) {
+        repeat(slides) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
     }
+
+    /** An edit in Studio builds the deck's storyboard again, under the same title. */
+    private var deck by mutableStateOf(deckOf(8))
 
     private fun ComposeUiTest.showOverview(isDark: Boolean): () -> Animatic {
         lateinit var animatic: Animatic
         setContent {
-            animatic = rememberAnimatic(storyboard = { deck })
+            val shown = deck
+            animatic = rememberAnimatic(storyboard = { shown })
             val visibility = rememberOverviewVisibility(initiallyVisible = true)
             CiacolaJewelTheme(isDark = isDark) {
                 CompositionLocalProvider(LocalOverviewLayoutToggle provides StudioOverviewLayoutToggleSlot) {
@@ -135,5 +142,23 @@ class StudioOverviewLayoutToggleTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(1, animatic().currentIndex.sceneIndex)
+    }
+
+    @Test
+    fun anEditKeepsTheChosenLayoutAndAnotherDeckStartsOver() = runComposeUiTest {
+        showOverview(isDark = true)
+        onNodeWithTag("easel-overview-grid-toggle").performClick()
+        waitForIdle()
+
+        deck = deckOf(7)
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onNodeWithTag("easel-overview-grid-toggle").assertIsSelected()
+        onNodeWithTag("easel-overview-grid").assertExists()
+
+        deck = deckOf(8, title = "Another deck")
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onNodeWithTag("easel-overview-strip-toggle").assertIsSelected()
     }
 }

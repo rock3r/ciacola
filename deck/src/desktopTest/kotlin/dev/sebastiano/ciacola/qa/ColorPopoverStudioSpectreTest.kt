@@ -183,17 +183,23 @@ class ColorPopoverStudioSpectreTest {
 
     /** Bounds on screen of the native popup window that holds the node tagged [popoverTag]. */
     private suspend fun QaStudio.awaitPopupWindow(popoverTag: String): Rectangle {
-        val content = checkNotNull(automator.waitForNode(tag = popoverTag, timeout = 10.seconds).boundsOnScreen)
-        fun find(): Rectangle? = Window.getWindows()
+        automator.waitForNode(tag = popoverTag, timeout = 10.seconds)
+        fun content(): Rectangle? = automator.findOneByTestTag(popoverTag)?.boundsOnScreen
+        fun popups(): List<Rectangle> = Window.getWindows()
             .filter { it.isShowing && it !is ComposeWindow && it.width > 40 && it.height > 40 }
             .map { it.bounds }
-            .firstOrNull { it.contains(content.x + content.width / 2, content.y + content.height / 2) }
-        automator.waitUntil(description = "the popover's native window", timeout = 10.seconds) { find() != null }
+        // The window moves to its place after the first frame, so the content is read again each time.
+        fun find(): Rectangle? = content()?.let { c -> popups().firstOrNull { it.contains(c.x + c.width / 2, c.y + c.height / 2) } }
+        try {
+            automator.waitUntil(description = "the popover's native window", timeout = 10.seconds) { find() != null }
+        } catch (e: IllegalStateException) {
+            throw IllegalStateException("no window holds the popover: content=${content()} windows=${popups()}", e)
+        }
         // Size, position and corner clipping are applied after the first frame.
         delay(600)
         automator.waitForIdle()
         val bounds = checkNotNull(find()) { "the popover window closed" }
-        println("COLOR_POPOVER window=$bounds content=$content")
+        println("COLOR_POPOVER window=$bounds content=${content()}")
         return bounds
     }
 
