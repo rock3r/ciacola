@@ -50,6 +50,7 @@ object PresenterCompositionSites {
     const val DASHBOARD = "dashboard"
     const val TOP_BAR = "top-bar"
     const val PREVIEW_COLUMN = "preview-column"
+    const val NOTES_PANE = "notes-pane"
     const val WALL_CLOCK = "wall-clock"
     const val ELAPSED = "elapsed"
 }

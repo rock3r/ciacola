@@ -81,6 +81,7 @@ internal fun PresenterSpeakerNotesPane(
     modifier: Modifier = Modifier,
 ) {
     val globalColors = JewelTheme.globalColors
+    LocalPresenterCompositionProbe.current?.invoke(PresenterCompositionSites.NOTES_PANE)
     val resolved = controller.resolvedCurrentNotes()
     val scrollState = rememberScrollState()
 
@@ -89,12 +90,10 @@ internal fun PresenterSpeakerNotesPane(
     }
     // Navigating away (Story window, deck switch) closes an editor bound to the previous build,
     // auto-committing a changed draft to that build.
-    val document = controller.documentProvider?.invoke()
     LaunchedEffect(
         controller.currentSceneIndex,
         controller.currentBeatIndex,
         controller.isEditingNotes,
-        document?.id,
         controller.currentNoteTarget(),
     ) {
         controller.commitOrCancelEditingNotesIfTargetMoved()
@@ -136,7 +135,7 @@ internal fun PresenterSpeakerNotesPane(
                             .padding(horizontal = 6.dp, vertical = 1.dp),
                     )
                 }
-                val zoomLine = remember(document, controller.currentSceneIndex) { controller.currentZoomLine() }
+                val zoomLine = controller.currentZoomLine()
                 if (zoomLine != null) {
                     Text(
                         text = zoomLine,

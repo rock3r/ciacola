@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.presenter
 
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -336,36 +337,37 @@ class PresenterController(
      * `autoAdvanceMs == 0` bridge beats (and duplicate landing beat 0 immediately after a
      * `0 ms` bridge beat) so the Next card always shows the next visually distinct speaker step.
      */
-    val nextPreviewIndex: Storyboard.Index?
-        get() {
-            val indices = animatic.storyboard.indices
-            val pos = indices.binarySearch(currentIndex)
-            if (pos < 0 || pos + 1 >= indices.size) return null
+    val nextPreviewIndex: Storyboard.Index? by derivedStateOf { findNextPreviewIndex() }
 
-            val nonSkipped = documentProvider?.invoke()?.slides?.filterNot { it.skipped }
-                ?: return indices[pos + 1]
+    private fun findNextPreviewIndex(): Storyboard.Index? {
+        val indices = animatic.storyboard.indices
+        val pos = indices.binarySearch(currentIndex)
+        if (pos < 0 || pos + 1 >= indices.size) return null
 
-            fun beatAutoAdvanceMs(idx: Storyboard.Index): Int? =
-                nonSkipped.getOrNull(idx.sceneIndex)?.beats?.getOrNull(idx.frameIndex)?.autoAdvanceMs
+        val nonSkipped = documentProvider?.invoke()?.slides?.filterNot { it.skipped }
+            ?: return indices[pos + 1]
 
-            var candidatePos = pos + 1
-            // If currently parked directly on a 0ms bridge beat, the immediate next slide's beat 0
-            // visually mirrors the bridge; advance past it if another beat/slide follows.
-            if (beatAutoAdvanceMs(currentIndex) == 0 &&
-                candidatePos + 1 < indices.size &&
-                indices[candidatePos].sceneIndex != currentIndex.sceneIndex &&
-                indices[candidatePos].frameIndex == 0
-            ) {
-                candidatePos += 1
-            }
+        fun beatAutoAdvanceMs(idx: Storyboard.Index): Int? =
+            nonSkipped.getOrNull(idx.sceneIndex)?.beats?.getOrNull(idx.frameIndex)?.autoAdvanceMs
 
-            // Skip over any 0ms auto-advance bridge beats along the forward path to show the true
-            // resting beat/slide the presenter will land on after advancing.
-            while (candidatePos + 1 < indices.size && beatAutoAdvanceMs(indices[candidatePos]) == 0) {
-                candidatePos += 1
-            }
-            return indices[candidatePos]
+        var candidatePos = pos + 1
+        // If currently parked directly on a 0ms bridge beat, the immediate next slide's beat 0
+        // visually mirrors the bridge; advance past it if another beat/slide follows.
+        if (beatAutoAdvanceMs(currentIndex) == 0 &&
+            candidatePos + 1 < indices.size &&
+            indices[candidatePos].sceneIndex != currentIndex.sceneIndex &&
+            indices[candidatePos].frameIndex == 0
+        ) {
+            candidatePos += 1
         }
+
+        // Skip over any 0ms auto-advance bridge beats along the forward path to show the true
+        // resting beat/slide the presenter will land on after advancing.
+        while (candidatePos + 1 < indices.size && beatAutoAdvanceMs(indices[candidatePos]) == 0) {
+            candidatePos += 1
+        }
+        return indices[candidatePos]
+    }
 
     val flatBeatIndex: Int
         get() = animatic.storyboard.indices.binarySearch(currentIndex).coerceAtLeast(0)
@@ -373,14 +375,23 @@ class PresenterController(
     val totalFlatBeats: Int
         get() = animatic.storyboard.indices.size.coerceAtLeast(1)
 
-    fun currentSpeakerNotes(): DeckSpeakerNotes =
+    // The Presenter window shows these few values of the document. They are derived, so an edit that
+    // leaves them equal, such as each move of a Timeline bar, does not recompose its panes.
+    private val speakerNotes: DeckSpeakerNotes by derivedStateOf {
         speakerNotesProvider(animatic.storyboard) ?: DeckSpeakerNotes.Empty
+    }
+    private val zoomLine: String? by derivedStateOf { findCurrentZoomLine() }
+    private val noteTarget: SpeakerNoteTarget? by derivedStateOf { findCurrentNoteTarget() }
+
+    fun currentSpeakerNotes(): DeckSpeakerNotes = speakerNotes
 
     fun resolvedCurrentNotes(): ResolvedSpeakerNotes =
         currentSpeakerNotes().resolve(animatic.storyboard, currentIndex)
 
     /** "Zooms into <target>" / "Returns to <hub>" when the current slide leaves by a zoom transition. */
-    fun currentZoomLine(): String? {
+    fun currentZoomLine(): String? = zoomLine
+
+    private fun findCurrentZoomLine(): String? {
         val all = documentProvider?.invoke()?.slides ?: return null
         val nonSkipped = all.filterNot { it.skipped }
         val slide = nonSkipped.getOrNull(currentSceneIndex) ?: return null
@@ -422,7 +433,9 @@ class PresenterController(
     fun wallClockText(): String = wallClockProvider()
 
     /** The `(slideId, beatIndex)` the current slide/beat's notes live at in the document. */
-    fun currentNoteTarget(): SpeakerNoteTarget? {
+    fun currentNoteTarget(): SpeakerNoteTarget? = noteTarget
+
+    private fun findCurrentNoteTarget(): SpeakerNoteTarget? {
         val doc = documentProvider?.invoke() ?: return null
         val slide = doc.slides.filterNot { it.skipped }.getOrNull(currentSceneIndex) ?: return null
         if (slide.beats.isEmpty()) return null
