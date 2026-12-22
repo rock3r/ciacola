@@ -15,9 +15,10 @@ import dev.sebastiano.ciacola.document.TransitionSpec
  * would get a new [DocumentNodeRenderContext] and recompose, re-evaluate and relayout, even though
  * nothing it shows has changed. Evaluation reads only the slide's id, beats, settled beat and
  * transition, and nodes read only the document's id, themes, fonts, stage and slide list. Neither
- * reads the nodes of the slide, except particles and zoom ([readsOtherNodes]), which keep the live
- * context. So when the new document and slide differ from the previous ones only in their nodes,
- * this keeps the previous objects.
+ * reads the nodes of the slide, except particles and zoom ([readsOtherNodes]), which get the live
+ * context. Particles then compose with only what they read from it: see [ParticlesSlideInputs]. So
+ * when the new document and slide differ from the previous ones only in their nodes, this keeps the
+ * previous objects.
  *
  * Mark anchors do depend on the slide's nodes, so [normalize] also stores them in
  * [DocumentNodeRenderContext.markAnchorIds], read from the current slide. A nested stack gets its

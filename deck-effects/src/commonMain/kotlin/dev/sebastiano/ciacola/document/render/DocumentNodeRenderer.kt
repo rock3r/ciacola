@@ -142,6 +142,11 @@ internal data class DocumentNodeRenderContext(
     val leafDocument: DeckDocument? = null,
     /** [slide] kept the same object while only nodes and beat timing change; see [leafDocument]. */
     val leafSlide: SlideSpec? = null,
+    /**
+     * What a particles system reads from the live slide and plans; `null` makes it read them itself
+     * from [document] and [slide]. See [particlesStableContext].
+     */
+    val particlesInputs: ParticlesSlideInputs? = null,
 ) {
     /** Live [DeckClock] for callers that read it inside draw/layout/evaluation scopes. */
     val clock: DeckClock
@@ -224,7 +229,7 @@ private val TIMING_STABLE_KINDS = setOf(NodeKind.Specimen, NodeKind.Image, NodeK
  *   From the slide they read only its id and its number of beats.
  *
  * The other kinds are not timing stable:
- * - particles plan when their simulation starts while they compose (see `ParticlesCanvas`);
+ * - particles read other nodes and the start of their simulation: see [particlesStableContext];
  * - a mark draws over another node's text, and a zoom draws another slide;
  * - containers pass the new timing on to their children's [NodeEvalCache]s when they compose.
  */
@@ -320,6 +325,9 @@ internal fun DocumentStackChildrenLayout(
     // Evaluation and leaf nodes get a context that stays equal while an edit changes another node.
     val stableInputs = remember { DocumentStableRenderInputs() }
     val evalCtx = stableInputs.normalize(ctx)
+    // Particles, zooms and containers that hold them read other nodes from the live document and slide.
+    // They also get the stable ones, for the nodes in them that do not.
+    val liveCtx = ctx.copy(markAnchorIds = evalCtx.markAnchorIds, leafDocument = evalCtx.leafDocument, leafSlide = evalCtx.leafSlide)
     val evalHoldersById = remember { HashMap<String, NodeEvalCache>() }
     val evalHolders = ArrayList<NodeEvalCache>(descriptors.size)
     val activeIds = HashSet<String>(descriptors.size)
@@ -349,8 +357,7 @@ internal fun DocumentStackChildrenLayout(
                 val desc = descriptors[i]
                 val holder = evalHolders[i]
                 key(desc.rawNode.id) {
-                    // Only particles and zoom read other nodes of the deck: their subtrees keep the live context.
-                    val baseCtx = if (readsOtherNodes(desc.rawNode)) ctx else evalCtx
+                    val baseCtx = if (readsOtherNodes(desc.rawNode)) liveCtx else evalCtx
                     val childCtx = if (desc.isGhostChild && !ctx.isGhostSubtree) baseCtx.copy(isGhostSubtree = true) else baseCtx
                     DocumentChildNodeItem(
                         desc = desc,
@@ -442,7 +449,8 @@ internal fun DocumentStackChildrenLayout(
  * that stays equal across segments, plus its segment-dependent values, so it skips recomposition
  * when the slide moves to another segment and nothing it shows has changed. A specimen, image, code
  * block, chart or table ([isTimingStableNode]) gets one that stays equal while only build or
- * transition timing outside the playing segment changes.
+ * transition timing outside the playing segment changes. A particles system ([isParticlesLeaf]) gets
+ * one that stays equal while its [ParticlesSlideInputs] do.
  */
 @Composable
 @NonRestartableComposable
@@ -461,6 +469,7 @@ internal fun DocumentChildNodeItem(
             ctx.segmentStableLeafContext(keepBeatIndex = keepBeatIndex)
         }
         isTimingStableNode(desc) -> ctx.timingStableContext()
+        isParticlesLeaf(desc) -> ctx.particlesStableContext(rememberParticlesSlideInputs(desc.rawNode, desc.settledNode.particles!!, ctx))
         else -> null
     }
     if (stableCtx != null) {
