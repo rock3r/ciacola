@@ -90,8 +90,10 @@ import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.CiacolaJewelWindow
 import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
+import dev.sebastiano.ciacola.ui.shortcut.LocalStudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
+import dev.sebastiano.ciacola.ui.shortcut.TrackWindowFocusForKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -427,7 +429,10 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     onRegisterExportActions: (DesktopExportActions) -> Unit,
     deckErrorAgentHandoff: DeckErrorAgentHandoff,
 ) {
+    TrackWindowFocusForKeyPresses(studioWorkspace.keyPresses)
     CompositionLocalProvider(
+        // One for all windows: a key held in one window can repeat in another.
+        LocalStudioKeyPresses provides studioWorkspace.keyPresses,
         LocalAmbientLoopsPaused provides ambientLoopsPaused,
         LocalAuthoringTextInputTracker provides textInputTracker,
         // The Story window's focus regions, for the playhead keys' scope (the detached timeline has its own).

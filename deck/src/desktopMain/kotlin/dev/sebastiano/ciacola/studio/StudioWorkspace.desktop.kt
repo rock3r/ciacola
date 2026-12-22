@@ -36,6 +36,7 @@ import dev.sebastiano.ciacola.ui.PendingTextEdits
 import dev.sebastiano.ciacola.ui.StudioChangeCue
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeyPresses
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import java.nio.file.Path
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -152,6 +153,8 @@ class StudioWorkspaceController(
     initialSpeakerNotesSplitFraction: Float = DEFAULT_SPEAKER_NOTES_SPLIT_FRACTION,
     /** Studio command bindings shared by the menu bar and [studioCommandBindings]. */
     val keymap: StudioKeymap = StudioKeymap.Default,
+    /** The key that is down now in Studio's windows: one press starts or stops presenting once. */
+    val keyPresses: StudioKeyPresses = StudioKeyPresses(),
 ) {
     /** Runs a command once when both a menu accelerator and a keymap binding see one key press. */
     val commandGate: StudioCommandGate = StudioCommandGate()
@@ -202,12 +205,14 @@ class StudioWorkspaceController(
     /**
      * The Studio mode. Every change closes and restores the surfaces of the modes ([modeSurfaces]).
      * Setting Present runs Clean Show Mode each time, even when Studio is already in Present.
+     * A key press that starts or stops presenting does nothing more while it is held.
      */
     var mode: StudioMode
         get() = modeState
         private set(value) {
             val previous = modeState
             modeState = value
+            if ((previous == StudioMode.Present) != (value == StudioMode.Present)) keyPresses.spendCurrentPress()
             modeSurfaces.onModeChanged(previous, value)
             if (value == StudioMode.Present) modeSurfaces.cleanShow()
         }
