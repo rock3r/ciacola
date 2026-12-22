@@ -72,7 +72,7 @@ import dev.sebastiano.ciacola.studio.StudioThemeSheet
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
-import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
+import dev.sebastiano.ciacola.studio.rememberOverviewStoryboard
 import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.handleIssueSendToReview
@@ -366,12 +366,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
             val presenterNextSession = remember(store, activeDeck.id) {
                 qaPresenterPreviewSession(store, studioWorkspace, timelineController) { freeClockMs }
             }
-            val overviewStoryboard = remember(committedOverviewDoc, stillConfig) {
-                buildPerThumbnailOverviewStoryboard(
-                    frozenDoc = committedOverviewDoc,
-                    config = stillConfig,
-                )
-            }
+            val overviewStoryboard = rememberOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
             val presenterCurrentStoryboard = rememberDocumentStoryboard(
                 session = presenterCurrentSession,
                 config = stillConfig,

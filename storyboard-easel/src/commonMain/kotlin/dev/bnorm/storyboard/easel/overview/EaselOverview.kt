@@ -97,6 +97,12 @@ val LocalOverviewCardReorder = compositionLocalOf<((fromSceneIndex: Int, toScene
 val LocalOverviewSlideBadgeProvider = compositionLocalOf<((Int) -> String?)?> { null }
 
 /**
+ * Optional provider of a key per scene index, unique in the deck and the same when the slide moves
+ * (e.g. its id). The grid then moves a slide's card with it instead of drawing the slide again.
+ */
+val LocalOverviewSlideKeyProvider = compositionLocalOf<((Int) -> Any?)?> { null }
+
+/**
  * Optional provider mapping `(sceneIndex, currentFrameIndex)` to the frame index rendered as a
  * slide's representative Grid Overview thumbnail (defaults to `currentFrameIndex`).
  */

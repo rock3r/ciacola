@@ -38,7 +38,7 @@ internal fun <T> ScenePreview(
     SceneWrapper(format, decorator, sceneMode, modifier) {
         SharedTransitionLayout {
             AnimatedVisibility(true) {
-                key(scene, frameIndex) {
+                key(scene.content, frameIndex) {
                     val scope = PreviewSceneScope(
                         frames = scene.frames,
                         transition = updateTransition(Frame.Value(scene.frames[frameIndex])),
@@ -62,7 +62,7 @@ fun <T> ScenePreview(
     SceneWrapper(format, decorator, sceneMode, modifier) {
         SharedTransitionLayout {
             AnimatedVisibility(true) {
-                key(scene, frame) {
+                key(scene.content, frame) {
                     val scope = PreviewSceneScope(
                         frames = scene.frames,
                         transition = updateTransition(frame),
@@ -86,7 +86,7 @@ fun <T> ScenePreview(
         SceneWrapper(storyboard.format, storyboard.decorator, sceneMode, modifier) {
             SharedTransitionLayout {
                 AnimatedVisibility(true) {
-                    key(scene, frame) {
+                    key(scene.content, frame) {
                         val scope = PreviewSceneScope(
                             frames = scene.frames,
                             transition = updateTransition(frame),
