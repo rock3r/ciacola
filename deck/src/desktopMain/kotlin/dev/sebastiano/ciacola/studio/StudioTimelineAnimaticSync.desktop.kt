@@ -96,6 +96,7 @@ internal fun TimelineAnimaticSyncEffects(
     // moment: refreshSnapshot can clamp the playhead to a shorter deck before the retime effect runs.
     // Not snapshot state: only read when the snapshot changes (see the retime effect below).
     val stageMatch = remember(animatic) { arrayOfNulls<StageMatch>(1) }
+    val composedLength = remember(animatic) { ComposedSegmentLength() }
     val latestPaused by rememberUpdatedState(paused)
 
     fun cancelPlayback(resetPlaying: Boolean = true) {
@@ -250,6 +251,13 @@ internal fun TimelineAnimaticSyncEffects(
             lastAppliedAnimaticPos = null
         }
     }
+    // A step with Next enters a segment without a seek from here, and an edit can stop it inside. This
+    // runs once per segment, also while paused, so the length is the one from before any later edit.
+    LaunchedEffect(animatic, timelineController) {
+        snapshotFlow { animatic.activeFromStateIndex to animatic.activeToStateIndex }.collect { (from, to) ->
+            composedLength.record(timelineController.snapshot.snapshot, from, to)
+        }
+    }
     LaunchedEffect(animatic, timelineController, paused) {
         if (paused) return@LaunchedEffect
         pendingScrubRequest.collect { req ->
@@ -281,7 +289,9 @@ internal fun TimelineAnimaticSyncEffects(
                 prev = prev,
                 next = next,
                 dragging = dragging,
-                forceRebuild = req.forceRebuild || (!dragging && needsCleanSettleRebuild),
+                forceRebuild = req.forceRebuild ||
+                    (!dragging && needsCleanSettleRebuild) ||
+                    composedLength.isOutdated(snap, stateIdx, frac),
             )
             val expected = normalizedSeekTarget(animatic, stateIdx, frac)
             if (!decision.inPlace) {
@@ -296,6 +306,7 @@ internal fun TimelineAnimaticSyncEffects(
                 // The seek suspends across frames, and a reload can clamp the playhead meanwhile. Pair the
                 // snapshot with the time this seek mapped through it, not with the playhead now.
                 stageMatch[0] = StageMatch(snap, req.timeMs)
+                composedLength.record(snap, animatic.activeFromStateIndex, animatic.activeToStateIndex)
                 val activeFrac = animatic.activeFraction
                 lastAppliedAnimaticPos = animatic.activeFromStateIndex to activeFrac
                 val actual = animatic.activeFromStateIndex to animatic.activeToStateIndex
@@ -448,7 +459,9 @@ internal fun TimelineAnimaticSyncEffects(
             // that a later refresh remaps from where the playhead now is.
             stageMatch[0] = StageMatch(snap, remappedMs)
             val (stateIdx, frac) = snap.stateFractionForTimeMs(remappedMs)
-            if (animatic.activeFromStateIndex == stateIdx && abs(animatic.activeFraction - frac) <= 1e-3f) return@collect
+            // The same fraction of a segment that changed length still needs the seek: it rebuilds the scene.
+            val atFraction = animatic.activeFromStateIndex == stateIdx && abs(animatic.activeFraction - frac) <= 1e-3f
+            if (atFraction && !composedLength.isOutdated(snap, stateIdx, frac)) return@collect
             scrubSeq += 1L
             hasPendingScrubRequest = true
             timelineController.isTimelineSeekInFlight = true

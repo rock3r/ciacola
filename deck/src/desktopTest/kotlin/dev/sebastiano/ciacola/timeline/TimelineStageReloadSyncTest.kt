@@ -1,9 +1,15 @@
 package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -413,7 +419,194 @@ class TimelineStageReloadSyncTest {
         assertStageMatchesPlayhead(controller, animatic, "after the reload and the seek")
     }
 
-    private fun twoSlideDeck(firstStepDelayMs: Int): DeckDocument {
+    @Test
+    fun aDragThatMakesTheParkedSegmentLongerGivesTheStageItsNewLength() =
+        assertRetimedStageMatchesFreshStage(delayBeforeMs = 0, edit = { dragLastStepTo(it, delayMs = 600) })
+
+    @Test
+    fun aDragThatMakesTheParkedSegmentShorterGivesTheStageItsNewLength() =
+        assertRetimedStageMatchesFreshStage(delayBeforeMs = 600, edit = { dragLastStepTo(it, delayMs = 100) })
+
+    @Test
+    fun undoGivesTheParkedSegmentItsOldLengthBack() =
+        assertRetimedStageMatchesFreshStage(
+            delayBeforeMs = 0,
+            firstEdit = { dragLastStepTo(it, delayMs = 600) },
+            edit = { it.performUndo() },
+        )
+
+    /** Playback enters the step from the hold before it, so the playhead was never put inside the step. */
+    @Test
+    fun aDragAfterPlaybackEnteredTheSegmentAndPausedGivesTheStageItsNewLength() =
+        assertRetimedStageMatchesFreshStage(
+            delayBeforeMs = 600,
+            arrive = { controller, _ ->
+                val step = controller.lastStepSpan()
+                seekTo(controller, step.startMs - 100)
+                mainClock.autoAdvance = false
+                runOnIdle { controller.togglePlayback() }
+                advanceUntil("playback is inside the step") { controller.playheadMs > step.startMs + 100 }
+                runOnIdle { controller.togglePlayback() }
+                assertTrue(!controller.isPlaying, "Playback is paused")
+            },
+            edit = { dragLastStepTo(it, delayMs = 1200) },
+        )
+
+    /** Next plays the step without a seek from the timeline. An edit then stops the stage inside it. */
+    @Test
+    fun anEditWhileNextPlaysTheSegmentGivesTheStageItsNewLength() =
+        assertRetimedStageMatchesFreshStage(
+            delayBeforeMs = 1000,
+            arrive = { controller, animatic ->
+                val step = controller.lastStepSpan()
+                seekTo(controller, step.startMs - 100)
+                mainClock.autoAdvance = false
+                runOnIdle { controller.stepBeat(1) }
+                advanceUntil("Next is inside the step") {
+                    animatic.activeFromStateIndex == step.stateIndex && animatic.stageTimeMs() > 100f && !animatic.scrubSettling
+                }
+            },
+            edit = { assertTrue(it.updateBuildTiming("s2", "line", buildIndex = 0, delayMs = 2000)) },
+        )
+
+    /** The end of the step is a rest, so the way back starts the step again, with its new length. */
+    @Test
+    fun aDragWhileParkedAtTheEndOfTheSegmentGivesTheStageItsNewLength() =
+        assertRetimedStageMatchesFreshStage(
+            delayBeforeMs = 0,
+            arrive = { controller, _ ->
+                val step = controller.lastStepSpan()
+                seekTo(controller, step.startMs + 200)
+                runOnIdle { controller.isScrubbingRuler = true }
+                seekTo(controller, step.startMs + step.durationMs)
+                runOnIdle { controller.isScrubbingRuler = false }
+            },
+            edit = { dragLastStepTo(it, delayMs = 600) },
+            afterEdits = { controller ->
+                runOnIdle { controller.isScrubbingRuler = true }
+                seekTo(controller, controller.lastStepSpan().startMs + 200)
+            },
+        )
+
+    @Test
+    fun anEditDuringPlaybackGivesTheRunningSegmentItsNewLength() = runComposeUiTest {
+        val store = createLoadedTestDeckStore(twoSlideDeck(firstStepDelayMs = 0, secondStepDelayMs = 1000))
+        val controller = DocumentTimelineController(store)
+        val storyboard = buildFoundationTestStoryboard(document = store.document, store = store)
+        lateinit var animatic: Animatic
+
+        setContent {
+            animatic = rememberAnimatic(storyboard = { storyboard })
+            TimelineAnimaticSyncEffects(controller, animatic, appScope = rememberCoroutineScope())
+            Box(Modifier.size(480.dp, 270.dp)) { Easel(animatic) }
+        }
+        waitForIdle()
+        val span = controller.lastStepSpan()
+        runOnIdle { controller.seekToMs(span.startMs + 200, allowCrossSlide = true, isTimelineScrub = true) }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+
+        mainClock.autoAdvance = false
+        runOnIdle { controller.togglePlayback() }
+        mainClock.advanceTimeBy(160)
+        val lengthBefore = animatic.stageLengthMs()
+        runOnIdle { assertTrue(controller.updateBuildTiming("s2", "line", buildIndex = 0, delayMs = 2000)) }
+        mainClock.advanceTimeBy(640) // Enough frames for a rebuilt scene to settle, and still inside the step.
+
+        assertTrue(controller.isPlaying, "The edit does not stop playback")
+        assertEquals(span.stateIndex, animatic.activeFromStateIndex, "The same build step is still playing")
+        assertEquals(1000f, animatic.stageLengthMs() - lengthBefore, 1f, "The running step is 1 s longer, as in the timeline")
+        runOnIdle { controller.togglePlayback() }
+    }
+
+    private fun dragLastStepTo(controller: DocumentTimelineController, delayMs: Int) {
+        assertTrue(controller.beginGesture("Drag build delay"))
+        assertTrue(controller.updateBuildTiming("s2", "line", buildIndex = 0, delayMs = delayMs, useActiveGesture = true))
+        controller.commitActiveGesture()
+    }
+
+    private fun ComposeUiTest.settle() {
+        mainClock.autoAdvance = true
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.seekTo(controller: DocumentTimelineController, timeMs: Int) {
+        runOnIdle { controller.seekToMs(timeMs, allowCrossSlide = true, isTimelineScrub = true) }
+        settle()
+    }
+
+    private fun ComposeUiTest.advanceUntil(what: String, condition: () -> Boolean) {
+        repeat(120) {
+            if (condition()) return
+            mainClock.advanceTimeByFrame()
+        }
+        assertTrue(condition(), "Expected within 120 frames: $what")
+    }
+
+    /**
+     * Stops the stage inside the last build step with [arrive], changes the step's timing with [edit],
+     * and compares the stage with a second one that is built from the edited document and parked at
+     * the same time. The two must agree in milliseconds, not only in their fraction of the step.
+     */
+    private fun assertRetimedStageMatchesFreshStage(
+        delayBeforeMs: Int,
+        arrive: ComposeUiTest.(DocumentTimelineController, Animatic) -> Unit = { controller, _ ->
+            seekTo(controller, controller.lastStepSpan().startMs + 200)
+        },
+        firstEdit: ((DocumentTimelineController) -> Unit)? = null,
+        afterEdits: ComposeUiTest.(DocumentTimelineController) -> Unit = {},
+        edit: (DocumentTimelineController) -> Unit,
+    ) = runComposeUiTest {
+        val edited = DocumentTimelineController(createLoadedTestDeckStore(twoSlideDeck(firstStepDelayMs = 0, secondStepDelayMs = delayBeforeMs)))
+        var fresh by mutableStateOf<DocumentTimelineController?>(null)
+        val animatics = HashMap<DocumentTimelineController, Animatic>()
+
+        setContent {
+            Row {
+                for (controller in listOfNotNull(edited, fresh)) {
+                    val storyboard = remember(controller) {
+                        buildFoundationTestStoryboard(document = controller.store.document, store = controller.store)
+                    }
+                    val animatic = rememberAnimatic(storyboard = { storyboard })
+                    animatics[controller] = animatic
+                    TimelineAnimaticSyncEffects(controller, animatic, appScope = rememberCoroutineScope())
+                    Box(Modifier.size(480.dp, 270.dp)) { Easel(animatic) }
+                }
+            }
+        }
+        waitForIdle()
+        val editedStage = animatics.getValue(edited)
+        arrive(edited, editedStage)
+        for (change in listOfNotNull(firstEdit, edit)) {
+            val lengthBefore = edited.lastStepSpan().durationMs
+            runOnIdle { change(edited) }
+            settle()
+            assertNotEquals(lengthBefore, edited.lastStepSpan().durationMs, "The edit must change the length of the step")
+        }
+        afterEdits(edited)
+
+        val freshController = DocumentTimelineController(createLoadedTestDeckStore(edited.store.document))
+        runOnIdle { fresh = freshController }
+        settle()
+        seekTo(freshController, edited.playheadMs)
+
+        val freshStage = animatics.getValue(freshController)
+        assertEquals(edited.lastStepSpan().stateIndex, editedStage.activeFromStateIndex, "The stage is still in the step")
+        assertTrue(editedStage.stageTimeMs() > 0f, "The stage is inside the step, not at rest")
+        assertEquals(freshStage.activeFromStateIndex, editedStage.activeFromStateIndex, "Both stages show the same step")
+        assertEquals(freshStage.stageLengthMs(), editedStage.stageLengthMs(), 1f, "The step lasts as long as on a fresh stage")
+        assertEquals(freshStage.stageTimeMs(), editedStage.stageTimeMs(), 1f, "The stage shows the same moment as a fresh one")
+    }
+
+    private fun DocumentTimelineController.lastStepSpan(): StateTimeSpan =
+        snapshot.snapshot.stateSpans.first { !it.isHold && !it.isBoundary && it.sceneIndex == 1 && it.durationMs > 200 }
+
+    private fun Animatic.stageLengthMs(): Float = effectiveDurationNanos() / 1_000_000f
+
+    private fun Animatic.stageTimeMs(): Float = activeFraction * stageLengthMs()
+
+    private fun twoSlideDeck(firstStepDelayMs: Int, secondStepDelayMs: Int = 0): DeckDocument {
         fun slide(id: String, delayMs: Int) = SlideSpec(
             id = id,
             beats = listOf(BeatSpec(), BeatSpec()),
@@ -426,7 +619,7 @@ class TimelineStageReloadSyncTest {
                 ),
             ),
         )
-        return loadFoundationTestDocument().copy(slides = listOf(slide("s1", firstStepDelayMs), slide("s2", 0)))
+        return loadFoundationTestDocument().copy(slides = listOf(slide("s1", firstStepDelayMs), slide("s2", secondStepDelayMs)))
     }
 
     private fun assertStageMatchesPlayhead(controller: DocumentTimelineController, animatic: Animatic, phase: String) {
