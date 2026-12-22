@@ -196,6 +196,23 @@ class StudioEscapeHierarchyTest {
     }
 
     @Test
+    fun `both Jump to Slide keys open the overview's own field`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle { workspace.overview.open() }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        for (key in listOf(Key.K, Key.G)) {
+            onRoot().performKeyInput { withKeysDown(listOf(Key.CtrlLeft)) { pressKey(key) } }
+            waitForIdle()
+            assertEquals(true, workspace.overview.isQuickJumpOpen, "Ctrl+$key opens the Jump to Slide field")
+
+            press(Key.Escape)
+            assertEquals(false, workspace.overview.isQuickJumpOpen, "Esc closes the field")
+            assertEquals(true, workspace.overview.isVisible, "and leaves the overview open")
+        }
+    }
+
+    @Test
     fun `with a selection, one Esc closes the overview before anything else`() = runComposeUiTest {
         val workspace = showStudio()
         runOnIdle { workspace.elementController.selectNode("s1:eyebrow") }
