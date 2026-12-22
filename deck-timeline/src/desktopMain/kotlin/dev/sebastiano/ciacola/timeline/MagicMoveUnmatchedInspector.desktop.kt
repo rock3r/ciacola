@@ -4,11 +4,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.UnmatchedMotion
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorRow
@@ -29,15 +34,13 @@ import org.jetbrains.jewel.ui.component.Text
  */
 @Composable
 internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar) {
-    val doc = controller.store.document
-    val theme = controller.activeThemeName
+    // What the section shows, in one derived read: a drag on the element's bar moves only its start,
+    // so it leaves this equal. The Stagger field and the order caption read the live plan by themselves.
+    val facts by remember(controller, ref) { derivedStateOf { magicMoveUnmatchedFacts(controller, ref) } }
     val editable = !controller.store.isReadOnly
     val exiting = ref.isUnmatchedExit
-    val transition = MagicMoveElementEdits.effectiveTransition(doc, theme, ref.fromSlideId)
-    val own = MagicMoveUnmatchedEdits.motion(doc, ref)
-    val phase = MagicMoveUnmatchedEdits.phase(doc, theme, ref)
-    val ownBase = MagicMoveUnmatchedEdits.ownBaseDelayMs(doc, theme, ref)
-    val elementName = stageNodeName(controller, ref.unmatchedSlideId, ref.nodeId)
+    val own = facts.own
+    val elementName = facts.elementName
     // What each field edits: this boundary's element on its side. A field typed for one element
     // never commits to another, even when two elements show the same value.
     val editTarget = "${ref.fromSlideId}->${ref.toSlideId}/${if (exiting) "exit" else "enter"}/${ref.nodeId}"
@@ -54,7 +57,7 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
             color = JewelTheme.globalColors.text.info,
             modifier = Modifier.fillMaxWidth().testTag("ciacola-mm-unmatched-caption"),
         )
-        if (transition?.fadeUnmatched == false) {
+        if (!facts.fadesUnmatched) {
             Text(
                 text = "This transition cuts unmatched objects, so this element's effect and timing apply only once they fade.",
                 style = studioCaptionStyle(),
@@ -64,7 +67,7 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
         }
 
         // Effect: its own, else the transition's (a named effect or the fade).
-        val inheritedEffect = MagicMoveUnmatchedEdits.transitionEffect(transition, ref)
+        val inheritedEffect = facts.transitionEffect
         val inheritedEffectName = inheritedEffect?.let(TimelineDisplayNames::humanizeId) ?: "Fade"
         val effectLabel = own?.effect?.let(TimelineDisplayNames::humanizeId) ?: "Transition ($inheritedEffectName)"
         InspectorRow(
@@ -92,7 +95,7 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
         val effectiveEffect = own?.effect ?: inheritedEffect
         val directions = BuildEffectEdits.orderedDirections(effectiveEffect?.let(BuildEffectRegistry.Standard::find))
         if (directions.isNotEmpty()) {
-            val inheritedDir = transition?.direction?.takeIf { it in directions }
+            val inheritedDir = facts.transitionDirection?.takeIf { it in directions }
             val inheritedDirName = inheritedDir?.let(TimelineDisplayNames::humanizeId) ?: "Effect default"
             val dirLabel = own?.direction?.let(TimelineDisplayNames::humanizeId) ?: "Transition ($inheritedDirName)"
             InspectorRow(
@@ -120,7 +123,7 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
         // Delay after the transition's own delay, before the stagger offset: its own, else the phase's.
         InspectorNumberField(
             label = "Delay",
-            value = own?.delayMs ?: phase?.timing?.delayMs ?: 0,
+            value = facts.delayMs,
             tag = "mm-unmatched-delay",
             editTarget = editTarget,
             enabled = editable,
@@ -131,13 +134,12 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
             onCommitGesture = { controller.commitActiveGesture() },
             textInputModifier = Modifier.studioTextInputFocus().trackAuthoringTextInputFocus(),
         )
-        val spring = (own?.curve ?: phase?.curve) is Curve.Spring
         InspectorNumberField(
             label = "Duration",
             value = ref.trackPlan.durationMs,
             tag = "mm-unmatched-duration",
             editTarget = editTarget,
-            enabled = editable && !spring,
+            enabled = editable && !facts.isSpring,
             suffix = "ms",
             leading = { ModifiedDot(own?.durationMs != null, "Duration", "ciacola-mm-unmatched-duration", onReset = resetIf(editable) { MagicMoveUnmatchedEdits.setDuration(controller, ref, null, false) }) },
             onValueChange = { v, g -> MagicMoveUnmatchedEdits.setDuration(controller, ref, v, g) },
@@ -164,31 +166,16 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
             }
         }
 
-        // Its place in the transition's stagger: the offset after its delay (`stagger.manual` when hand-set).
-        val manual = transition?.stagger?.manual?.containsKey(ref.nodeId) == true
-        InspectorNumberField(
-            label = "Stagger",
-            // The pane keeps [ref] while a drag changes only its times: read the live start.
-            value = (controller.liveTransitionRef(ref).trackPlan.startMs - ownBase).coerceAtLeast(0),
-            tag = "mm-unmatched-stagger",
+        MagicMoveUnmatchedStaggerField(
+            controller = controller,
+            ref = ref,
+            elementName = elementName,
             editTarget = editTarget,
-            enabled = editable && transition?.fadeUnmatched != false,
-            suffix = "ms",
-            leading = { ModifiedDot(manual, "Stagger offset", "ciacola-mm-unmatched-stagger", onReset = resetIf(editable) { controller.resetTransitionNodeManualDelay(ref.fromSlideId, ref.nodeId) }) },
-            onValueChange = { v, g -> controller.setTransitionNodeManualDelay(ref.fromSlideId, ref.nodeId, v, useActiveGesture = g) },
-            onBeginGesture = { controller.beginGesture("Adjust stagger offset of $elementName") },
-            onCommitGesture = { controller.commitActiveGesture() },
-            textInputModifier = Modifier.studioTextInputFocus().trackAuthoringTextInputFocus(),
+            manual = facts.hasManualOffset,
+            editable = editable,
+            enabled = editable && facts.fadesUnmatched,
         )
-        val order = unmatchedOrder(controller, ref)
-        if (order != null) {
-            Text(
-                text = "${ordinal(order.first)} of ${order.second} unmatched objects to ${if (exiting) "leave" else "arrive"}",
-                style = studioCaptionStyle(),
-                color = JewelTheme.globalColors.text.info,
-                modifier = Modifier.fillMaxWidth().testTag("ciacola-mm-unmatched-order"),
-            )
-        }
+        MagicMoveUnmatchedOrder(controller, ref)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             CompactTextButton(
                 "Transition stagger",
@@ -196,11 +183,98 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
                 "ciacola-mm-unmatched-open-transition",
                 editsDeck = false,
             )
-            if (editable && MagicMoveUnmatchedEdits.hasOwnMotion(doc, theme, ref)) {
+            if (editable && facts.hasOwnMotion) {
                 CompactTextButton("Reset to transition", { MagicMoveUnmatchedEdits.resetToTransition(controller, ref) }, "ciacola-mm-unmatched-reset")
             }
         }
     }
+}
+
+/**
+ * The element's place in the transition's stagger: the offset after its delay (`stagger.manual` when
+ * hand-set). A drag on the element's bar changes it, so the field reads the live plan and document,
+ * and it alone recomposes.
+ */
+@Composable
+private fun MagicMoveUnmatchedStaggerField(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.TransitionTrackBar,
+    elementName: String,
+    editTarget: String,
+    manual: Boolean,
+    editable: Boolean,
+    enabled: Boolean,
+) {
+    val offsetMs by remember(controller, ref) {
+        derivedStateOf {
+            val ownBase = MagicMoveUnmatchedEdits.ownBaseDelayMs(controller.store.document, controller.activeThemeName, ref)
+            (controller.liveTransitionRef(ref).trackPlan.startMs - ownBase).coerceAtLeast(0)
+        }
+    }
+    InspectorNumberField(
+        label = "Stagger",
+        value = offsetMs,
+        tag = "mm-unmatched-stagger",
+        editTarget = editTarget,
+        enabled = enabled,
+        suffix = "ms",
+        leading = { ModifiedDot(manual, "Stagger offset", "ciacola-mm-unmatched-stagger", onReset = resetIf(editable) { controller.resetTransitionNodeManualDelay(ref.fromSlideId, ref.nodeId) }) },
+        onValueChange = { v, g -> controller.setTransitionNodeManualDelay(ref.fromSlideId, ref.nodeId, v, useActiveGesture = g) },
+        onBeginGesture = { controller.beginGesture("Adjust stagger offset of $elementName") },
+        onCommitGesture = { controller.commitActiveGesture() },
+        textInputModifier = Modifier.studioTextInputFocus().trackAuthoringTextInputFocus(),
+    )
+}
+
+/** Where the element comes among the unmatched objects on its side. It recomposes only when that place changes. */
+@Composable
+private fun MagicMoveUnmatchedOrder(controller: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar) {
+    val order by remember(controller, ref) { derivedStateOf { unmatchedOrder(controller, ref) } }
+    val (position, count) = order ?: return
+    Text(
+        text = "${ordinal(position)} of $count unmatched objects to ${if (ref.isUnmatchedExit) "leave" else "arrive"}",
+        style = studioCaptionStyle(),
+        color = JewelTheme.globalColors.text.info,
+        modifier = Modifier.fillMaxWidth().testTag("ciacola-mm-unmatched-order"),
+    )
+}
+
+/** What the Unmatched element section shows, apart from its stagger offset and its order. */
+@Immutable
+private data class MagicMoveUnmatchedFacts(
+    val elementName: String,
+    /** The element's own motion on this side, or `null` when it follows the transition. */
+    val own: UnmatchedMotion?,
+    val fadesUnmatched: Boolean,
+    val transitionEffect: String?,
+    val transitionDirection: String?,
+    /** The delay before the stagger offset: the element's own, else the phase's. */
+    val delayMs: Int,
+    val isSpring: Boolean,
+    val hasManualOffset: Boolean,
+    val hasOwnMotion: Boolean,
+)
+
+private fun magicMoveUnmatchedFacts(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.TransitionTrackBar,
+): MagicMoveUnmatchedFacts {
+    val doc = controller.store.document
+    val theme = controller.activeThemeName
+    val transition = MagicMoveElementEdits.effectiveTransition(doc, theme, ref.fromSlideId)
+    val own = MagicMoveUnmatchedEdits.motion(doc, ref)
+    val phase = MagicMoveUnmatchedEdits.phase(doc, theme, ref)
+    return MagicMoveUnmatchedFacts(
+        elementName = stageNodeName(controller, ref.unmatchedSlideId, ref.nodeId),
+        own = own,
+        fadesUnmatched = transition?.fadeUnmatched != false,
+        transitionEffect = MagicMoveUnmatchedEdits.transitionEffect(transition, ref),
+        transitionDirection = transition?.direction,
+        delayMs = own?.delayMs ?: phase?.timing?.delayMs ?: 0,
+        isSpring = (own?.curve ?: phase?.curve) is Curve.Spring,
+        hasManualOffset = transition?.stagger?.manual?.containsKey(ref.nodeId) == true,
+        hasOwnMotion = MagicMoveUnmatchedEdits.hasOwnMotion(doc, theme, ref),
+    )
 }
 
 private fun resetIf(editable: Boolean, reset: () -> Unit): (() -> Unit)? = if (editable) reset else null
