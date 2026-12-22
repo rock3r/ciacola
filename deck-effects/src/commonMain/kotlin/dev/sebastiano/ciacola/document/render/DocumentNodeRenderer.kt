@@ -187,7 +187,8 @@ internal fun isSegmentStableLeaf(desc: StructuralNodeDescriptor): Boolean =
  * change with every playback segment are fixed, so the context stays equal from one segment to
  * the next and the leaf skips recomposition when nothing it shows has changed. The leaf's
  * [NodeEvalCache] keeps the real context for evaluation. For the same reason the leaf gets the
- * document and slide that stay the same while only beat timing changes, as a Timeline bar drag does.
+ * document and slide that stay the same while only beat timing changes, as a Timeline bar drag does,
+ * and the transition into the slide without its times.
  *
  * [keepBeatIndex] keeps the real beat for an inspection registry that records it without a
  * [DocumentNodeRenderContext.stageRecordRefresher].
@@ -196,6 +197,7 @@ internal fun DocumentNodeRenderContext.segmentStableLeafContext(keepBeatIndex: B
     copy(
         document = leafDocument ?: document,
         slide = leafSlide ?: slide,
+        incomingTransition = incomingTransition?.withoutTiming(),
         beatIndex = if (keepBeatIndex) beatIndex else 0,
         structuralClock = SEGMENT_STABLE_CLOCK,
         segmentPlan = SegmentPlan.Empty,
@@ -203,28 +205,41 @@ internal fun DocumentNodeRenderContext.segmentStableLeafContext(keepBeatIndex: B
         heldLoopProvider = NO_HELD_LOOP,
     )
 
+/** Node kinds whose composition reads the real segment and beat, but no planned time. */
+private val TIMING_STABLE_KINDS = setOf(NodeKind.Specimen, NodeKind.Image)
+
 /**
- * Whether [desc] is a specimen whose composition may skip an edit that changes only when builds or
- * transitions start. A specimen can read the clock, its beat and its tracks while it composes, so
- * unlike [isSegmentStableLeaf] it keeps the real segment. Nothing it is given holds a planned time:
- * it reads its track progress and `change` values through its [NodeEvalCache], which keeps the real
- * context and invalidates those reads when the timing changes.
+ * Whether [desc] is a specimen or image whose composition may skip an edit that changes only when
+ * builds or transitions start. A specimen can read the clock, its beat and its tracks while it
+ * composes, and an image picks its clip's playback state from the beat, so unlike
+ * [isSegmentStableLeaf] they keep the real segment. Neither reads a planned time while it composes:
+ * track progress and `change` values come through the [NodeEvalCache], which keeps the real context
+ * and invalidates those reads when the timing changes.
  *
- * Particles are not one: their composition plans when the simulation starts (see `ParticlesCanvas`).
+ * The other kinds are not timing stable:
+ * - particles plan when their simulation starts while they compose (see `ParticlesCanvas`);
+ * - code, charts and tables read their tracks' planned times while they compose;
+ * - a mark draws over another node's text, and a zoom draws another slide;
+ * - containers pass the new timing on to their children's [NodeEvalCache]s when they compose.
  */
-internal fun isTimingStableSpecimen(desc: StructuralNodeDescriptor): Boolean =
-    desc.rawNode.kind == NodeKind.Specimen &&
-        desc.settledNode.kind == NodeKind.Specimen &&
+internal fun isTimingStableNode(desc: StructuralNodeDescriptor): Boolean =
+    desc.rawNode.kind in TIMING_STABLE_KINDS &&
+        desc.settledNode.kind in TIMING_STABLE_KINDS &&
         desc.settledNode.repeat == null &&
         !usesRepeater(desc.rawNode)
 
 /**
- * The context a specimen ([isTimingStableSpecimen]) is composed with: the document and slide that
- * stay the same while only timing changes, and no held loop provider, which is a new function for
- * every document and which only the [NodeEvalCache] reads. The clock, segment and beat stay real.
+ * The context a specimen or image ([isTimingStableNode]) is composed with: the document and slide
+ * that stay the same while only timing changes, the transition into the slide without its times, and
+ * no held loop provider, which is a new function for every document and which only the
+ * [NodeEvalCache] reads. The clock, segment and beat stay real.
  */
-internal fun DocumentNodeRenderContext.timingStableSpecimenContext(): DocumentNodeRenderContext =
-    copy(document = leafDocument ?: document, slide = leafSlide ?: slide, heldLoopProvider = NO_HELD_LOOP)
+internal fun DocumentNodeRenderContext.timingStableContext(): DocumentNodeRenderContext = copy(
+    document = leafDocument ?: document,
+    slide = leafSlide ?: slide,
+    incomingTransition = incomingTransition?.withoutTiming(),
+    heldLoopProvider = NO_HELD_LOOP,
+)
 
 /**
  * Renders the root node list of a slide inside its `1920x1080` fixed stage using exact stack
@@ -419,8 +434,8 @@ internal fun DocumentStackChildrenLayout(
 /**
  * Renders a child of a container. A segment-stable leaf ([isSegmentStableLeaf]) gets a context
  * that stays equal across segments, plus its segment-dependent values, so it skips recomposition
- * when the slide moves to another segment and nothing it shows has changed. A specimen
- * ([isTimingStableSpecimen]) gets one that stays equal while only build or transition timing changes.
+ * when the slide moves to another segment and nothing it shows has changed. A specimen or image
+ * ([isTimingStableNode]) gets one that stays equal while only build or transition timing changes.
  */
 @Composable
 @NonRestartableComposable
@@ -438,7 +453,7 @@ internal fun DocumentChildNodeItem(
             val keepBeatIndex = LocalStageInspectionRegistry.current != null && ctx.stageRecordRefresher == null
             ctx.segmentStableLeafContext(keepBeatIndex = keepBeatIndex)
         }
-        isTimingStableSpecimen(desc) -> ctx.timingStableSpecimenContext()
+        isTimingStableNode(desc) -> ctx.timingStableContext()
         else -> null
     }
     if (stableCtx != null) {

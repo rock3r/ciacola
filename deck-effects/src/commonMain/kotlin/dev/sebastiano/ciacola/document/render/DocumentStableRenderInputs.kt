@@ -31,7 +31,8 @@ import dev.sebastiano.ciacola.document.TransitionSpec
  * which keeps the real context, so its composition does not need the new timing. [normalize] also
  * stores a document and slide that stay the same object while only nodes and timing change, in
  * [DocumentNodeRenderContext.leafDocument] and [DocumentNodeRenderContext.leafSlide].
- * [segmentStableLeafContext] composes the leaf with them.
+ * [segmentStableLeafContext] and [timingStableContext] compose the leaf with them. Both also drop
+ * the times of the transition into the slide, which is stored on the previous slide.
  */
 internal class DocumentStableRenderInputs {
     private var lastDocument: DeckDocument? = null
@@ -137,12 +138,12 @@ internal class DocumentStableRenderInputs {
         /** The beat without the values that only time its builds: stagger, phases and auto-advance. */
         private fun BeatSpec.withoutTiming(): BeatSpec =
             if (stagger == null && phases == null && autoAdvanceMs == null) this else copy(stagger = null, phases = null, autoAdvanceMs = null)
-
-        /** The transition without the values that only time it: its delay, stagger and phases. */
-        private fun TransitionSpec.withoutTiming(): TransitionSpec =
-            if (delayMs == null && stagger == null && phases == null) this else copy(delayMs = null, stagger = null, phases = null)
     }
 }
+
+/** The transition without the values that only time it: its delay, stagger and phases. */
+internal fun TransitionSpec.withoutTiming(): TransitionSpec =
+    if (delayMs == null && stagger == null && phases == null) this else copy(delayMs = null, stagger = null, phases = null)
 
 /**
  * Whether [node] or a node inside it reads other nodes of the deck while it composes: particles
