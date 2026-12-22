@@ -985,8 +985,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         onBeforeNavigate = { presenterWindowHolder?.controller?.clearCurtain() },
         // Outermost first: the nearer binding wins where actions share a key (Esc, Enter, Space, arrows).
         shortcutBindings = remember(studioCommandKeys, studioWorkspace, presenterWindow) {
-            studioCommandKeys
-                .studioStageBindings(studioWorkspace, onStepSlide = { animaticRef[0]?.stepSlides(it, appScope) })
+            studioCommandKeys.studioStageBindings(studioWorkspace, onStepSlide = { animaticRef[0]?.stepSlides(it, appScope) })
                 .then(presenterWindow.stageShortcutBindings)
         },
         entries = currentAvailableDecks(),
