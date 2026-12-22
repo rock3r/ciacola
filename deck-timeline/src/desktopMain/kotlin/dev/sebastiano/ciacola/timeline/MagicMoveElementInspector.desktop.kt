@@ -65,7 +65,8 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
         val elementName = stageNodeName(controller, ref.toSlideId, ref.nodeId)
         InspectorNumberField(
             label = "Delay",
-            value = (ref.trackPlan.startMs - baseDelay).coerceAtLeast(0),
+            // The pane keeps [ref] while a drag changes only its times: read the live start.
+            value = (controller.liveTransitionRef(ref).trackPlan.startMs - baseDelay).coerceAtLeast(0),
             tag = "mm-element-delay",
             editTarget = editTarget,
             enabled = editable,

@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
 
 /**
  * Keeps the document and slide that a stack hands to node evaluation and to leaf nodes the same
@@ -25,11 +26,12 @@ import dev.sebastiano.ciacola.document.SlideSpec
  * evaluation, code and chart nodes read only its id, beats, settled beat and transition.
  *
  * Leaf nodes go one step further. A drag on a Timeline bar writes a beat's stagger or phase timing
- * on every pointer move, so the slide and the document change outside their nodes too. A leaf
- * reads timing only through its [NodeEvalCache], which keeps the real context, so its composition
- * does not need the new timing. [normalize] also stores a document and slide that stay the same
- * object while only nodes and beat timing change, in [DocumentNodeRenderContext.leafDocument] and
- * [DocumentNodeRenderContext.leafSlide]. [segmentStableLeafContext] composes the leaf with them.
+ * on every pointer move, or a slide transition's delay or stagger offset, so the slide and the
+ * document change outside their nodes too. A leaf reads timing only through its [NodeEvalCache],
+ * which keeps the real context, so its composition does not need the new timing. [normalize] also
+ * stores a document and slide that stay the same object while only nodes and timing change, in
+ * [DocumentNodeRenderContext.leafDocument] and [DocumentNodeRenderContext.leafSlide].
+ * [segmentStableLeafContext] composes the leaf with them.
  */
 internal class DocumentStableRenderInputs {
     private var lastDocument: DeckDocument? = null
@@ -112,14 +114,15 @@ internal class DocumentStableRenderInputs {
             return a.copy(slides = emptyList()) == b.copy(slides = emptyList())
         }
 
-        /** Whether [a] and [b] differ only in their nodes and in the timing of their beats. */
+        /** Whether [a] and [b] differ only in their nodes and in the timing of their beats and transition. */
         fun sameOutsideNodesAndTiming(a: SlideSpec, b: SlideSpec): Boolean {
             if (a === b) return true
             if (a.beats.size != b.beats.size) return false
             for (i in a.beats.indices) {
                 if (a.beats[i].withoutTiming() != b.beats[i].withoutTiming()) return false
             }
-            return a.copy(nodes = emptyList(), beats = emptyList()) == b.copy(nodes = emptyList(), beats = emptyList())
+            return a.copy(nodes = emptyList(), beats = emptyList(), transition = a.transition?.withoutTiming()) ==
+                b.copy(nodes = emptyList(), beats = emptyList(), transition = b.transition?.withoutTiming())
         }
 
         fun sameOutsideNodesAndTiming(a: DeckDocument, b: DeckDocument): Boolean {
@@ -134,6 +137,10 @@ internal class DocumentStableRenderInputs {
         /** The beat without the values that only time its builds: stagger, phases and auto-advance. */
         private fun BeatSpec.withoutTiming(): BeatSpec =
             if (stagger == null && phases == null && autoAdvanceMs == null) this else copy(stagger = null, phases = null, autoAdvanceMs = null)
+
+        /** The transition without the values that only time it: its delay, stagger and phases. */
+        private fun TransitionSpec.withoutTiming(): TransitionSpec =
+            if (delayMs == null && stagger == null && phases == null) this else copy(delayMs = null, stagger = null, phases = null)
     }
 }
 

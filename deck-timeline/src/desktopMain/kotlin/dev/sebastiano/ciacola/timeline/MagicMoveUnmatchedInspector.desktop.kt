@@ -168,7 +168,8 @@ internal fun MagicMoveUnmatchedSection(controller: DocumentTimelineController, r
         val manual = transition?.stagger?.manual?.containsKey(ref.nodeId) == true
         InspectorNumberField(
             label = "Stagger",
-            value = (ref.trackPlan.startMs - ownBase).coerceAtLeast(0),
+            // The pane keeps [ref] while a drag changes only its times: read the live start.
+            value = (controller.liveTransitionRef(ref).trackPlan.startMs - ownBase).coerceAtLeast(0),
             tag = "mm-unmatched-stagger",
             editTarget = editTarget,
             enabled = editable && transition?.fadeUnmatched != false,

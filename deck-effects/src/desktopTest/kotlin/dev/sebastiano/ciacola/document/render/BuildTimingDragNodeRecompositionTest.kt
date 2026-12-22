@@ -18,6 +18,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlinx.serialization.json.JsonPrimitive
@@ -69,6 +71,22 @@ class BuildTimingDragNodeRecompositionTest {
             ),
         ),
     )
+
+    /**
+     * [doc] with a dissolve to a second slide. A drag on the transition's bar writes its delay, and a
+     * drag on an element's transition bar writes that element's stagger offset ([manualMs] for `a`).
+     */
+    private fun transitionDoc(delayMs: Int? = null, manualMs: Int? = null): DeckDocument {
+        val transition = TransitionSpec(
+            type = TransitionType.Dissolve,
+            delayMs = delayMs,
+            durationMs = 500,
+            stagger = manualMs?.let { Stagger(manual = mapOf("a" to it)) },
+        )
+        val nextLine = NodeSpec(id = "next", frame = FrameSpec(400.0, 200.0, 800.0, 120.0), text = TextPayload(value = RichTextValue.Plain("Next")))
+        val next = SlideSpec(id = "s1", nodes = listOf(nextLine))
+        return doc().let { d -> d.copy(slides = d.slides.map { it.copy(transition = transition) } + next) }
+    }
 
     private class Counted(initial: DeckDocument, index: Storyboard.Index) : AutoCloseable {
         val counts = LinkedHashMap<String, Int>()
@@ -123,6 +141,26 @@ class BuildTimingDragNodeRecompositionTest {
 
             assertTrue(recomposed.keys.none { it.startsWith("node:") }, "$DRAG_MOVES moves recompose no node: $recomposed")
         }
+    }
+
+    /**
+     * A drag on the slide transition's bar writes the transition's delay, which is stored on the
+     * slide the stage shows. Before this, the leaves compared the transition too, so each move gave
+     * every leaf a new slide and recomposed it.
+     */
+    @Test
+    fun `moving the slide transition's start recomposes no node`() {
+        val index = Storyboard.Index(0, 2)
+        val moves = (1..DRAG_MOVES).map { transitionDoc(delayMs = it * 25, manualMs = it * 10) }
+        Counted(transitionDoc(), index).use { stage ->
+            val recomposed = stage.drag(moves)
+
+            assertTrue(recomposed.keys.none { it.startsWith("node:") }, "$DRAG_MOVES moves recompose no node: $recomposed")
+        }
+        val first = transitionDoc().slides[0]
+        assertTrue(DocumentStableRenderInputs.sameOutsideNodesAndTiming(first, transitionDoc(delayMs = 80, manualMs = 20).slides[0]))
+        val longer = first.copy(transition = first.transition?.copy(durationMs = 900))
+        assertFalse(DocumentStableRenderInputs.sameOutsideNodesAndTiming(first, longer), "a transition's duration is not its start")
     }
 
     @Test

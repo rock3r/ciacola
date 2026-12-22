@@ -29,6 +29,8 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -94,6 +96,21 @@ class StageChromeBuildTimingDragRecompositionTest {
         ),
     )
 
+    /**
+     * [doc] with a dissolve to a second slide. A drag on the transition's bar writes its delay, and a
+     * drag on an element's transition bar writes that element's stagger offset ([manualMs] for `a`).
+     */
+    private fun transitionDoc(delayMs: Int? = null, manualMs: Int? = null, ax: Double = 200.0): DeckDocument {
+        val transition = TransitionSpec(
+            type = TransitionType.Dissolve,
+            delayMs = delayMs,
+            durationMs = 500,
+            stagger = manualMs?.let { Stagger(manual = mapOf("a" to it)) },
+        )
+        val next = SlideSpec(id = "s2", nodes = listOf(line("d", 300.0, beat = 0)))
+        return doc(ax = ax).let { d -> d.copy(slides = d.slides.map { it.copy(transition = transition) } + next) }
+    }
+
     private fun ComposeUiTest.scopesDuring(counter: ScopeCounter, change: () -> Unit): Int {
         waitForIdle()
         val start = counter.scopes.get()
@@ -141,6 +158,50 @@ class StageChromeBuildTimingDragRecompositionTest {
         // An edit outside build timing still reaches the chrome: moving the selected node recomposes it.
         val frameEdit = scopesDuring(counter) {
             store.edit("Move") { doc(manualMs = DRAG_MOVES * 25, delayMs = DRAG_MOVES * 25, ax = 600.0) }
+        }
+        assertTrue(frameEdit > MAX_SCOPES_PER_MOVE, "a frame edit entered only $frameEdit scopes: the chrome missed it")
+    }
+
+    /**
+     * A drag on the slide transition's bar writes the transition's delay, and a drag on an element's
+     * transition bar writes its stagger offset. Both are stored on the slide the stage shows. Before
+     * this, the chrome compared the slide with its transition, so each move recomposed all of it.
+     */
+    @Test
+    fun `moving a transition start does not recompose the stage chrome of the selection`() = runComposeUiTest {
+        val store = DeckDocumentStore(transitionDoc(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store).apply {
+            selectLocation("s1", 1)
+            selectNode("a")
+        }
+        val counter = ScopeCounter()
+        setContent {
+            counter.Attach()
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalStageInspectionRegistry provides StageInspectionRegistry()) {
+                    Box(Modifier.size(1920.dp, 1080.dp)) {
+                        DocumentStageDirectEditOverlay(controller = controller, stageScale = 1f / density.density)
+                    }
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-stage-selection-outline").assertExists("the selection shows")
+
+        val delayMoves = (1..DRAG_MOVES).map { step ->
+            scopesDuring(counter) { store.edit("Move transition delay") { transitionDoc(delayMs = step * 25) } }
+        }
+        val staggerMoves = (1..DRAG_MOVES).map { step ->
+            scopesDuring(counter) { store.edit("Move transition start") { transitionDoc(delayMs = DRAG_MOVES * 25, manualMs = step * 25) } }
+        }
+        println("Stage chrome scopes per transition move: delay $delayMoves, stagger $staggerMoves")
+        (delayMoves + staggerMoves).forEachIndexed { move, scopes ->
+            assertTrue(scopes <= MAX_SCOPES_PER_MOVE, "move ${move + 1} entered $scopes scopes, more than $MAX_SCOPES_PER_MOVE")
+        }
+
+        // An edit outside the timing still reaches the chrome: moving the selected node recomposes it.
+        val frameEdit = scopesDuring(counter) {
+            store.edit("Move") { transitionDoc(delayMs = DRAG_MOVES * 25, manualMs = DRAG_MOVES * 25, ax = 600.0) }
         }
         assertTrue(frameEdit > MAX_SCOPES_PER_MOVE, "a frame edit entered only $frameEdit scopes: the chrome missed it")
     }

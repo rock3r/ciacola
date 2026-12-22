@@ -44,7 +44,6 @@ internal sealed interface AnimateInspectorTarget {
     data object Nothing : AnimateInspectorTarget
 }
 
-/** Treats two targets as the same while only the selected slide build's times differ. */
 /**
  * Which selection led to an [AnimateInspectorTarget]. The Animate tab keys its content by it, so a
  * change of selection kind disposes the sections and their state (an open popup, a running font
@@ -52,6 +51,7 @@ internal sealed interface AnimateInspectorTarget {
  */
 internal enum class AnimateInspectorSite { StageNode, StageHighlight, SelectedTrack, SelectedSpecimen, SelectedLoop, SelectedLoopTrack }
 
+/** Treats two targets as the same while only the times of the selected builds or transition bars differ. */
 internal object AnimateInspectorTargetPolicy : SnapshotMutationPolicy<AnimateInspectorTarget> {
     override fun equivalent(a: AnimateInspectorTarget, b: AnimateInspectorTarget): Boolean = when {
         a == b -> true
@@ -59,6 +59,8 @@ internal object AnimateInspectorTargetPolicy : SnapshotMutationPolicy<AnimateIns
             a.copy(activeTrackRef = b.activeTrackRef) == b && sameIgnoringBuildTimes(a.activeTrackRef, b.activeTrackRef)
         a is AnimateInspectorTarget.Track && b is AnimateInspectorTarget.Track ->
             a.copy(ref = b.ref) == b && sameIgnoringBuildTimes(a.ref, b.ref)
+        // A drag on several selected bars moves all of them, and often the later builds too.
+        a is AnimateInspectorTarget.Tracks && b is AnimateInspectorTarget.Tracks -> sameIgnoringBuildTimes(a.refs, b.refs)
         else -> false
     }
 }

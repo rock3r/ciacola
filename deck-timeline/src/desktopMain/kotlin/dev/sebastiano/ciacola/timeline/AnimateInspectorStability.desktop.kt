@@ -6,6 +6,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.TrackPlan
 
 /*
  * A bar drag on the Timeline edits the document on every pointer move: it writes the dragged build's
@@ -13,38 +14,46 @@ import dev.sebastiano.ciacola.document.NodeSpec
  * Animate inspector shows that build, but apart from the Delay field, nothing it shows depends on
  * those times. So the inspector composes from values that leave the times out:
  *
- * - The selected build's track ref is compared without its times ([BuildTrackTimesPolicy]).
+ * - The selected build's or transition bar's track ref is compared without its times
+ *   ([BuildTrackTimesPolicy]). So are the refs of several selected rows.
  * - The inspected node is compared without its builds' delays ([NodeBuildDelaysPolicy]).
  * - Other facts are worked out in derived states, so an equal result recomposes nothing.
  *
  * A derived state with one of these policies keeps its earlier value while the new one is
  * equivalent. So a section must never show a time, or write one back, from these values. The Delay
- * field reads its value from the live document in a derived state of its own.
+ * field reads its value from the live document in a derived state of its own, and a transition
+ * bar's Start field reads the live plan ([liveTrackRef]).
  */
 
 /**
- * [ref] with its times left out: where its plan starts and when its step starts. A drag changes
- * these on every move. The duration, the curve and the pieces stay, because they are relative to
- * the build's own start and the inspector shows them. Refs other than a slide build stay as they
- * are, so their sections recompose on any change, as before.
+ * [ref] with its times left out: where its plan starts and when its step or transition starts. A
+ * drag changes these on every move. The duration, the curve and the pieces stay, because they are
+ * relative to the bar's own start and the inspector shows them. This applies to slide builds and to
+ * transition bars. Other refs stay as they are, so their sections recompose on any change, as before.
  */
 internal fun DocumentTimelineTrackRef.withoutBuildTimes(): DocumentTimelineTrackRef = when (this) {
-    is DocumentTimelineTrackRef.SlideBuildTrack -> copy(
-        segmentStartMs = 0,
-        trackPlan = trackPlan.copy(startMs = 0, endMs = trackPlan.durationMs, dependencyEndMs = 0),
-    )
+    is DocumentTimelineTrackRef.SlideBuildTrack -> copy(segmentStartMs = 0, trackPlan = trackPlan.withoutStart())
+    is DocumentTimelineTrackRef.TransitionTrackBar -> copy(segmentStartMs = 0, trackPlan = trackPlan.withoutStart())
     else -> this
 }
 
-/** Equal refs, or two slide build refs that differ only in their times ([withoutBuildTimes]). */
+private fun TrackPlan.withoutStart(): TrackPlan = copy(startMs = 0, endMs = durationMs, dependencyEndMs = 0)
+
+/** Equal refs, or two refs of the same bar that differ only in their times ([withoutBuildTimes]). */
 internal fun sameIgnoringBuildTimes(a: DocumentTimelineTrackRef?, b: DocumentTimelineTrackRef?): Boolean = when {
     a == b -> true
     a is DocumentTimelineTrackRef.SlideBuildTrack && b is DocumentTimelineTrackRef.SlideBuildTrack ->
         a.withoutBuildTimes() == b.withoutBuildTimes()
+    a is DocumentTimelineTrackRef.TransitionTrackBar && b is DocumentTimelineTrackRef.TransitionTrackBar ->
+        a.withoutBuildTimes() == b.withoutBuildTimes()
     else -> false
 }
 
-/** Keeps a slide build's track ref while only its times change; see [withoutBuildTimes]. */
+/** Equal lists of refs, or lists whose refs differ only in their times; see [sameIgnoringBuildTimes]. */
+internal fun sameIgnoringBuildTimes(a: List<DocumentTimelineTrackRef>, b: List<DocumentTimelineTrackRef>): Boolean =
+    a == b || (a.size == b.size && a.indices.all { sameIgnoringBuildTimes(a[it], b[it]) })
+
+/** Keeps a slide build's or transition bar's track ref while only its times change; see [withoutBuildTimes]. */
 internal object BuildTrackTimesPolicy : SnapshotMutationPolicy<DocumentTimelineTrackRef?> {
     override fun equivalent(a: DocumentTimelineTrackRef?, b: DocumentTimelineTrackRef?): Boolean = sameIgnoringBuildTimes(a, b)
 }
@@ -102,3 +111,22 @@ internal fun liveBuildTrackRef(
 /** [ref] as the current plan has it, with its current times; `null` once the plan has no such track. */
 internal fun DocumentTimelineController.liveRefOf(ref: DocumentTimelineTrackRef.SlideBuildTrack): DocumentTimelineTrackRef.SlideBuildTrack? =
     snapshot.trackRefsByTrackId[ref.trackId] as? DocumentTimelineTrackRef.SlideBuildTrack
+
+/** [ref] as the current plan has it, with its current times; [ref] itself once the plan has no such track. */
+internal fun DocumentTimelineController.liveTrackRef(ref: DocumentTimelineTrackRef): DocumentTimelineTrackRef =
+    snapshot.trackRefsByTrackId[ref.trackId] ?: ref
+
+/** [ref] as the current plan has it, with its current times; [ref] itself once the plan has no such bar. */
+internal fun DocumentTimelineController.liveTransitionRef(
+    ref: DocumentTimelineTrackRef.TransitionTrackBar,
+): DocumentTimelineTrackRef.TransitionTrackBar =
+    snapshot.trackRefsByTrackId[ref.trackId] as? DocumentTimelineTrackRef.TransitionTrackBar ?: ref
+
+/** The plan of the bar [this] refers to; `null` for a loop, which has no plan of its own. */
+internal val DocumentTimelineTrackRef.barPlan: TrackPlan?
+    get() = when (this) {
+        is DocumentTimelineTrackRef.SlideBuildTrack -> trackPlan
+        is DocumentTimelineTrackRef.SpecimenTrackBar -> trackPlan
+        is DocumentTimelineTrackRef.TransitionTrackBar -> trackPlan
+        is DocumentTimelineTrackRef.LoopTrackBar -> null
+    }
