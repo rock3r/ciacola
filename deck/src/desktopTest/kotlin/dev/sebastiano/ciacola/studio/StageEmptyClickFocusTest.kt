@@ -4,6 +4,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -45,6 +46,8 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
+import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -138,6 +141,7 @@ class StageEmptyClickFocusTest {
         review.isAudiencePresentingProvider = workspace.stageShownToAudienceProvider
         review.holdToInspectAllowedProvider = { false }
         val animaticRef = arrayOfNulls<Animatic>(1)
+        val inspection = StageInspectionRegistry()
         setContent {
             workspace.timelineWindow = rememberDocumentTimelineWindow(controller = timeline, initialDocked = true)
             val directEdit = rememberDirectEditStageDecorator(
@@ -163,7 +167,10 @@ class StageEmptyClickFocusTest {
             CiacolaJewelTheme(isDark = true) {
                 Column(Modifier.size(960.dp, 600.dp).studioKeyTestHost(workspace)) {
                     Box(Modifier.size(960.dp, 540.dp).onFocusChanged { scene.storyHasFocus = it.hasFocus }) {
-                        EaselOverview(animatic) { Easel(animatic) }
+                        // As in the main window: the inline editor reads where its text is drawn from here.
+                        CompositionLocalProvider(LocalStageInspectionRegistry provides inspection) {
+                            EaselOverview(animatic) { Easel(animatic) }
+                        }
                     }
                     Box(Modifier.size(960.dp, 40.dp).focusable().testTag(PANEL))
                 }
@@ -181,13 +188,11 @@ class StageEmptyClickFocusTest {
         return Offset(stage.left + x / 1920f * stage.width, stage.top + y / 1080f * stage.height)
     }
 
-    private fun ComposeUiTest.clickSlide(x: Float, y: Float) {
-        val at = onSlide(x, y)
+    private fun ComposeUiTest.clickEmptySlide() {
+        val at = onSlide(EMPTY.x, EMPTY.y)
         onRoot().performMouseInput { click(at) }
         waitForIdle()
     }
-
-    private fun ComposeUiTest.clickEmptySlide() = clickSlide(EMPTY.x, EMPTY.y)
 
     private fun ComposeUiTest.focusPanel(scene: Scene) {
         onNodeWithTag(PANEL).requestFocus()
@@ -245,7 +250,10 @@ class StageEmptyClickFocusTest {
         waitForIdle()
         onNodeWithTag(INLINE_FIELD, useUnmergedTree = true).assertIsFocused()
 
-        clickSlide(130f, 130f)
+        // The editor's field covers the drawn text, which is smaller than the element's frame.
+        val text = onNodeWithTag(INLINE_FIELD, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        onRoot().performMouseInput { click(text.center) }
+        waitForIdle()
         assertEquals("headline", scene.element.inlineEditingNodeId, "a click in the text keeps the editor open")
         onNodeWithTag(INLINE_FIELD, useUnmergedTree = true).assertIsFocused()
 
