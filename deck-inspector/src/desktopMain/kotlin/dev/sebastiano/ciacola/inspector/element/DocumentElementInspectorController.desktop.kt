@@ -169,7 +169,6 @@ class DocumentElementInspectorController(
     /** Whether the in-place editor opens with all its text selected, so typing replaces it (a new text box). */
     internal var inlineSelectAllOnStart: Boolean = false
         private set
-    var swallowNextEnterKeyUp: Boolean by mutableStateOf(false)
     /** Set by the in-place text editor: writes its last keystroke to the live preview, then returns the session's states, oldest first. */
     internal var inlineEditFlush: (() -> List<InPlaceTextSession.Snapshot>)? = null
 
@@ -979,13 +978,11 @@ class DocumentElementInspectorController(
     fun commitInlineTextEdit(
         newText: String,
         explicitRangeEdit: TextRangeEdit? = null,
-        fromEnterKey: Boolean = false,
     ): Boolean {
         val id = inlineEditingNodeId ?: return false
         val oldText = inlineOriginalText
         val startSlideId = inlineStartSlideId
         val startBeat = inlineStartBeat
-        if (fromEnterKey) swallowNextEnterKeyUp = true
         cancelInlineTextEdit()
         val rangeEdit = explicitRangeEdit ?: DocumentThemeResolver.computeTextRangeEdit(oldText, newText)
             ?: return false
@@ -999,13 +996,11 @@ class DocumentElementInspectorController(
     fun commitInlineTextEdits(
         capturedEdits: List<TextRangeEdit>,
         finalText: String,
-        fromEnterKey: Boolean = false,
     ): Boolean {
         val id = inlineEditingNodeId ?: return false
         val oldText = inlineOriginalText
         val startSlideId = inlineStartSlideId
         val startBeat = inlineStartBeat
-        if (fromEnterKey) swallowNextEnterKeyUp = true
         cancelInlineTextEdit()
 
         if (oldText == finalText) return false

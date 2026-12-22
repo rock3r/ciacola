@@ -3,10 +3,6 @@
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.ObserverModifierNode
-import androidx.compose.ui.node.observeReads
-import androidx.compose.ui.platform.InspectorInfo
 import dev.sebastiano.ciacola.document.MarkStyles
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -76,7 +72,6 @@ fun Modifier.studioStageBindings(
 ): Modifier {
     val keys = StageKeys(workspace, allowStageAuthoringShortcuts, onStepSlide)
     return this
-        .then(InlineEditEnterGuardElement(workspace))
         .observedShortcuts(EscapeChain, keys)
         // Edit mode: the playhead keys (arrows, Space, J / K / L, Home / End) work from the stage, the
         // timeline, the App Bar or nothing in particular, never from a text field, the inspector or a
@@ -215,8 +210,8 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
                 (it.element.canStartInlineEditForSelection() || StageTextToolbarKeys.canExplainReadOnly(it.element))
         },
     ) {
-        // The editor swallows this press's repeats until its release. A read-only deck shows why it does not edit.
-        if (it.element.startInlineEditForSelection()) it.element.swallowNextEnterKeyUp = true else StageTextToolbarKeys.explainReadOnly(it.element)
+        // A read-only deck shows why it does not edit.
+        if (!it.element.startInlineEditForSelection()) StageTextToolbarKeys.explainReadOnly(it.element)
     },
     arrange(StudioActions.DeleteElements, { it.hasSelection && !it.pathPointSelected }) { e, _ ->
         DocumentElementArrangeOps.deleteSelectedNodes(e)
@@ -295,51 +290,6 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
         } else {
             it.element.nudgeSelectedNodes(dx, dy)
         }
-    }
-}
-
-/**
- * Ends the inline editor's Enter guard when the editor closes. A held Enter opens or commits an
- * inline edit once: EditText here and the editor's commit are once-until-release, and the editor is
- * drawn inside the stage, under this window's shortcut root, so the host latches that press until
- * its release, across the focus moves into and out of the editor. The editor's own Enter guard
- * (swallowNextEnterKeyUp) has no use once it is closed.
- */
-private data class InlineEditEnterGuardElement(private val workspace: StudioWorkspaceController) :
-    ModifierNodeElement<InlineEditEnterGuardNode>() {
-    override fun create() = InlineEditEnterGuardNode(workspace)
-
-    override fun update(node: InlineEditEnterGuardNode) {
-        node.workspace = workspace
-        node.refresh()
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "inlineEditEnterGuard"
-    }
-}
-
-private class InlineEditEnterGuardNode(var workspace: StudioWorkspaceController) :
-    Modifier.Node(),
-    ObserverModifierNode {
-    private var wasInlineEditing = false
-
-    override val shouldAutoInvalidate: Boolean get() = false
-
-    override fun onAttach() = refresh()
-
-    override fun onObservedReadsChanged() = refresh()
-
-    fun refresh() {
-        if (!isAttached) return
-        var element: DocumentElementInspectorController? = null
-        var inlineEditing = false
-        observeReads {
-            element = workspace.elementController
-            inlineEditing = element?.inlineEditingNodeId != null
-        }
-        if (wasInlineEditing && !inlineEditing) element?.swallowNextEnterKeyUp = false
-        wasInlineEditing = inlineEditing
     }
 }
 

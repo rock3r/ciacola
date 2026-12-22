@@ -488,7 +488,7 @@ class InPlaceTextEditorTest {
     }
 
     @Test
-    fun windowBlurKeepsTheSessionAndClearsTheEnterGuard() = runComposeUiTest {
+    fun windowBlurKeepsTheSession() = runComposeUiTest {
         val controller = controller()
         var windowFocused by mutableStateOf(true)
         val stageFocus = FocusRequester()
@@ -517,34 +517,13 @@ class InPlaceTextEditorTest {
         onNodeWithTag("test-stage-root").requestFocus()
         waitForIdle()
 
-        // An orphaned key-down (no key-up) leaves the Enter guard armed while the window has focus.
+        // The window loses focus before it sees the release of the Enter that opened the editor.
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
         waitForIdle()
         assertEquals("s1:headline", controller.inlineEditingNodeId)
-        assertTrue(controller.swallowNextEnterKeyUp)
 
         windowFocused = false
         waitForIdle()
-        assertFalse(controller.swallowNextEnterKeyUp, "a window blur clears the guard")
         assertEquals("s1:headline", controller.inlineEditingNodeId, "switching apps keeps the session open")
-    }
-
-    @Test
-    fun overlayDisposeClearsTheEnterGuard() = runComposeUiTest {
-        val controller = controller()
-        var showOverlay by mutableStateOf(true)
-        setKeymapContent {
-            CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(960.dp, 540.dp)) {
-                    if (showOverlay) DocumentStageDirectEditOverlay(controller = controller, stageScale = 0.5f)
-                }
-            }
-        }
-        waitForIdle()
-        runOnIdle { controller.swallowNextEnterKeyUp = true }
-        waitForIdle()
-        showOverlay = false
-        waitForIdle()
-        assertFalse(controller.swallowNextEnterKeyUp, "the overlay's dispose clears the guard")
     }
 }

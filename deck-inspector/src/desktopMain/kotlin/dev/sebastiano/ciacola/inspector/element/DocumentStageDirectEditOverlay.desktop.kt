@@ -245,18 +245,6 @@ fun DocumentStageDirectEditOverlay(
         }
         wasInlineEditing = isInlineEditing
     }
-    val windowFocused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
-    LaunchedEffect(controller, windowFocused) {
-        if (!windowFocused) {
-            controller.swallowNextEnterKeyUp = false
-        }
-    }
-    DisposableEffect(controller) {
-        onDispose {
-            controller.swallowNextEnterKeyUp = false
-        }
-    }
-
 
     val movingIds = controller.dragPreviewNodeIds
     val activeDragDx = controller.dragPreviewDeltaX

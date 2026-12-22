@@ -111,7 +111,7 @@ internal fun Modifier.elementStageBindings(
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
             // A read-only deck does not edit: Enter shows why, on the text.
-            if (controller.startInlineEditForSelection()) controller.swallowNextEnterKeyUp = true else StageTextToolbarKeys.explainReadOnly(controller)
+            if (!controller.startInlineEditForSelection()) StageTextToolbarKeys.explainReadOnly(controller)
         }
         .arrange(StudioActions.DeleteElements, hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(controller) }
         .arrange(StudioActions.CutElements, hasSelection) { DocumentElementArrangeOps.cutSelectedNodes(controller) }
