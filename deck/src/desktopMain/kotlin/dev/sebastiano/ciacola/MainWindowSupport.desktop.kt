@@ -73,7 +73,7 @@ import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.studio.overviewSlideOperationValues
 import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
-import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
+import dev.sebastiano.ciacola.studio.rememberOverviewStoryboard
 import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
 import dev.sebastiano.ciacola.studio.isTimelinePlayheadResting
@@ -309,9 +309,7 @@ internal fun rememberMainRenderPipelines(
         rememberDocumentStoryboard(session = session, config = warmUpConfig)
     }
     // Isolated RenderSession #3: Overview thumbnails each receive their own Still RenderSession.
-    val overviewStoryboard = remember(committedOverviewDoc, stillConfig) {
-        buildPerThumbnailOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
-    }
+    val overviewStoryboard = rememberOverviewStoryboard(frozenDoc = committedOverviewDoc, config = stillConfig)
     val presenterCurrentStoryboard = if (presenterVisible && presenterCurrentSession != null) {
         rememberDocumentStoryboard(session = presenterCurrentSession, config = stillConfig)
     } else null

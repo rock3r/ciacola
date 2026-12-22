@@ -4,6 +4,7 @@ import androidx.compose.runtime.ProvidedValue
 import dev.bnorm.storyboard.easel.overview.LocalOverviewLayoutToggle
 import dev.bnorm.storyboard.easel.overview.LocalOverviewQuickJumpField
 import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideBadgeProvider
+import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideKeyProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideSearchTextProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewSlideTitleProvider
 import dev.bnorm.storyboard.easel.overview.LocalOverviewThumbnailFrameProvider
@@ -22,6 +23,7 @@ import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Frame
 import dev.bnorm.storyboard.Render
 import dev.bnorm.storyboard.Scene
+import dev.bnorm.storyboard.SceneContent
 import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
@@ -35,6 +37,7 @@ import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.documentSceneZIndex
 import dev.sebastiano.ciacola.studio.warmup.ShownSlides
+import dev.sebastiano.ciacola.studio.warmup.presentationWarmUpSceneKey
 import java.awt.Desktop
 import javax.swing.SwingUtilities
 
@@ -107,11 +110,14 @@ internal class OverviewSlideProviders(
     val badgeProvider: (Int) -> String? = { null },
     /** Slide text and speaker notes for Quick Jump. */
     val searchTextProvider: (Int) -> OverviewSlideSearchText? = { null },
+    /** The slide's id, so its grid card stays with it when slides move. */
+    val keyProvider: (Int) -> Any? = { null },
 ) {
     /** Every Overview composition local the Studio provides, Jewel Quick Jump field and layout control included. */
     fun localValues(): Array<ProvidedValue<*>> = arrayOf(
         LocalOverviewSlideTitleProvider provides titleProvider,
         LocalOverviewSlideBadgeProvider provides badgeProvider,
+        LocalOverviewSlideKeyProvider provides keyProvider,
         LocalOverviewSlideSearchTextProvider provides searchTextProvider,
         LocalOverviewThumbnailFrameProvider provides thumbnailFrameProvider,
         LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot,
@@ -125,7 +131,8 @@ internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>, a
     val repBeats = remember(nonSkippedSlides) { buildRepresentativeOverviewBeatIndices(nonSkippedSlides) }
     val badges = remember(nonSkippedSlides, allSlides) { buildOverviewSlideBadges(nonSkippedSlides, allSlides) }
     val searchTexts = remember(nonSkippedSlides) { buildOverviewSlideSearchTexts(nonSkippedSlides) }
-    return remember(titles, repBeats, badges, searchTexts) {
+    val ids = remember(nonSkippedSlides) { nonSkippedSlides.map { it.id } }
+    return remember(titles, repBeats, badges, searchTexts, ids) {
         OverviewSlideProviders(
             titleProvider = { idx -> titles.getOrNull(idx) },
             thumbnailFrameProvider = { idx, currentFrameIdx ->
@@ -133,7 +140,25 @@ internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>, a
             },
             badgeProvider = { idx -> badges.getOrNull(idx) },
             searchTextProvider = { idx -> searchTexts.getOrNull(idx) },
+            keyProvider = { idx -> ids.getOrNull(idx) },
         )
+    }
+}
+
+/**
+ * The Overview's storyboard for [frozenDoc] (see [buildPerThumbnailOverviewStoryboard]). Slides that
+ * look the same as in the previous document keep their thumbnail instead of drawing it again.
+ */
+@Composable
+internal fun rememberOverviewStoryboard(
+    frozenDoc: DeckDocument,
+    config: DocumentRenderConfig,
+    sessionFactory: (DeckDocument) -> RenderSession = { RenderSession.forStill(documentSnapshot = it) },
+): Storyboard {
+    // The deck's id decides which folders its fonts load from, so another deck starts afresh.
+    val thumbnails = remember(config, frozenDoc.id) { HashMap<Any?, SceneContent<Int>>() }
+    return remember(frozenDoc, config) {
+        buildPerThumbnailOverviewStoryboard(frozenDoc, config, thumbnails, sessionFactory)
     }
 }
 
@@ -143,14 +168,22 @@ internal fun rememberOverviewSlideProviders(nonSkippedSlides: List<SlideSpec>, a
  *
  * Isolating thumbnails per `(slideId, beatIdx)` ensures that stateful specimens' `retained` store
  * and `movableContentOf` slots never cross-talk across Overview cards.
+ *
+ * [thumbnails] holds the thumbnails of the previous build with the same [config], by what decides
+ * how each slide looks ([presentationWarmUpSceneKey]). A slide whose key is there keeps its
+ * thumbnail; afterwards the map holds the thumbnails of this build only.
  */
 internal fun buildPerThumbnailOverviewStoryboard(
     frozenDoc: DeckDocument,
     config: DocumentRenderConfig,
+    thumbnails: MutableMap<Any?, SceneContent<Int>> = HashMap(),
     sessionFactory: (DeckDocument) -> RenderSession = { RenderSession.forStill(documentSnapshot = it) },
 ): Storyboard {
     val nonSkipped = frozenDoc.slides.filterNot { it.skipped }
     val shownSlides = ShownSlides(frozenDoc)
+    val lookOf = presentationWarmUpSceneKey(frozenDoc.withoutNotes(), config.themeName)
+    val looks = nonSkipped.indices.map(lookOf)
+    thumbnails.keys.retainAll(looks.toSet())
     val format = SceneFormat(
         size = IntSize(frozenDoc.stage.width, frozenDoc.stage.height),
         density = Density(
@@ -173,33 +206,48 @@ internal fun buildPerThumbnailOverviewStoryboard(
                 Box(Modifier.fillMaxSize())
             }
         } else {
-            for (slide in nonSkipped) {
+            nonSkipped.forEachIndexed { index, slide ->
                 val beatCount = slide.beats.size.coerceAtLeast(1)
-                // The slide first, then the slides it draws: its zoom targets and the hub it reprises.
-                val thumbnailDoc = frozenDoc.copy(slides = shownSlides.of(slide))
                 scene(
                     frames = List(beatCount) { it },
                     enterTransition = { EnterTransition.None },
                     exitTransition = { ExitTransition.None },
-                ) {
-                    val frameState = transition.currentState
-                    val beatIdx = when (frameState) {
-                        is Frame.Value -> frameState.value.coerceIn(0, beatCount - 1)
-                        Frame.Start -> 0
-                        Frame.End -> (beatCount - 1).coerceAtLeast(0)
-                    }
-                    val thumbStoryboard = remember(thumbnailDoc, beatIdx, config) {
-                        val thumbSession = sessionFactory(thumbnailDoc)
-                        buildDocumentStoryboard(session = thumbSession, config = config)
-                    }
-                    @Suppress("UNCHECKED_CAST")
-                    val thumbScene = thumbStoryboard.scenes.first() as Scene<Int>
-                    thumbStoryboard.decorator.decorate {
-                        Render(thumbScene.content)
-                    }
-                }
+                    content = thumbnails.getOrPut(looks[index]) {
+                        // The slide first, then the slides it draws: its zoom targets and the hub it reprises.
+                        val thumbnailDoc = frozenDoc.copy(slides = shownSlides.of(slide))
+                        overviewThumbnail(thumbnailDoc, beatCount, config, sessionFactory)
+                    },
+                )
             }
         }
+    }
+}
+
+/** Notes are not drawn, so editing them must not change how a slide looks. */
+private fun DeckDocument.withoutNotes(): DeckDocument =
+    copy(slides = slides.map { slide -> slide.copy(beats = slide.beats.map { it.copy(notes = null) }) })
+
+/** Draws the first slide of [thumbnailDoc] in a session of its own per build. */
+private fun overviewThumbnail(
+    thumbnailDoc: DeckDocument,
+    beatCount: Int,
+    config: DocumentRenderConfig,
+    sessionFactory: (DeckDocument) -> RenderSession,
+): SceneContent<Int> = SceneContent {
+    val frameState = transition.currentState
+    val beatIdx = when (frameState) {
+        is Frame.Value -> frameState.value.coerceIn(0, beatCount - 1)
+        Frame.Start -> 0
+        Frame.End -> (beatCount - 1).coerceAtLeast(0)
+    }
+    val thumbStoryboard = remember(thumbnailDoc, beatIdx, config) {
+        val thumbSession = sessionFactory(thumbnailDoc)
+        buildDocumentStoryboard(session = thumbSession, config = config)
+    }
+    @Suppress("UNCHECKED_CAST")
+    val thumbScene = thumbStoryboard.scenes.first() as Scene<Int>
+    thumbStoryboard.decorator.decorate {
+        Render(thumbScene.content)
     }
 }
 

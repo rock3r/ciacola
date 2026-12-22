@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -343,6 +344,7 @@ internal fun BoxScope.OverviewGridView(
 ) {
     val style = currentOverviewChromeStyle()
     val slideBadge = LocalOverviewSlideBadgeProvider.current
+    val slideKey = LocalOverviewSlideKeyProvider.current
     val cardDecorator = LocalOverviewCardDecorator.current
     val reorder = LocalOverviewCardReorder.current.takeIf { quickJumpQuery.isBlank() }
     val drag = remember { OverviewCardDrag() }
@@ -354,6 +356,12 @@ internal fun BoxScope.OverviewGridView(
     )
     val aspectRatio = (storyboard.format.size.width.toFloat() / storyboard.format.size.height.coerceAtLeast(1))
         .coerceIn(0.5f, 3f)
+
+    // When slides change, the grid stays where it is instead of following the card it showed first.
+    DisposableEffect(columns) {
+        gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+        onDispose {}
+    }
 
     // Instant scroll on query change / clear so filtering or clearing never lags across 80+ slides.
     LaunchedEffect(quickJumpQuery, columns.size) {
@@ -393,7 +401,7 @@ internal fun BoxScope.OverviewGridView(
             .fillMaxSize()
             .testTag("easel-overview-grid"),
     ) {
-        items(columns, key = { it.index }) { column ->
+        items(columns, key = { slideKey?.invoke(it.index) ?: it.index }) { column ->
             val isSelected = column.index == (highlightedColumnIndex ?: overviewState.currentColumnIndex)
             // When Quick Jump's input owns focus, soften the card selection border so there is only
             // one active focus ring on screen (the search field).
@@ -542,7 +550,8 @@ internal class OverviewCardDrag {
 
 /**
  * Lets the card for [sceneIndex] be dragged onto another visible card; dropping it there calls
- * [onMove] with both scene indices. A click without a drag still selects the card.
+ * [onMove] with both scene indices. A click without a drag still selects the card. The grid shows
+ * every slide while cards can be dragged, so a card's position in it is its scene index.
  */
 private fun Modifier.overviewCardDrag(
     sceneIndex: Int,
@@ -553,10 +562,10 @@ private fun Modifier.overviewCardDrag(
     fun cardAt(point: Offset): Int? = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
         point.x >= item.offset.x && point.x < item.offset.x + item.size.width &&
             point.y >= item.offset.y && point.y < item.offset.y + item.size.height
-    }?.key as? Int
+    }?.index
     detectDragGestures(
         onDragStart = { start ->
-            val origin = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == sceneIndex }?.offset ?: return@detectDragGestures
+            val origin = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == sceneIndex }?.offset ?: return@detectDragGestures
             drag.from = sceneIndex
             drag.pointer = Offset(origin.x + start.x, origin.y + start.y)
             drag.to = sceneIndex
