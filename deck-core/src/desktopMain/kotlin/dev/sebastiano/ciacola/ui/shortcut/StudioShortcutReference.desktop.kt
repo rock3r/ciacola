@@ -161,8 +161,7 @@ object StudioShortcutReference {
             entry("Overview", "Close the overview", ShortcutKeys.Bound(StudioActions.Cancel)),
             entry("Overview", "Move between slides and build steps", arrows),
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
-            // The Overview handles ⌘K itself, for its own Jump to Slide field; it is StudioActions.JumpToSlide's second key.
-            entry("Overview", "Jump to Slide", key(Key.K, primary = true)),
+            entry("Overview", "Jump to Slide", ShortcutKeys.Bound(StudioActions.JumpToSlide)),
             // StudioActions.StageAuthoring and Cancel on the Story window (studioStageBindings; Design tab, stage focused).
             entry("Stage editing", "Nudge the selection by 1", arrows),
             entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),

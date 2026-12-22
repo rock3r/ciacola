@@ -577,7 +577,7 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 define(StudioActions.PauseAmbientLoops),
                 define(StudioActions.Fullscreen, stroke(Key.P, primary = true, alt = true)),
                 define(StudioActions.Overview, stroke(Key.O, primary = true, shift = true)),
-                // ⌘K is the Overview's own quick jump key; outside the Overview it opens the same field as ⌘G.
+                // In the open Overview both keys open its own field.
                 define(StudioActions.JumpToSlide, stroke(Key.G, primary = true), stroke(Key.K, primary = true)),
                 define(StudioActions.NextSlide, stroke(Key.DirectionDown, primary = true)),
                 define(StudioActions.PreviousSlide, stroke(Key.DirectionUp, primary = true)),

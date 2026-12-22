@@ -687,7 +687,7 @@ fun rememberStudioOverviewChromeStyle(): OverviewChromeStyle {
 
 /**
  * The Overview's Jump to Slide hint (`⌘K` on macOS, `Ctrl+K` elsewhere): the [StudioActions.JumpToSlide]
- * binding on `K`, the key the Easel overview handles itself, in the keymap's notation.
+ * binding on `K`, in the keymap's notation.
  */
 @OptIn(org.jetbrains.jewel.foundation.ExperimentalJewelApi::class)
 fun quickJumpShortcutLabel(osName: String = System.getProperty("os.name").orEmpty()): String {
