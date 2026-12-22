@@ -266,7 +266,7 @@ class ReviewErgonomicsTest {
         waitForIdle()
         onNodeWithTag("ciacola-review-queue-button").performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 && coordinator.pendingSelection == null }
-        waitForIdle()
+        waitUntilShown("ciacola-review-pin-1")
 
         val queuedComment = store.comments.toList().single()
         assertTrue(coordinator.inspectModeEnabled, "Precondition: Inspect mode remains active")

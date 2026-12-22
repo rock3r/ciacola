@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
+import dev.sebastiano.ciacola.review.waitUntilShown
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import kotlin.test.Test
@@ -122,6 +123,7 @@ class ReviewPromptUiIntegrationTest {
             onNodeWithTag("ciacola-review-queue-button").performClick()
             waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
             val savedId = store.comments.toList().single().id
+            waitUntilShown("ciacola-review-copy-prompt-$savedId")
 
             // 3. Copy Prompt from Review Feed header.
             onNodeWithTag("ciacola-review-copy-all-prompt").performClick()
