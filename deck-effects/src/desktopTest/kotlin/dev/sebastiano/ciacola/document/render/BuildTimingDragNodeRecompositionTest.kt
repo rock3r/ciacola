@@ -15,6 +15,8 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.ImagePayload
+import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.RenderSession
@@ -23,6 +25,7 @@ import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.Stagger
+import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -30,11 +33,17 @@ import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.theme.DeckThemes
+import java.awt.image.BufferedImage
+import java.io.File
+import java.nio.file.Files
+import javax.imageio.ImageIO
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -123,6 +132,52 @@ class BuildTimingDragNodeRecompositionTest {
             first.beats.mapIndexed { i, b -> if (i == 1) b.copy(stagger = Stagger(manual = mapOf("spec" to startMs))) else b }
         }
         return copy(slides = listOf(first.copy(beats = beats, nodes = first.nodes + specimen)) + slides.drop(1))
+    }
+
+    /** [this] after an intro slide whose transition leads into the first slide of [this]. */
+    private fun DeckDocument.afterIntro(type: TransitionType, delayMs: Int? = null, manualMs: Int? = null): DeckDocument {
+        val intro = SlideSpec(
+            id = "intro",
+            nodes = listOf(NodeSpec(id = "title", frame = FrameSpec(100.0, 100.0, 800.0, 120.0), text = TextPayload(value = RichTextValue.Plain("Title")))),
+            transition = TransitionSpec(
+                type = type,
+                delayMs = delayMs,
+                durationMs = 500,
+                stagger = manualMs?.let { Stagger(manual = mapOf("title" to it)) },
+            ),
+        )
+        return copy(slides = listOf(intro) + slides)
+    }
+
+    private val assetsRoot: File = Files.createTempDirectory("drag-recomp-assets").toFile()
+
+    @AfterTest
+    fun deleteAssets() {
+        assetsRoot.deleteRecursively()
+    }
+
+    /** A white square, which the image nodes tint. */
+    private val imageConfig: DocumentRenderConfig by lazy {
+        val png = BufferedImage(20, 20, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 0 until height) for (x in 0 until width) setRGB(x, y, 0xFFFFFFFF.toInt())
+        }
+        ImageIO.write(png, "png", File(File(assetsRoot, "drag-recomp.assets").apply { mkdirs() }, "square.png"))
+        DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFontsDirPath(), assetsRootDir = assetsRoot.absolutePath)
+    }
+
+    /** [this] with an image on the first slide that enters on beat 1, [startMs] into the beat. */
+    private fun DeckDocument.withImage(startMs: Int? = null, tint: String = "#14B8A6"): DeckDocument {
+        val image = NodeSpec(
+            id = "img",
+            frame = FrameSpec(500.0, 850.0, 100.0, 100.0),
+            image = ImagePayload(src = "square.png", fit = "contain", tint = tint),
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)),
+        )
+        val first = slides[0]
+        val beats = first.beats.mapIndexed { i, b ->
+            if (i == 1 && startMs != null) b.copy(stagger = Stagger(manual = mapOf("img" to startMs))) else b
+        }
+        return copy(slides = listOf(first.copy(beats = beats, nodes = first.nodes + image)) + slides.drop(1))
     }
 
     private class Counted(
@@ -253,6 +308,122 @@ class BuildTimingDragNodeRecompositionTest {
         }
     }
 
+    /**
+     * The transition into the slide on stage is stored on the slide before it, and every node's
+     * context carries it. Before this, each move of its bar recomposed every node on the stage.
+     */
+    @Test
+    fun `moving the start of the transition into the slide recomposes no node`() {
+        for (type in listOf(TransitionType.Dissolve, TransitionType.MagicMove)) {
+            val moves = (1..DRAG_MOVES).map { doc().withSpecimen().afterIntro(type, delayMs = it * 25, manualMs = it * 10) }
+            for (beat in listOf(0, 2)) {
+                val index = Storyboard.Index(1, beat)
+                Counted(doc().withSpecimen().afterIntro(type), index, specimenConfig).use { stage ->
+                    for (id in listOf("a", "spec")) assertTrue((stage.counts["node:$id"] ?: 0) > 0, "the stage composes $id: ${stage.counts}")
+                    val recomposed = stage.drag(moves)
+
+                    assertTrue(recomposed.keys.none { it.startsWith("node:") }, "$type at beat $beat recomposes no node: $recomposed")
+                    val fresh = freshFrame(moves.last(), index, specimenConfig)
+                    assertFramesEqual(fresh, stage.harness.settle(2), "$type at beat $beat: the stage draws the new document")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `during the transition into the slide the stage draws its moved start at once`() {
+        val moved = doc().afterIntro(TransitionType.Dissolve, delayMs = 100)
+        Counted(doc().afterIntro(TransitionType.Dissolve), Storyboard.Index(0, 0)).use { stage ->
+            val h = stage.harness
+            val from = h.onUiThread { h.crossFromStateIndex(0) }
+            val before = h.seekSegment(from, fraction = 0.5f, rebuildScene = false)
+            stage.drag(listOf(moved))
+            val after = h.renderCurrent()
+            assertTrue(diffFrames(before, after).differingPixels > 0, "the later start shows on the stage at once")
+
+            // The playhead stays 250 ms in: half of the 500 ms transition, which now lasts 600 ms.
+            val fresh = DocumentStageHarness(initialDocument = moved, inspectionRegistry = StageInspectionRegistry())
+                .use { it.seekSegment(from, fraction = 250f / 600f) }
+            assertFramesEqual(fresh, after, "the stage draws the new timing")
+        }
+    }
+
+    @Test
+    fun `an edit to a node still shows after the transition into its slide moved`() {
+        val index = Storyboard.Index(1, 0)
+        val moved = doc().afterIntro(TransitionType.Dissolve, delayMs = 100)
+        val slide = moved.slides[1]
+        val nodes = slide.nodes.map { if (it.id == "title") it.copy(text = TextPayload(value = RichTextValue.Plain("New title"))) else it }
+        val edited = moved.copy(slides = listOf(moved.slides[0], slide.copy(nodes = nodes)))
+        Counted(doc().afterIntro(TransitionType.Dissolve), index).use { stage ->
+            stage.drag(listOf(moved))
+            val recomposed = stage.drag(listOf(edited))
+
+            assertEquals(setOf("node:title"), recomposed.keys.filter { it.startsWith("node:") }.toSet(), "only the edited node: $recomposed")
+            assertFramesEqual(freshFrame(edited, index), stage.harness.settle(2), "the stage draws the new text")
+        }
+    }
+
+    /** An image picks its clip's playback from the beat, so it keeps the real segment, but it reads no start. */
+    @Test
+    fun `moving a build or transition start recomposes no image`() {
+        val transition = TransitionType.Dissolve
+        val drags = mapOf(
+            "stagger" to Triple(0, doc().withImage(), (1..DRAG_MOVES).map { doc().withImage(startMs = it * 25) }),
+            "transition" to Triple(0, transitionDoc().withImage(), (1..DRAG_MOVES).map { transitionDoc(delayMs = it * 25).withImage() }),
+            "incoming transition" to
+                Triple(1, doc().withImage().afterIntro(transition), (1..DRAG_MOVES).map { doc().withImage().afterIntro(transition, delayMs = it * 25) }),
+        )
+        for ((name, drag) in drags) {
+            val (scene, initial, moves) = drag
+            for (beat in listOf(0, 2)) {
+                val index = Storyboard.Index(scene, beat)
+                Counted(initial, index, imageConfig).use { stage ->
+                    assertTrue((stage.counts["node:img"] ?: 0) > 0, "the stage composes the image: ${stage.counts}")
+                    val recomposed = stage.drag(moves)
+
+                    assertTrue(recomposed.keys.none { it.startsWith("node:") }, "$name at beat $beat recomposes no node: $recomposed")
+                    val frame = stage.harness.settle(2)
+                    if (beat == 2) assertColorNear(frame.pixelColor(550, 900), 0x14, 0xB8, 0xA6, label = "the image is on the stage")
+                    assertFramesEqual(freshFrame(moves.last(), index, imageConfig), frame, "$name at beat $beat: the stage draws the new document")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `mid animation the stage draws an image's moved start at once`() {
+        val moved = doc().withImage(startMs = 100)
+        Counted(doc().withImage(), Storyboard.Index(0, 0), imageConfig).use { stage ->
+            val h = stage.harness
+            val from = h.onUiThread { h.valueStateIndex(sceneIndex = 0, frameIndex = 0) }
+            val before = h.seekSegment(from, fraction = 0.5f, rebuildScene = false)
+            stage.drag(listOf(moved))
+            val after = h.renderCurrent()
+            assertNotEquals(before.pixelColor(550, 900), after.pixelColor(550, 900), "the image fades in later as soon as its start moves")
+
+            // The playhead stays 150 ms in: half of the 300 ms step, which now lasts 400 ms.
+            val fresh = DocumentStageHarness(initialDocument = moved, initialConfig = imageConfig, inspectionRegistry = StageInspectionRegistry())
+                .use { it.seekSegment(from, fraction = 150f / 400f) }
+            assertFramesEqual(fresh, after, "the stage draws the new timing")
+        }
+    }
+
+    @Test
+    fun `an edit to an image still shows after a build start moved`() {
+        val index = Storyboard.Index(0, 2)
+        val edited = doc().withImage(startMs = 100, tint = "#DC2626")
+        Counted(doc().withImage(), index, imageConfig).use { stage ->
+            stage.drag(listOf(doc().withImage(startMs = 100)))
+            val recomposed = stage.drag(listOf(edited))
+
+            assertEquals(setOf("node:img"), recomposed.keys.filter { it.startsWith("node:") }.toSet(), "only the edited image: $recomposed")
+            val frame = stage.harness.settle(2)
+            assertColorNear(frame.pixelColor(550, 900), 0xDC, 0x26, 0x26, label = "the new tint")
+            assertFramesEqual(freshFrame(edited, index, imageConfig), frame, "the stage draws the edited image")
+        }
+    }
+
     @Test
     fun `moving a build's own delay recomposes only that node`() {
         val index = Storyboard.Index(0, 0)
@@ -279,12 +450,10 @@ class BuildTimingDragNodeRecompositionTest {
         }
     }
 
-    @Test
-    fun `leaf inputs stay the same object only while beat timing changes`() {
-        val inputs = DocumentStableRenderInputs()
+    private fun ctxOf(d: DeckDocument): DocumentNodeRenderContext {
         val theme = DeckThemes.stageDark()
         val clock = DeckClock(DocSegment.Rest("s0", 0), t = 0f, effMs = 0f)
-        fun ctxOf(d: DeckDocument) = DocumentNodeRenderContext(
+        return DocumentNodeRenderContext(
             document = d,
             slide = d.slides[0],
             sceneIndex = 0,
@@ -304,7 +473,35 @@ class BuildTimingDragNodeRecompositionTest {
             stageSize = Size(1920f, 1080f),
             isAnimatedMount = false,
         )
+    }
 
+    @Test
+    fun `only the times of the transition into the slide are left out of a node's context`() {
+        val base = ctxOf(doc())
+        val incoming = TransitionSpec(type = TransitionType.MagicMove, durationMs = 500)
+        val still = base.copy(incomingTransition = incoming)
+        val timed = base.copy(
+            incomingTransition = incoming.copy(
+                delayMs = 250,
+                stagger = Stagger(manual = mapOf("title" to 40)),
+                phases = Phases(enter = Timing(delayMs = 60)),
+            ),
+        )
+        val byCharacter = base.copy(incomingTransition = incoming.copy(text = mapOf("title" to TextMorphSpec(by = MorphBy.Character))))
+        val stableContexts = listOf<(DocumentNodeRenderContext) -> DocumentNodeRenderContext>(
+            { it.segmentStableLeafContext(keepBeatIndex = false) },
+            { it.timingStableContext() },
+        )
+        for (stable in stableContexts) {
+            assertEquals(stable(still), stable(timed), "a new start leaves the node's context equal")
+            assertNotEquals(stable(still), stable(byCharacter), "a new text delivery reaches the node")
+        }
+        assertEquals(250, DocumentStableRenderInputs().normalize(timed).incomingTransition?.delayMs, "evaluation keeps the real times")
+    }
+
+    @Test
+    fun `leaf inputs stay the same object only while beat timing changes`() {
+        val inputs = DocumentStableRenderInputs()
         val first = inputs.normalize(ctxOf(doc()))
         val timed = inputs.normalize(ctxOf(doc(manualMs = 120)))
         assertNotSame(first.slide, timed.slide, "evaluation gets the new timing")
