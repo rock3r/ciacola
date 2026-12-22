@@ -99,7 +99,10 @@ private class ClickerSessionRun(evidence: File) {
 
     private suspend fun slidesWindowSession() {
         val target = ::storyWindow
-        step("F5 starts presenting", target, VK_F5, at = Position(1, 1), moves = listOf(Position(1, 1)), settleMs = FULL_SCREEN_MS)
+        step(
+            "A held F5 starts presenting once", target, VK_F5, at = Position(1, 1), moves = listOf(Position(1, 1)),
+            held = true, settleMs = FULL_SCREEN_MS,
+        )
         log("slides window placement while presenting: ${placement()}")
 
         // One build step per press, forward and back across the boundary of slides 1 and 2.
@@ -143,7 +146,7 @@ private class ClickerSessionRun(evidence: File) {
         )
         // With two screens the Presenter window opens by itself. With one screen F2 opens it.
         if (waitUntil(2_000) { presenterWindowOrNull() } == null) {
-            step("F2 opens the Presenter window", ::storyWindow, KeyEvent.VK_F2, at = here, settleMs = 2_000)
+            step("A held F2 opens the Presenter window once", ::storyWindow, KeyEvent.VK_F2, at = here, held = true, settleMs = 2_000)
         }
         checkNotNull(waitUntil(5_000) { presenterWindowOrNull() }) { "The Presenter window did not open" }
         checkNotNull(waitUntil(5_000) { presenterPosition() }) { "The Presenter window shows no slide and build step" }
@@ -166,7 +169,8 @@ private class ClickerSessionRun(evidence: File) {
 
     /**
      * Sends one key press to [target] and checks the state it leads to. [moves] are the positions the
-     * app must log because of this key, in order: none when the key does not step.
+     * app must log because of this key, in order: none when the key does not step. A wrong mode ends the
+     * session. Any other failure is recorded, and the session goes on.
      */
     private suspend fun step(
         name: String,
@@ -215,6 +219,8 @@ private class ClickerSessionRun(evidence: File) {
             log("  $problems")
             failures += "$stepNumber. $name ($where): ${problems.joinToString("; ")}"
         }
+        // The next keys would do something else in the wrong mode, so their results would mean nothing.
+        check(isPresenting() == presenting) { "Stopped at step $stepNumber, in the wrong mode. Failed checks: $failures" }
     }
 
     private fun log(text: String) = println("CLICKER $text")
@@ -227,13 +233,15 @@ private class ClickerSessionRun(evidence: File) {
             if (repeats > 0) delay(if (index == 0) 400 else 60)
         }
         send(canvas, KeyEvent.KEY_RELEASED, code, modifiers)
+        SwingUtilities.invokeAndWait {} // The app has handled every key above.
     }
 
-    private fun send(canvas: Component, type: Int, code: Int, modifiers: Int) = SwingUtilities.invokeAndWait {
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(
-            canvas,
-            KeyEvent(canvas, type, System.currentTimeMillis(), modifiers, code, KeyEvent.CHAR_UNDEFINED),
-        )
+    /** Queues a key event with the time it was sent, as a keyboard does, even while the UI thread is busy. */
+    private fun send(canvas: Component, type: Int, code: Int, modifiers: Int) {
+        val event = KeyEvent(canvas, type, System.currentTimeMillis(), modifiers, code, KeyEvent.CHAR_UNDEFINED)
+        SwingUtilities.invokeLater {
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(canvas, event)
+        }
     }
 
     private fun keyListener(component: Component): Component? {
