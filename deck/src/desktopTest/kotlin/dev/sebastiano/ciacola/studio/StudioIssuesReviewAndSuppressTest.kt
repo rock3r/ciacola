@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -66,6 +67,7 @@ import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
+import dev.sebastiano.ciacola.review.waitUntilShown
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -287,7 +289,7 @@ class StudioIssuesReviewAndSuppressTest {
             waitForIdle()
             onNodeWithTag("ciacola-doc-lint-action-review-${slide2Insight.id}", useUnmergedTree = true).performClick()
             waitUntil(timeoutMillis = 8_000) { reviewStore.comments.size == 1 }
-            waitForIdle()
+            waitUntilShown(hasText("#1 · Build 1 · Text", substring = true))
 
             val immediateComment = reviewStore.comments.toList().single()
             assertEquals(1, immediateComment.sceneIndex)

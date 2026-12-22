@@ -353,7 +353,7 @@ class ReviewLifecycleAndClampingTest {
                 dispatchImmediate = true,
             )
         }
-        waitForIdle()
+        waitUntilShown("ciacola-review-pin-more-rc-life-1")
         assertEquals(ReviewCommentStatus.Applying, store.comments.toList().single().status)
 
         // 1. Discard… (in the card's More menu, as on the pin) asks confirmation instead of vaporizing!
@@ -369,7 +369,7 @@ class ReviewLifecycleAndClampingTest {
         // Confirm discard -> moves to trash and surfaces Undo banner!
         onNodeWithTag("ciacola-review-card-confirm-discard-rc-life-1", useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.isEmpty() }
-        waitForIdle()
+        waitUntilShown("ciacola-review-trash-restore-banner")
         onNodeWithTag("ciacola-review-trash-restore-banner", useUnmergedTree = true).assertIsDisplayed()
 
         // Undo restores the comment intact!
@@ -379,7 +379,7 @@ class ReviewLifecycleAndClampingTest {
             useUnmergedTree = true,
         ).performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.size == 1 }
-        waitForIdle()
+        waitUntilShown("ciacola-review-pin-more-rc-life-1")
         assertEquals("Never silently drop me", store.comments.toList().single().note)
 
         // 2. Stuck in Applying -> manual "Mark as applied" (More menu) resolves status cleanly!
@@ -387,7 +387,7 @@ class ReviewLifecycleAndClampingTest {
         waitForIdle()
         onNodeWithTag("ciacola-review-pin-action-MarkApplied-rc-life-1", useUnmergedTree = true).performClick()
         waitUntil(timeoutMillis = 5_000) { store.comments.singleOrNull()?.status == ReviewCommentStatus.Applied }
-        waitForIdle()
+        waitUntilShown("ciacola-review-resolve-rc-life-1")
         assertEquals(ReviewCommentStatus.Applied, store.comments.toList().single().status)
 
         // 3. Once applied, Resolve is the card's one button.
