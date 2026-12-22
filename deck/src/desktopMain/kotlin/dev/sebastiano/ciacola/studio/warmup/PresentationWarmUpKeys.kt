@@ -1,16 +1,13 @@
 package dev.sebastiano.ciacola.studio.warmup
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
-import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
-import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
-import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.resolveActiveThemeSpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -98,11 +95,10 @@ private data class DeckEntries(
  * from a string in the slide or theme JSON, which these strings already cover.
  */
 private class SlideReferences(private val document: DeckDocument, theme: DeckThemeSpec?) {
-    private val slidesById: Map<String, SlideSpec> = document.slides.associateBy { it.id }
-    private val slideIds: Set<String> = slidesById.keys
-    private val statesCache = HashMap<String, List<NodeSpec>?>()
+    private val shownSlides = ShownSlides(document)
+    private val slideIds: Set<String> = document.slides.mapTo(HashSet()) { it.id }
     private val specimenRefs: Set<String> = document.slides.flatMapTo(HashSet()) { slide ->
-        specimenRefsIn(statesOf(slide) ?: allNodes(slide.nodes))
+        specimenRefsIn(shownSlides.statesOf(slide) ?: allNodes(slide.nodes))
     }
     private val themeStrings: Set<String> = theme?.let { stringsOf(json.encodeToJsonElement(DeckThemeSpec.serializer(), it)) }
         .orEmpty()
@@ -121,9 +117,9 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
     )
 
     fun lookOf(slide: SlideSpec, deckWide: DeckWideLook): SceneLook {
-        val shown = shownSlides(slide)
+        val shown = shownSlides.of(slide)
         val ids = shown.mapTo(HashSet()) { it.id }
-        val refs = shown.flatMapTo(HashSet()) { specimenRefsIn(statesOf(it) ?: allNodes(it.nodes)) }
+        val refs = shown.flatMapTo(HashSet()) { specimenRefsIn(shownSlides.statesOf(it) ?: allNodes(it.nodes)) }
         val prefixes = (ids + refs).map { "$it/" }
         fun usesLoop(key: String) = !attributable(key) || prefixes.any { key.startsWith(it) }
         val fonts = if (refs.isNotEmpty()) {
@@ -142,60 +138,6 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
             anyFontDeclared = document.fonts.isNotEmpty(),
         )
         return SceneLook(shown, deckWide, uses)
-    }
-
-    /**
-     * [slide], then every slide it shows: the slide it reprises and the targets of its zoom
-     * thumbnails, and in turn the slides those show.
-     *
-     * Zoom targets come from every state in [statesOf]. When a slide's states cannot be resolved,
-     * it may show any slide, so every slide of the deck is in its key.
-     */
-    private fun shownSlides(slide: SlideSpec): List<SlideSpec> {
-        val shown = LinkedHashMap<String, SlideSpec>()
-        val queue = ArrayDeque(listOf(slide))
-        while (queue.isNotEmpty()) {
-            val next = queue.removeFirst()
-            if (shown.putIfAbsent(next.id, next) != null) continue
-            next.reprise?.let { slidesById[it] }?.let(queue::add)
-            val states = statesOf(next)
-            if (states == null) {
-                document.slides.forEach { shown.putIfAbsent(it.id, it) }
-                break
-            }
-            states.forEach { node -> node.zoom?.target?.let { slidesById[it] }?.let(queue::add) }
-        }
-        return shown.values.toList()
-    }
-
-    /**
-     * Every node [slide] can draw, in every state, flattened: the authored nodes, each node after
-     * each of its `change` builds (resolved with the renderer's [JsonMergePatch.resolveNodeAfterBuild]),
-     * and, for a reprise, the nodes as [ZoomNavigation.resolveReprise] resolves them (the hub settled
-     * on its last beat, with the reprise's `overrides` merged on). `null` when a state does not
-     * resolve.
-     *
-     * Of the references that feed a key, only node fields can change between states: zoom targets
-     * and specimen refs come from here. A palette is a slide field, which no build or override
-     * touches. Loop ids start with a shown slide id or a specimen ref, and font names are read from
-     * the slide JSON, which holds every build patch and override.
-     */
-    private fun statesOf(slide: SlideSpec): List<NodeSpec>? = statesCache.getOrPut(slide.id) {
-        try {
-            val out = ArrayList<NodeSpec>()
-            fun walk(raw: NodeSpec) {
-                out += allNodes(listOf(raw))
-                raw.builds.forEachIndexed { index, build ->
-                    if (build is Build.Change) out += allNodes(listOf(JsonMergePatch.resolveNodeAfterBuild(raw, index)))
-                }
-                raw.children.forEach(::walk)
-            }
-            slide.nodes.forEach(::walk)
-            if (slide.reprise != null) ZoomNavigation.resolveReprise(slide, slidesById).nodes.forEach(::walk)
-            out
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private fun attributable(loopKey: String): Boolean {
@@ -224,9 +166,6 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
 
     private companion object {
         val json = Json { encodeDefaults = false }
-
-        /** [nodes] and all their descendants. */
-        fun allNodes(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + allNodes(it.children) }
 
         fun specimenRefsIn(nodes: List<NodeSpec>): List<String> = nodes.mapNotNull { it.specimen?.ref }
 
@@ -262,3 +201,6 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
         fun familyKey(name: String): String = name.lowercase().filter { it.isLetterOrDigit() }
     }
 }
+
+/** [nodes] and all their descendants. */
+internal fun allNodes(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + allNodes(it.children) }

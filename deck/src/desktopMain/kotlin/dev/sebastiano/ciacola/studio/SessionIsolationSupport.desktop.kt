@@ -34,6 +34,7 @@ import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.documentSceneZIndex
+import dev.sebastiano.ciacola.studio.warmup.ShownSlides
 import java.awt.Desktop
 import javax.swing.SwingUtilities
 
@@ -149,6 +150,7 @@ internal fun buildPerThumbnailOverviewStoryboard(
     sessionFactory: (DeckDocument) -> RenderSession = { RenderSession.forStill(documentSnapshot = it) },
 ): Storyboard {
     val nonSkipped = frozenDoc.slides.filterNot { it.skipped }
+    val shownSlides = ShownSlides(frozenDoc)
     val format = SceneFormat(
         size = IntSize(frozenDoc.stage.width, frozenDoc.stage.height),
         density = Density(
@@ -173,7 +175,8 @@ internal fun buildPerThumbnailOverviewStoryboard(
         } else {
             for (slide in nonSkipped) {
                 val beatCount = slide.beats.size.coerceAtLeast(1)
-                val singleSlideDoc = frozenDoc.copy(slides = listOf(slide))
+                // The slide first, then the slides it draws: its zoom targets and the hub it reprises.
+                val thumbnailDoc = frozenDoc.copy(slides = shownSlides.of(slide))
                 scene(
                     frames = List(beatCount) { it },
                     enterTransition = { EnterTransition.None },
@@ -185,8 +188,8 @@ internal fun buildPerThumbnailOverviewStoryboard(
                         Frame.Start -> 0
                         Frame.End -> (beatCount - 1).coerceAtLeast(0)
                     }
-                    val thumbStoryboard = remember(singleSlideDoc, beatIdx, config) {
-                        val thumbSession = sessionFactory(singleSlideDoc)
+                    val thumbStoryboard = remember(thumbnailDoc, beatIdx, config) {
+                        val thumbSession = sessionFactory(thumbnailDoc)
                         buildDocumentStoryboard(session = thumbSession, config = config)
                     }
                     @Suppress("UNCHECKED_CAST")
