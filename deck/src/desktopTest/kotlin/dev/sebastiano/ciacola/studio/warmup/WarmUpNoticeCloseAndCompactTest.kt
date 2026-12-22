@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.studio.warmup
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,18 +10,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Dp
@@ -39,6 +45,7 @@ import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -46,7 +53,7 @@ import kotlin.test.assertTrue
  * The warm-up notice can be closed with its close button or with Esc while it has focus. A paused
  * notice shows no empty preview, and a small stage gets a small notice that stays on the stage.
  */
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
 class WarmUpNoticeCloseAndCompactTest {
 
     /** A controller with work left that never draws: paused, or held by the policy. */
@@ -60,6 +67,7 @@ class WarmUpNoticeCloseAndCompactTest {
         stageWidth: Dp = 900.dp,
         stageHeight: Dp = 600.dp,
         workspace: StudioWorkspaceController? = null,
+        stageFocus: FocusRequester = FocusRequester(),
     ) {
         val store = createLoadedTestDeckStore()
         setContent {
@@ -77,7 +85,9 @@ class WarmUpNoticeCloseAndCompactTest {
                     Column {
                         Box(
                             Modifier.size(stageWidth, stageHeight)
-                                .onGloballyPositioned { stage = it.boundsInWindow() },
+                                .onGloballyPositioned { stage = it.boundsInWindow() }
+                                .focusRequester(stageFocus)
+                                .focusable(),
                         )
                         Box(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT))
                     }
@@ -112,7 +122,7 @@ class WarmUpNoticeCloseAndCompactTest {
     }
 
     @Test
-    fun escClosesTheNoticeWhileItHasFocus() = runComposeUiTest {
+    fun aHeldEscClosesTheFocusedNoticeAndKeepsTheSelection() = runComposeUiTest {
         val controller = warmingController(paused = true)
         val store = createLoadedTestDeckStore()
         val specimens = AllDocumentDecks.foundation.specimens
@@ -125,14 +135,22 @@ class WarmUpNoticeCloseAndCompactTest {
             keymap = StudioKeymap(isMac = false),
         )
         workspace.dismissWarmUpNotice = { controller.dismiss() }
-        showNotice(controller, workspace = workspace)
+        val stageFocus = FocusRequester()
+        workspace.onRestoreStageFocus = { stageFocus.requestFocus() }
+        showNotice(controller, workspace = workspace, stageFocus = stageFocus)
+        val selected = store.document.slides.first().nodes.first().id
+        runOnIdle { workspace.elementController.selectNode(selected) }
 
         onNodeWithTag("ciacola-warmup-close").requestFocus()
         waitForIdle()
         assertTrue(workspace.warmUpNoticeHasFocus, "focus on the close button is focus in the notice")
-        onNodeWithTag("ciacola-warmup-close").performKeyInput { pressKey(Key.Escape) }
-        waitForIdle()
+        // One physical press, held: the key-down, the auto-repeats, then the key-up.
+        for (type in List(4) { KeyEventType.KeyDown } + KeyEventType.KeyUp) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
         assertTrue(controller.dismissed, "Esc closes the focused notice")
+        assertEquals(selected, workspace.elementController.selectedNodeId, "and the held key keeps the selection")
         assertFalse(workspace.warmUpNoticeHasFocus)
         onNodeWithTag("ciacola-warmup-notice").assertDoesNotExist()
     }

@@ -185,7 +185,7 @@ fun StudioBottomIssuesDockBody(
         modifier = modifier
             .fillMaxSize()
             .background(JewelTheme.globalColors.panelBackground)
-            // The timeline window tracks this dock's focus around its header too (onAlternateBottomFocusChanged).
+            // The timeline window tracks this dock's focus around its header too (alternateBottomModifier).
             .issuesDockFocus(workspace, focus, trackFocus = false)
             .testTag("ciacola-issues-dock"),
     ) {

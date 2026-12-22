@@ -46,7 +46,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.shortcutNotation
@@ -220,7 +219,6 @@ internal fun StudioShell(
     }
     val chromeVisible = isStudioChromeVisible(workspace.mode, overviewOpen, fullscreen)
     val presenting = workspace.mode == StudioMode.Present
-    val escapeLatch = remember { EscapeHoldLatch() }
     var revealBar by remember { mutableStateOf(false) }
     var appBarFocused by remember { mutableStateOf(false) }
     var issuesDockFocused by remember { mutableStateOf(false) }
@@ -271,17 +269,6 @@ internal fun StudioShell(
                 .onPreviewKeyEvent { ev ->
                     // Tab moves the keyboard on purpose: Studio must not pull it back to the stage.
                     if (ev.key == Key.Tab && ev.type == KeyEventType.KeyDown) workspace.userFocusMoveCount++
-                    if (ev.key != Key.Escape) return@onPreviewKeyEvent false
-                    // A held Esc runs one step: its repeats must not close the next surface or clear the selection.
-                    if (escapeLatch.isHeldRepeat(ev)) return@onPreviewKeyEvent true
-                    // Esc closes the newest temporary surface first (StudioEscapeChain), ahead of nearer bindings.
-                    if (ev.type == KeyEventType.KeyDown && workspace.hasTemporarySurfaceToClose &&
-                        !workspace.isTextInputActiveProvider()
-                    ) {
-                        workspace.closeNewestTemporarySurface()
-                        escapeLatch.latch()
-                        return@onPreviewKeyEvent true
-                    }
                     false
                 }
                 .pointerInput(workspace) {

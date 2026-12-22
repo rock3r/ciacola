@@ -183,8 +183,8 @@ private val EscapeChain: List<ObservedShortcut<StageKeys>> = listOf(
     // Clear the whole selection in one press: the timeline rows follow the stage selection.
     cancel(enabled = { it.escapeFree && it.picking && it.workspace.hasSelectionToClear }) { it.clearWholeSelection() },
     cancel(enabled = { it.escapeFree && it.workspace.hasGestureToCancel }) { it.cancelGestureForEscape() },
-    // The newest temporary surface closes first. The shell's key handler runs this step too, ahead
-    // of bindings nearer to the focus than this one.
+    // The newest temporary surface closes first. The docked Issues tab binds this step itself too
+    // (closeFocusedSurfaceOnEscape), nearer to the focus than the timeline's own Esc.
     cancel(enabled = { it.escapeFree && it.workspace.hasTemporarySurfaceToClose }) { it.closeNewestTemporarySurface() },
 )
 

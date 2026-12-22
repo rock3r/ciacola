@@ -64,6 +64,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineSelection
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -636,6 +637,48 @@ class StudioEscTabFocusRulesTest {
             press { pressKey(Key.Escape) }
             assertFalse(workspace.issuesDockOpen, "Esc with $header focused closes Issues")
             assertEquals(stage, focusedTags().firstOrNull(), "and the stage gets the keyboard back")
+        }
+    }
+
+    @Test
+    fun `a held Esc closes the focused docked Issues tab and keeps the selection`() = runComposeUiTest {
+        val workspace = showStudio(dockedIssues = true).workspace
+        val slide = workspace.store.document.slides.first()
+        val timeline = workspace.timelineController
+        val element = workspace.elementController
+        val selections: List<Triple<String, () -> Unit, () -> Boolean>> = listOf(
+            Triple(
+                "build step",
+                { timeline.selectBeatHeader(slide.id, beatIndex = 0) },
+                { timeline.selection is DocumentTimelineSelection.BeatHeader },
+            ),
+            Triple(
+                "stage element",
+                { element.selectNode(slide.nodes.first().id) },
+                { element.selectedNodeId == slide.nodes.first().id },
+            ),
+        )
+        for ((selected, select, isSelected) in selections) {
+            for (focused in listOf("ciacola-bottom-dock-tabs", "ciacola-issues-dock-close", "ciacola-issues-dock")) {
+                runOnIdle {
+                    select()
+                    workspace.issuesDockOpen = true
+                    if (focused == "ciacola-issues-dock") workspace.pendingPanelFocus = StudioPanel.Issues
+                }
+                mainClock.advanceTimeBy(500)
+                waitForIdle()
+                if (focused != "ciacola-issues-dock") onNodeWithTag(focused, useUnmergedTree = true).requestFocus()
+                waitForIdle()
+                assertTrue(focused in focusedTags(), "precondition: $focused has focus: ${focusedTags()}")
+                assertTrue(isSelected(), "precondition: the $selected is selected")
+
+                // One physical press, held: the key-down, the auto-repeats, then the key-up.
+                escape(KeyEventType.KeyDown)
+                assertFalse(workspace.issuesDockOpen, "Esc with $focused focused closes Issues before it clears the $selected")
+                repeat(3) { escape(KeyEventType.KeyDown) }
+                assertTrue(isSelected(), "with $focused focused, the held Esc keeps the $selected")
+                escape(KeyEventType.KeyUp)
+            }
         }
     }
 

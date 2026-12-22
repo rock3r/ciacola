@@ -283,8 +283,8 @@ class DocumentTimelineWindow(
     /** When non-null, the bottom dock shows this (e.g. Issues) while stage + inspector stay visible. */
     var alternateBottomContent: (@Composable () -> Unit)? by mutableStateOf(alternateBottomContent)
 
-    /** Called when focus enters or leaves the bottom dock's [alternateBottomContent], its header included. */
-    var onAlternateBottomFocusChanged: ((hasFocus: Boolean) -> Unit)? = null
+    /** Applied around the bottom dock's [alternateBottomContent] and its header, for the owner's focus tracking and keys. */
+    var alternateBottomModifier: Modifier by mutableStateOf(Modifier)
 
     /** Full-window overlay drawn above all Studio chrome (e.g. the Deck Theme dialog). */
     var fullWindowOverlayContent: (@Composable () -> Unit)? by mutableStateOf(fullWindowOverlayContent)
@@ -617,7 +617,7 @@ class DocumentTimelineWindow(
                 Column(
                     Modifier.fillMaxSize()
                         .background(JewelTheme.globalColors.panelBackground)
-                        .onFocusChanged { onAlternateBottomFocusChanged?.invoke(it.hasFocus) },
+                        .then(alternateBottomModifier),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().height(STUDIO_CONTROL_HEIGHT + 8.dp).padding(horizontal = 6.dp),

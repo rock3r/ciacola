@@ -11,22 +11,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import dev.bnorm.storyboard.AdvanceDirection
-import dev.bnorm.storyboard.easel.Animatic
-import dev.bnorm.storyboard.easel.toMainKeyboardKey
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 /**
- * Controller enforcing the keyboard-capture policy for interactive specimen nodes.
+ * Holds the keyboard-capture state of interactive specimen nodes. It handles no keys itself: the
+ * Story window's keymap bindings read this state and apply the policy.
  *
  * Policy summary:
  * - Non-captured (default, including `"interactive": "pointer"` and unfocused/unentered
@@ -99,119 +89,6 @@ class DocumentKeyboardCaptureController(
             focusedKeyboardNodeId = null
         }
     }
-
-    /**
-     * Evaluates a preview [KeyEvent] against the interactive keyboard-capture policy.
-     *
-     * Returns `true` when the deck/policy consumed the event (either navigating, entering capture,
-     * or exiting capture), or `false` to let the focused interactive specimen handle it.
-     */
-    fun handlePreviewKeyEvent(
-        event: KeyEvent,
-        onAdvance: (AdvanceDirection) -> Unit,
-        isExternalTextInputFocused: Boolean = false,
-    ): Boolean = handlePreviewKey(
-        key = event.key,
-        type = event.type,
-        onAdvance = onAdvance,
-        isExternalTextInputFocused = isExternalTextInputFocused,
-    )
-
-    /**
-     * Pure key-code policy evaluator backing [handlePreviewKeyEvent].
-     */
-    fun handlePreviewKey(
-        key: Key,
-        type: KeyEventType = KeyEventType.KeyDown,
-        onAdvance: (AdvanceDirection) -> Unit,
-        isExternalTextInputFocused: Boolean = false,
-    ): Boolean {
-        if (type != KeyEventType.KeyDown) return false
-        if (isExternalTextInputFocused) return false
-        // The numpad's keys work like the main keys they stand for.
-        val mainKey = key.toMainKeyboardKey()
-        if (mainKey != key) return handlePreviewKey(mainKey, type, onAdvance, isExternalTextInputFocused)
-
-        // PageUp / PageDown ALWAYS navigate the deck, even while captured.
-        when (key) {
-            Key.PageDown -> {
-                onAdvance(AdvanceDirection.Forward)
-                return true
-            }
-            Key.PageUp -> {
-                onAdvance(AdvanceDirection.Backward)
-                return true
-            }
-            else -> Unit
-        }
-
-        // Captured mode: Esc exits capture; all other keys flow to the specimen.
-        if (isCaptured) {
-            if (key == Key.Escape) {
-                exitInteractive()
-                return true
-            }
-            return false
-        }
-
-        // Non-captured mode: Enter on a focused "keyboard" specimen enters interactive mode.
-        if (key == Key.Enter &&
-            focusedKeyboardSlideId != null &&
-            focusedKeyboardNodeId != null
-        ) {
-            enterInteractive(focusedKeyboardSlideId!!, focusedKeyboardNodeId!!)
-            return true
-        }
-
-        // Non-captured mode: deck owns navigation keys even if a specimen child has focus.
-        return when (key) {
-            Key.DirectionRight,
-            Key.DirectionDown,
-            Key.Spacebar,
-            Key.Enter,
-            -> {
-                onAdvance(AdvanceDirection.Forward)
-                true
-            }
-            Key.DirectionLeft,
-            Key.DirectionUp,
-            Key.Backspace,
-            -> {
-                onAdvance(AdvanceDirection.Backward)
-                true
-            }
-            else -> false
-        }
-    }
-}
-
-/**
- * Installs the stage preview key handler bound to [animatic] and [controller].
- */
-fun Modifier.documentStageKeyboardNavigation(
-    animatic: Animatic,
-    scope: CoroutineScope,
-    controller: DocumentKeyboardCaptureController,
-    isExternalTextInputFocused: () -> Boolean = { false },
-): Modifier = documentStageKeyboardNavigation(
-    controller = controller,
-    onAdvance = { dir -> scope.launch { animatic.advance(dir) } },
-    isExternalTextInputFocused = isExternalTextInputFocused,
-)
-
-/**
- * Installs the stage preview key handler invoking [onAdvance] for deck navigation keys.
- */
-fun Modifier.documentStageKeyboardNavigation(
-    controller: DocumentKeyboardCaptureController,
-    onAdvance: (AdvanceDirection) -> Unit,
-    isExternalTextInputFocused: () -> Boolean = { false },
-): Modifier = this.onPreviewKeyEvent { event ->
-    controller.handlePreviewKeyEvent(
-        event = event,
-        onAdvance = onAdvance,
-        isExternalTextInputFocused = isExternalTextInputFocused(),
-    )
 }
 
 /**

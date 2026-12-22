@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.ui.shortcut.observedShortcuts
 import dev.sebastiano.ciacola.ui.shortcut.showsPopupWindow
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -271,7 +272,8 @@ internal fun Modifier.timelineRootCommandBindings(
 /**
  * `Esc` ([StudioActions.Cancel]) in the timeline: cancels a drag, then stops a play-once stage
  * preview, then leaves an open loop, then clears the timeline selection. Enabled only while there is
- * one of those to cancel, so otherwise the next binding of the Escape chain gets the key.
+ * one of those to cancel, so otherwise the next binding of the Escape chain gets the key. It acts
+ * once per press, like every step of that chain, so a held Esc never walks on to the next step.
  * [keysEnabled] is `false` while a text field has focus (the field cancels its own edit).
  * [previewPlaysOnce] comes from [rememberPlayOncePreviewPlaying].
  */
@@ -288,6 +290,7 @@ internal fun Modifier.timelineCancelBinding(
                 controller.activeSubCompLoopId != null ||
                 controller.selection != DocumentTimelineSelection.None
             ),
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
     ) { controller.handleShortcut(Key.Escape) }
 
 /** `⌘Z` / `⇧⌘Z` undo and redo through [DocumentTimelineController.performUndo] and [DocumentTimelineController.performRedo]. */

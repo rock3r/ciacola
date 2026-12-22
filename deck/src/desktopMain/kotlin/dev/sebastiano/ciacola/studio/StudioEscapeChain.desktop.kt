@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalJewelApi::class)
+
 package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.focusGroup
@@ -15,6 +17,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import dev.sebastiano.ciacola.timeline.clearMotionPathPointSelection
 import dev.sebastiano.ciacola.timeline.hasMotionPathPointSelection
 import dev.sebastiano.ciacola.ui.NumberFieldScrubs
+import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.observedShortcut
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 
 /**
  * The one Esc and focus rule of the Story window (#513), as written in the `ciacola-ux` skill. Each
@@ -28,8 +35,9 @@ import dev.sebastiano.ciacola.ui.NumberFieldScrubs
  * 4. Clear the whole selection in one press: every selected element and timeline row ([clearWholeSelection]).
  * 5. Leave Present or Review for Edit, or close the Overview. Edit stops at step 4.
  *
- * [studioStageBindings] binds steps 2 to 5 as [dev.sebastiano.ciacola.ui.shortcut.StudioActions.Cancel],
- * and the shell's own key handler runs step 2 before any nearer binding.
+ * [studioStageBindings] binds steps 2 to 5 as [StudioActions.Cancel],
+ * and [closeFocusedSurfaceOnEscape] binds step 2 again on the docked Issues tab, which sits inside the
+ * timeline window: it must close before the timeline's own Esc clears the timeline selection.
  */
 internal object StudioEscapeChain
 
@@ -60,6 +68,16 @@ internal fun StudioWorkspaceController.closeNewestTemporarySurface(): Boolean {
     restoreStageFocusSettled()
     return true
 }
+
+private val CloseFocusedSurface = ObservedShortcut<StudioWorkspaceController>(
+    StudioActions.Cancel,
+    repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    enabled = { it.hasTemporarySurfaceToClose && !it.isTextInputActiveProvider() },
+) { it.closeNewestTemporarySurface() }
+
+/** Binds Esc step 2 on a surface that is nested inside a panel with an Esc binding of its own. */
+internal fun Modifier.closeFocusedSurfaceOnEscape(workspace: StudioWorkspaceController): Modifier =
+    observedShortcut(CloseFocusedSurface, workspace)
 
 /** Closes the Issues dock, as `F8` does. */
 private fun StudioWorkspaceController.closeIssuesDock() {
