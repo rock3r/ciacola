@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
+import dev.sebastiano.ciacola.ui.shortcut.observedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.observedShortcuts
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.JewelAction
@@ -38,6 +39,21 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
  */
 fun Modifier.studioCommandBindings(workspace: StudioWorkspaceController): Modifier =
     observedShortcuts(CommandBindings, workspace)
+
+/**
+ * Studio's keys in the Presenter window: every command of [studioCommandBindings], and `Esc`, a
+ * clicker's stop key, to leave Present. The dashboard's own `Esc` bindings are nearer, so a curtain
+ * or the quick slide jump closes first. Once per press: a held Esc that closed one of them must not
+ * go on to stop presenting.
+ */
+fun Modifier.presenterWindowCommandBindings(workspace: StudioWorkspaceController): Modifier =
+    studioCommandBindings(workspace).observedShortcut(StopPresenting, workspace)
+
+private val StopPresenting = ObservedShortcut<StudioWorkspaceController>(
+    StudioActions.Cancel,
+    repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
+    enabled = { it.mode == StudioMode.Present && !it.isTextEditingActive },
+) { it.switchMode(StudioMode.Edit) }
 
 private val StudioWorkspaceController.keysFree: Boolean
     get() = !isTextEditingActive && !isKeyboardCapturedBySpecimen

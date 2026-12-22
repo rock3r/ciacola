@@ -17,9 +17,11 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
 import androidx.compose.ui.test.pressKey
@@ -41,6 +43,7 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorControll
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
+import dev.sebastiano.ciacola.studio.presenterWindowCommandBindings
 import dev.sebastiano.ciacola.studio.shortcutTestHost
 import dev.sebastiano.ciacola.studio.storyNavigationBindings
 import dev.sebastiano.ciacola.studio.studioKeyTestHost
@@ -53,6 +56,7 @@ import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
+import java.awt.Rectangle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -61,6 +65,13 @@ import kotlin.test.assertTrue
 /** The keys a presentation clicker sends (#327): enter and leave Present, step build steps, blank the screen. */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalJewelApi::class)
 class ClickerKeysTest {
+
+    private object OneScreen : DisplayRoutingAdapter {
+        override fun screens(): List<DisplayScreenInfo> =
+            listOf(DisplayScreenInfo(id = "main", label = "Main", bounds = Rectangle(0, 0, 1920, 1080), isPrimary = true))
+        override fun presentStoryOn(screen: DisplayScreenInfo): Boolean = false
+        override fun swapAudienceAndPresenter(): Boolean = false
+    }
 
     private fun ComposeUiTest.showStage(): Pair<Animatic, PresenterWindow> {
         val deck = buildFoundationTestStoryboard()
@@ -188,7 +199,9 @@ class ClickerKeysTest {
         assertEquals(steps[steps.size - 2], animatic.currentIndex)
     }
 
-    private fun ComposeUiTest.showPresenterWindow(): Pair<Animatic, PresenterWindow> {
+    private fun ComposeUiTest.showPresenterWindow(
+        workspace: StudioWorkspaceController? = null,
+    ): Pair<Animatic, PresenterWindow> {
         val deck = buildFoundationTestStoryboard()
         lateinit var animatic: Animatic
         lateinit var presenterWindow: PresenterWindow
@@ -198,6 +211,10 @@ class ClickerKeysTest {
                 animatic = animatic,
                 isStudioOpenProvider = { false },
                 isInspectOpenProvider = { false },
+                documentProvider = workspace?.let { { it.store.document } },
+                onSaveSpeakerNote = { _, _, _ -> },
+                displayRouter = OneScreen,
+                commandBindings = workspace?.let { remember { Modifier.presenterWindowCommandBindings(it) } },
             )
             // The Presenter window's content root: its shortcut host, then the dashboard.
             Box(Modifier.size(1120.dp, 680.dp).shortcutTestHost()) { presenterWindow.Content() }
@@ -237,6 +254,77 @@ class ClickerKeysTest {
         pressOn(dashboard, Key.X)
         assertEquals(StageCurtain.None, controller.curtain)
         assertEquals(held, animatic.currentIndex)
+    }
+
+    /** The Presenter window with Studio's commands bound in it, as the app wires them. */
+    private fun ComposeUiTest.showPresenterWindowWithStudio(): Pair<StudioWorkspaceController, PresenterController> {
+        val store = createLoadedTestDeckStore()
+        val workspace = StudioWorkspaceController(
+            store = store,
+            timelineController = DocumentTimelineController(store = store, specimens = AllDocumentDecks.foundation.specimens),
+            elementController = DocumentElementInspectorController(store = store),
+            themeController = DocumentThemeInspectorController(store = store),
+            lintController = DocumentDeckLintController(store = store, specimens = AllDocumentDecks.foundation.specimens),
+        )
+        val presenter = showPresenterWindow(workspace).second.controller
+        workspace.isTextInputActiveProvider = { presenter.jumpDialogOpen || presenter.isEditingNotes }
+        return workspace to presenter
+    }
+
+    @Test
+    fun theStartAndStopKeysWorkInThePresenterWindow() = runComposeUiTest {
+        val (workspace, presenter) = showPresenterWindowWithStudio()
+        val dashboard = "ciacola-presenter-dashboard"
+
+        pressOn(dashboard, Key.F5)
+        assertEquals(StudioMode.Present, workspace.mode, "F5 starts presenting")
+        pressOn(dashboard, Key.Period)
+        assertEquals(StageCurtain.Blackout, presenter.curtain)
+        pressOn(dashboard, Key.Escape)
+        assertEquals(StageCurtain.None, presenter.curtain)
+        assertEquals(StudioMode.Present, workspace.mode, "Esc lifts the curtain first")
+        pressOn(dashboard, Key.Escape)
+        assertEquals(StudioMode.Edit, workspace.mode, "the next Esc stops presenting")
+    }
+
+    @Test
+    fun aHeldEscThatClosesTheDisplaysMenuKeepsPresenting() = runComposeUiTest {
+        val (workspace, presenter) = showPresenterWindowWithStudio()
+        val popup = "ciacola-presenter-displays-popup"
+        runOnIdle {
+            workspace.switchMode(StudioMode.Present)
+            presenter.refreshDisplays()
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-displays-button", useUnmergedTree = true).performClick()
+        waitForIdle()
+
+        // One physical press, held: the key-down, the auto-repeats, then the key-up, each sent to
+        // the menu while it is open and to the dashboard below once it has closed.
+        fun menuIsOpen() = onAllNodesWithTag(popup).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(menuIsOpen(), "precondition: the Displays menu is open")
+        for (type in List(4) { KeyEventType.KeyDown } + KeyEventType.KeyUp) {
+            onNodeWithTag(if (menuIsOpen()) popup else "ciacola-presenter-dashboard").performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
+        assertFalse(menuIsOpen(), "Esc closes the Displays menu")
+        assertEquals(StudioMode.Present, workspace.mode, "and the held key does not stop presenting")
+    }
+
+    @Test
+    fun aHeldEscThatCancelsTheNotesEditKeepsPresenting() = runComposeUiTest {
+        val (workspace, presenter) = showPresenterWindowWithStudio()
+        runOnIdle { workspace.switchMode(StudioMode.Present) }
+        pressOn("ciacola-presenter-dashboard", Key.N)
+        assertTrue(presenter.isEditingNotes, "precondition: N edits the notes")
+        onNodeWithTag("ciacola-presenter-notes-input").assertIsFocused()
+
+        for (type in List(4) { KeyEventType.KeyDown } + KeyEventType.KeyUp) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
+        assertFalse(presenter.isEditingNotes, "Esc cancels the edit")
+        assertEquals(StudioMode.Present, workspace.mode, "and the held key does not stop presenting")
     }
 
     @Test

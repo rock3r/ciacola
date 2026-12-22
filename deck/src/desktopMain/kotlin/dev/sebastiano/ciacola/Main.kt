@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
+import dev.sebastiano.ciacola.studio.presenterWindowCommandBindings
 import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.stepSlides
 import dev.sebastiano.ciacola.studio.studioStageBindings
@@ -838,7 +839,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
                 presenterWindowHolder?.controller?.isEditingNotes == true
         },
         onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess },
-        commandBindings = studioCommandKeys,
+        commandBindings = remember(studioWorkspace) { Modifier.presenterWindowCommandBindings(studioWorkspace) },
         presentScreenMemory = presentScreenMemory,
     )
     // Kept once the frame is applied: this root read the holder above, so composition must not write it (#228).

@@ -63,6 +63,7 @@ import org.jetbrains.jewel.ui.component.TextArea
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.ui.typography
+import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
@@ -395,8 +396,8 @@ private fun SpeakerNotesEditor(
                     .focusRequester(focusRequester)
                     // ⌘⏎ / Ctrl+Enter saves the notes.
                     .saveEditShortcut { save() }
-                    // Esc cancels the edit.
-                    .shortcut(StudioActions.Cancel) { cancel() }
+                    // Esc cancels the edit, once per press: a held Esc must not go on to stop presenting.
+                    .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { cancel() }
                     .testTag("ciacola-presenter-notes-input"),
             )
         }
