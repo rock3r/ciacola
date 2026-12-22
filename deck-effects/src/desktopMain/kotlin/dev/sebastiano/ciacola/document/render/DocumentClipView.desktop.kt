@@ -71,7 +71,8 @@ internal fun DocumentClipView(
     modifier: Modifier,
 ): Boolean {
     val payload = playback.payload
-    remember(deckId, src, assetsRootDir) { DocumentAssetLoader.probeAnimation(deckId, src, assetsRootDir) } ?: return false
+    val version = rememberDocumentImageVersion(deckId, src, assetsRootDir)
+    remember(deckId, src, assetsRootDir, version) { DocumentAssetLoader.probeAnimation(deckId, src, assetsRootDir) } ?: return false
     val mirrorSource = playback.mirrorOf
     if (!playback.live && mirrorSource != null) {
         val decoded = rememberClipFrames(deckId, src, assetsRootDir, payload.maxPixels) ?: return false
@@ -82,7 +83,7 @@ internal fun DocumentClipView(
         val poster = posterMs(payload)
         // The static path already draws frame zero; only decode when the poster is a later frame.
         if (poster <= 0) return false
-        val frames = remember(deckId, src, assetsRootDir, payload.maxPixels) {
+        val frames = remember(deckId, src, assetsRootDir, version, payload.maxPixels) {
             DocumentAssetLoader.loadAnimation(deckId, src, assetsRootDir, payload.maxPixels)
         } ?: return false
         ClipImage(frames[frameIndexAt(frames, poster.toDouble())].first, src, contentScale, colorFilter, modifier)
@@ -100,7 +101,8 @@ internal fun DocumentClipView(
  */
 @Composable
 private fun rememberClipFrames(deckId: String, src: String, assetsRootDir: String?, maxPixels: Long?): List<AnimationFrame>? {
-    val frames = remember(deckId, src, assetsRootDir, maxPixels) {
+    val version = rememberDocumentImageVersion(deckId, src, assetsRootDir)
+    val frames = remember(deckId, src, assetsRootDir, version, maxPixels) {
         mutableStateOf(DocumentAssetLoader.cachedAnimation(deckId, src, assetsRootDir, maxPixels))
     }
     LaunchedEffect(frames) {

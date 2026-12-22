@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -326,6 +327,9 @@ internal expect fun loadDocumentImagePainter(
     src: String,
     assetsRootDir: String?,
 ): Painter?
+
+/** Goes up each time the file of [src] is reloaded: what was loaded before is then out of date. */
+internal expect fun documentImageVersion(deckId: String, src: String, assetsRootDir: String?): IntState
 
 /** Renders a document `connector` node between registered anchors with optional Path-tier `lineDraw`. */
 @Composable

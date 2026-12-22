@@ -447,9 +447,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         if (!studioWorkspace.isTimelineBackgroundSyncPaused) timelineController.refreshSnapshot()
     }
 
-    val assetsRootDir: String? = remember(deckSource, activeDeck) {
-        resolveDeckAssetsRootDir(deckSource, activeDeck.assetsResourceDir)
-    }
+    val assetsRootDir: String? = remember(deckSource, activeDeck) { resolveDeckAssetsRootDir(deckSource, activeDeck.assetsResourceDir) }
+    dev.sebastiano.ciacola.studio.ActiveDeckAssetReloadEffect(store, deckSource, assetsRootDir) { !studioWorkspace.isStageShownToAudience && exportActionsHolder?.isExporting?.invoke() != true }
     val deckFontsDir: String? = remember(deckSource) { resolveDeckFontsDir(deckSource) }
     WireStudioFontAxisCatalog(store, deckSource, elementController, themeController, timelineController, studioWorkspace.fontSheets, assetsRootDir)
     dev.sebastiano.ciacola.studio.BindEffectPreviewRenderer(timelineController)
