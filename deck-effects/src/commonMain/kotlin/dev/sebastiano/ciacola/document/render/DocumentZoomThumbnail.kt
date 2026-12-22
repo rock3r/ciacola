@@ -218,6 +218,11 @@ internal fun DocumentZoomPayloadView(
         resolveNodeAtBeat = JsonMergePatch::resolveNodeAtBeat,
         resolveNodeAfterBuild = JsonMergePatch::resolveNodeAfterBuild,
         lookaheadStore = null,
+        // Read from the hub's slide: the target reads its own.
+        markAnchorIds = null,
+        leafDocument = null,
+        leafSlide = null,
+        particlesInputs = null,
     )
     Layout(
         modifier = framed.clip(RoundedCornerShape(0.dp)).testTag("doc-zoom-${payload.target}"),

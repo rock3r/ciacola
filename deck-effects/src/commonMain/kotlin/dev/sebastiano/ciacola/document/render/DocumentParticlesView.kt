@@ -37,8 +37,6 @@ import dev.sebastiano.ciacola.document.ParticlesSimMapping
 import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.document.RenderPurpose
 import dev.sebastiano.ciacola.document.RenderSession
-import dev.sebastiano.ciacola.document.SegmentPlan
-import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SimulationSegments
 import dev.sebastiano.ciacola.sim.BeatSimEvent
 import dev.sebastiano.ciacola.sim.ParticleSimulation
@@ -354,39 +352,18 @@ private fun ParticlesCanvas(
     val colorResolver = ctx.colorResolver
     val defaultColor = colorResolver.resolve("accent", Color.White).toArgb()
     val retainKey = particleRuntimeKey(slide.id, rawNode.id)
-    // Goal fields and text and node bodies follow their nodes, so an edit to one, or a move of one or
-    // of this system (or of a container of either), rebuilds the simulation.
-    val goalTexts = (payload.fields.mapNotNull { it.target } + payload.physics?.bodies.orEmpty().mapNotNull { it.text ?: it.node })
-        .mapNotNull { id -> findSlideNode(slide.nodes, id) }
-    val goalOrigins = if (goalTexts.isEmpty()) {
-        emptyList()
-    } else {
-        (goalTexts.map { it.id } + rawNode.id).map { slideOrigin(slide.nodes, it) }
-    }
-    // The simulation clock starts when the node (or a container of it) enters, at the start the
-    // segment plan gives that entrance (the same start the motion evaluator draws).
-    val renderCache = LocalDocumentRenderCache.current
-    val planForBeat: (Int) -> SegmentPlan = { beat ->
-        renderCache?.segmentPlan(slide.id, beat) ?: SegmentPlanner.planSegment(
-            document = ctx.document,
-            slideId = slide.id,
-            beat = beat,
-            reducedMotion = ctx.reducedMotion,
-            specimens = ctx.config.specimens,
-            themeName = ctx.config.themeName ?: ctx.document.defaultTheme,
-        )
-    }
-    val appearance = remember(ctx.document, slide, rawNode.id, renderCache, ctx.reducedMotion) {
-        ParticlesSimMapping.appearance(slide.nodes, rawNode.id, planForBeat)
-    }
-    val configKey = listOf(payload, frameW, frameH, colorResolver, goalTexts, goalOrigins, appearance)
+    // A system on a stage gets these from its stack or row, so it skips edits that leave them equal.
+    val inputs = ctx.particlesInputs ?: rememberParticlesSlideInputs(rawNode, payload, ctx)
+    val configKey = listOf(payload, frameW, frameH, colorResolver, inputs)
     // The presenter's Current preview is not an animated mount, but it still shows the stage's simulation.
     val mirrorSource = session.clipMirrorSource?.takeIf { session.purpose == RenderPurpose.Present && !ctx.isGhostSubtree }
     val fontFamilyResolver = LocalFontFamilyResolver.current
     val runtime = remember(session, retainKey, configKey, rawNode.builds) {
-        val textTargets = { field: ParticleFieldSpec -> particleTextTargets(field, rawNode, ctx, fontFamilyResolver) }
-        val textPieces = { spec: PhysicsBodySpec -> physicsTextPieces(spec, rawNode, ctx, fontFamilyResolver) }
-        obtainRuntime(session, retainKey, configKey, payload, rawNode, slide.nodes, frameW, frameH, colorResolver, defaultColor, textTargets, textPieces, appearance)
+        // The context's own slide can hold older nodes than the inputs.
+        val nodesCtx = ctx.copy(slide = inputs.slide)
+        val textTargets = { field: ParticleFieldSpec -> particleTextTargets(field, rawNode, nodesCtx, fontFamilyResolver) }
+        val textPieces = { spec: PhysicsBodySpec -> physicsTextPieces(spec, rawNode, nodesCtx, fontFamilyResolver) }
+        obtainRuntime(session, retainKey, configKey, payload, rawNode, inputs.slide.nodes, frameW, frameH, colorResolver, defaultColor, textTargets, textPieces, inputs.appearance)
     }
     val look = remember(payload.look, colorResolver) { resolveLook(payload.look, colorResolver) }
     val cache = remember { ParticleDrawCache() }
