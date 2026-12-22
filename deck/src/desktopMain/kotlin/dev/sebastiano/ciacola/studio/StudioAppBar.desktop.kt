@@ -264,8 +264,8 @@ fun StudioAppBar(
     val insightsPopup = remember { mutableStateOf(false) }
     val insightsAnchor = remember { InsightsOptionsAnchor() }
     val insertMenu = remember { mutableStateOf(false) }
-    // While any of the bar's popups is open, the bar keeps its layout (see AppBarLayoutHold), and
-    // the Issues entry keeps the counts it showed, which are its label.
+    // While any of the bar's popups is open or a button is down on the bar, the bar keeps its layout (see
+    // AppBarLayoutHold), and the Issues entry keeps the counts it showed, which are its label.
     val layoutHold = remember { AppBarLayoutHold() }
     val issuesBadgeModel = remember { HeldWhileOpen(model) }.pick(model, layoutHold.held)
     Box(
@@ -277,6 +277,7 @@ fun StudioAppBar(
             .background(studioChromeBackground())
             .testTag("ciacola-studio-app-bar")
             .measureWindowInset(barWidth, LocalWindowInfo.current)
+            .holdAppBarLayoutWhilePressed(layoutHold)
             .onPlaced { insightsAnchor.bar = it },
     ) {
         val narrow = widthClass.narrow
@@ -437,7 +438,7 @@ private fun AppBarSlotContent(
     insightsPopup: MutableState<Boolean>,
     insightsAnchor: InsightsOptionsAnchor,
     insertMenu: MutableState<Boolean>,
-    /** The model the Issues entry takes its counts from: [model], or the one it showed when a popup opened. */
+    /** The model the Issues entry takes its counts from: [model], or the one it showed when the layout became held. */
     issuesBadgeModel: StudioAppBarModel,
 ) {
     val keymap = StudioKeymap.Default

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.isFocused
@@ -56,6 +57,8 @@ import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import org.jetbrains.jewel.foundation.theme.JewelTheme
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -382,6 +385,39 @@ class StudioShellInteractionTest {
 
         clickPresenterOnce(harness, opens = true)
         clickPresenterOnce(harness, opens = false)
+    }
+
+    /** The real deck check, held until the button is down. StudioAppBarPressHoldTest covers the other buttons. */
+    @Test
+    fun presenterKeepsItsClickWhenTheDeckCheckFinishesDuringThePress() = runComposeUiTest {
+        val harness = mountAppBarInShell(createLoadedTestDeckStore())
+        val lint = harness.workspace.lintController
+        val checkMayFinish = CountDownLatch(1)
+        lint.fullDeckCheckProgressHook = { checkMayFinish.await(60, TimeUnit.SECONDS) }
+        fun presenterBounds() = onNodeWithTag("ciacola-app-bar-presenter").fetchSemanticsNode().boundsInRoot
+        try {
+            onNodeWithTag("ciacola-app-bar-issues").performClick()
+            waitForIdle()
+            assertTrue(lint.isAuditing, "the check is still running")
+            val before = presenterBounds()
+            harness.pointerEvents.clear()
+            onNodeWithTag("ciacola-app-bar-presenter").performMouseInput {
+                moveTo(center)
+                press()
+            }
+            checkMayFinish.countDown()
+            waitUntil("the check finishes", 60_000) { !lint.isAuditing }
+            waitForIdle()
+            val whilePressed = presenterBounds()
+            onNodeWithTag("ciacola-studio-app-bar").performMouseInput { release() }
+            waitForIdle()
+            assertEquals(1, harness.presenterToggles, "${appBarState(harness)}\nevents: ${harness.pointerEvents}")
+            assertEquals(before, whilePressed, "Presenter moved while it was pressed")
+            assertTrue(before != presenterBounds(), "the bar shows the check's result after the click")
+        } finally {
+            checkMayFinish.countDown()
+            lint.fullDeckCheckProgressHook = null
+        }
     }
 
     @Test

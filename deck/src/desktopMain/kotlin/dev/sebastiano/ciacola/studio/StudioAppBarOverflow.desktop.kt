@@ -84,12 +84,14 @@ internal class AppBarOverflowState {
 }
 
 /**
- * Holds the App Bar's layout while one of its popups or menus is open.
+ * Holds the App Bar's layout while one of its popups or menus is open, or a mouse button is down on it.
  *
  * A background deck check changes the Issues entry's width, and [AppBarOverflowRow] then gives other
  * actions their labels back or takes them away. The controls move, and an open popup would no longer
  * sit under the control that opened it. While the layout is held, [AppBarOverflowRow] keeps the forms
- * and the `⋯` contents it last chose. When the last popup closes, it lays the bar out again at once.
+ * and the `⋯` contents it last chose. When the last hold ends, it lays the bar out again at once.
+ * A press holds it too (see [holdAppBarLayoutWhilePressed]): a button that moves while it is pressed
+ * loses its click. The holds are counted, so a press and the popup it opens can overlap.
  * A change of the bar's width (a window resize) still lays it out again, popup or not. The save state
  * and the agent status never leave the bar and keep one width in every state, so a save warning shows
  * at once without moving anything. If the kept choice ever stops fitting, the row chooses again.
@@ -98,7 +100,7 @@ internal class AppBarOverflowState {
 internal class AppBarLayoutHold {
     private var holders by mutableIntStateOf(0)
 
-    /** Whether a popup or menu holds the layout. A snapshot read: a layout that reads it runs again when it changes. */
+    /** Whether a popup, a menu or a press holds the layout. A snapshot read: a layout that reads it runs again when it changes. */
     val held: Boolean
         get() = holders > 0
 
@@ -168,7 +170,7 @@ internal fun AppBarOverflowRow(
      * quietest slots (collapse rank 0) have left, before any other slot leaves the bar.
      */
     lateLabels: Set<AppBarSlot> = emptySet(),
-    /** Whether a popup holds the layout; read in measure. */
+    /** Whether a popup or a press holds the layout; read in measure. */
     held: () -> Boolean = { false },
     slotContent: @Composable (slot: AppBarSlot, labelled: Boolean, visible: Boolean) -> Unit,
     overflow: @Composable () -> Unit,
@@ -235,7 +237,7 @@ internal fun AppBarOverflowRow(
         val items = full.toMutableList()
         var keep = held() && chosenAt.width == constraints.maxWidth
         if (keep) {
-            // A popup is open: keep the forms and `⋯` contents chosen before, so nothing moves under it.
+            // A popup is open or a button is down: keep the forms and `⋯` contents chosen before, so nothing moves.
             for (index in slots.indices) {
                 if (slots[index] in state.hidden) shown[index] = false
                 if (labelledSlots[index] && slots[index] in state.unlabelled) items[index] = iconOnly[index]
