@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -112,7 +113,11 @@ private fun StageIssueCallouts(
     stageFormatSize: IntSize,
     onSelectIssue: ((DocumentLintIssue) -> Unit)?,
 ) {
-    val document = controller.store.document
+    // The badges show only these sentences of the document. A derived read keeps an edit that leaves
+    // them equal, such as each move of a Timeline bar, from recomposing the badges.
+    val sentences by remember(controller, issues) {
+        derivedStateOf { issues.map { plainLintSentence(it, controller.store.document) } }
+    }
     val highlightedId = controller.selectedIssueId
     // The badges sit on the slide and keep white text, so they keep one colour in every theme.
     val errorColor = Color(0xFFE5484D) // jewel-exception: badge drawn over slide content
@@ -208,9 +213,7 @@ private fun StageIssueCallouts(
         // Hover tooltip and click target sit only on the compact badge pill so direct-edit picking inside element bounds stays undisturbed.
         for ((index, state) in hoveredStates.withIndex()) {
             val (entry, interaction, _) = state
-            val sentence = remember(entry.issue.id, document) {
-                plainLintSentence(entry.issue, document)
-            }
+            val sentence = sentences[index]
             val badgeWidthDp = with(density) { entry.badgeSize.width.toDp() }
             val badgeHeightDp = with(density) { entry.badgeSize.height.toDp() }
             // Outside a Studio window the badge stays at the scene's density (2x). Its tooltip is a

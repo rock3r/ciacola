@@ -2,15 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.ExperimentalComposeRuntimeApi
-import androidx.compose.runtime.RecomposeScope
-import androidx.compose.runtime.currentComposer
-import androidx.compose.runtime.tooling.CompositionObserver
-import androidx.compose.runtime.tooling.ObservableComposition
-import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ComposeUiTest
@@ -33,7 +25,6 @@ import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -44,32 +35,8 @@ import kotlin.test.assertTrue
  * node bounds in the layout phase. Before this was the case, every re-record recomposed one box per
  * node, which made the chrome the largest source of recompose scopes on a scrub.
  */
-@OptIn(ExperimentalTestApi::class, ExperimentalComposeRuntimeApi::class)
+@OptIn(ExperimentalTestApi::class)
 class StageChromeScrubRecompositionTest {
-
-    private class ScopeCounter : CompositionObserver {
-        val scopes = AtomicInteger()
-
-        @Composable
-        fun Attach() {
-            val composition = currentComposer.composition
-            DisposableEffect(composition) {
-                val handle = composition.setObserver(this@ScopeCounter)
-                onDispose { handle?.dispose() }
-            }
-        }
-
-        override fun onScopeEnter(scope: RecomposeScope) {
-            scopes.incrementAndGet()
-        }
-
-        override fun onBeginComposition(composition: ObservableComposition) = Unit
-        override fun onEndComposition(composition: ObservableComposition) = Unit
-        override fun onReadInScope(scope: RecomposeScope, value: Any) = Unit
-        override fun onScopeExit(scope: RecomposeScope) = Unit
-        override fun onScopeInvalidated(scope: RecomposeScope, value: Any?) = Unit
-        override fun onScopeDisposed(scope: RecomposeScope) = Unit
-    }
 
     private fun frameOf(i: Int) = FrameSpec(x = 40.0 + (i % 10) * 180.0, y = 40.0 + (i / 10) * 160.0, w = 120.0, h = 100.0)
 
