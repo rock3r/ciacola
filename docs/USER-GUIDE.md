@@ -266,7 +266,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Number fields | Step × 10 | `⇧↑` / `⇧↓` | `Shift+Up` / `Shift+Down` |
 | Number fields | Fine step (step ÷ 10) | `⌥↑` / `⌥↓` | `Alt+Up` / `Alt+Down` |
 | Number fields | Revert and leave the field | `⎋` | `Escape` |
-| Show | Blackout / whiteout curtain | `B` / `.` / `W` | `B` / `.` / `W` |
+| Show | Blackout / whiteout curtain | `B or .` / `W` | `B or .` / `W` |
 | Show | Lift the curtain without moving on | `Any other key` | `Any other key` |
 | Show | Return to Edit mode from Present or Review | `⎋` | `Escape` |
 | Show | Restart the slide's animated images | `R` | `R` |
@@ -275,7 +275,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Presenter | Reset the timer | `R` | `R` |
 | Presenter | Restart the slide's animated images | `⇧R` | `Shift+R` |
 | Presenter | Pause or resume the slide's animated images | `P` | `P` |
-| Presenter | Blackout / whiteout curtain | `B` / `.` / `W` | `B` / `.` / `W` |
+| Presenter | Blackout / whiteout curtain | `B or .` / `W` | `B or .` / `W` |
 | Presenter | Lift the curtain without moving on | `Any other key` | `Any other key` |
 | Presenter | Next / previous build step | `Page Down` / `Page Up` | `Page Down` / `Page Up` |
 | Presenter | Smaller / larger speaker notes | `⌘-` / `⌘=` | `Ctrl+Minus` / `Ctrl+=` |

@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.Modifier
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.rememberRovingFocusState
@@ -32,9 +34,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.rememberInspectorRowSegmentedStyle
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
-import dev.sebastiano.ciacola.ui.shortcut.TimelineShortcuts
 import dev.sebastiano.ciacola.ui.shortcut.keepsPlayheadArrows
-import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import org.jetbrains.jewel.ui.Orientation
 import org.jetbrains.jewel.ui.component.Divider
 import org.jetbrains.jewel.ui.component.OutlinedSplitButton
@@ -186,7 +186,7 @@ internal fun TimelineFitSplitButton(
 ) {
     ShortcutTooltip(
         description = if (isSlideScope) TimelineToolbarLabels.FitSlide else TimelineToolbarLabels.FitDeck,
-        shortcut = shortcutText(TimelineShortcuts.Fit),
+        shortcut = StudioKeymap.Default.shortcutText(StudioActions.TimelineFit),
     ) {
         OutlinedSplitButton(
             onClick = onFitScope,

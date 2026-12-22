@@ -26,10 +26,8 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.review.askAgentContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.joinContextMenuSections
-import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
-import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import java.util.WeakHashMap
 import kotlin.math.round
 import kotlin.math.roundToInt
@@ -520,21 +518,21 @@ internal object DocumentElementAuthoringOps {
                 add(
                     CiacolaContextMenuEntry.Action(
                         label = "Cut",
-                        shortcutHint = shortcutText(StageEditingShortcuts.Cut),
+                        shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.CutElements),
                     ) { cutSelectedNodes(controller, targetNodeIds) },
                 )
             }
             add(
                 CiacolaContextMenuEntry.Action(
                     label = "Copy",
-                    shortcutHint = shortcutText(StageEditingShortcuts.Copy),
+                    shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.CopyElements),
                 ) { copySelectedNodes(controller, targetNodeIds) },
             )
             if (!readOnly && canPasteNodes(controller)) {
                 add(
                     CiacolaContextMenuEntry.Action(
                         label = "Paste",
-                        shortcutHint = shortcutText(StageEditingShortcuts.Paste),
+                        shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.PasteElements),
                     ) { pasteNodes(controller, pasteTargetPoint) },
                 )
             }
@@ -543,11 +541,11 @@ internal object DocumentElementAuthoringOps {
             listOf(
                 CiacolaContextMenuEntry.Action(
                     label = "Duplicate",
-                    shortcutHint = shortcutText(StageEditingShortcuts.Duplicate),
+                    shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.DuplicateElements),
                 ) { duplicateSelectedNodes(controller, targetNodeIds) },
                 CiacolaContextMenuEntry.Action(
                     label = "Delete",
-                    shortcutHint = shortcutText(StageEditingShortcuts.Delete),
+                    shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.DeleteElements),
                 ) { deleteSelectedNodes(controller, targetNodeIds) },
             )
         } else {
@@ -559,7 +557,7 @@ internal object DocumentElementAuthoringOps {
                     add(
                         CiacolaContextMenuEntry.Action(
                             label = "Bring Forward",
-                            shortcutHint = shortcutText(StageEditingShortcuts.BringForward),
+                            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.BringElementsForward),
                         ) { bringSelectedNodesForward(controller, targetNodeIds) },
                     )
                 }
@@ -567,7 +565,7 @@ internal object DocumentElementAuthoringOps {
                     add(
                         CiacolaContextMenuEntry.Action(
                             label = "Send Backward",
-                            shortcutHint = shortcutText(StageEditingShortcuts.SendBackward),
+                            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.SendElementsBackward),
                         ) { sendSelectedNodesBackward(controller, targetNodeIds) },
                     )
                 }
@@ -581,7 +579,7 @@ internal object DocumentElementAuthoringOps {
                     add(
                         CiacolaContextMenuEntry.Action(
                             label = "Edit Text",
-                            shortcutHint = shortcutText(StageEditingShortcuts.EditText),
+                            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.EditText),
                         ) { controller.startInlineTextEdit(singleTextId) },
                     )
                     for ((title, action, style) in listOf(
@@ -601,7 +599,7 @@ internal object DocumentElementAuthoringOps {
                     add(
                         CiacolaContextMenuEntry.Action(
                             label = "Add Animation…",
-                            shortcutHint = shortcutText(StageEditingShortcuts.AddAnimation),
+                            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.AddAnimation),
                         ) { onAddAnimation(primaryId) },
                     )
                 }
@@ -629,7 +627,7 @@ internal object DocumentElementAuthoringOps {
             listOf(
                 CiacolaContextMenuEntry.Action(
                     label = "Paste",
-                    shortcutHint = shortcutText(StageEditingShortcuts.Paste),
+                    shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.PasteElements),
                 ) { pasteNodes(controller, stagePoint) },
             )
         } else {

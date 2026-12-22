@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.rememberNumberScrubLink
 import dev.sebastiano.ciacola.ui.numberScrubLabel
@@ -62,8 +64,6 @@ import dev.sebastiano.ciacola.ui.MIN_FIELD_WIDTH
 import dev.sebastiano.ciacola.ui.accessibleFocusRing
 import dev.sebastiano.ciacola.ui.rememberAccessibleFocusRingColor
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
-import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
-import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -232,7 +232,7 @@ private fun ElementAnimationsSection(
                     onClick = { headerAddMenuOpen = !headerAddMenuOpen },
                     modifier = Modifier.testTag("ciacola-animate-add-button").clipDisabledFilter(),
                     tooltip = {
-                        ShortcutTooltipContent("Add animation", shortcutText(StageEditingShortcuts.AddAnimation))
+                        ShortcutTooltipContent("Add animation", StudioKeymap.Default.shortcutText(StudioActions.AddAnimation))
                     },
                 )
                 if (headerAddMenuOpen && hasNode) {

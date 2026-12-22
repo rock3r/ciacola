@@ -68,8 +68,6 @@ import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltip
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
-import dev.sebastiano.ciacola.ui.shortcut.TimelineShortcuts
-import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import java.util.Locale
 import kotlin.math.exp
 import kotlin.math.ln
@@ -358,13 +356,13 @@ internal fun DocumentTimelineTransportBar(
                         onClick = { click(TransportItem.BackToSlide) },
                         focusable = false,
                         modifier = Modifier.transport(TransportItem.BackToSlide).testTag("ciacola-timeline-exit-subcomp").clipDisabledFilter(),
-                        tooltip = { ShortcutTooltipContent("Back to Slide Timeline", shortcutText(TimelineShortcuts.Escape)) },
+                        tooltip = { ShortcutTooltipContent("Back to Slide Timeline", StudioKeymap.Default.shortcutText(StudioActions.Cancel)) },
                     )
                 } else {
                     DocumentTransportIconButton(
                         icon = AllIconsKeys.Actions.Play_first,
                         contentDescription = "Previous Build Step",
-                        shortcut = shortcutText(TimelineShortcuts.PreviousBuildStep),
+                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.TimelinePreviousStep),
                         testTag = "ciacola-timeline-prev-beat",
                         disabledReason = previousBlockedReason,
                         modifier = Modifier.transport(TransportItem.Previous),
@@ -384,7 +382,7 @@ internal fun DocumentTimelineTransportBar(
                     DocumentTransportIconButton(
                         icon = AllIconsKeys.Actions.Play_last,
                         contentDescription = "Next Build Step",
-                        shortcut = shortcutText(TimelineShortcuts.NextBuildStep),
+                        shortcut = StudioKeymap.Default.shortcutText(StudioActions.TimelineNextStep),
                         testTag = "ciacola-timeline-next-beat",
                         disabledReason = nextBlockedReason,
                         modifier = Modifier.transport(TransportItem.Next),
@@ -469,7 +467,7 @@ internal fun DocumentTimelineTransportBar(
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.Actions.Search,
                     contentDescription = "Filter tracks",
-                    shortcut = shortcutText(TimelineShortcuts.FindTrack),
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.TimelineFindTrack),
                     testTag = "ciacola-doc-timeline-search-toggle",
                 ) { searchOpen = true }
             }
@@ -540,7 +538,7 @@ private fun TransportSearchField(
         // Already focused: no focus-gain callback will come, so mark the request handled here.
         if (hadFocus) latestOnFocused()
     }
-    ShortcutTooltip("Filter tracks", shortcutText(TimelineShortcuts.FindTrack)) {
+    ShortcutTooltip("Filter tracks", StudioKeymap.Default.shortcutText(StudioActions.TimelineFindTrack)) {
         // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
         NoTouchSelectionHandles {
             SearchTextField(
@@ -663,22 +661,30 @@ private fun TransportZoomControls(
                         popupProperties = PopupProperties(focusable = true),
                         modifier = Modifier.testTag("ciacola-doc-timeline-zoom-popup"),
                     ) {
-                        selectableItem(selected = false, keybinding = setOf(shortcutText(TimelineShortcuts.ZoomIn)), onClick = { open = false; zoomIn() }) {
+                        selectableItem(
+                            selected = false,
+                            keybinding = setOfNotNull(StudioKeymap.Default.shortcutText(StudioActions.TimelineZoomIn)),
+                            onClick = { open = false; zoomIn() },
+                        ) {
                             Text("Zoom in", style = studioLabelStyle())
                         }
-                        selectableItem(selected = false, keybinding = setOf(shortcutText(TimelineShortcuts.ZoomOut)), onClick = { open = false; zoomOut() }) {
+                        selectableItem(
+                            selected = false,
+                            keybinding = setOfNotNull(StudioKeymap.Default.shortcutText(StudioActions.TimelineZoomOut)),
+                            onClick = { open = false; zoomOut() },
+                        ) {
                             Text("Zoom out", style = studioLabelStyle())
                         }
                         selectableItem(
                             selected = false,
-                            keybinding = setOf(shortcutText(TimelineShortcuts.Fit)).takeIf { isSlideScope },
+                            keybinding = setOfNotNull(StudioKeymap.Default.shortcutText(StudioActions.TimelineFit)).takeIf { isSlideScope },
                             onClick = { open = false; fitSlide() },
                         ) {
                             Text(TimelineToolbarLabels.FitSlide, style = studioLabelStyle())
                         }
                         selectableItem(
                             selected = false,
-                            keybinding = setOf(shortcutText(TimelineShortcuts.Fit)).takeUnless { isSlideScope },
+                            keybinding = setOfNotNull(StudioKeymap.Default.shortcutText(StudioActions.TimelineFit)).takeUnless { isSlideScope },
                             onClick = { open = false; fitDeck() },
                         ) {
                             Text(TimelineToolbarLabels.FitDeck, style = studioLabelStyle())
@@ -738,20 +744,24 @@ private fun TransportZoomControls(
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.Graph.ZoomOut,
                     contentDescription = "Zoom out",
-                    shortcut = shortcutText(TimelineShortcuts.ZoomOut),
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.TimelineZoomOut),
                     testTag = "ciacola-doc-timeline-zoom-out",
                     modifier = Modifier.transportItem(roving, items, TransportItem.ZoomOut, ring),
                     focusable = false,
                 ) { roving.clickTransportItem(items, TransportItem.ZoomOut) }
                 if (mode == TransportZoomMode.Slider) {
-                    ShortcutTooltip("Zoom", shortcutText(TimelineShortcuts.ZoomIn, TimelineShortcuts.ZoomOut)) {
+                    val zoomKeys = listOfNotNull(
+                        StudioKeymap.Default.shortcutText(StudioActions.TimelineZoomIn),
+                        StudioKeymap.Default.shortcutText(StudioActions.TimelineZoomOut),
+                    )
+                    ShortcutTooltip("Zoom", zoomKeys.joinToString(" / ")) {
                         ZoomSlider(controller, canvasWidthPx, surface, nowMs)
                     }
                 }
                 DocumentTransportIconButton(
                     icon = AllIconsKeys.Graph.ZoomIn,
                     contentDescription = "Zoom in",
-                    shortcut = shortcutText(TimelineShortcuts.ZoomIn),
+                    shortcut = StudioKeymap.Default.shortcutText(StudioActions.TimelineZoomIn),
                     testTag = "ciacola-doc-timeline-zoom-in",
                     modifier = Modifier.transportItem(roving, items, TransportItem.ZoomIn, ring),
                     focusable = false,
