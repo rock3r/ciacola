@@ -4,6 +4,9 @@ import dev.sebastiano.ciacola.ui.FallbackFocusTarget
 import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import dev.sebastiano.ciacola.ui.studioTrackFill
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.holdKeyAfterUnseenPress
+import org.jetbrains.jewel.foundation.shortcut.JewelKeySequence
+import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.ShortcutTooltipContent
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -35,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -82,6 +86,9 @@ fun PresenterDashboard(
     // Only the clock leaves read this state, so a tick does not recompose the whole window.
     val clock = remember(controller) { PresenterClock(controller) }
     var displayPopupOpen by remember { mutableStateOf(false) }
+    // The menu closes on Esc in its own scene, so this window never sees that press. Its repeats would
+    // go on to stop presenting.
+    var holdEscapeAfterPopup by remember { mutableStateOf(false) }
     LaunchedEffect(controller) {
         while (true) {
             clock.tick()
@@ -148,6 +155,7 @@ fun PresenterDashboard(
                 dashboardIsFocused = state.isFocused
             }
             .presenterDashboardShortcutBindings(controller, scope, dashboardFocused = dashboardIsFocused)
+            .holdKeyAfterUnseenPress(EscapeSequence, holding = holdEscapeAfterPopup) { holdEscapeAfterPopup = false }
             .fallbackFocusTarget(dashboardFocus)
             .testTag("ciacola-presenter-dashboard"),
     ) {
@@ -160,6 +168,7 @@ fun PresenterDashboard(
                 onDisplayPopupOpenChange = { open ->
                     if (open) controller.refreshDisplays()
                     displayPopupOpen = open
+                    holdEscapeAfterPopup = !open
                 },
             )
 
@@ -217,6 +226,8 @@ fun PresenterDashboard(
         }
     }
 }
+
+private val EscapeSequence = JewelKeySequence(JewelKeyStroke(Key.Escape))
 
 /**
  * Same as `Modifier.fillMaxWidth(fraction)`, but reads [fraction] in the layout phase so a changing
