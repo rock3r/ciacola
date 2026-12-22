@@ -255,7 +255,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Timeline | Go to the start / end | `Home or ⌘←` / `End or ⌘→` | `Home` / `End` |
 | Timeline | Zoom in / out | `=` / `-` | `=` / `Minus` |
 | Timeline | Fit the timeline to the view | `0` | `0` |
-| Timeline | Delete the selected animation or build step | `⌦` / `⌫` | `Delete` / `Backspace` |
+| Timeline | Delete the selected animation or build step | `⌫` / `⌦` | `Delete` / `Backspace` |
 | Timeline | Copy the inspected element's animations | `⇧⌘C` | `Ctrl+Shift+C` |
 | Timeline | Paste animations onto the inspected element | `⇧⌘V` | `Ctrl+Shift+V` |
 | Timeline | Cancel a drag, leave a loop, then clear the selection | `⎋` | `Escape` |

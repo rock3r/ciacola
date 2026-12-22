@@ -705,7 +705,11 @@ class StudioKeymap(val isMac: Boolean = hostOs.isMacOS) {
                 ),
                 define(StudioActions.TimelineZoomOut, stroke(Key.Minus)),
                 define(StudioActions.TimelineFit, stroke(Key.Zero)),
-                define(StudioActions.TimelineDelete, stroke(Key.Delete), stroke(Key.Backspace)),
+                if (isMac) {
+                    define(StudioActions.TimelineDelete, stroke(Key.Backspace), stroke(Key.Delete))
+                } else {
+                    define(StudioActions.TimelineDelete, stroke(Key.Delete), stroke(Key.Backspace))
+                },
                 define(StudioActions.TimelineNextTrack, stroke(Key.DirectionDown)),
                 define(StudioActions.TimelinePreviousTrack, stroke(Key.DirectionUp)),
                 define(StudioActions.TimelineSelectAll, stroke(Key.A, primary = true)),
