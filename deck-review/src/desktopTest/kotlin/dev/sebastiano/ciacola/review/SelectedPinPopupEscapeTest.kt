@@ -28,8 +28,8 @@ import org.jetbrains.jewel.foundation.JewelFlags
  * Esc on the selected-pin popup in Studio's native popup window.
  *
  * Jewel's native popup renderer passes each key to the popup's own key callbacks, then consumes Esc
- * for a focusable popup, so a handler on the popup content never sees it. This sends Esc to the
- * popup's native window and checks the popup asks to close. It needs a display: it returns early on
+ * for a focusable popup, so a handler on the popup content never sees it. This sends a held Esc to the
+ * popup's native window and checks the popup asks to close once. It needs a display: it returns early on
  * headless machines such as CI.
  */
 @OptIn(ExperimentalTestApi::class, ExperimentalJewelApi::class, ExperimentalComposeUiApi::class)
@@ -74,16 +74,11 @@ class SelectedPinPopupEscapeTest {
 
             runOnUiThread {
                 val target = popup.mostRecentFocusOwner ?: popup
-                target.dispatchEvent(
-                    KeyEvent(
-                        target,
-                        KeyEvent.KEY_PRESSED,
-                        System.currentTimeMillis(),
-                        0,
-                        KeyEvent.VK_ESCAPE,
-                        KeyEvent.CHAR_UNDEFINED,
-                    ),
-                )
+                for (type in listOf(KeyEvent.KEY_PRESSED, KeyEvent.KEY_PRESSED, KeyEvent.KEY_RELEASED)) {
+                    target.dispatchEvent(
+                        KeyEvent(target, type, System.currentTimeMillis(), 0, KeyEvent.VK_ESCAPE, KeyEvent.CHAR_UNDEFINED),
+                    )
+                }
             }
             waitUntil(timeoutMillis = 5_000) { closeRequests.isNotEmpty() }
 

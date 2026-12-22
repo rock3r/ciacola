@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -147,15 +146,15 @@ internal fun InvalidJsonDetailsPopup(
         popupProperties = PopupProperties(focusable = true),
         modifier = Modifier
             .width(440.dp)
-            .onPreviewKeyEvent { event ->
-                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
-                    onDismiss()
-                    true
-                } else {
-                    false
-                }
-            }
             .testTag(InvalidJsonBannerTestTags.DETAILS_POPUP),
+        onPreviewKeyEvent = { event ->
+            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                onDismiss()
+                true
+            } else {
+                false
+            }
+        },
     ) {
         InvalidJsonDetailsContent(
             filePath = filePath,

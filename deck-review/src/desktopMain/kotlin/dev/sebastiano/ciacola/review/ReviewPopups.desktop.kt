@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.review
 
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.fallbackFocusTarget
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -274,15 +275,14 @@ internal fun AnchoredCommentComposerPopup(
     }
 
     // Left by hand: the popup hands Esc to this callback and swallows it before its content (and the
-    // content's shortcut root) sees it.
+    // content's shortcut root) sees it. It closes on the key-up, so a held Esc does not leave Review too.
+    val escapeLatch = remember { EscapeHoldLatch() }
     fun handleComposerKeyEvent(ev: KeyEvent): Boolean {
-        if (ev.key == Key.Escape) {
-            if (ev.type == KeyEventType.KeyDown) {
-                onDismiss(true)
-            }
-            return true
+        if (ev.key != Key.Escape) return false
+        if (!escapeLatch.isHeldRepeat(ev) && ev.type == KeyEventType.KeyDown) {
+            escapeLatch.latch(onRelease = { onDismiss(true) })
         }
-        return false
+        return true
     }
 
     // In a native popup window, Jewel's click-outside flag also closes the popup when the user switches
@@ -662,6 +662,7 @@ internal fun AnchoredSelectedPinPopup(
     // The popup holds the keyboard when it opens, so Esc reaches it. Not a Tab stop: it draws no ring.
     val pinPopupFocus = remember(comment.id) { FallbackFocusTarget() }
     var confirmDiscard by remember(comment.id) { mutableStateOf(false) }
+    val escapeLatch = remember(comment.id) { EscapeHoldLatch() }
 
     LaunchedEffect(comment.id) {
         withFrameNanos {}
@@ -691,14 +692,13 @@ internal fun AnchoredSelectedPinPopup(
                 .fallbackFocusTarget(pinPopupFocus),
             // Through the popup, not a modifier on its content: once the popup's native window has the
             // keyboard, Jewel hands each key to these callbacks and then swallows Esc before the
-            // content sees it.
+            // content sees it. It closes on the key-up, so a held Esc does not leave Review too.
             onPreviewKeyEvent = { ev ->
-                if (ev.key == Key.Escape) {
-                    if (ev.type == KeyEventType.KeyDown) onClose(true)
-                    true
-                } else {
-                    false
+                if (ev.key != Key.Escape) return@PopupContainer false
+                if (!escapeLatch.isHeldRepeat(ev) && ev.type == KeyEventType.KeyDown) {
+                    escapeLatch.latch(onRelease = { onClose(true) })
                 }
+                true
             },
         ) {
             // The popup's native window must take the keyboard too, or Esc and every other key still go to
