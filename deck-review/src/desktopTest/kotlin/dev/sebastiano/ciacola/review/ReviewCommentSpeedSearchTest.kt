@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -271,6 +272,13 @@ class ReviewCommentSpeedSearchTest {
         waitForIdle()
     }
 
+    /** The store deletes a comment on its own thread, so [waitForIdle] alone can return too early. */
+    private fun ComposeUiTest.waitUntilCardIsGone(id: String) {
+        waitUntil("the card of $id is gone", timeoutMillis = 5_000) {
+            onAllNodesWithTag("ciacola-review-card-$id", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     @Test
     fun `Enter on Keep keeps the comment and does not go to its slide`() = runComposeUiTest {
         showPanel()
@@ -290,7 +298,7 @@ class ReviewCommentSpeedSearchTest {
         waitForIdle()
         onNodeWithTag("ciacola-review-card-confirm-discard-rc-chart", useUnmergedTree = true).assertIsFocused()
         pressOn("ciacola-review-card-confirm-discard-rc-chart", Key.Enter)
-        card("rc-chart").assertDoesNotExist()
+        waitUntilCardIsGone("rc-chart")
         card("rc-headline").assertExists()
         assertEquals(0, currentScene(), "the list did not take Enter from the button")
     }
@@ -302,7 +310,7 @@ class ReviewCommentSpeedSearchTest {
         onRoot().performKeyInput { pressKey(Key.Tab) }
         waitForIdle()
         pressOn("ciacola-review-card-confirm-discard-rc-chart", Key.Spacebar)
-        card("rc-chart").assertDoesNotExist()
+        waitUntilCardIsGone("rc-chart")
         onNodeWithTag("SpeedSearchArea.Input", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(0, currentScene())
     }
