@@ -49,6 +49,8 @@ class ClickerSessionSpectreTest {
         try {
             val finished = process.waitFor(SCENARIO_WAIT_SECONDS, TimeUnit.SECONDS)
             val log = output.readText()
+            // The app log of a run that passed too: it shows what the app did with each held key.
+            File(evidence, "clicker-session.log").writeText(log)
             log.lineSequence().filter { it.startsWith("CLICKER ") }.forEach(::println)
             if (!finished) fail("The scenario did not finish in $SCENARIO_WAIT_SECONDS s.\n${log.takeLast(LOG_TAIL)}")
             if (process.exitValue() != 0 || ClickerSessionScenario.PASSED !in log) {
