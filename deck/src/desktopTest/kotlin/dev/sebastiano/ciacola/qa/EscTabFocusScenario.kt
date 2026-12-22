@@ -198,6 +198,7 @@ private class EscTabFocusRun(private val theme: String) {
      */
     private suspend fun deckThemeSheet() {
         focusStage()
+        println("esc-tab-focus: focus before the Deck Theme key: ${focusName()}")
         press(StudioActions.DeckTheme)
         themeSheetTakesFocus("key")
         press(StudioActions.Cancel)

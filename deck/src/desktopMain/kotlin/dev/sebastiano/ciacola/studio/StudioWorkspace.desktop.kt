@@ -228,14 +228,14 @@ class StudioWorkspaceController(
     private var themeSheetOpenState: Boolean by mutableStateOf(false)
     private var insightsSettingsOpenState: Boolean by mutableStateOf(false)
 
-    /** Whether the stage held the keyboard when the open settings dialog opened; it gets it back on close. */
-    private var stageHadFocusBeforeDialog = false
+    /** Whether the stage gets the keyboard when the open settings dialog closes: no control held it on open. */
+    private var stageGetsFocusAfterDialog = false
 
     /** Whether the Deck Theme dialog is open. It is a modal window of its own ([StudioDeckThemeDialog]). */
     var themeSheetOpen: Boolean
         get() = themeSheetOpenState
         set(value) {
-            if (value && !themeSheetOpenState && !insightsSettingsOpenState) stageHadFocusBeforeDialog = isStageFocusedProvider()
+            if (value && !themeSheetOpenState && !insightsSettingsOpenState) stageGetsFocusAfterDialog = !isControlFocused
             themeSheetOpenState = value
         }
 
@@ -243,7 +243,7 @@ class StudioWorkspaceController(
     var insightsSettingsOpen: Boolean
         get() = insightsSettingsOpenState
         set(value) {
-            if (value && !insightsSettingsOpenState && !themeSheetOpenState) stageHadFocusBeforeDialog = isStageFocusedProvider()
+            if (value && !insightsSettingsOpenState && !themeSheetOpenState) stageGetsFocusAfterDialog = !isControlFocused
             insightsSettingsOpenState = value
         }
 
@@ -781,12 +781,13 @@ class StudioWorkspaceController(
 
     /**
      * Gives the keyboard back where it was when a settings dialog opened. The Studio window keeps its
-     * focused control while a modal dialog is open, so this only asks the stage again when the stage
-     * had the keyboard: a dialog drawn inline (in a UI test) takes the focus away from it.
+     * focused control while a modal dialog is open, so a control needs no help here. In every other case
+     * the stage gets the keyboard: the stage had it, or it was on the slide surface around the stage
+     * (where a click on an empty part of the slide leaves it), on a focus fallback, or nowhere.
      */
     private fun returnFocusAfterDialog() {
-        if (stageHadFocusBeforeDialog) restoreStageFocusSettled()
-        stageHadFocusBeforeDialog = false
+        if (stageGetsFocusAfterDialog) restoreStageFocusSettled()
+        stageGetsFocusAfterDialog = false
     }
 
     fun showIssuesDock() {

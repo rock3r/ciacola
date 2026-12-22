@@ -17,6 +17,7 @@ import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -98,14 +99,20 @@ class StudioEscTabFocusRulesTest {
     private val stage = "fake-stage"
     private val textField = "fake-text-field"
 
-    private class Studio(val workspace: StudioWorkspaceController, val textInputs: AuthoringTextInputFocusTracker)
+    private class Studio(
+        val workspace: StudioWorkspaceController,
+        val textInputs: AuthoringTextInputFocusTracker,
+        val slideSurfaceFocus: FocusRequester,
+    )
 
     /**
      * The Story window with a docked timeline whose tracks are collapsed, a Deck Theme dialog (drawn
      * inline, as there is no window to own it) and an Issues dock. With [dockedIssues], Issues opens as the docked tab under the stage (with its header tab
-     * strip and Collapse button), as in Edit mode, instead of the standalone dock.
+     * strip and Collapse button), as in Edit mode, instead of the standalone dock. With [slideSurface],
+     * the stage sits in a focus target without focus semantics, as in the app: the slide surface.
      */
-    private fun ComposeUiTest.showStudio(dockedIssues: Boolean = false): Studio {
+    private fun ComposeUiTest.showStudio(dockedIssues: Boolean = false, slideSurface: Boolean = false): Studio {
+        val slideSurfaceFocus = FocusRequester()
         val document = loadFoundationTestDocument()
         val store = createLoadedTestDeckStore(document)
         val stageFocus = FocusRequester()
@@ -176,7 +183,12 @@ class StudioEscTabFocusRulesTest {
                             issuesDock = if (dockedIssues) null else ({ StudioIssuesDock(workspace, animatic, scope) }),
                         ) {
                             timelineWindow.decorator.decorate {
-                                Column(Modifier.fillMaxSize()) {
+                                val surface = if (slideSurface) {
+                                    Modifier.focusRequester(slideSurfaceFocus).focusTarget()
+                                } else {
+                                    Modifier
+                                }
+                                Column(Modifier.fillMaxSize().then(surface)) {
                                     Box(
                                         Modifier.size(600.dp, 300.dp).focusRequester(stageFocus)
                                             .onFocusChanged { stageFocused = it.isFocused }.focusable().testTag(stage),
@@ -199,7 +211,7 @@ class StudioEscTabFocusRulesTest {
             stageFocus.requestFocus()
         }
         waitForIdle()
-        return Studio(workspace, textInputs)
+        return Studio(workspace, textInputs, slideSurfaceFocus)
     }
 
     private fun ComposeUiTest.focusedNode(): SemanticsNode? =
@@ -332,6 +344,55 @@ class StudioEscTabFocusRulesTest {
             assertFalse(workspace.themeSheetOpen, "the Deck Theme key closes the dialog it opened")
             assertEquals(stage, focusedTags().firstOrNull())
         }
+
+    /** Puts the keyboard on the slide surface around the stage, as a click on an empty part of the slide does. */
+    private fun ComposeUiTest.focusSlideSurface(studio: Studio) {
+        runOnIdle { studio.slideSurfaceFocus.requestFocus() }
+        waitForIdle()
+        assertFalse(runOnIdle { studio.workspace.isStageFocusedProvider() }, "precondition: the stage lost the keyboard")
+        assertEquals(null, focusedNode(), "precondition: the slide surface shows no focus")
+    }
+
+    @Test
+    fun `Esc in the Deck Theme dialog focuses the stage after a click on an empty part of the slide`() = runComposeUiTest {
+        val studio = showStudio(slideSurface = true)
+        focusSlideSurface(studio)
+        press(studio.workspace, StudioActions.DeckTheme)
+        assertTrue(StudioSettingsDialogTags.DECK_THEME in focusedTags(), "the dialog takes focus: ${focusedTags()}")
+        press { pressKey(Key.Escape) }
+        assertFalse(studio.workspace.themeSheetOpen)
+        assertEquals(stage, focusedTags().firstOrNull(), "the stage gets the keyboard")
+    }
+
+    /**
+     * This Studio draws no Insights dialog, so the Story window keeps its focus while the dialog is
+     * open, as it does under a real modal window.
+     */
+    private fun ComposeUiTest.openAndCloseInsightsSettings(workspace: StudioWorkspaceController) {
+        runOnIdle { workspace.openInsightsSettings() }
+        waitForIdle()
+        runOnIdle { workspace.closeInsightsSettings() }
+        mainClock.advanceTimeBy(500)
+        waitForIdle()
+    }
+
+    @Test
+    fun `closing Insights Settings focuses the stage after a click on an empty part of the slide`() = runComposeUiTest {
+        val studio = showStudio(slideSurface = true)
+        focusSlideSurface(studio)
+        openAndCloseInsightsSettings(studio.workspace)
+        assertEquals(stage, focusedTags().firstOrNull(), "the stage gets the keyboard")
+    }
+
+    @Test
+    fun `closing Insights Settings leaves the keyboard in the text field that had it`() = runComposeUiTest {
+        val workspace = showStudio(slideSurface = true).workspace
+        onNodeWithTag(textField).performClick()
+        waitForIdle()
+        assertTrue(textField in focusedTags(), "precondition: the text field has focus: ${focusedTags()}")
+        openAndCloseInsightsSettings(workspace)
+        assertTrue(textField in focusedTags(), "the text field keeps the keyboard: ${focusedTags()}")
+    }
 
     @Test
     fun `Esc still works in the Story window after the Deck Theme dialog closes`() = runComposeUiTest {
