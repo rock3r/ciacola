@@ -11,6 +11,10 @@ import androidx.compose.ui.awt.awtEventOrNull
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -35,6 +39,9 @@ val LocalStudioKeyPresses: ProvidableCompositionLocal<StudioKeyPresses?> = stati
  * AWT does not mark repeats, and macOS can drop a key-up while windows change. So a press ends with:
  * - its key-up, in any window;
  * - a key-down of another key, because only the last key pressed repeats;
+ * - a key-down of a modifier that was not held. macOS often sends no key-up for a key released while
+ *   `⌘` is down, so this is how a second `⇧⌘P` or `⌘⏎` is known to be new. Releasing a modifier does not
+ *   end the press: the other key may still be down and repeat without it;
  * - no key-down for [REPEAT_QUIET_MILLIS], or [FIRST_REPEAT_QUIET_MILLIS] before the first repeat.
  *   This counts only time in which a window had the focus, and it starts again when the focus comes
  *   back. It uses the times of the key events, so a busy UI thread does not end a press.
@@ -42,10 +49,13 @@ val LocalStudioKeyPresses: ProvidableCompositionLocal<StudioKeyPresses?> = stati
  * After a dropped key-up, a new press of the same key within that quiet time cannot be told from a
  * repeat, so it is ignored. Its own key-up ends the wait, and the next press works.
  *
+ * The typed characters of an ignored press are ignored too: they come as events of their own, and a
+ * text field may have the focus by then.
+ *
  * Use it on the UI thread only.
  */
 class StudioKeyPresses(private val clock: () -> Long = System::currentTimeMillis) {
-    private class Press(val key: Key, var lastActivityMillis: Long) {
+    private class Press(val key: Key, var lastActivityMillis: Long, var heldModifiers: Int) {
         var quietMillis = FIRST_REPEAT_QUIET_MILLIS
         var spent = false
         var ignoredRepeats = 0
@@ -73,9 +83,17 @@ class StudioKeyPresses(private val clock: () -> Long = System::currentTimeMillis
 
     /** Sees each key event of a window before its shortcuts do. Returns whether to consume it. */
     fun onPreviewKeyEvent(event: KeyEvent): Boolean {
+        val atMillis = event.awtEventOrNull?.`when` ?: clock()
+        // AWT's KEY_TYPED. It names no key, but it always follows the key-down that typed it.
+        if (event.type == KeyEventType.Unknown) return press?.let { it.spent && !it.hasEndedAt(atMillis) } == true
+        val modifier = modifierBit(event.key)
+        if (modifier != 0) {
+            onModifier(modifier, isDown = event.type == KeyEventType.KeyDown)
+            return false
+        }
         if (JewelKeyStroke.isModifierOrUnmappable(event)) return false
         return when (event.type) {
-            KeyEventType.KeyDown -> onKeyDown(event.key, event.awtEventOrNull?.`when` ?: clock())
+            KeyEventType.KeyDown -> onKeyDown(event.key, atMillis, modifiers = modifierBits(event))
             KeyEventType.KeyUp -> {
                 onKeyUp(event.key)
                 false
@@ -84,22 +102,36 @@ class StudioKeyPresses(private val clock: () -> Long = System::currentTimeMillis
         }
     }
 
-    private fun onKeyDown(key: Key, atMillis: Long): Boolean {
+    private fun onModifier(modifier: Int, isDown: Boolean) {
+        val current = press ?: return
+        if (!isDown) {
+            current.heldModifiers = current.heldModifiers and modifier.inv()
+        } else if (current.heldModifiers and modifier == 0) {
+            if (current.spent) logger.debug("{} ended without a key-up: a modifier went down", current.key)
+            press = null
+        }
+        // Otherwise it is a repeat of a modifier that was down already.
+    }
+
+    private fun onKeyDown(key: Key, atMillis: Long, modifiers: Int): Boolean {
         val current = press
-        if (current == null || current.key != key || current.hasEndedAt(atMillis)) {
+        // A modifier that this press did not hold also proves a new press when its own key-down went unseen.
+        val addsModifier = current != null && modifiers and current.heldModifiers.inv() != 0
+        if (current == null || current.key != key || addsModifier || current.hasEndedAt(atMillis)) {
             if (current != null && current.spent) {
                 logger.debug(
-                    "{} ended without a key-up: another key is down, or it was quiet for {} ms",
+                    "{} ended without a key-up: another key or modifier is down, or it was quiet for {} ms",
                     current.key,
                     atMillis - current.lastActivityMillis,
                 )
             }
-            press = Press(key, atMillis)
+            press = Press(key, atMillis, modifiers)
             return false
         }
         val gap = atMillis - current.lastActivityMillis
         current.lastActivityMillis = maxOf(current.lastActivityMillis, atMillis)
         current.quietMillis = REPEAT_QUIET_MILLIS
+        current.heldModifiers = modifiers
         if (!current.spent) return false
         current.ignoredRepeats++
         if (current.ignoredRepeats == 1 || gap >= LOGGED_GAP_MILLIS) {
@@ -161,3 +193,23 @@ internal fun Modifier.trackKeyPresses(presses: StudioKeyPresses?): Modifier =
     if (presses == null) this else onPreviewKeyEvent(presses::onPreviewKeyEvent)
 
 private const val FOCUSED_WINDOW = "focusedWindow"
+
+private const val CTRL = 1
+private const val SHIFT = 2
+private const val ALT = 4
+private const val META = 8
+
+/** The bit of [key] when it is a modifier key, on either side of the keyboard; 0 for other keys. */
+private fun modifierBit(key: Key): Int = when (key) {
+    Key.CtrlLeft, Key.CtrlRight -> CTRL
+    Key.ShiftLeft, Key.ShiftRight -> SHIFT
+    Key.AltLeft, Key.AltRight -> ALT
+    Key.MetaLeft, Key.MetaRight -> META
+    else -> 0
+}
+
+private fun modifierBits(event: KeyEvent): Int =
+    (if (event.isCtrlPressed) CTRL else 0) or
+        (if (event.isShiftPressed) SHIFT else 0) or
+        (if (event.isAltPressed) ALT else 0) or
+        (if (event.isMetaPressed) META else 0)

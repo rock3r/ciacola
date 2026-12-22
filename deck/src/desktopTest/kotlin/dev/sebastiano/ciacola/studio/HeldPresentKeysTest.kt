@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
@@ -60,6 +63,10 @@ class HeldPresentKeysTest {
         val slides = FakeWindow(focused = true)
         val presenter = FakeWindow(focused = false)
         private val keyPresses = StudioKeyPresses { now }
+
+        /** The Enter key-downs and the typed characters that no shortcut took, so a slide or a field would get them. */
+        var bareEnters = 0
+        var typed = 0
         private val store = createLoadedTestDeckStore()
         val workspace = StudioWorkspaceController(
             store = store,
@@ -83,7 +90,7 @@ class HeldPresentKeysTest {
                                     } else {
                                         Modifier.presenterWindowCommandBindings(workspace)
                                     }
-                                    Box(keys.size(100.dp).testTag(tag).focusable())
+                                    Box(keys.countUnhandledKeys().size(100.dp).testTag(tag).focusable())
                                 }
                             }
                         }
@@ -91,6 +98,28 @@ class HeldPresentKeysTest {
                 }
             }
             focus(SLIDES)
+        }
+
+        private fun Modifier.countUnhandledKeys() = onKeyEvent { event ->
+            if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) bareEnters++
+            if (event.type == KeyEventType.Unknown) typed++
+            false
+        }
+
+        /** Presses or releases the modifiers of [stroke] as keys of their own. */
+        fun sendModifiers(tag: String, stroke: Stroke, type: KeyEventType) {
+            val down = type == KeyEventType.KeyDown
+            if (stroke.ctrl) send(tag, Stroke(Key.CtrlLeft, ctrl = down), type)
+            if (stroke.shift) send(tag, Stroke(Key.ShiftLeft, ctrl = down && stroke.ctrl, shift = down), type)
+        }
+
+        /** Presses [stroke] and lets go of all of it, but the key-up of its main key never comes. */
+        fun tapWithoutKeyUp(tag: String, stroke: Stroke) {
+            sendModifiers(tag, stroke, KeyEventType.KeyDown)
+            send(tag, stroke, KeyEventType.KeyDown)
+            now += 80
+            sendModifiers(tag, stroke, KeyEventType.KeyUp)
+            now += 200
         }
 
         fun focus(tag: String) {
@@ -227,6 +256,85 @@ class HeldPresentKeysTest {
         assertEquals(StudioMode.Edit, workspace.mode, "Esc is a press of its own")
         tap(SLIDES, Stroke(Key.F5))
         assertEquals(StudioMode.Present, workspace.mode, "and F5 is new again")
+    }
+
+    @Test
+    fun aSecondPresentModeChordWorksRightAwayWhenTheKeyUpWasDropped() = runComposeUiTest {
+        Studio(this).apply {
+            show()
+            val chord = Stroke(Key.P, ctrl = true, shift = true)
+            tapWithoutKeyUp(SLIDES, chord)
+            assertEquals(StudioMode.Present, workspace.mode)
+            runOnIdle { workspace.switchMode(StudioMode.Edit) } // As a click does.
+
+            tapWithoutKeyUp(SLIDES, chord)
+            assertEquals(StudioMode.Present, workspace.mode, "the modifiers went down again, so this is a new press")
+        }
+    }
+
+    @Test
+    fun aSecondStartChordWorksRightAwayWhenTheKeyUpWasDropped() = withStudio {
+        val chord = Stroke(Key.Enter, ctrl = true)
+        tapWithoutKeyUp(SLIDES, chord)
+        assertEquals(StudioMode.Present, workspace.mode)
+        tapWithoutKeyUp(SLIDES, chord)
+        assertEquals(StudioMode.Edit, workspace.mode)
+    }
+
+    @Test
+    fun enterDoesNothingWhileItIsStillHeldAfterTheModifierOfTheStartChord() = withStudio {
+        val chord = Stroke(Key.Enter, ctrl = true)
+        val enter = Stroke(Key.Enter)
+        sendModifiers(SLIDES, chord, KeyEventType.KeyDown)
+        send(SLIDES, chord, KeyEventType.KeyDown)
+        now += 100
+        sendModifiers(SLIDES, chord, KeyEventType.KeyUp)
+        loseFocusFor(1_600)
+        repeats(SLIDES, enter)
+        assertEquals(StudioMode.Present, workspace.mode)
+        assertEquals(0, bareEnters, "the repeats must not step the slides")
+
+        send(SLIDES, enter, KeyEventType.KeyUp)
+        tap(SLIDES, enter)
+        assertEquals(1, bareEnters, "a new Enter works")
+    }
+
+    @Test
+    fun repeatsOfAHeldModifierDoNotStartANewPress() = withStudio {
+        val chord = Stroke(Key.F5, shift = true)
+        sendModifiers(SLIDES, chord, KeyEventType.KeyDown)
+        send(SLIDES, chord, KeyEventType.KeyDown)
+        now += 100
+        loseFocusFor(1_600)
+        repeat(3) {
+            sendModifiers(SLIDES, chord, KeyEventType.KeyDown)
+            repeats(SLIDES, chord)
+        }
+        assertEquals(StudioMode.Present, workspace.mode, "one press starts presenting once")
+        send(SLIDES, chord, KeyEventType.KeyUp)
+        sendModifiers(SLIDES, chord, KeyEventType.KeyUp)
+        assertEquals(StudioMode.Present, workspace.mode)
+    }
+
+    @Test
+    fun aHeldChordTypesNothingAfterItActed() = withStudio {
+        val chord = Stroke(Key.P, ctrl = true, shift = true)
+        val p = Stroke(Key.P)
+        val character = Stroke(Key.Unknown)
+        sendModifiers(SLIDES, chord, KeyEventType.KeyDown)
+        send(SLIDES, chord, KeyEventType.KeyDown)
+        sendModifiers(SLIDES, chord, KeyEventType.KeyUp)
+        repeat(3) {
+            now += 60
+            send(SLIDES, p, KeyEventType.KeyDown)
+            send(SLIDES, character, KeyEventType.Unknown)
+        }
+        assertEquals(0, typed, "the repeats type nothing")
+        send(SLIDES, p, KeyEventType.KeyUp)
+
+        send(SLIDES, p, KeyEventType.KeyDown)
+        send(SLIDES, character, KeyEventType.Unknown)
+        assertEquals(1, typed, "a new P types")
     }
 
     private companion object {
