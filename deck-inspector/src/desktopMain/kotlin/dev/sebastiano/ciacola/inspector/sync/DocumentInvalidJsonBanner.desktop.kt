@@ -20,10 +20,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +43,7 @@ import org.jetbrains.jewel.ui.component.PopupContainer
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
 import org.jetbrains.jewel.ui.icons.AllIconsKeys
+import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import org.jetbrains.jewel.ui.typography
 
 object InvalidJsonBannerTestTags {
@@ -140,6 +138,7 @@ internal fun InvalidJsonDetailsPopup(
     onOpenRecovery: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val escapeLatch = remember { EscapeHoldLatch() }
     PopupContainer(
         onDismissRequest = { _ -> onDismiss() },
         horizontalAlignment = Alignment.End,
@@ -147,14 +146,8 @@ internal fun InvalidJsonDetailsPopup(
         modifier = Modifier
             .width(440.dp)
             .testTag(InvalidJsonBannerTestTags.DETAILS_POPUP),
-        onPreviewKeyEvent = { event ->
-            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
-                onDismiss()
-                true
-            } else {
-                false
-            }
-        },
+        // On the key-up, so a held Esc does not go on to clear the selection in the window under it.
+        onPreviewKeyEvent = { event -> escapeLatch.closeOnRelease(event, onDismiss) },
     ) {
         InvalidJsonDetailsContent(
             filePath = filePath,

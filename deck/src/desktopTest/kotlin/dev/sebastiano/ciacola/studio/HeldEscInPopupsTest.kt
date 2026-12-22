@@ -43,6 +43,7 @@ import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
@@ -154,6 +155,8 @@ class HeldEscInPopupsTest {
         lateinit var workspace: StudioWorkspaceController
         setContent {
             workspace = rememberWorkspace()
+            // A docked timeline makes Studio "open", so Esc clears the stage selection.
+            workspace.timelineWindow = rememberDocumentTimelineWindow(controller = workspace.timelineController, initialDocked = true)
             CiacolaJewelTheme(isDark = true) {
                 Column(Modifier.size(960.dp, 540.dp).studioKeyTestHost(workspace)) {
                     DocumentInvalidJsonBanner(
@@ -185,6 +188,9 @@ class HeldEscInPopupsTest {
         holdEsc(popup = InvalidJsonBannerTestTags.DETAILS_POPUP, below = "stage")
 
         assertEquals(element, workspace.elementController.selectedNodeId, "the held key does not clear the selection")
+        onNodeWithTag("stage").performKeyPress(KeyEvent(Key.Escape, KeyEventType.KeyDown))
+        waitForIdle()
+        assertNull(workspace.elementController.selectedNodeId, "the next press does")
     }
 
     private companion object {

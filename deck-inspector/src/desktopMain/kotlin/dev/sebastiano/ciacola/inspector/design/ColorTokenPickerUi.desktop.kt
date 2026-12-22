@@ -184,13 +184,7 @@ internal fun ThemeColorSwatchPicker(
                 // Esc reverts the colour and closes the popover. Left by hand: the popup treats Esc as a
                 // back press and dismisses itself (committing) before its content would see the key. It
                 // closes on the key-up, so a held Esc does not close the dialog under it too.
-                onPreviewKeyEvent = { ev ->
-                    if (ev.key != Key.Escape) return@PopupContainer false
-                    if (!escapeLatch.isHeldRepeat(ev) && ev.type == KeyEventType.KeyDown) {
-                        escapeLatch.latch(onRelease = { close(revert = true) })
-                    }
-                    true
-                },
+                onPreviewKeyEvent = { ev -> escapeLatch.closeOnRelease(ev) { close(revert = true) } },
             ) {
                 StudioPopupShortcutRoot {
                     Column(
