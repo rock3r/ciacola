@@ -352,6 +352,14 @@ class StudioKeymapTest {
     }
 
     @Test
+    fun everyDeleteHintShowsTheKeyboardsOwnDeleteKey() {
+        for (action in listOf(StudioActions.DeleteElements, StudioActions.DeletePathPoint, StudioActions.TimelineDelete)) {
+            assertEquals("⌫", mac.shortcutText(action), "${action.id} on macOS")
+            assertEquals("Delete", linux.shortcutText(action), "${action.id} on Linux")
+        }
+    }
+
+    @Test
     fun shortcutReferenceLeavesOutTheNumPadTwins() {
         for (isMac in listOf(false, true)) {
             val keys = StudioShortcutReference.rows(isMac).flatMap { it.keys }

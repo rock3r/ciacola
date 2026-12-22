@@ -40,8 +40,8 @@ import dev.sebastiano.ciacola.document.StageSize
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
-import dev.sebastiano.ciacola.ui.shortcut.shortcutText
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -474,13 +474,13 @@ class StageAuthoringAndContextMenuTest {
             assertTrue(nodeEntries.last() is CiacolaContextMenuEntry.Action)
             assertEquals(3, nodeEntries.count { it is CiacolaContextMenuEntry.Divider })
             val actions = nodeEntries.filterIsInstance<CiacolaContextMenuEntry.Action>().associateBy { it.label }
-            assertEquals(shortcutText(StageEditingShortcuts.Cut), actions.getValue("Cut").shortcutHint)
-            assertEquals(shortcutText(StageEditingShortcuts.Copy), actions.getValue("Copy").shortcutHint)
-            assertEquals(shortcutText(StageEditingShortcuts.Duplicate), actions.getValue("Duplicate").shortcutHint)
-            assertEquals(shortcutText(StageEditingShortcuts.Delete), actions.getValue("Delete").shortcutHint)
-            assertEquals(shortcutText(StageEditingShortcuts.BringForward), actions.getValue("Bring Forward").shortcutHint)
-            assertEquals(shortcutText(StageEditingShortcuts.EditText), actions.getValue("Edit Text").shortcutHint)
-            assertEquals(shortcutText(StageEditingShortcuts.AddAnimation), actions.getValue("Add Animation…").shortcutHint)
+            assertEquals(StudioKeymap.Default.shortcutText(StudioActions.CutElements), actions.getValue("Cut").shortcutHint)
+            assertEquals(StudioKeymap.Default.shortcutText(StudioActions.CopyElements), actions.getValue("Copy").shortcutHint)
+            assertEquals(StudioKeymap.Default.shortcutText(StudioActions.DuplicateElements), actions.getValue("Duplicate").shortcutHint)
+            assertEquals(StudioKeymap.Default.shortcutText(StudioActions.DeleteElements), actions.getValue("Delete").shortcutHint)
+            assertEquals(StudioKeymap.Default.shortcutText(StudioActions.BringElementsForward), actions.getValue("Bring Forward").shortcutHint)
+            assertEquals(StudioKeymap.Default.shortcutText(StudioActions.EditText), actions.getValue("Edit Text").shortcutHint)
+            assertEquals(StudioKeymap.Default.shortcutText(StudioActions.AddAnimation), actions.getValue("Add Animation…").shortcutHint)
 
             val canvasEntries = DocumentElementArrangeOps.buildCanvasContextMenuEntries(controller, Offset(100f, 100f))
             assertEquals(1, canvasEntries.count { it is CiacolaContextMenuEntry.Divider })

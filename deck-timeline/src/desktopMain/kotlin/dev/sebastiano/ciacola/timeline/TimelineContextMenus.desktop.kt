@@ -2,11 +2,11 @@ package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.review.ReviewAgentRequester
 import dev.sebastiano.ciacola.review.askAgentAboutAnimationEntry
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import java.util.WeakHashMap
 import dev.sebastiano.ciacola.ui.joinContextMenuSections
-import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
-import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 
 /**
  * The right-click menu of a timeline track row: add an animation to its element, duplicate or
@@ -37,7 +37,7 @@ internal fun trackRowMenuEntries(
                     add(
                         CiacolaContextMenuEntry.Action(
                             label = "Add Animation…",
-                            shortcutHint = shortcutText(StageEditingShortcuts.AddAnimation),
+                            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.AddAnimation),
                             testTag = "ciacola-track-menu-add-animation",
                         ) { addAnimation(build.nodeId) },
                     )
@@ -57,7 +57,7 @@ internal fun trackRowMenuEntries(
                 build?.let {
                     CiacolaContextMenuEntry.Action(
                         label = "Delete",
-                        shortcutHint = shortcutText(StageEditingShortcuts.Delete),
+                        shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.TimelineDelete),
                         testTag = "ciacola-track-menu-delete",
                     ) { controller.deleteBuild(it.slideId, it.nodeId, it.buildIndex) }
                 },
@@ -81,7 +81,7 @@ private fun multiRowMenuEntries(controller: DocumentTimelineController): List<Ci
     return listOf(
         CiacolaContextMenuEntry.Action(
             label = if (count == 1) "Delete 1 Animation" else "Delete $count Animations",
-            shortcutHint = shortcutText(StageEditingShortcuts.Delete),
+            shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.TimelineDelete),
             testTag = "ciacola-track-menu-delete-selected",
         ) { controller.deleteSelectedBuilds() },
     )
@@ -116,7 +116,7 @@ internal fun beatTickMenuEntries(
                 if (beatIndex >= 1) {
                     CiacolaContextMenuEntry.Action(
                         label = "Delete Build Step",
-                        shortcutHint = shortcutText(StageEditingShortcuts.Delete),
+                        shortcutHint = StudioKeymap.Default.shortcutText(StudioActions.TimelineDelete),
                         testTag = "ciacola-beat-menu-delete",
                     ) { controller.deleteBeat(slideId, beatIndex) }
                 } else {

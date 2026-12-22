@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.ui
 
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.foundation.ContextMenuState
 import androidx.compose.foundation.layout.Box
@@ -22,8 +24,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
-import dev.sebastiano.ciacola.ui.shortcut.StageEditingShortcuts
-import dev.sebastiano.ciacola.ui.shortcut.shortcutText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -153,8 +153,8 @@ class CiacolaContextMenuAreaTest {
     fun structuredEntriesRenderDividersAndShortcutHintsAndRunOnClick() = runComposeUiTest {
         val state = ContextMenuState()
         var picked = ""
-        val copyHint = shortcutText(StageEditingShortcuts.Copy)
-        val addAnimHint = shortcutText(StageEditingShortcuts.AddAnimation)
+        val copyHint = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.CopyElements))
+        val addAnimHint = checkNotNull(StudioKeymap.Default.shortcutText(StudioActions.AddAnimation))
 
         setContent {
             CiacolaJewelTheme(isDark = false) {

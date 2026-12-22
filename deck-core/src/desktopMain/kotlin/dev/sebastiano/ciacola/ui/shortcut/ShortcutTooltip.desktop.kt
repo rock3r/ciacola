@@ -22,14 +22,13 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
-import org.jetbrains.skiko.hostOs
 
 /**
  * A Jewel [Tooltip] in the IntelliJ style: [description] in regular text, then [shortcut] in muted
  * info text. A [detail] goes on its own info line below: why a disabled control is disabled, or the
  * state a badge summarises.
  *
- * Feed [shortcut] from [StudioKeymap.shortcutText], [shortcutText] or [primaryShortcutText], never
+ * Feed [shortcut] from [StudioKeymap.shortcutText] or [primaryShortcutText], never
  * hand-written glyphs, so tooltips always match the handlers and the shortcut reference.
  *
  * With [hideAfterClick], a click hides the tooltip until the pointer leaves the control and comes
@@ -100,7 +99,3 @@ fun ShortcutTooltipContent(description: String, shortcut: String?, detail: Strin
         }
     }
 }
-
-/** [keys] in host OS notation, joined the way the shortcut reference joins them (`␣ / K`). */
-fun shortcutText(vararg keys: ShortcutKeys, isMac: Boolean = hostOs.isMacOS): String =
-    keys.joinToString(" / ") { it.text(isMac) }
