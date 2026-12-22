@@ -143,6 +143,20 @@ class TextEditNodeRecompositionTest {
         assertTrue("node:zoom" in delta.keys, "a zoom reads the live slide it shows: $delta")
     }
 
+    /** The hub knows its own mark anchors. A zoom must find those of the slide it shows. */
+    @Test
+    fun aMarkOnTheSlideAZoomShowsIsDrawnInTheZoom() {
+        fun hub(marked: Boolean): DeckDocument {
+            val base = doc("Hello")
+            val target = base.slides[0].let { if (marked) it.copy(nodes = it.nodes + NodeSpec(id = "m", mark = MarkPayload(anchor = "edited", start = 0, end = 5))) else it }
+            val zoom = NodeSpec(id = "zoom", frame = FrameSpec(100.0, 100.0, 1600.0, 900.0), zoom = ZoomPayload(target = "s0"))
+            return base.copy(slides = listOf(SlideSpec(id = "hub", nodes = listOf(zoom)), target))
+        }
+        fun frame(document: DeckDocument) = DocumentStageHarness(initialDocument = document).use { it.settle(4) }
+
+        assertTrue(diffFrames(frame(hub(marked = false)), frame(hub(marked = true))).differingPixels > 0, "the zoom draws the mark")
+    }
+
     @Test
     fun aZoomInsideContainersMakesTheWholeSubtreeReadOtherNodes() {
         val zoom = NodeSpec(id = "z", zoom = ZoomPayload(target = "s0"))
