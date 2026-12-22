@@ -320,7 +320,9 @@ private class ClickerSessionRun(evidence: File) {
         const val VK_F5 = KeyEvent.VK_F5
         const val VK_PAGE_DOWN = KeyEvent.VK_PAGE_DOWN
         const val VK_PAGE_UP = KeyEvent.VK_PAGE_UP
-        const val HELD_REPEATS = 10
+
+        /** Holds a key for about 1.6 s, longer than the 1.2 s after which a press without repeats is let go. */
+        const val HELD_REPEATS = 20
         const val STEP_MS = 900L
 
         /** Longer than the macOS full screen animation. */
