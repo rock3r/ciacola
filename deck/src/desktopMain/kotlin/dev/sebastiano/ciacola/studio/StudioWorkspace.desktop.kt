@@ -269,10 +269,13 @@ class StudioWorkspaceController(
 
     /**
      * The Story window's Overview: opened by the App Bar button, View ▸ Overview and `⇧⌘O`, and by
-     * Esc only while presenting full screen. Esc is a keymap binding ([studioStageBindings]), so the
-     * Overview does not open on Esc by itself.
+     * Esc only while presenting full screen. Esc and Jump to Slide are keymap bindings
+     * ([studioStageBindings]), so the Overview handles neither key by itself.
      */
-    val overview: OverviewVisibility = OverviewVisibility().also { it.opensOnEscape = false }
+    val overview: OverviewVisibility = OverviewVisibility().also {
+        it.opensOnEscape = false
+        it.opensQuickJumpOnKey = false
+    }
 
     /** `true` while focus sits on Studio chrome (App Bar, Issues dock) outside the timeline. */
     var chromeHasFocus: Boolean by mutableStateOf(false)

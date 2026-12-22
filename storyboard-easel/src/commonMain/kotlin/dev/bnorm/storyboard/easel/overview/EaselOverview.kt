@@ -113,6 +113,12 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
      */
     var opensOnEscape: Boolean = true
 
+    /**
+     * Whether the open overview opens its quick jump field on ⌘K / Ctrl+K. A host that binds that key
+     * itself, for example through a keymap, sets this to `false` and calls [openQuickJump] from its binding.
+     */
+    var opensQuickJumpOnKey: Boolean = true
+
     /** Whether the overview's quick jump field is open (it keeps Esc for itself while it is). */
     var isQuickJumpOpen: Boolean by mutableStateOf(false)
         internal set
@@ -124,6 +130,14 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
      */
     var escapePressHeld: Boolean by mutableStateOf(false)
         internal set
+
+    /** Set by the overview while it is on screen. */
+    internal var quickJumpOpener: (() -> Unit)? = null
+
+    /** Opens the quick jump field of the open overview and moves the keyboard to it. */
+    fun openQuickJump() {
+        quickJumpOpener?.invoke()
+    }
 
     /** Opens the overview on the current slide. */
     fun open() {

@@ -270,6 +270,10 @@ private val AuthoringBindings: List<ObservedShortcut<StageKeys>> = listOf(
 } + listOf(
     ObservedShortcut(StudioActions.NextSlide, enabled = { it.slideKeys }) { it.onStepSlide?.invoke(+1) },
     ObservedShortcut(StudioActions.PreviousSlide, enabled = { it.slideKeys }) { it.onStepSlide?.invoke(-1) },
+    // The open Overview has its own Jump to Slide field.
+    ObservedShortcut(StudioActions.JumpToSlide, enabled = { it.workspace.overview.isVisible }) {
+        it.workspace.overview.openQuickJump()
+    },
     // Review mode: pin a comment at the stage selection.
     ObservedShortcut(
         StudioActions.PinReviewComment,

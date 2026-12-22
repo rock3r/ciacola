@@ -248,12 +248,26 @@ internal fun EaselOverviewInternal(
     var quickJumpOpen by remember(animatic.storyboard) { mutableStateOf(false) }
     var quickJumpQuery by remember(animatic.storyboard) { mutableStateOf("") }
     var quickJumpHighlightColumnIndex by remember(animatic.storyboard) { mutableStateOf<Int?>(null) }
-    if (visibility != null) {
-        SideEffect { visibility.isQuickJumpOpen = quickJumpOpen }
-        DisposableEffect(visibility) { onDispose { visibility.isQuickJumpOpen = false } }
-    }
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
+
+    fun openQuickJump() {
+        quickJumpOpen = true
+        runCatching { quickJumpFocusRequester.requestFocus() }
+    }
+
+    if (visibility != null) {
+        SideEffect {
+            visibility.isQuickJumpOpen = quickJumpOpen
+            visibility.quickJumpOpener = ::openQuickJump
+        }
+        DisposableEffect(visibility) {
+            onDispose {
+                visibility.isQuickJumpOpen = false
+                visibility.quickJumpOpener = null
+            }
+        }
+    }
 
     val searchText = LocalOverviewSlideSearchTextProvider.current
     val filteredColumns = remember(overviewState.columns, quickJumpQuery, slideTitle, searchText) {
@@ -320,12 +334,12 @@ internal fun EaselOverviewInternal(
             .fillMaxSize()
             .background(chromeStyle.background)
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
+                if (visibility?.opensQuickJumpOnKey != false &&
+                    event.type == KeyEventType.KeyDown &&
                     event.key == Key.K &&
                     (event.isMetaPressed || event.isCtrlPressed)
                 ) {
-                    quickJumpOpen = true
-                    runCatching { quickJumpFocusRequester.requestFocus() }
+                    openQuickJump()
                     return@onPreviewKeyEvent true
                 }
                 if (quickJumpOpen && event.key == Key.Escape) {

@@ -195,7 +195,7 @@ Press **`F1`** or **`⌘/`** (`Ctrl+/`), or choose **Help ▸ Keyboard Shortcuts
 | Overview | Close the overview | `⎋` | `Escape` |
 | Overview | Move between slides and build steps | `Arrow keys` | `Arrow keys` |
 | Overview | Go to the selected slide | `⏎` | `Enter` |
-| Overview | Jump to Slide | `⌘K` | `Ctrl+K` |
+| Overview | Jump to Slide | `⌘G` / `⌘K` | `Ctrl+G` / `Ctrl+K` |
 | Stage editing | Nudge the selection by 1 | `Arrow keys` | `Arrow keys` |
 | Stage editing | Nudge the selection by 10 | `⇧ Arrow, ⌥ Arrow` | `Shift+Arrow, Alt+Arrow` |
 | Stage editing | Nudge the selection by 25 | `⌥⇧ Arrow` | `Alt+Shift+Arrow` |
