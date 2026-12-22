@@ -17,6 +17,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.captureToImage
@@ -32,6 +34,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
@@ -242,6 +245,20 @@ class StudioShellInteractionTest {
     private class AppBarHarness(val workspace: StudioWorkspaceController, val stageFocus: FocusRequester) {
         var presenterOpen by mutableStateOf(false)
         var presenterToggles = 0
+
+        /** Every pointer event that reached the App Bar's area, before any control saw it. */
+        val pointerEvents = mutableListOf<String>()
+    }
+
+    /** Notes the pointer events that pass through into [log] and consumes none. */
+    private fun Modifier.logPointerEvents(log: MutableList<String>): Modifier = pointerInput(log) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.first()
+                log += "${event.type} at ${change.position} (${change.uptimeMillis} ms)"
+            }
+        }
     }
 
     private fun ComposeUiTest.mountAppBarInShell(store: DeckDocumentStore): AppBarHarness {
@@ -274,16 +291,18 @@ class StudioShellInteractionTest {
                         StudioShell(
                             workspace = workspace,
                             appBar = {
-                                StudioAppBarHost(
-                                    workspace = workspace,
-                                    breadcrumb = "Slide 1 of 1",
-                                    presenterOpen = h.presenterOpen,
-                                    onTogglePresenter = {
-                                        h.presenterToggles++
-                                        h.presenterOpen = !h.presenterOpen
-                                    },
-                                    deckSwitcher = {},
-                                )
+                                Box(Modifier.logPointerEvents(h.pointerEvents)) {
+                                    StudioAppBarHost(
+                                        workspace = workspace,
+                                        breadcrumb = "Slide 1 of 1",
+                                        presenterOpen = h.presenterOpen,
+                                        onTogglePresenter = {
+                                            h.presenterToggles++
+                                            h.presenterOpen = !h.presenterOpen
+                                        },
+                                        deckSwitcher = {},
+                                    )
+                                }
                             },
                             themeSheet = {},
                         ) {
@@ -307,6 +326,30 @@ class StudioShellInteractionTest {
         // A button disabled by its own click (Undo) exposes no Focused property at all.
         onNodeWithTag(tag).assert(!isFocused())
         assertEquals(false, harness.workspace.chromeHasFocus, "Pointer-clicking $tag must hand focus back to the stage")
+    }
+
+    /** What can change the App Bar or cover it while a click is under way: the deck check and a tooltip. */
+    private fun ComposeUiTest.appBarState(harness: AppBarHarness): String {
+        val presenter = onAllNodesWithTag("ciacola-app-bar-presenter").fetchSemanticsNodes().map { it.boundsInRoot }
+        val tooltips = onAllNodesWithTag("ciacola-tooltip-description", useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+        val lint = harness.workspace.lintController
+        return "Presenter at $presenter, tooltips at $tooltips, deck check running=${lint.isAuditing} scope=${lint.auditScope} " +
+            "issues=${lint.issues.size}, clock ${mainClock.currentTime} ms"
+    }
+
+    /**
+     * Clicks Presenter and checks that this one click toggled it exactly once. It failed at times on a
+     * busy machine, with no known cause, so the failure tells a lost click (0 toggles) from a doubled
+     * one (2), and says what reached the bar and what changed around the click.
+     */
+    private fun ComposeUiTest.clickPresenterOnce(harness: AppBarHarness, opens: Boolean) {
+        val toggles = harness.presenterToggles
+        val before = appBarState(harness)
+        harness.pointerEvents.clear()
+        assertStageOwnsFocusAfterClicking(harness, "ciacola-app-bar-presenter")
+        val report = "\nbefore: $before\nafter: ${appBarState(harness)}\npointer events: ${harness.pointerEvents}"
+        assertEquals(1, harness.presenterToggles - toggles, "One Presenter click must toggle it once.$report")
+        assertEquals(opens, harness.presenterOpen, "The Presenter click must ${if (opens) "open" else "close"} it.$report")
     }
 
     @Test
@@ -337,10 +380,8 @@ class StudioShellInteractionTest {
 
         assertStageOwnsFocusAfterClicking(harness, "ciacola-app-bar-timeline")
 
-        assertStageOwnsFocusAfterClicking(harness, "ciacola-app-bar-presenter")
-        assertEquals(true, harness.presenterOpen, "Presenter click must open it")
-        assertStageOwnsFocusAfterClicking(harness, "ciacola-app-bar-presenter")
-        assertEquals(false, harness.presenterOpen, "Second Presenter click must close it")
+        clickPresenterOnce(harness, opens = true)
+        clickPresenterOnce(harness, opens = false)
     }
 
     @Test
