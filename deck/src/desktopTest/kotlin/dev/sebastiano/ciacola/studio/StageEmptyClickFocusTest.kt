@@ -4,13 +4,17 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -25,7 +29,11 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.overview.EaselOverview
@@ -53,26 +61,42 @@ import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.rememberDirectEditStageDecorator
+import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
+import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
+import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import java.awt.Shape
+import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import org.jetbrains.jewel.foundation.JewelFlags
+import org.jetbrains.jewel.ui.component.LocalPopupRenderer
+import org.jetbrains.jewel.ui.component.PopupRenderer
+import org.junit.Rule
 
 /**
  * A click on an empty part of the slide leaves the keyboard on the stage, so Paste and the other
  * stage keys work right after it. The stage is Studio's own, inside the real slide surface
  * ([EaselOverview]), which takes the keyboard on every press that nothing consumes.
+ *
+ * The stage then also keeps its focus behind the Ask Agent composer, so no key may act on the slide
+ * while the composer is open.
  */
 @OptIn(ExperimentalTestApi::class)
 class StageEmptyClickFocusTest {
+    @get:Rule
+    val reviewStores = ReviewStoreLeakRule()
 
     // The element clipboard is shared by the whole process.
     @BeforeTest
@@ -85,6 +109,9 @@ class StageEmptyClickFocusTest {
         val review: ReviewStageCoordinator,
     ) {
         val element: DocumentElementInspectorController get() = workspace.elementController
+
+        lateinit var animatic: Animatic
+        lateinit var appScope: CoroutineScope
 
         /** Whether the slide surface or anything in it, the stage included, holds the keyboard. */
         var storyHasFocus = false
@@ -114,11 +141,25 @@ class StageEmptyClickFocusTest {
                     ),
                 ),
             ),
+            // Somewhere to go for a key that steps the slide.
+            SlideSpec(id = "s2", beats = listOf(BeatSpec()), nodes = emptyList()),
         ),
     )
 
-    /** Studio's stage in the slide surface, with a focusable panel below it, under the Story window's keys. */
-    private fun ComposeUiTest.showStage(): Scene {
+    /**
+     * Studio's stage in the slide surface, with a focusable panel below it, under the Story window's
+     * keys. [withComposer] adds the Review overlay, which shows the Ask Agent composer. [popups] replaces
+     * the renderer of its popup.
+     */
+    private fun ComposeUiTest.showStage(withComposer: Boolean = false, popups: PopupRenderer? = null): Scene {
+        val comments = if (withComposer) {
+            val root = Files.createTempDirectory("ciacola-stage-composer")
+            reviewStores.track(
+                ReviewCommentStore(storyboardDir = Files.createDirectories(root.resolve(".storyboard")), workspaceRoot = root),
+            )
+        } else {
+            null
+        }
         val store = createLoadedTestDeckStore(document())
         val review = ReviewStageCoordinator()
         val capture = DocumentKeyboardCaptureController()
@@ -137,6 +178,7 @@ class StageEmptyClickFocusTest {
         // As in the app (wireReviewAndWorkspaceCallbacks and the main root bindings).
         workspace.isStageFocusedProvider = { review.stageHasFocus }
         workspace.onRestoreStageFocus = { runCatching { review.stageFocusRequester.requestFocus() } }
+        workspace.isTextInputActiveProvider = { review.pendingSelection != null || review.selectedPinCommentId != null }
         review.claimFocusOnPressProvider = { stagePressTakesKeyboard(workspace, review) }
         review.isAudiencePresentingProvider = workspace.stageShownToAudienceProvider
         review.holdToInspectAllowedProvider = { false }
@@ -144,6 +186,7 @@ class StageEmptyClickFocusTest {
         val inspection = StageInspectionRegistry()
         setContent {
             workspace.timelineWindow = rememberDocumentTimelineWindow(controller = timeline, initialDocked = true)
+            scene.appScope = rememberCoroutineScope()
             val directEdit = rememberDirectEditStageDecorator(
                 store = store,
                 elementController = workspace.elementController,
@@ -153,7 +196,7 @@ class StageEmptyClickFocusTest {
                 reviewStageCoordinator = review,
                 keyboardController = capture,
                 animaticRef = animaticRef,
-                appScope = rememberCoroutineScope(),
+                appScope = scene.appScope,
             )
             val storyboard = remember {
                 buildFoundationTestStoryboard(
@@ -164,12 +207,16 @@ class StageEmptyClickFocusTest {
             }
             val animatic = rememberAnimatic(storyboard = { storyboard })
             animaticRef[0] = animatic
+            scene.animatic = animatic
+            val overlay = comments?.let { rememberSlideReviewWindow(animatic = animatic, store = it, stageCoordinator = review) }
             CiacolaJewelTheme(isDark = true) {
                 Column(Modifier.size(960.dp, 600.dp).studioKeyTestHost(workspace)) {
                     Box(Modifier.size(960.dp, 540.dp).onFocusChanged { scene.storyHasFocus = it.hasFocus }) {
                         // As in the main window: the inline editor reads where its text is drawn from here.
                         CompositionLocalProvider(LocalStageInspectionRegistry provides inspection) {
-                            EaselOverview(animatic) { Easel(animatic) }
+                            CompositionLocalProvider(LocalPopupRenderer provides (popups ?: LocalPopupRenderer.current)) {
+                                (overlay?.decorator ?: ContentDecorator.None).decorate { EaselOverview(animatic) { Easel(animatic) } }
+                            }
                         }
                     }
                     Box(Modifier.size(960.dp, 40.dp).focusable().testTag(PANEL))
@@ -184,7 +231,7 @@ class StageEmptyClickFocusTest {
 
     /** Where the slide point ([x], [y]) is in the window. */
     private fun ComposeUiTest.onSlide(x: Float, y: Float): Offset {
-        val stage = onNodeWithTag("ciacola-review-stage", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val stage = onNodeWithTag(STAGE, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         return Offset(stage.left + x / 1920f * stage.width, stage.top + y / 1080f * stage.height)
     }
 
@@ -192,6 +239,39 @@ class StageEmptyClickFocusTest {
         val at = onSlide(EMPTY.x, EMPTY.y)
         onRoot().performMouseInput { click(at) }
         waitForIdle()
+    }
+
+    /** Selects and copies the card, focuses the stage and opens the Ask Agent composer about the card. */
+    private fun ComposeUiTest.askAgentAboutTheCard(scene: Scene) {
+        runOnIdle {
+            scene.element.selectNode("card")
+            DocumentElementArrangeOps.copySelectedNodes(scene.element)
+            scene.review.stageFocusRequester.requestFocus()
+        }
+        waitForIdle()
+        assertTrue(scene.review.stageHasFocus, "precondition: the stage has the keyboard")
+        runOnIdle { assertTrue(scene.review.openComposerForElement(scene.appScope, "card")) }
+        waitUntil(timeoutMillis = 5_000) { scene.review.pendingSelection != null }
+        waitForIdle()
+        mainClock.advanceTimeBy(250)
+        waitForIdle()
+    }
+
+    /** Presses each of [keys], and checks after each one that neither the slide nor the stage's focus changed. */
+    private fun ComposeUiTest.pressWithoutEffect(scene: Scene, keys: List<Key>, modifier: Key? = null) {
+        val document = scene.store.document
+        val index = scene.animatic.targetIndex
+        for (key in keys) {
+            onNodeWithTag(STAGE, useUnmergedTree = true).performKeyInput {
+                if (modifier == null) pressKey(key) else withKeyDown(modifier) { pressKey(key) }
+            }
+            waitForIdle()
+            assertEquals(index, scene.animatic.targetIndex, "$key does not step the slide")
+            assertEquals(document, scene.store.document, "$key does not change the deck")
+            assertEquals(setOf("card"), scene.element.selectedNodeIds, "$key does not change the selection")
+            assertTrue(scene.review.stageHasFocus, "$key does not move focus in the Story window")
+            assertNotNull(scene.review.pendingSelection, "$key does not close the composer")
+        }
     }
 
     private fun ComposeUiTest.focusPanel(scene: Scene) {
@@ -285,11 +365,81 @@ class StageEmptyClickFocusTest {
         onNodeWithTag(PANEL).assertIsFocused()
     }
 
+    @Test
+    fun keysInTheAskAgentComposerLeaveTheStageBehindItAlone() = runComposeUiTest {
+        val scene = showStage(withComposer = true)
+        askAgentAboutTheCard(scene)
+        onNodeWithTag(NOTE).assertIsFocused()
+        assertTrue(scene.review.stageHasFocus, "the stage keeps its focus behind the composer, which is a scene of its own")
+
+        // Tab comes last: it moves on to a button, which Enter or Space would press.
+        pressWithoutEffect(scene, SlideKeys + EditKeys + Key.Tab)
+        pressWithoutEffect(scene, listOf(Key.Tab), modifier = Key.ShiftLeft)
+    }
+
+    /**
+     * In the app the composer is a native window, which takes the keyboard a moment after it shows. Until
+     * then the Story window gets the keys. The popup here is a stand-in for that window: it is not in
+     * this scene, so every key goes to the Story window's content.
+     */
+    @Test
+    fun keysThatReachTheStoryWindowUnderTheAskAgentComposerDoNothingButEsc() = runComposeUiTest {
+        val previousFlag = JewelFlags.useCustomPopupRenderer
+        JewelFlags.useCustomPopupRenderer = true
+        try {
+            val scene = showStage(withComposer = true, popups = PopupElsewhere)
+            askAgentAboutTheCard(scene)
+
+            pressWithoutEffect(scene, SlideKeys + EditKeys + Key.Tab)
+            pressWithoutEffect(scene, listOf(Key.Tab), modifier = Key.ShiftLeft)
+            pressWithoutEffect(scene, listOf(Key.V, Key.X, Key.D, Key.A), modifier = Key.CtrlLeft)
+
+            val stage = onNodeWithTag(STAGE, useUnmergedTree = true)
+            stage.performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            assertNull(scene.review.pendingSelection, "Esc closes the composer")
+            assertTrue(scene.review.stageHasFocus, "and the stage has the keyboard")
+
+            // The same key steps the slide again: the composer was what held it back.
+            stage.performKeyInput { pressKey(Key.PageDown) }
+            waitForIdle()
+            assertEquals(1, scene.animatic.targetIndex.sceneIndex, "Page Down steps the slide once the composer is closed")
+        } finally {
+            JewelFlags.useCustomPopupRenderer = previousFlag
+        }
+    }
+
+    /** Shows no popup in this scene, as when the popup is a native window of its own. */
+    private object PopupElsewhere : PopupRenderer {
+        @Composable
+        override fun Popup(
+            popupPositionProvider: PopupPositionProvider,
+            properties: PopupProperties,
+            onDismissRequest: ((InputMode) -> Unit)?,
+            onPreviewKeyEvent: ((KeyEvent) -> Boolean)?,
+            onKeyEvent: ((KeyEvent) -> Boolean)?,
+            cornerSize: CornerSize,
+            windowShape: ((IntSize) -> Shape)?,
+            content: @Composable () -> Unit,
+        ) = Unit
+    }
+
     private companion object {
+        const val STAGE = "ciacola-review-stage"
+        const val NOTE = "ciacola-review-note-input"
         const val PANEL = "panel"
         const val INLINE_FIELD = "ciacola-doc-inline-text-field"
 
         /** A slide point with no element under it, near the bottom left corner. */
         val EMPTY = Offset(60f, 1020f)
+
+        /** The keys the slide surface steps the slide with. */
+        val SlideKeys = listOf(
+            Key.DirectionRight, Key.DirectionLeft, Key.DirectionDown, Key.DirectionUp,
+            Key.PageDown, Key.PageUp, Key.Spacebar, Key.Enter, Key.Backspace,
+        )
+
+        /** Delete, and single letters with a stage or timeline binding. */
+        val EditKeys = listOf(Key.Delete, Key.C, Key.K)
     }
 }

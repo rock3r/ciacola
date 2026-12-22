@@ -35,6 +35,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
+import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
@@ -343,6 +344,13 @@ private fun ReviewOuterWindowOverlay(
                     coordinator.dismissActivePopups()
                 }
             }
+            // The composer's window takes the keyboard a moment after it shows, so a key pressed right after
+            // Ask Agent can still arrive here. Studio's bindings are off by then, and the slide surface would
+            // step the slide on it, or Tab would move focus in this window. The composer owns these keys.
+            .onPreviewKeyEvent { ev ->
+                coordinator.pendingSelection != null && !coordinator.isAudiencePresentingProvider() &&
+                    ev.type == KeyEventType.KeyDown && ev.key.toMainKeyboardKey() in KeysOwnedByOpenComposer
+            }
             // Left by hand: "inspect while Ctrl is held" follows the Ctrl key's own down and up events,
             // and the keymap never sees a lone modifier key.
             .onPreviewKeyEvent { ev ->
@@ -545,3 +553,9 @@ private fun ReviewOuterWindowOverlay(
         }
     }
 }
+
+/** The keys that step the slide from the slide surface (`onStoryNavigation`), and Tab, which moves focus. */
+private val KeysOwnedByOpenComposer = setOf(
+    Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
+    Key.PageUp, Key.PageDown, Key.Enter, Key.Spacebar, Key.Backspace, Key.Tab,
+)
