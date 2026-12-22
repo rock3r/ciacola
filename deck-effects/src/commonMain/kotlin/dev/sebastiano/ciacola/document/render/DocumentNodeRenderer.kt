@@ -205,20 +205,26 @@ internal fun DocumentNodeRenderContext.segmentStableLeafContext(keepBeatIndex: B
         heldLoopProvider = NO_HELD_LOOP,
     )
 
-/** Node kinds whose composition reads the real segment and beat, but no planned time. */
-private val TIMING_STABLE_KINDS = setOf(NodeKind.Specimen, NodeKind.Image)
+/**
+ * Node kinds that compose with [timingStableContext]: they read planned times only from the segment
+ * plan, which that context keeps, or through their [NodeEvalCache].
+ */
+private val TIMING_STABLE_KINDS = setOf(NodeKind.Specimen, NodeKind.Image, NodeKind.Code, NodeKind.Chart, NodeKind.Table)
 
 /**
- * Whether [desc] is a specimen or image whose composition may skip an edit that changes only when
- * builds or transitions start. A specimen can read the clock, its beat and its tracks while it
- * composes, and an image picks its clip's playback state from the beat, so unlike
- * [isSegmentStableLeaf] they keep the real segment. Neither reads a planned time while it composes:
- * track progress and `change` values come through the [NodeEvalCache], which keeps the real context
- * and invalidates those reads when the timing changes.
+ * Whether [desc] is a specimen, image, code block, chart or table whose composition may skip an edit
+ * that changes only when builds or transitions start, unless that edit changes the plan of the
+ * segment on stage. Unlike [isSegmentStableLeaf] they keep the real segment, beat and plan:
+ * - a specimen can read the clock, its beat and its tracks while it composes, and an image picks its
+ *   clip's playback state from the beat. Track progress and `change` values come through the
+ *   [NodeEvalCache], which keeps the real context and invalidates those reads when the timing changes;
+ * - code, charts and tables read the planned times of their own builds while they compose, but only
+ *   from [DocumentNodeRenderContext.segmentPlan]. The plan is empty at rest and during a slide
+ *   transition. While a step plays, an edit that retimes it gives a different plan, so they recompose.
+ *   From the slide they read only its id and its number of beats.
  *
  * The other kinds are not timing stable:
  * - particles plan when their simulation starts while they compose (see `ParticlesCanvas`);
- * - code, charts and tables read their tracks' planned times while they compose;
  * - a mark draws over another node's text, and a zoom draws another slide;
  * - containers pass the new timing on to their children's [NodeEvalCache]s when they compose.
  */
@@ -229,10 +235,10 @@ internal fun isTimingStableNode(desc: StructuralNodeDescriptor): Boolean =
         !usesRepeater(desc.rawNode)
 
 /**
- * The context a specimen or image ([isTimingStableNode]) is composed with: the document and slide
+ * The context a timing stable node ([isTimingStableNode]) is composed with: the document and slide
  * that stay the same while only timing changes, the transition into the slide without its times, and
  * no held loop provider, which is a new function for every document and which only the
- * [NodeEvalCache] reads. The clock, segment and beat stay real.
+ * [NodeEvalCache] reads. The clock, segment, segment plan and beat stay real.
  */
 internal fun DocumentNodeRenderContext.timingStableContext(): DocumentNodeRenderContext = copy(
     document = leafDocument ?: document,
@@ -434,8 +440,9 @@ internal fun DocumentStackChildrenLayout(
 /**
  * Renders a child of a container. A segment-stable leaf ([isSegmentStableLeaf]) gets a context
  * that stays equal across segments, plus its segment-dependent values, so it skips recomposition
- * when the slide moves to another segment and nothing it shows has changed. A specimen or image
- * ([isTimingStableNode]) gets one that stays equal while only build or transition timing changes.
+ * when the slide moves to another segment and nothing it shows has changed. A specimen, image, code
+ * block, chart or table ([isTimingStableNode]) gets one that stays equal while only build or
+ * transition timing outside the playing segment changes.
  */
 @Composable
 @NonRestartableComposable
