@@ -1,21 +1,26 @@
 package dev.sebastiano.ciacola.studio
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.overview.EaselOverview
+import dev.bnorm.storyboard.easel.overview.LocalOverviewCardDecorator
 import dev.bnorm.storyboard.easel.overview.LocalOverviewCardReorder
 import dev.bnorm.storyboard.easel.overview.rememberOverviewVisibility
 import dev.bnorm.storyboard.easel.rememberAnimatic
@@ -50,6 +55,7 @@ class OverviewThumbnailReuseTest {
 
     private val drawn = mutableListOf<String>()
     private val moves = mutableListOf<Pair<Int, Int>>()
+    private lateinit var animatic: Animatic
 
     private fun slide(id: String, font: String? = null) = SlideSpec(
         id = id,
@@ -82,12 +88,24 @@ class OverviewThumbnailReuseTest {
                 RenderSession.forStill(documentSnapshot = thumbnail)
             }
             val story = rememberDocumentStoryboard(remember { RenderSession.forPresent(store = store) }, config)
-            val animatic = rememberAnimatic(storyboard = { story })
+            animatic = rememberAnimatic(storyboard = { story })
             val providers = rememberOverviewSlideProviders(document.slides.filterNot { it.skipped }, document.slides)
             CiacolaJewelTheme(isDark = true) {
                 CompositionLocalProvider(
                     *providers.localValues(),
                     LocalOverviewCardReorder provides { from, to -> moves += from to to },
+                    // Stands in for the card's slide menu, which acts on the scene index it is given.
+                    LocalOverviewCardDecorator provides { sceneIndex, card ->
+                        Box {
+                            card()
+                            Box(
+                                Modifier.size(12.dp).testTag("delete-$sceneIndex").clickable {
+                                    val id = store.document.slides.filterNot { it.skipped }[sceneIndex].id
+                                    store.edit("Delete") { DeckSlideEdits.deleteSlide(it, id).first }
+                                },
+                            )
+                        }
+                    },
                 ) {
                     Box(Modifier.size(1280.dp, 800.dp)) {
                         EaselOverview(
@@ -123,6 +141,7 @@ class OverviewThumbnailReuseTest {
             Triple("duplicate", setOf("s1-copy")) { DeckSlideEdits.duplicateSlide(it, "s1").first },
             Triple("skip", emptySet()) { d -> d.withSlide("s1") { it.copy(skipped = true) } },
             Triple("delete", emptySet()) { DeckSlideEdits.deleteSlide(it, "s1").first },
+            Triple("notes", emptySet()) { d -> d.withSlide("s1") { it.copy(beats = listOf(BeatSpec(notes = "Say hello"))) } },
             Triple("edit", setOf("s1")) { d -> d.withSlide("s1") { it.copy(background = Fill.Solid("#184E68")) } },
         )
         val redrawn = edits.associate { (name, _, change) ->
@@ -167,9 +186,23 @@ class OverviewThumbnailReuseTest {
     fun `the grid stays where it is when its first card moves away`() = runComposeUiTest {
         val store = showOverview(List(60) { slide("s$it") })
         val top = onNodeWithTag("easel-overview-grid-card-0", useUnmergedTree = true).getBoundsInRoot().top
-        drawnFor(store) { DeckSlideEdits.moveSlideNextTo(it, "s0", "s40", after = true) }
+        drawnFor(store) { DeckSlideEdits.moveSlideNextTo(it, "s0", "s5", after = true) }
         assertEquals(top, onNodeWithTag("easel-overview-grid-card-0", useUnmergedTree = true).getBoundsInRoot().top)
         onNodeWithTag("easel-overview-grid-caption-0", useUnmergedTree = true).assertTextContains("Title s1", substring = true)
+    }
+
+    @Test
+    fun `a card that moved acts on its slide at its new place`() = runComposeUiTest {
+        val store = showOverview(slides)
+        drawnFor(store) { DeckSlideEdits.moveSlideNextTo(it, "s1", "s6", after = true) }
+
+        onNodeWithTag("easel-overview-grid-card-6", useUnmergedTree = true).performClick()
+        settle()
+        assertEquals(6, animatic.targetIndex.sceneIndex, "the click selects the moved slide")
+
+        onNodeWithTag("delete-6", useUnmergedTree = true).performClick()
+        settle()
+        assertEquals(slides.map { it.id } - "s1", store.document.slides.map { it.id })
     }
 
     @Test

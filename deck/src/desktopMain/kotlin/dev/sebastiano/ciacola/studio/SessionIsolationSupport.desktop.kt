@@ -155,7 +155,8 @@ internal fun rememberOverviewStoryboard(
     config: DocumentRenderConfig,
     sessionFactory: (DeckDocument) -> RenderSession = { RenderSession.forStill(documentSnapshot = it) },
 ): Storyboard {
-    val thumbnails = remember(config) { HashMap<Any?, SceneContent<Int>>() }
+    // The deck's id decides which folders its fonts load from, so another deck starts afresh.
+    val thumbnails = remember(config, frozenDoc.id) { HashMap<Any?, SceneContent<Int>>() }
     return remember(frozenDoc, config) {
         buildPerThumbnailOverviewStoryboard(frozenDoc, config, thumbnails, sessionFactory)
     }
@@ -180,7 +181,7 @@ internal fun buildPerThumbnailOverviewStoryboard(
 ): Storyboard {
     val nonSkipped = frozenDoc.slides.filterNot { it.skipped }
     val shownSlides = ShownSlides(frozenDoc)
-    val lookOf = presentationWarmUpSceneKey(frozenDoc, config.themeName)
+    val lookOf = presentationWarmUpSceneKey(frozenDoc.withoutNotes(), config.themeName)
     val looks = nonSkipped.indices.map(lookOf)
     thumbnails.keys.retainAll(looks.toSet())
     val format = SceneFormat(
@@ -221,6 +222,10 @@ internal fun buildPerThumbnailOverviewStoryboard(
         }
     }
 }
+
+/** Notes are not drawn, so editing them must not change how a slide looks. */
+private fun DeckDocument.withoutNotes(): DeckDocument =
+    copy(slides = slides.map { slide -> slide.copy(beats = slide.beats.map { it.copy(notes = null) }) })
 
 /** Draws the first slide of [thumbnailDoc] in a session of its own per build. */
 private fun overviewThumbnail(
