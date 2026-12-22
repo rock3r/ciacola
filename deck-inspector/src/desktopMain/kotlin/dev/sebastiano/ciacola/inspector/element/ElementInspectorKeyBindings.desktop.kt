@@ -13,6 +13,7 @@ import org.jetbrains.jewel.foundation.shortcut.shortcut
 /**
  * `Esc` ([StudioActions.Cancel]) for the element inspector: one step of [cancelInnermost]. Enabled only
  * while there is something to cancel, so otherwise the next binding of the Escape chain gets the key.
+ * It acts once per press, like every step of that chain, so a held Esc never walks on to the next step.
  */
 internal fun Modifier.elementCancelBinding(
     controller: DocumentElementInspectorController,
@@ -22,6 +23,7 @@ internal fun Modifier.elementCancelBinding(
     shortcut(
         StudioActions.Cancel,
         enabled = enabled && hasSomethingToCancel,
+        repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
     ) { controller.cancelInnermost() }
 
 /**

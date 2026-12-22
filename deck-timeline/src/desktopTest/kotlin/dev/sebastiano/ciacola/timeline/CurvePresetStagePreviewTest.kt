@@ -5,13 +5,16 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyPress
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -36,6 +39,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.decorateInTheme
 
 /** Picking a curve preset plays the animation once on stage with the new curve, and stops when the person moves on. */
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
@@ -228,6 +232,72 @@ class CurvePresetStagePreviewTest {
         escape(KeyEventType.KeyUp)
         escape(KeyEventType.KeyDown)
         assertEquals(1, chainHits, "a new press goes on down the chain")
+    }
+
+    @Test
+    fun `Esc on the docked stage stops a preview that plays with nothing selected in the timeline`() = runComposeUiTest {
+        val controller = controllerPreviewingAnUndoneAnimation()
+        val window = DocumentTimelineWindow(controller = controller, initialDocked = true, initialExpanded = false)
+        assertHeldEscStopsOnlyThePreview(controller, focus = { onNodeWithTag("fake-stage").requestFocus() }) {
+            window.decorator.decorateInTheme(isDark = true) {
+                Box(Modifier.size(320.dp, 180.dp).testTag("fake-stage").focusable())
+            }
+        }
+    }
+
+    @Test
+    fun `Esc in the detached timeline window stops a preview that plays with nothing selected`() = runComposeUiTest {
+        val controller = controllerPreviewingAnUndoneAnimation()
+        val window = DocumentTimelineWindow(controller = controller, initialDetachedVisible = true)
+        // The window root holds the keyboard when the window opens.
+        assertHeldEscStopsOnlyThePreview(controller, focus = {}) { window.Content() }
+    }
+
+    /**
+     * Adding an animation plays it once. Undo during that preview removes the animation and its row,
+     * so the timeline has no selection, and the preview still plays.
+     */
+    private fun controllerPreviewingAnUndoneAnimation(): DocumentTimelineController {
+        val controller = controllerOnFirstSlide()
+        assertTrue(controller.addBuild("s001", "pulse-a", Build.Enter(beat = 1, effect = "dissolve", durationMs = 200)))
+        controller.playChosenBuild("s001", "pulse-a", 0)
+        controller.performUndo()
+        assertEquals(DocumentTimelineSelection.None, controller.selection, "precondition: nothing is selected")
+        assertTrue(controller.stagePreview?.once == true, "precondition: the preview still plays")
+        return controller
+    }
+
+    private fun ComposeUiTest.assertHeldEscStopsOnlyThePreview(
+        controller: DocumentTimelineController,
+        focus: () -> Unit,
+        content: @Composable () -> Unit,
+    ) {
+        // Stands in for Studio's Escape chain, which clears the selected element once per press.
+        var chainHits = 0
+        setKeymapContent {
+            Box(
+                Modifier
+                    .size(1_280.dp, 800.dp)
+                    .shortcut(StudioActions.Cancel, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) { chainHits++ },
+            ) { content() }
+        }
+        waitForIdle()
+        focus()
+        waitForIdle()
+        fun escape(type: KeyEventType) {
+            onRoot().performKeyPress(KeyEvent(Key.Escape, type))
+            waitForIdle()
+        }
+
+        escape(KeyEventType.KeyDown)
+        assertNull(controller.stagePreview, "the first press stops the preview")
+        repeat(2) { escape(KeyEventType.KeyDown) }
+        assertEquals(0, chainHits, "and goes no further down the chain, however long it is held")
+
+        escape(KeyEventType.KeyUp)
+        escape(KeyEventType.KeyDown)
+        assertEquals(1, chainHits, "a new press goes on down the chain")
+        escape(KeyEventType.KeyUp)
     }
 
     /** The quick curves' Jewel segmented control: the focusable group inside the tagged control. */
