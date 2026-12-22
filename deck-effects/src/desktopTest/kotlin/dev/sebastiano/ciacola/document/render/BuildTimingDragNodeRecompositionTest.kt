@@ -1,6 +1,12 @@
 package dev.sebastiano.ciacola.document.render
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
@@ -15,11 +21,13 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlinx.serialization.json.JsonPrimitive
@@ -88,10 +96,44 @@ class BuildTimingDragNodeRecompositionTest {
         return doc().let { d -> d.copy(slides = d.slides.map { it.copy(transition = transition) } + next) }
     }
 
-    private class Counted(initial: DeckDocument, index: Storyboard.Index) : AutoCloseable {
+    /** A bar that a declared track grows on beat 1, so it draws a value it reads while it composes. */
+    private val specimenConfig = DocumentRenderConfig(
+        baseDensity = 1f,
+        fontsDir = bundledFontsDirPath(),
+        specimens = deckSpecimens {
+            specimen("drag.bar") {
+                val grow = track("grow", beat = 1, durationMs = 300)
+                content { Box(Modifier.fillMaxHeight().fillMaxWidth(grow()).background(Color(0xFF14B8A6))) }
+            }
+        },
+    )
+
+    /** [this] with a specimen on the first slide that enters on beat 1, [startMs] into the beat. */
+    private fun DeckDocument.withSpecimen(startMs: Int? = null): DeckDocument {
+        val specimen = NodeSpec(
+            id = "spec",
+            frame = FrameSpec(500.0, 850.0, 400.0, 100.0),
+            specimen = SpecimenPayload(ref = "drag.bar"),
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", durationMs = 300)),
+        )
+        val first = slides[0]
+        val beats = if (startMs == null) {
+            first.beats
+        } else {
+            first.beats.mapIndexed { i, b -> if (i == 1) b.copy(stagger = Stagger(manual = mapOf("spec" to startMs))) else b }
+        }
+        return copy(slides = listOf(first.copy(beats = beats, nodes = first.nodes + specimen)) + slides.drop(1))
+    }
+
+    private class Counted(
+        initial: DeckDocument,
+        index: Storyboard.Index,
+        config: DocumentRenderConfig = DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFontsDirPath()),
+    ) : AutoCloseable {
         val counts = LinkedHashMap<String, Int>()
         val harness = DocumentStageHarness(
             initialDocument = initial,
+            initialConfig = config,
             initialIndex = index,
             inspectionRegistry = StageInspectionRegistry(),
             nodeRecompositionObserver = { key -> counts[key] = (counts[key] ?: 0) + 1 },
@@ -110,10 +152,17 @@ class BuildTimingDragNodeRecompositionTest {
         override fun close() = harness.close()
     }
 
-    private fun freshFrame(document: DeckDocument, index: Storyboard.Index): RenderedFrame =
-        DocumentStageHarness(initialDocument = document, initialIndex = index, inspectionRegistry = StageInspectionRegistry()).use {
-            it.settle(4)
-        }
+    private fun freshFrame(
+        document: DeckDocument,
+        index: Storyboard.Index,
+        config: DocumentRenderConfig = DocumentRenderConfig(baseDensity = 1f, fontsDir = bundledFontsDirPath()),
+    ): RenderedFrame =
+        DocumentStageHarness(
+            initialDocument = document,
+            initialConfig = config,
+            initialIndex = index,
+            inspectionRegistry = StageInspectionRegistry(),
+        ).use { it.settle(4) }
 
     @Test
     fun `moving a build start on a step's stagger recomposes no node`() {
@@ -161,6 +210,47 @@ class BuildTimingDragNodeRecompositionTest {
         assertTrue(DocumentStableRenderInputs.sameOutsideNodesAndTiming(first, transitionDoc(delayMs = 80, manualMs = 20).slides[0]))
         val longer = first.copy(transition = first.transition?.copy(durationMs = 900))
         assertFalse(DocumentStableRenderInputs.sameOutsideNodesAndTiming(first, longer), "a transition's duration is not its start")
+    }
+
+    /**
+     * A specimen keeps the real clock, because it may read it while it composes. Before this, it also
+     * got the live slide and document, so each move of any bar on the slide recomposed it.
+     */
+    @Test
+    fun `moving a build or transition start recomposes no specimen`() {
+        val drags = mapOf(
+            "stagger" to (doc().withSpecimen() to (1..DRAG_MOVES).map { doc().withSpecimen(startMs = it * 25) }),
+            "transition" to (transitionDoc().withSpecimen() to (1..DRAG_MOVES).map { transitionDoc(delayMs = it * 25).withSpecimen() }),
+        )
+        for ((name, drag) in drags) {
+            val (initial, moves) = drag
+            for (beat in listOf(0, 2)) {
+                val index = Storyboard.Index(0, beat)
+                Counted(initial, index, specimenConfig).use { stage ->
+                    assertTrue((stage.counts["node:spec"] ?: 0) > 0, "the stage composes the specimen: ${stage.counts}")
+                    val recomposed = stage.drag(moves)
+
+                    assertTrue(recomposed.keys.none { it.startsWith("node:") }, "$name at beat $beat recomposes no node: $recomposed")
+                    val fresh = freshFrame(moves.last(), index, specimenConfig)
+                    assertFramesEqual(fresh, stage.harness.settle(2), "$name at beat $beat: the stage draws the new document")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `mid animation the stage draws a specimen's moved start at once`() {
+        Counted(doc().withSpecimen(), Storyboard.Index(0, 0), specimenConfig).use { stage ->
+            val h = stage.harness
+            val from = h.onUiThread { h.valueStateIndex(sceneIndex = 0, frameIndex = 0) }
+            val before = h.seekSegment(from, fraction = 0.5f, rebuildScene = false)
+            stage.drag(listOf(doc().withSpecimen(startMs = 250)))
+            val after = h.renderCurrent()
+
+            // Only the specimen's own frame: line `a` enters on the same beat.
+            val inSpecimen = (500 until 900 step 20).any { x -> before.pixelColor(x, 900) != after.pixelColor(x, 900) }
+            assertTrue(inSpecimen, "the specimen fades in later as soon as its start moves")
+        }
     }
 
     @Test

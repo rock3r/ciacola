@@ -11,6 +11,8 @@ import androidx.compose.runtime.tooling.CompositionObserver
 import androidx.compose.runtime.tooling.ObservableComposition
 import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -25,7 +27,10 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
@@ -42,8 +47,8 @@ import kotlin.test.assertTrue
 
 /**
  * The bar drags that [AnimateInspectorSectionsDragRecompositionTest] does not make: a drag on
- * several selected bars, a drag on the slide transition's bar, and a drag on a build that repeats
- * or loops. Each one edits the document on every pointer move, and the Animate inspector shows the
+ * several selected bars, a drag on the slide transition's bar, a drag on one element's Magic Move
+ * bar, and a drag on a build that repeats or loops. Each one edits the document on every pointer move, and the Animate inspector shows the
  * dragged bars. Only a field that shows a time the drag changes may recompose.
  *
  * Before this, a drag on several selected bars recomposed the whole multi-track pane on every move,
@@ -116,13 +121,15 @@ class AnimateInspectorDragPathsRecompositionTest {
      * Shows the Animate pane for what [select] selects, checks that it shows [shownTag], and starts
      * a drag with [beginDrag], which returns the move to make. The first move is not counted: it can
      * add a hand-placed offset or a transition of the slide's own, which the pane shows once. Then
-     * the move runs [MOVES] times, and [verify] gets what recomposed. Each drag makes the deck longer.
+     * the move runs [MOVES] times, and [verify] gets what recomposed. [afterMove] checks what the pane
+     * shows after each counted move. Each drag makes the deck longer.
      */
     private fun dragAndCount(
         deck: DeckDocument,
         shownTag: String,
         select: (DocumentTimelineController) -> Unit,
         beginDrag: (DocumentTimelineController) -> (Int) -> Unit,
+        afterMove: ComposeUiTest.(Int) -> Unit = {},
         verify: (DragCounts) -> Unit,
     ) = runComposeUiTest {
         probes.clear()
@@ -148,6 +155,7 @@ class AnimateInspectorDragPathsRecompositionTest {
         for (i in 1..MOVES) {
             runOnIdle { move(i) }
             waitForIdle()
+            afterMove(i)
         }
         counting = false
         val totalAfter = runOnIdle { controller.snapshot.snapshot.totalDurationMs }
@@ -270,6 +278,96 @@ class AnimateInspectorDragPathsRecompositionTest {
     private fun DocumentTimelineController.slideTransitionRef(): DocumentTimelineTrackRef.TransitionTrackBar =
         snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
             .single { it.trackPlan.kind == TrackKind.TransitionSlide }
+
+    private fun box(id: String, x: Double, y: Double) =
+        NodeSpec(id = id, frame = FrameSpec(x, y, 80.0, 40.0), shape = ShapePayload(geometry = ShapeGeometry.Rect))
+
+    /** `shared` travels from slide `a` to slide `b`; `hook` and `twin` are only on `b`, and `twin` arrives at 110 ms. */
+    private fun magicMoveDeck(id: String) = deck(
+        id,
+        listOf(
+            SlideSpec(
+                id = "a",
+                nodes = listOf(box("shared", 0.0, 100.0)),
+                transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, stagger = Stagger(manual = mapOf("twin" to 110))),
+            ),
+            SlideSpec(id = "b", nodes = listOf(box("shared", 400.0, 100.0), box("hook", 400.0, 300.0), box("twin", 400.0, 500.0))),
+        ),
+    )
+
+    private fun DocumentTimelineController.magicMoveRef(nodeId: String, kind: TrackKind): DocumentTimelineTrackRef.TransitionTrackBar =
+        snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+            .single { it.nodeId == nodeId && it.trackPlan.kind == kind }
+
+    /** Where the Magic Move drags put the bar on move [i], after the transition's start. */
+    private fun startOnMove(i: Int): Int = 40 + i * 20
+
+    private fun beginMagicMoveDrag(c: DocumentTimelineController, nodeId: String, kind: TrackKind): (Int) -> Unit {
+        val ref = c.magicMoveRef(nodeId, kind)
+        c.beginGesture("Move bar")
+        return { i -> c.dragTrackBarStart(ref, newRelativeStartMs = startOnMove(i), useActiveGesture = true) }
+    }
+
+    private fun ComposeUiTest.shownNumber(field: String): String =
+        onNodeWithTag("ciacola-scrub-input-$field", useUnmergedTree = true)
+            .fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun ComposeUiTest.shownText(tag: String): String =
+        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString("") { it.text }
+
+    /**
+     * The bar of an element that travels in a Magic Move. The drag writes the element's stagger
+     * offset, which the Delay field shows. Before this, the section read the whole document, so every
+     * move recomposed all of it.
+     */
+    @Test
+    fun `dragging a travelling element's Magic Move bar recomposes only its Delay field`() = dragAndCount(
+        deck = magicMoveDeck("magic-move-element"),
+        shownTag = "ciacola-animate-section-magic-move-element",
+        select = { c -> c.selectTrack(c.magicMoveRef("shared", TrackKind.TransitionMove).trackId) },
+        beginDrag = { c -> beginMagicMoveDrag(c, "shared", TrackKind.TransitionMove) },
+        afterMove = { i ->
+            assertEquals("${startOnMove(i)}", shownNumber("mm-element-delay"), "the Delay field shows move $i")
+            assertEquals("600", shownNumber("mm-element-duration"), "the duration stays on move $i")
+        },
+    ) { counts ->
+        assertOnlyFieldRecomposes(counts, "mm-element-delay", "MagicMoveElementInspector_desktopKt.MagicMoveElementDelayField")
+    }
+
+    /**
+     * The bar of an element that only the next slide has. The drag writes its stagger offset, which
+     * the Stagger field shows, and moves it past `twin`, which the order caption shows.
+     */
+    @Test
+    fun `dragging an unmatched element's Magic Move bar recomposes only its Stagger field and order`() = dragAndCount(
+        deck = magicMoveDeck("magic-move-unmatched"),
+        shownTag = "ciacola-animate-section-magic-move-unmatched",
+        select = { c -> c.selectTrack(c.magicMoveRef("hook", TrackKind.TransitionEnter).trackId) },
+        beginDrag = { c -> beginMagicMoveDrag(c, "hook", TrackKind.TransitionEnter) },
+        afterMove = { i ->
+            assertEquals("${startOnMove(i)}", shownNumber("mm-unmatched-stagger"), "the Stagger field shows move $i")
+            assertEquals("0", shownNumber("mm-unmatched-delay"), "the element's own delay stays on move $i")
+            val place = if (startOnMove(i) < 110) "1st" else "2nd"
+            assertEquals("$place of 2 unmatched objects to arrive", shownText("ciacola-mm-unmatched-order"), "the order on move $i")
+        },
+    ) { counts ->
+        val order = "MagicMoveUnmatchedInspector_desktopKt.MagicMoveUnmatchedOrder"
+        assertOnlyFieldRecomposes(counts, "mm-unmatched-stagger", "MagicMoveUnmatchedInspector_desktopKt.MagicMoveUnmatchedStaggerField", order)
+        assertEquals(1, counts.scopes.filterKeys { it.startsWith(order) }.values.sum(), "the order recomposes once, when it changes: $counts")
+    }
+
+    /** Only the number field [field] recomposed, at most once per move, and only [composables] of the inspector ran. */
+    private fun assertOnlyFieldRecomposes(counts: DragCounts, field: String, vararg composables: String) {
+        assertEquals(emptyMap(), counts.sections, "no section recomposes: $counts")
+        assertEquals(emptyMap(), counts.rows, "no row recomposes: $counts")
+        assertEquals(emptyMap(), counts.grids, "no field grid recomposes: $counts")
+        assertEquals(emptyMap(), counts.choices, "no choice control recomposes: $counts")
+        val key = "${StudioCompositionProbe.InspectorNumberField}:$field"
+        assertEquals(emptyMap(), counts.fields.filterKeys { it != key }, "only $field may recompose: $counts")
+        assertTrue((counts.fields[key] ?: 0) in 1..MOVES, "$field shows each new value, once per move: $counts")
+        val others = counts.scopes.filterKeys { name -> composables.none { name.startsWith(it) } }
+        assertEquals(emptyMap(), others, "no other Animate inspector composable recomposes: $counts")
+    }
 
     /**
      * An emphasis that repeats on step 2, as a count and as a loop while the step is held. The drag

@@ -204,6 +204,29 @@ internal fun DocumentNodeRenderContext.segmentStableLeafContext(keepBeatIndex: B
     )
 
 /**
+ * Whether [desc] is a specimen whose composition may skip an edit that changes only when builds or
+ * transitions start. A specimen can read the clock, its beat and its tracks while it composes, so
+ * unlike [isSegmentStableLeaf] it keeps the real segment. Nothing it is given holds a planned time:
+ * it reads its track progress and `change` values through its [NodeEvalCache], which keeps the real
+ * context and invalidates those reads when the timing changes.
+ *
+ * Particles are not one: their composition plans when the simulation starts (see `ParticlesCanvas`).
+ */
+internal fun isTimingStableSpecimen(desc: StructuralNodeDescriptor): Boolean =
+    desc.rawNode.kind == NodeKind.Specimen &&
+        desc.settledNode.kind == NodeKind.Specimen &&
+        desc.settledNode.repeat == null &&
+        !usesRepeater(desc.rawNode)
+
+/**
+ * The context a specimen ([isTimingStableSpecimen]) is composed with: the document and slide that
+ * stay the same while only timing changes, and no held loop provider, which is a new function for
+ * every document and which only the [NodeEvalCache] reads. The clock, segment and beat stay real.
+ */
+internal fun DocumentNodeRenderContext.timingStableSpecimenContext(): DocumentNodeRenderContext =
+    copy(document = leafDocument ?: document, slide = leafSlide ?: slide, heldLoopProvider = NO_HELD_LOOP)
+
+/**
  * Renders the root node list of a slide inside its `1920x1080` fixed stage using exact stack
  * placement rules matching [dev.sebastiano.ciacola.document.CrossSlideGeometry].
  */
@@ -396,7 +419,8 @@ internal fun DocumentStackChildrenLayout(
 /**
  * Renders a child of a container. A segment-stable leaf ([isSegmentStableLeaf]) gets a context
  * that stays equal across segments, plus its segment-dependent values, so it skips recomposition
- * when the slide moves to another segment and nothing it shows has changed.
+ * when the slide moves to another segment and nothing it shows has changed. A specimen
+ * ([isTimingStableSpecimen]) gets one that stays equal while only build or transition timing changes.
  */
 @Composable
 @NonRestartableComposable
@@ -408,14 +432,21 @@ internal fun DocumentChildNodeItem(
     maxWidthPx: Int,
     modifier: Modifier = Modifier,
 ) {
-    if (isSegmentStableLeaf(desc)) {
-        // The inspection registry records each node's beat; the slide's refresher gives it otherwise.
-        val keepBeatIndex = LocalStageInspectionRegistry.current != null && ctx.stageRecordRefresher == null
+    val stableCtx = when {
+        isSegmentStableLeaf(desc) -> {
+            // The inspection registry records each node's beat; the slide's refresher gives it otherwise.
+            val keepBeatIndex = LocalStageInspectionRegistry.current != null && ctx.stageRecordRefresher == null
+            ctx.segmentStableLeafContext(keepBeatIndex = keepBeatIndex)
+        }
+        isTimingStableSpecimen(desc) -> ctx.timingStableSpecimenContext()
+        else -> null
+    }
+    if (stableCtx != null) {
         DocumentNodeItem(
             desc = desc,
             evalProvider = evalCache.evaluate,
             evalCache = evalCache,
-            ctx = ctx.segmentStableLeafContext(keepBeatIndex = keepBeatIndex),
+            ctx = stableCtx,
             parentAlreadyFading = parentAlreadyFading,
             maxWidthPx = maxWidthPx,
             modifier = modifier,
