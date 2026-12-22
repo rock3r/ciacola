@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -31,6 +32,7 @@ import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
 import dev.sebastiano.ciacola.review.ReviewAgentStatus
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.time.Instant
+import kotlin.math.roundToInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -115,11 +117,22 @@ class StudioAppBarLayoutHoldTest {
         waitForIdle()
     }
 
-    /** Where each control of the bar sits; a control in `⋯` is absent. */
-    private fun ComposeUiTest.barLayout(): Map<String, DpRect> = barControls.mapNotNull { tag ->
-        val nodes = onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
-        if (nodes.isEmpty()) null else tag to onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
-    }.toMap()
+    /** Where each control of the bar sits; a control in `⋯` is absent. One semantics query reads them all. */
+    private fun ComposeUiTest.barLayout(): Map<String, DpRect> {
+        val nodes = onAllNodes(isBarControl, useUnmergedTree = true).fetchSemanticsNodes()
+        val layout = nodes.associate { node ->
+            val bounds = node.boundsInRoot
+            node.config[SemanticsProperties.TestTag] to with(density) {
+                DpRect(bounds.left.toDp(), bounds.top.toDp(), bounds.right.toDp(), bounds.bottom.toDp())
+            }
+        }
+        assertEquals(nodes.size, layout.size, "a control is on the bar twice: ${nodes.map { it.config[SemanticsProperties.TestTag] }}")
+        return layout
+    }
+
+    private val isBarControl = SemanticsMatcher("is an App Bar control") { node ->
+        node.config.getOrNull(SemanticsProperties.TestTag) in barControls
+    }
 
     /** The test tags of the open `⋯` menu's entries: what the menu lists. */
     private fun ComposeUiTest.overflowEntries(): List<String> = onAllNodesWithTag("ciacola-app-bar-overflow-menu")
@@ -209,93 +222,158 @@ class StudioAppBarLayoutHoldTest {
             }
         }
 
-    /** Fails when a bar control is outside the right-hand group or overlaps the mode switch. */
-    private fun ComposeUiTest.assertBarInsideItsGroup(where: String) {
+    /** Fails when a control in [layout] is outside the right-hand group or overlaps the mode switch. */
+    private fun ComposeUiTest.assertBarInsideItsGroup(layout: Map<String, DpRect>, where: String) {
         val group = onNodeWithTag("ciacola-app-bar-right").getBoundsInRoot()
         val modes = onNodeWithTag("ciacola-app-bar-mode").getBoundsInRoot()
-        for ((tag, bounds) in barLayout()) {
+        for ((tag, bounds) in layout) {
             assertTrue(bounds.left >= group.left - 0.5.dp && bounds.right <= group.right + 0.5.dp, "$where: $tag at $bounds is outside the right-hand group $group")
             assertTrue(bounds.left >= modes.right - 0.5.dp, "$where: $tag at $bounds overlaps the mode switch $modes")
         }
     }
 
-    @Test fun `a save state change while a popup is open shows at once and moves nothing`() =
+    /** Every save state but Saved. */
+    private val saveWarnings = StudioSaveState.entries - StudioSaveState.Saved
+
+    /** The bar widths, in dp, that the save state tests sweep, widest first. */
+    private val saveStateWidths = 2_000 downTo 700 step 20
+
+    private val DpRect.widthDp: Int get() = (right - left).value.roundToInt()
+
+    /**
+     * What the bar chose to show: each control's width and its distance from `⋯`, the bar's fixed end.
+     * It is the same at every bar width that gets the same forms, spacing and `⋯` contents.
+     */
+    private fun barForms(layout: Map<String, DpRect>): Map<String, Pair<Int, Int>> {
+        val end = layout.getValue("ciacola-app-bar-overflow").right
+        return layout.mapValues { (_, bounds) -> bounds.widthDp to (end - bounds.right).value.roundToInt() }
+    }
+
+    @Test fun `a save state change with no popup open moves nothing at any width`() =
         runDesktopComposeUiTest(width = 2_200, height = 600) {
             var width by mutableIntStateOf(2_000)
             var model by mutableStateOf(withIssues)
             showAppBar({ model }, { width })
-            val warnings = StudioSaveState.entries - StudioSaveState.Saved
-            val opened = mutableSetOf<BarPopup>()
             var sawLabel = false
-            for (w in 2_000 downTo 700 step 20) {
+            var sawIcon = false
+            for (w in saveStateWidths) {
                 width = w
                 model = withIssues
                 waitForIdle()
                 val before = barLayout()
                 val saveState = before["ciacola-app-bar-save-state"]
                 assertNotNull(saveState, "at $w dp the save state is on the bar")
-                if (saveState.right - saveState.left > 32.dp) sawLabel = true
-                assertBarInsideItsGroup("at $w dp, Saved")
-                // With no popup, no save state moves anything either.
-                for (warning in warnings) {
+                if (saveState.widthDp > 32) sawLabel = true else sawIcon = true
+                assertBarInsideItsGroup(before, "at $w dp, Saved")
+                for (warning in saveWarnings) {
                     model = withIssues.copy(saveState = warning)
                     waitForIdle()
+                    // The same bounds as with Saved, which are inside the group.
                     assertEquals(before, barLayout(), "at $w dp, ${warning.name}: the save state moved the bar")
-                    assertBarInsideItsGroup("at $w dp, ${warning.name}")
                 }
-                model = withIssues
-                waitForIdle()
-                for (popup in BarPopup.entries) {
-                    val trigger = before[popup.trigger] ?: continue // In `⋯` at this width.
-                    for (warning in warnings) {
-                        val where = "${popup.name} at $w dp, ${warning.name}"
-                        onNodeWithTag(popup.trigger, useUnmergedTree = true).performClick()
-                        waitForIdle()
-                        assertEquals(1, popupCount(popup), "$where: the popup opens")
-                        val id = onNodeWithTag(popup.popup).fetchSemanticsNode().id
-                        val popupBefore = onNodeWithTag(popup.popup).getBoundsInRoot()
-                        if (popup != BarPopup.Insights) {
-                            onNodeWithTag(popup.popup).performKeyInput { pressKey(Key.DirectionDown) }
-                            waitForIdle()
-                        }
-                        val focusBefore = focusInside(popup)
-                        assertNotNull(focusBefore, "$where: the open popup has the keyboard")
-                        val entriesBefore = overflowEntries()
+            }
+            assertTrue(sawLabel, "the sweep covers widths where the save state shows its label")
+            assertTrue(sawIcon, "the sweep covers widths where the save state is an icon")
+        }
 
-                        // A save fails, or the file changes on disk, while the popup is open.
-                        model = withIssues.copy(saveState = warning)
+    @Test fun `a save state change under the Insights popup shows at once and moves nothing`() =
+        assertSaveStateMovesNothingUnder(BarPopup.Insights)
+
+    @Test fun `a save state change under the Insert menu shows at once and moves nothing`() =
+        assertSaveStateMovesNothingUnder(BarPopup.Insert)
+
+    @Test fun `a save state change under the agent menu shows at once and moves nothing`() =
+        assertSaveStateMovesNothingUnder(BarPopup.Agent)
+
+    @Test fun `a save state change under the overflow menu shows at once and moves nothing`() =
+        assertSaveStateMovesNothingUnder(BarPopup.More)
+
+    /**
+     * Opens [popup] once in each layout the bar has between 2000 and 700 dp, and takes the save state
+     * through every warning while it is open. Each layout is checked at the narrowest swept width that
+     * has it: the bar has the least room to spare there, so a warning wider than Saved would show.
+     */
+    private fun assertSaveStateMovesNothingUnder(popup: BarPopup) =
+        runDesktopComposeUiTest(width = 2_200, height = 600) {
+            var width by mutableIntStateOf(2_000)
+            var model by mutableStateOf(withIssues)
+            showAppBar({ model }, { width })
+            val narrowestWidths = linkedMapOf<Map<String, Pair<Int, Int>>, Int>()
+            for (w in saveStateWidths) {
+                width = w
+                waitForIdle()
+                narrowestWidths[barForms(barLayout())] = w
+            }
+            assertTrue(narrowestWidths.size > 1, "the sweep covers more than one bar layout")
+            var opened = 0
+            for (w in narrowestWidths.values) {
+                width = w
+                waitForIdle()
+                val before = barLayout()
+                val trigger = before[popup.trigger] ?: continue // In `⋯` at this width.
+                val at = "${popup.name} at $w dp"
+                onNodeWithTag(popup.trigger, useUnmergedTree = true).performClick()
+                waitForIdle()
+                assertEquals(1, popupCount(popup), "$at: the popup opens")
+                opened++
+                val id = onNodeWithTag(popup.popup).fetchSemanticsNode().id
+                val popupBefore = onNodeWithTag(popup.popup).getBoundsInRoot()
+                if (popup == BarPopup.Insights) {
+                    assertEquals(trigger.right.value, popupBefore.right.value, 1f, "$at: the popup lines up with the chevron")
+                } else {
+                    onNodeWithTag(popup.popup).performKeyInput { pressKey(Key.DirectionDown) }
+                    waitForIdle()
+                }
+                val focusBefore = focusInside(popup)
+                assertNotNull(focusBefore, "$at: the open popup has the keyboard")
+                val entriesBefore = overflowEntries()
+
+                // A read-only deck takes no inserts, so it closes the Insert menu: checked on its own below.
+                val closing = if (popup == BarPopup.Insert) StudioSaveState.ReadOnly else null
+                for (warning in saveWarnings - setOfNotNull(closing)) {
+                    // A save fails, or the file changes on disk, while the popup is open. Then it is saved again.
+                    for (state in listOf(warning, StudioSaveState.Saved)) {
+                        val where = "$at, ${warning.name}${if (state == warning) "" else " then Saved"}"
+                        model = withIssues.copy(saveState = state)
                         waitForIdle()
 
                         onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true)
-                            .assertContentDescriptionEquals("Save state: ${warning.label}")
-                        assertEquals(before, barLayout(), "$where: the save state moved the bar")
-                        assertBarInsideItsGroup(where)
-                        if (popup == BarPopup.Insert && warning == StudioSaveState.ReadOnly) {
-                            // A read-only deck takes no inserts, so the Insert menu closes; that is not the hold.
-                            assertEquals(0, popupCount(popup), "$where: the Insert menu stays open on a read-only deck")
-                        } else {
-                            assertEquals(1, popupCount(popup), "$where: the popup is still open")
-                            val after = onNodeWithTag(popup.popup)
-                            assertEquals(id, after.fetchSemanticsNode().id, "$where: the popup was closed and opened again")
-                            assertEquals(popupBefore, after.getBoundsInRoot(), "$where: the popup moved")
-                            assertEquals(focusBefore, focusInside(popup), "$where: the popup lost the keyboard")
-                            assertEquals(entriesBefore, overflowEntries(), "$where: `⋯` changed its entries")
-                            if (popup == BarPopup.Insights) {
-                                assertEquals(trigger.right.value, after.getBoundsInRoot().right.value, 1f, "$where: the popup lines up with the chevron")
-                            }
-                            after.performKeyInput { pressKey(Key.Escape) }
-                            waitForIdle()
-                            assertEquals(0, popupCount(popup), "$where: Esc closes the popup")
-                        }
-                        opened += popup
-                        assertEquals(before, barLayout(), "$where: the bar moved after the popup closed")
-                        model = withIssues
-                        waitForIdle()
+                            .assertContentDescriptionEquals("Save state: ${state.label}")
+                        val layout = barLayout()
+                        assertEquals(before, layout, "$where: the save state moved the bar")
+                        assertBarInsideItsGroup(layout, where)
+                        assertEquals(1, popupCount(popup), "$where: the popup is still open")
+                        val after = onNodeWithTag(popup.popup)
+                        assertEquals(id, after.fetchSemanticsNode().id, "$where: the popup was closed and opened again")
+                        assertEquals(popupBefore, after.getBoundsInRoot(), "$where: the popup moved")
+                        assertEquals(focusBefore, focusInside(popup), "$where: the popup lost the keyboard")
+                        assertEquals(entriesBefore, overflowEntries(), "$where: `⋯` changed its entries")
                     }
                 }
+                // Close it while a warning shows: the end of the hold must not move the bar either.
+                model = withIssues.copy(saveState = StudioSaveState.Failed)
+                waitForIdle()
+                onNodeWithTag(popup.popup).performKeyInput { pressKey(Key.Escape) }
+                waitForIdle()
+                assertEquals(0, popupCount(popup), "$at: Esc closes the popup")
+                assertEquals(before, barLayout(), "$at: the bar moved after the popup closed")
+                model = withIssues
+                waitForIdle()
+
+                if (closing != null) {
+                    onNodeWithTag(popup.trigger, useUnmergedTree = true).performClick()
+                    waitForIdle()
+                    assertEquals(1, popupCount(popup), "$at: the popup opens again")
+                    model = withIssues.copy(saveState = closing)
+                    waitForIdle()
+                    onNodeWithTag("ciacola-app-bar-save-state", useUnmergedTree = true)
+                        .assertContentDescriptionEquals("Save state: ${closing.label}")
+                    assertEquals(0, popupCount(popup), "$at: the Insert menu stays open on a read-only deck")
+                    assertEquals(before, barLayout(), "$at, ${closing.name}: the save state moved the bar")
+                    model = withIssues
+                }
             }
-            assertEquals(BarPopup.entries.toSet(), opened, "the sweep opens every App Bar popup")
-            assertTrue(sawLabel, "the sweep covers widths where the save state shows its label")
+            assertTrue(opened > 0, "the ${popup.name} popup opens in at least one layout")
         }
 
     @Test fun `the Insert menu stays open when a window resize changes the Insert label`() =
