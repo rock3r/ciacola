@@ -6,16 +6,24 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintWindow
+import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.studio.StudioSurface
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.followDeckUsability
+import dev.sebastiano.ciacola.studio.stepSlides
+import dev.sebastiano.ciacola.studio.studioCommandBindings
+import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.studio.wireReviewAndWorkspaceCallbacks
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import kotlinx.coroutines.CoroutineScope
 
 /**
@@ -28,6 +36,43 @@ import kotlinx.coroutines.CoroutineScope
 internal fun <T> rememberLatestProvider(provider: () -> T): () -> T {
     val latest by rememberUpdatedState(provider)
     return remember { { latest() } }
+}
+
+/**
+ * Whether a text field, the inline text editor, the review composer or an open review pin, the
+ * quick slide jump or the Presenter's notes editor holds the keyboard. Studio's keys yield to it.
+ */
+internal fun isStudioTextInputActive(
+    textInputTracker: AuthoringTextInputFocusTracker,
+    elementController: DocumentElementInspectorController,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    presenter: PresenterController?,
+): Boolean =
+    textInputTracker.hasFocusedTextInput ||
+        elementController.textInputHasFocus ||
+        elementController.inlineEditingNodeId != null ||
+        reviewStageCoordinator.pendingSelection != null ||
+        reviewStageCoordinator.selectedPinCommentId != null ||
+        presenter?.jumpDialogOpen == true ||
+        presenter?.isEditingNotes == true
+
+/**
+ * Every Studio key of the Story window: Studio's commands, the stage keys and the presenter's stage
+ * keys. Outermost first: the nearer binding wins where actions share a key (Esc, Enter, Space, arrows).
+ */
+@Composable
+internal fun rememberStoryShortcutBindings(
+    studioWorkspace: StudioWorkspaceController,
+    presenterWindow: PresenterWindow,
+    animaticProvider: () -> Animatic?,
+    appScope: CoroutineScope,
+): Modifier {
+    val latestAnimatic = rememberLatestProvider(animaticProvider)
+    return remember(studioWorkspace, presenterWindow) {
+        Modifier.studioCommandBindings(studioWorkspace)
+            .studioStageBindings(studioWorkspace, onStepSlide = { latestAnimatic()?.stepSlides(it, appScope) })
+            .then(presenterWindow.stageShortcutBindings)
+    }
 }
 
 /**

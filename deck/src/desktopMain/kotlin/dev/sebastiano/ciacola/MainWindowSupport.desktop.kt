@@ -54,8 +54,13 @@ import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintStageOverlay
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.sync.DeckErrorAgentHandoff
 import dev.sebastiano.ciacola.inspector.sync.LocalDeckErrorAgentHandoff
+import dev.sebastiano.ciacola.presenter.PresentScreenMemory
+import dev.sebastiano.ciacola.presenter.PresenterController
+import dev.sebastiano.ciacola.presenter.PresenterWindow
+import dev.sebastiano.ciacola.presenter.rememberPresenterWindow
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorder
+import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
 import dev.sebastiano.ciacola.studio.OverviewSlideProviders
 import dev.sebastiano.ciacola.studio.PlaybackAnimaticBox
 import dev.sebastiano.ciacola.studio.StudioBottomDockTabs
@@ -69,11 +74,14 @@ import dev.sebastiano.ciacola.studio.overviewSlideOperationValues
 import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
+import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.isLiveLoopPreviewActive
 import dev.sebastiano.ciacola.studio.isTimelinePlayheadResting
+import dev.sebastiano.ciacola.studio.presenterWindowCommandBindings
 import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.rememberPlaybackTrackedLiveConfig
 import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
+import dev.sebastiano.ciacola.studio.saveSpeakerNote
 import dev.sebastiano.ciacola.studio.selectLintIssueOnStage
 import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.timelineLoopActivationOriginMillis
@@ -409,6 +417,63 @@ internal fun rememberMainTimelineWindow(
     return timelineWindow
 }
 
+/** The Presenter window, with Studio's keys, its text-input guard and Clean Show Mode wired to [studioWorkspace]. */
+@Composable
+internal fun rememberMainPresenterWindow(
+    animatic: Animatic,
+    store: DeckDocumentStore,
+    activeDeck: DeckEntry,
+    currentPreset: DeckThemePreset,
+    studioWorkspace: StudioWorkspaceController,
+    elementController: DocumentElementInspectorController,
+    reviewStageCoordinator: ReviewStageCoordinator,
+    keyboardController: DocumentKeyboardCaptureController,
+    textInputTracker: AuthoringTextInputFocusTracker,
+    timelineWindow: DocumentTimelineWindow,
+    presenterWindowProvider: () -> PresenterWindow?,
+    previewStoryboardProvider: (() -> Storyboard)?,
+    nextPreviewStoryboardProvider: (() -> Storyboard)?,
+    notesEditingBlockedProvider: () -> Boolean = { false },
+    initialNotesFontSizeSp: Float = PresenterController.DEFAULT_NOTES_FONT_SP,
+    onNotesFontSizeChanged: ((Float) -> Unit)? = null,
+    presentScreenMemory: PresentScreenMemory? = null,
+): PresenterWindow {
+    val speakerNotesMemo = remember(store) { DocumentSpeakerNotesMemo() }
+    return rememberPresenterWindow(
+        animatic = animatic,
+        speakerNotesProvider = { speakerNotesMemo.notesFor(store.document) },
+        documentProvider = { store.document },
+        deckTitleProvider = { activeDeck.title },
+        onSaveSpeakerNote = if (store.isReadOnly) null else { id, beat, note -> saveSpeakerNote(store, id, beat, note) },
+        initialNotesFontSizeSp = initialNotesFontSizeSp,
+        onNotesFontSizeChanged = onNotesFontSizeChanged,
+        notesEditingBlockedProvider = notesEditingBlockedProvider,
+        previewStoryboardProvider = previewStoryboardProvider,
+        nextPreviewStoryboardProvider = nextPreviewStoryboardProvider,
+        currentPresetProvider = { currentPreset },
+        isStudioOpenProvider = { studioWorkspace.hasExpandedAuthoringTools },
+        isStageAuthoringChromeOpenProvider = { studioWorkspace.isAnyAuthoringToolOpen },
+        isInspectOpenProvider = { reviewStageCoordinator.inspectModeEnabled },
+        openAuthoringToolsProvider = { studioWorkspace.openAuthoringToolLabels(reviewStageCoordinator.inspectModeEnabled) },
+        onEnterCleanShowMode = {
+            closeStudioAuthoringChrome(timelineWindow, elementController, reviewStageCoordinator)
+            studioWorkspace.markPresentMode()
+        },
+        isExternalTextInputActiveProvider = {
+            textInputTracker.hasFocusedTextInput ||
+                keyboardController.isCaptured ||
+                elementController.textInputHasFocus ||
+                elementController.inlineEditingNodeId != null ||
+                reviewStageCoordinator.pendingSelection != null ||
+                reviewStageCoordinator.selectedPinCommentId != null ||
+                presenterWindowProvider()?.controller?.isEditingNotes == true
+        },
+        onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess },
+        commandBindings = remember(studioWorkspace) { Modifier.presenterWindowCommandBindings(studioWorkspace) },
+        presentScreenMemory = presentScreenMemory,
+    )
+}
+
 @Composable
 internal fun ApplicationScope.MainDesktopEaselHost(
     animatic: Animatic,
@@ -428,6 +493,71 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     hostTheme: DeckTheme,
     onRegisterExportActions: (DesktopExportActions) -> Unit,
     deckErrorAgentHandoff: DeckErrorAgentHandoff,
+) {
+    StudioWindowsHost(
+        studioWorkspace = studioWorkspace,
+        isDarkTheme = isDarkTheme,
+        ambientLoopsPaused = ambientLoopsPaused,
+        textInputTracker = textInputTracker,
+        stageDragPreview = stageDragPreview,
+        stageInspectionRegistry = stageInspectionRegistry,
+        stageInteractiveRegistry = stageInteractiveRegistry,
+        overviewProviders = overviewProviders,
+        hostTheme = hostTheme,
+        deckErrorAgentHandoff = deckErrorAgentHandoff,
+    ) {
+        val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
+        DesktopEasel(
+            animatic = animatic,
+            windows = decoratedWindows,
+            onCloseRequest = onCloseRequest,
+            overviewStoryboard = renderPipelines.overviewStoryboard,
+            overview = studioWorkspace.overview,
+            pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
+            videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
+            holdDurationForState = renderPipelines.videoHoldDurationForState,
+            onRegisterExportActions = onRegisterExportActions,
+            exportObserver = ExportLogObserver,
+            menuBar = { easel ->
+                val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
+                StudioMenus(studioWorkspace, studioCommands, sections)
+            },
+            fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
+            windowHost = { onClose, state, title, content ->
+                SideEffect { windowMinimizedHolder[0] = state.isMinimized }
+                // One shortcut host per window: every key goes through the keymap (#329).
+                val shortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
+                CiacolaJewelWindow(
+                    onCloseRequest = onClose,
+                    state = state,
+                    title = title,
+                ) {
+                    MarkWindowShown(window)
+                    StudioShortcutRoot(shortcutHost) { content() }
+                }
+            },
+        )
+    }
+}
+
+/**
+ * What every Studio window needs from above it: the held-key tracker, the values that the windows
+ * share, and the Studio theme. The app and the QA Studio application both put all their windows in
+ * [content], so a value added here reaches both.
+ */
+@Composable
+internal fun StudioWindowsHost(
+    studioWorkspace: StudioWorkspaceController,
+    isDarkTheme: Boolean,
+    ambientLoopsPaused: Boolean,
+    textInputTracker: AuthoringTextInputFocusTracker,
+    stageDragPreview: StageDragPreview,
+    stageInspectionRegistry: StageInspectionRegistry,
+    stageInteractiveRegistry: StageInteractiveRegistry,
+    overviewProviders: OverviewSlideProviders,
+    hostTheme: DeckTheme,
+    deckErrorAgentHandoff: DeckErrorAgentHandoff,
+    content: @Composable () -> Unit,
 ) {
     TrackWindowFocusForKeyPresses(studioWorkspace.keyPresses)
     CompositionLocalProvider(
@@ -449,39 +579,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         *overviewProviders.localValues(),
         *studioWorkspace.overviewSlideOperationValues(),
     ) {
-        StudioHostTheme(isDark = isDarkTheme, hostTheme = hostTheme) {
-            val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
-            DesktopEasel(
-                animatic = animatic,
-                windows = decoratedWindows,
-                onCloseRequest = onCloseRequest,
-                overviewStoryboard = renderPipelines.overviewStoryboard,
-                overview = studioWorkspace.overview,
-                pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
-                videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
-                holdDurationForState = renderPipelines.videoHoldDurationForState,
-                onRegisterExportActions = onRegisterExportActions,
-                exportObserver = ExportLogObserver,
-                menuBar = { easel ->
-                    val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
-                    StudioMenus(studioWorkspace, studioCommands, sections)
-                },
-                fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
-                windowHost = { onClose, state, title, content ->
-                    SideEffect { windowMinimizedHolder[0] = state.isMinimized }
-                    // One shortcut host per window: every key goes through the keymap (#329).
-                    val shortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
-                    CiacolaJewelWindow(
-                        onCloseRequest = onClose,
-                        state = state,
-                        title = title,
-                    ) {
-                        MarkWindowShown(window)
-                        StudioShortcutRoot(shortcutHost) { content() }
-                    }
-                },
-            )
-        }
+        StudioHostTheme(isDark = isDarkTheme, hostTheme = hostTheme, content = content)
     }
 }
 

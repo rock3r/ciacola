@@ -6,7 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.NonRestartableComposable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -18,24 +18,23 @@ import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.overlay.EaselOverlay
 import dev.bnorm.storyboard.easel.overlay.OverlayNavigation
 import dev.bnorm.storyboard.easel.overview.EaselOverview
-import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
 import dev.bnorm.storyboard.easel.overview.OverviewVisibility
-import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.SlideReviewWindow
-import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
-import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
-import org.jetbrains.jewel.foundation.shortcut.JewelShortcutHostState
+import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 
 /**
- * The windows of the QA Studio application: the Story window, and the detached Timeline, Review and
- * Presenter windows while they are visible. Each window records itself in [refs] for [QaStudio].
+ * The windows of the QA Studio application: the Story window, and the detached Timeline, Review,
+ * Presenter and side windows (Deck Theme and Issues) while they are visible. Each window but the side
+ * windows records itself in [refs] for [QaStudio]. As in the app, each one has its own shortcut host.
  *
  * It is not restartable, so its state reads recompose its caller, as they did when this code was
  * written inline there.
@@ -46,16 +45,14 @@ internal fun ApplicationScope.QaStudioWindows(
     options: QaStudioLaunchOptions,
     refs: QaStudioHostRefs,
     animatic: Animatic,
-    committedOverviewDoc: () -> DeckDocument,
     fullDecorator: ContentDecorator,
     overviewStoryboard: Storyboard,
     overviewVisibility: OverviewVisibility,
     studioWindow: DocumentTimelineWindow,
     slideReviewWindow: SlideReviewWindow,
     presenterWindow: PresenterWindow,
-    storyShortcutHost: JewelShortcutHostState,
-    timelineShortcutHost: JewelShortcutHostState,
-    presenterShortcutHost: JewelShortcutHostState,
+    sideWindows: List<EaselWindow>,
+    keymap: StudioKeymap,
 ) {
     with(options) {
         with(refs) {
@@ -70,21 +67,12 @@ internal fun ApplicationScope.QaStudioWindows(
                 if (storyWindowRef.compareAndSet(null, window)) {
                     readyLatch.countDown()
                 }
-                val committedOverviewSlides = remember(committedOverviewDoc()) {
-                    committedOverviewDoc().slides.filterNot { it.skipped }
-                }
-                val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc().slides)
-                CompositionLocalProvider(
-                    LocalOverviewOpen provides overviewVisibility.isVisible,
-                    LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle(),
-                    *overviewProviders.localValues(),
-                ) {
-                    StudioShortcutRoot(storyShortcutHost) {
+                CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
+                    StudioShortcutRoot(rememberStudioShortcutHost(keymap)) {
                         fullDecorator.decorate {
                             EaselOverview(
                                 animatic = animatic,
                                 visibility = overviewVisibility,
-                                slideTitle = overviewProviders.titleProvider,
                                 previewStoryboard = overviewStoryboard,
                             ) {
                                 if (includeOverlayNavigation) {
@@ -116,7 +104,7 @@ internal fun ApplicationScope.QaStudioWindows(
                         detachedReadyLatch.countDown()
                         onDispose { detachedTimelineWindowRef.compareAndSet(window, null) }
                     }
-                    StudioShortcutRoot(timelineShortcutHost) { studioWindow.Content() }
+                    StudioShortcutRoot(rememberStudioShortcutHost(keymap)) { studioWindow.Content() }
                 }
             }
 
@@ -134,7 +122,25 @@ internal fun ApplicationScope.QaStudioWindows(
                         reviewPanelWindowRef.set(window)
                         onDispose { reviewPanelWindowRef.compareAndSet(window, null) }
                     }
-                    slideReviewWindow.Content()
+                    StudioShortcutRoot(rememberStudioShortcutHost(keymap)) { slideReviewWindow.Content() }
+                }
+            }
+
+            for (sideWindow in sideWindows) {
+                key(sideWindow.name) {
+                    if (sideWindow.visible) {
+                        Window(
+                            onCloseRequest = { sideWindow.visible = false },
+                            title = "Ciacola - ${sideWindow.name}",
+                            state = rememberWindowState(
+                                position = WindowPosition(180.dp, 120.dp),
+                                size = sideWindow.initialSize,
+                            ),
+                        ) {
+                            window.isAutoRequestFocus = false
+                            StudioShortcutRoot(rememberStudioShortcutHost(keymap)) { sideWindow.Content() }
+                        }
+                    }
                 }
             }
 
@@ -152,7 +158,7 @@ internal fun ApplicationScope.QaStudioWindows(
                         presenterComposeWindowRef.set(window)
                         onDispose { presenterComposeWindowRef.compareAndSet(window, null) }
                     }
-                    StudioShortcutRoot(presenterShortcutHost) {
+                    StudioShortcutRoot(rememberStudioShortcutHost(keymap)) {
                         presenterWindow.Content()
                         presenterWindowOverlay?.invoke(window)
                     }

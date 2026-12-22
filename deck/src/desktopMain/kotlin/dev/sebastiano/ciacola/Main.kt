@@ -51,7 +51,6 @@ import dev.sebastiano.ciacola.inspector.element.saveOpenTextEdits
 import dev.sebastiano.ciacola.inspector.sync.CloseGuardState
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
-import dev.sebastiano.ciacola.presenter.rememberPresenterWindow
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
@@ -62,13 +61,9 @@ import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
-import dev.sebastiano.ciacola.studio.presenterWindowCommandBindings
 import dev.sebastiano.ciacola.studio.studioCommandBindings
-import dev.sebastiano.ciacola.studio.stepSlides
-import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
-import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
 import dev.sebastiano.ciacola.studio.HotReloadSpecimensSyncEffect
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
 import dev.sebastiano.ciacola.studio.HotReloadCompositionWatchdog
@@ -125,7 +120,6 @@ import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
 import dev.sebastiano.ciacola.studio.resolveDeckAssetsRootDir
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
 import dev.sebastiano.ciacola.studio.resolveSelectedThemeForDeck
-import dev.sebastiano.ciacola.studio.saveSpeakerNote
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.ReducedMotionMode
@@ -723,13 +717,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     // One lambda for the whole session: the plain fields it is handed to never keep an old one (#228).
     val isAnyTextInputActive = rememberLatestProvider {
-        textInputTracker.hasFocusedTextInput ||
-            elementController.textInputHasFocus ||
-            elementController.inlineEditingNodeId != null ||
-            reviewStageCoordinator.pendingSelection != null ||
-            reviewStageCoordinator.selectedPinCommentId != null ||
-            presenterWindowHolder?.controller?.jumpDialogOpen == true ||
-            presenterWindowHolder?.controller?.isEditingNotes == true
+        isStudioTextInputActive(textInputTracker, elementController, reviewStageCoordinator, presenterWindowHolder?.controller)
     }
     val selectDeckByIndex: (Int) -> Unit = { idx ->
         catalogRefreshCoordinator.launchActionRefresh(
@@ -806,40 +794,25 @@ private fun ApplicationScope.CiacolaStudioApplication(
     // Side windows and overlays close on the mode change itself (StudioModeSurfaces).
     fun closeAuthoringChrome() = closeStudioAuthoringChrome(timelineWindow, elementController, reviewStageCoordinator)
 
-    val speakerNotesMemo = remember(store) { DocumentSpeakerNotesMemo() }
-    val presenterWindow = rememberPresenterWindow(
+    val presenterWindow = rememberMainPresenterWindow(
         animatic = animatic,
-        speakerNotesProvider = { speakerNotesMemo.notesFor(store.document) },
-        documentProvider = { store.document },
-        deckTitleProvider = { activeDeck.title },
-        onSaveSpeakerNote = if (store.isReadOnly) null else { id, beat, note -> saveSpeakerNote(store, id, beat, note) },
+        store = store,
+        activeDeck = activeDeck,
+        currentPreset = currentPreset,
+        studioWorkspace = studioWorkspace,
+        elementController = elementController,
+        reviewStageCoordinator = reviewStageCoordinator,
+        keyboardController = keyboardController,
+        textInputTracker = textInputTracker,
+        timelineWindow = timelineWindow,
+        presenterWindowProvider = { presenterWindowHolder },
+        previewStoryboardProvider = renderPipelines.presenterCurrentStoryboard?.let { sb -> { sb } },
+        nextPreviewStoryboardProvider = renderPipelines.presenterNextStoryboard?.let { sb -> { sb } },
+        notesEditingBlockedProvider = leavingDeck, // No new note edits mid switch/quit (drafts commit first).
         initialNotesFontSizeSp = remember(rootStoryboardDir) { loadPersistedPresenterNotesFontSizeSp(rootStoryboardDir) },
         onNotesFontSizeChanged = remember(appScope, rootStoryboardDir) {
             createDebouncedNotesFontSizeSaver(appScope, rootStoryboardDir)
         },
-        notesEditingBlockedProvider = leavingDeck, // No new note edits mid switch/quit (drafts commit first).
-        previewStoryboardProvider = renderPipelines.presenterCurrentStoryboard?.let { sb -> { sb } },
-        nextPreviewStoryboardProvider = renderPipelines.presenterNextStoryboard?.let { sb -> { sb } },
-        currentPresetProvider = { currentPreset },
-        isStudioOpenProvider = { studioWorkspace.hasExpandedAuthoringTools },
-        isStageAuthoringChromeOpenProvider = { studioWorkspace.isAnyAuthoringToolOpen },
-        isInspectOpenProvider = { reviewStageCoordinator.inspectModeEnabled },
-        openAuthoringToolsProvider = { studioWorkspace.openAuthoringToolLabels(reviewStageCoordinator.inspectModeEnabled) },
-        onEnterCleanShowMode = {
-            closeAuthoringChrome()
-            studioWorkspace.markPresentMode()
-        },
-        isExternalTextInputActiveProvider = {
-            textInputTracker.hasFocusedTextInput ||
-                keyboardController.isCaptured ||
-                elementController.textInputHasFocus ||
-                elementController.inlineEditingNodeId != null ||
-                reviewStageCoordinator.pendingSelection != null ||
-                reviewStageCoordinator.selectedPinCommentId != null ||
-                presenterWindowHolder?.controller?.isEditingNotes == true
-        },
-        onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess },
-        commandBindings = remember(studioWorkspace) { Modifier.presenterWindowCommandBindings(studioWorkspace) },
         presentScreenMemory = presentScreenMemory,
     )
     // Kept once the frame is applied: this root read the holder above, so composition must not write it (#228).
@@ -983,11 +956,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         isStudioOpenProvider = { studioWorkspace.isStudioOpen },
         keyboardController = keyboardController,
         onBeforeNavigate = { presenterWindowHolder?.controller?.clearCurtain() },
-        // Outermost first: the nearer binding wins where actions share a key (Esc, Enter, Space, arrows).
-        shortcutBindings = remember(studioCommandKeys, studioWorkspace, presenterWindow) {
-            studioCommandKeys.studioStageBindings(studioWorkspace, onStepSlide = { animaticRef[0]?.stepSlides(it, appScope) })
-                .then(presenterWindow.stageShortcutBindings)
-        },
+        shortcutBindings = rememberStoryShortcutBindings(studioWorkspace, presenterWindow, { animaticRef[0] }, appScope),
         entries = currentAvailableDecks(),
         entriesProvider = { currentAvailableDecks() },
     )
