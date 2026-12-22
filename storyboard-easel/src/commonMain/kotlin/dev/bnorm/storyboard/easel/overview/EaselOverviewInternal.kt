@@ -243,11 +243,13 @@ internal fun EaselOverviewInternal(
     visibility: OverviewVisibility? = null,
 ) {
     val slideCount = overviewState.columns.size
+    // An edit builds the storyboard again, so what the user chose here is kept by the deck's title.
+    val deckTitle = animatic.storyboard.title
     // Every deck gets the same toolbar; only the starting mode depends on its size.
-    var isGridMode by remember(animatic.storyboard) { mutableStateOf(slideCount > OVERVIEW_LARGE_DECK_THRESHOLD) }
-    var quickJumpOpen by remember(animatic.storyboard) { mutableStateOf(false) }
-    var quickJumpQuery by remember(animatic.storyboard) { mutableStateOf("") }
-    var quickJumpHighlightColumnIndex by remember(animatic.storyboard) { mutableStateOf<Int?>(null) }
+    var isGridMode by remember(deckTitle) { mutableStateOf(slideCount > OVERVIEW_LARGE_DECK_THRESHOLD) }
+    var quickJumpOpen by remember(deckTitle) { mutableStateOf(false) }
+    var quickJumpQuery by remember(deckTitle) { mutableStateOf("") }
+    var quickJumpHighlightColumnIndex by remember(deckTitle) { mutableStateOf<Int?>(null) }
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
 

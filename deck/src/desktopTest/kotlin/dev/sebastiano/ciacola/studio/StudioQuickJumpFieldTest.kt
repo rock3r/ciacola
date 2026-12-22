@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -30,14 +33,17 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class StudioQuickJumpFieldTest {
+    private fun deckOf(slides: Int) = Storyboard.build(title = "JewelQuickJump") {
+        repeat(slides) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
+    }
+
     @Test
     fun jewelQuickJumpFieldFiltersBySlideTextAndJumpsOnEnter() = runComposeUiTest {
-        val deck = Storyboard.build(title = "JewelQuickJump") {
-            repeat(20) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
-        }
+        var deck by mutableStateOf(deckOf(20))
         lateinit var animatic: dev.bnorm.storyboard.easel.Animatic
         setContent {
-            animatic = rememberAnimatic(storyboard = { deck })
+            val shown = deck
+            animatic = rememberAnimatic(storyboard = { shown })
             val visibility = rememberOverviewVisibility(initiallyVisible = true)
             CiacolaJewelTheme(isDark = true) {
                 CompositionLocalProvider(
@@ -63,6 +69,12 @@ class StudioQuickJumpFieldTest {
 
         onNodeWithTag("easel-overview-quick-jump-count", useUnmergedTree = true).assertTextEquals("1/20")
         onNodeWithTag("easel-overview-grid-snippet-13", useUnmergedTree = true).assertTextEquals("TAKE ADVANTAGE OF COMPOSE!")
+
+        // An edit, for example one from an agent, keeps the field open with its text.
+        deck = deckOf(21)
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onNodeWithTag("easel-overview-quick-jump-count", useUnmergedTree = true).assertTextEquals("1/21")
 
         input.performKeyInput { pressKey(Key.Enter) }
         mainClock.advanceTimeBy(600)
