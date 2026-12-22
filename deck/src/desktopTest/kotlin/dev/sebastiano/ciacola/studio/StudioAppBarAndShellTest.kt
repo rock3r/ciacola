@@ -625,21 +625,18 @@ class StudioAppBarAndShellTest {
         onNodeWithTag("inspector-host").requestFocus()
         waitForIdle()
 
-        // Held Enter opens inline edit once and arms the editor popup's guard against its repeats.
+        // Held Enter opens inline edit once.
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
         waitForIdle()
         assertEquals(editableTextNode.id, elementController.inlineEditingNodeId)
-        assertTrue(elementController.swallowNextEnterKeyUp)
         repeat(3) {
             onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
             waitForIdle()
             assertEquals(editableTextNode.id, elementController.inlineEditingNodeId, "Held repeat must not cycle the editor")
         }
 
-        // The editor disarms its guard on that Enter's release (this test has no editor, so it does
-        // that by hand); then a commit via Enter closes the editor while Enter is down again.
-        runOnIdle { elementController.swallowNextEnterKeyUp = false }
-        runOnIdle { elementController.commitInlineTextEdit("Edited", fromEnterKey = true) }
+        // A commit closes the editor while Enter is still down.
+        runOnIdle { elementController.commitInlineTextEdit("Edited") }
         waitForIdle()
         assertEquals(null, elementController.inlineEditingNodeId)
 
@@ -656,7 +653,6 @@ class StudioAppBarAndShellTest {
         // The window sees that Enter's release: the next press edits again.
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyUp))
         waitForIdle()
-        assertFalse(elementController.swallowNextEnterKeyUp)
 
         onNodeWithTag("inspector-host").performKeyInput { pressKey(Key.Enter) }
         waitForIdle()

@@ -4,7 +4,6 @@ import androidx.compose.foundation.ContextMenuItem
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -29,7 +28,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 
 data class StageHostCallbacks(
-    val isStageFocused: () -> Boolean = { false },
     val onAddAnimation: ((String) -> Unit)? = null,
     val onInsertSlide: (() -> Unit)? = null,
     /** The slide operations for the presented slide (insert, duplicate, skip, move, delete…); replaces [onInsertSlide]'s row. */
@@ -46,8 +44,8 @@ data class StageHostCallbacks(
 )
 
 /**
- * Multi-node move, nudge, align, distribute, structure-edit, clipboard, and keyboard shortcut
- * operations for [DocumentElementInspectorController].
+ * Multi-node move, nudge, align, distribute, structure-edit, and clipboard operations for
+ * [DocumentElementInspectorController].
  *
  * Every operation writes ONE document edit (one undo step) through
  * [DocumentElementInspectorController.applyPatchesToNodes] or [DeckStructureEdits].
@@ -995,38 +993,6 @@ object DocumentElementArrangeOps {
 
     fun sendSelectedNodesToBack(controller: DocumentElementInspectorController): Boolean =
         DocumentElementAuthoringOps.sendSelectedNodesToBack(controller)
-
-    /**
-     * Handles stage-focused authoring shortcuts:
-     * - `Delete` / `Backspace`: delete selected node(s)
-     * - `Ctrl/Cmd+D`: duplicate selected node(s)
-     * - `Ctrl/Cmd+C` / `X` / `V`: copy / cut / paste node(s)
-     * - `Ctrl/Cmd+]` / `[`: bring forward / send backward
-     * - `Ctrl/Cmd+Shift+A`: add animation for selected node
-     */
-    fun handleShortcut(
-        controller: DocumentElementInspectorController,
-        key: Key,
-        isCtrlPressed: Boolean = false,
-        isMetaPressed: Boolean = false,
-        isShiftPressed: Boolean = false,
-        isAltPressed: Boolean = false,
-        isStageFocused: Boolean = hostCallbacksFor(controller)?.isStageFocused?.invoke() ?: false,
-        textInputHasFocus: Boolean = false,
-        osName: String = System.getProperty("os.name").orEmpty(),
-        onAddAnimation: ((String) -> Unit)? = hostCallbacksFor(controller)?.onAddAnimation,
-    ): Boolean = DocumentElementAuthoringOps.handleShortcut(
-        controller,
-        key,
-        isCtrlPressed,
-        isMetaPressed,
-        isShiftPressed,
-        isAltPressed,
-        isStageFocused,
-        textInputHasFocus,
-        osName,
-        onAddAnimation,
-    )
 
     internal fun buildNodeContextMenuEntries(
         controller: DocumentElementInspectorController,

@@ -5,7 +5,6 @@ package dev.sebastiano.ciacola.timeline
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.LocalAwtWindow
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.node.currentValueOf
 import dev.sebastiano.ciacola.ui.shortcut.ObservedShortcut
 import dev.sebastiano.ciacola.ui.shortcut.PlayheadKeyFocus
@@ -270,10 +269,9 @@ internal fun Modifier.timelineRootCommandBindings(
     .timelineRootTransportBindings(controller, keysEnabled = keysEnabled && rootIsFocused, surface = surface)
 
 /**
- * `Esc` ([StudioActions.Cancel]) in the timeline: cancels a drag, then stops a play-once stage
- * preview, then leaves an open loop, then clears the timeline selection. Enabled only while there is
- * one of those to cancel, so otherwise the next binding of the Escape chain gets the key. It acts
- * once per press, like every step of that chain, so a held Esc never walks on to the next step.
+ * `Esc` ([StudioActions.Cancel]) in the timeline: one step of [cancelInnermost]. Enabled only while
+ * there is something to cancel, so otherwise the next binding of the Escape chain gets the key. It
+ * acts once per press, like every step of that chain, so a held Esc never walks on to the next step.
  * [keysEnabled] is `false` while a text field has focus (the field cancels its own edit).
  * [previewPlaysOnce] comes from [rememberPlayOncePreviewPlaying].
  */
@@ -291,7 +289,26 @@ internal fun Modifier.timelineCancelBinding(
                 controller.selection != DocumentTimelineSelection.None
             ),
         repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
-    ) { controller.handleShortcut(Key.Escape) }
+    ) { controller.cancelInnermost() }
+
+/**
+ * Ends the innermost thing in progress, one per call: cancels a drag, else stops a play-once stage
+ * preview (before anything is deselected), else leaves an open loop, else clears the timeline
+ * selection. Returns `false` when there was nothing to end.
+ */
+internal fun DocumentTimelineController.cancelInnermost(): Boolean {
+    if (cancelActiveGesture()) return true
+    if (stopPlayOncePreview()) return true
+    if (activeSubCompLoopId != null) {
+        exitLoopSubComp()
+        return true
+    }
+    if (selection != DocumentTimelineSelection.None) {
+        clearSelection()
+        return true
+    }
+    return false
+}
 
 /** `⌘Z` / `⇧⌘Z` undo and redo through [DocumentTimelineController.performUndo] and [DocumentTimelineController.performRedo]. */
 internal fun Modifier.timelineUndoBindings(controller: DocumentTimelineController, keysEnabled: Boolean): Modifier = this

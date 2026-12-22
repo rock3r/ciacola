@@ -1,6 +1,23 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
+import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.BuildRepeat
@@ -21,8 +38,11 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.jewel.foundation.shortcut.shortcut
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -31,6 +51,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Studio's Animation Painter: copying builds between nodes of matching and differing kinds. */
+@OptIn(ExperimentalTestApi::class, ExperimentalJewelApi::class)
 class DocumentTimelineBuildClipboardTest {
 
     private val sourceBuilds = listOf(
@@ -114,16 +135,55 @@ class DocumentTimelineBuildClipboardTest {
         assertTrue(pasted.node("s1", "late").builds.all { it.beat <= 1 })
     }
 
+    /** A focused timeline root with its own keys, inside [outerBindings]. */
+    private fun ComposeUiTest.showTimelineRoot(
+        controller: DocumentTimelineController,
+        keysEnabled: () -> Boolean = { true },
+        outerBindings: Modifier = Modifier,
+    ) {
+        setKeymapContent {
+            Box(
+                outerBindings
+                    .timelineRootCommandBindings(
+                        controller = controller,
+                        keysEnabled = keysEnabled(),
+                        rootIsFocused = true,
+                        surface = TimelineSurface.Docked,
+                    )
+                    .size(100.dp)
+                    .focusable()
+                    .testTag("timeline-root"),
+            )
+        }
+        onNodeWithTag("timeline-root").requestFocus()
+        waitForIdle()
+    }
+
+    /** Presses `⇧⌘` ([key]) on the timeline root, `Ctrl+Shift` off macOS. */
+    private fun ComposeUiTest.pressShiftPrimary(key: Key) {
+        onNodeWithTag("timeline-root").performKeyInput {
+            withKeyDown(PrimaryModifierKey) { withKeyDown(Key.ShiftLeft) { pressKey(key) } }
+        }
+        waitForIdle()
+    }
+
     @Test
-    fun `the shortcut copies and pastes through the controller and undo restores the target`() {
+    fun `the shortcut copies and pastes through the controller and undo restores the target`() = runComposeUiTest {
         val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store = store)
         controller.updatePresentedLocation("s0", 0, 0)
         controller.selectTracksForNode("s0", "title")
-        assertTrue(controller.handleShortcut(Key.C, isCommandDown = true, isShiftDown = true))
+        var keysEnabled by mutableStateOf(false)
+        showTimelineRoot(controller, keysEnabled = { keysEnabled })
+        pressShiftPrimary(Key.C)
+        assertNull(controller.copiedBuilds, "the keys are off while a text field has focus")
+
+        runOnIdle { keysEnabled = true }
+        waitForIdle()
+        pressShiftPrimary(Key.C)
         assertEquals(3, controller.copiedBuilds!!.builds.size)
-        controller.selectTracksForNode("s0", "caption")
-        assertTrue(controller.handleShortcut(Key.V, isCommandDown = true, isShiftDown = true))
+        runOnIdle { controller.selectTracksForNode("s0", "caption") }
+        pressShiftPrimary(Key.V)
         assertEquals(3, store.document.node("s0", "caption").builds.size)
         store.undo()
         assertTrue(store.document.node("s0", "caption").builds.isEmpty())
@@ -181,7 +241,7 @@ class DocumentTimelineBuildClipboardTest {
     }
 
     @Test
-    fun `a paste that leaves everything out still explains why`() {
+    fun `a paste that leaves everything out still explains why`() = runComposeUiTest {
         val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentTimelineController(store = store)
         controller.updatePresentedLocation("s0", 0, 0)
@@ -192,7 +252,10 @@ class DocumentTimelineBuildClipboardTest {
         assertEquals(0, result.pasted)
         assertTrue(result.skipped.single().contains("keyboard"), "${result.skipped}")
         // The shortcut still counts as handled, and the box keeps its builds.
-        assertTrue(controller.handleShortcut(Key.V, isCommandDown = true, isShiftDown = true))
+        var outerPastes = 0
+        showTimelineRoot(controller, outerBindings = Modifier.shortcut(StudioActions.TimelinePasteBuilds) { outerPastes++ })
+        pressShiftPrimary(Key.V)
+        assertEquals(0, outerPastes, "the press goes no further")
         assertEquals(doc().node("s0", "box").builds, store.document.node("s0", "box").builds)
     }
 

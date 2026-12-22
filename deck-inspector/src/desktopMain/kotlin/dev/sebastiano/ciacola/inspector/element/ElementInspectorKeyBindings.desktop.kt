@@ -3,7 +3,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.key.Key
 import dev.sebastiano.ciacola.ui.shortcut.StageNudge
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
@@ -12,9 +11,8 @@ import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 
 /**
- * `Esc` ([StudioActions.Cancel]) for the element inspector: cancels a gesture, then the inline text
- * edit, then a stage drag preview, then clears the selection. Enabled only while there is one of
- * those, so otherwise the next binding of the Escape chain gets the key.
+ * `Esc` ([StudioActions.Cancel]) for the element inspector: one step of [cancelInnermost]. Enabled only
+ * while there is something to cancel, so otherwise the next binding of the Escape chain gets the key.
  */
 internal fun Modifier.elementCancelBinding(
     controller: DocumentElementInspectorController,
@@ -24,7 +22,29 @@ internal fun Modifier.elementCancelBinding(
     shortcut(
         StudioActions.Cancel,
         enabled = enabled && hasSomethingToCancel,
-    ) { DocumentElementInspectorKeys.handleShortcut(controller, Key.Escape, isCommandDown = false, isShiftDown = false) }
+    ) { controller.cancelInnermost() }
+
+/**
+ * Ends the innermost thing in progress, one per call: saves an open inline text edit (only the
+ * editor's own Esc or Cancel discards it), else cancels a gesture, else a stage drag preview, else
+ * clears the selection. Returns `false` when there was nothing to end.
+ */
+internal fun DocumentElementInspectorController.cancelInnermost(): Boolean {
+    if (inlineEditingNodeId != null) {
+        saveInlineTextEdit()
+        return true
+    }
+    if (cancelGesture()) return true
+    if (dragPreviewNodeId != null) {
+        cancelStageDragPreview()
+        return true
+    }
+    if (selectedNodeId != null) {
+        selectNode(null)
+        return true
+    }
+    return false
+}
 
 /**
  * Whether `Esc` has a gesture, an inline edit, a drag or a selection to end. It reads every snapshot
@@ -91,7 +111,7 @@ internal fun Modifier.elementStageBindings(
             repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease,
         ) {
             // A read-only deck does not edit: Enter shows why, on the text.
-            if (controller.startInlineEditForSelection()) controller.swallowNextEnterKeyUp = true else StageTextToolbarKeys.explainReadOnly(controller)
+            if (!controller.startInlineEditForSelection()) StageTextToolbarKeys.explainReadOnly(controller)
         }
         .arrange(StudioActions.DeleteElements, hasSelection) { DocumentElementArrangeOps.deleteSelectedNodes(controller) }
         .arrange(StudioActions.CutElements, hasSelection) { DocumentElementArrangeOps.cutSelectedNodes(controller) }

@@ -1,10 +1,6 @@
 package dev.sebastiano.ciacola.inspector.element
 
-import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -21,11 +17,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
-@OptIn(InternalComposeUiApi::class)
-private fun keyDown(k: Key, meta: Boolean = false): KeyEvent =
-    KeyEvent(key = k, type = KeyEventType.KeyDown, isMetaPressed = meta)
-
-/** Edge-case tests for inspector interactions: single-axis nudges, absent marquee picks, key yielding, and all-builds resets. */
+/** Edge-case tests for inspector interactions: single-axis nudges, absent marquee picks, and all-builds resets. */
 class InspectorEdgeCasesTest {
 
     private fun controller(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
@@ -61,19 +53,6 @@ class InspectorEdgeCasesTest {
         val snap = StageNodeSnapshot(elementId = "a", kind = "Shape", label = "a", sceneIndex = 0, beatIndex = 0, stageBounds = Rect(0f, 0f, 100f, 100f))
         assertTrue(StageSelectionModel.resolveMarquee(Rect(10f, 10f, 10f, 90f), listOf(snap)).isEmpty())
         assertTrue(StageSelectionModel.resolveMarquee(Rect(10f, 10f, 90f, 10f), listOf(snap)).isEmpty())
-    }
-
-    @Test
-    fun stageKeysYieldArrowsAndCmdAToFocusedTextAndKeyboardCapturedSpecimens() {
-        val (store, c) = controller()
-        c.selectNode("a")
-        val before = node(store, "a").frame
-        assertFalse(c.handleKeyEvent(keyDown(Key.DirectionRight), externalInputActive = true))
-        assertFalse(c.handleKeyEvent(keyDown(Key.A, meta = true), externalInputActive = true))
-        assertEquals(before, node(store, "a").frame, "Arrows must reach the specimen, not nudge the node")
-        assertEquals(setOf("a"), c.selectedNodeIds, "Cmd+A must reach the specimen, not select all")
-        // Without external input the stage keeps its shortcuts.
-        assertTrue(c.handleKeyEvent(keyDown(Key.DirectionRight)))
     }
 
     @Test
@@ -288,7 +267,7 @@ class InspectorEdgeCasesTest {
         c.selectLocation("s1", 1)
         c.selectNode("late")
         c.selectLocation("s1", 0) // `late` is absent on Base.
-        assertFalse(c.handleKeyEvent(keyDown(Key.DirectionRight)), "Arrows must fall through to slide navigation")
+        assertFalse(c.canNudgeSelection(), "Arrows must fall through to slide navigation")
     }
 
     @Test
@@ -922,7 +901,7 @@ class InspectorEdgeCasesTest {
         // Stage bounds come from flow layout, and position operations are disabled / no-ops.
         assertEquals(240f, c.nodeStageBounds("row-item")?.left)
         assertFalse(c.nudgeSelectedNodes(10.0, 0.0), "Nudge must not write unused frame.x on flow child")
-        assertFalse(c.handleKeyEvent(keyDown(Key.DirectionRight)), "Arrows on flow child must not be swallowed")
+        assertFalse(c.canNudgeSelection(), "Arrows on flow child must not be swallowed")
         assertFalse(c.alignSelectedNodes(NodeAlignment.Left), "Align must ignore flow child")
         c.beginMultiDrag("row-item")
         assertTrue(c.dragPreviewNodeIds.isEmpty(), "Dragging a lone flow child must not start a fake preview")

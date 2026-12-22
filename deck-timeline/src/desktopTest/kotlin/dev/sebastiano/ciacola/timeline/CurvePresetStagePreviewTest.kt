@@ -157,7 +157,7 @@ class CurvePresetStagePreviewTest {
         controller.playPickedCurve(ref)
         val selection = controller.selection
 
-        assertTrue(handleTimelineShortcut(controller, Key.Escape, isCommandDown = false, isShiftDown = false, textInputHasFocus = false))
+        assertTrue(controller.cancelInnermost())
         assertNull(controller.stagePreview)
         assertEquals(selection, controller.selection, "the first Esc only stops the preview")
     }

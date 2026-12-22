@@ -1,12 +1,11 @@
 package dev.sebastiano.ciacola.timeline
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -18,9 +17,12 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
@@ -40,13 +42,16 @@ import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-@OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class)
+@OptIn(ExperimentalTestApi::class)
 class TimelineAnimateAuthoringTest {
 
     private fun magicMoveAndStaticDeck(): DeckDocument = DeckDocument(
@@ -308,7 +313,19 @@ class TimelineAnimateAuthoringTest {
 
         setContent {
             CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(360.dp, 720.dp)) {
+                Box(
+                    Modifier
+                        .size(360.dp, 720.dp)
+                        .then(rememberStudioShortcutHost(StudioKeymap(isMac = false)).resolverRootModifier)
+                        .timelineRootCommandBindings(
+                            controller = controller,
+                            keysEnabled = true,
+                            rootIsFocused = true,
+                            surface = TimelineSurface.Docked,
+                        )
+                        .focusable()
+                        .testTag("timeline-root"),
+                ) {
                     DocumentTimelineMotionInspector(controller = controller)
                 }
             }
@@ -318,19 +335,16 @@ class TimelineAnimateAuthoringTest {
         onNodeWithTag("ciacola-animate-animations-header", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-animate-add-button", useUnmergedTree = true).assertIsDisplayed()
 
-        // OS-aware key check on DocumentTimelineController.handleKeyEvent: Meta ignored on Linux.
-        assertFalse(
-            controller.handleKeyEvent(
-                KeyEvent(key = Key.C, type = KeyEventType.KeyDown, isMetaPressed = true, isShiftPressed = true),
-                osName = "Linux",
-            ),
-        )
-        assertTrue(
-            controller.handleKeyEvent(
-                KeyEvent(key = Key.C, type = KeyEventType.KeyDown, isCtrlPressed = true, isShiftPressed = true),
-                osName = "Linux",
-            ),
-        )
+        // Off macOS, copying builds is Ctrl+Shift+C; the same keys with Meta do nothing.
+        val root = onNodeWithTag("timeline-root")
+        root.requestFocus()
+        waitForIdle()
+        root.performKeyInput { withKeyDown(Key.MetaLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.C) } } }
+        waitForIdle()
+        assertNull(controller.copiedBuilds)
+        root.performKeyInput { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.C) } } }
+        waitForIdle()
+        assertEquals("wave", controller.copiedBuilds?.sourceNodeId)
     }
 
     private fun multiBeatMagicMoveDeck(): DeckDocument = DeckDocument(

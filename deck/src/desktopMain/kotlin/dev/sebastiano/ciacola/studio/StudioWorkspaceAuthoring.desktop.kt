@@ -348,15 +348,6 @@ fun StudioWorkspaceSyncEffects(
         DocumentElementArrangeOps.registerHostCallbacks(
             controller = el,
             callbacks = StageHostCallbacks(
-                isStageFocused = {
-                    workspace.isElementPickingEnabled &&
-                        !workspace.overviewOpen &&
-                        !workspace.themeSheetOpen &&
-                        !workspace.insightsSettingsOpen &&
-                        !workspace.chromeHasFocus &&
-                        workspace.isStageFocusedProvider() &&
-                        !workspace.isTextInputActiveProvider()
-                },
                 onAddAnimation = { nodeId -> workspace.openAddAnimationForNode(nodeId) },
                 onInsertSlide = { workspace.insertSlide() },
                 slideMenuEntries = { workspace.presentedSlideId?.let(workspace::slideMenuEntries).orEmpty() },

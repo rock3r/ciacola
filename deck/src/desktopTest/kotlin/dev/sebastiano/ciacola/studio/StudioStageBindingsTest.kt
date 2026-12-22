@@ -97,7 +97,6 @@ class StudioStageBindingsTest {
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
         waitForIdle()
         assertEquals(textNode.id, element.inlineEditingNodeId)
-        assertTrue(element.swallowNextEnterKeyUp, "the editor guards against the opening Enter's repeats")
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyUp))
         waitForIdle()
 

@@ -1,12 +1,8 @@
 package dev.sebastiano.ciacola.inspector.element
 
-import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -77,10 +73,6 @@ private fun frameOf(store: DeckDocumentStore, id: String, beat: Int = 0): FrameS
     return dev.sebastiano.ciacola.document.JsonMergePatch.resolveNodeAtBeat(node, beat).frame!!
 }
 
-@OptIn(InternalComposeUiApi::class)
-private fun key(k: Key, type: KeyEventType = KeyEventType.KeyDown, alt: Boolean = false, shift: Boolean = false, ctrl: Boolean = false, meta: Boolean = false): KeyEvent =
-    KeyEvent(key = k, type = type, isAltPressed = alt, isShiftPressed = shift, isCtrlPressed = ctrl, isMetaPressed = meta)
-
 class MultiSelectionArrangeTest {
 
     private fun controller(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
@@ -118,20 +110,14 @@ class MultiSelectionArrangeTest {
     }
 
     @Test
-    fun cmdASelectsTopLevelNodesPresentOnTheCurrentBeat() {
+    fun selectAllTakesTheTopLevelNodesPresentOnTheCurrentBeat() {
         val (_, c) = controller()
-        val isMac = DocumentElementArrangeOps.isMacOs()
-        val primarySelectAll = key(Key.A, ctrl = !isMac, meta = isMac)
-        assertTrue(c.handleKeyEvent(primarySelectAll))
+        assertTrue(c.selectAllOnCurrentSlide())
         assertEquals(setOf("a", "b", "c"), c.selectedNodeIds)
 
         c.selectLocation("s1", 1)
         assertTrue(c.selectAllOnCurrentSlide())
         assertEquals(setOf("a", "b", "c", "late"), c.selectedNodeIds)
-
-        c.textInputHasFocus = true
-        c.selectNode(null)
-        assertFalse(c.handleKeyEvent(primarySelectAll), "Cmd/Ctrl+A must stay with a focused text field")
     }
 
     @Test
@@ -157,40 +143,16 @@ class MultiSelectionArrangeTest {
     }
 
     @Test
-    fun arrowNudgesAreOneTenAndTwentyFivePixelsAndEachIsOneUndoStep() {
-        val (store, c) = controller()
-        c.selectNodes(setOf("a", "b"))
-
-        assertTrue(c.handleKeyEvent(key(Key.DirectionRight)))
-        assertEquals(101.0, frameOf(store, "a").x)
-        assertEquals(401.0, frameOf(store, "b").x)
-
-        assertTrue(c.handleKeyEvent(key(Key.DirectionRight, alt = true)))
-        assertEquals(111.0, frameOf(store, "a").x)
-
-        assertTrue(c.handleKeyEvent(key(Key.DirectionDown, shift = true)))
-        assertEquals(110.0, frameOf(store, "a").y)
-        assertEquals(310.0, frameOf(store, "b").y)
-
-        assertTrue(c.handleKeyEvent(key(Key.DirectionLeft, alt = true, shift = true)))
-        assertEquals(86.0, frameOf(store, "a").x)
-        assertEquals(386.0, frameOf(store, "b").x)
-
-        assertTrue(c.handleKeyEvent(key(Key.DirectionLeft, type = KeyEventType.KeyUp)), "Key-up is consumed so slides never advance")
-
-        store.undo()
-        assertEquals(111.0, frameOf(store, "a").x)
-        assertEquals(411.0, frameOf(store, "b").x, "Alt+Shift nudge of both nodes reverts in ONE undo step")
+    fun nudgeStepIsOneTenOrTwentyFiveAndNeedsASelection() {
         assertEquals(StageArrangeMath.NUDGE_SMALL, StageArrangeMath.nudgeStep(isAltPressed = false, isShiftPressed = false))
         assertEquals(StageArrangeMath.NUDGE_BIG, StageArrangeMath.nudgeStep(isAltPressed = true, isShiftPressed = false))
         assertEquals(StageArrangeMath.NUDGE_BIG, StageArrangeMath.nudgeStep(isAltPressed = false, isShiftPressed = true))
         assertEquals(StageArrangeMath.NUDGE_HUGE, StageArrangeMath.nudgeStep(isAltPressed = true, isShiftPressed = true))
 
-        c.textInputHasFocus = true
-        assertFalse(c.handleKeyEvent(key(Key.DirectionRight)), "Arrows belong to the focused text field")
-        c.textInputHasFocus = false
-        c.selectNode(null)
-        assertFalse(c.handleKeyEvent(key(Key.DirectionRight)), "Without a selection arrows stay with slide navigation")
+        val (_, c) = controller()
+        assertFalse(c.canNudgeSelection(), "Without a selection arrows stay with slide navigation")
+        c.selectNodes(setOf("a", "b"))
+        assertTrue(c.canNudgeSelection())
     }
 
     @Test

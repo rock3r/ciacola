@@ -28,7 +28,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
@@ -489,7 +488,7 @@ class InPlaceTextEditorTest {
     }
 
     @Test
-    fun windowBlurKeepsTheSessionAndClearsTheEnterGuard() = runComposeUiTest {
+    fun windowBlurKeepsTheSession() = runComposeUiTest {
         val controller = controller()
         var windowFocused by mutableStateOf(true)
         val stageFocus = FocusRequester()
@@ -500,19 +499,14 @@ class InPlaceTextEditorTest {
                 },
             ) {
                 CiacolaJewelTheme(isDark = true) {
-                    Box(
-                        Modifier
-                            .size(960.dp, 540.dp)
-                            .focusRequester(stageFocus)
-                            .focusable()
-                            .onKeyEvent { ev -> DocumentElementInspectorKeys.handleKeyEvent(controller, ev, allowInlineEnter = true) }
-                            .testTag("test-stage-root"),
-                    ) {
+                    Box(Modifier.size(960.dp, 540.dp)) {
                         DocumentStageDirectEditOverlay(
                             controller = controller,
                             stageScale = 0.5f,
                             onRestoreStageFocus = { runCatching { stageFocus.requestFocus() } },
-                        )
+                        ) {
+                            Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("test-stage-root"))
+                        }
                     }
                 }
             }
@@ -523,34 +517,13 @@ class InPlaceTextEditorTest {
         onNodeWithTag("test-stage-root").requestFocus()
         waitForIdle()
 
-        // An orphaned key-down (no key-up) leaves the Enter guard armed while the window has focus.
+        // The window loses focus before it sees the release of the Enter that opened the editor.
         onRoot().performKeyPress(KeyEvent(Key.Enter, KeyEventType.KeyDown))
         waitForIdle()
         assertEquals("s1:headline", controller.inlineEditingNodeId)
-        assertTrue(controller.swallowNextEnterKeyUp)
 
         windowFocused = false
         waitForIdle()
-        assertFalse(controller.swallowNextEnterKeyUp, "a window blur clears the guard")
         assertEquals("s1:headline", controller.inlineEditingNodeId, "switching apps keeps the session open")
-    }
-
-    @Test
-    fun overlayDisposeClearsTheEnterGuard() = runComposeUiTest {
-        val controller = controller()
-        var showOverlay by mutableStateOf(true)
-        setKeymapContent {
-            CiacolaJewelTheme(isDark = true) {
-                Box(Modifier.size(960.dp, 540.dp)) {
-                    if (showOverlay) DocumentStageDirectEditOverlay(controller = controller, stageScale = 0.5f)
-                }
-            }
-        }
-        waitForIdle()
-        runOnIdle { controller.swallowNextEnterKeyUp = true }
-        waitForIdle()
-        showOverlay = false
-        waitForIdle()
-        assertFalse(controller.swallowNextEnterKeyUp, "the overlay's dispose clears the guard")
     }
 }

@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
@@ -135,7 +134,7 @@ class AnimateInspectorDragEscapeTest {
         assertNotEquals(f.initial, f.store.document, "the drag edits before Esc")
 
         runOnIdle {
-            assertTrue(handleTimelineShortcut(f.controller, Key.Escape, isCommandDown = false, isShiftDown = false, textInputHasFocus = false))
+            assertTrue(f.controller.cancelInnermost())
         }
         waitForIdle()
         assertEquals(f.initial, f.store.document, "Esc puts the document back as it was at the press")
