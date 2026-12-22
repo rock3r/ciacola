@@ -7,7 +7,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -24,13 +23,9 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.overlay.EaselOverlay
 import dev.bnorm.storyboard.easel.overlay.OverlayNavigation
 import dev.bnorm.storyboard.easel.overview.EaselOverview
-import dev.bnorm.storyboard.easel.overview.LocalOverviewChromeStyle
 import dev.bnorm.storyboard.easel.overview.OverviewVisibility
-import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.SlideReviewWindow
-import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
-import dev.sebastiano.ciacola.studio.rememberStudioOverviewChromeStyle
 import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import dev.sebastiano.ciacola.ui.shortcut.StudioShortcutRoot
@@ -50,7 +45,6 @@ internal fun ApplicationScope.QaStudioWindows(
     options: QaStudioLaunchOptions,
     refs: QaStudioHostRefs,
     animatic: Animatic,
-    committedOverviewDoc: () -> DeckDocument,
     fullDecorator: ContentDecorator,
     overviewStoryboard: Storyboard,
     overviewVisibility: OverviewVisibility,
@@ -73,21 +67,12 @@ internal fun ApplicationScope.QaStudioWindows(
                 if (storyWindowRef.compareAndSet(null, window)) {
                     readyLatch.countDown()
                 }
-                val committedOverviewSlides = remember(committedOverviewDoc()) {
-                    committedOverviewDoc().slides.filterNot { it.skipped }
-                }
-                val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc().slides)
-                CompositionLocalProvider(
-                    LocalOverviewOpen provides overviewVisibility.isVisible,
-                    LocalOverviewChromeStyle provides rememberStudioOverviewChromeStyle(),
-                    *overviewProviders.localValues(),
-                ) {
+                CompositionLocalProvider(LocalOverviewOpen provides overviewVisibility.isVisible) {
                     StudioShortcutRoot(rememberStudioShortcutHost(keymap)) {
                         fullDecorator.decorate {
                             EaselOverview(
                                 animatic = animatic,
                                 visibility = overviewVisibility,
-                                slideTitle = overviewProviders.titleProvider,
                                 previewStoryboard = overviewStoryboard,
                             ) {
                                 if (includeOverlayNavigation) {

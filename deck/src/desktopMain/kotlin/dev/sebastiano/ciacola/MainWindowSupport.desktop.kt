@@ -494,6 +494,71 @@ internal fun ApplicationScope.MainDesktopEaselHost(
     onRegisterExportActions: (DesktopExportActions) -> Unit,
     deckErrorAgentHandoff: DeckErrorAgentHandoff,
 ) {
+    StudioWindowsHost(
+        studioWorkspace = studioWorkspace,
+        isDarkTheme = isDarkTheme,
+        ambientLoopsPaused = ambientLoopsPaused,
+        textInputTracker = textInputTracker,
+        stageDragPreview = stageDragPreview,
+        stageInspectionRegistry = stageInspectionRegistry,
+        stageInteractiveRegistry = stageInteractiveRegistry,
+        overviewProviders = overviewProviders,
+        hostTheme = hostTheme,
+        deckErrorAgentHandoff = deckErrorAgentHandoff,
+    ) {
+        val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
+        DesktopEasel(
+            animatic = animatic,
+            windows = decoratedWindows,
+            onCloseRequest = onCloseRequest,
+            overviewStoryboard = renderPipelines.overviewStoryboard,
+            overview = studioWorkspace.overview,
+            pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
+            videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
+            holdDurationForState = renderPipelines.videoHoldDurationForState,
+            onRegisterExportActions = onRegisterExportActions,
+            exportObserver = ExportLogObserver,
+            menuBar = { easel ->
+                val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
+                StudioMenus(studioWorkspace, studioCommands, sections)
+            },
+            fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
+            windowHost = { onClose, state, title, content ->
+                SideEffect { windowMinimizedHolder[0] = state.isMinimized }
+                // One shortcut host per window: every key goes through the keymap (#329).
+                val shortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
+                CiacolaJewelWindow(
+                    onCloseRequest = onClose,
+                    state = state,
+                    title = title,
+                ) {
+                    MarkWindowShown(window)
+                    StudioShortcutRoot(shortcutHost) { content() }
+                }
+            },
+        )
+    }
+}
+
+/**
+ * What every Studio window needs from above it: the held-key tracker, the values that the windows
+ * share, and the Studio theme. The app and the QA Studio application both put all their windows in
+ * [content], so a value added here reaches both.
+ */
+@Composable
+internal fun StudioWindowsHost(
+    studioWorkspace: StudioWorkspaceController,
+    isDarkTheme: Boolean,
+    ambientLoopsPaused: Boolean,
+    textInputTracker: AuthoringTextInputFocusTracker,
+    stageDragPreview: StageDragPreview,
+    stageInspectionRegistry: StageInspectionRegistry,
+    stageInteractiveRegistry: StageInteractiveRegistry,
+    overviewProviders: OverviewSlideProviders,
+    hostTheme: DeckTheme,
+    deckErrorAgentHandoff: DeckErrorAgentHandoff,
+    content: @Composable () -> Unit,
+) {
     TrackWindowFocusForKeyPresses(studioWorkspace.keyPresses)
     CompositionLocalProvider(
         // One for all windows: a key held in one window can repeat in another.
@@ -514,39 +579,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
         *overviewProviders.localValues(),
         *studioWorkspace.overviewSlideOperationValues(),
     ) {
-        StudioHostTheme(isDark = isDarkTheme, hostTheme = hostTheme) {
-            val windowMinimizedHolder = renderPipelines.windowMinimizedHolder
-            DesktopEasel(
-                animatic = animatic,
-                windows = decoratedWindows,
-                onCloseRequest = onCloseRequest,
-                overviewStoryboard = renderPipelines.overviewStoryboard,
-                overview = studioWorkspace.overview,
-                pdfExportStoryboardProvider = renderPipelines.pdfExportStoryboardProvider,
-                videoExportStoryboardProvider = renderPipelines.videoExportStoryboardProvider,
-                holdDurationForState = renderPipelines.videoHoldDurationForState,
-                onRegisterExportActions = onRegisterExportActions,
-                exportObserver = ExportLogObserver,
-                menuBar = { easel ->
-                    val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
-                    StudioMenus(studioWorkspace, studioCommands, sections)
-                },
-                fullscreenShortcut = studioWorkspace.keymap.keyShortcut(StudioActions.Fullscreen),
-                windowHost = { onClose, state, title, content ->
-                    SideEffect { windowMinimizedHolder[0] = state.isMinimized }
-                    // One shortcut host per window: every key goes through the keymap (#329).
-                    val shortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
-                    CiacolaJewelWindow(
-                        onCloseRequest = onClose,
-                        state = state,
-                        title = title,
-                    ) {
-                        MarkWindowShown(window)
-                        StudioShortcutRoot(shortcutHost) { content() }
-                    }
-                },
-            )
-        }
+        StudioHostTheme(isDark = isDarkTheme, hostTheme = hostTheme, content = content)
     }
 }
 

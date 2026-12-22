@@ -4,7 +4,6 @@ package dev.sebastiano.ciacola.qa
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
@@ -29,6 +28,7 @@ import dev.sebastiano.ciacola.CommittedWindowRef
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.DeckTextRendererProvider
+import dev.sebastiano.ciacola.StudioWindowsHost
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.discoverEntries
@@ -41,9 +41,7 @@ import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
-import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
-import dev.sebastiano.ciacola.inspector.LocalStageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.StageDragPreview
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInteractiveRegistry
@@ -61,10 +59,10 @@ import dev.sebastiano.ciacola.rememberLatestProvider
 import dev.sebastiano.ciacola.rememberMainPresenterWindow
 import dev.sebastiano.ciacola.rememberMainTimelineWindow
 import dev.sebastiano.ciacola.rememberStoryShortcutBindings
-import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
+import dev.sebastiano.ciacola.studio.ReviewQueueDeckErrorAgentHandoff
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
@@ -79,10 +77,10 @@ import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
 import dev.sebastiano.ciacola.studio.handleIssueSendToReview
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
-import dev.sebastiano.ciacola.studio.overviewSlideOperationValues
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
 import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
+import dev.sebastiano.ciacola.studio.rememberOverviewSlideProviders
 import dev.sebastiano.ciacola.studio.presentedDocumentSlideIndex
 import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
@@ -93,14 +91,10 @@ import dev.sebastiano.ciacola.studio.storyboardDirForDeck
 import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.warmup.presentationWarmUpSceneKey
 import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
-import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
-import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
-import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
-import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.LocalStudioReducedMotion
 import dev.sebastiano.ciacola.ui.StudioMotion
@@ -647,43 +641,45 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                     slideReviewWindow.decorator
             }
 
+            val committedOverviewSlides = remember(committedOverviewDoc) { committedOverviewDoc.slides.filterNot { it.skipped } }
+            val overviewProviders = rememberOverviewSlideProviders(committedOverviewSlides, committedOverviewDoc.slides)
+            val deckErrorAgentHandoff = remember(reviewStore, store) {
+                ReviewQueueDeckErrorAgentHandoff(reviewStore, documentProvider = { store.document })
+            }
+
             DeckTextRendererProvider(DefaultMagicTextV2Renderer) {
                 CompositionLocalProvider(
-                    LocalAuthoringTextInputTracker provides textInputTracker,
-                    // As in the app: the Story window's focus regions scope the playhead keys.
-                    LocalStudioFocusRegionTracker provides studioWorkspace.focusRegions,
-                    // As in the app: fields holding typed text register here (leaving the deck, Undo, Redo).
-                    LocalPendingTextEdits provides studioWorkspace.pendingTextEdits,
-                    LocalStageInteractiveRegistry provides stageInteractiveRegistry,
-                    // As in the app: every window under the Studio shell (the warm-up window included) sees it.
-                    LocalStageInspectionRegistry provides stageInspectionRegistry,
-                    LocalStageDragPreview provides stageDragPreview,
-                    LocalReviewAgentRequester provides studioWorkspace.reviewAgentRequester,
                     // As in the app: windows turn this into their motion values. The plain test windows
                     // have no window root of their own, so the motion values are provided here too.
                     LocalStudioReducedMotion provides reducedMotion,
                     LocalStudioMotion provides StudioMotion.values(reducedMotion),
-                    // As in the app: the Overview's slide menu and drag to reorder.
-                    *studioWorkspace.overviewSlideOperationValues(),
                 ) {
-                    CiacolaJewelTheme(isDark = activePreset == DeckThemePreset.StageDark) {
-                        DeckHostTheme(hostTheme) {
-                            QaStudioWindows(
-                                options = options,
-                                refs = refs,
-                                animatic = animatic,
-                                committedOverviewDoc = { committedOverviewDoc },
-                                fullDecorator = fullDecorator,
-                                overviewStoryboard = overviewStoryboard,
-                                // As in the app: the App Bar button, the menu and the keymap open this one.
-                                overviewVisibility = studioWorkspace.overview,
-                                studioWindow = studioWindow,
-                                slideReviewWindow = slideReviewWindow,
-                                presenterWindow = presenterWindow,
-                                sideWindows = listOf(themeWindow, lintWindow),
-                                keymap = studioWorkspace.keymap,
-                            )
-                        }
+                    StudioWindowsHost(
+                        studioWorkspace = studioWorkspace,
+                        isDarkTheme = activePreset == DeckThemePreset.StageDark,
+                        ambientLoopsPaused = false,
+                        textInputTracker = textInputTracker,
+                        stageDragPreview = stageDragPreview,
+                        stageInspectionRegistry = stageInspectionRegistry,
+                        stageInteractiveRegistry = stageInteractiveRegistry,
+                        overviewProviders = overviewProviders,
+                        hostTheme = hostTheme,
+                        deckErrorAgentHandoff = deckErrorAgentHandoff,
+                    ) {
+                        QaStudioWindows(
+                            options = options,
+                            refs = refs,
+                            animatic = animatic,
+                            fullDecorator = fullDecorator,
+                            overviewStoryboard = overviewStoryboard,
+                            // As in the app: the App Bar button, the menu and the keymap open this one.
+                            overviewVisibility = studioWorkspace.overview,
+                            studioWindow = studioWindow,
+                            slideReviewWindow = slideReviewWindow,
+                            presenterWindow = presenterWindow,
+                            sideWindows = listOf(themeWindow, lintWindow),
+                            keymap = studioWorkspace.keymap,
+                        )
                     }
                 }
             }
