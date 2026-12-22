@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.ui.shortcut.LocalStudioFocusRegionTracker
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -23,6 +24,8 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.plus
+import dev.sebastiano.ciacola.BindStudioRootCallbacks
+import dev.sebastiano.ciacola.CommittedWindowRef
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.DeckTextRendererProvider
@@ -45,52 +48,55 @@ import dev.sebastiano.ciacola.inspector.StageDragPreview
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.StageInteractiveRegistry
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.design.rememberDocumentThemeInspectorWindow
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.lint.rememberDocumentDeckLintWindow
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
+import dev.sebastiano.ciacola.isStudioTextInputActive
 import dev.sebastiano.ciacola.presenter.PresenterWindow
-import dev.sebastiano.ciacola.presenter.rememberPresenterWindow
+import dev.sebastiano.ciacola.rememberDirectEditStageDecorator
+import dev.sebastiano.ciacola.rememberLatestProvider
+import dev.sebastiano.ciacola.rememberMainPresenterWindow
+import dev.sebastiano.ciacola.rememberMainTimelineWindow
+import dev.sebastiano.ciacola.rememberStoryShortcutBindings
 import dev.sebastiano.ciacola.review.LocalReviewAgentRequester
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
-import dev.sebastiano.ciacola.studio.DocumentSpeakerNotesMemo
 import dev.sebastiano.ciacola.studio.StudioAppBarHost
-import dev.sebastiano.ciacola.studio.StudioBottomDockTabs
-import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockBody
-import dev.sebastiano.ciacola.studio.StudioBottomIssuesDockHeaderTrailing
 import dev.sebastiano.ciacola.studio.StudioIssuesDock
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.studio.StudioThemeSheet
-import dev.sebastiano.ciacola.studio.StudioUnifiedInspectorPane
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
 import dev.sebastiano.ciacola.studio.StudioWorkspaceSyncEffects
 import dev.sebastiano.ciacola.studio.TimelineAnimaticSyncEffects
 import dev.sebastiano.ciacola.studio.buildPerThumbnailOverviewStoryboard
+import dev.sebastiano.ciacola.studio.closeStudioAuthoringChrome
 import dev.sebastiano.ciacola.studio.formatStudioBreadcrumb
+import dev.sebastiano.ciacola.studio.handleIssueSendToReview
 import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
+import dev.sebastiano.ciacola.studio.overviewSlideOperationValues
 import dev.sebastiano.ciacola.studio.persistActiveDeckId
 import dev.sebastiano.ciacola.studio.persistInspectorWidthDp
+import dev.sebastiano.ciacola.studio.prepareToLeaveDeck
+import dev.sebastiano.ciacola.studio.presentedDocumentSlideIndex
 import dev.sebastiano.ciacola.studio.presentedLocation
 import dev.sebastiano.ciacola.studio.rememberDeckMenuWindow
 import dev.sebastiano.ciacola.studio.rememberDocumentSyncGateWindow
 import dev.sebastiano.ciacola.studio.rememberStudioShellWindow
-import dev.sebastiano.ciacola.studio.saveSpeakerNote
-import dev.sebastiano.ciacola.studio.stagePressTakesKeyboard
+import dev.sebastiano.ciacola.studio.selectLintIssueOnStage
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
 import dev.sebastiano.ciacola.studio.studioCommandBindings
-import dev.sebastiano.ciacola.studio.studioStageBindings
 import dev.sebastiano.ciacola.studio.warmup.presentationWarmUpSceneKey
 import dev.sebastiano.ciacola.studio.warmup.rememberPresentationWarmUp
-import dev.sebastiano.ciacola.studio.wireAskAgent
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
-import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
-import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.LocalPendingTextEdits
@@ -98,7 +104,6 @@ import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
 import dev.sebastiano.ciacola.ui.LocalStudioReducedMotion
 import dev.sebastiano.ciacola.ui.StudioMotion
-import dev.sebastiano.ciacola.ui.shortcut.rememberStudioShortcutHost
 import java.nio.file.Files
 
 /**
@@ -245,6 +250,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                     elementController = elementController,
                     themeController = themeController,
                     lintController = lintController,
+                    keyboardController = keyboardController,
                     initialInspectorWidthDp = loadPersistedInspectorWidthDp(storyboardDir),
                 ).apply {
                     val resolvedInitialMode = initialMode
@@ -261,6 +267,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                     newThemeController = themeController,
                     newLintController = lintController,
                     newSyncController = syncController,
+                    newKeyboardController = keyboardController,
                 )
                 ws.onInspectorWidthPersisted = { widthDp ->
                     persistInspectorWidthDp(storyboardDir, widthDp)
@@ -297,24 +304,17 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
             }
 
             val overlayAnimaticRef = remember { arrayOfNulls<Animatic>(1) }
-            val directEditStageDecorator = remember(
-                elementController,
-                timelineController,
-                lintController,
-                studioWorkspace,
-                reviewStageCoordinator,
-            ) {
-                qaDirectEditStageDecorator(
-                    store = store,
-                    elementController = elementController,
-                    timelineController = timelineController,
-                    lintController = lintController,
-                    studioWorkspace = studioWorkspace,
-                    reviewStageCoordinator = reviewStageCoordinator,
-                    overlayAnimaticRef = overlayAnimaticRef,
-                    appScope = appScope,
-                )
-            }
+            val directEditStageDecorator = rememberDirectEditStageDecorator(
+                store = store,
+                elementController = elementController,
+                timelineController = timelineController,
+                lintController = lintController,
+                studioWorkspace = studioWorkspace,
+                reviewStageCoordinator = reviewStageCoordinator,
+                keyboardController = keyboardController,
+                animaticRef = overlayAnimaticRef,
+                appScope = appScope,
+            )
 
             val combinedStageDecorator = remember(
                 stageInspectionRegistry,
@@ -405,14 +405,15 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 pendingSlideJump = studioWorkspace.pendingSlideJump,
             )
 
-            var studioWindowHolder by remember { mutableStateOf<DocumentTimelineWindow?>(null) }
             var presenterWinHolder by remember { mutableStateOf<PresenterWindow?>(null) }
 
             fun switchToDeck(target: DeckEntry) {
                 if (target.id == activeDeckId) return
-                elementController.cancelInlineTextEdit()
+                // As in the app: typed text is saved before the deck changes, never dropped.
+                prepareToLeaveDeck(studioWorkspace, elementController, presenterWinHolder?.controller)
                 elementController.selectNode(null)
                 timelineController.clearSelection()
+                keyboardController.exitInteractive()
                 reviewStageCoordinator.dismissActivePopups()
                 persistActiveDeckId(storyboardDir, target.id)
                 activeDeckHolder.set(target)
@@ -420,40 +421,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
             }
             deckSwitcherRef.set(::switchToDeck)
 
-            val isAnyTextInputActive = {
-                textInputTracker.hasFocusedTextInput ||
-                    elementController.textInputHasFocus ||
-                    elementController.inlineEditingNodeId != null ||
-                    reviewStageCoordinator.pendingSelection != null ||
-                    reviewStageCoordinator.selectedPinCommentId != null ||
-                    presenterWinHolder?.controller?.jumpDialogOpen == true ||
-                    presenterWinHolder?.controller?.isEditingNotes == true
-            }
-            studioWorkspace.isTextInputActiveProvider = isAnyTextInputActive
-            studioWorkspace.onTogglePresenter = {
-                presenterWinHolder?.let { it.visible = !it.visible }
-            }
-            studioWorkspace.onToggleDetachedTimeline = {
-                studioWindowHolder?.let { tw ->
-                    val next = !tw.detachedWindowVisible
-                    if (next) tw.dockedInStoryWindow = false
-                    tw.detachedWindowVisible = next
-                }
-            }
-            studioWorkspace.onSelectDeckByIndex = { idx ->
-                DeckCatalog.discoverEntries(decksDir).getOrNull(idx)?.let(::switchToDeck)
-            }
-            studioWorkspace.isStageFocusedProvider = { reviewStageCoordinator.stageHasFocus }
-            studioWorkspace.isStageOverlayFocusedProvider = { reviewStageCoordinator.stageOverlayHasFocus }
-            // As in the app (wireReviewAndWorkspaceCallbacks): a stage press takes the keyboard back.
-            reviewStageCoordinator.claimFocusOnPressProvider = {
-                stagePressTakesKeyboard(studioWorkspace, reviewStageCoordinator)
-            }
-            // As in the app: "Ask Agent…" (stage selection, timeline bar or beat tick) opens the review composer.
-            wireAskAgent(studioWorkspace, reviewStageCoordinator, appScope) { animatic }
-            studioWorkspace.inlineEditBlockedProvider = {
-                studioWorkspace.themeSheetOpen || reviewStageCoordinator.inspectModeEnabled ||
-                    reviewStageCoordinator.pendingSelection != null || reviewStageCoordinator.selectedPinCommentId != null
+            val isAnyTextInputActive = rememberLatestProvider {
+                isStudioTextInputActive(textInputTracker, elementController, reviewStageCoordinator, presenterWinHolder?.controller)
             }
 
             val activeNonSkipped = remember(store.document) {
@@ -463,8 +432,6 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
             val activeSlideIdForSync = activeNonSkipped.getOrNull(activeSceneIndex)?.id
             val isPresenterVisibleProvider = remember { { presenterWinHolder?.visible == true } }
             studioWorkspace.isPresenterVisibleProvider = isPresenterVisibleProvider
-            // As in Main: only a stage in front of an audience hides agent feedback.
-            reviewStageCoordinator.isAudiencePresentingProvider = studioWorkspace.stageShownToAudienceProvider
             StudioWorkspaceSyncEffects(
                 workspace = studioWorkspace,
                 activeSlideId = activeSlideIdForSync,
@@ -473,19 +440,6 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 activeSceneIndex = activeSceneIndex,
                 lintResumeScope = appScope,
             )
-            reviewStageCoordinator.offStageNodeIdsProvider = { stageInspectionRegistry.offStageIds }
-            reviewStageCoordinator.fallbackNodeIdResolver = { stagePoint, dragRect ->
-                stageInspectionRegistry.nodes.values
-                    .filter { snap ->
-                        snap.elementId !in stageInspectionRegistry.offStageIds &&
-                            snap.effectiveAlpha > 0.01f &&
-                            snap.stageBounds.width > 0f &&
-                            snap.stageBounds.height > 0f &&
-                            if (dragRect != null) snap.stageBounds.overlaps(dragRect) else snap.stageBounds.contains(stagePoint)
-                    }
-                    .minByOrNull { it.stageBounds.width * it.stageBounds.height }
-                    ?.elementId
-            }
             val resolvedDeckFilePath = remember(deckSource) {
                 when (deckSource) {
                     is DeckSource.File -> deckSource.file.toAbsolutePath().normalize().toString()
@@ -497,137 +451,77 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
 
             val hostTheme = remember(activePreset) { DeckThemes.forPreset(activePreset) }
 
-            fun closeAuthoringChrome() {
-                studioWindowHolder?.let {
-                    it.dockedInStoryWindow = false
-                    it.detachedWindowVisible = false
-                }
-                elementController.cancelInlineTextEdit()
-                elementController.selectNode(null)
-                reviewStageCoordinator.inspectModeEnabled = false
-                reviewStageCoordinator.dismissActivePopups()
+            val sendIssueToReview: (DocumentLintIssue, Boolean) -> Unit = { issue, editBeforeSending ->
+                handleIssueSendToReview(
+                    issue = issue,
+                    editBeforeSending = editBeforeSending,
+                    workspace = studioWorkspace,
+                    animatic = animatic,
+                    reviewStore = reviewStore,
+                    reviewStageCoordinator = reviewStageCoordinator,
+                    specimens = activeSpecimens,
+                    assetsRootDir = resolvedAssetsRootDir,
+                    fontsDir = null,
+                    deckId = activeDeck.id,
+                    deckFilePath = resolvedDeckFilePath,
+                    scope = appScope,
+                )
             }
 
-            // As in production (#329): Studio's commands are keymap bindings in each window.
-            val studioCommandKeys = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) }
-            val storyShortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
-            val timelineShortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
-            val presenterShortcutHost = rememberStudioShortcutHost(studioWorkspace.keymap)
-            val speakerNotesMemo = remember(store) { DocumentSpeakerNotesMemo() }
-            val presenterWindow = rememberPresenterWindow(
+            // The windows and their keys come from the app's own functions (QaStudioWiringTest).
+            val studioWindow = rememberMainTimelineWindow(
+                studioWorkspace = studioWorkspace,
+                timelineController = timelineController,
+                lintController = lintController,
+                currentPreset = activePreset,
+                isAnyTextInputActive = isAnyTextInputActive,
+                reviewStageCoordinator = reviewStageCoordinator,
+                onGoToSlide = { presenterWinHolder?.controller?.openJumpDialog() },
                 animatic = animatic,
-                speakerNotesProvider = { speakerNotesMemo.notesFor(store.document) },
-                documentProvider = { store.document },
-                deckTitleProvider = { activeDeck.title },
-                onSaveSpeakerNote = if (store.isReadOnly) {
-                    null
-                } else {
-                    { slideId, beatIndex, note -> saveSpeakerNote(store, slideId, beatIndex, note) }
-                },
+                appScope = appScope,
+                onSendToReview = sendIssueToReview,
+            ).also(timelineWindowRef::set)
+            // The app always starts docked and collapsed. A test can ask for another start, set once.
+            remember(studioWindow) {
+                studioWindow.dockedInStoryWindow = timelineDocked
+                studioWindow.detachedWindowVisible = timelineDetached
+                studioWindow.timelineExpanded = timelineExpanded
+                studioWindow
+            }
+
+            val presenterWindow = rememberMainPresenterWindow(
+                animatic = animatic,
+                store = store,
+                activeDeck = activeDeck,
+                currentPreset = activePreset,
+                studioWorkspace = studioWorkspace,
+                elementController = elementController,
+                reviewStageCoordinator = reviewStageCoordinator,
+                keyboardController = keyboardController,
+                textInputTracker = textInputTracker,
+                timelineWindow = studioWindow,
+                presenterWindowProvider = { presenterWinHolder },
                 previewStoryboardProvider = { presenterCurrentStoryboard },
                 nextPreviewStoryboardProvider = { presenterNextStoryboard },
-                currentPresetProvider = { activePreset },
-                isStudioOpenProvider = { studioWorkspace.hasExpandedAuthoringTools },
-                isStageAuthoringChromeOpenProvider = { studioWorkspace.isAnyAuthoringToolOpen },
-                isInspectOpenProvider = { reviewStageCoordinator.inspectModeEnabled },
-                // The same keymap-backed labels as the app (Main.kt), never hand-written shortcuts.
-                openAuthoringToolsProvider = { studioWorkspace.openAuthoringToolLabels(reviewStageCoordinator.inspectModeEnabled) },
-                onEnterCleanShowMode = {
-                    closeAuthoringChrome()
-                    studioWorkspace.markPresentMode()
-                },
-                isExternalTextInputActiveProvider = {
-                    textInputTracker.hasFocusedTextInput ||
-                        elementController.textInputHasFocus ||
-                        elementController.inlineEditingNodeId != null ||
-                        reviewStageCoordinator.pendingSelection != null ||
-                        reviewStageCoordinator.selectedPinCommentId != null
-                },
-                onRestoreStageFocus = {
-                    runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }.isSuccess
-                },
-                commandBindings = studioCommandKeys,
-            ).also {
-                presenterWinHolder = it
-                presenterWindowRef.set(it)
-            }
+            ).also(presenterWindowRef::set)
+            SideEffect { presenterWinHolder = presenterWindow }
 
-            val latestActivePreset by androidx.compose.runtime.rememberUpdatedState(activePreset)
-            val hoistedTrailingPane: @Composable () -> Unit = remember(studioWorkspace, animatic, appScope) {
-                {
-                    CiacolaJewelTheme(isDark = latestActivePreset == DeckThemePreset.StageDark) {
-                        StudioUnifiedInspectorPane(
-                            workspace = studioWorkspace,
-                            animatic = animatic,
-                            scope = appScope,
-                        )
-                    }
-                }
-            }
-            // As in the app: the tabs stay in the header band when the dock collapses (#152).
-            val bottomDockTabs: @Composable () -> Unit = remember(studioWorkspace, lintController) { { StudioBottomDockTabs(studioWorkspace, lintController) } }
+            // The side windows that F7 and F8 open in Present, as in the app but without Insights.
+            val isDarkProvider = { activePreset == DeckThemePreset.StageDark }
+            val themeWindow = rememberDocumentThemeInspectorWindow(controller = themeController, isDarkProvider = isDarkProvider)
+            val lintWindow = rememberDocumentDeckLintWindow(
+                controller = lintController,
+                isDarkProvider = isDarkProvider,
+                currentSlideIndexProvider = {
+                    animatic.presentedDocumentSlideIndex(store.document, activeNonSkipped) ?: animatic.presentedLocation().first
+                },
+                onJumpToIssue = { issue -> selectLintIssueOnStage(issue, animatic, studioWorkspace, store.document, appScope) },
+                commandBindings = remember(studioWorkspace) { Modifier.studioCommandBindings(studioWorkspace) },
+                onSendToReview = sendIssueToReview,
+                onRestoreStageFocus = { runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() } },
+            )
 
-            val studioWindow = rememberDocumentTimelineWindow(
-                controller = timelineController,
-                currentPresetProvider = { activePreset },
-                suppressShortcutsProvider = isAnyTextInputActive,
-                onReturnFocusToStage = {
-                    runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }
-                },
-                trailingPane = hoistedTrailingPane,
-                leadingToolbarContent = null,
-                commandBindings = studioCommandKeys,
-                initialDocked = timelineDocked,
-                initialExpanded = timelineExpanded,
-                bottomDockHeaderLeading = bottomDockTabs,
-                bottomDockHeaderTrailing = if (studioWorkspace.issuesDockOpen) {
-                    { StudioBottomIssuesDockHeaderTrailing(studioWorkspace) }
-                } else {
-                    null
-                },
-                alternateBottomContent = if (studioWorkspace.issuesDockOpen) {
-                    {
-                        StudioBottomIssuesDockBody(
-                            workspace = studioWorkspace,
-                            animatic = animatic,
-                            scope = appScope,
-                            onSendToReview = { issue, editBeforeSending ->
-                                dev.sebastiano.ciacola.studio.handleIssueSendToReview(
-                                    issue = issue,
-                                    editBeforeSending = editBeforeSending,
-                                    workspace = studioWorkspace,
-                                    animatic = animatic,
-                                    reviewStore = reviewStore,
-                                    reviewStageCoordinator = reviewStageCoordinator,
-                                    specimens = activeSpecimens,
-                                    assetsRootDir = resolvedAssetsRootDir,
-                                    fontsDir = null,
-                                    deckId = activeDeck.id,
-                                    deckFilePath = resolvedDeckFilePath,
-                                    scope = appScope,
-                                )
-                            },
-                        )
-                    }
-                } else {
-                    null
-                },
-                showStudioChrome = studioWorkspace.isAppBarActive,
-            ).also { tw ->
-                if (studioWindowHolder == null) {
-                    tw.dockedInStoryWindow = timelineDocked
-                    tw.detachedWindowVisible = timelineDetached
-                    tw.timelineExpanded = timelineExpanded
-                }
-                studioWindowHolder = tw
-                studioWorkspace.timelineWindow = tw
-                timelineWindowRef.set(tw)
-                // As the app does: the timeline's focus recovery leaves focused Studio chrome alone.
-                tw.suppressFocusRecoveryProvider = { isAnyTextInputActive() || studioWorkspace.chromeHasFocus }
-            }
-
-            var reviewWinHolder by remember { mutableStateOf<SlideReviewWindow?>(null) }
-            val prevReviewVisible = reviewWinHolder?.visible == true
+            val committedReviewWindow = remember { CommittedWindowRef<SlideReviewWindow>() }
             val slideReviewWindow = rememberSlideReviewWindow(
                 animatic = animatic,
                 store = reviewStore,
@@ -639,25 +533,29 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 deckFilePathProvider = { resolvedDeckFilePath },
                 slideIdProvider = { idx -> activeNonSkipped.getOrNull(idx)?.id },
             ).also {
-                if (reviewWinHolder != null && reviewWinHolder !== it) {
-                    it.visible = prevReviewVisible
-                }
-                reviewWinHolder = it
+                committedReviewWindow.carryVisibilityTo(it)
                 reviewWindowRef.set(it)
             }
+            SideEffect { committedReviewWindow.current = slideReviewWindow }
 
             val restoreStageFocus: () -> Unit = {
                 runCatching { reviewStageCoordinator.stageFocusRequester.requestFocus() }
             }
-            studioWorkspace.setReviewInspectMode = { enabled ->
-                reviewStageCoordinator.inspectModeEnabled = enabled
-                if (enabled) reviewStageCoordinator.showStageBadges = true else reviewStageCoordinator.dismissActivePopups()
-            }
-            studioWorkspace.onToggleReviewInspect = studioWorkspace::toggleReviewMode
-            reviewStageCoordinator.keyboardToggleOverride = studioWorkspace::toggleReviewMode
-            studioWorkspace.onOpenReviewPanel = { reviewWinHolder?.visible = true }
-            studioWorkspace.onEnterCleanShowMode = ::closeAuthoringChrome
-            studioWorkspace.onRestoreStageFocus = restoreStageFocus
+            BindStudioRootCallbacks(
+                studioWorkspace = studioWorkspace,
+                reviewStageCoordinator = reviewStageCoordinator,
+                stageInspectionRegistry = stageInspectionRegistry,
+                reviewWindowRef = committedReviewWindow,
+                themeWindow = themeWindow,
+                lintWindow = lintWindow,
+                presenterWindowProvider = { presenterWinHolder },
+                isAnyTextInputActive = isAnyTextInputActive,
+                documentRevision = { store.revision },
+                onSelectDeckByIndex = { idx -> DeckCatalog.discoverEntries(decksDir).getOrNull(idx)?.let(::switchToDeck) },
+                closeAuthoringChrome = { closeStudioAuthoringChrome(studioWindow, elementController, reviewStageCoordinator) },
+                restoreStageFocus = restoreStageFocus,
+                appScope = appScope,
+            )
 
             val activeSlide = activeNonSkipped.getOrNull(activeSceneIndex)
             val breadcrumb = formatStudioBreadcrumb(
@@ -675,7 +573,9 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                         breadcrumb = breadcrumb,
                         presenterOpen = presenterWindow.visible,
                         onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
+                        onOpenQuickJump = { presenterWinHolder?.controller?.openJumpDialog() },
                         reviewStore = reviewStore,
+                        onOpenReviewPanel = { committedReviewWindow.current?.visible = true },
                         deckSwitcher = {
                             DeckSwitcherDropdown(
                                 activeDeck = activeDeck,
@@ -696,29 +596,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 issuesDock = if (studioWindow.dockedInStoryWindow) {
                     null
                 } else {
-                    {
-                        StudioIssuesDock(
-                            workspace = studioWorkspace,
-                            animatic = animatic,
-                            scope = appScope,
-                            onSendToReview = { issue, editBeforeSending ->
-                                dev.sebastiano.ciacola.studio.handleIssueSendToReview(
-                                    issue = issue,
-                                    editBeforeSending = editBeforeSending,
-                                    workspace = studioWorkspace,
-                                    animatic = animatic,
-                                    reviewStore = reviewStore,
-                                    reviewStageCoordinator = reviewStageCoordinator,
-                                    specimens = activeSpecimens,
-                                    assetsRootDir = resolvedAssetsRootDir,
-                                    fontsDir = null,
-                                    deckId = activeDeck.id,
-                                    deckFilePath = resolvedDeckFilePath,
-                                    scope = appScope,
-                                )
-                            },
-                        )
-                    }
+                    { StudioIssuesDock(studioWorkspace, animatic, appScope, onSendToReview = sendIssueToReview) }
                 },
             )
 
@@ -750,11 +628,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                 isStudioOpenProvider = { studioWorkspace.isStudioOpen },
                 keyboardController = keyboardController,
                 onBeforeNavigate = { presenterWinHolder?.controller?.clearCurtain() },
-                shortcutBindings = remember(studioCommandKeys, studioWorkspace, presenterWindow) {
-                    studioCommandKeys
-                        .studioStageBindings(studioWorkspace)
-                        .then(presenterWindow.stageShortcutBindings)
-                },
+                shortcutBindings = rememberStoryShortcutBindings(studioWorkspace, presenterWindow, { overlayAnimaticRef[0] }, appScope),
                 entries = DeckCatalog.discoverEntries(decksDir),
             )
 
@@ -789,6 +663,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                     // have no window root of their own, so the motion values are provided here too.
                     LocalStudioReducedMotion provides reducedMotion,
                     LocalStudioMotion provides StudioMotion.values(reducedMotion),
+                    // As in the app: the Overview's slide menu and drag to reorder.
+                    *studioWorkspace.overviewSlideOperationValues(),
                 ) {
                     CiacolaJewelTheme(isDark = activePreset == DeckThemePreset.StageDark) {
                         DeckHostTheme(hostTheme) {
@@ -804,9 +680,8 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
                                 studioWindow = studioWindow,
                                 slideReviewWindow = slideReviewWindow,
                                 presenterWindow = presenterWindow,
-                                storyShortcutHost = storyShortcutHost,
-                                timelineShortcutHost = timelineShortcutHost,
-                                presenterShortcutHost = presenterShortcutHost,
+                                sideWindows = listOf(themeWindow, lintWindow),
+                                keymap = studioWorkspace.keymap,
                             )
                         }
                     }
