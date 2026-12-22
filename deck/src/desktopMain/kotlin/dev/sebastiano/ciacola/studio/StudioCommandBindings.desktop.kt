@@ -92,7 +92,11 @@ private val CommandBindings: List<ObservedShortcut<StudioWorkspaceController>> =
     command(StudioActions.ClickerStart, enabled = { true }, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
         it.switchMode(if (it.mode == StudioMode.Present) StudioMode.Edit else StudioMode.Present)
     },
-    command(StudioActions.PresenterView) { it.onTogglePresenter?.invoke() },
+    // Once per press, also in the window that it opens or goes back to.
+    command(StudioActions.PresenterView, repeatPolicy = ShortcutRepeatPolicy.OnceUntilRelease) {
+        it.keyPresses.spendCurrentPress()
+        it.onTogglePresenter?.invoke()
+    },
     command(StudioActions.SwitchReviewEdit) { it.onToggleReviewInspect?.invoke() },
     command(StudioActions.ReviewPanel) { it.reviewPanelToggle?.invoke() },
     command(StudioActions.Timeline) { it.toggleStudioTimeline() },

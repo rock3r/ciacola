@@ -614,7 +614,7 @@ private suspend fun recordWithSpectreScreenCaptureKit(
     )
 }
 
-private fun resolveFfmpegBinary(): String {
+internal fun resolveFfmpegBinary(): String {
     System.getenv("FFMPEG_BIN")?.takeIf { it.isNotBlank() && File(it).canExecute() }?.let { return it }
     val candidates = buildList {
         System.getenv("PATH")
@@ -628,7 +628,7 @@ private fun resolveFfmpegBinary(): String {
     return candidates.firstOrNull { File(it).canExecute() } ?: "ffmpeg"
 }
 
-private fun runFfmpeg(vararg args: String) {
+internal fun runFfmpeg(vararg args: String) {
     val command = buildList {
         add(resolveFfmpegBinary())
         add("-hide_banner")

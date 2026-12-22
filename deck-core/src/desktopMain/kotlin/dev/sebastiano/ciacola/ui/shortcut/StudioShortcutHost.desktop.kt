@@ -56,7 +56,8 @@ fun StudioShortcutRoot(
     content: @Composable () -> Unit,
 ) {
     ProvideJewelShortcutHost(host) {
-        Box(modifier.fillMaxSize().then(host.resolverRootModifier)) { content() }
+        val keyPresses = LocalStudioKeyPresses.current
+        Box(modifier.fillMaxSize().trackKeyPresses(keyPresses).then(host.resolverRootModifier)) { content() }
     }
 }
 
@@ -75,7 +76,8 @@ fun StudioPopupShortcutRoot(
 ) {
     val host = rememberStudioShortcutHost(keymap)
     ProvideJewelShortcutHost(host) {
-        Box(host.resolverRootModifier.then(modifier)) { content() }
+        val keyPresses = LocalStudioKeyPresses.current
+        Box(Modifier.trackKeyPresses(keyPresses).then(host.resolverRootModifier).then(modifier)) { content() }
     }
 }
 
