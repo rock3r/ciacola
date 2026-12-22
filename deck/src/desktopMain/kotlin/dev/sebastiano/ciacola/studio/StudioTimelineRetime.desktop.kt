@@ -32,3 +32,34 @@ private fun DeckTimelineSnapshot.spanAtTimeMs(timeMs: Int): StateTimeSpan? {
             (clamped < span.startMs + span.durationMs || span == stateSpans.last())
     } ?: stateSpans.last()
 }
+
+/**
+ * How long the segment that the stage is paused or playing inside was when its scene was composed.
+ *
+ * Compose fixes the length of a running transition when the segment starts. A new document changes
+ * the plan, but not that length, and a seek inside the segment does not either. The stage would then
+ * read each fraction of the new plan as a fraction of the old length, so it shows a different moment
+ * than the playhead and never reaches the end of a segment that got longer. Only a rebuilt scene has
+ * the new length, so the sync effects rebuild it when [isOutdated] says so.
+ */
+internal class ComposedSegmentLength {
+    private var stateIndex = -1
+    private var durationMs = 0
+
+    /** Whether a seek in place to [fraction] of segment [stateIndex] would use a length that [snapshot] changed. */
+    fun isOutdated(snapshot: DeckTimelineSnapshot, stateIndex: Int, fraction: Float): Boolean =
+        fraction > 0f && stateIndex == this.stateIndex && snapshot.segmentDurationMs(stateIndex) != durationMs
+
+    /**
+     * Remembers the segment between states [from] and [to], planned as in [snapshot]. Call it when the
+     * stage enters a segment, by any navigation, and after each seek. A stage that rests on a state
+     * ([from] equals [to]) is in no segment: Compose starts a new transition when it leaves that state.
+     */
+    fun record(snapshot: DeckTimelineSnapshot, from: Int, to: Int) {
+        stateIndex = if (to == from + 1) from else -1
+        durationMs = snapshot.segmentDurationMs(from)
+    }
+}
+
+private fun DeckTimelineSnapshot.segmentDurationMs(stateIndex: Int): Int =
+    stateSpans.firstOrNull { it.stateIndex == stateIndex && !it.isHold }?.durationMs ?: 0
