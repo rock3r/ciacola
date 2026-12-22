@@ -3,8 +3,12 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -15,6 +19,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -64,6 +72,8 @@ import dev.sebastiano.ciacola.rememberDirectEditStageDecorator
 import dev.sebastiano.ciacola.review.ReviewCommentStore
 import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.review.ReviewStoreLeakRule
+import dev.sebastiano.ciacola.review.ReviewTargetHit
+import dev.sebastiano.ciacola.review.SlideReviewComment
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
@@ -76,10 +86,10 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.jetbrains.jewel.foundation.JewelFlags
 import org.jetbrains.jewel.ui.component.LocalPopupRenderer
 import org.jetbrains.jewel.ui.component.PopupRenderer
@@ -90,8 +100,8 @@ import org.junit.Rule
  * stage keys work right after it. The stage is Studio's own, inside the real slide surface
  * ([EaselOverview]), which takes the keyboard on every press that nothing consumes.
  *
- * The stage then also keeps its focus behind the Ask Agent composer, so no key may act on the slide
- * while the composer is open.
+ * The stage then also keeps its focus behind a review popup (the Ask Agent composer or a pin's popup),
+ * so no key may act on the slide while one is open.
  */
 @OptIn(ExperimentalTestApi::class)
 class StageEmptyClickFocusTest {
@@ -112,6 +122,13 @@ class StageEmptyClickFocusTest {
 
         lateinit var animatic: Animatic
         lateinit var appScope: CoroutineScope
+        var comments: ReviewCommentStore? = null
+
+        /** In the slide, as a live specimen's field is, and beside it, as the Speaker Notes are. */
+        val slideField = Field()
+        val windowField = Field()
+
+        val popupOpen: Boolean get() = review.pendingSelection != null || review.selectedPinCommentId != null
 
         /** Whether the slide surface or anything in it, the stage included, holds the keyboard. */
         var storyHasFocus = false
@@ -148,12 +165,12 @@ class StageEmptyClickFocusTest {
 
     /**
      * Studio's stage in the slide surface, with a focusable panel below it, under the Story window's
-     * keys. [withComposer] adds the Review overlay, which shows the Ask Agent composer. [popups] replaces
-     * the renderer of its popup.
+     * keys. [withReview] adds the Review overlay, which shows the review popups, and two text fields.
+     * [popups] replaces the renderer of the popups.
      */
-    private fun ComposeUiTest.showStage(withComposer: Boolean = false, popups: PopupRenderer? = null): Scene {
-        val comments = if (withComposer) {
-            val root = Files.createTempDirectory("ciacola-stage-composer")
+    private fun ComposeUiTest.showStage(withReview: Boolean = false, popups: PopupRenderer? = null): Scene {
+        val comments = if (withReview) {
+            val root = Files.createTempDirectory("ciacola-stage-review")
             reviewStores.track(
                 ReviewCommentStore(storyboardDir = Files.createDirectories(root.resolve(".storyboard")), workspaceRoot = root),
             )
@@ -175,10 +192,11 @@ class StageEmptyClickFocusTest {
             keymap = StudioKeymap(isMac = false),
         )
         val scene = Scene(store, workspace, review)
+        scene.comments = comments
         // As in the app (wireReviewAndWorkspaceCallbacks and the main root bindings).
         workspace.isStageFocusedProvider = { review.stageHasFocus }
         workspace.onRestoreStageFocus = { runCatching { review.stageFocusRequester.requestFocus() } }
-        workspace.isTextInputActiveProvider = { review.pendingSelection != null || review.selectedPinCommentId != null }
+        workspace.isTextInputActiveProvider = { scene.popupOpen }
         review.claimFocusOnPressProvider = { stagePressTakesKeyboard(workspace, review) }
         review.isAudiencePresentingProvider = workspace.stageShownToAudienceProvider
         review.holdToInspectAllowedProvider = { false }
@@ -202,7 +220,12 @@ class StageEmptyClickFocusTest {
                 buildFoundationTestStoryboard(
                     document = store.document,
                     store = store,
-                    stageDecorator = review.stageDecorator + directEdit,
+                    stageDecorator = review.stageDecorator + directEdit + ContentDecorator { slide ->
+                        Box {
+                            slide()
+                            if (withReview) scene.slideField.Show(SLIDE_FIELD)
+                        }
+                    },
                 )
             }
             val animatic = rememberAnimatic(storyboard = { storyboard })
@@ -219,7 +242,10 @@ class StageEmptyClickFocusTest {
                             }
                         }
                     }
-                    Box(Modifier.size(960.dp, 40.dp).focusable().testTag(PANEL))
+                    Row {
+                        Box(Modifier.size(800.dp, 40.dp).focusable().testTag(PANEL))
+                        if (withReview) scene.windowField.Show(WINDOW_FIELD)
+                    }
                 }
             }
         }
@@ -241,8 +267,8 @@ class StageEmptyClickFocusTest {
         waitForIdle()
     }
 
-    /** Selects and copies the card, focuses the stage and opens the Ask Agent composer about the card. */
-    private fun ComposeUiTest.askAgentAboutTheCard(scene: Scene) {
+    /** Selects and copies the card, and focuses the stage. */
+    private fun ComposeUiTest.selectTheCardOnTheStage(scene: Scene) {
         runOnIdle {
             scene.element.selectNode("card")
             DocumentElementArrangeOps.copySelectedNodes(scene.element)
@@ -250,6 +276,10 @@ class StageEmptyClickFocusTest {
         }
         waitForIdle()
         assertTrue(scene.review.stageHasFocus, "precondition: the stage has the keyboard")
+    }
+
+    private fun ComposeUiTest.askAgentAboutTheCard(scene: Scene) {
+        selectTheCardOnTheStage(scene)
         runOnIdle { assertTrue(scene.review.openComposerForElement(scene.appScope, "card")) }
         waitUntil(timeoutMillis = 5_000) { scene.review.pendingSelection != null }
         waitForIdle()
@@ -257,10 +287,36 @@ class StageEmptyClickFocusTest {
         waitForIdle()
     }
 
-    /** Presses each of [keys], and checks after each one that neither the slide nor the stage's focus changed. */
+    /** Leaves a comment on the slide and opens its pin's popup, with the card selected and the stage focused. */
+    private fun ComposeUiTest.openPinPopup(scene: Scene) {
+        val comments = checkNotNull(scene.comments)
+        val comment = SlideReviewComment(
+            id = "rc-1",
+            sceneIndex = 0,
+            frameIndex = 0,
+            sceneCount = 2,
+            frameCount = 1,
+            stageX = 1500f,
+            stageY = 300f,
+            target = ReviewTargetHit(kind = "Text", label = "Title"),
+            note = "make it bigger",
+            createdAt = "2026-12-04T10:00:00Z",
+        )
+        runOnIdle { scene.appScope.launch { comments.submitComment(comment, dispatchImmediate = false) } }
+        waitUntil(timeoutMillis = 5_000) { comments.comments.size == 1 }
+        selectTheCardOnTheStage(scene)
+        runOnIdle { scene.review.selectedPinCommentId = "rc-1" }
+        waitForIdle()
+        mainClock.advanceTimeBy(250)
+        waitForIdle()
+        assertTrue(scene.popupOpen, "precondition: the pin's popup is open")
+    }
+
+    /** Presses each of [keys], and checks after each one that neither the slide nor the focus changed. */
     private fun ComposeUiTest.pressWithoutEffect(scene: Scene, keys: List<Key>, modifier: Key? = null) {
         val document = scene.store.document
         val index = scene.animatic.targetIndex
+        val stageFocused = scene.review.stageHasFocus
         for (key in keys) {
             onNodeWithTag(STAGE, useUnmergedTree = true).performKeyInput {
                 if (modifier == null) pressKey(key) else withKeyDown(modifier) { pressKey(key) }
@@ -269,8 +325,9 @@ class StageEmptyClickFocusTest {
             assertEquals(index, scene.animatic.targetIndex, "$key does not step the slide")
             assertEquals(document, scene.store.document, "$key does not change the deck")
             assertEquals(setOf("card"), scene.element.selectedNodeIds, "$key does not change the selection")
-            assertTrue(scene.review.stageHasFocus, "$key does not move focus in the Story window")
-            assertNotNull(scene.review.pendingSelection, "$key does not close the composer")
+            assertTrue(scene.storyHasFocus, "$key does not take the keyboard from the slide")
+            assertEquals(stageFocused, scene.review.stageHasFocus, "$key does not move focus in the Story window")
+            assertTrue(scene.popupOpen, "$key does not close the popup")
         }
     }
 
@@ -367,7 +424,7 @@ class StageEmptyClickFocusTest {
 
     @Test
     fun keysInTheAskAgentComposerLeaveTheStageBehindItAlone() = runComposeUiTest {
-        val scene = showStage(withComposer = true)
+        val scene = showStage(withReview = true)
         askAgentAboutTheCard(scene)
         onNodeWithTag(NOTE).assertIsFocused()
         assertTrue(scene.review.stageHasFocus, "the stage keeps its focus behind the composer, which is a scene of its own")
@@ -377,36 +434,107 @@ class StageEmptyClickFocusTest {
         pressWithoutEffect(scene, listOf(Key.Tab), modifier = Key.ShiftLeft)
     }
 
+    @Test
+    fun keysInAPinsPopupLeaveTheStageBehindItAlone() = runComposeUiTest {
+        val scene = showStage(withReview = true)
+        openPinPopup(scene)
+        onNodeWithTag(PIN_POPUP).assertExists()
+
+        pressWithoutEffect(scene, SlideKeys + EditKeys + Key.Tab)
+        pressWithoutEffect(scene, listOf(Key.Tab), modifier = Key.ShiftLeft)
+    }
+
+    @Test
+    fun keysThatReachTheStoryWindowUnderTheAskAgentComposerDoNothingButEsc() =
+        keysUnderAPopupDoNothingButEsc { askAgentAboutTheCard(it) }
+
+    @Test
+    fun keysThatReachTheStoryWindowUnderAPinsPopupDoNothingButEsc() =
+        keysUnderAPopupDoNothingButEsc { openPinPopup(it) }
+
     /**
-     * In the app the composer is a native window, which takes the keyboard a moment after it shows. Until
+     * In the app a review popup is a native window, which takes the keyboard a moment after it shows. Until
      * then the Story window gets the keys. The popup here is a stand-in for that window: it is not in
      * this scene, so every key goes to the Story window's content.
      */
+    private fun keysUnderAPopupDoNothingButEsc(openPopup: ComposeUiTest.(Scene) -> Unit) = withPopupsElsewhere { scene ->
+        openPopup(scene)
+        pressWithoutEffect(scene, SlideKeys + EditKeys + Key.Tab)
+        pressWithoutEffect(scene, listOf(Key.Tab), modifier = Key.ShiftLeft)
+        pressWithoutEffect(scene, listOf(Key.V, Key.X, Key.D, Key.A), modifier = Key.CtrlLeft)
+
+        // Now with the keyboard on the slide surface around the stage, where a click can leave it.
+        scene.review.claimFocusOnPressProvider = { false }
+        clickEmptySlide()
+        assertTrue(scene.storyHasFocus && !scene.review.stageHasFocus, "precondition: the slide surface has the keyboard")
+        pressWithoutEffect(scene, SlideKeys + EditKeys + Key.Tab)
+
+        val stage = onNodeWithTag(STAGE, useUnmergedTree = true)
+        stage.performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        assertFalse(scene.popupOpen, "Esc closes the popup")
+        assertTrue(scene.review.stageHasFocus, "and the stage has the keyboard")
+
+        // The same key steps the slide again: the popup was what held it back.
+        stage.performKeyInput { pressKey(Key.PageDown) }
+        waitForIdle()
+        assertEquals(1, scene.animatic.targetIndex.sceneIndex, "Page Down steps the slide once the popup is closed")
+    }
+
+    /**
+     * A review popup can stay open while a field in the Story window has the keyboard: the click that
+     * brings Studio back from another application does not close the composer.
+     */
     @Test
-    fun keysThatReachTheStoryWindowUnderTheAskAgentComposerDoNothingButEsc() = runComposeUiTest {
+    fun aFocusedTextFieldKeepsItsKeysUnderTheAskAgentComposer() =
+        textFieldsKeepTheirKeysUnderAPopup { askAgentAboutTheCard(it) }
+
+    @Test
+    fun aFocusedTextFieldKeepsItsKeysUnderAPinsPopup() =
+        textFieldsKeepTheirKeysUnderAPopup { openPinPopup(it) }
+
+    private fun textFieldsKeepTheirKeysUnderAPopup(openPopup: ComposeUiTest.(Scene) -> Unit) =
+        withPopupsElsewhere { scene ->
+            openPopup(scene)
+            val index = scene.animatic.targetIndex
+            for ((tag, field) in listOf(SLIDE_FIELD to scene.slideField, WINDOW_FIELD to scene.windowField)) {
+                onNodeWithTag(tag, useUnmergedTree = true).requestFocus()
+                waitForIdle()
+                val keys = listOf(Key.DirectionLeft, Key.Backspace, Key.Spacebar, Key.DirectionRight, Key.DirectionDown)
+                onNodeWithTag(tag, useUnmergedTree = true).performKeyInput { keys.forEach { pressKey(it) } }
+                waitForIdle()
+                assertEquals(keys, field.keys, "$tag gets every key")
+                assertEquals("b", field.state.text.toString().trim(), "$tag: Left, then Backspace, deletes the first letter")
+                onNodeWithTag(tag, useUnmergedTree = true).assertIsFocused()
+                assertEquals(index, scene.animatic.targetIndex, "$tag: no key steps the slide")
+                assertTrue(scene.popupOpen, "$tag: the popup stays open")
+            }
+        }
+
+    private fun withPopupsElsewhere(block: ComposeUiTest.(Scene) -> Unit) = runComposeUiTest {
         val previousFlag = JewelFlags.useCustomPopupRenderer
         JewelFlags.useCustomPopupRenderer = true
         try {
-            val scene = showStage(withComposer = true, popups = PopupElsewhere)
-            askAgentAboutTheCard(scene)
-
-            pressWithoutEffect(scene, SlideKeys + EditKeys + Key.Tab)
-            pressWithoutEffect(scene, listOf(Key.Tab), modifier = Key.ShiftLeft)
-            pressWithoutEffect(scene, listOf(Key.V, Key.X, Key.D, Key.A), modifier = Key.CtrlLeft)
-
-            val stage = onNodeWithTag(STAGE, useUnmergedTree = true)
-            stage.performKeyInput { pressKey(Key.Escape) }
-            waitForIdle()
-            assertNull(scene.review.pendingSelection, "Esc closes the composer")
-            assertTrue(scene.review.stageHasFocus, "and the stage has the keyboard")
-
-            // The same key steps the slide again: the composer was what held it back.
-            stage.performKeyInput { pressKey(Key.PageDown) }
-            waitForIdle()
-            assertEquals(1, scene.animatic.targetIndex.sceneIndex, "Page Down steps the slide once the composer is closed")
+            block(showStage(withReview = true, popups = PopupElsewhere))
         } finally {
             JewelFlags.useCustomPopupRenderer = previousFlag
         }
+    }
+
+    /** A text field that notes every key that reaches it. */
+    private class Field {
+        val state = TextFieldState("ab")
+        val keys = mutableListOf<Key>()
+
+        @Composable
+        fun Show(tag: String) = BasicTextField(
+            state = state,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            modifier = Modifier.size(120.dp, 40.dp).testTag(tag).onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) keys += it.key
+                false
+            },
+        )
     }
 
     /** Shows no popup in this scene, as when the popup is a native window of its own. */
@@ -427,7 +555,10 @@ class StageEmptyClickFocusTest {
     private companion object {
         const val STAGE = "ciacola-review-stage"
         const val NOTE = "ciacola-review-note-input"
+        const val PIN_POPUP = "ciacola-review-pin-popup"
         const val PANEL = "panel"
+        const val SLIDE_FIELD = "slide-field"
+        const val WINDOW_FIELD = "window-field"
         const val INLINE_FIELD = "ciacola-doc-inline-text-field"
 
         /** A slide point with no element under it, near the bottom left corner. */

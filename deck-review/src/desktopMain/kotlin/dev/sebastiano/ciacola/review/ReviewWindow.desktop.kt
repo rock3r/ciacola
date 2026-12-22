@@ -35,7 +35,6 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
-import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
@@ -324,6 +323,9 @@ private fun ReviewOuterWindowOverlay(
 
     var outerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
+    // A deck reload can drop the open composer for a moment before it comes back: it still shows then.
+    fun reviewPopupShown(): Boolean = coordinator.reviewPopupOpen || rebuildRestoredSelection != null
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -335,8 +337,7 @@ private fun ReviewOuterWindowOverlay(
             // Esc closes the comment composer (keeping its draft) or the selected pin's popup.
             .shortcut(
                 StudioActions.Cancel,
-                enabled = coordinator.pendingSelection != null || rebuildRestoredSelection != null ||
-                    coordinator.selectedPinCommentId != null,
+                enabled = reviewPopupShown(),
             ) {
                 if (coordinator.pendingSelection != null || rebuildRestoredSelection != null) {
                     dismissComposerPreservingDraft()
@@ -344,12 +345,12 @@ private fun ReviewOuterWindowOverlay(
                     coordinator.dismissActivePopups()
                 }
             }
-            // The composer's window takes the keyboard a moment after it shows, so a key pressed right after
-            // Ask Agent can still arrive here. Studio's bindings are off by then, and the slide surface would
-            // step the slide on it, or Tab would move focus in this window. The composer owns these keys.
+            // For the slide surface itself, which acts on a key before it could bubble up to here. The stage
+            // stops its own keys (ReviewStageLayer), after a text field in the slide has had them, and the
+            // HUD's buttons keep theirs.
             .onPreviewKeyEvent { ev ->
-                coordinator.pendingSelection != null && !coordinator.isAudiencePresentingProvider() &&
-                    ev.type == KeyEventType.KeyDown && ev.key.toMainKeyboardKey() in KeysOwnedByOpenComposer
+                reviewPopupShown() && !coordinator.stageHasFocus && !coordinator.stageOverlayHasFocus &&
+                    coordinator.reviewPopupOwnsKey(ev)
             }
             // Left by hand: "inspect while Ctrl is held" follows the Ctrl key's own down and up events,
             // and the keymap never sees a lone modifier key.
@@ -553,9 +554,3 @@ private fun ReviewOuterWindowOverlay(
         }
     }
 }
-
-/** The keys that step the slide from the slide surface (`onStoryNavigation`), and Tab, which moves focus. */
-private val KeysOwnedByOpenComposer = setOf(
-    Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
-    Key.PageUp, Key.PageDown, Key.Enter, Key.Spacebar, Key.Backspace, Key.Tab,
-)

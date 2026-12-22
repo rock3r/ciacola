@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -173,6 +174,10 @@ class ReviewStageCoordinator : ReviewStageBridge {
 
     var pendingSelection by mutableStateOf<PendingReviewSelection?>(null)
     var selectedPinCommentId by mutableStateOf<String?>(null)
+
+    /** Whether the comment composer or a pin's popup is open. */
+    internal val reviewPopupOpen: Boolean get() = pendingSelection != null || selectedPinCommentId != null
+
     var composerDraftText by mutableStateOf("")
 
     fun clearComposerDraft() {
@@ -694,7 +699,7 @@ private fun ReviewStageLayer(
 
     // When a popup (composer or pin) closes, give the keyboard back to the stage so ←/→ and Esc
     // keep working without clicking the slide first.
-    val popupOpen = coordinator.pendingSelection != null || coordinator.selectedPinCommentId != null
+    val popupOpen = coordinator.reviewPopupOpen
     var popupWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(popupOpen) {
         if (!popupOpen && popupWasOpen) {
@@ -714,6 +719,8 @@ private fun ReviewStageLayer(
             .fillMaxSize()
             .testTag("ciacola-review-stage")
             .onFocusChanged { coordinator.stageHasFocus = it.hasFocus }
+            // On the way up, so a text field or a live specimen in the slide takes its keys first.
+            .onKeyEvent { coordinator.reviewPopupOpen && coordinator.reviewPopupOwnsKey(it) }
             .focusRequester(coordinator.stageFocusRequester)
             .reviewPinCommentBinding(coordinator, scope, enabled = !isAudiencePresenting)
             .focusable()
