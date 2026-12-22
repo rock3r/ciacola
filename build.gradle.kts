@@ -176,7 +176,7 @@ val jsYarnResolutions = mapOf(
     "diff" to "8.0.3",
     "glob" to "14.0.6",
     "js-yaml" to "4.3.2",
-    "minimatch" to "11.0.8",
+    "minimatch" to "11.0.10",
     "serialize-javascript" to "7.1.3",
 )
 
