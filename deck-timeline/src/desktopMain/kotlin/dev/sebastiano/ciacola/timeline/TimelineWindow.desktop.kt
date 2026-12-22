@@ -416,6 +416,7 @@ class DocumentTimelineWindow(
         var rootHadFocus by remember { mutableStateOf(false) }
         var rootHasFocus by remember { mutableStateOf(false) }
         var rootIsFocused by remember { mutableStateOf(false) }
+        val previewPlaysOnce by rememberPlayOncePreviewPlaying(controller)
         val hoistedPane = trailingPane
         val topBar = topBarContent
         val overlay = fullWindowOverlayContent
@@ -477,6 +478,7 @@ class DocumentTimelineWindow(
                                     !studioFocusState.textInputHasFocus,
                                 rootIsFocused = rootIsFocused,
                                 surface = TimelineSurface.Docked,
+                                previewPlaysOnce = previewPlaysOnce,
                             )
                             .fallbackFocusTarget(rootFocus),
                     ) {
@@ -683,6 +685,7 @@ class DocumentTimelineWindow(
         var rootHadFocus by remember { mutableStateOf(false) }
         var rootHasFocus by remember { mutableStateOf(false) }
         var rootIsFocused by remember { mutableStateOf(false) }
+        val previewPlaysOnce by rememberPlayOncePreviewPlaying(controller)
         val hoistedPane = trailingPane
         LaunchedEffect(Unit) {
             if (!suppressShortcutsProvider()) {
@@ -737,6 +740,7 @@ class DocumentTimelineWindow(
                         keysEnabled = !suppressShortcutsProvider() && !studioFocusState.textInputHasFocus,
                         rootIsFocused = rootIsFocused,
                         surface = TimelineSurface.Detached,
+                        previewPlaysOnce = previewPlaysOnce,
                     )
                     .fallbackFocusTarget(rootFocus)
                     .testTag("ciacola-timeline-studio"),

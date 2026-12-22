@@ -256,14 +256,17 @@ internal fun Modifier.timelinePanelCommandBindings(
  * playback, or after the clicked control goes away, it is the timeline's focus target), and Animation
  * Painter's copy and paste of builds and the timeline's [timelineCancelBinding] anywhere below it, the
  * stage included when docked. [keysEnabled] is `false` while authoring is off or a text field has focus.
+ * [previewPlaysOnce] comes from [rememberPlayOncePreviewPlaying]: a preview can play with nothing
+ * selected in the timeline, for example after Undo removed the animation it plays.
  */
 internal fun Modifier.timelineRootCommandBindings(
     controller: DocumentTimelineController,
     keysEnabled: Boolean,
     rootIsFocused: Boolean,
     surface: TimelineSurface,
+    previewPlaysOnce: Boolean = false,
 ): Modifier = this
-    .timelineCancelBinding(controller, keysEnabled)
+    .timelineCancelBinding(controller, keysEnabled, previewPlaysOnce)
     .shortcut(StudioActions.TimelineCopyBuilds, enabled = keysEnabled) { controller.copyBuildsOfInspectedNode() }
     .shortcut(StudioActions.TimelinePasteBuilds, enabled = keysEnabled) { controller.pasteBuildsOntoInspectedNode() }
     .timelineRootTransportBindings(controller, keysEnabled = keysEnabled && rootIsFocused, surface = surface)
