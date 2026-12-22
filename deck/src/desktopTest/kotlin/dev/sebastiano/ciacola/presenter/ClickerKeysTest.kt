@@ -17,6 +17,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -24,6 +25,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
@@ -53,6 +55,7 @@ import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.foundation.shortcut.ShortcutRepeatPolicy
 import org.jetbrains.jewel.foundation.shortcut.shortcut
@@ -199,6 +202,8 @@ class ClickerKeysTest {
         assertEquals(steps[steps.size - 2], animatic.currentIndex)
     }
 
+    private val savedNotes = mutableListOf<String?>()
+
     private fun ComposeUiTest.showPresenterWindow(
         workspace: StudioWorkspaceController? = null,
     ): Pair<Animatic, PresenterWindow> {
@@ -212,7 +217,7 @@ class ClickerKeysTest {
                 isStudioOpenProvider = { false },
                 isInspectOpenProvider = { false },
                 documentProvider = workspace?.let { { it.store.document } },
-                onSaveSpeakerNote = { _, _, _ -> },
+                onSaveSpeakerNote = { _, _, note -> savedNotes += note },
                 displayRouter = OneScreen,
                 commandBindings = workspace?.let { remember { Modifier.presenterWindowCommandBindings(it) } },
             )
@@ -309,6 +314,35 @@ class ClickerKeysTest {
         }
         assertFalse(menuIsOpen(), "Esc closes the Displays menu")
         assertEquals(StudioMode.Present, workspace.mode, "and the held key does not stop presenting")
+    }
+
+    @Test
+    fun theStartKeyWorksWhileEditingNotesAndKeepsTheDraft() = runComposeUiTest {
+        val (workspace, presenter) = showPresenterWindowWithStudio()
+        val field = "ciacola-presenter-notes-input"
+        pressOn("ciacola-presenter-dashboard", Key.N)
+        val notes = onNodeWithTag(field)
+        notes.performTextReplacement("Draft")
+
+        pressOn(field, Key.F5)
+        assertEquals(StudioMode.Present, workspace.mode, "F5 starts presenting from the notes field")
+        val index = presenter.animatic.currentIndex
+        for (key in listOf(Key.B, Key.W, Key.Period, Key.PageDown)) pressOn(field, key)
+        assertEquals(StageCurtain.None, presenter.curtain, "keys that type do not blank the screen")
+        assertEquals(index, presenter.animatic.currentIndex, "Page Down stays in the notes")
+
+        notes.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F5) } }
+        waitForIdle()
+        assertEquals(StudioMode.Edit, workspace.mode, "Shift+F5 stops presenting from the notes field")
+        notes.assertIsFocused()
+        notes.assertTextEquals("Draft")
+        assertEquals(emptyList(), savedNotes)
+
+        val primary = if (StudioKeymap.Default.isMac) Key.MetaLeft else Key.CtrlLeft
+        notes.performKeyInput { withKeyDown(primary) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals(listOf<String?>("Draft"), savedNotes, "the save key saves the notes")
+        assertEquals(StudioMode.Edit, workspace.mode, "and does not start presenting")
     }
 
     @Test

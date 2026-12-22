@@ -391,8 +391,8 @@ private fun SpeakerNotesEditor(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    // The notes editor owns every key but the Presenter View toggle (F2).
-                    .yieldShortcutsToEditor(except = setOf(StudioActions.PresenterView))
+                    // The notes editor owns every key but the Presenter View toggle (F2) and a clicker's start button (F5).
+                    .yieldShortcutsToEditor(except = setOf(StudioActions.PresenterView, StudioActions.ClickerStart))
                     .focusRequester(focusRequester)
                     // ⌘⏎ / Ctrl+Enter saves the notes.
                     .saveEditShortcut { save() }
