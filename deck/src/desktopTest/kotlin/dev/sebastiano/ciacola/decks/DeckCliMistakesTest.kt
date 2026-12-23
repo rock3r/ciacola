@@ -119,6 +119,32 @@ class DeckCliMistakesTest {
     }
 
     @Test
+    fun `an option of another command is refused instead of ignored`() {
+        val cases = mapOf(
+            listOf("lint", "--deck=nope", "--out=x") to "--out does not work with lint",
+            listOf("render-slides", "--deck=nope", "--fps=30", "--json") to "--fps and --json do not work with render-slides",
+            listOf("export-video", "--deck=nope", "--beats=0") to "--beats does not work with export-video",
+            listOf("insights-ignore-list", "--deck=nope", "--rule=EMOJI_AS_ICON") to
+                "--rule does not work with insights-ignore-list",
+            listOf("review-export", "--deck=nope", "--timeout=1m") to "--timeout does not work with review-export",
+            listOf("review-resolve", "c1", "--deck=nope", "--note=done") to "--note does not work with review-resolve",
+        )
+        for ((args, expected) in cases) {
+            val result = cli(*args.toTypedArray())
+            assertEquals(1, result.code, "$args ${result.out}")
+            assertTrue(expected in result.err, "$args: ${result.err}")
+        }
+    }
+
+    @Test
+    fun `options that no Gradle property maps to still work with their command`() {
+        for (args in listOf(listOf("render-slides", "--beat=0"), listOf("export-video", "--backward"))) {
+            val result = cli(*args.toTypedArray(), "--deck=nope", "--dir=$defaultDecks")
+            assertTrue("Unknown deck 'nope'" in result.err, "$args: ${result.err}")
+        }
+    }
+
+    @Test
     fun `a playback check with insights off is refused, because it would not run`() {
         val result = cli("lint", "--deck=foundation", "--playback-check", "--insights=off")
         assertEquals(1, result.code, result.out)

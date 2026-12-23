@@ -205,19 +205,19 @@ object DeckAgentCli {
             "--review-export, --review-resolve=<commentId>, --review-clear-applied, --style-guides, " +
             "--capture-frames, --capture-video or --capture-request=<file.json>"
 
-    private enum class CliMode {
-        Lint,
-        VerifyRewrite,
-        InsightsIgnoreList,
-        InsightsIgnoreAdd,
-        InsightsIgnoreRestore,
-        RenderSlides,
-        ExportVideo,
-        ReviewWait,
-        ReviewExport,
-        ReviewResolve,
-        ReviewClearApplied,
-        StyleGuides,
+    private enum class CliMode(val command: String) {
+        Lint("lint"),
+        VerifyRewrite("verify-rewrite"),
+        InsightsIgnoreList("insights-ignore-list"),
+        InsightsIgnoreAdd("insights-ignore-add"),
+        InsightsIgnoreRestore("insights-ignore-restore"),
+        RenderSlides("render-slides"),
+        ExportVideo("export-video"),
+        ReviewWait("review-wait"),
+        ReviewExport("review-export"),
+        ReviewResolve("review-resolve"),
+        ReviewClearApplied("review-clear-applied"),
+        StyleGuides("style-guides"),
         ;
 
         val requiresDeck: Boolean
@@ -385,6 +385,7 @@ object DeckAgentCli {
         }
 
         val resolvedMode = mode ?: error(MISSING_MODE_MESSAGE)
+        DeckCliCommands.all.first { it.name == resolvedMode.command }.unusedOptionsError(args.toList())?.let(::error)
         // Every deck-scoped mode needs to be told which deck, the review ones included: they pick
         // a .storyboard/decks/<id>/ folder, and quietly defaulting to one means an agent that
         // forgot the flag waits half an hour on a queue nobody is writing to.
@@ -398,9 +399,6 @@ object DeckAgentCli {
         // later it escapes as a stack trace instead of an error line and the usage text.
         if (resolvedMode == CliMode.ReviewResolve && resolveCommentId.isNullOrEmpty()) {
             error("Missing --review-resolve=<commentId> (or -Pciacola.comment=<commentId>)")
-        }
-        if ((styleGuideImportArg != null || styleGuideSelectArg != null) && resolvedMode != CliMode.StyleGuides) {
-            error("--import and --select only work with --style-guides")
         }
         if (playbackCheck && insightsLevel == InsightsLevel.Off) {
             error("--playback-check does not run with --insights=off. Use --insights=structure, or drop one of the two.")
