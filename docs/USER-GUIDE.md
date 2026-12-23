@@ -324,6 +324,8 @@ second. A Gradle call takes about four seconds even when the Gradle daemon is al
 - The output is the same as from the Gradle task. The exit code is the tool's own code. Gradle
   reports every failure as exit code 1.
 - The script runs from the repository root, like the Gradle tasks, so relative paths mean the same.
+- In options that take a path, a leading `~` is your home folder, also as `--out=~/stills`, which
+  the shell may not expand.
 - `./gradlew :deck:<task>` still works. It is the same code.
 - When Ciacola runs with the same deck open, was built from the same code and has the same
   settings, three commands run inside the app:

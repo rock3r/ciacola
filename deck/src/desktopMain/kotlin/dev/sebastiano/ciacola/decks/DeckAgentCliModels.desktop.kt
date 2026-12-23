@@ -219,6 +219,7 @@ internal fun printAgentCliUsage(out: PrintStream) {
                                  Insights tier for --lint (default: structure; 'all' also runs
                                  /v1/systemone copy/notes checks using insights.json or env vars)
           --playback-check       Enable headless mechanical-playback frame-budget check during --lint
+                                 (not with --insights=off)
           --frame-budget-ms=<ms> Per-frame budget threshold in ms for --playback-check (default: 16.67)
           --playback-backend=<raster|gpu>
                                  Renderer for --playback-check: CPU raster (default) or the offscreen

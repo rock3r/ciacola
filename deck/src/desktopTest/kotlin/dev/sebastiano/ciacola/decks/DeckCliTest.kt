@@ -55,6 +55,34 @@ class DeckCliTest {
     }
 
     @Test
+    fun `a path that starts in the home folder is expanded in every option that takes one`() {
+        val home = System.getProperty("user.home")
+        assertEquals(
+            listOf("--render-slides", "--deck=$home/talk.deck.json", "--dir=$home", "--out=$home/stills"),
+            resolve("render-slides", "--deck=~/talk.deck.json", "--dir=~", "--out=~/stills").args,
+        )
+        assertEquals("--style-guide=$home/seb.md", resolve("lint", "--deck=x", "--style-guide=~/seb.md").args.last())
+        assertEquals("--import=$home/seb.md", resolve("style-guides", "--import=~/seb.md").args.last())
+        assertEquals("--storyboard-dir=$home/s", resolve("review-export", "--deck=x", "--storyboard-dir=~/s").args.last())
+        assertEquals("--body=$home/a.ttf", resolve("font-pair", "--body=~/a.ttf").args.last())
+        assertEquals(listOf("--capture-request=$home/r.json"), resolve("capture-request", "--capture-request=~/r.json").args)
+        assertEquals(
+            listOf("--verify-rewrite", "--before=@$home/a.txt", "--after=~/ is the home folder"),
+            resolve("verify-rewrite", "--before=@~/a.txt", "--after=~/ is the home folder").args,
+        )
+
+        val gradleStyle = resolve("renderSlides", "-Pciacola.deck=x", "-Pciacola.decks.dir=~/decks", "-Pciacola.out=~/stills")
+        assertEquals(listOf("--render-slides", "--dir=$home/decks", "--deck=x", "--out=$home/stills"), gradleStyle.args)
+        assertEquals("$home/decks", gradleStyle.systemProperties["ciacola.decks.dir"])
+
+        // An option may also stand apart from its value, which the shell then expands itself.
+        assertEquals(listOf("--font-pair", "--display", "Inter"), resolve("font-pair", "--display", "Inter").args)
+        // Another user's home folder, and a ~ that is not a folder of its own, stay as they are.
+        assertEquals("--out=~someone/x", resolve("render-slides", "--deck=x", "--out=~someone/x").args.last())
+        assertEquals("--out=a/~/x", resolve("render-slides", "--deck=x", "--out=a/~/x").args.last())
+    }
+
+    @Test
     fun `a value flag given twice is an error, and an explicit dir replaces the default one`() {
         assertFailsWith<IllegalArgumentException> { resolve("lint", "--deck=a", "--deck=b") }
         assertFailsWith<IllegalArgumentException> { resolve("lintDeck", "-Pciacola.deck=a", "--deck=b") }
