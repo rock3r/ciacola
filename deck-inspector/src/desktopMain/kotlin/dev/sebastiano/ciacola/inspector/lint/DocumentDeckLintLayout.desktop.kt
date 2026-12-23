@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -18,6 +19,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.theme.contrastRatio
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -430,16 +432,33 @@ internal object DocumentDeckLintLayout {
      */
     fun estimateCodeNaturalSize(node: NodeSpec, themeSpec: DeckThemeSpec): Pair<Double, Double> {
         val code = node.code ?: return 0.0 to 0.0
-        val style = DocumentThemeResolver.resolveTypographyRole("code", themeSpec)
+        val role = codeRole(code)
+        val style = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
         val lines = code.value.split('\n')
         val maxCols = lines.maxOfOrNull { it.length } ?: 0
         val pad = code.surface?.padding ?: PaddingSpec(24.0)
         // Monospace average advance ~0.62 * fontSize; lineHeight ~1.35 * fontSize.
-        val charAdvance = style.size * 0.62
-        val lineHeight = max(style.lineHeight, style.size * 1.3)
+        val fullAdvance = style.size * 0.62
+        val room = node.frame?.w?.let { it - pad.left - pad.right - 16.0 }
+        val scale = if (code.fit == "shrinkToWidth" && room != null && maxCols > 0) {
+            (room / (maxCols * fullAdvance)).coerceIn(0.6, 1.0)
+        } else {
+            1.0
+        }
+        val charAdvance = fullAdvance * scale
+        val lineHeight = max(inheritedLineHeight(role, style, themeSpec), style.size * 1.3) * scale
         val naturalW = maxCols * charAdvance + pad.left + pad.right + 16.0
         val naturalH = lines.size.coerceAtLeast(1) * lineHeight + pad.top + pad.bottom + 16.0
         return naturalW to naturalH
+    }
+
+    /** The typography role that the renderer draws [code] with. */
+    private fun codeRole(code: CodePayload): String = if (code.fit == "compact") "codeCompact" else "code"
+
+    /** The line height that [role] gives to its text: as in the renderer, a size without a line height drops the preset's. */
+    private fun inheritedLineHeight(role: String, style: ResolvedTypographyStyle, themeSpec: DeckThemeSpec): Double {
+        val override = themeSpec.typography[role]
+        return if (override?.size != null && override.lineHeight == null) 0.0 else style.lineHeight
     }
 
     /**
@@ -488,7 +507,7 @@ internal object DocumentDeckLintLayout {
                         }
                     }
                     n.code?.let { c ->
-                        val codeStyle = DocumentThemeResolver.resolveTypographyRole("code", themeSpec)
+                        val codeStyle = DocumentThemeResolver.resolveTypographyRole(codeRole(c), themeSpec)
                         sb.append("code=").append(codeStyle.font).append('/').append(codeStyle.size)
                             .append(",cbg=").append(themeColors["code.background"]?.let(::colorHex))
                             .append(",cfg=").append(themeColors["code.foreground"]?.let(::colorHex))
@@ -699,7 +718,8 @@ internal object DocumentDeckLintLayout {
                 val t = node.text!!
                 val style = DocumentThemeResolver.resolveTypographyRole(t.style, themeSpec)
                 val fontSize = (t.size ?: style.size).toFloat()
-                val lineHeight = max((t.lineHeight ?: style.lineHeight).toFloat(), fontSize * 1.25f)
+                val inherited = if (t.size != null) 0.0 else inheritedLineHeight(t.style ?: "body", style, themeSpec)
+                val lineHeight = max((t.lineHeight ?: inherited).toFloat(), fontSize * 1.25f)
                 val pad = t.surface?.padding ?: PaddingSpec()
                 val maxW = (f?.w?.toFloat() ?: parentRect.width.coerceAtLeast(64f)) - (pad.left + pad.right).toFloat()
                 val rawLines = t.value.plainText.split('\n')
