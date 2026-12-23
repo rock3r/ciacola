@@ -372,4 +372,24 @@ class ClipPlaybackTest {
         assertFalse(head.atEnd)
         assertFalse(head.isIdle)
     }
+
+    @Test
+    fun `moving the trim start drops the entry position recorded before the edit`() {
+        val head = ClipPlayhead()
+        fun enter(startMs: Int) {
+            val trimmed = image.copy(startMs = startMs)
+            head.enterBeat(0, ClipPlayback.stateAtBeat(trimmed, emptyList(), 0), window.copy(startMs = startMs.toDouble()))
+        }
+        enter(3000)
+        assertEquals(3000.0, head.positionMs)
+
+        enter(0) // the author trims less off the start while the slide shows
+        assertEquals(0.0, head.positionMs)
+        head.advance(500.0, window)
+        head.restart(window)
+        assertEquals(0.0, head.positionMs, "restart")
+        head.detach()
+        enter(0)
+        assertEquals(0.0, head.positionMs, "coming back to the slide")
+    }
 }

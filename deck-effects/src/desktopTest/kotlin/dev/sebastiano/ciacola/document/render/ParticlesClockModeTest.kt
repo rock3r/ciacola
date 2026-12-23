@@ -47,4 +47,9 @@ class ParticlesClockModeTest {
     fun `video export runs live on its frame clock`() {
         assertEquals(SimClockMode.Live, mode(purpose = RenderPurpose.Video, ambientLoopsPaused = true))
     }
+
+    @Test
+    fun `a capture of single timeline moments shows the frame for each moment`() {
+        assertEquals(SimClockMode.Playhead, mode(purpose = RenderPurpose.Video, playheadSeeking = true))
+    }
 }

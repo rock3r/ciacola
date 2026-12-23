@@ -39,6 +39,7 @@ import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreScope
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
+import dev.sebastiano.ciacola.sim.PlayheadSlideTiming
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -971,6 +972,7 @@ object DeckAgentCli {
         forVideo: Boolean,
         decksDir: Path?,
         loopOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
+        playheadSlideTiming: ((slideId: String) -> PlayheadSlideTiming?)? = null,
     ): Storyboard {
         val hostTheme = resolveDeckTheme(document, themeName)
         val isDark = !hostTheme.isLight
@@ -994,7 +996,7 @@ object DeckAgentCli {
             is DeckSource.Resource -> decksDir?.toString()
         }
         val session = if (forVideo) {
-            RenderSession.forVideo(documentSnapshot = document, loopActivationOriginMillis = loopOriginMillis)
+            RenderSession.forVideo(document, loopActivationOriginMillis = loopOriginMillis, playheadSlideTiming = playheadSlideTiming)
         } else {
             RenderSession.forStill(documentSnapshot = document)
         }

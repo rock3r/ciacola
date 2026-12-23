@@ -270,6 +270,17 @@ class SimClock(
         )
     }
 
+    /**
+     * The slide left the stage. The next update is a fresh arrival, not the continuation of the
+     * segment shown last, so coming back (a jump, or a step back from the next slide) lands on the
+     * beat's entry state. The recorded beat timings stay.
+     */
+    fun leaveStage() {
+        lastSegment = null
+        lastNowMs = null
+        forward = true
+    }
+
     /** Forgets every recorded timing (a slide re-entered from elsewhere starts fresh). */
     fun reset() {
         segmentStarts.clear()
