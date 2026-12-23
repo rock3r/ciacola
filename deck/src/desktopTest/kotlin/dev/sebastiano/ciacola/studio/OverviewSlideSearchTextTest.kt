@@ -7,12 +7,16 @@ import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRun
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 class OverviewSlideSearchTextTest {
@@ -69,5 +73,32 @@ class OverviewSlideSearchTextTest {
         )
 
         assertEquals("One phone Two tablets Three watches Before After", buildOverviewSlideSearchTexts(listOf(slide)).single().body)
+    }
+
+    @Test
+    fun searchTextHoldsTableCellsAndWhatALaterBuildChangesThemTo() {
+        val newRows = Build.Change(
+            beat = 1,
+            set = buildJsonObject {
+                putJsonObject("table") {
+                    putJsonArray("rows") {
+                        addJsonArray { add("Plan"); add("Price") }
+                        addJsonArray { add("Pro"); add("Twenty") }
+                    }
+                }
+            },
+        )
+        val table = NodeSpec(
+            id = "prices",
+            table = TablePayload(rows = listOf(listOf("Plan", "Price"), listOf("Starter", " "))),
+            builds = listOf(newRows),
+        )
+        val slide = SlideSpec(
+            id = "s1",
+            beats = List(2) { BeatSpec() },
+            nodes = listOf(text("headline", "Pricing"), NodeSpec(id = "group", column = ContainerPayload(children = listOf(table)))),
+        )
+
+        assertEquals("Pricing Plan Price Starter Pro Twenty", buildOverviewSlideSearchTexts(listOf(slide)).single().body)
     }
 }

@@ -248,6 +248,11 @@ class VectorGlyphRun(
 private val CSS_FONT_FEATURE_REGEX = Regex("""["']?([A-Za-z0-9 ]{4})["']?(?:\s*(?:=|\s)\s*(on|off|\d+))?""")
 
 internal object VectorGlyphOutlineBuilder {
+    /**
+     * The glyph outlines of [text], one run per style slice, or `null` when outlines cannot draw it
+     * as the paragraph does: a shadow, a bitmap glyph, or a character the slice's face lacks. The
+     * caller then paints [largeLayout] instead.
+     */
     fun buildRuns(
         text: AnnotatedString,
         baseStyle: TextStyle,
@@ -324,6 +329,9 @@ internal object VectorGlyphOutlineBuilder {
                 val synthetic = SyntheticStyle.of(typeface, weight, fontStyle)
                 val skiaOpts = parseShapingOptions(merged.fontFeatureSettings ?: baseStyle.fontFeatureSettings, isRtl)
                 val sliceStr = raw.substring(s, e)
+                // The paragraph draws a character this face lacks with a fallback face. That face's
+                // glyph ids name other shapes in this one.
+                if (!SingleFaceShaper.covers(typeface, sliceStr)) return null
 
                 SkiaFont(typeface, sliceFontSizePx).use { font ->
                     font.isSubpixel = true
@@ -331,7 +339,7 @@ internal object VectorGlyphOutlineBuilder {
                     font.hinting = FontHinting.NONE
                     font.edging = FontEdging.SUBPIXEL_ANTI_ALIAS
 
-                    shapeSlice(shaper, sliceStr, font, skiaOpts, typeface, isRtl) { glyphs, positions, lineWidth ->
+                    shapeSlice(shaper, sliceStr, font, skiaOpts, isRtl) { glyphs, positions, lineWidth ->
                         val spaceGid = typeface.getUTF32Glyph(' '.code)
                         val nbspGid = typeface.getUTF32Glyph(0x00A0)
                         val outlines = ArrayList<VectorGlyphOutline>(glyphs.size)
@@ -433,19 +441,19 @@ internal object VectorGlyphOutlineBuilder {
      * `Shaper.shapeLine` builds a font-fallback run iterator on every call, which costs tens of
      * milliseconds per call on desktop. A size morph rebuilds its outlines whenever the text box
      * width changes, so a frame-resize build shaped several slices on every frame. A left-to-right
-     * slice that [typeface] fully covers needs no fallback, and [SingleFaceShaper] shapes it with
-     * the same iterators in microseconds and returns the same glyphs, positions and width.
+     * slice needs no fallback, as [buildRuns] checks that its face covers it, and
+     * [SingleFaceShaper] shapes it with the same iterators in microseconds and returns the same
+     * glyphs, positions and width.
      */
     private inline fun <T> shapeSlice(
         shaper: Shaper,
         text: String,
         font: SkiaFont,
         options: ShapingOptions,
-        typeface: SkiaTypeface,
         isRtl: Boolean,
         block: (glyphs: ShortArray, positions: FloatArray, width: Float) -> T,
     ): T {
-        if (!isRtl && SingleFaceShaper.covers(typeface, text)) {
+        if (!isRtl) {
             val line = SingleFaceShaper.shape(text, font, options)
             return block(line.glyphs, line.positions, line.width)
         }

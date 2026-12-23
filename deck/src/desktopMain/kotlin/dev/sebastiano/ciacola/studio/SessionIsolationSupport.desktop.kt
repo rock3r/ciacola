@@ -90,8 +90,9 @@ internal fun buildRepresentativeOverviewBeatIndices(nonSkippedSlides: List<Slide
     nonSkippedSlides.map(::representativeOverviewBeatIndex)
 
 /**
- * What Quick Jump searches on each slide in [nonSkippedSlides]: the plain text of its text nodes,
- * nested ones included, with what builds change it to, and its speaker notes. Code, chart and specimen text is not indexed.
+ * What Quick Jump searches on each slide in [nonSkippedSlides]: the plain text of its text nodes
+ * and table cells, nested ones included, with what builds change them to, and its speaker notes.
+ * Code, chart and specimen text is not indexed.
  */
 internal fun buildOverviewSlideSearchTexts(nonSkippedSlides: List<SlideSpec>): List<OverviewSlideSearchText> =
     nonSkippedSlides.map { slide ->
@@ -102,7 +103,9 @@ internal fun buildOverviewSlideSearchTexts(nonSkippedSlides: List<SlideSpec>): L
     }
 
 private fun textNodePlainTexts(node: NodeSpec): List<String> {
-    val texts = listOfNotNull(node.text?.value?.plainText?.takeIf(String::isNotBlank)) + node.children.flatMap(::textNodePlainTexts)
+    val texts = listOfNotNull(node.text?.value?.plainText?.takeIf(String::isNotBlank)) +
+        node.table?.rows.orEmpty().flatten().filter(String::isNotBlank) +
+        node.children.flatMap(::textNodePlainTexts)
     val changedTexts = node.builds
         .filter { build -> build is Build.Change && build.set.keys.any(TextBearingPayloadKeys::contains) }
         .map { it.beat }
@@ -112,9 +115,9 @@ private fun textNodePlainTexts(node: NodeSpec): List<String> {
     return texts + (changedTexts - texts.toSet())
 }
 
-/** The payloads that hold a node's own text or its children ([NodeSpec.children]). */
+/** The payloads that hold a node's own text, its table cells or its children ([NodeSpec.children]). */
 private val TextBearingPayloadKeys: Set<String> =
-    setOf(NodeKind.Text, NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe).mapTo(HashSet()) { it.payloadKey }
+    setOf(NodeKind.Text, NodeKind.Table, NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe).mapTo(HashSet()) { it.payloadKey }
 
 @Stable
 internal class OverviewSlideProviders(
