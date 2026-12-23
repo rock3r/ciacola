@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.imageStates
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -62,7 +63,7 @@ internal object DocumentLoupeLint {
             if (!loupe.isGlass) continue
             val zoom = highestZoom(loupeNode)
             if (zoom <= 1.0) continue
-            for (node in DocumentThemeResolver.flattenNodes(loupe.children)) {
+            for (node in DocumentThemeResolver.flattenNodes(loupe.children).flatMap { it.imageStates() }) {
                 val image = node.image ?: continue
                 val (srcW, srcH) = probe.nativeSize(image.src) ?: continue
                 val displayScale = displayScale(node, image.fit, srcW, srcH) ?: continue

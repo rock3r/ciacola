@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -9,6 +11,7 @@ import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.ImageFillSpec
+import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -36,6 +39,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * The automatic check of the current slide ([DocumentDeckLintController.followSlide]): it runs off the
@@ -156,6 +162,44 @@ class AutoSlideCheckTest {
             folder.toFile().deleteRecursively()
         }
         Unit
+    }
+
+    @Test
+    fun aReplacedImageThatABuildSwapsInIsCheckedAgain() = runBlocking {
+        val folder = Files.createTempDirectory("auto-slide-check-swap")
+        fun photo(name: String, rgb: Int) {
+            val image = BufferedImage(64, 36, BufferedImage.TYPE_INT_RGB)
+            for (y in 0 until image.height) for (x in 0 until image.width) image.setRGB(x, y, rgb)
+            ImageIO.write(image, "png", folder.resolve(name).toFile())
+        }
+        photo("first.png", 0xF8F8F8)
+        photo("second.png", 0x0A0D14)
+        val swap = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("image") { put("src", "second.png") } })
+        val picture = NodeSpec(
+            id = "picture",
+            frame = FrameSpec(x = 0.0, y = 0.0, w = 1920.0, h = 1080.0),
+            image = ImagePayload("first.png", fit = "fill"),
+            builds = listOf(swap),
+        )
+        val swapping = deck().run {
+            copy(slides = slides.map { it.copy(beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(picture) + it.nodes) })
+        }
+        val store = DeckDocumentStore(swapping, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store, deckDir = folder, assetsDir = folder)
+        fun flaggedBeats() = controller.allIssues.filter { it.nodeId == "s0-dim" && it.code == "LOW_CONTRAST" }.map { it.beatIndex }
+        try {
+            controller.lintSlideNow(0, listOf("dark"))
+            assertEquals(listOf(1), flaggedBeats(), "dark text on the dark photo that the build shows")
+
+            photo("second.png", 0xF0F0F0)
+            val reloader = DocumentAssetReloader({ store.document }, folder.toString()) { true }
+            repeat(2) { reloader.check() }
+            controller.lintSlideNow(0, listOf("dark"))
+            assertEquals(emptyList(), flaggedBeats(), "the photo that the build shows is bright now")
+        } finally {
+            controller.close()
+            folder.toFile().deleteRecursively()
+        }
     }
 
     @Test

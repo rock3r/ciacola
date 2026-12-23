@@ -304,4 +304,28 @@ class IncrementalDeckValidatorTest {
         assertEquals(3, store.lastValidationStatsForTesting().revalidatedSlideCount)
         assertEquals(0, store.lastValidationStatsForTesting().cachedSlideHits)
     }
+
+    @Test
+    fun aMissingImageThatABuildSwapsInIsReportedOnce() {
+        fun swap(beat: Int, src: String) =
+            Build.Change(beat = beat, set = buildJsonObject { putJsonObject("image") { put("src", src) } })
+        val doc = DeckDocument(
+            id = "swapped-assets",
+            slides = listOf(
+                SlideSpec(
+                    id = "s",
+                    beats = List(4) { BeatSpec() },
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "pic",
+                            image = ImagePayload(src = "first.png"),
+                            builds = listOf(swap(1, "gone.png"), swap(2, "first.png"), swap(3, "gone.png")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val missing = DeckDocumentCodec.validate(doc, assetExists = { it == "first.png" }).filter { it.code == "MISSING_ASSET" }
+        assertEquals(listOf("Image asset 'gone.png' not found."), missing.map { it.message })
+    }
 }

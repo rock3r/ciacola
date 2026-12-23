@@ -8,7 +8,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
-import dev.sebastiano.ciacola.document.render.DocumentImageReloads
+import dev.sebastiano.ciacola.document.imageSourcesIn
 import dev.sebastiano.ciacola.document.render.resolveActiveThemeSpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -149,7 +149,7 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
             anyFontDeclared = document.fonts.isNotEmpty(),
         )
         val images = shown.flatMapTo(HashSet()) {
-            DocumentImageReloads.sourcesIn(json.encodeToJsonElement(SlideSpec.serializer(), it))
+            imageSourcesIn(json.encodeToJsonElement(SlideSpec.serializer(), it))
         }
         return SceneLook(shown, deckWide, uses, images)
     }

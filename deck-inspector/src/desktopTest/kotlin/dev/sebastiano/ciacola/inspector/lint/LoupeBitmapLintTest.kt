@@ -71,6 +71,20 @@ class LoupeBitmapLintTest {
     }
 
     @Test
+    fun `a low-resolution image that a build swaps in is flagged`() {
+        val swap = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("image") { put("src", "small.png") } })
+        val shot = NodeSpec(
+            id = "shot",
+            frame = FrameSpec(w = 800.0, h = 600.0),
+            image = ImagePayload(src = "big.png"),
+            builds = listOf(swap),
+        )
+        val lens = NodeSpec(id = "lens", loupe = LoupePayload(target = "big.png", mode = "glass", maxZoom = 4.0, children = listOf(shot)))
+        val issues = lint(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(lens)))
+        assertEquals(listOf(true), issues.map { "'small.png'" in it.detail }, "$issues")
+    }
+
+    @Test
     fun `display scale follows the image fit`() {
         val node = NodeSpec(id = "n", frame = FrameSpec(w = 400.0, h = 400.0), image = ImagePayload(src = "x"))
         assertEquals(0.5, DocumentLoupeLint.displayScale(node, null, 800, 400))

@@ -4,11 +4,17 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.ImageFillSpec
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.ZoomPayload
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -418,6 +424,22 @@ class PresentationWarmUpKeysTest {
     fun `keys differ between scenes`() {
         val all = keys(document)
         assertNotEquals(all[0], all[1])
+    }
+
+    @Test
+    fun `reloading the image behind a text or a container changes only the keys of the slides that show it`() {
+        val surface = SurfaceSpec(fill = Fill.Image(ImageFillSpec(src = "photo.png")))
+        val slides = listOf(
+            NodeSpec(id = "text", text = TextPayload(RichTextValue.Plain("Hi"), surface = surface)),
+            NodeSpec(id = "container", stack = ContainerPayload(surface = surface)),
+            NodeSpec(id = "plain", text = TextPayload(RichTextValue.Plain("No image"))),
+        ).map { SlideSpec(id = it.id, nodes = listOf(it)) }
+        var reloads = 0
+        val key = presentationWarmUpSceneKey(DeckDocument(id = "surfaces", slides = slides), themeName = null) { reloads }
+        val before = slides.indices.map(key)
+        reloads++
+        val changed = slides.indices.filter { key(it) != before[it] }.map { slides[it].id }
+        assertEquals(listOf("text", "container"), changed)
     }
 
     private companion object {

@@ -5,7 +5,9 @@ import dev.sebastiano.ciacola.animation.AnimationInfo
 import dev.sebastiano.ciacola.animation.probeAnimation
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ImagePayload
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.imageStates
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import java.nio.file.Files
 import java.nio.file.Path
@@ -56,63 +58,71 @@ internal object DocumentClipLint {
         probe: (String) -> ClipSource,
     ) {
         for (node in DocumentThemeResolver.flattenNodes(slide.nodes)) {
-            val image = node.image ?: continue
-            val hasPlaybackBuilds = node.builds.any { it is Build.Playback }
-            val usesClipFields = hasPlaybackBuilds || image.copy(fit = null, tint = null) != ImagePayload(image.src)
-            fun warn(code: String, title: String, detail: String) {
-                val issue = DocumentLintIssue(
-                    id = "clip:${code.lowercase(Locale.US)}:${slide.id}:${node.id}",
-                    code = code,
-                    severity = LintSeverity.Warning,
-                    source = DocumentLintSource.StaticValidation,
-                    slideIndex = slideIndex,
-                    slideId = slide.id,
-                    nodeId = node.id,
-                    title = title,
-                    detail = detail,
-                )
-                out.putIfAbsent(issue.id, issue)
-            }
+            val images = node.imageStates().mapNotNull { it.image }
             // The deck only animates .gif/.webp sources, so nothing else is read.
-            val animatable = image.src.endsWith(".gif", ignoreCase = true) || image.src.endsWith(".webp", ignoreCase = true)
-            val source = if (animatable) probe(image.src) else ClipSource.Still
-            if (source == ClipSource.Missing) {
-                if (hasPlaybackBuilds) {
-                    warn(
-                        "CLIP_SOURCE_MISSING",
-                        "Playback animations target a missing image",
-                        "Node '${node.id}' has playback animations but '${image.src}' was not found.",
+            val sources = images.map { it.src }.distinct().associateWith { src ->
+                val animatable = src.endsWith(".gif", ignoreCase = true) || src.endsWith(".webp", ignoreCase = true)
+                if (animatable) probe(src) else ClipSource.Still
+            }
+            val everAnimated = sources.values.any { it is ClipSource.Animated }
+            // A playback build plays the image that shows at its beat.
+            val played = node.builds.filterIsInstance<Build.Playback>()
+                .mapNotNullTo(HashSet()) { runCatching { JsonMergePatch.resolveNodeAtBeat(node, it.beat) }.getOrNull()?.image?.src }
+            for (image in images) {
+                // The first image keeps the plain id, so hidden issues stay hidden.
+                val idSuffix = if (image.src == images.first().src) "" else ":${image.src}"
+                fun warn(code: String, title: String, detail: String) {
+                    val issue = DocumentLintIssue(
+                        id = "clip:${code.lowercase(Locale.US)}:${slide.id}:${node.id}$idSuffix",
+                        code = code,
+                        severity = LintSeverity.Warning,
+                        source = DocumentLintSource.StaticValidation,
+                        slideIndex = slideIndex,
+                        slideId = slide.id,
+                        nodeId = node.id,
+                        title = title,
+                        detail = detail,
                     )
+                    out.putIfAbsent(issue.id, issue)
                 }
-                continue
-            }
-            if (source !is ClipSource.Animated) {
-                if (usesClipFields) {
-                    warn(
-                        "CLIP_SOURCE_NOT_ANIMATED",
-                        "Playback settings on a still image",
-                        "Node '${node.id}' sets playback animations or clip fields, but '${image.src}' is not an animated GIF/WebP.",
-                    )
+                when (val source = sources.getValue(image.src)) {
+                    ClipSource.Missing -> if (image.src in played) {
+                        warn(
+                            "CLIP_SOURCE_MISSING",
+                            "Playback animations target a missing image",
+                            "Node '${node.id}' has playback animations but '${image.src}' was not found.",
+                        )
+                    }
+                    ClipSource.Still -> {
+                        // A swap keeps the clip fields, so they are fine as long as another image uses them.
+                        val unusedClipFields = !everAnimated && image.copy(fit = null, tint = null) != ImagePayload(image.src)
+                        if (image.src in played || unusedClipFields) {
+                            warn(
+                                "CLIP_SOURCE_NOT_ANIMATED",
+                                "Playback settings on a still image",
+                                "Node '${node.id}' sets playback animations or clip fields, but '${image.src}' is not an animated GIF/WebP.",
+                            )
+                        }
+                    }
+                    is ClipSource.Animated -> overBudgetDetail(image, source.info)?.let { detail ->
+                        warn("CLIP_OVER_BUDGET", "Animated image exceeds its decode budget", detail)
+                    }
                 }
-                continue
             }
-            val info = source.info
-            val budget = AnimationBudget(maxPixels = image.maxPixels?.takeIf { it > 0 } ?: AnimationBudget().maxPixels)
-            if (info.width > budget.maxSidePx || info.height > budget.maxSidePx) {
-                warn(
-                    "CLIP_OVER_BUDGET",
-                    "Animated image exceeds its decode budget",
-                    "'${image.src}' is ${info.width}x${info.height}, over the ${budget.maxSidePx} px side limit for animation; " +
-                        "it will show only its first frame. Scale the clip down.",
-                )
-            } else if (info.totalPixels > budget.maxPixels) {
-                warn(
-                    "CLIP_OVER_BUDGET",
-                    "Animated image exceeds its decode budget",
-                    "'${image.src}' is ${info.width}x${info.height} with ${info.frameCount} frames (${info.totalPixels} pixels, " +
-                        "budget ${budget.maxPixels}); it will show only its first frame. Set image.maxPixels to at least ${info.totalPixels}.",
-                )
-            }
+        }
+    }
+
+    /** Why [image] shows only its first frame, or `null` when it fits its decode budget. */
+    private fun overBudgetDetail(image: ImagePayload, info: AnimationInfo): String? {
+        val budget = AnimationBudget(maxPixels = image.maxPixels?.takeIf { it > 0 } ?: AnimationBudget().maxPixels)
+        return when {
+            info.width > budget.maxSidePx || info.height > budget.maxSidePx ->
+                "'${image.src}' is ${info.width}x${info.height}, over the ${budget.maxSidePx} px side limit for animation; " +
+                    "it will show only its first frame. Scale the clip down."
+            info.totalPixels > budget.maxPixels ->
+                "'${image.src}' is ${info.width}x${info.height} with ${info.frameCount} frames (${info.totalPixels} pixels, " +
+                    "budget ${budget.maxPixels}); it will show only its first frame. Set image.maxPixels to at least ${info.totalPixels}."
+            else -> null
         }
     }
 
