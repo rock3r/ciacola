@@ -106,6 +106,8 @@ internal data class DocumentNodeRenderContext(
     val stageSize: Size,
     val isAnimatedMount: Boolean,
     val suppressedNodeIds: Set<String> = emptySet(),
+    /** In a Magic Move overlay: [suppressedNodeIds] of the slide it leaves, whose ids can differ (`match`). */
+    val outgoingSuppressedNodeIds: Set<String> = emptySet(),
     val unmatchedFadingNodeIds: Set<String> = emptySet(),
     val unmatchedAlphaProvider: (String) -> Float = { 1f },
     val movableSpecimenSlotKeys: Map<MovableSpecimenKey, String> = emptyMap(),
@@ -805,6 +807,7 @@ internal fun DocumentNodeItem(
             },
             reducedMotion = ctx.reducedMotion,
             ink = contentInk,
+            overflow = overflow,
         )
     }
 

@@ -163,6 +163,7 @@ internal fun DocumentMagicMoveOverlayLayer(
         stageSize = stageSize,
         isAnimatedMount = true,
         suppressedNodeIds = if (targetSlide.id == fromSlide.id) toIdByFromId.keys else matchedPairIds,
+        outgoingSuppressedNodeIds = toIdByFromId.keys,
         movableSpecimenSlotKeys = renderCache.movableSpecimenSlotKeys,
         incomingTransition = incoming,
         resolveNodeAtBeat = { rawNode, beat ->
@@ -194,7 +195,7 @@ internal fun DocumentMagicMoveOverlayLayer(
     val overlayCtxB = remember(
         doc, toSlide, overlaySceneIdxB, slidePaletteB, solidBgB, colorResolverB,
         structuralClock, clockProvider, plan, session, config, theme, fontResolverHandle, reducedMotion,
-        stageSize, matchedPairIds, renderCache, lookaheadStore, transitionSpec,
+        stageSize, matchedPairIds, toIdByFromId, renderCache, lookaheadStore, transitionSpec,
     ) {
         buildOverlayCtx(
             targetSlide = toSlide,

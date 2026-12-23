@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
+import dev.sebastiano.ciacola.document.autofitFrameHeight
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import org.jetbrains.skia.Bitmap
@@ -28,10 +29,46 @@ internal actual fun particleTextTargets(
     val targetId = field.target ?: return null
     val resolver = fontFamilyResolver as? FontFamily.Resolver ?: return null
     val textNode = findSlideNode(ctx.slide.nodes, targetId) ?: return null
-    val payload = textNode.text ?: return null
+    val placed = placedTextLayout(textNode, ctx, resolver) ?: return null
+    val layout = placed.layout
+    val text = layout.layoutInput.text.text
+    if (text.isEmpty()) return FloatArray(0)
+    // Both positions in slide coordinates, so a target in another container still lines up.
+    val (textX, textY) = slideOrigin(ctx.slide.nodes, targetId) ?: ((textNode.frame?.x ?: 0.0) to (textNode.frame?.y ?: 0.0))
+    val (systemX, systemY) = slideOrigin(ctx.slide.nodes, particlesNode.id)
+        ?: ((particlesNode.frame?.x ?: 0.0) to (particlesNode.frame?.y ?: 0.0))
+    val offsetX = (textX + placed.left - systemX).toFloat()
+    val offsetY = (textY + placed.top - systemY).toFloat()
+    return sampleGlyphs(layout, (field.spacing ?: DEFAULT_SPACING).toFloat().coerceAtLeast(1f), offsetX, offsetY)
+}
+
+/** A text laid out in slide units, and where that [layout] starts inside its node's frame. */
+internal class PlacedTextLayout(val layout: TextLayoutResult, val left: Double, val top: Double)
+
+/**
+ * Lays [textNode]'s text out as the stage draws it: shrunk when it shrinks to fit its frame, inside
+ * its surface padding, and moved down when a text area aligns it to the middle or the bottom.
+ * `null` when the node has no text.
+ */
+internal fun placedTextLayout(textNode: NodeSpec, ctx: DocumentNodeRenderContext, fontFamilyResolver: FontFamily.Resolver): PlacedTextLayout? {
+    val authored = textNode.text ?: return null
     val frame = textNode.frame
     // Measure in slide units: one unit per pixel at density 1.
     val density = Density(1f, 1f)
+    val outerWidth = resolveStackChildMaxWidthPx(textNode, ctx.stageSize.width.roundToInt())
+    val payload = textNode.autofitFrameHeight?.let { height ->
+        val themeSpec = ctx.colorResolver.themeSpec
+        documentTextFitter(
+            theme = ctx.theme,
+            themeTypography = (themeSpec ?: resolveActiveThemeSpec(ctx.document))?.typography.orEmpty(),
+            colorResolver = ctx.colorResolver,
+            fontResolverHandle = ctx.fontResolverHandle,
+            styleDensity = density,
+            measureDensity = density,
+            fontFamilyResolver = fontFamilyResolver,
+            layoutDirection = LayoutDirection.Ltr,
+        ).fit(authored, outerWidth.toDouble(), height)
+    } ?: authored
     val padding = payload.surface?.padding
     val maxWidth = textContentMaxWidth(textNode, ctx)
     val layout = measureDocumentTextLayoutForAudit(
@@ -41,20 +78,21 @@ internal actual fun particleTextTargets(
         colorResolver = ctx.colorResolver,
         fontResolver = ctx.fontResolverHandle as? DeckFontResolver,
         density = density,
-        measurer = TextMeasurer(resolver, density, LayoutDirection.Ltr, cacheSize = 0),
+        measurer = TextMeasurer(fontFamilyResolver, density, LayoutDirection.Ltr, cacheSize = 0),
         maxWidthPx = ceil(maxWidth).toInt(),
         // An explicit width is also the layout's minimum on stage, which places aligned lines.
         minWidthPx = if (frame?.w != null) ceil(maxWidth).toInt() else 0,
     )
-    val text = layout.layoutInput.text.text
-    if (text.isEmpty()) return FloatArray(0)
-    // Both positions in slide coordinates, so a target in another container still lines up.
-    val (textX, textY) = slideOrigin(ctx.slide.nodes, targetId) ?: ((frame?.x ?: 0.0) to (frame?.y ?: 0.0))
-    val (systemX, systemY) = slideOrigin(ctx.slide.nodes, particlesNode.id)
-        ?: ((particlesNode.frame?.x ?: 0.0) to (particlesNode.frame?.y ?: 0.0))
-    val offsetX = (textX + (padding?.left ?: 0.0) - systemX).toFloat()
-    val offsetY = (textY + (padding?.top ?: 0.0) - systemY).toFloat()
-    return sampleGlyphs(layout, (field.spacing ?: DEFAULT_SPACING).toFloat().coerceAtLeast(1f), offsetX, offsetY)
+    val align = payload.textAreaVerticalAlignment()
+    val frameHeight = frame?.h
+    val alignedY = if (align == null || frameHeight == null) {
+        0
+    } else {
+        val space = (frameHeight - (padding?.top ?: 0.0) - (padding?.bottom ?: 0.0)).roundToInt().coerceAtLeast(0)
+        // Text taller than its frame starts at the top, as on stage.
+        align.align(layout.size.height.coerceAtMost(space), space)
+    }
+    return PlacedTextLayout(layout, left = padding?.left ?: 0.0, top = (padding?.top ?: 0.0) + alignedY)
 }
 
 /**

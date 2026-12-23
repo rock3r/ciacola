@@ -244,6 +244,28 @@ internal fun resolveChildLookaheadBox(
 }
 
 
+/**
+ * Draws the `repeat` copies of a travelling container's child, as the overlay does for a root node:
+ * a matched child's copies blend between both slides with the move, and an unmatched child keeps the
+ * copies of its own slide while it fades.
+ */
+private fun Modifier.travellingChildRepeat(
+    entry: TravellingChildEntry,
+    ctx: DocumentNodeRenderContext,
+    moveProgress: () -> Float,
+): Modifier {
+    val node = entry.settledLayoutNode
+    if (node.kind == NodeKind.Loupe) return this
+    if (entry is TravellingChildEntry.Matched) {
+        val from = entry.fromNode.repeat
+        val to = entry.toNode.repeat
+        return if (from == null && to == null) this else documentRepeatTransition(from, to, ctx.colorResolver, moveProgress)
+    }
+    // A child that travels by itself leaves only an empty box here.
+    val travelling = if (entry is TravellingChildEntry.UnmatchedExiting) ctx.outgoingSuppressedNodeIds else ctx.suppressedNodeIds
+    return if (node.repeat == null || node.id in travelling) this else documentRepeat(node.repeat, ctx.colorResolver) { null }
+}
+
 @Composable
 internal fun RenderTravellingChildEntry(
     entry: TravellingChildEntry,
@@ -329,9 +351,13 @@ internal fun RenderTravellingChildEntry(
             }
         }
 
-    // A child that is or holds a particles system fades without cutting particles to its frame.
-    val holdsParticles = remember(settledNode) { containsParticles(settledNode) }
-    val overflow = remember(settledNode) { NodeVisualOverflow.of(settledNode) }
+    // A child that is or holds a particles system or repeat copies fades without cutting what it draws
+    // outside its frame.
+    val fromChild = (entry as? TravellingChildEntry.Matched)?.fromNode
+    val holdsParticles = remember(settledNode, fromChild) {
+        containsParticles(settledNode) || containsRepeater(settledNode) || (fromChild != null && containsRepeater(fromChild))
+    }
+    val overflow = remember(settledNode, fromChild) { NodeVisualOverflow.of(settledNode, fromChild) }
     if (entry is TravellingChildEntry.Matched) {
         val ev = evalProvider!!
         childMod = childMod.graphicsLayer {
@@ -363,7 +389,7 @@ internal fun RenderTravellingChildEntry(
             overflow.applyTo(this)
         }.unboundedFade(holdsParticles, effectiveAlphaProvider)
     }
-    childMod = childMod.then(childHooksMod)
+    childMod = childMod.travellingChildRepeat(entry, ctx, moveProgressProvider).then(childHooksMod)
 
     when (entry) {
         is TravellingChildEntry.Matched -> {

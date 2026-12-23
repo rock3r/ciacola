@@ -296,7 +296,9 @@ fun composeSlideTransition(
         is SlideTransitionV2.Dissolve -> composeDissolve(p, transition.curve)
 
         is SlideTransitionV2.Push -> {
-            val e = transition.curve.sample(p)
+            // A curve that passes its end (a spring) must not carry the slides past the stage edges:
+            // that would open a gap where neither the arriving slide nor its neighbour draws.
+            val e = transition.curve.sample(p).coerceIn(0f, 1f)
             val shift = fullStageShift(transition.direction, stageSize)
             SlideTransitionComposition(
                 canonicalProgress = p,
@@ -324,7 +326,7 @@ fun composeSlideTransition(
         }
 
         is SlideTransitionV2.Slide -> {
-            val e = transition.curve.sample(p)
+            val e = transition.curve.sample(p).coerceIn(0f, 1f)
             val shift = fullStageShift(transition.direction, stageSize)
             SlideTransitionComposition(
                 canonicalProgress = p,
@@ -348,7 +350,7 @@ fun composeSlideTransition(
         }
 
         is SlideTransitionV2.Reveal -> {
-            val e = transition.curve.sample(p)
+            val e = transition.curve.sample(p).coerceIn(0f, 1f)
             val shift = fullStageShift(transition.direction, stageSize)
             // B sits statically below A; A slides off in `direction` revealing B underneath.
             SlideTransitionComposition(

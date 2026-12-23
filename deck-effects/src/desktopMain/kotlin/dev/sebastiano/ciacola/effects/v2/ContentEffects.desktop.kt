@@ -657,6 +657,9 @@ fun Modifier.applyContentEffect(
  * The modifier node keeps one [RuntimeShaderBuilder] per compiled effect for its whole lifetime
  * (see [ContentEffectShaderCache]) and only rewrites `uProgress` and `iResolution` on animated
  * frames. The builder is closed when the node detaches.
+ *
+ * [overflow] grows the effect's layer by what the node draws past its frame (a centred stroke, a
+ * line head), so the offscreen buffer the shader reads does not cut it off.
  */
 fun Modifier.applyContentEffectDynamic(
     effectIdProvider: () -> String?,
@@ -666,6 +669,7 @@ fun Modifier.applyContentEffectDynamic(
     reducedMotion: Boolean = false,
     curveProvider: () -> CurveV2? = { null },
     inkProvider: () -> Rect? = { null },
+    overflow: NodeVisualOverflow = NodeVisualOverflow.None,
 ): Modifier = this then ContentEffectElement(
     effectIdProvider = effectIdProvider,
     kindProvider = kindProvider,
@@ -674,6 +678,7 @@ fun Modifier.applyContentEffectDynamic(
     reducedMotion = reducedMotion,
     curveProvider = curveProvider,
     inkProvider = inkProvider,
+    overflow = overflow,
 )
 
 private data class ContentEffectElement(
@@ -684,6 +689,7 @@ private data class ContentEffectElement(
     val reducedMotion: Boolean,
     val curveProvider: () -> CurveV2?,
     val inkProvider: () -> Rect? = { null },
+    val overflow: NodeVisualOverflow = NodeVisualOverflow.None,
 ) : ModifierNodeElement<ContentEffectNode>() {
     override fun create(): ContentEffectNode = ContentEffectNode(this)
 
@@ -734,6 +740,7 @@ private fun GraphicsLayerScope.applyContentEffectLayer(
     element: ContentEffectElement,
     cache: ContentEffectShaderCache,
 ) {
+    element.overflow.applyTo(this)
     val effectId = element.effectIdProvider()
     if (effectId == null) {
         alpha = 1f
@@ -801,6 +808,7 @@ private fun GraphicsLayerScope.applyContentEffectLayer(
         width = size.width.coerceAtLeast(1f),
         height = size.height.coerceAtLeast(1f),
         ink = element.inkProvider() ?: FULL_INK,
+        outset = element.overflow.outsetPx(this).toFloat(),
     )
 }
 
@@ -818,9 +826,15 @@ internal class ContentEffectShaderCache {
     private var lastProgress = Float.NaN
     private var lastWidth = Float.NaN
     private var lastHeight = Float.NaN
+    private var lastOutset = Float.NaN
     private var lastInk: Rect? = null
     private var lastRenderEffect: RenderEffect? = null
 
+    /**
+     * [width] and [height] are the node frame, and [ink] is in fractions of it. [outset] is how far
+     * the layer reaches past the frame on each side: the shader sees the grown layer, so its size and
+     * the ink are mapped to that layer and the sweep stays where it is without outsets.
+     */
     fun renderEffectFor(
         effect: RuntimeEffect,
         effectId: String,
@@ -830,6 +844,7 @@ internal class ContentEffectShaderCache {
         width: Float,
         height: Float,
         ink: Rect = FULL_INK,
+        outset: Float = 0f,
     ): RenderEffect {
         var b = builder
         if (b == null || this.effect !== effect) {
@@ -850,14 +865,27 @@ internal class ContentEffectShaderCache {
             lastInk = null
         }
         val cached = lastRenderEffect
-        if (cached != null && progress == lastProgress && width == lastWidth && height == lastHeight && ink == lastInk) {
+        val sameLayer = width == lastWidth && height == lastHeight && outset == lastOutset
+        if (cached != null && progress == lastProgress && sameLayer && ink == lastInk) {
             return cached
         }
-        if (ink != lastInk) {
-            b.uniform("uInk", ink.left, ink.top, ink.right, ink.bottom)
+        val layerWidth = width + 2f * outset
+        val layerHeight = height + 2f * outset
+        if (ink != lastInk || !sameLayer) {
+            if (outset == 0f) {
+                b.uniform("uInk", ink.left, ink.top, ink.right, ink.bottom)
+            } else {
+                b.uniform(
+                    "uInk",
+                    (outset + ink.left * width) / layerWidth,
+                    (outset + ink.top * height) / layerHeight,
+                    (outset + ink.right * width) / layerWidth,
+                    (outset + ink.bottom * height) / layerHeight,
+                )
+            }
             lastInk = ink
         }
-        b.uniform("iResolution", width, height)
+        b.uniform("iResolution", layerWidth, layerHeight)
         b.uniform("uProgress", progress)
         // The image filter snapshots the builder's uniforms, so the builder stays reusable.
         val next = ImageFilter.makeRuntimeShader(
@@ -868,6 +896,7 @@ internal class ContentEffectShaderCache {
         lastProgress = progress
         lastWidth = width
         lastHeight = height
+        lastOutset = outset
         lastRenderEffect = next
         return next
     }
@@ -883,6 +912,7 @@ internal class ContentEffectShaderCache {
         lastProgress = Float.NaN
         lastWidth = Float.NaN
         lastHeight = Float.NaN
+        lastOutset = Float.NaN
         lastInk = null
     }
 }
