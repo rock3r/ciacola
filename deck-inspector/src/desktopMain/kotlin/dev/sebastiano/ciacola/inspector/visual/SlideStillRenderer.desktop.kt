@@ -21,7 +21,6 @@ import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -103,7 +102,7 @@ private class ComposeSlideStillRenderSession(
             width = width,
             height = height,
             density = storyboard.format.density,
-            coroutineContext = Dispatchers.Unconfined,
+            coroutineContext = OffscreenSceneThread.dispatcher,
         ) {
             scope = rememberCoroutineScope()
             val active = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })

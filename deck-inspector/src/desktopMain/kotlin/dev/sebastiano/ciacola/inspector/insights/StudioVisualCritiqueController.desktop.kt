@@ -112,11 +112,13 @@ class StudioVisualCritiqueController(
         val styleGuide = insights.styleGuides.selected
         state = VisualCritiqueRunState.Capturing(0, 0)
 
-        fun update(next: VisualCritiqueRunState) {
-            if (runId == currentRun) state = next
-        }
-
         val launched = scope.launch(start = CoroutineStart.LAZY) {
+            // Progress arrives on the background dispatcher. This scope's thread, which also cancels runs,
+            // checks the run and writes the state: a cancel can never land between the two and be overwritten.
+            fun update(next: VisualCritiqueRunState) {
+                launch { if (runId == currentRun) state = next }
+            }
+
             try {
                 val (findings, usedBrief) = withContext(backgroundDispatcher) {
                     val capture = coordinator.capture(doc, VisualCaptureRequest(themeNames = listOf(themeName))) { done, total ->

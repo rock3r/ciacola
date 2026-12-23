@@ -280,7 +280,7 @@ private fun renderIssueStageBitmapOnSceneThread(
         width = renderWidthPx,
         height = renderHeightPx,
         density = androidx.compose.ui.unit.Density(1f),
-        coroutineContext = Dispatchers.Unconfined,
+        coroutineContext = OffscreenSceneThread.dispatcher,
     ) {
         val animatic = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
         Easel(animatic, mode = SceneMode.Preview)

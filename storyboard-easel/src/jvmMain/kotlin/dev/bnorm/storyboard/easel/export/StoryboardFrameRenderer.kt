@@ -4,7 +4,6 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.ScenePreview
-import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.Image
 
 private const val MAX_LAYOUT_SETTLE_PASSES = 3
@@ -31,7 +30,7 @@ internal fun renderStoryboardFrame(
         width = storyboard.format.size.width,
         height = storyboard.format.size.height,
         density = storyboard.format.density,
-        coroutineContext = Dispatchers.Unconfined,
+        coroutineContext = OffscreenSceneThread.dispatcher,
     ) {
         ScenePreview(storyboard, frame)
     }

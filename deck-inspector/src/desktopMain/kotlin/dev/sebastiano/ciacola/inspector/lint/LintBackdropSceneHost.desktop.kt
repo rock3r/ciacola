@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.Density
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import java.awt.EventQueue
 import javax.swing.Timer
-import kotlinx.coroutines.Dispatchers
 
 /**
  * The offscreen Compose scenes that all deck check engines share: one scene for each size and density.
@@ -45,7 +44,7 @@ internal object LintBackdropSceneHost {
             width = spec.width,
             height = spec.height,
             density = Density(spec.density),
-            coroutineContext = Dispatchers.Unconfined,
+            coroutineContext = OffscreenSceneThread.dispatcher,
         ) {
             val current = content.value
             if (current != null) {

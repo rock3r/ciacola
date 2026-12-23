@@ -1,7 +1,10 @@
 package dev.bnorm.storyboard.easel.export
 
 import java.awt.EventQueue
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.jetbrains.skiko.MainUIDispatcher
@@ -21,6 +24,24 @@ import org.jetbrains.skiko.MainUIDispatcher
  * tools that start on the main thread, use these helpers to do the same.
  */
 object OffscreenSceneThread {
+    /**
+     * The dispatcher for offscreen scenes. On the AWT event thread it runs work in place, like
+     * `Dispatchers.Unconfined`. From any other thread it posts the work to the event thread.
+     *
+     * Do not give a scene `Dispatchers.Unconfined`: it runs the scene's work on the thread that asks
+     * for it. When a background thread applies a snapshot, that thread then invalidates the scene
+     * while the event thread lays it out or draws it ("Detected multithreaded access to
+     * SnapshotStateObserver"). The snapshot need not be about the scene: applying any snapshot also
+     * announces the writes that the event thread has not announced yet.
+     */
+    val dispatcher: CoroutineDispatcher = EventThreadDispatcher
+
+    private object EventThreadDispatcher : CoroutineDispatcher() {
+        override fun isDispatchNeeded(context: CoroutineContext): Boolean = !EventQueue.isDispatchThread()
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) = EventQueue.invokeLater(block)
+    }
+
     /** Runs [block] on the AWT event thread and waits for it, rethrowing what it throws. */
     fun <T> invokeAndWait(block: () -> T): T {
         if (EventQueue.isDispatchThread()) return block()

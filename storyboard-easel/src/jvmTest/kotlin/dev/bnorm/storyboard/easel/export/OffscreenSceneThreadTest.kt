@@ -4,10 +4,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -17,6 +23,8 @@ import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import java.awt.EventQueue
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,6 +102,71 @@ class OffscreenSceneThreadTest {
         assertTrue(compositionThreads.isNotEmpty() && layoutThreads.isNotEmpty())
         assertTrue(compositionThreads.all { it }, "Every composition must run on the event thread: $compositionThreads")
         assertTrue(layoutThreads.all { it }, "Every layout pass must run on the event thread: $layoutThreads")
+    }
+
+    private class ReadProbe(var state: State<Int>, var heardOnEventThread: MutableList<Boolean>) :
+        Modifier.Node(), ObserverModifierNode {
+        override fun onAttach() {
+            observeReads { state.value }
+        }
+
+        override fun onObservedReadsChanged() {
+            heardOnEventThread += EventQueue.isDispatchThread()
+        }
+    }
+
+    private data class ReadProbeElement(val state: State<Int>, val heardOnEventThread: MutableList<Boolean>) :
+        ModifierNodeElement<ReadProbe>() {
+        override fun create() = ReadProbe(state, heardOnEventThread)
+
+        override fun update(node: ReadProbe) {
+            node.state = state
+            node.heardOnEventThread = heardOnEventThread
+        }
+    }
+
+    /**
+     * Another thread applies a snapshot while the event thread lays out a frame, like a deck that saves
+     * during an export. The exported scene must hear of it on the event thread, after that layout.
+     */
+    @Test
+    fun aSnapshotAppliedOnAnotherThreadInvalidatesTheExportedSceneOnTheEventThread() {
+        val state = mutableIntStateOf(0)
+        val heard = CopyOnWriteArrayList<Boolean>()
+        val heardDuringLayout = CopyOnWriteArrayList<Boolean>()
+        val applied = AtomicBoolean(false)
+        val deck = Storyboard.build(title = "ApplyProbe", format = SceneFormat(IntSize(32, 18), Density(1f))) {
+            scene(frames = listOf(0)) {
+                Box(
+                    Modifier.fillMaxSize().then(ReadProbeElement(state, heard)).layout { measurable, constraints ->
+                        if (applied.compareAndSet(false, true)) {
+                            thread(isDaemon = true) { Snapshot.withMutableSnapshot { state.intValue++ } }.join(5_000)
+                            heardDuringLayout += heard
+                        }
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    },
+                )
+            }
+        }
+        val sink = CountingSink()
+        val exporter = StoryboardVideoExporter(
+            fps = 30,
+            beatHoldMillis = 200L,
+            ffmpegChecker = { true },
+            sinkFactory = { _, _, _, _ -> sink },
+        )
+        val dir = Files.createTempDirectory("offscreen-scene-apply")
+        try {
+            runBlocking(Dispatchers.Default) { exporter.exportAsMp4(deck, dir.resolve("apply.mp4")) }
+        } finally {
+            dir.deleteRecursively()
+        }
+
+        assertNull(exporter.status, "Export must finish cleanly: ${(exporter.status as? ExportStatus.Failed)?.message}")
+        assertTrue(applied.get())
+        assertEquals(emptyList(), heardDuringLayout.toList(), "Nothing may invalidate the scene in the middle of its layout")
+        assertEquals(listOf(true), heard.toList())
     }
 
     /**
