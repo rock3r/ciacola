@@ -282,6 +282,34 @@ class SystemOneClientAndEvaluatorTest {
     }
 
     @Test
+    fun `a server error that quotes the slide text is not logged`() = runBlocking<Unit> {
+        val root = Files.createTempDirectory("ciacola-systemone-log-")
+        try {
+            val logger = InsightsLogger(testPaths(root))
+            val engine = MockHttpEngine {
+                MockHttpEngine.HttpResponseSpec(
+                    status = HttpStatusCode.UnprocessableEntity,
+                    body = """{"detail":[{"msg":"Input is too long","input":"placeholder slide text"}]}""",
+                )
+            }
+            SystemOneClient(
+                engine = engine,
+                credentialResolver = InsightsCredentialResolver(env = { null }),
+                logger = logger,
+            ).use { client ->
+                val request = SystemOneRequest.forText("placeholder slide text", mapOf("q" to SystemOneQuestion.Noul("Test?")))
+                assertFailsWith<SystemOneHttpException> { client.ask(InsightsConfig.Default, request) }
+            }
+
+            val log = Files.readString(logger.logFile)
+            assertTrue("SystemOne HTTP 422" in log, log)
+            assertFalse("placeholder slide text" in log, log)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `real okhttp transport handles loopback server timeouts and coroutine cancellation`() {
         runBlocking {
             // The server never races the client's deadlines. A request that must succeed gets a

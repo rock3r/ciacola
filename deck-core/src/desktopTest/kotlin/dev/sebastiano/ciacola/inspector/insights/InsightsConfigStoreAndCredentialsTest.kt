@@ -352,4 +352,33 @@ class InsightsConfigStoreAndCredentialsTest {
             assertFalse("placeholder-secret" in result.reason, "The warning must not quote the file")
         }
     }
+
+    @Test
+    fun `two open Studios keep each other's settings`() {
+        val tempRoot = Files.createTempDirectory("ciacola-insights-two-studios-")
+        try {
+            val file = tempRoot.resolve("insights.json")
+            val first = InsightsConfigStore(file, warn = {})
+            val second = InsightsConfigStore(file, warn = {})
+            val start = InsightsConfig.Default.copy(samples = 4)
+            assertTrue(first.save(start))
+            assertEquals(start, second.load())
+
+            assertTrue(first.save(start.copy(model = "model-1", apiKey = "op://Vault/Item/field")))
+            assertTrue(second.save(start.copy(level = InsightsLevel.All)))
+
+            val merged = InsightsConfigStore(file, warn = {}).load()
+            assertEquals(InsightsLevel.All, merged.level)
+            assertEquals("model-1", merged.model)
+            assertEquals("op://Vault/Item/field", merged.apiKey, "the key saved by the other Studio is still there")
+
+            // The backend is one unit: the key of one provider is never sent to another one.
+            assertTrue(second.save(start.copy(level = InsightsLevel.All, provider = InsightsProviderKind.TypeSafeJev)))
+            val switched = InsightsConfigStore(file, warn = {}).load()
+            assertEquals(InsightsProviderKind.TypeSafeJev, switched.provider)
+            assertNull(switched.apiKey)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
 }

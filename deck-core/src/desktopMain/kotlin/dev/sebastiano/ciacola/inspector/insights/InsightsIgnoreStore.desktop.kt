@@ -80,7 +80,7 @@ object InsightsIgnoreCodec {
             decodeJson.parseToJsonElement(rawText)
         } catch (ex: Exception) {
             return InsightsIgnoreDecodeResult.FallbackEmpty(
-                "Malformed insights-ignores JSON: ${ex.message ?: ex::class.simpleName}",
+                "Malformed insights-ignores JSON (${ex::class.simpleName}).",
             )
         }
         val obj = parsed as? JsonObject
@@ -103,11 +103,11 @@ object InsightsIgnoreCodec {
             decodeJson.decodeFromJsonElement(InsightsIgnoreDocument.serializer(), obj)
         } catch (ex: SerializationException) {
             return InsightsIgnoreDecodeResult.FallbackEmpty(
-                "Invalid insights-ignores schema: ${ex.message ?: ex::class.simpleName}",
+                "Invalid insights-ignores schema (${ex::class.simpleName}).",
             )
         } catch (ex: IllegalArgumentException) {
             return InsightsIgnoreDecodeResult.FallbackEmpty(
-                "Invalid insights-ignores schema: ${ex.message ?: ex::class.simpleName}",
+                "Invalid insights-ignores schema (${ex::class.simpleName}).",
             )
         }
 

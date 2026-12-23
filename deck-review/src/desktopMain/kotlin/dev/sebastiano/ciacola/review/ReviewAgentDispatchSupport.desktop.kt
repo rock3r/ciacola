@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.asSkiaBitmap
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
@@ -184,6 +185,42 @@ internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
     }
 }
 
+/**
+ * Marks the comments whose send has not ended as failed. Call it only when the app is about to exit:
+ * nobody records the result of the send after that, and the comments would look sent for ever.
+ */
+suspend fun ReviewCommentStore.markUnfinishedSends() {
+    withContext(NonCancellable + Dispatchers.IO) {
+        val ids = deliveringIds.toSet()
+        if (ids.isEmpty()) return@withContext
+        try {
+            ReviewQueueFile.withLock(storyboardDir, EXIT_LOCK_WAIT) {
+                synchronized(this@markUnfinishedSends) {
+                    reloadFromDiskInternal()
+                    persistCommentsInternal(
+                        updated = comments.map { existing ->
+                            if (existing.id in ids && existing.status == ReviewCommentStatus.Applying) {
+                                existing.copy(status = ReviewCommentStatus.Failed, deliveryError = SEND_INTERRUPTED)
+                            } else {
+                                existing
+                            }
+                        },
+                        failureNotice = sendFailureNotSavedNotice(ids.size),
+                    )
+                }
+            }
+        } catch (e: IOException) {
+            ReviewQueueLog.queueActionFailed(e)
+        }
+    }
+}
+
+/** Shorter than for a click: the app is closing and the author waits for it. */
+private val EXIT_LOCK_WAIT: Duration = Duration.ofSeconds(1)
+
+private const val SEND_INTERRUPTED =
+    "Studio closed before the agent confirmed this comment. If nothing changes on the slide, send it again."
+
 internal suspend fun ReviewCommentStore.markDeliveryFailure(
     items: List<SlideReviewComment>,
     fallbackStatus: ReviewCommentStatus,
@@ -307,7 +344,17 @@ internal fun ReviewCommentStore.formatAgentMessageInternal(items: List<SlideRevi
             }
             appendLine(
                 buildString {
-                    append("  Slide: Slide ${c.sceneIndex + 1}/${c.sceneCount}")
+                    // The number saved with the comment is wrong once slides were added or moved.
+                    val saved = "Slide ${c.sceneIndex + 1}/${c.sceneCount}"
+                    val current = currentSlideOf?.invoke(c)
+                    append("  Slide: ")
+                    append(
+                        when {
+                            current == null -> saved
+                            current.number == null -> "not shown in the deck any more, was $saved"
+                            else -> "Slide ${current.number}/${current.count}"
+                        },
+                    )
                     if (!c.slideId.isNullOrBlank()) {
                         append(" (slideId=${c.slideId})")
                     }

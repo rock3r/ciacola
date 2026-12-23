@@ -231,9 +231,9 @@ fun InsightsSettingsPage(
                         .fillMaxWidth()
                         .trackAuthoringTextInputFocus()
                         .onFocusChanged { state ->
-                            if (!state.isFocused) {
-                                controller.updateEndpoint(endpointState.text.toString())
-                            }
+                            // Also called when the page opens, so only a changed value is saved.
+                            val draft = endpointState.text.toString()
+                            if (!state.isFocused && draft != controller.config.endpoint) controller.updateEndpoint(draft)
                         }
                         .invalidInput(endpointError)
                         .testTag("ciacola-insights-endpoint-field"),
@@ -245,7 +245,7 @@ fun InsightsSettingsPage(
                     state = modelState,
                     placeholder = config.provider.defaultModel.ifBlank { "clef-flash" },
                     suggestions = controller.modelCatalog.models,
-                    onCommit = controller::updateModel,
+                    onCommit = { model -> if (model != controller.config.model) controller.updateModel(model) },
                 )
             }
 
@@ -278,7 +278,8 @@ fun InsightsSettingsPage(
                         .trackAuthoringTextInputFocus()
                         .onFocusChanged { state ->
                             val draft = apiKeyState.text.toString()
-                            if (!state.isFocused && insightsApiKeyDraftError(draft) == null) {
+                            val changed = draft != controller.config.apiKey.orEmpty()
+                            if (!state.isFocused && changed && insightsApiKeyDraftError(draft) == null) {
                                 controller.updateApiKey(draft)
                             }
                         }
@@ -376,7 +377,9 @@ fun InsightsSettingsPage(
                                         // A value out of range is not clamped in silence: the field keeps it
                                         // and shows the error, and the saved value stays until it is fixed.
                                         val parsed = insightsSamplesDraftValue(samplesState.text.toString())
-                                        if (!state.isFocused && parsed != null) controller.updateSamples(parsed)
+                                        if (!state.isFocused && parsed != null && parsed != controller.config.samples) {
+                                            controller.updateSamples(parsed)
+                                        }
                                     }
                                     .invalidInput(samplesError)
                                     .testTag("ciacola-insights-samples-field"),

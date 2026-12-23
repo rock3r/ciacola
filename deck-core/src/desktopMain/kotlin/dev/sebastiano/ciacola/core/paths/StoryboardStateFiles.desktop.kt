@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.core.paths
 
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -79,9 +80,13 @@ fun migrateLegacyStateFile(
     }
 }
 
+/** The most damaged copies kept of one file. Past that, the newest copy replaces the last one. */
+private const val MAX_DAMAGED_COPIES = 20
+
 /**
  * Copies [file], which Studio could not read and is about to replace, next to it as
- * `<name>.corrupt.<extension>`. A new copy replaces an older one.
+ * `<name>.corrupt.<extension>`. An earlier copy with other content stays: the new one is then
+ * called `<name>.corrupt-2.<extension>`, and so on. The same content is copied only once.
  *
  * @return the copy, or null when it could not be made.
  */
@@ -89,8 +94,21 @@ fun copyDamagedStateFile(file: Path): Path? {
     if (!Files.isRegularFile(file)) return null
     val name = file.fileName.toString()
     val extension = name.substringAfterLast('.', "")
-    val copyName = if (extension.isEmpty()) "$name.corrupt" else "${name.substringBeforeLast('.')}.corrupt.$extension"
-    return runCatching {
-        Files.copy(file, file.resolveSibling(copyName), StandardCopyOption.REPLACE_EXISTING)
-    }.getOrNull()
+    val base = if (extension.isEmpty()) name else name.substringBeforeLast('.')
+    val suffix = if (extension.isEmpty()) "" else ".$extension"
+    return try {
+        for (number in 1..MAX_DAMAGED_COPIES) {
+            val copy = file.resolveSibling(if (number == 1) "$base.corrupt$suffix" else "$base.corrupt-$number$suffix")
+            if (Files.isRegularFile(copy) && Files.mismatch(file, copy) == -1L) return copy
+            if (number == MAX_DAMAGED_COPIES) return Files.copy(file, copy, StandardCopyOption.REPLACE_EXISTING)
+            try {
+                return Files.copy(file, copy)
+            } catch (_: FileAlreadyExistsException) {
+                // Another damaged file has this name. Try the next one.
+            }
+        }
+        null
+    } catch (_: IOException) {
+        null
+    }
 }

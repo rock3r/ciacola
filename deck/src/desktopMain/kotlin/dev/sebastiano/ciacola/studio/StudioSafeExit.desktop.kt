@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.markUnfinishedSends
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -68,6 +69,8 @@ internal class StudioSafeExit(
             // Wait for queued writes without closing the store: the app may stay open after a failure.
             val drained = withTimeoutOrNull(reviewFlushTimeoutMs) { store.awaitIdle() } != null
             if (!drained) log.warn("Review comments were still being written after {} ms", reviewFlushTimeoutMs)
+            // Without a reason to stay open, the app exits now and nobody records how a send ends.
+            if (!drained && reason == null) store.markUnfinishedSends()
         }
         return reason
     }

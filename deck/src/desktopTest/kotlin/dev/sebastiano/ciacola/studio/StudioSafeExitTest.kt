@@ -35,12 +35,15 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import dev.sebastiano.ciacola.document.StudioSessionState
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 
 /**
@@ -187,6 +190,35 @@ class StudioSafeExitTest {
         val saved = requireNotNull(onDiskAtExit)
         assertFalse(saved.contains("\"c1\""), "the queued delete is on disk before the exit")
         assertTrue(saved.contains("\"c2\""))
+    }
+
+    @Test
+    fun aSendThatIsStillRunningAtTheExitDoesNotLookSent() {
+        val session = openSession()
+        val started = dir.resolve("started")
+        val agent = dir.resolve("fake-agent.sh")
+        Files.writeString(agent, "#!/bin/sh\ntouch '$started'\nsleep 2\n")
+        agent.toFile().setExecutable(true)
+        val env = mapOf("CIACOLA_AGENTAPI_BIN" to agent.toString(), "CIACOLA_CONVERSATION_ID" to "conversation")
+        val reviews = ReviewCommentStore(
+            storyboardDir = dir.resolve(".storyboard"),
+            workspaceRoot = dir,
+            envProvider = { env[it] },
+            systemPropertyProvider = { null },
+        )
+        opened += reviews
+        val safeExit = StudioSafeExit(StudioDeckSessionHolder(session, closeSync = {}), reviewFlushTimeoutMs = 50)
+        safeExit.reviewStore = reviews
+
+        var onDiskAtExit: String? = null
+        runBlocking {
+            val send = launch(Dispatchers.Default) { reviews.submitComment(comment("c1"), dispatchImmediate = true) }
+            withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
+            safeExit.saveThenExit(this, restart = true) { onDiskAtExit = Files.readString(reviews.commentsFile) }
+            send.join()
+        }
+
+        assertTrue(requireNotNull(onDiskAtExit).contains("\"failed\""), onDiskAtExit)
     }
 
     private fun comment(id: String) = SlideReviewComment(

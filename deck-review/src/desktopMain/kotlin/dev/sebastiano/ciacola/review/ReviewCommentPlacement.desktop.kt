@@ -24,3 +24,15 @@ private fun SlideReviewWindow.sceneIndexOf(comment: SlideReviewComment): Int? {
     if (slideIds.all { it == null }) return comment.sceneIndex
     return slideIds.indexOf(slideId).takeIf { it >= 0 }
 }
+
+/** The place of a comment's slide in the open deck. [number] is null when the deck does not show the slide. */
+internal data class CurrentSlide(val number: Int?, val count: Int)
+
+/** Where the slide of [comment] is now, or null when only the number saved with the comment is known. */
+internal fun SlideReviewWindow.currentSlideOf(comment: SlideReviewComment): CurrentSlide? {
+    val idOf = slideIdProvider ?: return null
+    if (comment.slideId.isNullOrBlank()) return null
+    val slides = animatic.storyboard.scenes.indices
+    if (slides.all { idOf(it) == null }) return null
+    return CurrentSlide(number = sceneIndexOf(comment)?.plus(1), count = slides.count())
+}

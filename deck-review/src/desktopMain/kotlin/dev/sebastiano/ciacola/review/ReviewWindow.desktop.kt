@@ -40,7 +40,9 @@ import dev.sebastiano.ciacola.theme.DeckHostTheme
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.ApplyChangedArguments
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -199,6 +201,11 @@ fun rememberSlideReviewWindow(
         write(deckFilePathProvider) { window.deckFilePathProvider = it }
         write(slideIdProvider) { window.slideIdProvider = it }
     }
+    DisposableEffect(window) {
+        val currentSlideOf = window::currentSlideOf
+        store.currentSlideOf = currentSlideOf
+        onDispose { if (store.currentSlideOf === currentSlideOf) store.currentSlideOf = null }
+    }
     return window
 }
 
@@ -258,6 +265,8 @@ private fun ReviewOuterWindowOverlay(
             } else {
                 coordinator.clearComposerDraft()
             }
+        } else {
+            coordinator.showReturnedNote()
         }
     }
 
@@ -488,16 +497,20 @@ private fun ReviewOuterWindowOverlay(
                         composerNoteState.setTextAndPlaceCursorAtEnd("")
                         coordinator.dismissActivePopups()
                         scope.launch {
-                            val saved = store.submitComment(
-                                comment = comment,
-                                dispatchImmediate = dispatchImmediate,
-                                pngBytes = pngBytes,
-                            )
-                            if (saved == null) {
-                                // The queue was busy and nothing was written. A notice alone
-                                // would leave the author retyping a note they had already
-                                // sent, so the draft comes back.
-                                coordinator.restoreComposerDraft(store.storyboardDir, submittedNote)
+                            // Not cancellable: the scope can end while the queue is busy, and the
+                            // note must still come back.
+                            withContext(NonCancellable) {
+                                val saved = store.submitComment(
+                                    comment = comment,
+                                    dispatchImmediate = dispatchImmediate,
+                                    pngBytes = pngBytes,
+                                )
+                                if (saved == null) {
+                                    // The queue was busy and nothing was written. A notice alone
+                                    // would leave the author retyping a note they had already
+                                    // sent, so the draft comes back.
+                                    coordinator.restoreComposerDraft(store.storyboardDir, submittedNote)
+                                }
                             }
                         }
                     },

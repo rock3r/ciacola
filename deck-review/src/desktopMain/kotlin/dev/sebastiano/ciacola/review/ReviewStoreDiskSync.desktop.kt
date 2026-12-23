@@ -2,15 +2,14 @@ package dev.sebastiano.ciacola.review
 
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.copyDamagedStateFile
 import dev.sebastiano.ciacola.core.paths.migrateLegacyStateFile
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileTime
 import kotlin.io.path.readText
-import kotlin.io.path.writeText
 
 internal data class PendingDiskConfig(
     val config: ReviewConfig,
@@ -91,13 +90,21 @@ internal fun ReviewCommentStore.initializeOnIo() {
     }
 }
 
+/** Copies settings that cannot be read before they are replaced. Throws when there is no copy. */
+private fun ReviewCommentStore.keepDamagedConfigInternal() {
+    val raw = ReviewQueueFile.readTextOrNull(configFile)?.takeIf { it.isNotBlank() } ?: return
+    if (runCatching { json.decodeFromString<ReviewConfig>(raw) }.isSuccess) return
+    copyDamagedStateFile(configFile) ?: throw IOException("Could not keep a copy of the damaged review settings")
+}
+
 internal fun ReviewCommentStore.writeConfigInternal(newConfig: ReviewConfig, expectedSeq: Long) {
     synchronized(this) {
         val isLatest = synchronized(configLock) { configWriteSeq == expectedSeq }
         if (isLatest) {
             runCatching {
                 Files.createDirectories(configFile.toAbsolutePath().normalize().parent)
-                writeAtomically(configFile, json.encodeToString(newConfig) + "\n")
+                keepDamagedConfigInternal()
+                ReviewQueueFile.writeAtomically(configFile, json.encodeToString(newConfig) + "\n")
                 lastConfigStat = TargetFileStat.readOrNull(configFile)
             }.onFailure {
                 postNotice(
@@ -178,12 +185,7 @@ internal fun ReviewCommentStore.readCommentsUpdateIfChangedInternal(): List<Slid
         json.decodeFromString<List<SlideReviewComment>>(text)
     }.getOrNull()
     if (parsed == null) {
-        if (stat.size > 0L) {
-            runCatching {
-                val backup = commentsFile.resolveSibling("review-comments.corrupt.json")
-                Files.copy(commentsFile, backup, StandardCopyOption.REPLACE_EXISTING)
-            }
-        }
+        if (stat.size > 0L) copyDamagedStateFile(commentsFile)
         return null
     }
     val before = comments.toList()
@@ -306,13 +308,8 @@ internal fun ReviewCommentStore.persistCommentsInternal(
                 // Keep a copy before replacing something we could not read, the way
                 // reloadFromDiskInternal does. Overwriting an unreadable queue in silence is
                 // how a recoverable mess becomes an unrecoverable one.
-                runCatching {
-                    Files.copy(
-                        commentsFile,
-                        commentsFile.resolveSibling("review-comments.corrupt.json"),
-                        StandardCopyOption.REPLACE_EXISTING,
-                    )
-                }
+                // Without a copy, the write fails and the author is told.
+                copyDamagedStateFile(commentsFile) ?: throw IOException("Could not keep a copy of the damaged queue")
                 updated
             }
         }
@@ -373,10 +370,4 @@ internal fun ReviewCommentStore.readConfigUpdateIfChangedInternal(force: Boolean
         json.decodeFromString<ReviewConfig>(configFile.readText())
     }.getOrNull() ?: return null
     return if (parsed != config || force) parsed else null
-}
-
-private fun writeAtomically(target: Path, content: String) {
-    val tmp = target.resolveSibling("${target.fileName}.tmp")
-    tmp.writeText(content)
-    Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING)
 }

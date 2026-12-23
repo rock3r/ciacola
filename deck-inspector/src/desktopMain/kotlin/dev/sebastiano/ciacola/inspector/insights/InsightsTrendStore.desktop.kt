@@ -188,11 +188,12 @@ class InsightsTrendStore(
     /** Snapshots for [deckId], oldest first. Unreadable or newer-format files are skipped. */
     fun list(deckId: String): List<InsightsTrendSnapshot> = synchronized(lock) {
         snapshotFiles(deckId).mapNotNull { file ->
-            runCatching { json.decodeFromString(InsightsTrendSnapshot.serializer(), Files.readString(file)) }
-                .getOrNull()
-                ?.takeIf { it.format == CURRENT_INSIGHTS_TREND_FORMAT_VERSION && it.deckId == deckId }
+            read(file)?.takeIf { it.format == CURRENT_INSIGHTS_TREND_FORMAT_VERSION && it.deckId == deckId }
         }
     }
+
+    private fun read(file: Path): InsightsTrendSnapshot? =
+        runCatching { json.decodeFromString(InsightsTrendSnapshot.serializer(), Files.readString(file)) }.getOrNull()
 
     /** The newest earlier snapshot with the same origin, level and themes as [snapshot], if any. */
     fun previousComparable(snapshot: InsightsTrendSnapshot): InsightsTrendSnapshot? =
@@ -227,7 +228,10 @@ class InsightsTrendStore(
     }
 
     private fun prune(deckId: String) {
-        val files = snapshotFiles(deckId)
+        // Two decks can share a folder: ids in a non-Latin script all become underscores. The other
+        // deck's history does not count here, and it is not deleted.
+        val files = snapshotFiles(deckId).takeIf { it.size > retention }.orEmpty()
+            .filter { file -> read(file).let { it == null || it.deckId == deckId } }
         if (files.size <= retention) return
         files.take(files.size - retention).forEach { runCatching { Files.deleteIfExists(it) } }
     }

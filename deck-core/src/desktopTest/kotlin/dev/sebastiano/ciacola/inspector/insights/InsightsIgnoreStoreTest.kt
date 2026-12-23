@@ -546,4 +546,16 @@ class InsightsIgnoreStoreTest {
 
     private fun listFileNames(dir: Path): List<String> =
         Files.list(dir).use { stream -> stream.map { it.fileName.toString() }.sorted().toList() }
+
+    @Test
+    fun `an ignore list that cannot be read is never quoted in the warning`() {
+        for (unreadable in listOf(
+            """{"format": 1, "ignores": [{"rule": "X", "scope": "deck", "note": "placeholder note" "x": 1}]}""",
+            """{"format": 1, "ignores": [{"rule": "X", "scope": "placeholder note"}]}""",
+        )) {
+            val result = InsightsIgnoreCodec.decode(unreadable)
+            assertTrue(result is InsightsIgnoreDecodeResult.FallbackEmpty)
+            assertFalse("placeholder note" in result.reason, "The warning must not quote the file: ${result.reason}")
+        }
+    }
 }

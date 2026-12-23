@@ -120,4 +120,21 @@ class ReviewConfigMigrationTest {
         assertFalse(Files.exists(configFile), "An unreadable legacy file must not be copied")
         assertEquals("{ not json", legacyFile.readText(), "The legacy file must stay as it was")
     }
+
+    @Test
+    fun `settings that cannot be read are kept when the next change replaces them`() {
+        val damaged = listOf("""{"conversationId":"conv-first" """, """{"conversationId":"conv-second" """)
+        Files.createDirectories(configFile.parent)
+        for (text in damaged) {
+            configFile.writeText(text)
+            withStore { store ->
+                store.saveConfig(ReviewConfig(conversationId = "conv-new"))
+                store.awaitIdle()
+            }
+            assertEquals("conv-new", json.decodeFromString<ReviewConfig>(configFile.readText()).conversationId)
+        }
+
+        assertEquals(damaged[0], configFile.resolveSibling("review-config.corrupt.json").readText())
+        assertEquals(damaged[1], configFile.resolveSibling("review-config.corrupt-2.json").readText())
+    }
 }

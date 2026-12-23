@@ -24,8 +24,11 @@ import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.ui.decorateInTheme
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
@@ -182,5 +185,91 @@ class ReviewCommentPlacementTest {
         runOnIdle { store = first }
         waitForIdle()
         assertEquals("placeholder", coordinator.composerDraftText, "the note is still there for its own deck")
+    }
+
+    @Test
+    fun theAgentGetsTheCurrentNumberOfASlide() = runComposeUiTest {
+        val store = openStore("talk")
+        var slideIds by mutableStateOf(listOf("intro", "end"))
+        setContent { ReviewedDeck(store, slideIds) }
+        waitForIdle()
+
+        runOnIdle { slideIds = listOf("new", "intro", "end") }
+        waitForIdle()
+
+        fun messageFor(slideId: String?) = store.formatAgentMessage(listOf(comment("rc-1", slideId)))
+        assertContains(messageFor("intro"), "Slide: Slide 2/3 (slideId=intro)")
+        assertContains(messageFor("deleted"), "Slide: not shown in the deck any more, was Slide 1/2 (slideId=deleted)")
+        assertContains(messageFor(null), "Slide: Slide 1/2, Beat 1/1")
+    }
+
+    @Test
+    fun aNoteThatCouldNotBeSavedComesBackAfterTheNextOne() = runComposeUiTest {
+        val store = openStore("talk")
+        val folder = Files.createDirectories(store.storyboardDir).toFile()
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            ReviewQueueFile.withLock(store.storyboardDir) {
+                held.countDown()
+                release.await()
+            }
+        }
+        try {
+            held.await()
+            setContent { ReviewedDeck(store, listOf("intro", "end")) }
+            waitForIdle()
+            runOnIdle { openComposer() }
+            waitForIdle()
+            onNodeWithTag("ciacola-review-note-input").performTextInput("first")
+            onNodeWithTag("ciacola-review-queue-button").performClick()
+            waitForIdle()
+
+            // The author starts another note while the first one still waits for the review file.
+            runOnIdle { openComposer() }
+            waitForIdle()
+            onNodeWithTag("ciacola-review-note-input").performTextInput("second")
+            waitForIdle()
+            check(folder.setWritable(false)) { "could not make the test folder read-only" }
+        } finally {
+            release.countDown()
+            holder.join()
+        }
+        try {
+            waitUntil(timeoutMillis = 10_000) { store.activityNotice?.kind == ReviewNoticeKind.Failed }
+            // The notice comes just before the note is given back.
+            Thread.sleep(200)
+            waitForIdle()
+            assertEquals("second", coordinator.composerDraftText, "the open composer keeps its own text")
+        } finally {
+            folder.setWritable(true)
+        }
+
+        onNodeWithTag("ciacola-review-queue-button").performClick()
+        waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
+        waitForIdle()
+
+        assertEquals("second", store.comments.single().note)
+        assertEquals("first", coordinator.composerDraftText, "the note that was not saved is still there")
+    }
+
+    @Test
+    fun aNoteThatComesBackDoesNotReplaceAnUnsentDraft() {
+        val open = root.resolve("open")
+        val other = root.resolve("other")
+        coordinator.showComposerDraftOf(other)
+        coordinator.composerDraftText = "draft of the other deck"
+        coordinator.showComposerDraftOf(open)
+        coordinator.composerDraftText = "draft"
+
+        coordinator.restoreComposerDraft(open, "returned")
+        coordinator.restoreComposerDraft(other, "returned to the other deck")
+
+        assertEquals("draft", coordinator.composerDraftText)
+        coordinator.clearComposerDraft()
+        coordinator.showReturnedNote()
+        assertEquals("returned", coordinator.composerDraftText)
+        coordinator.showComposerDraftOf(other)
+        assertEquals("draft of the other deck", coordinator.composerDraftText)
     }
 }
