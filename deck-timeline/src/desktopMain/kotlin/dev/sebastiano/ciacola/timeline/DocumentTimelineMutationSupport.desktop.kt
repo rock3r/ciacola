@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MagicMoveElementSpec
 import dev.sebastiano.ciacola.document.MagicMoveElementTiming
@@ -17,11 +18,11 @@ import dev.sebastiano.ciacola.document.Slot
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.SpecimenTrackOverride
 import dev.sebastiano.ciacola.document.Stagger
-import dev.sebastiano.ciacola.document.StaggerOrder
 import dev.sebastiano.ciacola.document.TextMorphPhaseDefaults
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.warpSchedule
@@ -93,8 +94,7 @@ internal object DocumentTimelineMutationSupport {
         return name?.let { doc.themes[it] } ?: doc.themes.values.firstOrNull()
     }
 
-    fun Stagger.pruneIfDefault(): Stagger? =
-        if (ms == 0 && order == StaggerOrder.Document && !reverse && manual.isEmpty()) null else this
+    fun Stagger.pruneIfDefault(): Stagger? = takeIf { it != Stagger() }
 
     fun fragmentSlotsFor(ref: DocumentTimelineTrackRef?): List<Slot> {
         val pieces = when (ref) {
@@ -131,11 +131,18 @@ internal object DocumentTimelineMutationSupport {
         val phases = beat?.phases
         val plan = snapshot.slideBeatPlans[slideId]?.getOrNull(beatIndex)
 
+        // A build in pieces spans its stagger too, but the phase times each piece.
+        fun phaseDurationOf(track: TrackPlan): Int {
+            val build = track.buildIndex?.let { findNodeOnSlide(doc, slideId, track.nodeId)?.builds?.getOrNull(it) }
+            val inPieces = build != null && BuildEffectEdits.byOf(build) != DeliveryBy.Whole
+            return track.pieces?.slots?.firstOrNull()?.durationMs?.takeIf { inPieces } ?: track.durationMs
+        }
+
         fun resolvePhase(explicit: Timing?, kind: TrackKind): Timing {
             val matchingTrack = plan?.tracks?.firstOrNull { it.kind == kind }
             val delay = explicit?.delayMs ?: 0
             val curve = explicit?.curve ?: matchingTrack?.curve ?: defaultCurve
-            val dur = explicit?.durationMs ?: matchingTrack?.durationMs ?: defaultDur
+            val dur = explicit?.durationMs ?: matchingTrack?.let(::phaseDurationOf) ?: defaultDur
             return Timing(delayMs = delay, durationMs = dur, curve = curve)
         }
         return ResolvedPhaseTimings(

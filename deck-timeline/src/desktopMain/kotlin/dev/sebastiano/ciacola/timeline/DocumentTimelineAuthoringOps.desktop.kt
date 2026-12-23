@@ -22,6 +22,8 @@ internal fun DocumentTimelineController.updateBeatStaggerImpl(
         beat.copy(
             stagger = prev.copy(
                 ms = (ms ?: prev.ms).coerceAtLeast(0),
+                // A total spread overrides `ms`, so a typed `ms` replaces it.
+                totalMs = if (ms == null) prev.totalMs else null,
                 order = order ?: prev.order,
                 reverse = reverse ?: prev.reverse,
             ),
@@ -125,6 +127,8 @@ internal fun DocumentTimelineController.updateTransitionStaggerImpl(
         tr.copy(
             stagger = prev.copy(
                 ms = (ms ?: prev.ms).coerceAtLeast(0),
+                // A total spread overrides `ms`, so a typed `ms` replaces it.
+                totalMs = if (ms == null) prev.totalMs else null,
                 order = order ?: prev.order,
                 reverse = reverse ?: prev.reverse,
             ),
@@ -217,6 +221,12 @@ internal fun DocumentTimelineController.resetFragmentManualDelayImpl(
     prev.copy(manual = nextManual).pruneIfDefault()
 }
 
+/** Removes every hand-set piece delay of [ref] in one undo step; its stagger rule stays. */
+internal fun DocumentTimelineController.resetAllFragmentManualDelays(ref: DocumentTimelineTrackRef): Boolean =
+    mutateTextTrackStaggerImpl(ref, label = "Reset fragment delays", useActiveGesture = false) { prev ->
+        prev.copy(manual = emptyMap()).pruneIfDefault()
+    }
+
 internal fun DocumentTimelineController.updateTextMorphStaggerImpl(
     ref: DocumentTimelineTrackRef,
     ms: Int?,
@@ -230,6 +240,8 @@ internal fun DocumentTimelineController.updateTextMorphStaggerImpl(
 ) { prev ->
     prev.copy(
         ms = (ms ?: prev.ms).coerceAtLeast(0),
+        // A total spread overrides `ms`, so a typed `ms` replaces it.
+        totalMs = if (ms == null) prev.totalMs else null,
         order = order ?: prev.order,
         reverse = reverse ?: prev.reverse,
     )

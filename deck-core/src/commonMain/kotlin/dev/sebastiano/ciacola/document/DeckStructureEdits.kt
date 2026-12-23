@@ -72,13 +72,15 @@ object DeckStructureEdits {
     /**
      * Deletes build [buildIndex] from node [nodeId] on slide [slideId]:
      * any dependent build on the same beat whose `after` pointed at the deleted build takes over
-     * the deleted build's own `after`.
+     * the deleted build's own `after`. The node's manual delay goes from each beat on which it no
+     * longer animates, unless [keepBeatDelay] (another build is about to replace it).
      */
     fun deleteBuild(
         document: DeckDocument,
         slideId: String,
         nodeId: String,
         buildIndex: Int,
+        keepBeatDelay: Boolean = false,
     ): DeckDocument = updateSlide(document, slideId) { slide ->
         val targetNode = findNode(slide.nodes, nodeId)
             ?: error("Node '$nodeId' not found on slide '$slideId'.")
@@ -159,7 +161,18 @@ object DeckStructureEdits {
                 n.copy(builds = rewired)
             }
         }
-        slide.copy(nodes = rewiringNodes)
+        // A `perBeat` chart or table animates on later beats too, so every beat is checked. A
+        // specimen's own tracks can still take part in a beat without a build.
+        val beats = if (keepBeatDelay || targetNode.specimen != null) {
+            slide.beats
+        } else {
+            val remaining = targetNode.copy(builds = targetNode.builds.filterIndexed { i, _ -> i != buildIndex })
+            fun animates(node: NodeSpec, beat: Int) = SegmentPlanner.hasBuildOn(node, beat, slide.beats.lastIndex)
+            slide.beats.mapIndexed { i, beat ->
+                if (animates(targetNode, i) && !animates(remaining, i)) beat.withoutManualDelays(setOf(nodeId)) else beat
+            }
+        }
+        slide.copy(nodes = rewiringNodes, beats = beats)
     }
 
     /**

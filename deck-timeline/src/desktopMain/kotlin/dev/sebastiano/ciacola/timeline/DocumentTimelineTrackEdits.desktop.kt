@@ -114,6 +114,27 @@ internal object DocumentTimelineTrackEdits {
     }
 
     /**
+     * [doc] with the build of [ref] resized to span [spanMs], as [resizeTrackBarDuration] writes it. A
+     * text morph that no phase can bring closer to that length stays as it is.
+     */
+    fun resizeBuildDoc(
+        doc: DeckDocument,
+        themeName: String?,
+        snapshot: DocumentTimelineSnapshot,
+        ref: DocumentTimelineTrackRef.SlideBuildTrack,
+        spanMs: Int,
+    ): DeckDocument {
+        val durationMs = if (ref.isTextMorph) {
+            val plan = DocumentTimelineMutationSupport.planSlideTextMorphResize(doc, themeName, snapshot, ref, spanMs) ?: return doc
+            if (plan.morphPhaseDurations.isNotEmpty()) return DocumentTimelineMutationSupport.applySlideTextMorphResizeDoc(doc, ref, plan)
+            plan.fallbackDurationMs ?: return doc
+        } else {
+            buildDurationForSpan(doc, snapshot, ref, spanMs)
+        }
+        return DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, ref.slideId, ref.nodeId, ref.buildIndex, null, durationMs, null)
+    }
+
+    /**
      * Resizes a track bar's right edge to [newDurationMs]. Like a move, each step of a drag is written
      * onto the document as the drag began, so it is planned from that document and its snapshot.
      */

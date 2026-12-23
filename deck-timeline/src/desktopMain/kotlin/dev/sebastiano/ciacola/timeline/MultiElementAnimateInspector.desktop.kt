@@ -119,6 +119,8 @@ internal fun SharedStepFields(
     val durations = tracks.map { it.trackPlan.durationMs }.distinct()
     val curves = tracks.map { it.trackPlan.curve }.distinct()
     val label = animationsLabel(tracks.size)
+    // A value typed for one group of animations never goes to the next group that is selected.
+    val editTarget = tracks.map { it.trackId }
 
     // One transform over every track: a gesture preview restarts from the gesture's base document,
     // so editing the tracks one call at a time would keep only the last one.
@@ -145,6 +147,7 @@ internal fun SharedStepFields(
                 scrubLink = delayScrub,
                 value = delays.first(),
                 tag = "multi-delay",
+                editTarget = editTarget,
                 mixed = delays.size > 1,
                 onValueChange = { v, g ->
                     applyToAll(g, "Set delay of $label") { doc, t ->
@@ -167,11 +170,11 @@ internal fun SharedStepFields(
             scrubLink = durationScrub,
             value = durations.first(),
             tag = "multi-duration",
+            editTarget = editTarget,
             mixed = durations.size > 1,
             onValueChange = { v, g ->
                 applyToAll(g, "Set duration of $label") { doc, t ->
-                    val ms = DocumentTimelineTrackEdits.buildDurationForSpan(doc, controller.editBaseSnapshot, t, v.coerceAtLeast(0))
-                    DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, t.slideId, t.nodeId, t.buildIndex, null, ms, null)
+                    DocumentTimelineTrackEdits.resizeBuildDoc(doc, controller.activeThemeName, controller.editBaseSnapshot, t, v.coerceAtLeast(0))
                 }
             },
             onBeginGesture = { controller.beginGesture("Set duration of $label") },

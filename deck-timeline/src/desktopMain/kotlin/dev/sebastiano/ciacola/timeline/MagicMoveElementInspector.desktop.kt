@@ -111,6 +111,8 @@ internal fun MagicMoveElementSection(controller: DocumentTimelineController, ref
                 label = "Arc height",
                 value = shape.heightPx,
                 tag = "mm-element-arc-height",
+                // An arc of 0 is a straight line, which no longer says which way it bends.
+                range = 1..20_000,
                 editTarget = editTarget,
                 enabled = editable,
                 suffix = "px",

@@ -21,6 +21,13 @@ internal fun ParticlesPayload.remapNodeIds(idMap: Map<String, String>): Particle
 internal fun Stagger.remapNodeIds(idMap: Map<String, String>): Stagger =
     if (manual.keys.none { it in idMap }) this else copy(manual = manual.mapKeys { (key, _) -> idMap[key] ?: key })
 
+/** This beat without the manual stagger delays of [nodeIds]; a stagger with nothing left goes too. */
+internal fun BeatSpec.withoutManualDelays(nodeIds: Set<String>): BeatSpec {
+    val current = stagger ?: return this
+    if (current.manual.keys.none { it in nodeIds }) return this
+    return copy(stagger = current.copy(manual = current.manual - nodeIds).takeIf { it != Stagger() })
+}
+
 /**
  * The `manual` delays of a build delivered `by: child`, which are keyed by child id. Other
  * deliveries key text fragments or chart pieces, which are not node ids.

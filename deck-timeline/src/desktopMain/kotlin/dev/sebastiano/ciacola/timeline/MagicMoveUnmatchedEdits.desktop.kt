@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -73,8 +74,14 @@ internal object MagicMoveUnmatchedEdits {
     fun transitionEffect(tr: TransitionSpec?, ref: DocumentTimelineTrackRef.TransitionTrackBar): String? =
         if (ref.isUnmatchedExit) tr?.unmatchedExit else tr?.unmatchedEnter
 
-    fun setEffect(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, effect: String?) =
-        update(c, ref, "Change unmatched effect", false) { it.copy(effect = effect) }
+    /** Sets the element's own effect. Its own direction goes when the effect that then plays has others. */
+    fun setEffect(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, effect: String?): Boolean {
+        val playing = effect ?: transitionEffect(MagicMoveElementEdits.effectiveTransition(c.store.document, c.activeThemeName, ref.fromSlideId), ref)
+        val directions = playing?.let(BuildEffectRegistry.Standard::find)?.supportedDirections.orEmpty()
+        return update(c, ref, "Change unmatched effect", false) { own ->
+            own.copy(effect = effect, direction = own.direction?.takeIf { directions.isEmpty() || it in directions })
+        }
+    }
 
     fun setDirection(c: DocumentTimelineController, ref: DocumentTimelineTrackRef.TransitionTrackBar, direction: String?) =
         update(c, ref, "Change unmatched direction", false) { it.copy(direction = direction) }
