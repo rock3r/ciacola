@@ -386,7 +386,7 @@ internal class TimelineGroupBarEdit private constructor(
          * Whether [ref] is `keyboard` typing a whole text node with keystrokes, which the planner fits
          * into the duration. Empty text plans no keystrokes, so it is not counted.
          */
-        private fun typesWholeText(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
+        internal fun typesWholeText(doc: DeckDocument, snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
             if ((plannedTrack(snapshot, ref) ?: ref.trackPlan).pieces?.slots.isNullOrEmpty()) return false
             val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return false
             val (effect, by) = when (val build = node.builds.getOrNull(ref.buildIndex)) {
@@ -403,7 +403,7 @@ internal class TimelineGroupBarEdit private constructor(
          * each piece at its rank times the duration. Read from the authored build, not the captured
          * schedule, because a fixed stagger can match those offsets by chance.
          */
-        private fun chartPiecesSpacedByDuration(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
+        internal fun chartPiecesSpacedByDuration(doc: DeckDocument, ref: DocumentTimelineTrackRef.SlideBuildTrack): Boolean {
             val node = DocumentTimelineMutationSupport.findNodeOnSlide(doc, ref.slideId, ref.nodeId) ?: return false
             val (by, stagger) = when (val build = node.builds.getOrNull(ref.buildIndex)) {
                 is Build.Enter -> build.by to build.stagger
@@ -420,7 +420,7 @@ internal class TimelineGroupBarEdit private constructor(
         private val TrackPlan.isSpringTimed: Boolean
             get() = curve is Curve.Spring || pieces?.slots?.any { it.curve is Curve.Spring } == true
 
-        private fun plannedTrack(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): TrackPlan? =
+        internal fun plannedTrack(snapshot: DocumentTimelineSnapshot, ref: DocumentTimelineTrackRef.SlideBuildTrack): TrackPlan? =
             snapshot.slideBeatPlans[ref.slideId]?.getOrNull(ref.beatIndex)?.tracks
                 ?.firstOrNull { it.nodeId == ref.nodeId && it.buildIndex == ref.buildIndex }
     }

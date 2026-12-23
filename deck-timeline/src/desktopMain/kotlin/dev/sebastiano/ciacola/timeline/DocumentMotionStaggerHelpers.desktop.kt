@@ -474,7 +474,11 @@ internal fun InteractivePhaseBarsEditor(
                                                     latestOnBegin(phase)
                                                     drag = EditDrags.begin()
                                                 },
-                                                onDragEnd = { endDrag(latestOnCommit) },
+                                                // Back where it began: roll back, so the drag pins no value and adds no undo step.
+                                                onDragEnd = {
+                                                    val moved = dragAccumPx.roundToInt() != 0
+                                                    endDrag(if (moved) latestOnCommit else latestOnCancel)
+                                                },
                                                 onDragCancel = { endDrag(latestOnCancel) },
                                                 onHorizontalDrag = { change, dragAmount ->
                                                     change.consume()
@@ -530,7 +534,10 @@ internal fun InteractivePhaseBarsEditor(
                                                         latestOnBegin(phase)
                                                         drag = EditDrags.begin()
                                                     },
-                                                    onDragEnd = { endDrag(latestOnCommit) },
+                                                    onDragEnd = {
+                                                        val moved = resizeAccumPx.roundToInt() != 0
+                                                        endDrag(if (moved) latestOnCommit else latestOnCancel)
+                                                    },
                                                     onDragCancel = { endDrag(latestOnCancel) },
                                                     onHorizontalDrag = { change, dragAmount ->
                                                         change.consume()

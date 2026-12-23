@@ -170,7 +170,7 @@ internal fun SharedStepFields(
             mixed = durations.size > 1,
             onValueChange = { v, g ->
                 applyToAll(g, "Set duration of $label") { doc, t ->
-                    val ms = DocumentTimelineMutationSupport.buildDurationForTotalSpan(controller.snapshot, t, v.coerceAtLeast(0))
+                    val ms = DocumentTimelineTrackEdits.buildDurationForSpan(doc, controller.editBaseSnapshot, t, v.coerceAtLeast(0))
                     DocumentTimelineMutationSupport.updateBuildTimingDoc(doc, t.slideId, t.nodeId, t.buildIndex, null, ms, null)
                 }
             },

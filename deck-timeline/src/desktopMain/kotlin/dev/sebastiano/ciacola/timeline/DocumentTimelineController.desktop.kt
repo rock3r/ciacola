@@ -193,6 +193,11 @@ class DocumentTimelineController(
     val hasActiveGesture: Boolean
         get() = activeGestureTx?.isActive == true
 
+    private var gestureBaseSnapshot: DocumentTimelineSnapshot? = null
+
+    /** The bars an edit is planned from: as the open gesture found them, because each of its steps is written onto that document. */
+    internal val editBaseSnapshot: DocumentTimelineSnapshot get() = gestureBaseSnapshot?.takeIf { hasActiveGesture } ?: snapshot
+
     internal val activeThemeName: String? get() = themeNameProvider()
     internal val isReducedMotion: Boolean get() = reducedMotionProvider()
 
@@ -781,6 +786,7 @@ class DocumentTimelineController(
         onBeforeBeginGesture?.invoke()
         val tx = store.begin(label) ?: return false
         activeGestureTx = tx
+        gestureBaseSnapshot = refreshSnapshot()
         return true
     }
 

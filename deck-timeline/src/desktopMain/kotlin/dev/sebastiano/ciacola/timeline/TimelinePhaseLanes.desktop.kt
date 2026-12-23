@@ -178,7 +178,9 @@ internal fun TextMorphPhaseLanes(
                             fun applyAt(x: Float): Boolean {
                                 val deltaMs = ((x - down.position.x) / controller.viewport.pxPerMs(surface)).roundToInt()
                                 val current = controller.snapshot.trackRefsByTrackId[trackId] ?: return false
-                                if (resize) {
+                                if (deltaMs == 0) {
+                                    controller.restoreGestureStart()
+                                } else if (resize) {
                                     controller.updateTextMorphPhaseTiming(
                                         ref = current,
                                         phase = phase,

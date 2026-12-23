@@ -184,4 +184,38 @@ class TimelineDragEscapeTest {
         assertNotEquals(f.initial, f.store.document)
         assertEquals(1, f.store.undoHistoryLabels().size, "one drag is one undo step")
     }
+
+    /** Drags the node tagged [tag] to the right and back to the exact press position, then releases. */
+    private fun ComposeUiTest.dragThereAndBack(f: Fixture, tag: String) {
+        onNodeWithTag(tag, useUnmergedTree = true).performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(30f, 0f), delayMillis = 16L) }
+            repeat(5) { moveBy(Offset(-30f, 0f), delayMillis = 16L) }
+            up()
+        }
+        waitForIdle()
+        assertFalse(f.store.hasOpenTransaction, "no transaction stays open")
+        assertEquals(f.initial, f.store.document, "a drag that ends where it began changes nothing")
+        assertEquals(emptyList(), f.store.undoHistoryLabels(), "a drag that ends where it began adds no undo step")
+    }
+
+    @Test
+    fun aBarDraggedBackToItsStartChangesNothing() = runComposeUiTest {
+        val f = launch()
+        dragThereAndBack(f, "ciacola-doc-track-bar-${f.controller.trackId("card")}")
+    }
+
+    @Test
+    fun aTextMorphPhaseDraggedBackToItsStartChangesNothing() = runComposeUiTest {
+        val f = launch()
+        dragThereAndBack(f, "ciacola-timeline-phase-bar-${f.controller.trackId("headline", morph = true)}-move")
+    }
+
+    @Test
+    fun aFragmentTickDraggedBackToItsStartChangesNothing() = runComposeUiTest {
+        val f = launch()
+        runOnIdle { f.controller.toggleExpandTextTrack(f.controller.trackId("headline", morph = true)) }
+        waitForIdle()
+        dragThereAndBack(f, "ciacola-timeline-fragment-tick-function#0")
+    }
 }
