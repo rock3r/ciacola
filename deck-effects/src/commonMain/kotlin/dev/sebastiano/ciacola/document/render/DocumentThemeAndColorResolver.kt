@@ -158,6 +158,7 @@ fun resolveDeckTheme(
         surface = resolver.resolveToken("surface") ?: c.surface,
         elevatedSurface = resolver.resolveToken("elevatedSurface") ?: c.elevatedSurface,
         border = resolver.resolveToken("border") ?: c.border,
+        chipBackground = resolver.resolveToken("chipBackground") ?: c.chipBackground,
         foreground = resolver.resolveToken("ink") ?: resolver.resolveToken("foreground") ?: c.foreground,
         muted = resolver.resolveToken("mutedInk") ?: resolver.resolveToken("muted") ?: c.muted,
         subtle = resolver.resolveToken("subtle") ?: c.subtle,
@@ -267,6 +268,7 @@ data class DocumentColorResolver(
             "surface" -> c.surface
             "elevatedSurface" -> c.elevatedSurface
             "border" -> c.border
+            "chipBackground" -> c.chipBackground
             "onAccent" -> c.onAccent
             "codeBackground", "code.background" -> c.code.background
             "codeForeground", "code.foreground" -> c.code.foreground

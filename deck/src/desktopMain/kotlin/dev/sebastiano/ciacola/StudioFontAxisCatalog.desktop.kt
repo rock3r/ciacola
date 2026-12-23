@@ -53,5 +53,7 @@ internal fun WireStudioFontAxisCatalog(
     fontSheets.fontsDir = fontsDir
     fontSheets.assetsRootDir = assetsRootDir
     element.fontSheets = fontSheets
+    // The Design tab and the stage's text tools show colours and type in the theme the stage draws.
+    element.stageThemeName = { theme.activeThemeName }
     theme.fontSheets = fontSheets
 }

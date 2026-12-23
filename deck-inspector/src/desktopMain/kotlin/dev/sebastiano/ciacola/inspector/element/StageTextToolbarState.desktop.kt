@@ -276,7 +276,7 @@ internal object StageTextFormatOps {
         val beat = controller.activeBeat
         val allBuilds = controller.editAllBuilds && beat > 0
         return controller.applyMutation(label, useActiveGesture = false) { doc ->
-            formatBlockIn(doc, slideId, nodeId, beat, allBuilds, formatFor)
+            formatBlockIn(doc, slideId, nodeId, beat, allBuilds, controller.stageThemeName(), formatFor)
                 .let { growFrameToFitText(it, slideId, nodeId, beat, allBuilds, controller.textHeightMeasurer) }
         }
     }
@@ -291,9 +291,10 @@ internal object StageTextFormatOps {
         nodeId: String,
         beat: Int,
         allBuilds: Boolean,
+        themeName: String?,
         formatFor: (TextPayload, TextRoleBase) -> TextFormat,
     ): DeckDocument {
-        val roles = documentTextRoles(doc)
+        val roles = documentTextRoles(doc, themeName)
         val payload = RichTextFormatEdits.resolvedPayload(doc, slideId, nodeId, beat) ?: return doc
         val format = formatFor(payload, roles(payload))
         return if (allBuilds) {
@@ -403,10 +404,11 @@ internal fun toolbarValuesFor(
     start: Int,
     end: Int,
     pendingAt: (TextFormatToggle) -> Boolean? = { null },
+    themeName: String? = null,
     pendingValue: (Class<out TextFormat>) -> TextFormat? = { null },
 ): TextToolbarValues {
-    val theme = resolveDeckTheme(doc)
-    val overrides = DocumentThemeResolver.resolveThemeSpec(doc).typography
+    val theme = resolveDeckTheme(doc, themeName)
+    val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
     val metrics = resolveTextMetrics(payload, theme, overrides)
     val role = resolveTextRoleBase(payload, theme, overrides)
     return TextToolbarValues.of(payload, start, end, role, metrics.size, metrics.font, pendingAt, pendingValue)

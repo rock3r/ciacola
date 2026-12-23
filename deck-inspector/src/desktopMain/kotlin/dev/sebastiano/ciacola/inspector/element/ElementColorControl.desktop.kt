@@ -149,7 +149,7 @@ internal fun InspectorColorRow(
     val editable = LocalInspectorEnabled.current
     val colors = JewelTheme.globalColors
     val doc = controller.store.document
-    val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc)
+    val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())
     val slidePalette = controller.activeSlide()?.palette?.let { doc.palettes[it] }
     val resolved = DocumentThemeResolver.resolveColor(currentValue, slidePalette, themeSpec)
     var open by remember(tagPrefix) { mutableStateOf(false) }
@@ -256,6 +256,8 @@ internal fun ColorPopoverContent(
     fun commitHex() {
         val typed = hexState.text.toString().trim()
         val normalized = if (typed.startsWith("#")) typed else "#$typed"
+        // The field shows a token's own colour as hex: leaving it unchanged keeps the token.
+        if (normalized.equals(hexText, ignoreCase = true)) return
         if (parseHexColorOrNull(normalized) != null && !normalized.equals(currentValue, ignoreCase = true)) onPick(normalized.uppercase(), false)
     }
     // A hex typed but not yet committed (no blur or Enter) is saved when Studio leaves the deck.

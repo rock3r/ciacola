@@ -225,9 +225,10 @@ internal fun StageTextFormatToolbar(
     payload ?: return
     val range = editor?.selection
     val revision = editor?.revision ?: 0
-    val values = remember(doc, payload, range, revision) {
+    val themeName = controller.stageThemeName()
+    val values = remember(doc, payload, range, revision, themeName) {
         val (start, end) = if (range != null) range.min to range.max else 0 to payload.value.plainText.length
-        toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, { editor?.pendingValue(it) })
+        toolbarValuesFor(doc, payload, start, end, { editor?.pendingAt(it) }, themeName) { editor?.pendingValue(it) }
     }
 
     val density = LocalDensity.current
@@ -414,7 +415,7 @@ internal fun StageTextFormatToolbar(
                         Text("–", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info, modifier = Modifier.weight(1f))
                     } else {
                         val slide = chromeSlide?.palette?.let { doc.palettes[it] }
-                        ColorSwatch(DocumentThemeResolver.resolveColor(single ?: "foreground", slide, DocumentThemeResolver.resolveThemeSpec(doc)), 14.dp, tag = "ciacola-text-toolbar-color-swatch")
+                        ColorSwatch(DocumentThemeResolver.resolveColor(single ?: "foreground", slide, DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())), 14.dp, tag = "ciacola-text-toolbar-color-swatch")
                     }
                 }
                 TextToolbarItem.Marks -> PickerWithMenu(state, TextToolbarPicker.Marks, item(entry), "Marks", "marks", menu = {
@@ -510,7 +511,7 @@ private fun ToolbarMenu(
 private fun ToolbarColorPopup(state: StageTextToolbarState, values: TextToolbarValues, onClose: () -> Unit) {
     val controller = state.controller
     val doc = controller.store.document
-    val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc)
+    val themeSpec = DocumentThemeResolver.resolveThemeSpec(doc, controller.stageThemeName())
     val slidePalette = controller.activeSlide()?.palette?.let { doc.palettes[it] }
     val current = values.colors.singleOrNull()
     val resolved = DocumentThemeResolver.resolveColor(current ?: "foreground", slidePalette, themeSpec)

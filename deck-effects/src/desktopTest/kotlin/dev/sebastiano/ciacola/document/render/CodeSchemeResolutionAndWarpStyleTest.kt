@@ -21,6 +21,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.ThemeColorTokens
 import dev.sebastiano.ciacola.document.toCodeSchemeSpec
 import dev.sebastiano.ciacola.syntax.SyntaxTokenKind
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColor
@@ -34,6 +35,18 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class CodeSchemeResolutionAndWarpStyleTest {
+
+    @Test
+    fun chipBackgroundIsAThemeColourLikeTheOthers() {
+        val preset = DeckThemeSpec(preset = "stageDark")
+        val deck = DeckDocument(id = "chip", defaultTheme = "dark", themes = mapOf("dark" to preset), slides = listOf(SlideSpec(id = "s1")))
+        val theme = resolveDeckTheme(deck)
+        assertEquals(theme.colors.chipBackground, DocumentColorResolver(preset, theme).resolveOrNull("chipBackground"))
+        assertEquals(theme.colors.chipBackground, ThemeColorTokens.swatch(deck, "dark", "s1", "chipBackground"))
+
+        val edited = deck.copy(themes = mapOf("dark" to preset.copy(colors = mapOf("chipBackground" to "#112233"))))
+        assertEquals(Color(0xFF112233), resolveDeckTheme(edited).colors.chipBackground)
+    }
 
     @Test
     fun resolveDeckThemeHonorsCodeSchemeCustomCodeSchemeAndTokenOverrides() {

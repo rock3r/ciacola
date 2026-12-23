@@ -49,6 +49,20 @@ class DeckFontReferencesTest {
     }
 
     @Test
+    fun aFamilyNamedWithAnotherSpellingCannotBeRemoved() {
+        val mono = BundledFontCatalog.AllBundled.filter { it.family == "JetBrains Mono" }
+        assertTrue(mono.isNotEmpty())
+        val doc = deck(NodeSpec(id = "t", text = TextPayload(value = RichTextValue.Plain("Hello"), font = "JetBrainsMono")))
+            .let { it.copy(fonts = it.fonts + mono) }
+        assertTrue(DeckFontRemoval.isInUse(doc, "JetBrains Mono"), "the text draws with it")
+
+        // A face that has exactly the text's spelling is the one the text draws with.
+        val exact = doc.copy(fonts = doc.fonts + DeckFontDeclaration(family = "JetBrainsMono", src = "fonts/Mono.ttf"))
+        assertFalse(DeckFontRemoval.isInUse(exact, "JetBrains Mono"))
+        assertTrue(DeckFontRemoval.isInUse(exact, "JetBrainsMono"))
+    }
+
+    @Test
     fun aFamilyUsedOnlyInAFontCycleCannotBeRemoved() {
         val cycle = Build.Enter(
             beat = 0,

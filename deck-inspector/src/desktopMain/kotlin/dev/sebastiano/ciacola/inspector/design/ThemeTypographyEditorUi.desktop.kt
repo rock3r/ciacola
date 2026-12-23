@@ -32,7 +32,6 @@ import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
-import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.inspector.element.FontAxisSliders
 import dev.sebastiano.ciacola.ui.CompactSliderRow
@@ -143,7 +142,7 @@ private fun ThemeTypeRoleList(
             for ((index, role) in roles.withIndex()) {
                 val selected = role == selectedRole
                 val itemState = ListItemState(isSelected = selected, isActive = roving.hasFocus)
-                val resolved = remember(themeSpec, role) { DocumentThemeResolver.resolveTypographyRole(role, themeSpec) }
+                val resolved = remember(themeSpec, role) { themeRoleStyle(role, themeSpec) }
                 val shape = RoundedCornerShape(listStyle.metrics.selectionBackgroundCornerSize)
                 Row(
                     modifier = Modifier
@@ -198,9 +197,9 @@ private fun ThemeTypeRoleEditor(
 ) {
     val fonts by remember(controller) { derivedStateOf(structuralEqualityPolicy()) { controller.store.document.fonts } }
     val role = controller.selectedTypographyRole
-    val resolved = DocumentThemeResolver.resolveTypographyRole(role, themeSpec)
+    val resolved = themeRoleStyle(role, themeSpec)
     val base = remember(themeSpec.preset, role) {
-        DocumentThemeResolver.resolveTypographyRole(role, DeckThemeSpec(preset = themeSpec.preset))
+        themeRoleStyle(role, DeckThemeSpec(preset = themeSpec.preset))
     }
     val roleOverride = themeSpec.typography[role]
     val writable = !controller.store.isReadOnly
