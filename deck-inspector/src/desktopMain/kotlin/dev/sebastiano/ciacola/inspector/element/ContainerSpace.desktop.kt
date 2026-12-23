@@ -35,8 +35,11 @@ internal class ContainerSpace(private val linear: Affine2D?) {
         )
     }
 
+    /** Whether the containers mirror what they draw: a turn inside them then shows the other way round. */
+    val mirrors: Boolean get() = linear != null && linear.a * linear.d - linear.b * linear.c < 0.0
+
     /**
-     * Rounds a position to write: to half units, as everywhere, or to thousandths under a scale or
+     * Rounds a position or a size to write: to half units, as everywhere, or to thousandths under a scale or
      * rotation. There a half unit is not a half unit on the stage: in a container at scale 4, a
      * 1-unit nudge is a quarter unit, which half units would round to a double step or to none.
      */

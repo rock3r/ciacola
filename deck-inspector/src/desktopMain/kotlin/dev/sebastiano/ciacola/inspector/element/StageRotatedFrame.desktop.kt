@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import java.awt.Cursor
 import kotlin.math.PI
 import kotlin.math.abs
@@ -175,6 +176,7 @@ internal class StageTurnedFrame(
  * [startLayout] is the authored frame in stage units and [forward] maps a layout rect to the
  * turned frame it draws at. Returns the new authored frame in stage units, or `null` when the
  * map cannot be inverted. With [widthOnly], the result has no height, like [computeResizedFrame].
+ * [snap] rounds the size (see [ContainerSpace.snap]).
  */
 internal fun computeTurnedResizedFrame(
     handle: StageResizeHandle,
@@ -184,6 +186,7 @@ internal fun computeTurnedResizedFrame(
     minHeightForWidth: ((Double) -> Double)? = null,
     symmetric: Boolean = false,
     widthOnly: Boolean = false,
+    snap: (Double) -> Double = ::snapHalfUnit,
 ): FrameSpec? {
     val start = forward(startLayout) ?: return null
     val w0 = startLayout.width.toDouble()
@@ -203,6 +206,7 @@ internal fun computeTurnedResizedFrame(
         minHeightForWidth = minHeightForWidth,
         symmetric = symmetric,
         widthOnly = widthOnly,
+        snap = snap,
     )
     val nextW = local.w ?: w0
     val nextH = local.h ?: h0
