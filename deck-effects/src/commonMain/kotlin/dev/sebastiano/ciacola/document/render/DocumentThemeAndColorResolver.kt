@@ -234,7 +234,8 @@ data class DocumentColorResolver(
             else -> null
         }
         if (paletteRaw != null) {
-            return parseLiteralColor(paletteRaw) ?: resolveToken(paletteRaw, depth + 1)
+            // A palette value that names nothing, or only itself through other tokens, leaves the theme's colour.
+            (parseLiteralColor(paletteRaw) ?: resolveToken(paletteRaw, depth + 1))?.let { return it }
         }
 
         // 2. Document theme color map override
@@ -307,11 +308,12 @@ fun resolveSlidePalette(
 ): SlidePalette? {
     val spec = slide.palette?.let { document.palettes[it] } ?: return null
     val base = colorResolver.baseTheme.colors
+    // By token, as fills and text read them, so a slot whose value leads back to itself gets one colour everywhere.
     return SlidePalette(
-        canvas = colorResolver.resolve(spec.canvas, base.background),
-        ink = spec.ink?.let { colorResolver.resolve(it, base.foreground) },
-        mutedInk = spec.mutedInk?.let { colorResolver.resolve(it, base.muted) },
-        accent = spec.accent?.let { colorResolver.resolve(it, base.accent) },
+        canvas = colorResolver.resolve("canvas", base.background),
+        ink = spec.ink?.let { colorResolver.resolve("ink", base.foreground) },
+        mutedInk = spec.mutedInk?.let { colorResolver.resolve("mutedInk", base.muted) },
+        accent = spec.accent?.let { colorResolver.resolve("accent", base.accent) },
     )
 }
 

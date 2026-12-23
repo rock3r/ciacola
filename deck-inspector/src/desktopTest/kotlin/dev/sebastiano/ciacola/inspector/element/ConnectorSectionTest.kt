@@ -147,6 +147,70 @@ class ConnectorSectionTest {
     }
 
     @Test
+    fun aHeadKeepsTheDefaultHeadAtTheOtherEnd() = runComposeUiTest {
+        val (store, c) = setup()
+        c.selectNode("link2")
+        show(c)
+        // This connector names no heads. The slide draws the default of its style: a filled arrow at the end.
+        onNodeWithTag("ciacola-doc-connector-head-start").assertTextContains("None")
+        onNodeWithTag("ciacola-doc-connector-head-end").assertTextContains("Filled")
+        pick("ciacola-doc-connector-head-start", "Open")
+        assertEquals(LineHeads(start = HeadStyle.Open, end = HeadStyle.Filled), store.connector("link2").heads)
+        runOnIdle { store.undo() }
+        assertEquals(null, store.connector("link2").heads, "one undo step")
+    }
+
+    @Test
+    fun theDefaultHeadCanBeRemovedOnOneBuild() = runComposeUiTest {
+        val (store, c) = buildsSetup()
+        c.editAllBuilds = false
+        show(c)
+        pick("ciacola-doc-connector-head-end", "None")
+        val link = store.connector("link2", 1)
+        assertEquals(LineHeads(), link.heads)
+        assertEquals(null, store.connector("link2").heads, "the base keeps the default arrow")
+    }
+
+    @Test
+    fun aHeadForAllBuildsFollowsTheStyleOfEachBuild() = runComposeUiTest {
+        val (store, c) = buildsSetup()
+        c.editAllBuilds = false
+        c.setConnectorField(listOf("style"), JsonPrimitive("line"), "Edit connector style")
+        c.editAllBuilds = true
+        show(c)
+        pick("ciacola-doc-connector-head-start", "Open")
+        assertEquals(LineHeads(start = HeadStyle.Open, end = HeadStyle.Filled), store.connector("link2").heads, "an arrow keeps its end head")
+        assertEquals(LineHeads(start = HeadStyle.Open), store.connector("link2", 1).heads, "a line gets no end head")
+    }
+
+    @Test
+    fun aHeadOnTheFirstBuildAddsNoArrowToALaterLine() = runComposeUiTest {
+        val (store, c) = buildsSetup()
+        c.editAllBuilds = false
+        c.setConnectorField(listOf("style"), JsonPrimitive("line"), "Edit connector style")
+        c.selectLocation("s1", 0)
+        c.selectNode("link2")
+        show(c)
+        pick("ciacola-doc-connector-head-start", "Open")
+        assertEquals(LineHeads(start = HeadStyle.Open, end = HeadStyle.Filled), store.connector("link2").heads)
+        assertEquals(LineHeads(start = HeadStyle.Open), store.connector("link2", 1).heads, "the line takes the new start head only")
+    }
+
+    /** The same slide with two builds, on the second one, with the connector that names no heads selected. */
+    private fun buildsSetup(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+        val nodes = setup().first.document.slides.single().nodes
+        val doc = DeckDocument(id = "connector-heads", slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec()), nodes = nodes)))
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 1)
+        c.selectNode("link2")
+        return store to c
+    }
+
+    private fun DeckDocumentStore.connector(id: String, beat: Int) =
+        JsonMergePatch.resolveNodeAtBeat(document.slides.single().nodes.first { it.id == id }, beat).connector!!
+
+    @Test
     fun aConnectorHasNoLayoutBecauseItsEndsPlaceIt() = runComposeUiTest {
         val (_, c) = setup()
         show(c)

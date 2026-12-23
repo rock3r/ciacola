@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -18,6 +19,7 @@ import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
@@ -27,6 +29,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.MenuScope
@@ -328,6 +331,15 @@ private fun ReviewOuterWindowOverlay(
 
     coordinator.frameCountProvider = { sceneIndex ->
         animatic.storyboard.scenes.getOrNull(sceneIndex)?.frames?.size ?: 1
+    }
+
+    // Another window, app or Space can take the keyboard while Ctrl is down. Its key up never arrives
+    // here then, so "inspect while Ctrl is held" ends when this window loses the focus.
+    val windowInfo = LocalWindowInfo.current
+    LaunchedEffect(windowInfo, coordinator) {
+        snapshotFlow { windowInfo.isWindowFocused }.collect { focused ->
+            if (!focused) coordinator.isCtrlKeyHeld = false
+        }
     }
 
     var outerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }

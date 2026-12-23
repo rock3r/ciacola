@@ -766,6 +766,8 @@ private fun ReviewStageLayer(
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        // Read for each event: this loop outlives a change of the stage size (a reload of the deck file).
+                        val stageSize = coordinator.stageFormatSize
                         val holdToInspect = coordinator.holdToInspectAllowedProvider() &&
                             (event.keyboardModifiers.isCtrlPressed || coordinator.isCtrlKeyHeld)
                         val ctrlNow = holdToInspect || coordinator.inspectModeEnabled
@@ -782,7 +784,7 @@ private fun ReviewStageLayer(
                             PointerEventType.Move -> {
                                 if (pos != null) {
                                     if (coordinator.dragStartStagePoint != null) {
-                                        val clamped = clampStagePoint(pos, formatSize)
+                                        val clamped = clampStagePoint(pos, stageSize)
                                         coordinator.hoverStagePoint = clamped
                                         coordinator.dragCurrentStagePoint = clamped
                                         event.changes.forEach { it.consume() }
@@ -818,7 +820,7 @@ private fun ReviewStageLayer(
                                         continue
                                     }
                                     event.changes.forEach { it.consume() }
-                                    val clamped = clampStagePoint(pos, formatSize)
+                                    val clamped = clampStagePoint(pos, stageSize)
                                     coordinator.selectedPinCommentId = null
                                     coordinator.dragStartStagePoint = clamped
                                     coordinator.dragCurrentStagePoint = clamped
@@ -830,20 +832,20 @@ private fun ReviewStageLayer(
                                 val start = coordinator.dragStartStagePoint
                                 if (start != null) {
                                     event.changes.forEach { it.consume() }
-                                    val clampedStart = clampStagePoint(start, formatSize)
+                                    val clampedStart = clampStagePoint(start, stageSize)
                                     val clampedEnd = clampStagePoint(
                                         pos ?: coordinator.dragCurrentStagePoint ?: start,
-                                        formatSize,
+                                        stageSize,
                                     )
                                     coordinator.dragStartStagePoint = null
                                     coordinator.dragCurrentStagePoint = null
                                     coordinator.isCtrlKeyHeld = false
 
-                                    val rawDrag = clampStageRect(normalizeDragRect(clampedStart, clampedEnd), formatSize)
+                                    val rawDrag = clampStageRect(normalizeDragRect(clampedStart, clampedEnd), stageSize)
                                     val significantDrag = isSignificantDrag(rawDrag)
                                     val anchor = clampStagePoint(
                                         if (significantDrag) rawDrag.center else clampedEnd,
-                                        formatSize,
+                                        stageSize,
                                     )
                                     coordinator.composerEntryPoint = ReviewComposerEntryPoint.ReviewClick
                                     coordinator.openPendingSelectionAt(

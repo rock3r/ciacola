@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.effects.ConnectorAnchor
 import dev.sebastiano.ciacola.effects.ConnectorStyle
 import dev.sebastiano.ciacola.effects.connectorAnchorOf
+import dev.sebastiano.ciacola.effects.connectorHeadsOf
 import dev.sebastiano.ciacola.effects.connectorStyleOf
 import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.HeadStyle
@@ -169,7 +170,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
         )
         ConnectorStroke(controller, connector)
         for (start in listOf(true, false)) {
-            fun head(connector: ConnectorPayload) = (if (start) connector.heads?.start else connector.heads?.end) ?: HeadStyle.None
+            fun head(connector: ConnectorPayload) = connectorHeadsOf(connector).let { if (start) it.start else it.end }
             ConnectorPicker(
                 label = if (start) "Start" else "End",
                 tag = "ciacola-doc-connector-head-${if (start) "start" else "end"}",
@@ -177,9 +178,7 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                 options = HeadStyle.entries.map { it to it.name },
                 onPick = { value ->
                     val at = controller.choiceTarget(value) { node -> node.connector?.let(::head) }
-                    controller.setConnectorField(
-                        listOf("heads", if (start) "start" else "end"), JsonPrimitive(value.name.lowercase()), "Edit connector head", at = at,
-                    )
+                    controller.setConnectorHead(start, value, at)
                 },
             )
         }
@@ -265,6 +264,44 @@ private fun withConnectorWidth(node: NodeSpec, width: Double, beats: List<Int>, 
     return beats.fold(node) { result, beat ->
         val stroke = JsonMergePatch.resolveNodeAtBeat(result, beat).connector?.stroke
         if (stroke == null || stroke.width == width) result else JsonMergePatch.applyEditAtBeat(result, beat, patch, anchorBeats)
+    }
+}
+
+/**
+ * Sets the start or end head of each connector in [at], in one undo step. The other end keeps the head
+ * it draws: a connector without `heads` draws the default of its style, and writing one end alone
+ * would remove it. The later builds keep the other end they draw too.
+ */
+internal fun DocumentElementInspectorController.setConnectorHead(start: Boolean, style: HeadStyle, at: NodeEditTarget?): Boolean {
+    if (at == null || at.nodeIds.isEmpty()) return false
+    return applyMutation("Edit connector head", useActiveGesture = false) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                withConnectorHead(node, start, style, at, anchorBeats)
+            }
+        }
+    }
+}
+
+private fun withConnectorHead(node: NodeSpec, start: Boolean, style: HeadStyle, at: NodeEditTarget, anchorBeats: Set<Int>): NodeSpec {
+    val beats = if (at.allBuilds) buildBeats(node) else listOf(at.beat) + buildBeats(node).filter { it > at.beat }
+    // Beats in order: heads written on one build reach the later builds, which are checked next.
+    return beats.fold(node) { result, beat ->
+        val drawn = JsonMergePatch.resolveNodeAtBeat(node, beat).connector?.let(::connectorHeadsOf) ?: return@fold result
+        val current = JsonMergePatch.resolveNodeAtBeat(result, beat).connector ?: return@fold result
+        val now = connectorHeadsOf(current)
+        // A later build takes the picked head from the edited one, unless it sets its own.
+        val picked = if (at.allBuilds || beat == at.beat) style else if (start) now.start else now.end
+        val want = if (start) drawn.copy(start = picked) else drawn.copy(end = picked)
+        if (now == want) return@fold result
+        val stored = current.heads
+        val heads = buildJsonObject {
+            if (stored?.start != want.start) put("start", want.start.name.lowercase())
+            if (stored?.end != want.end) put("end", want.end.name.lowercase())
+        }
+        JsonMergePatch.applyEditAtBeat(result, beat, JsonMergePatch.nestedPatch(listOf("connector", "heads"), heads), anchorBeats)
     }
 }
 

@@ -86,9 +86,9 @@ object ThemeColorTokens {
             "border" -> palette?.border
             else -> null
         }
-        // Like the renderer's resolveToken: a palette entry decides the colour, and every alias
-        // keeps the slide palette while it is followed.
-        if (fromPalette != null) return resolve(key(fromPalette), themeColors, palette, base, depth + 1, themeLevel)
+        // Like the renderer's resolveToken: a palette entry that resolves decides the colour, and every
+        // alias keeps the slide palette while it is followed.
+        if (fromPalette != null) resolve(key(fromPalette), themeColors, palette, base, depth + 1, themeLevel)?.let { return it }
         val aliases = when (key) {
             "codeBackground", "code.background" -> listOf("codeBackground", "code.background")
             "codeForeground", "code.foreground" -> listOf("codeForeground", "code.foreground")
