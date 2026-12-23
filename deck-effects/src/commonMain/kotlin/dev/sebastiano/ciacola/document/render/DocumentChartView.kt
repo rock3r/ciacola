@@ -338,11 +338,14 @@ internal fun DocumentChartPayloadView(
     val fromPayload = (phase as? ChartPhase.Whole)?.from
     val from = remember(fromPayload) { fromPayload?.toChartSpec() }
     val colors = ctx.theme.colors
-    val ink = colors.foreground
+    // The defaults go through the resolver, so a slide palette replaces them, as it does the background.
+    val ink = remember(ctx.colorResolver, colors) { ctx.colorResolver.resolveToken("ink") ?: colors.foreground }
     val surface = ctx.effectiveSolidBg ?: colors.background
-    val palette = remember(stylePayload.colors, ctx.colorResolver) {
-        stylePayload.colors.map { ctx.colorResolver.resolve(it, colors.accent) }.ifEmpty {
-            listOf(colors.accent, colors.secondary, colors.positive, colors.warning, colors.danger, colors.muted)
+    val palette = remember(stylePayload.colors, ctx.colorResolver, colors) {
+        val accent = ctx.colorResolver.resolveToken("accent") ?: colors.accent
+        stylePayload.colors.map { ctx.colorResolver.resolve(it, accent) }.ifEmpty {
+            val muted = ctx.colorResolver.resolveToken("mutedInk") ?: colors.muted
+            listOf(accent, colors.secondary, colors.positive, colors.warning, colors.danger, muted)
         }
     }
     val density = LocalDensity.current

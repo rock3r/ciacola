@@ -182,19 +182,8 @@ object DocumentThemeResolver {
         val trimmed = raw.trim()
         parseHexColorOrNull(trimmed)?.let { return it }
 
-        val resolve = ThemeColorTokens.resolver(themeSpec, slidePalette)
-        if (trimmed.startsWith("palette.")) {
-            return when (trimmed.removePrefix("palette.")) {
-                "canvas" -> slidePalette?.canvas
-                "ink" -> slidePalette?.ink
-                "mutedInk" -> slidePalette?.mutedInk
-                "accent" -> slidePalette?.accent
-                "surface" -> slidePalette?.surface
-                "border" -> slidePalette?.border
-                else -> null
-            }?.let(resolve)
-        }
-        return resolve(trimmed) ?: resolveThemeColorMap(themeSpec)[trimmed]
+        return ThemeColorTokens.resolver(themeSpec, slidePalette)(trimmed)
+            ?: resolveThemeColorMap(themeSpec)[ThemeColorTokens.key(trimmed)]
     }
 
     fun resolveSlideCanvasColor(slide: SlideSpec, document: DeckDocument, themeSpec: DeckThemeSpec): Color {

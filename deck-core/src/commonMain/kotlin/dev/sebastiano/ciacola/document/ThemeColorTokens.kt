@@ -30,6 +30,9 @@ object ThemeColorTokens {
         "onAccent",
     )
 
+    /** The name [raw] looks up: `@accent`, `palette.accent` and `@palette.accent` all mean `accent`. */
+    fun key(raw: String): String = raw.trim().removePrefix("@").removePrefix("palette.")
+
     /**
      * The colour [token] shows on [slideId] with theme [themeName] of [document], or `null` when
      * the token is unknown.
@@ -42,7 +45,7 @@ object ThemeColorTokens {
             ?.let { id -> document.slides.firstOrNull { it.id == id }?.palette }
             ?.let { document.palettes[it] }
         val base = theme?.let(::baseColors) ?: DeckThemes.StageDarkColors
-        return resolve(token.trim(), theme?.colors.orEmpty(), palette, base, depth = 0)
+        return resolve(key(token), theme?.colors.orEmpty(), palette, base, depth = 0)
     }
 
     /**
@@ -51,7 +54,7 @@ object ThemeColorTokens {
      */
     fun resolver(theme: DeckThemeSpec, palette: SlidePaletteSpec? = null): (String) -> Color? {
         val base = baseColors(theme)
-        return { raw -> resolve(raw.trim(), theme.colors, palette, base, depth = 0) }
+        return { raw -> resolve(key(raw), theme.colors, palette, base, depth = 0) }
     }
 
     /** Like resolveDeckTheme: a theme's code scheme replaces the preset's code colours. */
@@ -85,7 +88,7 @@ object ThemeColorTokens {
         }
         // Like the renderer's resolveToken: a palette entry decides the colour, and every alias
         // keeps the slide palette while it is followed.
-        if (fromPalette != null) return resolve(fromPalette.trim(), themeColors, palette, base, depth + 1, themeLevel)
+        if (fromPalette != null) return resolve(key(fromPalette), themeColors, palette, base, depth + 1, themeLevel)
         val aliases = when (key) {
             "codeBackground", "code.background" -> listOf("codeBackground", "code.background")
             "codeForeground", "code.foreground" -> listOf("codeForeground", "code.foreground")
@@ -100,7 +103,7 @@ object ThemeColorTokens {
         }
         for (alias in aliases) {
             val raw = themeColors[alias] ?: continue
-            resolve(raw.trim(), themeColors, palette, base, depth + 1, themeLevel)?.let { return it }
+            resolve(key(raw), themeColors, palette, base, depth + 1, themeLevel)?.let { return it }
         }
         // The renderer's last step reads the resolved theme, where resolveDeckTheme has already
         // followed the theme's own `colors` for the token from depth 0 and without a slide palette.
