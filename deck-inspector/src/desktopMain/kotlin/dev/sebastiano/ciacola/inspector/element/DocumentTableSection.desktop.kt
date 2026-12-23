@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorNumberField
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
@@ -33,6 +34,23 @@ internal fun DocumentElementInspectorController.setTableField(
     useActiveGesture = inGesture,
     at = target,
 )
+
+/**
+ * Writes the header [count] to `table.<field>` of each table in [target], in one undo step. Selected
+ * tables can differ in size, so each one takes at most its own number of rows or columns.
+ */
+internal fun DocumentElementInspectorController.setTableHeaderCount(field: String, count: Int, inGesture: Boolean, target: NodeEditTarget?): Boolean {
+    val slide = store.document.slides.firstOrNull { it.id == target?.slideId }
+    if (target == null || slide == null) return false
+    val patches = target.nodeIds.mapNotNull { id ->
+        val node = DocumentThemeResolver.findNode(slide.nodes, id) ?: return@mapNotNull null
+        val table = JsonMergePatch.resolveNodeAtBeat(node, target.beat).table ?: return@mapNotNull null
+        val size = if (field == "headerRows") table.rows.size else table.columnCount
+        id to JsonMergePatch.nestedPatch(listOf("table", field), JsonPrimitive(count.coerceIn(0, size)))
+    }.toMap()
+    if (patches.isEmpty()) return false
+    return applyPatchesToNodes("Edit table ${InspectorDisplayNames.fieldWords(field)}", patches, inGesture, target)
+}
 
 /**
  * `Table` section of the Design inspector for a table node: its size, its header rows and columns
@@ -76,7 +94,7 @@ private fun TableCount(controller: DocumentElementInspectorController, label: St
     val target = controller.nodeEditTarget(controller.targetsFor(null))
     InspectorNumberField(
         value = value.coerceIn(0, max),
-        onValueChange = { v, inGesture -> controller.setTableField(field, JsonPrimitive(v.coerceIn(0, max)), inGesture, target) },
+        onValueChange = { v, inGesture -> controller.setTableHeaderCount(field, v, inGesture, target) },
         tag = "ciacola-table-$field",
         label = label,
         accessibleName = accessibleName,

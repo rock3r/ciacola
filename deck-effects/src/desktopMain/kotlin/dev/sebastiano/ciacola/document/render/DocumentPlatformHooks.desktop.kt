@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document.render
 
 import dev.sebastiano.ciacola.effects.connectorStyleOf
 import dev.sebastiano.ciacola.effects.connectorAnchorOf
+import dev.sebastiano.ciacola.effects.connectorHeadsOf
 import dev.sebastiano.ciacola.effects.LocalLoupeBitmapRegistry
 import dev.sebastiano.ciacola.effects.loupeBitmapSource
 import androidx.compose.foundation.Canvas
@@ -651,11 +652,7 @@ actual fun DocumentConnectorPayloadView(
         val strokeSpec = activePayload.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
         val strokeColor = colorResolver.resolve(activePayload.stroke?.color, defaultColor)
         val gapPx = (activePayload.gap ?: 0.0).toFloat().coerceAtLeast(0f)
-        val effectiveHeads = activePayload.heads ?: if (style == ConnectorStyle.Line || style == ConnectorStyle.TreeEdge) {
-            LineHeads(HeadStyle.None, HeadStyle.None)
-        } else {
-            LineHeads(HeadStyle.None, HeadStyle.Filled)
-        }
+        val effectiveHeads = connectorHeadsOf(activePayload)
 
         val canvasCoords = canvasCoordsHolder.coords
         overlayAnchorRegistry?.versionOf(activePayload.from)

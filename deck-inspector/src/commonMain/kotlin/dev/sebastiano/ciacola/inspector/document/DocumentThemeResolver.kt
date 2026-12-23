@@ -192,7 +192,7 @@ object DocumentThemeResolver {
 
     fun resolveSlideCanvasColor(slide: SlideSpec, document: DeckDocument, themeSpec: DeckThemeSpec): Color {
         val palette = slide.palette?.let { document.palettes[it] }
-        val fromPalette = palette?.canvas?.let { resolveColor(it, palette, themeSpec) }
+        val fromPalette = palette?.canvas?.let { resolveColor("canvas", palette, themeSpec) }
         if (fromPalette != null) return fromPalette
         // jewel-exception: the default slide canvas of a deck theme, which is slide content
         return resolveThemeColorMap(themeSpec)["background"] ?: Color(0xFF0B0D12)
@@ -200,7 +200,7 @@ object DocumentThemeResolver {
 
     fun resolveDefaultInkColor(slide: SlideSpec, document: DeckDocument, themeSpec: DeckThemeSpec): Color {
         val palette = slide.palette?.let { document.palettes[it] }
-        val fromPalette = palette?.ink?.let { resolveColor(it, palette, themeSpec) }
+        val fromPalette = palette?.ink?.let { resolveColor("ink", palette, themeSpec) }
         if (fromPalette != null) return fromPalette
         // jewel-exception: the default slide ink of a deck theme, which is slide content
         return resolveThemeColorMap(themeSpec)["foreground"] ?: Color(0xFFF4F1EA)

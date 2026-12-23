@@ -78,6 +78,39 @@ class ElementDrawingRenderTest {
     }
 
     @Test
+    fun `a shape keeps the theme colour when the slide palette names no colour for it`() {
+        val shape = NodeSpec(
+            id = "shape",
+            frame = FrameSpec(100.0, 60.0, 200.0, 120.0),
+            shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent")),
+        )
+        for (value in listOf("acent", "accent")) {
+            val deck = doc(shape, palette = "p").copy(palettes = mapOf("p" to SlidePaletteSpec(accent = value)))
+            assertEquals("red", DocumentStageHarness(deck).use { it.settle(4).nameAt(200, 120) }, "accent = $value")
+        }
+    }
+
+    @Test
+    fun `a palette that swaps canvas and ink gives the same colours to the slide and to its text`() {
+        val theme = DeckThemeSpec(colors = mapOf("background" to "#000000", "foreground" to "#0000FF"))
+        val slide = SlideSpec(id = "a", palette = "p")
+        val deck = DeckDocument(
+            id = "swap",
+            themes = mapOf("t" to theme),
+            defaultTheme = "t",
+            palettes = mapOf("p" to SlidePaletteSpec(canvas = "ink", ink = "canvas")),
+            slides = listOf(slide),
+        )
+        val resolver = DocumentColorResolver(theme, resolveDeckTheme(deck), deck.palettes["p"])
+        val black = androidx.compose.ui.graphics.Color.Black
+        val blue = androidx.compose.ui.graphics.Color.Blue
+        assertEquals(blue, resolveEffectiveSolidBackground(slide, resolver))
+        val palette = resolveSlidePalette(slide, deck, resolver)
+        assertEquals(blue, palette?.canvas)
+        assertEquals(black, palette?.ink, "text without a colour of its own stays readable on the slide")
+    }
+
+    @Test
     fun `chart labels and default series colours follow the slide palette`() {
         val chart = NodeSpec(
             id = "chart",

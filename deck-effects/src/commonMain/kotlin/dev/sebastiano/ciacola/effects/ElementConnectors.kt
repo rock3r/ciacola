@@ -28,6 +28,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.ConnectorPayload
+import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
@@ -73,6 +76,19 @@ fun connectorStyleOf(raw: String?): ConnectorStyle? = when (raw?.lowercase()) {
     "treeedge" -> ConnectorStyle.TreeEdge
     else -> null
 }
+
+private val NoHeads = LineHeads(HeadStyle.None, HeadStyle.None)
+private val FilledEndHead = LineHeads(HeadStyle.None, HeadStyle.Filled)
+
+/**
+ * The heads [connector] draws: its own, or the default of its style when it names none. A line and a
+ * tree edge have no heads by default. The other styles have a filled head at the end.
+ */
+fun connectorHeadsOf(connector: ConnectorPayload): LineHeads = connector.heads
+    ?: when (connectorStyleOf(connector.style)) {
+        ConnectorStyle.Line, ConnectorStyle.TreeEdge -> NoHeads
+        else -> FilledEndHead
+    }
 
 /** Resolved connector endpoints and outward anchor normals in local coordinate space. */
 @Immutable

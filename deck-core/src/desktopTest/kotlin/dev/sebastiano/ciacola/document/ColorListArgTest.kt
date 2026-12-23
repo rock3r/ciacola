@@ -106,6 +106,26 @@ class ColorListArgTest {
     }
 
     @Test
+    fun `a palette value that leads nowhere leaves the theme colour`() {
+        val doc = DeckDocument(
+            id = "d",
+            title = "D",
+            slides = listOf("typo", "self", "swap").map { SlideSpec(id = it, title = it, palette = it) },
+            themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", colors = mapOf("accent" to "#123456"))),
+            defaultTheme = "dark",
+            palettes = mapOf(
+                "typo" to SlidePaletteSpec(accent = "acent"),
+                "self" to SlidePaletteSpec(accent = "accent"),
+                "swap" to SlidePaletteSpec(canvas = "ink", ink = "canvas"),
+            ),
+        )
+        assertEquals(Color(0xFF123456), ThemeColorTokens.swatch(doc, "dark", "typo", "accent"))
+        assertEquals(Color(0xFF123456), ThemeColorTokens.swatch(doc, "dark", "self", "accent"))
+        assertEquals(DeckThemes.StageDarkColors.foreground, ThemeColorTokens.swatch(doc, "dark", "swap", "canvas"))
+        assertEquals(DeckThemes.StageDarkColors.background, ThemeColorTokens.swatch(doc, "dark", "swap", "ink"))
+    }
+
+    @Test
     fun `theme and palette values use the renderer's literal syntax`() {
         val doc = DeckDocument(
             id = "d",

@@ -12,10 +12,14 @@ import dev.sebastiano.ciacola.document.TablePayload
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -48,6 +52,30 @@ class TableInspectorTest {
         onNodeWithTag("ciacola-table-banded").performClick()
         waitForIdle()
         assertFalse(store.document.slides.single().nodes.single().table!!.banded)
+    }
+
+    @Test
+    fun `a header count for several tables stays within the size of each`() = runComposeUiTest {
+        val large = TablePayload(rows = List(4) { listOf("a", "b") })
+        val small = TablePayload(rows = List(2) { listOf("a", "b") })
+        val doc = DeckDocument(id = "tables", slides = listOf(SlideSpec(id = "s1", nodes = listOf(NodeSpec(id = "large", table = large), NodeSpec(id = "small", table = small)))))
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        controller.selectNodes(setOf("large", "small"), primaryId = "large")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(388.dp, 4000.dp)) { DocumentElementInspectorUi(controller = controller) }
+            }
+        }
+        val rows = onNodeWithTag("ciacola-scrub-input-ciacola-table-headerRows", useUnmergedTree = true)
+        rows.performClick()
+        rows.performTextReplacement("3")
+        rows.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf(3, 2), store.document.slides.single().nodes.map { it.table?.headerRows })
+        runOnIdle { store.undo() }
+        assertEquals(listOf(1, 1), store.document.slides.single().nodes.map { it.table?.headerRows }, "one undo step")
     }
 
     @Test

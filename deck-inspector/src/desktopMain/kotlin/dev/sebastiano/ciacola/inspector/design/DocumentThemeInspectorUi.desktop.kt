@@ -862,7 +862,7 @@ private fun ThemePalettesEditorSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ColorSwatch(DocumentThemeResolver.resolveColor(value, paletteSpec, themeSpec), 16.dp, tag = "ciacola-doc-palette-swatch-$slotName")
+                ColorSwatch(DocumentThemeResolver.resolveColor(value?.let { slotName }, paletteSpec, themeSpec), 16.dp, tag = "ciacola-doc-palette-swatch-$slotName")
                 Text(humanizeTokenKey(slotName), style = inspectorBodyStyle(), modifier = Modifier.weight(1f), maxLines = 1)
                 HexField(
                     value = value.orEmpty(),
