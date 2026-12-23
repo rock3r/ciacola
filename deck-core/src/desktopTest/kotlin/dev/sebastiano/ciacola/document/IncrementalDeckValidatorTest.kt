@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -303,6 +304,52 @@ class IncrementalDeckValidatorTest {
         store.loadInitial(otherDoc)
         assertEquals(3, store.lastValidationStatsForTesting().revalidatedSlideCount)
         assertEquals(0, store.lastValidationStatsForTesting().cachedSlideHits)
+    }
+
+    @Test
+    fun aMissingImageFillIsReportedUntilItsFileAppears() {
+        fun surface(src: String) = SurfaceSpec(fill = Fill.Image(ImageFillSpec(src = src)))
+        fun change(patch: JsonObjectBuilder.() -> Unit) = listOf(Build.Change(beat = 1, set = buildJsonObject(patch)))
+        val nodes = listOf(
+            NodeSpec(id = "text", text = TextPayload(RichTextValue.Plain("Hi"), surface = surface("text.png"))),
+            NodeSpec(id = "code", code = CodePayload("val a = 1", surface = surface("code.png"))),
+            NodeSpec(id = "shape", shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Image(ImageFillSpec(src = "shape.png")))),
+            NodeSpec(id = "stack", stack = ContainerPayload(surface = surface("stack.png"))),
+            NodeSpec(id = "row", row = ContainerPayload(surface = surface("row.png"))),
+            NodeSpec(id = "column", column = ContainerPayload(surface = surface("column.png"))),
+            NodeSpec(id = "loupe", loupe = LoupePayload(target = "loupe-target", children = listOf(NodeSpec(id = "loupe-target", text = TextPayload(RichTextValue.Plain("Hi")))), lensFill = Fill.Image(ImageFillSpec(src = "loupe.png")))),
+            NodeSpec(
+                id = "swapped",
+                text = TextPayload(RichTextValue.Plain("Hi")),
+                builds = change {
+                    putJsonObject("text") {
+                        putJsonObject("surface") { putJsonObject("fill") { putJsonObject("image") { put("src", "swapped.png") } } }
+                    }
+                },
+            ),
+            // A parameter of a specimen can have any name, and it is not an image.
+            NodeSpec(
+                id = "specimen",
+                specimen = SpecimenPayload(ref = "demo.pulse"),
+                builds = change { putJsonObject("specimen") { putJsonObject("params") { put("src", "not an image") } } },
+            ),
+        )
+        val files = mutableSetOf<String>()
+        val store = DeckDocumentStore(specimens = testSpecimens(), assetExists = { it in files })
+        store.loadInitial(
+            DeckDocument(
+                id = "fills",
+                slides = nodes.map { SlideSpec(id = "s-${it.id}", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(it)) },
+            ),
+        )
+        fun missing() = store.lintIssues.filter { it.code == "MISSING_ASSET" }.map { it.message }
+
+        val sources = listOf("text", "code", "shape", "stack", "row", "column", "loupe", "swapped").map { "$it.png" }
+        assertEquals(sources.map { "Image asset '$it' not found." }, missing())
+
+        files += sources
+        assertTrue(store.edit("Touch title") { it.copy(title = "T1") })
+        assertEquals(emptyList(), missing())
     }
 
     @Test

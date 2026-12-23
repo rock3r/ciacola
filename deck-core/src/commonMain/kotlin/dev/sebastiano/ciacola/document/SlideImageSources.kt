@@ -7,23 +7,42 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** The `src` of every image this slide can show: its background, its nodes, and what `change` builds set. */
 fun SlideSpec.imageSources(): Set<String> = buildSet {
-    fun addFill(fill: Fill?) {
-        if (fill is Fill.Image) add(fill.image.src)
-    }
     fun addNode(node: NodeSpec) {
-        node.image?.let { add(it.src) }
-        addFill(node.text?.surface?.fill)
-        addFill(node.code?.surface?.fill)
-        addFill(node.shape?.fill)
-        addFill(node.stack?.surface?.fill)
-        addFill(node.row?.surface?.fill)
-        addFill(node.column?.surface?.fill)
-        addFill(node.loupe?.lensFill)
-        for (build in node.builds) if (build is Build.Change) addAll(imageSourcesIn(build.set))
+        addAll(node.imageSources())
         node.children.forEach(::addNode)
     }
     addFill(background)
     nodes.forEach(::addNode)
+}
+
+/**
+ * The `src` of every image this node can show, without its children: its own image and fills, and those
+ * that `change` builds set. They are read from the changed node, because other settings, such as a
+ * specimen's parameters, can be named `src` too.
+ */
+fun NodeSpec.imageSources(): Set<String> = buildSet {
+    addShown(this@imageSources)
+    builds.forEachIndexed { index, build ->
+        if (build is Build.Change && imageSourcesIn(build.set).isNotEmpty()) {
+            // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
+            runCatching { JsonMergePatch.resolveNodeAfterBuild(this@imageSources, index) }.onSuccess { addShown(it) }
+        }
+    }
+}
+
+private fun MutableSet<String>.addShown(node: NodeSpec) {
+    node.image?.let { add(it.src) }
+    addFill(node.text?.surface?.fill)
+    addFill(node.code?.surface?.fill)
+    addFill(node.shape?.fill)
+    addFill(node.stack?.surface?.fill)
+    addFill(node.row?.surface?.fill)
+    addFill(node.column?.surface?.fill)
+    addFill(node.loupe?.lensFill)
+}
+
+private fun MutableSet<String>.addFill(fill: Fill?) {
+    if (fill is Fill.Image) add(fill.image.src)
 }
 
 /** Every `src` in the JSON of a deck, a slide or a patch. */
