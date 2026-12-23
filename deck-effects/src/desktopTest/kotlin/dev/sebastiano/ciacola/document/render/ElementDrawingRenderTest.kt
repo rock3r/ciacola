@@ -122,6 +122,29 @@ class ElementDrawingRenderTest {
     }
 
     @Test
+    fun `an SVG whose size is not its view box size fills its frame once`() {
+        val root = Files.createTempDirectory("svg-size").toFile()
+        try {
+            val assets = File(root, "element-drawing.assets").apply { mkdirs() }
+            for (size in listOf("12", "24", "48")) {
+                // The left half is green and the right half is blue, in a view box of 24 units.
+                assets.resolve("halves$size.svg").writeText(
+                    """<svg xmlns="http://www.w3.org/2000/svg" width="$size" height="$size" viewBox="0 0 24 24">""" +
+                        """<rect width="12" height="24" fill="#00FF00"/><rect x="12" width="12" height="24" fill="#0000FF"/></svg>""",
+                )
+                val frame = renderImageFill(root, ImageFillSpec("halves$size.svg"))
+                assertEquals(
+                    listOf("green", "green", "blue", "blue", "black"),
+                    listOf(105, 144, 156, 194, 206).map { frame.nameAt(it, 150) },
+                    "a width of $size",
+                )
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `an image fill on a shape follows its fit`() {
         val root = Files.createTempDirectory("shape-image-fit").toFile()
         try {

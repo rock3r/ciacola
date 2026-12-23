@@ -342,14 +342,6 @@ internal fun RenderTravellingChildEntry(
                 m
             }
         }
-        .let { m ->
-            val scope = ctx.loupeDecorationScope
-            if (scope != null && ctx.loupeTargetId == settledNode.id) {
-                with(scope) { m.decorate(settledNode.id) }
-            } else {
-                m
-            }
-        }
 
     // A child that is or holds a particles system or repeat copies fades without cutting what it draws
     // outside its frame.
@@ -389,7 +381,8 @@ internal fun RenderTravellingChildEntry(
             overflow.applyTo(this)
         }.unboundedFade(holdsParticles, effectiveAlphaProvider)
     }
-    childMod = childMod.travellingChildRepeat(entry, ctx, moveProgressProvider).then(childHooksMod)
+    // Inside the child's own transform, as on its slide, so a loupe stays on the child where it is drawn.
+    childMod = childMod.decorateLoupeTarget(ctx.loupeTargets, settledNode.id).travellingChildRepeat(entry, ctx, moveProgressProvider).then(childHooksMod)
 
     when (entry) {
         is TravellingChildEntry.Matched -> {

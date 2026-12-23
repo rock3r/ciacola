@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import dev.bnorm.storyboard.Frame
-import dev.bnorm.storyboard.layout.decorated.DecorationScope
 import dev.sebastiano.ciacola.document.autofitFrameHeight
 import dev.sebastiano.ciacola.document.Affine2D
 import dev.sebastiano.ciacola.document.Build
@@ -114,8 +113,8 @@ internal data class DocumentNodeRenderContext(
     val incomingTransition: TransitionSpec? = null,
     val resolveNodeAtBeat: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAtBeat,
     val resolveNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
-    val loupeDecorationScope: DecorationScope? = null,
-    val loupeTargetId: String? = null,
+    /** The targets of the loupes these nodes are in, outermost first. */
+    val loupeTargets: List<LoupeTarget> = emptyList(),
     val lookaheadStore: CrossSlideLookaheadGeometryStore? = null,
     val isGhostSubtree: Boolean = false,
     /** True inside a container that is hidden at the current beat (before its `enter`, after its `exit`). */
@@ -124,6 +123,8 @@ internal data class DocumentNodeRenderContext(
     val parentContentPadLeftPx: Double = 0.0,
     val parentContentPadTopPx: Double = 0.0,
     val parentContentCoordsHolder: Array<LayoutCoordinates?>? = null,
+    /** What moves the container these nodes are in; `null` at the root of a slide. */
+    val containerMotion: NodeMotion? = null,
     /** Whether looping emphasis builds may play while the current beat is held. */
     val hasPotentialHeldLoop: Boolean = false,
     /** Lazy reader for looping emphasis builds still playing while the current beat is held. */
@@ -524,13 +525,18 @@ internal fun DocumentNodeItem(
     val density = LocalDensity.current
     val isGhost = desc.isGhostChild
     val ghostCtx = if (isGhost && !ctx.isGhostSubtree) ctx.copy(isGhostSubtree = true) else ctx
-    val nodeCtx = if (!ghostCtx.isHiddenSubtree && rawNode.kind in HIDEABLE_CONTAINERS && rawNode.builds.isNotEmpty() &&
+    val dragPreview = LocalStageDragPreview.current
+    val motion = remember(rawNode.id, evalProvider, dragPreview, ctx.containerMotion) {
+        NodeMotion(rawNode.id, evalProvider, dragPreview, ctx.containerMotion)
+    }
+    SideEffect { motion.ownTransformCanMove = desc.hasBeatChangeBuild || !desc.isAnimatedOnSegment }
+    val visibleCtx = if (!ghostCtx.isHiddenSubtree && rawNode.kind in HIDEABLE_CONTAINERS && rawNode.builds.isNotEmpty() &&
         !isNodePresent(ghostCtx, rawNode)) {
         ghostCtx.copy(isHiddenSubtree = true)
     } else {
         ghostCtx
     }
-    val dragPreview = LocalStageDragPreview.current
+    val nodeCtx = if (rawNode.children.isEmpty()) visibleCtx else visibleCtx.copy(containerMotion = motion)
     val slotPool = LocalMovableSpecimenSlotPool.current
     val textMetricsHolder = remember(rawNode.id) {
         if (settledNode.kind == NodeKind.Text || rawNode.kind == NodeKind.Text) LookaheadTextMetricsHolder() else null
@@ -562,7 +568,9 @@ internal fun DocumentNodeItem(
         contentOnStageProvider = if (settledNode.kind == NodeKind.Loupe) ({ true }) else null,
         contentExtent = contentExtent,
         recordRefresher = ctx.stageRecordRefresher,
+        recordsAnchor = false,
     )
+    val anchorMod = rememberStageAnchorModifier(rawNode.id, settledNode.kind, motion, enabled = !isGhost)
 
     val reviewLabel = settledNode.text?.value?.plainText?.lineSequence()?.firstOrNull()?.take(48)
         ?: settledNode.specimen?.ref
@@ -710,14 +718,6 @@ internal fun DocumentNodeItem(
     }
 
     nodeModifier = nodeModifier
-        .let { m ->
-            val scope = ctx.loupeDecorationScope
-            if (!isGhost && scope != null && ctx.loupeTargetId == rawNode.id) {
-                with(scope) { m.decorate(rawNode.id) }
-            } else {
-                m
-            }
-        }
         .then(stageHooksMod)
         // Nearest-sampling loupes redraw bitmaps outside this node's graphics layers, so they need
         // the alpha those layers apply (a loupe's own build drives its lens, not its children).
@@ -758,6 +758,11 @@ internal fun DocumentNodeItem(
             overflow.applyTo(this)
         }.unboundedFade(holdsParticles) { evalProvider().resolvedNode.opacity.toFloat() }
     }
+
+    // Connectors and loupes point at the node inside its own transform, where it is drawn, and
+    // outside its build effects, which move its ink.
+    nodeModifier = nodeModifier.then(anchorMod)
+    if (!isGhost) nodeModifier = nodeModifier.decorateLoupeTarget(ctx.loupeTargets, rawNode.id)
 
     // A mark maps its text's glyphs into these coordinates. They sit inside the node's own transform,
     // which the mark undoes to stay on its text, and outside its build effects, which move the ink.

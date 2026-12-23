@@ -447,8 +447,7 @@ internal fun DocumentLoupeContainer(
             loupeProvider = if (desc.hasBeatChangeBuild) ({ evalProvider().resolvedNode.loupe ?: loupe }) else null,
         ) {
             val childCtx = ctx.copy(
-                loupeDecorationScope = this,
-                loupeTargetId = loupe.target,
+                loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target),
                 parentNodeId = rawNode.id,
                 parentContentPadLeftPx = 0.0,
                 parentContentPadTopPx = 0.0,

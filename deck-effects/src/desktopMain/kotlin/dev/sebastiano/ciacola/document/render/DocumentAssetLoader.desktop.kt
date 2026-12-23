@@ -30,7 +30,9 @@ import org.jetbrains.skia.Image as SkiaImage
 import org.jetbrains.skia.Paint as SkiaPaint
 import org.jetbrains.skia.Rect as SkiaRect
 import org.jetbrains.skia.svg.SVGDOM
+import org.jetbrains.skia.svg.SVGLength
 import org.jetbrains.skia.svg.SVGLengthContext
+import org.jetbrains.skia.svg.SVGLengthUnit
 
 /**
  * True when [src] in `<deckId>.assets/` is a multi-frame GIF/WebP that the renderer plays as a clip.
@@ -401,6 +403,10 @@ internal object DocumentAssetLoader {
         val intrinsic = if (root != null) {
             val viewBox = root.viewBox
             if (viewBox != null && viewBox.width > 0f && viewBox.height > 0f) {
+                // Skia scales the view box to the root's own width and height, and the painter scales
+                // it to the frame. One size for both, or the drawing is scaled twice.
+                root.width = SVGLength(viewBox.width, SVGLengthUnit.PX)
+                root.height = SVGLength(viewBox.height, SVGLengthUnit.PX)
                 Size(viewBox.width, viewBox.height)
             } else {
                 val resolved = root.getIntrinsicSize(SVGLengthContext(1920f, 1080f))

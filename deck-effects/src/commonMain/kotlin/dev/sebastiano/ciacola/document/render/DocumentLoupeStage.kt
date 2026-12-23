@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -14,8 +15,22 @@ import dev.sebastiano.ciacola.effects.GlassLoupeBitmapSampling
 import dev.sebastiano.ciacola.effects.GlassLoupeEmergence
 import dev.sebastiano.ciacola.effects.GlassLoupeShape
 import dev.sebastiano.ciacola.effects.GlassLoupeStage
+import dev.sebastiano.ciacola.effects.LocalStageAnchorRegistry
 import dev.sebastiano.ciacola.effects.MagnifierLoupeStage
 import dev.sebastiano.ciacola.effects.glassOptics
+
+/** The node [nodeId] that a loupe magnifies, and the [scope] in which the loupe looks for it. */
+@Immutable
+internal data class LoupeTarget(val scope: DecorationScope, val nodeId: String)
+
+/** Reports the node [nodeId] to every loupe around it that magnifies it: loupes can be nested. */
+internal fun Modifier.decorateLoupeTarget(targets: List<LoupeTarget>, nodeId: String): Modifier {
+    var modifier = this
+    for (target in targets) {
+        if (target.nodeId == nodeId) modifier = with(target.scope) { modifier.decorate(nodeId) }
+    }
+    return modifier
+}
 
 /**
  * Renders a `loupe` node in its [LoupePayload.mode]: the Keynote-style callout (default) or the
@@ -34,6 +49,12 @@ internal fun DocumentLoupeStage(
 ) {
     val density = LocalDensity.current
     val style = ctx.theme.styles.loupe
+    val anchors = LocalStageAnchorRegistry.current
+    val targetMotion: () -> Unit = {
+        // A Magic Move drives the travelling target with the loupe itself.
+        loupeProvider?.invoke()
+        anchors?.readMotionOf(loupe.target)
+    }
     val lensBg = when (val fill = loupe.lensFill) {
         is Fill.Solid -> ctx.colorResolver.resolve(fill.color, Color.Unspecified)
         else -> Color.Unspecified
@@ -61,6 +82,7 @@ internal fun DocumentLoupeStage(
             loupeDiameterProvider = if (loupeProvider != null) ({ loupeProvider().diameter?.toStageDp(density) ?: style.diameter }) else null,
             loupeAlignmentProvider = if (loupeProvider != null) ({ parseBoxAlignment(loupeProvider().align ?: "centerEnd") }) else null,
             lensBackgroundColorProvider = lensBgProvider,
+            targetMotion = targetMotion,
             content = content,
         )
         return
@@ -121,6 +143,7 @@ internal fun DocumentLoupeStage(
         cornerRadiusProvider = if (loupeProvider != null) ({ loupeProvider().cornerRadius?.toStageDp(density) ?: style.glassCornerRadius }) else null,
         maxZoomProvider = if (loupeProvider != null) ({ loupeProvider().resolvedMaxZoom.toFloat() }) else null,
         lensBackgroundColorProvider = lensBgProvider,
+        targetMotion = targetMotion,
         content = content,
     )
 }

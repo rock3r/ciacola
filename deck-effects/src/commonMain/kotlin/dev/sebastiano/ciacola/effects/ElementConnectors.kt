@@ -182,12 +182,18 @@ class StageAnchorRegistry {
         var coords: LayoutCoordinates,
         var owner: Any,
         var lastBoundsInRoot: Rect,
+        var motion: (() -> Unit)?,
     )
 
     private val records = HashMap<String, AnchorRecord>()
     private val versions = mutableStateMapOf<String, Int>()
 
-    fun record(elementId: String, coords: LayoutCoordinates?, owner: Any) {
+    /**
+     * Records where [elementId] is placed. [motion] reads the state that moves it by graphics layers
+     * alone, its own or its containers'. Such a move places nothing again, so whoever draws to the
+     * element reads that state too, through [readMotionOf] or [boundsRelativeTo].
+     */
+    fun record(elementId: String, coords: LayoutCoordinates?, owner: Any, motion: (() -> Unit)? = null) {
         if (coords == null || !coords.isAttached) return
         val currentBounds = runCatching { coords.boundsInRoot() }.getOrDefault(Rect.Zero)
         val existing = records[elementId]
@@ -198,9 +204,10 @@ class StageAnchorRegistry {
             existing.coords = coords
             existing.owner = owner
             existing.lastBoundsInRoot = currentBounds
+            existing.motion = motion
             if (unchanged) return
         } else {
-            records[elementId] = AnchorRecord(coords, owner, currentBounds)
+            records[elementId] = AnchorRecord(coords, owner, currentBounds, motion)
         }
         versions[elementId] = (versions[elementId] ?: 0) + 1
     }
@@ -215,8 +222,14 @@ class StageAnchorRegistry {
 
     fun versionOf(elementId: String): Int = versions[elementId] ?: 0
 
-    fun boundsRelativeTo(elementId: String, canvasCoords: LayoutCoordinates?): Rect? {
+    /** Subscribes the calling draw to every move of [elementId]. */
+    fun readMotionOf(elementId: String) {
         versions[elementId]
+        records[elementId]?.motion?.invoke()
+    }
+
+    fun boundsRelativeTo(elementId: String, canvasCoords: LayoutCoordinates?): Rect? {
+        readMotionOf(elementId)
         val cCoords = canvasCoords?.takeIf { it.isAttached } ?: return null
         val targetCoords = records[elementId]?.coords?.takeIf { it.isAttached } ?: return null
         val rect = runCatching { cCoords.localBoundingBoxOf(targetCoords, clipBounds = false) }.getOrNull() ?: return null
