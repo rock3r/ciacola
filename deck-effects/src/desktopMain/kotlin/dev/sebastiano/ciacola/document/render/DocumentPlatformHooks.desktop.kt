@@ -299,8 +299,9 @@ actual fun DocumentShapePayloadView(
     pathTrimProvider: (() -> PathTrimState?)?,
     shapeReferenceSizeProvider: (() -> Size?)?,
 ) {
-    val imageBitmapCache = remember(deckId, assetsRootDir) {
-        DocumentImageHolder(deckId, assetsRootDir, DocumentAssetLoader::loadImageBitmap)
+    // A painter, not a bitmap, so an SVG fill draws too.
+    val imageCache = remember(deckId, assetsRootDir) {
+        DocumentImageHolder(deckId, assetsRootDir, DocumentAssetLoader::loadPainter)
     }
     val initialSvgPath = remember(payload.geometry) {
         (payload.geometry as? ShapeGeometry.Path)?.let { geom ->
@@ -372,19 +373,22 @@ actual fun DocumentShapePayloadView(
                         drawPath(path = shapePath, brush = brush, alpha = fillAlpha)
                     }
                     is Fill.Image -> {
-                        val activeBitmap = imageBitmapCache.resolve(fill.image.src)
-                        if (activeBitmap != null) {
+                        val painter = imageCache.resolve(fill.image.src)
+                        if (painter != null) {
                             val tintColor = fill.image.tint?.let { colorResolver.resolveOrNull(it) }
+                            // Without a `fit`, a shape stretches its image to the frame.
+                            val srcSize = painter.intrinsicSize
+                            val scale = parseDocumentContentScale(fill.image.fit ?: "fill").computeScaleFactor(srcSize, size)
+                            val dstSize = Size(srcSize.width * scale.scaleX, srcSize.height * scale.scaleY)
                             clipPath(shapePath) {
-                                drawImage(
-                                    image = activeBitmap,
-                                    dstSize = IntSize(
-                                        size.width.roundToInt().coerceAtLeast(1),
-                                        size.height.roundToInt().coerceAtLeast(1),
-                                    ),
-                                    alpha = fillAlpha,
-                                    colorFilter = tintColor?.let { ColorFilter.tint(it) },
-                                )
+                                translate(
+                                    left = ((size.width - dstSize.width) / 2f).roundToInt().toFloat(),
+                                    top = ((size.height - dstSize.height) / 2f).roundToInt().toFloat(),
+                                ) {
+                                    with(painter) {
+                                        draw(dstSize, alpha = fillAlpha, colorFilter = tintColor?.let { ColorFilter.tint(it) })
+                                    }
+                                }
                             }
                         }
                     }
@@ -426,7 +430,7 @@ actual fun DocumentShapePayloadView(
                     strokeSpec = stroke,
                     strokeColor = strokeColor,
                     minStrokePx = 0.5f,
-                    heads = activePayload.heads,
+                    heads = activePayload.drawnHeads,
                     pathTrim = activePathTrim,
                 )
             }
@@ -627,6 +631,10 @@ actual fun DocumentConnectorPayloadView(
     val dragPreview = LocalStageDragPreview.current
     val canvasCoordsHolder = remember { object { var coords: LayoutCoordinates? = null } }
     val sourcePath = remember { Path() }
+    // The default colour goes through the resolver, so a slide palette replaces it.
+    val defaultColor = remember(colorResolver) {
+        colorResolver.resolveToken("accent") ?: colorResolver.baseTheme.colors.accent
+    }
 
     Canvas(modifier = modifier.fillMaxSize().onPlaced { canvasCoordsHolder.coords = it }) {
         val activePayload = payloadProvider?.invoke() ?: payload
@@ -635,7 +643,7 @@ actual fun DocumentConnectorPayloadView(
         val toAnchor = connectorAnchorOf(activePayload.toAnchor) ?: ConnectorAnchor.Auto
         val style = connectorStyleOf(activePayload.style) ?: ConnectorStyle.Arrow
         val strokeSpec = activePayload.stroke ?: StrokeSpec(color = "@accent", width = 4.0)
-        val strokeColor = colorResolver.resolve(activePayload.stroke?.color, colorResolver.baseTheme.colors.accent)
+        val strokeColor = colorResolver.resolve(activePayload.stroke?.color, defaultColor)
         val gapPx = (activePayload.gap ?: 0.0).toFloat().coerceAtLeast(0f)
         val effectiveHeads = activePayload.heads ?: if (style == ConnectorStyle.Line || style == ConnectorStyle.TreeEdge) {
             LineHeads(HeadStyle.None, HeadStyle.None)

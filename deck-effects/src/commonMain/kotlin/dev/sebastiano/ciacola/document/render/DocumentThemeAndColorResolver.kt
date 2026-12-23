@@ -50,6 +50,7 @@ import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextGlyphPresetDeclarations
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.ThemeColorTokens
 import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -218,7 +219,7 @@ data class DocumentColorResolver(
     /** Resolves a semantic palette/theme color token (with single-hop indirection). */
     fun resolveToken(token: String, depth: Int = 0): Color? {
         if (depth > 3) return null
-        val key = token.trim()
+        val key = ThemeColorTokens.key(token)
 
         // 1. Slide palette override
         val paletteRaw: String? = when (key) {

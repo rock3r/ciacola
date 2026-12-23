@@ -86,6 +86,10 @@ class ColorListArgTest {
         assertEquals(Color(0xFF123456), ThemeColorTokens.swatch(doc, "dark", "plain", "warning"), "one hop to another token")
         assertEquals(DeckThemes.KeynoteLightColors.accent, ThemeColorTokens.swatch(doc, "light", "plain", "accent"))
         assertNull(ThemeColorTokens.swatch(doc, "dark", "plain", "nope"))
+        for (spelling in listOf("@accent", "@palette.accent", "palette.accent")) {
+            assertEquals(Color(0xFFFF8800), ThemeColorTokens.swatch(doc, "dark", "s", spelling), spelling)
+            assertEquals(DeckThemes.StageDarkColors.accent, ThemeColorTokens.swatch(doc, "dark", "plain", spelling), spelling)
+        }
     }
 
     @Test

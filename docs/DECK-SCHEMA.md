@@ -196,7 +196,7 @@ Common layout/transform properties on `NodeSpec`:
 
 ### Shared Styling Types
 
-- **Color strings**: `#RRGGBB`, `#AARRGGBB`, or a theme/palette token name (e.g. `"accent"`, `"foreground"`, `"elevatedSurface"`, `"@palette.ink"`).
+- **Color strings**: `#RRGGBB`, `#AARRGGBB`, or a theme/palette token name (e.g. `"accent"`, `"foreground"`, `"elevatedSurface"`). `"@ink"`, `"palette.ink"` and `"@palette.ink"` all mean `"ink"`.
 - **`Fill`**:
   - Solid string: `"#171B24"` or `"surface"`
   - Gradient: `{ "gradient": { "type": "linear"|"radial", "angle": 45, "center": {"x":0.5,"y":0.5}, "radius": 0.8, "stops": [{"at":0.0,"color":"#..."},{"at":1.0,"color":"#..."}] } }`
@@ -226,6 +226,7 @@ Common layout/transform properties on `NodeSpec`:
 3. **`shape` (`ShapePayload`)**:
    - `geometry`: `"rect"`, `"ellipse"`, `"line"`, or `{ "path": "M 0 0 L 100 0 ..." }` (SVG path data)
    - `fill`, `stroke`, `cornerRadius`, `heads` (`{ "start": "none"|"open"|"filled", "end": "none"|"open"|"filled" }`)
+   - Only a line or a path draws `heads`. An image `fill` without a `fit` stretches to the frame.
 4. **`image` (`ImagePayload`)**:
    - `src`: relative asset path resolved inside `<deckId>.assets/` (supports PNG, JPG, WebP, SVG, and animated WebP/GIF)
    - `fit`: `"contain"` (default), `"cover"`, `"fill"`, `"fitWidth"`, `"fitHeight"`, `"none"`
@@ -241,7 +242,7 @@ Common layout/transform properties on `NodeSpec`:
    - `fromAnchor`, `toAnchor`: optional side, `"auto"` (default: the facing edges), `"top"`, `"bottom"`, `"left"`, `"right"` or `"center"`. Also read: `"start"` / `"end"` for left / right, and the older `"topCenter"`, `"bottomCenter"`, `"leftCenter"`, `"rightCenter"`.
    - `style`: optional route, `"arrow"` (default), `"line"`, `"curvedArrow"`, `"orthogonal"` or `"treeEdge"`. Also read: the older `"straight"` (line), `"elbow"` (orthogonal) and `"curved"` (curvedArrow).
    - Names are case-insensitive. Any other side or style is drawn as its default, and the deck lint reports it (`CONNECTOR_UNKNOWN_NAME`).
-   - `stroke`, `heads`, `gap`
+   - `stroke` (default: the `accent` colour, 4 px), `heads`, `gap`
 6. **`specimen` (`SpecimenPayload`)**:
    - `ref`: registered specimen ID (see [Specimen Catalog](#6-registered-specimens-alldocumentdecks))
    - `params`: `Map<String, JsonElement>` typed parameters declared by that specimen
@@ -307,7 +308,7 @@ Common layout/transform properties on `NodeSpec`:
 
 11. **`chart` (`ChartPayload`)**: a data chart, drawn with the vendored [Compose Charts](../third-party/compose-charts/README.md) library. `{ "type": "bar", "categories": ["Q1", "Q2"], "series": [{ "name": "2026", "values": [14, 21] }] }`
     - `type`: `"bar"` (default, grouped), `"stackedBar"`, `"line"`, `"area"` or `"pie"`. `categories` label the x axis (or the pie's slices); each of `series` is `{ "name": ..., "values": [...] }`, one value per category. A pie draws its first series, one slice per category.
-    - `colors`: series colours (tokens or hex) in order; the default palette is the theme's `accent`, `secondary`, `positive`, `warning`, `danger` and `muted`. Text and guides use the theme `foreground`. `labelSize`: axis label size in slide units (default `24`).
+    - `colors`: series colours (tokens or hex) in order; the default palette is the theme's `accent`, `secondary`, `positive`, `warning`, `danger` and `muted`. Text and guides use the theme `foreground`. A slide palette replaces these defaults. `labelSize`: axis label size in slide units (default `24`).
     - Animating: an `enter` build grows the axes in and then the marks, staggered left to right, with the build's progress, alongside its `effect`. A `change` build that sets `chart` tweens from the data before it to the data after it: values that keep their series and category move, new ones grow in and removed ones shrink out, and the axis re-scales with them. With a chart `by` unit (§5.0) an `enter` or `exit` delivers the axes and then series, categories or values one after another, optionally one per beat. Both follow the deck clock, so scrubbing, stills, PDF and video export show the same frames; there is no hover or pointer focus. `set` is a merge patch, so a `change` replaces whole lists (`series`, `categories`): give the complete new list.
     - Lint warnings: `CHART_EMPTY` (no series, or no categories for a bar, line or area chart), `CHART_SERIES_LENGTH` (a series with more or fewer values than categories), `CHART_PIE_SERIES` (a pie with more than one series), `CHART_PIE_NEGATIVE` (negative pie values draw as empty slices) and `CHART_VALUE_NOT_FINITE` (a value too large to represent, such as `1e999`, draws as a gap), on the chart as authored and as each `change` build leaves it.
     - A worked example (a bar chart that grows in and then updates, a line chart and a pie) lives in [`docs/decks/charts.deck.json`](decks/charts.deck.json).

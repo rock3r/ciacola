@@ -5,15 +5,19 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.effectiveStroke
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlinx.serialization.json.JsonObject
 
 /**
  * How far a node draws past its frame, in the node's own drawing pixels, on every side.
@@ -76,6 +80,14 @@ class NodeVisualOverflow internal constructor(val px: Float) {
             return fromRawPx(raw)
         }
 
+        /**
+         * The overflow of the widest state [rawNode] can draw: as authored, as [settledNode], and after
+         * each `change` build that sets a stroke, on it or on a node inside it. While a change plays, the
+         * settled node is still the one before it, but the stroke is already growing to the one after it.
+         */
+        internal fun acrossBuilds(rawNode: NodeSpec, settledNode: NodeSpec): NodeVisualOverflow =
+            fromRawPx(max(max(nodeOverflowPx(rawNode), nodeOverflowPx(settledNode)), changedOverflowPx(rawNode)))
+
         /** Rounds [raw] up to whole pixels and adds one pixel for antialiasing. */
         internal fun fromRawPx(raw: Float): NodeVisualOverflow =
             if (!(raw > 0f)) None else NodeVisualOverflow(ceil(raw) + ANTIALIAS_MARGIN_PX)
@@ -97,7 +109,7 @@ private const val MITER_LIMIT = 4f
 internal fun nodeOverflowPx(node: NodeSpec): Float {
     var raw = 0f
     node.shape?.let { shape ->
-        raw = max(raw, strokeOverflowPx(shape.effectiveStroke, minStrokePx = 0.5f, geometry = shape.geometry, heads = shape.heads))
+        raw = max(raw, strokeOverflowPx(shape.effectiveStroke, minStrokePx = 0.5f, geometry = shape.geometry, heads = shape.drawnHeads))
     }
     for (surface in listOf(node.text?.surface, node.code?.surface, node.stack?.surface, node.row?.surface, node.column?.surface)) {
         raw = max(raw, surfaceStrokeOverflowPx(surface))
@@ -113,6 +125,27 @@ internal fun nodeOverflowPx(node: NodeSpec): Float {
     }
     return raw
 }
+
+/** Raw overflow of [node] and its descendants after each of their `change` builds that sets a stroke. */
+private fun changedOverflowPx(node: NodeSpec): Float {
+    var raw = 0f
+    for ((index, build) in node.builds.withIndex()) {
+        if (build !is Build.Change || !build.set.setsStroke()) continue
+        // A patch that does not decode is reported by the deck lint.
+        val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull() ?: continue
+        raw = max(raw, nodeOverflowPx(after))
+    }
+    for (child in node.children) raw = max(raw, changedOverflowPx(child))
+    return raw
+}
+
+/** Whether a `change` patch can make the node draw further past its frame. */
+private fun JsonObject.setsStroke(): Boolean =
+    "shape" in this || "connector" in this || values.any { it is JsonObject && "surface" in it }
+
+/** The heads this shape draws. A closed shape keeps its heads, but only a line or a path has ends to draw them on. */
+internal val ShapePayload.drawnHeads: LineHeads?
+    get() = heads?.takeIf { geometry == ShapeGeometry.Line || geometry is ShapeGeometry.Path }
 
 /**
  * How far a surface stroke reaches past the frame. A solid stroke is a `border`, drawn inside the
