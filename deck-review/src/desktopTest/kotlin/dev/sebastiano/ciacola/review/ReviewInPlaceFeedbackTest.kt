@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.review
 
-import java.nio.file.Path
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -152,7 +151,11 @@ class ReviewInPlaceFeedbackTest {
         val texts = listOf(
             alreadyWithAnAgentNotice(listOf(1)),
             alreadyWithAnAgentNotice(listOf(1, 2)),
-            queueBusyNotice(Path.of("/tmp/review-comments.json")),
+            queueBusyNotice(commentNotSavedNotice().first),
+            takeBackFailedNotice(),
+            agentConnectionNotSavedNotice(),
+            sendFailureBusyNotice(count = 1),
+            sendFailureBusyNotice(count = 2),
             deliveryFailedNotice(listOf(3), ""),
             commentNotSavedNotice(),
             clearAppliedFailedNotice(),

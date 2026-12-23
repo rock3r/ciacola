@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.core.paths.copyDamagedStateFile
 import dev.sebastiano.ciacola.core.paths.migrateLegacyStateFile
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
@@ -59,7 +60,8 @@ data class WorkspaceLayoutState(
  * When [sessionFile] does not exist yet and [legacySessionFile] (the `.storyboard/session.json` of
  * earlier releases) does, the first read copies it to [sessionFile]. Writes only ever go to
  * [sessionFile], and the legacy file is never deleted. An unreadable legacy file is not copied: the
- * store then starts from defaults, as it did before for an unreadable `session.json`.
+ * store then starts from defaults, as it did before for an unreadable `session.json`. The first write
+ * after that keeps the unreadable `session.json` as `session.corrupt.json`.
  */
 class StudioSessionStore(
     val sessionFile: Path,
@@ -98,13 +100,19 @@ class StudioSessionStore(
             }
         }
         if (!Files.exists(sessionFile)) return StudioSessionState()
-        return runCatching {
-            val raw = Files.readString(sessionFile, StandardCharsets.UTF_8)
-            json.decodeFromString(StudioSessionState.serializer(), raw)
-        }.getOrElse { StudioSessionState() }
+        return readSessionFile().getOrElse { StudioSessionState() }
+    }
+
+    private fun readSessionFile(): Result<StudioSessionState> = runCatching {
+        json.decodeFromString(StudioSessionState.serializer(), Files.readString(sessionFile, StandardCharsets.UTF_8))
     }
 
     private fun saveUnlocked(state: StudioSessionState) {
+        // The new state starts from defaults when the file is damaged, so keep what was in it.
+        if (Files.exists(sessionFile) && readSessionFile().isFailure) {
+            val copy = copyDamagedStateFile(sessionFile)
+            CiacolaLoggers.Deck.warn("Replacing a session file that cannot be read; copy kept: {}", copy != null)
+        }
         val normalized = sessionFile.toAbsolutePath().normalize()
         val parent = normalized.parent ?: Path.of(".")
         Files.createDirectories(parent)

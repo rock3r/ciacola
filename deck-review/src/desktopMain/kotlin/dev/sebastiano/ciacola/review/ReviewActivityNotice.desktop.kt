@@ -93,10 +93,9 @@ internal fun alreadyWithAnAgentNotice(numbers: List<Int>): Pair<String, String> 
         "Sending again would give two agents the same slide. If that agent has stopped, " +
         "use Take back from agent on the pin."
 
-/** Shown: plain words. The file name stays out; it means nothing to the author. */
-@Suppress("UNUSED_PARAMETER")
-internal fun queueBusyNotice(file: java.nio.file.Path): Pair<String, String> =
-    "Could not save the comment" to
+/** Shown: plain words. [title] names the action that failed; the file name stays out. */
+internal fun queueBusyNotice(title: String): Pair<String, String> =
+    title to
         "Another program is using the review file. Nothing changed. Try again in a moment."
 
 /** Shown: plain words. A disk error means nothing to the author, so it stays out. */
@@ -116,6 +115,15 @@ internal fun discardFailedNotice(): Pair<String, String> = "Could not discard th
 /** Shown: the comment is still in the discarded list, so Undo works again later. */
 internal fun restoreFailedNotice(): Pair<String, String> = "Could not restore the comment" to REVIEW_FILE_NOT_SAVED
 
+/** Shown: the agent still has the comment. */
+internal fun takeBackFailedNotice(): Pair<String, String> =
+    "Could not take the comment back from the agent" to REVIEW_FILE_NOT_SAVED
+
+/** Shown: the connection works until Studio quits, but the next start reads the old one. */
+internal fun agentConnectionNotSavedNotice(): Pair<String, String> =
+    "Could not save the agent connection" to
+        "Studio uses it until you quit. Check that the disk has space, then enter it again."
+
 /** Shown: the comment keeps the status it had. */
 internal fun markAppliedFailedNotice(): Pair<String, String> =
     "Could not mark the comment as applied" to REVIEW_FILE_NOT_SAVED
@@ -130,6 +138,14 @@ internal fun sendFailureNotSavedNotice(count: Int): Pair<String, String> {
     return "Could not send ${if (one) "the comment" else "the comments"} to the agent" to
         "The review file could not be saved, so ${if (one) "the comment still looks" else "the comments still look"} " +
         "sent. Check that the disk has space, then send ${if (one) "it" else "them"} again."
+}
+
+/** Shown: as [sendFailureNotSavedNotice], while another program holds the review file. */
+internal fun sendFailureBusyNotice(count: Int): Pair<String, String> {
+    val one = count == 1
+    return sendFailureNotSavedNotice(count).first to
+        "Another program is using the review file, so ${if (one) "the comment still looks" else "the comments still look"} " +
+        "sent. Send ${if (one) "it" else "them"} again in a moment."
 }
 
 internal fun deliveredNotice(numbers: List<Int>): Pair<String, String> =

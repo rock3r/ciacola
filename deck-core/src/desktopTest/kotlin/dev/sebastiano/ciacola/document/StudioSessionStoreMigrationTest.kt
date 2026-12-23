@@ -107,4 +107,23 @@ class StudioSessionStoreMigrationTest {
         assertEquals(StudioSessionState(), store().load())
         assertFalse(Files.exists(newFile))
     }
+
+    @Test
+    fun `a damaged session file is kept when the next change replaces it`() {
+        val damaged = """{"activeDeckId":"talk","lastBeatByDeck":{"talk":"""
+        Files.createDirectories(newFile.parent)
+        Files.writeString(newFile, damaged)
+        assertEquals(StudioSessionState(), store().load())
+
+        store().update { it.copy(activeDeckId = "next") }
+
+        assertEquals("next", store().load().activeDeckId)
+        val copy = newFile.resolveSibling("session.corrupt.json")
+        assertTrue(Files.isRegularFile(copy), "The damaged file must survive")
+        assertEquals(damaged, Files.readString(copy))
+
+        // A readable file is replaced without a new copy.
+        store().update { it.copy(activeDeckId = "later") }
+        assertEquals(damaged, Files.readString(copy))
+    }
 }

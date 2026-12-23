@@ -13,6 +13,7 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Color4f
@@ -45,9 +46,16 @@ internal val CONVERSATION_ID_ENV_VARS = listOf(
     "CONVERSATION_ID",
 )
 
+/**
+ * Pushes [items] to the agent and records the outcome.
+ *
+ * Not cancellable: the caller is a click in the review UI, and its scope ends when the author
+ * switches deck. The comments already say "sent" on disk, so a push that then fails must still be
+ * recorded, or they look sent for ever.
+ */
 internal suspend fun ReviewCommentStore.dispatchItemsToAgent(
     items: List<SlideReviewComment>,
-): List<SlideReviewComment> = withContext(Dispatchers.IO) {
+): List<SlideReviewComment> = withContext(NonCancellable + Dispatchers.IO) {
     val convId = effectiveConversationId()
     if (convId.isBlank()) {
         ReviewQueueLog.sendSkippedNoConversation(items.map { it.id })
@@ -180,7 +188,10 @@ internal suspend fun ReviewCommentStore.markDeliveryFailure(
     items: List<SlideReviewComment>,
     fallbackStatus: ReviewCommentStatus,
     reason: String,
-): List<SlideReviewComment> = inQueueTransactionOrNotify {
+): List<SlideReviewComment> = inQueueTransactionOrNotify(
+    failureNotice = sendFailureNotSavedNotice(items.size),
+    busyNotice = sendFailureBusyNotice(items.size),
+) {
     val ids = items.map { it.id }.toSet()
     val before = comments.toList()
     // The transaction has already synced `comments` from disk, so this reads the live status.

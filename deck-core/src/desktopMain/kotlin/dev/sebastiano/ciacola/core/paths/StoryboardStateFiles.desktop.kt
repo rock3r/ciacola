@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import org.slf4j.Logger
 
@@ -76,4 +77,20 @@ fun migrateLegacyStateFile(
         }
         false
     }
+}
+
+/**
+ * Copies [file], which Studio could not read and is about to replace, next to it as
+ * `<name>.corrupt.<extension>`. A new copy replaces an older one.
+ *
+ * @return the copy, or null when it could not be made.
+ */
+fun copyDamagedStateFile(file: Path): Path? {
+    if (!Files.isRegularFile(file)) return null
+    val name = file.fileName.toString()
+    val extension = name.substringAfterLast('.', "")
+    val copyName = if (extension.isEmpty()) "$name.corrupt" else "${name.substringBeforeLast('.')}.corrupt.$extension"
+    return runCatching {
+        Files.copy(file, file.resolveSibling(copyName), StandardCopyOption.REPLACE_EXISTING)
+    }.getOrNull()
 }

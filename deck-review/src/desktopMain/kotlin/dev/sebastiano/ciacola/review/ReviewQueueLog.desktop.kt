@@ -58,6 +58,11 @@ internal object ReviewQueueLog {
         log.info("Review request {} handed back to the queue by the author", commentId)
     }
 
+    /** A queue action changed nothing. Only the type of [cause] is logged: its text can name files. */
+    fun queueActionFailed(cause: Throwable) {
+        log.warn("A review action could not use the review files ({})", cause::class.qualifiedName)
+    }
+
     /** The queue was saved, but the claims file was not, so an agent still seems to hold [ids]. */
     fun claimsNotReleased(ids: Collection<String>, cause: Throwable) {
         log.warn("Could not release the claims on review requests {} ({})", ids, cause::class.qualifiedName)

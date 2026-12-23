@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.insights
 
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
+import dev.sebastiano.ciacola.core.paths.copyDamagedStateFile
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -42,6 +43,10 @@ object InsightsConfigCodec {
         explicitNulls = false
     }
 
+    /**
+     * Reads the settings, or says why it cannot. The reason is printed and shown, so it never
+     * includes a parser message: those quote the file, and the file can hold an API key.
+     */
     fun decode(rawText: String?): InsightsConfigDecodeResult {
         if (rawText == null || rawText.isBlank()) {
             return InsightsConfigDecodeResult.Loaded(InsightsConfig.Default)
@@ -50,7 +55,7 @@ object InsightsConfigCodec {
             decodeJson.parseToJsonElement(rawText)
         } catch (ex: Exception) {
             return InsightsConfigDecodeResult.FallbackDefault(
-                "Malformed insights config JSON: ${ex.message ?: ex::class.simpleName}",
+                "Malformed insights config JSON (${ex::class.simpleName}).",
             )
         }
         val obj = parsed as? JsonObject
@@ -75,11 +80,11 @@ object InsightsConfigCodec {
             decodeJson.decodeFromJsonElement(InsightsConfig.serializer(), obj)
         } catch (ex: SerializationException) {
             return InsightsConfigDecodeResult.FallbackDefault(
-                "Invalid insights config schema: ${ex.message ?: ex::class.simpleName}",
+                "Invalid insights config schema (${ex::class.simpleName}).",
             )
         } catch (ex: IllegalArgumentException) {
             return InsightsConfigDecodeResult.FallbackDefault(
-                "Invalid insights config schema: ${ex.message ?: ex::class.simpleName}",
+                "Invalid insights config schema (${ex::class.simpleName}).",
             )
         }
         return InsightsConfigDecodeResult.Loaded(decoded.normalized())
@@ -173,7 +178,17 @@ class InsightsConfigStore(
         }
     }
 
+    /** Replaces the file. One that cannot be read is copied first, and stays as it is if that fails. */
     private fun saveUnlocked(config: InsightsConfig): Boolean {
+        if (loadAttemptUnlocked() is LoadAttempt.Failed) {
+            val copy = copyDamagedStateFile(normalizedFile)
+            if (copy == null) {
+                warn("Did not replace $normalizedFile: it cannot be read, and it could not be copied.")
+                return false
+            }
+            lastLoadWarning = "The saved Insights settings could not be read. Studio kept them in " +
+                "${copy.fileName} and started from the default settings."
+        }
         return try {
             writeAtomically(normalizedFile, InsightsConfigCodec.print(config))
             true

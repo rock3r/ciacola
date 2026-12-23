@@ -179,6 +179,7 @@ class ReviewStageCoordinator : ReviewStageBridge {
     internal val reviewPopupOpen: Boolean get() = pendingSelection != null || selectedPinCommentId != null
 
     var composerDraftText by mutableStateOf("")
+    internal val composerDrafts = ReviewComposerDrafts()
 
     fun clearComposerDraft() {
         composerDraftText = ""

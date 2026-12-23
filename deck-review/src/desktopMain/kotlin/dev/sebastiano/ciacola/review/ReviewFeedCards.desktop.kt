@@ -55,7 +55,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.CiacolaContextMenuArea
@@ -415,8 +414,8 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
             RevealCurrentComment(roving, listState, motion)
             val jumpTo: (SlideReviewComment) -> Unit = { item ->
                 scope.launch {
-                    val target = Storyboard.Index(item.sceneIndex, item.frameIndex)
-                    if (target in animatic.storyboard.indices) {
+                    val target = windowController.stageIndexOf(item)
+                    if (target != null && target in animatic.storyboard.indices) {
                         animatic.jumpTo(target)
                     }
                 }
@@ -451,7 +450,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                             itemKeys = shownKeys,
                             itemLabel = { index ->
                                 shownComments.getOrNull(index)
-                                    ?.let { (idx, item) -> "Comment ${idx + 1}, slide ${item.sceneIndex + 1}" }
+                                    ?.let { (idx, item) -> "Comment ${idx + 1}, slide ${windowController.slideNumberOf(item)}" }
                                     ?: "No comments match the search"
                             },
                         ) { index, _ ->
@@ -487,6 +486,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                         ReviewCommentRowCard(
                             indexNumber = idx + 1,
                             item = item,
+                            slideNumber = windowController.slideNumberOf(item),
                             speedSearch = speedSearch,
                             searchMatchStyle = searchMatchStyle,
                             itemModifier = Modifier.rovingFocusItem(isCurrent, ring, cornerRadius = InspectorTokens.Corner),
@@ -543,6 +543,7 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
 private fun ReviewCommentRowCard(
     indexNumber: Int,
     item: SlideReviewComment,
+    slideNumber: Int,
     speedSearch: SpeedSearchState,
     searchMatchStyle: SearchMatchStyle,
     itemModifier: Modifier,
@@ -592,7 +593,7 @@ private fun ReviewCommentRowCard(
     // right-click or on Shift+F10 while the card is the current one.
     val menuState = remember(item.id) { ContextMenuState() }
     OpenCardMenuOnRequest(item.id, menuRequest, menuState)
-    val menuEntries = reviewCardMenuEntries(item, actions, onJumpToSlide, onCopyPrompt, perform)
+    val menuEntries = reviewCardMenuEntries(item, slideNumber, actions, onJumpToSlide, onCopyPrompt, perform)
 
     CiacolaContextMenuArea(state = menuState, entries = menuEntries) {
         Row(
@@ -628,7 +629,7 @@ private fun ReviewCommentRowCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Slide ${item.sceneIndex + 1}",
+                        text = "Slide $slideNumber",
                         style = inspectorBodyStyle(),
                         fontWeight = FontWeight.SemiBold,
                         color = globalColors.text.normal,
@@ -790,10 +791,10 @@ private fun ReviewCommentRowCard(
                         Box(Modifier.weight(1f))
                         IconActionButton(
                             key = AllIconsKeys.General.Locate,
-                            contentDescription = "Go to slide ${item.sceneIndex + 1}",
+                            contentDescription = "Go to slide $slideNumber",
                             onClick = onJumpToSlide,
                             modifier = Modifier.focusProperties { canFocus = false }.testTag("ciacola-review-jump-${item.id}").clipDisabledFilter(),
-                            tooltip = { Text("Go to slide ${item.sceneIndex + 1}, build ${item.frameIndex + 1}") },
+                            tooltip = { Text("Go to slide $slideNumber, build ${item.frameIndex + 1}") },
                         )
                         CopyPromptForAgentButton(
                             testTag = "ciacola-review-copy-prompt-${item.id}",
