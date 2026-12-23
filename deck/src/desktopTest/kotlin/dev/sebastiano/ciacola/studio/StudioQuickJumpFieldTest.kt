@@ -11,9 +11,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
@@ -123,5 +125,32 @@ class StudioQuickJumpFieldTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(9, animatic.currentIndex.sceneIndex, "Enter jumps to the second result, slide 10")
+    }
+
+    @Test
+    fun clearingTheSearchWithAClickKeepsTheKeyboardInTheField() = runComposeUiTest {
+        val deck = deckOf(20)
+        setContent {
+            val animatic = rememberAnimatic(storyboard = { deck })
+            val visibility = rememberOverviewVisibility(initiallyVisible = true)
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot) {
+                    Box(Modifier.size(1_100.dp, 720.dp)) {
+                        EaselOverview(animatic, visibility = visibility, slideTitle = { "Topic ${it + 1}" }) { Easel(animatic) }
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        val input = onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true)
+        input.performTextInput("topic 1")
+        waitForIdle()
+
+        onNodeWithTag("Jewel.Search.Clear", useUnmergedTree = true).performClick()
+        waitForIdle()
+        input.assertIsFocused()
     }
 }

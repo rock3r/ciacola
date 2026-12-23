@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.RefocusClearedSearch
 import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.ui.component.GroupHeader
 import org.jetbrains.jewel.ui.component.SearchTextField
@@ -69,6 +70,7 @@ fun KeyboardShortcutsPanel(
     val groups = remember(visible) { visible.groupBy { it.context } }
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
+    RefocusClearedSearch(query, focusRequester)
 
     Column(modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).

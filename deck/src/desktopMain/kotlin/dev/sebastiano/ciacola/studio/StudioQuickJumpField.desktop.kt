@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.bnorm.storyboard.easel.overview.OverviewQuickJumpField
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.RefocusClearedSearch
 import org.jetbrains.jewel.ui.component.SearchTextField
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.rememberSearchTextFieldState
@@ -33,6 +34,7 @@ private fun StudioQuickJumpField(field: OverviewQuickJumpField) {
     LaunchedEffect(searchState) {
         snapshotFlow { searchState.textFieldState.text.toString() }.collect { onQueryChange(it) }
     }
+    RefocusClearedSearch(searchState.textFieldState.text.toString(), field.focusRequester)
     // Code focuses this field after a click: keep ⌘A from showing touch handles (CMP-8946).
     NoTouchSelectionHandles {
         SearchTextField(
