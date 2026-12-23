@@ -25,6 +25,7 @@ import dev.sebastiano.ciacola.syntax.SyntaxLanguage
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorTokens
+import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
@@ -193,6 +194,7 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, tar
         state = edit.state,
         readOnly = edit.readOnly,
         enabled = enabled && LocalInspectorEnabled.current,
+        inputTransformation = LineFeedsOnly,
         lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 10),
         textStyle = inspectorBodyStyle().copy(fontFamily = FontFamily.Monospace),
         modifier = Modifier

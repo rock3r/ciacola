@@ -73,6 +73,7 @@ import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
+import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonNull
@@ -201,6 +202,9 @@ internal fun DocumentTextSection(
         if (textFieldState.text.toString() != currentText) textFieldState.setTextAndPlaceCursorAtEnd(currentText)
         if (isFocused) textAtFocus = currentText
     }
+    // The field stays when the selection moves, but its undo history belongs to the text it was typed
+    // in: undo in the field must not write another element's text into this one.
+    LaunchedEffect(controller.activeSlideId, textTargets.map { it.id }, beat) { textFieldState.undoState.clearHistory() }
     // A deck that turns read-only cannot take the edit, so drop it rather than leave it pending.
     val readOnly = controller.store.isReadOnly
     LaunchedEffect(readOnly) { if (readOnly && !stageOwnsText()) controller.cancelLiveTextEdit() }
@@ -251,6 +255,7 @@ internal fun DocumentTextSection(
             state = textFieldState,
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 6),
             readOnly = mixedText || readOnly || stageOwnsText(),
+            inputTransformation = LineFeedsOnly,
             placeholder = if (mixedText) {
                 { Text("Mixed", style = inspectorBodyStyle(), modifier = Modifier.testTag("ciacola-doc-text-mixed")) }
             } else {

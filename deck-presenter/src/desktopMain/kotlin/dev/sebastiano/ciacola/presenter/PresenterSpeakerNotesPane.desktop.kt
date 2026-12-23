@@ -2,6 +2,7 @@
 
 package dev.sebastiano.ciacola.presenter
 
+import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.StudioScrollGutter
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
@@ -384,6 +385,7 @@ private fun SpeakerNotesEditor(
         NoTouchSelectionHandles {
             TextArea(
                 state = state,
+                inputTransformation = LineFeedsOnly,
                 lineLimits = TextFieldLineLimits.MultiLine(),
                 placeholder = { Text("What do you want to say on build ${(target?.beatIndex ?: 0) + 1}?") },
                 textStyle = JewelTheme.typography.regular.copy(

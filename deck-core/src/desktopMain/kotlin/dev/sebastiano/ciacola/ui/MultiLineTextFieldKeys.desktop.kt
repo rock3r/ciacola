@@ -2,6 +2,8 @@
 
 package dev.sebastiano.ciacola.ui
 
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
@@ -86,6 +88,27 @@ private class MultiLineTabKeysNode(
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean = false
+}
+
+/**
+ * Keeps `\n` as the only line break in a multi-line text field. Some apps copy `\r` or `\r\n`, and a
+ * paste puts them in the field as they are. The stage's text editor makes the same change to a paste.
+ */
+object LineFeedsOnly : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val typed = asCharSequence().toString()
+        if ('\r' !in typed) return
+        val caret = TextRange(typed.withLineFeeds(selection.start), typed.withLineFeeds(selection.end))
+        // From the end, so the indices still to visit stay right.
+        for (i in typed.indices.reversed()) {
+            if (typed[i] == '\r') replace(i, i + 1, if (typed.getOrNull(i + 1) == '\n') "" else "\n")
+        }
+        selection = caret
+    }
+
+    /** Where [index] of this text is once each `\r\n` is one character. */
+    private fun String.withLineFeeds(index: Int): Int =
+        index - (0 until index).count { this[it] == '\r' && getOrNull(it + 1) == '\n' }
 }
 
 /** Replaces the selection of this field with one tab character and puts the caret after it. */

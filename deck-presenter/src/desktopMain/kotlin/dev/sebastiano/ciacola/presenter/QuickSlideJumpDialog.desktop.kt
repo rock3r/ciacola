@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -147,6 +148,7 @@ internal fun QuickSlideJumpContent(
     var highlightTouched by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
+    var cancelFocused by remember { mutableStateOf(false) }
 
     val query = inputState.text.toString().trim()
     var previousQuery by remember { mutableStateOf(query) }
@@ -233,7 +235,10 @@ internal fun QuickSlideJumpContent(
                             true
                         }
 
-                        Key.Enter -> {
+                        // Enter jumps, except on the Cancel button, which it presses.
+                        Key.Enter -> if (cancelFocused) {
+                            false
+                        } else {
                             submitJump()
                             true
                         }
@@ -324,7 +329,9 @@ internal fun QuickSlideJumpContent(
         ) {
             OutlinedButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag("ciacola-presenter-jump-cancel"),
+                modifier = Modifier
+                    .onFocusChanged { cancelFocused = it.hasFocus }
+                    .testTag("ciacola-presenter-jump-cancel"),
             ) {
                 Text("Cancel")
             }

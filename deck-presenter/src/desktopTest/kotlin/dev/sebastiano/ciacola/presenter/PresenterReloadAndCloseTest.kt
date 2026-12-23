@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -22,8 +23,11 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.AdvanceDirection
@@ -268,6 +272,22 @@ class PresenterReloadAndCloseTest {
     }
 
     @Test
+    fun enterOnTheCancelButtonOfTheJumpDialogLeavesTheStageAlone() = runComposeUiTest {
+        showStageAndPresenter(slide("a", beats = 2), slide("b"))
+        runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(0, 1)) } }
+        settle()
+        runOnIdle { controller.openJumpDialog(JumpDialogHost.Presenter) }
+        settle()
+
+        onNodeWithTag("ciacola-presenter-jump-cancel").requestFocus()
+        waitForIdle()
+        onNodeWithTag("ciacola-presenter-jump-cancel").performKeyInput { pressKey(Key.Enter) }
+        settle()
+        assertFalse(controller.jumpDialogOpen, "Cancel closes the dialog")
+        assertEquals(Storyboard.Index(0, 1), animatic.currentIndex, "the slide stays on its build")
+    }
+
+    @Test
     fun aSlideNumberStillComesBeforeATitleThatHoldsIt() {
         val entries = listOf(1 to "Intro", 2 to "3 rules", 3 to "Thanks")
         assertEquals(listOf(3 to "Thanks"), filterJumpEntries("3", entries))
@@ -301,5 +321,16 @@ class PresenterReloadAndCloseTest {
         onNodeWithTag("ciacola-presenter-notes-save").performClick()
         settle()
         assertEquals(listOf<String?>("Newer"), savedNotes)
+    }
+
+    @Test
+    fun otherLineBreaksInTheNotesAreSavedAsLineFeeds() = runComposeUiTest {
+        showStageAndPresenter(slide("a", notes = "Old"))
+        runOnIdle { assertTrue(controller.beginEditingNotes()) }
+        settle()
+        onNodeWithTag("ciacola-presenter-notes-input").performTextReplacement("one\r\ntwo\rthree")
+        onNodeWithTag("ciacola-presenter-notes-save").performClick()
+        settle()
+        assertEquals(listOf<String?>("one\ntwo\nthree"), savedNotes)
     }
 }

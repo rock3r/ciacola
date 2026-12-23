@@ -64,6 +64,7 @@ import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.ui.DismissOnOwnerWindowClick
 import dev.sebastiano.ciacola.ui.FallbackFocusTarget
 import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
+import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.LocalHostWindowDensity
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.ReviewStatusPalette
@@ -352,6 +353,7 @@ internal fun AnchoredCommentComposerPopup(
                     NoTouchSelectionHandles {
                         TextArea(
                             state = noteState,
+                            inputTransformation = LineFeedsOnly,
                             outline = if (validationError != null && noteState.text.isBlank()) Outline.Error else Outline.None,
                             placeholder = {
                                 Text(

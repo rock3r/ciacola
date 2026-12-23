@@ -387,4 +387,43 @@ class InspectorLiveTextEditSelectionTest {
         assertEquals("Hello stage world", store.textOf("a"), "one undo step for both nodes")
         assertEquals("Hello stage world", store.textOf("a2"))
     }
+
+    @Test
+    fun `undo in the field after a selection change never brings the other element's text`() = runComposeUiTest {
+        val store = storeWithSecondText("Second copy")
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("a")
+        show(c)
+        runOnIdle { c.selectNode("a2") }
+        waitForIdle()
+        val text = onNodeWithTag(field, useUnmergedTree = true)
+        text.requestFocus()
+        text.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) } }
+        waitForIdle()
+        text.assertTextEquals("Second copy")
+        assertEquals("Second copy", store.textOf("a2"))
+
+        // What was typed in this element can still be undone in the field.
+        text.performTextInput("!")
+        waitForIdle()
+        assertEquals("Second copy!", store.textOf("a2"))
+        text.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) } }
+        waitForIdle()
+        assertEquals("Second copy", store.textOf("a2"))
+        assertEquals("Hello stage world", store.textOf("a"))
+    }
+
+    @Test
+    fun `other line breaks in inserted text are saved as line feeds`() = runComposeUiTest {
+        val store = storeWithSecondText("Second copy")
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("a2")
+        show(c)
+        onNodeWithTag(field, useUnmergedTree = true).requestFocus()
+        onNodeWithTag(field, useUnmergedTree = true).performTextInput("\r\nline two\rline three")
+        waitForIdle()
+        assertEquals("Second copy\nline two\nline three", store.textOf("a2"))
+    }
 }
