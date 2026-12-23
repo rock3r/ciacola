@@ -345,6 +345,21 @@ class PresenterNotesAndControllerTest {
     private val secondMonitor =
         DisplayScreenInfo("monitor", "Display 3", Rectangle(3432, 0, 1920, 1080), isPrimary = false, isBuiltIn = false)
 
+    @Test
+    fun aSwapAfterAScreenWasUnpluggedIsRememberedForTheScreensThatAreLeft() {
+        val router = RecordingRouter(listOf(laptopScreen, projectorScreen, secondMonitor))
+        withPresenterController(router) { controller ->
+            controller.startPresenting {}
+            router.fakeScreens = listOf(laptopScreen, projectorScreen)
+            assertTrue(controller.swapAudienceAndPresenterDisplays())
+            router.events.clear()
+
+            controller.startPresenting {}
+
+            assertEquals(listOf("presenter:projector", "story:laptop"), router.events)
+        }
+    }
+
     /** Runs [PresenterController.rememberPresenterScreenWhilePresenting] briefly, with short waits. */
     private fun PresenterController.watchPresenterScreenBriefly() = kotlinx.coroutines.runBlocking {
         val job = launch { rememberPresenterScreenWhilePresenting(settleMs = 0L, pollMs = 5L) }

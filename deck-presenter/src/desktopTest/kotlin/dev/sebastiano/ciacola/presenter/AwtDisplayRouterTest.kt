@@ -695,6 +695,50 @@ class AwtDisplayRouterTest {
     }
 
     @Test
+    fun presentingAfterTheWindowLeftFullscreenAnotherWayAndMovedRestoresTheNewBounds() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        val router = createRouter(listOf(story), screens = listOf(display1), scheduler = scheduler)
+
+        // Presenter > Present on Display, then Easel > Fullscreen: the router does not see the exit.
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        story.placement = WindowPlacement.Floating
+        scheduler.advanceBy(10_000L)
+        story.setBounds(400, 200, 1000, 600)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        story.setFloatingRestoreBounds(display1.bounds)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(WindowPlacement.Floating, story.placement)
+        assertEquals(Rectangle(400, 200, 1000, 600), story.bounds)
+    }
+
+    @Test
+    fun presentingAgainFromAScreenSizedFloatingWindowKeepsTheOriginalBounds() {
+        val scheduler = VirtualTransitionScheduler()
+        val story = FakeWindowTarget("Talk - Story", Rectangle(100, 80, 1280, 720))
+        val router = createRouter(listOf(story), screens = listOf(display1), scheduler = scheduler)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        story.setFloatingRestoreBounds(display1.bounds)
+        story.placement = WindowPlacement.Floating
+        scheduler.advanceBy(10_000L)
+
+        assertTrue(router.presentStoryOn(display1))
+        scheduler.drain()
+        story.setFloatingRestoreBounds(display1.bounds)
+        assertTrue(router.exitStoryFullscreen())
+        scheduler.drain()
+
+        assertEquals(Rectangle(100, 80, 1280, 720), story.bounds)
+    }
+
+    @Test
     fun exitStoryFullscreenPutsTheWindowOnAConnectedScreenWhenItsScreenWasUnplugged() {
         val scheduler = VirtualTransitionScheduler()
         val story = FakeWindowTarget("Talk - Story", Rectangle(2100, 100, 1280, 720))

@@ -147,6 +147,9 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
     val pushAvailable = store.agentPushAvailable()
     val typedConvId = convIdState.text.toString().trim()
     val effectiveConvId = typedConvId.ifEmpty { resolvedConv.id }
+    // Sending saves only an ID the author typed. A saved ID wins over the environment, so saving a
+    // detected one would send the comments of every later session to this one's conversation.
+    val editedConvId = typedConvId.takeIf { it.isNotEmpty() && it != resolvedConv.id }
     val isShowingAutoDetected = resolvedConv.isAutoDetected &&
         (typedConvId.isEmpty() || typedConvId == resolvedConv.id)
     var agentConfigExpanded by remember { mutableStateOf(false) }
@@ -176,8 +179,8 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                 else -> "not set"
             },
             onSendQueued = {
-                if (typedConvId.isNotEmpty() && typedConvId != store.config.conversationId) {
-                    store.saveConfig(store.config.copy(conversationId = typedConvId))
+                if (editedConvId != null) {
+                    store.saveConfig(store.config.copy(conversationId = editedConvId))
                 }
                 windowController.highlightAgentConfigBanner = false
                 scope.launch { store.flushQueued() }
@@ -503,8 +506,8 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
                                 store.markCommentApplied(item.id)
                             },
                             onRetry = {
-                                if (typedConvId.isNotEmpty() && typedConvId != store.config.conversationId) {
-                                    store.saveConfig(store.config.copy(conversationId = typedConvId))
+                                if (editedConvId != null) {
+                                    store.saveConfig(store.config.copy(conversationId = editedConvId))
                                 }
                                 scope.launch { store.retryComment(item.id) }
                             },

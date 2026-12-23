@@ -329,4 +329,82 @@ class ReviewFeedCardsLayoutTest {
             tempDir.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun sendNowDoesNotSaveADetectedConversation() =
+        assertADetectedConversationIsNotSaved(agentExitCode = 0, dispatchFirst = false) { "ciacola-review-send-queued" }
+
+    @Test
+    fun retryDoesNotSaveADetectedConversation() =
+        assertADetectedConversationIsNotSaved(agentExitCode = 1, dispatchFirst = true) { id -> "ciacola-review-retry-$id" }
+
+    /**
+     * A saved conversation wins over the one of the running session, so a saved detected one would get
+     * the comments of every later session.
+     */
+    private fun assertADetectedConversationIsNotSaved(
+        agentExitCode: Int,
+        dispatchFirst: Boolean,
+        buttonTag: (commentId: String) -> String,
+    ) = runComposeUiTest {
+        val tempDir = Files.createTempDirectory("ciacola-review-detected-")
+        try {
+            val fakeAgentApi = createFakeAgentApi(tempDir, exitCode = agentExitCode)
+            val store = reviewStores.track(ReviewCommentStore(
+                storyboardDir = Files.createDirectories(tempDir.resolve(".storyboard")),
+                workspaceRoot = tempDir,
+                defaultDeckId = "test-deck",
+                envProvider = { key ->
+                    when (key) {
+                        "CIACOLA_AGENTAPI_BIN" -> fakeAgentApi.toAbsolutePath().toString()
+                        "CIACOLA_CONVERSATION_ID" -> "conv-detected"
+                        else -> null
+                    }
+                },
+                systemPropertyProvider = { null },
+            ))
+            val comment = SlideReviewComment(
+                id = "rc-detected",
+                sceneIndex = 0,
+                frameIndex = 0,
+                sceneCount = 1,
+                frameCount = 1,
+                sceneTitle = "Slide One",
+                stageX = 120f,
+                stageY = 140f,
+                target = ReviewTargetHit(kind = "Text", label = "Headline", textSnippet = "Headline copy", bounds = null),
+                note = "Sent to the conversation of this session",
+                status = ReviewCommentStatus.Queued,
+                createdAt = "2026-12-05T10:00:00Z",
+            )
+            runBlocking { store.submitComment(comment, dispatchImmediate = dispatchFirst) }
+            assertEquals("conv-detected", store.effectiveConversationId())
+            assertEquals("", store.config.conversationId, "nothing is saved before the click")
+
+            setContent {
+                val coordinator = rememberReviewStageCoordinator()
+                val storyboard = Storyboard.build(title = "ReviewDetected") {
+                    scene(frames = listOf(0)) { Box(Modifier) }
+                }
+                val animatic = rememberAnimatic(storyboard = { storyboard })
+                val window = rememberSlideReviewWindow(
+                    animatic = animatic,
+                    store = store,
+                    stageCoordinator = coordinator,
+                ).also { it.visible = true }
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(460.dp, 640.dp)) { window.Content() }
+                }
+            }
+            waitForIdle()
+            waitUntilShown(buttonTag(comment.id))
+            onNodeWithTag(buttonTag(comment.id)).performClick()
+            waitForIdle()
+
+            assertEquals("", store.config.conversationId, "the detected conversation is used, not saved")
+        } finally {
+            reviewStores.closeAll()
+            tempDir.toFile().deleteRecursively()
+        }
+    }
 }

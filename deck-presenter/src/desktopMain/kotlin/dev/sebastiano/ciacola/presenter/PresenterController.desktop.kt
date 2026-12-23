@@ -597,6 +597,8 @@ class PresenterController(
     }
 
     fun swapAudienceAndPresenterDisplays(): Boolean {
+        // The choice is remembered for the connected screens, and the last list can be older than an unplug.
+        refreshDisplays()
         val newSlidesScreenId = displayRouter.swapSlidesDestinationId()
         val swapped = displayRouter.swapAudienceAndPresenter()
         CiacolaLoggers.Present.info(
