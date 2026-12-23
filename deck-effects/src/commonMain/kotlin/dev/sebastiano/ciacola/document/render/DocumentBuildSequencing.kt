@@ -14,7 +14,21 @@ import dev.sebastiano.ciacola.document.TrackKind
 internal fun exitSupersededByLaterEnter(rawNode: NodeSpec, exitIndex: Int, plan: SegmentPlan, tMs: Float): Boolean {
     val exit = plan.tracks.firstOrNull { it.nodeId == rawNode.id && it.kind == TrackKind.Exit && it.buildIndex == exitIndex } ?: return false
     if (tMs < exit.endMs) return false
-    return plan.tracks.any { it.nodeId == rawNode.id && it.kind == TrackKind.Enter && (it.buildIndex ?: -1) > exitIndex && tMs > it.startMs }
+    return plan.tracks.any { it.nodeId == rawNode.id && it.kind == TrackKind.Enter && (it.buildIndex ?: -1) > exitIndex &&
+        // The renderer's own boundary, so a zero-length enter counts from the moment it shows the node.
+        rawProgress(tMs, it.startMs, it.durationMs) > 0f }
+}
+
+/**
+ * True when [rawNode]'s enter build at [enterIndex] has not started in [plan] at [tMs] and an exit
+ * before it on the same beat still has the node on stage ([onStage]). The enter's start state
+ * (usually invisible) must wait, or the exit would never show.
+ */
+internal fun enterWaitsForEarlierExit(rawNode: NodeSpec, enterIndex: Int, plan: SegmentPlan, tMs: Float, onStage: Boolean): Boolean {
+    if (!onStage) return false
+    val enter = plan.tracks.firstOrNull { it.nodeId == rawNode.id && it.kind == TrackKind.Enter && it.buildIndex == enterIndex } ?: return false
+    if (rawProgress(tMs, enter.startMs, enter.durationMs) > 0f) return false
+    return plan.tracks.any { it.nodeId == rawNode.id && it.kind == TrackKind.Exit && (it.buildIndex ?: Int.MAX_VALUE) < enterIndex }
 }
 
 /**

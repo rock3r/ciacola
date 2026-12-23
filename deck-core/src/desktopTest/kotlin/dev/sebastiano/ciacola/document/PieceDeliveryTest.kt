@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -198,5 +200,20 @@ class PieceDeliveryTest {
         assertTrue(issues(text("a b", build("enter", DeliveryBy.Word, Stagger(totalMs = 200, reverse = true)))).none { it.code == "STAGGER_REVERSE_NO_SPREAD" })
         // `keyboard` spaces its own keystrokes, so reverse alone still means something.
         assertTrue(issues(text("ab", build("exit", DeliveryBy.Character, Stagger(reverse = true), effect = "keyboard"))).none { it.code == "STAGGER_REVERSE_NO_SPREAD" })
+    }
+
+    @Test
+    fun `text pieces are those of the text when the build starts`() {
+        fun change(value: String) = Build.Change(beat = 1, set = JsonObject(mapOf("text" to JsonObject(mapOf("value" to JsonPrimitive(value))))))
+        fun words(kind: String, vararg builds: Build): Int {
+            val plan = SegmentPlanner.planSegment(doc(text("one two", *builds)), "s0", beat = 1)
+            val expected = mapOf("enter" to TrackKind.Enter, "exit" to TrackKind.Exit, "emphasis" to TrackKind.Emphasis).getValue(kind)
+            return plan.tracks.single { it.kind == expected }.pieces!!.slots.size
+        }
+        for (kind in listOf("enter", "exit", "emphasis")) {
+            val byWord = build(kind, DeliveryBy.Word, Stagger(ms = 50))
+            assertEquals(4, words(kind, change("a b c d"), byWord), "$kind after the change")
+            assertEquals(2, words(kind, byWord, change("a b c d")), "$kind before the change")
+        }
     }
 }
