@@ -11,14 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -92,6 +86,15 @@ internal fun BuildColorListInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
+    // The Animate inspector keeps this section when the selection moves to a build of the same kind.
+    key(ref.slideId, ref.nodeId, ref.buildIndex) { ColorListSection(controller, ref) }
+}
+
+@Composable
+private fun ColorListSection(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+) {
     // The node without its builds' delays, so a bar drag recomposes nothing here. Only a colour
     // list effect reads the document itself, for its swatches.
     val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
@@ -118,6 +121,7 @@ internal fun BuildColorListInspectorSection(
                 minCount = spec.min,
                 enabled = enabled,
                 swatchOf = swatchOf,
+                isCurrent = { controller.holdsBuild(ref, build) },
                 onChange = { commit("Change color ${index + 1}", ColorListArg.replace(entries, index, it)) },
                 onMove = { delta -> commit("Move color ${index + 1}", ColorListArg.move(entries, index, delta)) },
                 onRemove = { commit("Remove color ${index + 1}", ColorListArg.remove(entries, index, spec.min)) },
@@ -159,6 +163,7 @@ private fun ColorListEntryRow(
     minCount: Int,
     enabled: Boolean,
     swatchOf: (String) -> Color?,
+    isCurrent: () -> Boolean,
     onChange: (ColorListArg.Entry) -> Unit,
     onMove: (Int) -> Unit,
     onRemove: () -> Unit,
@@ -243,7 +248,7 @@ private fun ColorListEntryRow(
     }
     if (entry !is ColorListArg.Entry.Token) {
         InspectorRow("", labelStyle = studioLabelStyle()) {
-            ColorListHexField(entry = entry, label = label, enabled = enabled, tag = "$tag-hex", onCommit = onChange, modifier = Modifier.weight(1f))
+            ColorListHexField(entry = entry, label = label, enabled = enabled, tag = "$tag-hex", isCurrent = isCurrent, onCommit = onChange, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -255,35 +260,24 @@ private fun ColorListHexField(
     label: String,
     enabled: Boolean,
     tag: String,
+    isCurrent: () -> Boolean,
     onCommit: (ColorListArg.Entry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shown = entry.text
-    val textState = rememberTextFieldState(initialText = shown)
-    var isFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(shown, isFocused) {
-        if (!isFocused && textState.text.toString() != shown) textState.setTextAndPlaceCursorAtEnd(shown)
+    val edit = rememberColorFieldEdit(shown, isCurrent) { text ->
+        val next = ColorListArg.parseEntry(text) as? ColorListArg.Entry.Custom
+        if (next != null && next.text != shown) onCommit(next)
+        next?.text
     }
-    val typed = textState.text.toString()
+    val typed = edit.textState.text.toString()
     val typedColor = ColorListArg.parseEntry(typed) as? ColorListArg.Entry.Custom
-
-    fun commitText() {
-        val next = ColorListArg.parseEntry(textState.text.toString()) as? ColorListArg.Entry.Custom
-        if (next != null && next.text != shown) onCommit(next) else if (next == null) textState.setTextAndPlaceCursorAtEnd(shown)
-    }
     // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
     // Undo from the App Bar or a menu while typing here puts the colour back, as `⌘Z` in the field does.
-    val leaving = RegisterPendingTextEdit(
-        flush = { if (isFocused && textState.text.toString() != shown) commitText() },
-        revert = {
-            val typed = isFocused && textState.text.toString() != shown
-            if (typed) textState.setTextAndPlaceCursorAtEnd(shown)
-            typed
-        },
-    )
+    val leaving = RegisterPendingTextEdit(flush = { if (edit.isFocused) edit.save() }, revert = edit::revert)
 
     TextField(
-        state = textState,
+        state = edit.textState,
         readOnly = leaving,
         enabled = enabled,
         outline = if (typedColor == null && typed.isNotBlank()) Outline.Error else Outline.None,
@@ -291,13 +285,9 @@ private fun ColorListHexField(
         modifier = modifier
             .studioTextInputFocus()
             .semantics { contentDescription = "$label hex value" }
-            .onFocusChanged { state ->
-                val wasFocused = isFocused
-                isFocused = state.isFocused
-                if (wasFocused && !state.isFocused) commitText()
-            }
+            .onFocusChanged { edit.onFocusChanged(it.isFocused) }
             // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
-            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::commitText)
+            .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = edit::save)
             .testTag(tag),
     )
 }

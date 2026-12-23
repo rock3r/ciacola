@@ -14,6 +14,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -149,8 +150,10 @@ class FontCycleGoogleFontsTest {
         return BuildEffectEdits.argsOf(build)[FontCycleEdits.ARG]?.jsonPrimitive?.content
     }
 
-    private fun ComposeUiTest.show(fonts: String, source: GoogleFontsPickerSource?): DocumentTimelineController {
-        val controller = TimelineFixtures.controller(deck(fonts))
+    private fun ComposeUiTest.show(fonts: String, source: GoogleFontsPickerSource?): DocumentTimelineController = show(deck(fonts), source)
+
+    private fun ComposeUiTest.show(document: DeckDocument, source: GoogleFontsPickerSource?): DocumentTimelineController {
+        val controller = TimelineFixtures.controller(document)
         controller.googleFonts = source
         controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
         val track = controller.snapshot.trackRefsByTrackId.values
@@ -172,6 +175,11 @@ class FontCycleGoogleFontsTest {
 
     private fun ComposeUiTest.waitForTag(tag: String) = waitUntil(timeoutMillis = 5_000) {
         onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** An offline picker looks for the network every two seconds of the test clock, which runs with the wait. */
+    private fun ComposeUiTest.waitForTagGone(tag: String) = waitUntil(timeoutMillis = 10_000) {
+        onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
     }
 
     private fun ComposeUiTest.openAddSearch() {
@@ -312,6 +320,73 @@ class FontCycleGoogleFontsTest {
         tag("ciacola-track-font-cycle-add-google-family-bitter").assertIsNotEnabled()
         tag("ciacola-track-font-cycle-add-google-family-lobster").performClick()
         waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Inter, Lobster" }
+    }
+
+    @Test
+    fun `families can be added again when the network comes back`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply { offline = true }
+        val controller = show("Inter", source)
+        openAddSearch()
+        waitForTag("ciacola-track-font-cycle-add-google-offline")
+
+        source.offline = false
+        waitForTagGone("ciacola-track-font-cycle-add-google-offline")
+        tag("ciacola-track-font-cycle-add-google-family-bitter").performClick()
+        waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Inter, Bitter" }
+    }
+
+    @Test
+    fun `a download that failed offline can be tried again when the network comes back`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply {
+            gate = CountDownLatch(1)
+            failure = GoogleFontsException(GoogleFontsException.Reason.Network, "Could not download ofl/bitter/Bitter[wght].ttf.")
+        }
+        val controller = show("Inter", source)
+        openAddSearch()
+        tag("ciacola-track-font-cycle-add-google-family-bitter").performClick()
+        waitForTag("ciacola-track-font-cycle-add-google-progress")
+        source.offline = true
+        source.gate?.countDown()
+        waitForTag("ciacola-track-font-cycle-add-google-failed")
+        waitForIdle()
+        assertTrue(onAllNodes(hasText("Try again")).fetchSemanticsNodes().isEmpty(), "offline, there is nothing to try yet")
+
+        source.offline = false
+        source.failure = null
+        waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("Try again")).fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithText("Try again").performClick()
+        waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Inter, Bitter" }
+    }
+
+    @Test
+    fun `a family that downloads is not added to another animation selected meanwhile`() = runComposeUiTest {
+        val source = FakeGoogleFonts().apply { gate = CountDownLatch(1) }
+        val doc = deck("Inter")
+        val cycle = doc.slides.first { it.id == "s001" }.nodes.first { it.id == "s1:prose" }.builds
+        val controller = show(
+            doc.copy(
+                slides = doc.slides.map { slide ->
+                    slide.copy(nodes = slide.nodes.map { if (it.id == "s1:aside") it.copy(builds = cycle) else it })
+                },
+            ),
+            source,
+        )
+        openAddSearch()
+        tag("ciacola-track-font-cycle-add-google-family-bitter").performClick()
+        waitForTag("ciacola-track-font-cycle-add-google-progress")
+        runOnIdle {
+            controller.selectTrack(
+                controller.snapshot.trackRefsByTrackId.values
+                    .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+                    .single { it.slideId == "s001" && it.nodeId == "s1:aside" }
+                    .trackId,
+            )
+        }
+        waitForIdle()
+        tag("ciacola-track-font-cycle-add-google-popup").assertDoesNotExist()
+        source.gate?.countDown()
+        waitUntil(timeoutMillis = 5_000) { source.discarded == listOf("Bitter") }
+        assertFalse(controller.store.canUndo, "neither animation changed")
     }
 
     @Test

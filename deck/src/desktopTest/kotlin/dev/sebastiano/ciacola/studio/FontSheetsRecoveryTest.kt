@@ -1,0 +1,159 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
+import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontFamily
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsException
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsPickerSource
+import dev.sebastiano.ciacola.core.fonts.google.GoogleFontsProgress
+import dev.sebastiano.ciacola.core.fonts.google.PreparedGoogleFontFamily
+import dev.sebastiano.ciacola.core.fonts.sheets.BrowseFonts
+import dev.sebastiano.ciacola.core.fonts.sheets.BrowseFontsFilter
+import dev.sebastiano.ciacola.core.fonts.sheets.BrowseFontsRow
+import dev.sebastiano.ciacola.createLoadedTestDeckStore
+import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/**
+ * The font sheets after something went wrong: Try again adds the family that failed, and a sheet
+ * opened offline works again when the network comes back. The arrow keys also keep the row they
+ * reach while the pointer rests on the list. A fake source stands in for Google Fonts, so no test
+ * reaches the network.
+ */
+@OptIn(ExperimentalTestApi::class)
+class FontSheetsRecoveryTest {
+
+    /** Every download fails; the fake records which families were asked for. */
+    private class FailingGoogleFonts : GoogleFontsPickerSource {
+        @Volatile var offline = false
+        @Volatile var lastPreviewNanos = 0L
+        val prepared = CopyOnWriteArrayList<String>()
+        val offlinePreviews = CopyOnWriteArrayList<String>()
+        val onlinePreviews = CopyOnWriteArrayList<String>()
+
+        override fun search(text: String, declaredFamilies: List<String>, limit: Int): List<GoogleFontFamily> = emptyList()
+
+        override fun isDownloaded(family: GoogleFontFamily) = false
+
+        override fun isOffline() = offline
+
+        override fun prepare(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): PreparedGoogleFontFamily {
+            prepared += family.family
+            throw GoogleFontsException(GoogleFontsException.Reason.Network, "The download failed.")
+        }
+
+        override fun previewFaces(family: GoogleFontFamily, onProgress: (GoogleFontsProgress) -> Unit): List<DeckFontDeclaration> {
+            lastPreviewNanos = System.nanoTime()
+            (if (offline) offlinePreviews else onlinePreviews) += family.family
+            throw GoogleFontsException(GoogleFontsException.Reason.Network, "The download failed.")
+        }
+    }
+
+    private fun ComposeUiTest.show(source: GoogleFontsPickerSource, open: StudioFontSheets.() -> Unit): StudioFontSheets {
+        val store = createLoadedTestDeckStore()
+        val specimens = AllDocumentDecks.foundation.specimens
+        val sheets = StudioWorkspaceController(
+            store = store,
+            timelineController = DocumentTimelineController(store = store, specimens = specimens).also { it.googleFonts = source },
+            elementController = DocumentElementInspectorController(store = store, specimens = specimens),
+            themeController = DocumentThemeInspectorController(store = store),
+            lintController = DocumentDeckLintController(store = store, specimens = specimens),
+        ).fontSheets
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(1_000.dp, 700.dp)) { StudioFontSheetHost(sheets) }
+            }
+        }
+        runOnIdle { sheets.open() }
+        waitForIdle()
+        return sheets
+    }
+
+    private fun ComposeUiTest.isShown(tag: String): Boolean =
+        onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun ComposeUiTest.waitForTag(tag: String) = waitUntil(timeoutMillis = 10_000) { isShown(tag) }
+
+    private fun rowsOf(sheets: StudioFontSheets): List<BrowseFontsRow> = BrowseFonts.search(
+        sheets.pairing.catalog,
+        BrowseFontsFilter(),
+        DeckFontFamilyChoices.declaredFamilies(sheets.store.document.fonts),
+    )
+
+    private fun rowTag(row: BrowseFontsRow) = FontSheetTags.BROWSE_ROW + row.family.slug
+
+    private fun ComposeUiTest.pointAt(row: BrowseFontsRow) {
+        onNodeWithTag(rowTag(row), useUnmergedTree = true).performMouseInput { moveTo(center) }
+        waitForIdle()
+    }
+
+    @Test
+    fun `Try again adds the family that failed, not the row the pointer crossed since`() = runComposeUiTest {
+        val source = FailingGoogleFonts()
+        val sheets = show(source) { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
+        val rows = rowsOf(sheets)
+        waitForTag(rowTag(rows.first()))
+        val (failing, other) = rows.filter { !it.inDeck && bundledFaces(it.family.family).isEmpty() && isShown(rowTag(it)) }.take(2)
+
+        pointAt(failing)
+        onNodeWithTag("${rowTag(failing)}-add", useUnmergedTree = true).performClick()
+        waitForTag("${FontSheetTags.BROWSE_STATUS}-failed")
+        pointAt(other)
+        onNodeWithTag(rowTag(other), useUnmergedTree = true).assertIsSelected()
+        onNodeWithText("Try again").performClick()
+        waitUntil(timeoutMillis = 5_000) { source.prepared.size == 2 }
+
+        assertEquals(listOf(failing.family.family, failing.family.family), source.prepared.toList())
+    }
+
+    @Test
+    fun `Browse Google Fonts drops its offline note when the network comes back`() = runComposeUiTest {
+        val source = FailingGoogleFonts().apply { offline = true }
+        show(source) { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
+        waitForTag("${FontSheetTags.BROWSE_STATUS}-offline")
+
+        source.offline = false
+        // The sheet looks every two seconds of the test clock, which runs with the wait.
+        waitUntil(timeoutMillis = 10_000) { !isShown("${FontSheetTags.BROWSE_STATUS}-offline") }
+    }
+
+    @Test
+    fun `Pair Fonts fetches its previews again when the network comes back`() = runComposeUiTest {
+        val source = FailingGoogleFonts().apply { offline = true }
+        show(source) { pairFonts(FontSheetTarget(pairRole = null)) }
+        waitForTag("${FontSheetTags.PAIR_STATUS}-offline")
+        // Every preview was tried offline, and nothing more is on its way.
+        waitUntil(timeoutMillis = 30_000) {
+            source.offlinePreviews.isNotEmpty() && System.nanoTime() - source.lastPreviewNanos > SETTLED_NANOS
+        }
+
+        source.offline = false
+        waitUntil(timeoutMillis = 10_000) { source.onlinePreviews.isNotEmpty() }
+        waitUntil(timeoutMillis = 10_000) { !isShown("${FontSheetTags.PAIR_STATUS}-offline") }
+    }
+
+    private companion object {
+        const val SETTLED_NANOS = 1_000_000_000L
+    }
+}

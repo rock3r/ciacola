@@ -48,6 +48,7 @@ import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.rememberGoogleFontsOffline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -92,14 +93,14 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     var suggestions by remember(request) { mutableStateOf<PairFontsSuggestions?>(null) }
     var faces by remember { mutableStateOf(emptyMap<String, List<DeckFontDeclaration>>()) }
     var work by remember { mutableStateOf<FontSheetWork>(FontSheetWork.Idle) }
-    var offline by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val suggester = remember(sheets) { sheets.suggester() }
     // A deck with no themes entry draws with an implicit theme; the previews set fonts in a concrete copy of it.
     val document = DocumentThemeResolver.withConcreteTheme(sheets.store.document, sheets.themeName)
     val source = sheets.source
 
-    LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source?.isOffline() == true } }
+    val failure = work as? FontSheetWork.Failed
+    val offline = rememberGoogleFontsOffline(source, failure, failedOffline = failure?.offline == true)
     // The candidates download through the font cache. Its HTTP client is built now, off the UI thread, so the first one does not wait for it.
     LaunchedEffect(source) { withContext(Dispatchers.IO) { source?.warmUpDownloads() } }
     // Locks, the style range and Shuffle change the suggestions at once; the engine runs off the UI thread.
@@ -109,7 +110,8 @@ internal fun PairFontsSheet(sheets: StudioFontSheets, request: FontSheetRequest.
     }
     val kits = suggestions?.kits.orEmpty()
     // The fonts each preview needs: from the deck, the bundled files or the app's font cache.
-    LaunchedEffect(kits, state.families) {
+    // The ones that failed offline are fetched again when the network is back.
+    LaunchedEffect(kits, state.families, offline) {
         val wanted = (kits.flatMap { suggester.familiesOf(it).values } + state.families.values).distinct()
         val declared = DeckFontFamilyChoices.declaredFamilies(document.fonts)
         val permits = Semaphore(PREVIEW_DOWNLOADS)

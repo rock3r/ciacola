@@ -136,7 +136,7 @@ internal fun FontSheetStatusStrip(
             title = work.title,
             textStyle = inspectorBodyStyle(),
             modifier = Modifier.fillMaxWidth().testTag("$tag-failed"),
-            linkActions = if (work.offline || onRetry == null) null else ({ action("Try again", onClick = onRetry) }),
+            linkActions = if (offline || onRetry == null) null else ({ action("Try again", onClick = onRetry) }),
         )
         FontSheetWork.Idle -> if (offline) {
             InlineWarningBanner(

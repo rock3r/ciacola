@@ -59,6 +59,7 @@ import dev.sebastiano.ciacola.ui.LocalGoogleFontPreviews
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
+import dev.sebastiano.ciacola.ui.rememberGoogleFontsOffline
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import kotlinx.coroutines.Dispatchers
@@ -97,8 +98,9 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
     val declared = DeckFontFamilyChoices.declaredFamilies(sheets.store.document.fonts)
     var rows by remember { mutableStateOf<List<BrowseFontsRow>?>(null) }
     var downloaded by remember { mutableStateOf(emptySet<String>()) }
-    var offline by remember { mutableStateOf(false) }
     var work by remember { mutableStateOf<FontSheetWork>(FontSheetWork.Idle) }
+    // The row that Try again adds: the active row can change while the message shows.
+    var lastAdded by remember { mutableStateOf<BrowseFontsRow?>(null) }
     var active by remember { mutableIntStateOf(0) }
     var hovered by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -107,7 +109,8 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
     val escapeLatch = remember { EscapeHoldLatch() }
     val source = sheets.source
 
-    LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source?.isOffline() == true } }
+    val failure = work as? FontSheetWork.Failed
+    val offline = rememberGoogleFontsOffline(source, failure, failedOffline = failure?.offline == true)
     // The first preview should not wait for the HTTP client, so it is built now, off the UI thread.
     LaunchedEffect(source) { withContext(Dispatchers.IO) { source?.previews?.warmUp() } }
     LaunchedEffect(filter, declared) {
@@ -134,6 +137,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
 
     fun add(row: BrowseFontsRow) {
         if (!canAdd(row)) return
+        lastAdded = row
         scope.launch {
             val added = sheets.runSheetWork(row.family.family, "Could not add ${row.family.family}", { work = it }) { progress ->
                 sheets.addFamily(row.family, target, progress)
@@ -243,7 +247,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
                 offline = offline,
                 offlineText = "This computer is offline. You can add only the families that Studio already downloaded.",
                 tag = FontSheetTags.BROWSE_STATUS,
-                onRetry = { list.getOrNull(active)?.let(::add) },
+                onRetry = { lastAdded?.let(::add) },
             )
             Text(
                 if (list.size >= BrowseFonts.RESULT_LIMIT) {
