@@ -251,7 +251,8 @@ internal fun AnchoredCommentComposerPopup(
 
         // Whatever happens (encode failure, I/O), never leave Queue / Send disabled for good.
         try {
-            if (enteredConv.isNotEmpty() && enteredConv != store.config.conversationId) {
+            // Only an ID the author typed: a saved one wins over the detected one of every later session.
+            if (enteredConv.isNotEmpty() && enteredConv != store.effectiveConversationId()) {
                 store.saveConfig(store.config.copy(conversationId = enteredConv))
             }
 

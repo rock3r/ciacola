@@ -54,11 +54,11 @@ class ReviewCommentPlacementTest {
         root.toFile().deleteRecursively()
     }
 
-    private fun openStore(deck: String) = reviewStores.track(
+    private fun openStore(deck: String, env: Map<String, String> = emptyMap()) = reviewStores.track(
         ReviewCommentStore(
             storyboardDir = root.resolve(deck),
             workspaceRoot = root,
-            envProvider = { null },
+            envProvider = env::get,
             systemPropertyProvider = { null },
             useWatchService = false,
             configFile = root.resolve("config").resolve(ReviewCommentStore.CONFIG_FILE_NAME),
@@ -140,6 +140,21 @@ class ReviewCommentPlacementTest {
         waitUntil(timeoutMillis = 5_000) { animatic.targetIndex == Storyboard.Index(1, 0) }
         waitForIdle()
         assertEquals(listOf("rc-1"), commentsOnStage())
+    }
+
+    @Test
+    fun queueDoesNotSaveADetectedConversation() = runComposeUiTest {
+        val store = openStore("talk", env = mapOf("CIACOLA_CONVERSATION_ID" to "conv-detected"))
+        setContent { ReviewedDeck(store, listOf("intro")) }
+        waitForIdle()
+        runOnIdle { openComposer() }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-note-input").performTextInput("placeholder")
+        onNodeWithTag("ciacola-review-queue-button").performClick()
+        waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
+
+        assertEquals("conv-detected", store.effectiveConversationId())
+        assertEquals("", store.config.conversationId, "a saved one would get the comments of every later session")
     }
 
     @Test

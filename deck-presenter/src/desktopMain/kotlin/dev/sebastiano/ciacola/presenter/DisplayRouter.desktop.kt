@@ -210,6 +210,7 @@ class AwtDisplayRouter internal constructor(
     // exitStoryFullscreen. Leaving full screen alone can leave the window at the screen's size.
     private val storyBoundsBeforeFullscreen = mutableMapOf<Any, Rectangle>()
     private var boundsRestore: ScheduledHandle? = null
+    private var lastFullscreenRequestMs: Long? = null
 
     override fun screens(): List<DisplayScreenInfo> = screensProvider()
 
@@ -353,11 +354,30 @@ class AwtDisplayRouter internal constructor(
         return true
     }
 
+    /**
+     * Saves the window's floating bounds before it goes full screen. Bounds saved earlier are kept
+     * while the window can still be on its way in or out of full screen, because it then reports
+     * transitional bounds. Otherwise the author left full screen another way (the Easel menu or the
+     * window's own button), and may have moved the window since, so the old bounds are replaced.
+     */
     private fun rememberFloatingBounds(window: DisplayWindowTarget) {
-        if (window.key in storyBoundsBeforeFullscreen) return
+        if (window.key in storyBoundsBeforeFullscreen && isInFullscreenTransition(window)) return
         if (window.placement != WindowPlacement.Floating || pendingTransitions.containsKey(window.key)) return
         val bounds = window.bounds
         if (bounds.width > 0 && bounds.height > 0) storyBoundsBeforeFullscreen[window.key] = Rectangle(bounds)
+    }
+
+    private fun isInFullscreenTransition(window: DisplayWindowTarget): Boolean {
+        if (boundsRestore != null) return true
+        val requestedAt = lastFullscreenRequestMs
+        if (requestedAt != null && clockMillis() - requestedAt <= timings.exitTimeoutMs) return true
+        // Leaving full screen can end with a floating window of the screen's size.
+        return screensProvider().any { isBoundsFillingDisplay(window.bounds, it.bounds) }
+    }
+
+    private fun enterFullscreen(window: DisplayWindowTarget) {
+        lastFullscreenRequestMs = clockMillis()
+        window.placement = WindowPlacement.Fullscreen
     }
 
     /**
@@ -595,7 +615,7 @@ class AwtDisplayRouter internal constructor(
             // A restore from an earlier exit must not keep polling (and drop the saved bounds).
             boundsRestore?.cancel()
             boundsRestore = null
-            window.placement = WindowPlacement.Fullscreen
+            enterFullscreen(window)
             cleanupWindow(window.key, existingTransition)
             return
         }
@@ -633,7 +653,7 @@ class AwtDisplayRouter internal constructor(
                 return@scheduleOnce
             }
 
-            window.placement = WindowPlacement.Fullscreen
+            enterFullscreen(window)
             cleanupWindow(window.key, transition)
         }
     }
