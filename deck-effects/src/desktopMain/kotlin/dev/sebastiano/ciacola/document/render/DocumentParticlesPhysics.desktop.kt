@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
+import dev.bnorm.storyboard.text.magic.MagicTextDiff
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -239,13 +240,9 @@ internal fun pieceRanges(layout: TextLayoutResult, by: String): List<IntRange> {
                 out += start until i
             }
         }
-        else -> {
-            var i = 0
-            while (i < text.length) {
-                val size = if (text[i].isHighSurrogate() && i + 1 < text.length) 2 else 1
-                if (!text[i].isWhitespace()) out += i until i + size
-                i += size
-            }
+        // A letter keeps its accents and vowel signs, and an emoji made of several code points stays whole.
+        else -> for (cluster in MagicTextDiff.splitGraphemeClusters(text)) {
+            if (!text[cluster.start].isWhitespace()) out += cluster.start until cluster.end
         }
     }
     return out

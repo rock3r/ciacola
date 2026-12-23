@@ -6,14 +6,14 @@ package dev.sebastiano.ciacola.sim
  * is approximated by a straight segment to its end point.
  */
 object SvgPolyline {
-    private val TOKEN = Regex("[AaCcHhLlMmQqSsTtVvZz]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
+    private const val COMMANDS = "MLHVCSQTAZ"
 
     /** Segments each curve is split into. */
     private const val CURVE_STEPS = 16
 
     /** The flattened path, or `null` when [pathData] has no drawable point. */
     fun flatten(pathData: String): EmitterShape.Polyline? {
-        val tokens = TOKEN.findAll(pathData).map { it.value }.toList()
+        val tokens = SvgPathTokens.split(pathData).filterNot { it[0].isLetter() && it[0].uppercaseChar() !in COMMANDS }
         if (tokens.isEmpty()) return null
         val pts = ArrayList<Float>()
         val starts = ArrayList<Int>()

@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.sim.SvgPathTokens
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -181,7 +182,6 @@ class MotionPath private constructor(val segments: List<Segment>) {
 
     companion object {
         private const val CURVE_STEPS = 48
-        private val TOKEN = Regex("[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
 
         /** A path made of [segments], as Studio's path editing builds them (see [MotionPathEditing]). */
         fun of(segments: List<Segment>): MotionPath = MotionPath(segments)
@@ -232,7 +232,7 @@ class MotionPath private constructor(val segments: List<Segment>) {
 
         /** Parses SVG path data, or returns `null` when it is malformed or empty. */
         fun parse(data: String): MotionPath? {
-            val tokens = TOKEN.findAll(data).map { it.value }.toList()
+            val tokens = SvgPathTokens.split(data)
             if (tokens.isEmpty()) return null
             val out = ArrayList<Segment>()
             var i = 0

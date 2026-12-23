@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.vector.PathParser
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.MotionPath
+import dev.sebastiano.ciacola.sim.SvgPathTokens
 import kotlin.math.abs
 
 /**
@@ -63,7 +64,7 @@ internal class MagicMoveTrajectory private constructor(
         private class Measured(val measure: PathMeasure, val length: Float)
 
         private fun parse(pathData: String): Measured? {
-            val source = runCatching { PathParser().parsePathString(pathData).toPath() }.getOrNull() ?: return null
+            val source = runCatching { PathParser().parsePathString(SvgPathTokens.spaced(pathData)).toPath() }.getOrNull() ?: return null
             val measure = PathMeasure().apply { setPath(source, false) }
             return Measured(measure, measure.length)
         }
