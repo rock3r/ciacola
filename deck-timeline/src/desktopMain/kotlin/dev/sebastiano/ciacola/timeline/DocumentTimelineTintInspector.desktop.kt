@@ -14,14 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -75,6 +69,15 @@ internal fun BuildTintInspectorSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {
+    // The Animate inspector keeps this section when the selection moves to a build of the same kind.
+    key(ref.slideId, ref.nodeId, ref.buildIndex) { TintSection(controller, ref) }
+}
+
+@Composable
+private fun TintSection(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+) {
     // The node without its builds' delays, so a bar drag recomposes nothing here.
     val node = rememberInspectedNode(controller, ref.slideId, ref.nodeId) ?: return
     val build = node.builds.getOrNull(ref.buildIndex) ?: return
@@ -91,6 +94,7 @@ internal fun BuildTintInspectorSection(
                 placeholder = "accent",
                 enabled = !readOnly,
                 tag = "track-tint-${spec.name}",
+                isCurrent = { controller.holdsBuild(ref, build) },
                 onCommit = { v -> controller.setAxisPresetArg(ref, spec.name, JsonPrimitive(v), label = spec.label) },
                 onReset = { controller.setAxisPresetArg(ref, spec.name, null, label = spec.label) },
             )
@@ -110,36 +114,23 @@ private fun TintColorRow(
     placeholder: String,
     enabled: Boolean,
     tag: String,
+    isCurrent: () -> Boolean,
     onCommit: (String) -> Unit,
     onReset: () -> Unit,
 ) {
     val shown = value ?: ""
-    val textState = rememberTextFieldState(initialText = shown)
-    var isFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(shown, isFocused) {
-        if (!isFocused && textState.text.toString() != shown) textState.setTextAndPlaceCursorAtEnd(shown)
-    }
-
-    fun commitText() {
-        val typed = textState.text.toString()
-        if (typed.isBlank()) {
-            if (value != null) onReset()
-            return
-        }
+    val edit = rememberColorFieldEdit(shown, isCurrent) { typed ->
         val normalized = DocumentTimelineTintEdits.normalize(typed)
-        if (normalized != null && normalized != value) onCommit(normalized) else textState.setTextAndPlaceCursorAtEnd(shown)
+        when {
+            typed.isBlank() -> { if (value != null) onReset(); "" }
+            normalized != null && normalized != value -> { onCommit(normalized); normalized }
+            else -> normalized
+        }
     }
     // A colour typed but not yet committed (no blur) is saved when Studio leaves the deck.
     // While Studio is leaving the deck the field is read-only: its text was already flushed.
     // Undo from the App Bar or a menu while typing here puts the colour back, as `⌘Z` in the field does.
-    val leaving = RegisterPendingTextEdit(
-        flush = { if (isFocused && textState.text.toString() != shown) commitText() },
-        revert = {
-            val typed = isFocused && textState.text.toString() != shown
-            if (typed) textState.setTextAndPlaceCursorAtEnd(shown)
-            typed
-        },
-    )
+    val leaving = RegisterPendingTextEdit(flush = { if (edit.isFocused) edit.save() }, revert = edit::revert)
 
     Row(
         modifier = Modifier.fillMaxWidth().testTag("ciacola-$tag"),
@@ -157,20 +148,16 @@ private fun TintColorRow(
                 .testTag("ciacola-$tag-swatch"),
         )
         TextField(
-            state = textState,
+            state = edit.textState,
             readOnly = leaving,
             enabled = enabled,
             placeholder = { Text(placeholder, style = studioCaptionStyle()) },
             modifier = Modifier
                 .weight(1f)
                 .studioTextInputFocus()
-                .onFocusChanged { state ->
-                    val wasFocused = isFocused
-                    isFocused = state.isFocused
-                    if (wasFocused && !state.isFocused) commitText()
-                }
+                .onFocusChanged { edit.onFocusChanged(it.isFocused) }
                 // Enter commits the colour; the field owns it ahead of the stage and timeline keys.
-                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = ::commitText)
+                .claimShortcut(JewelKeySequence(JewelKeyStroke(Key.Enter)), onInvoke = edit::save)
                 .semantics { contentDescription = "$label hex" }
                 .testTag("ciacola-$tag-field"),
         )

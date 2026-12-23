@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -190,6 +191,15 @@ internal object FontCycleGrid {
  */
 @Composable
 internal fun BuildFontCycleInspectorSection(
+    controller: DocumentTimelineController,
+    ref: DocumentTimelineTrackRef.SlideBuildTrack,
+) {
+    // The Animate inspector keeps this section when the selection moves to a build of the same kind.
+    key(ref.slideId, ref.nodeId, ref.buildIndex) { FontCycleSection(controller, ref) }
+}
+
+@Composable
+private fun FontCycleSection(
     controller: DocumentTimelineController,
     ref: DocumentTimelineTrackRef.SlideBuildTrack,
 ) {

@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.GoogleFontPreviewRow
 import dev.sebastiano.ciacola.ui.LocalGoogleFontPreviews
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.rememberGoogleFontsOffline
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -127,7 +128,7 @@ internal fun googleFontsProgressText(status: GoogleFontsBrowserStatus.Adding): S
  * Picking a family downloads it when needed and copies it into the deck, off the UI thread, while
  * the popup shows the progress. Then [onAdd] commits it on the UI thread and the popup closes.
  * Closing the popup first stops the download and removes any copied files. A failure stays in the
- * popup with Try again. With no network, families that need a download are disabled.
+ * popup with Try again. With no network, families that need a download are disabled until it is back.
  *
  * Keys: typing filters, `↑`/`↓` move the active row, Enter picks it. The first Esc clears the
  * search, the next closes the popup on its key-up (#513).
@@ -144,8 +145,9 @@ internal fun GoogleFontsBrowserPopup(
     val query = searchState.textFieldState.text.toString()
     var results by remember { mutableStateOf<List<GoogleFontFamily>?>(null) }
     var downloaded by remember { mutableStateOf(emptySet<String>()) }
-    var offline by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<GoogleFontsBrowserStatus>(GoogleFontsBrowserStatus.Idle) }
+    val failure = status as? GoogleFontsBrowserStatus.Failed
+    val offline = rememberGoogleFontsOffline(source, failure, failedOffline = failure?.offline == true)
     var activeIndex by remember { mutableStateOf(0) }
     var job by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
@@ -155,7 +157,6 @@ internal fun GoogleFontsBrowserPopup(
     val currentOnAdd by rememberUpdatedState(onAdd)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
-    LaunchedEffect(source) { offline = withContext(Dispatchers.IO) { source.isOffline() } }
     // The first preview should not wait for the HTTP client, so it is built now, off the UI thread.
     LaunchedEffect(source) { withContext(Dispatchers.IO) { source.previews?.warmUp() } }
     LaunchedEffect(source, query, declaredFamilies) {
@@ -191,7 +192,6 @@ internal fun GoogleFontsBrowserPopup(
                 throw cancelled
             } catch (error: Exception) {
                 val nowOffline = withContext(Dispatchers.IO) { source.isOffline() }
-                offline = nowOffline
                 val message = when {
                     nowOffline -> "This computer is offline. Connect to the internet and try again."
                     error is GoogleFontsException -> error.message ?: "The font could not be added."
@@ -325,7 +325,7 @@ private fun GoogleFontsStatus(
             title = "Could not add ${status.family.family}",
             textStyle = studioLabelStyle(),
             modifier = Modifier.fillMaxWidth().testTag("$tagPrefix-failed"),
-            linkActions = if (status.offline) null else ({ action("Try again", onClick = { onRetry(status.family) }) }),
+            linkActions = if (offline) null else ({ action("Try again", onClick = { onRetry(status.family) }) }),
         )
         GoogleFontsBrowserStatus.Idle -> if (offline) {
             InlineWarningBanner(
