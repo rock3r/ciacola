@@ -95,6 +95,35 @@ class ChartRenderTest {
         }
     }
 
+    @Test
+    fun `a label size of zero or less draws the labels at the default size`() {
+        fun frame(chartExtra: String, set: String): RenderedFrame {
+            val json = """
+                {
+                  "format": 1, "id": "chart-labels", "title": "Chart labels",
+                  "stage": { "width": 480, "height": 270 },
+                  "themes": { "t": { "colors": { "background": "#000000", "foreground": "#FFFFFF" } } },
+                  "defaultTheme": "t",
+                  "slides": [{
+                    "id": "s", "beats": [{}, {}],
+                    "nodes": [{
+                      "id": "c", "frame": { "x": 0, "y": 0, "w": 480, "h": 270 },
+                      "chart": { "categories": ["A", "B"], "series": [{ "name": "s", "values": [5, 20] }]$chartExtra },
+                      "builds": [{ "kind": "change", "beat": 1, "set": { "chart": { $set } } }]
+                    }]
+                  }]
+                }
+            """.trimIndent()
+            val doc = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(json)).document
+            return DocumentStageHarness(doc).use { it.jumpAndSettle(Storyboard.Index(0, 1)) }
+        }
+        val default = frame(chartExtra = "", set = "")
+        for (size in listOf("0", "-5")) {
+            assertFramesEqual(default, frame(""", "labelSize": $size""", set = ""), "labelSize $size as authored")
+            assertFramesEqual(default, frame(""", "labelSize": 48""", set = """"labelSize": $size"""), "labelSize $size set by a change")
+        }
+    }
+
     private val sequenced = """
         {
           "format": 1, "id": "chart-sequence", "title": "Chart sequence",

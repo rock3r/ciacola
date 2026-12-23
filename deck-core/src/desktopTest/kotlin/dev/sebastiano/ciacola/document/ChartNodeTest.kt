@@ -68,6 +68,32 @@ class ChartNodeTest {
     }
 
     @Test
+    fun `a label size of zero or less is a warning where it is written`() {
+        val ok = ChartPayload(categories = quarters, series = listOf(ChartSeries("2026", listOf(1.0, 3.0, 2.0, 4.0))))
+        fun labelIssues(d: DeckDocument) = DeckDocumentCodec.validate(d).filter { it.code == "CHART_LABEL_SIZE" }
+        fun change(labelSize: Double) = Build.Change(
+            beat = 1,
+            set = buildJsonObject { put("chart", buildJsonObject { put("labelSize", labelSize) }) },
+        )
+        for ((size, shown) in listOf(0.0 to "0", -5.0 to "-5")) {
+            val authored = labelIssues(deck(ok.copy(labelSize = size))).single()
+            assertEquals(IssueSeverity.LintWarning, authored.severity)
+            assertTrue(authored.address.endsWith("/chart/labelSize"), authored.address)
+            assertTrue("labelSize $shown " in authored.message && "24" in authored.message, authored.message)
+
+            val changed = labelIssues(deck(ok, listOf(change(size)))).single()
+            assertTrue(changed.address.endsWith("/builds[0]/set/chart/labelSize"), changed.address)
+        }
+        // A change that leaves the size alone does not repeat the warning, and a good size has none.
+        val recolored = Build.Change(
+            beat = 1,
+            set = buildJsonObject { put("chart", buildJsonObject { put("type", "line") }) },
+        )
+        assertEquals(1, labelIssues(deck(ok.copy(labelSize = 0.0), listOf(recolored))).size)
+        assertTrue(labelIssues(deck(ok.copy(labelSize = 0.5), listOf(change(48.0)))).isEmpty())
+    }
+
+    @Test
     fun `malformed chart patches are load errors, not exceptions`() {
         val patches = listOf(
             """{ "type": "invalid" }""",

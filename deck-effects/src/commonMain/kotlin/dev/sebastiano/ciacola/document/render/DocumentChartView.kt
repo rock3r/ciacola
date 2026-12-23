@@ -31,6 +31,7 @@ import dev.c5inco.charts.core.Slice
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ChartPayload
 import dev.sebastiano.ciacola.document.ChartType
+import dev.sebastiano.ciacola.document.DEFAULT_CHART_LABEL_SIZE
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TrackKind
@@ -350,7 +351,8 @@ internal fun DocumentChartPayloadView(
     }
     val density = LocalDensity.current
     val style = remember(ink, surface, palette, stylePayload.labelSize, density) {
-        deckChartStyle(ink, surface, palette, stylePayload.labelSize ?: 24.0, density)
+        val labelSize = stylePayload.labelSize?.takeIf { it > 0.0 } ?: DEFAULT_CHART_LABEL_SIZE
+        deckChartStyle(ink, surface, palette, labelSize, density)
     }
     if (to == null) return
     if (phase is ChartPhase.Hidden) return
