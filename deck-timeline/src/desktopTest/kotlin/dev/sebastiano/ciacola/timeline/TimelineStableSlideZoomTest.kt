@@ -24,7 +24,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.jetbrains.jewel.intui.standalone.theme.IntUiTheme
 
-/** Stepping across slides in the `Slide` scope keeps the zoom and only scrolls. */
+/** Stepping across slides in the `Slide` scope keeps the zoom and only scrolls. Adding a slide elsewhere keeps it too. */
 @OptIn(ExperimentalTestApi::class)
 class TimelineStableSlideZoomTest {
 
@@ -98,6 +98,38 @@ class TimelineStableSlideZoomTest {
         val focusX = vp.xForTime(19_500f, TimelineSurface.Docked)
         assertTrue(focusX in 0f..1_000f, "The focus must be on screen, x=$focusX")
         assertTrue(vp.xForTime(20_000f, TimelineSurface.Docked) >= 1_000f - 32f - 0.5f, "The view must stay inside the range")
+    }
+
+    @Test
+    fun addingTheThirteenthSlideKeepsTheZoom() = runComposeUiTest {
+        val slides = List(13) { slide("s$it", steps = 4, buildMs = 600) }
+        val store = DeckDocumentStore(deck().copy(slides = slides.dropLast(1)), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store)
+        controller.setTrackFilter(TimelineTrackFilterMode.CurrentSlide)
+        setKeymapContent {
+            IntUiTheme {
+                Box(Modifier.size(1_100.dp, 420.dp)) {
+                    DocumentTimelineStudioPanel(controller = controller, surface = TimelineSurface.Docked, showInlineInspector = false)
+                }
+            }
+        }
+        waitForIdle()
+        val openedZoom = controller.viewport.dpPerMs
+        runOnIdle { controller.viewport.zoomBy(2f, anchorX = 0f, surface = TimelineSurface.Docked) }
+        waitForIdle()
+        val zoom = controller.viewport.dpPerMs
+        assertTrue(zoom > openedZoom * 1.5f, "The test must start zoomed in ($zoom vs $openedZoom)")
+
+        // The deck file changes on disk: a slide is added at the end, and the shown slide stays.
+        runOnIdle {
+            store.applyExternalChange(store.document.copy(slides = slides))
+            controller.refreshSnapshot(force = true)
+        }
+        waitForIdle()
+
+        assertEquals(13, controller.snapshot.snapshot.slides.size)
+        assertEquals(0, controller.currentPresentedSceneIndex)
+        assertEquals(zoom, controller.viewport.dpPerMs, 1e-6f, "Adding a slide elsewhere changed the zoom")
     }
 
     @Test

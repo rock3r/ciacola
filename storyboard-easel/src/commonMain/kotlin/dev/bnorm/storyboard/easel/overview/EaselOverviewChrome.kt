@@ -364,7 +364,8 @@ internal fun BoxScope.OverviewGridView(
     }
 
     // Instant scroll on query change / clear so filtering or clearing never lags across 80+ slides.
-    LaunchedEffect(quickJumpQuery, columns.size) {
+    // The slide count is not a key: adding or removing a slide must not scroll the grid.
+    LaunchedEffect(quickJumpQuery) {
         if (columns.isEmpty()) return@LaunchedEffect
         val targetPos = if (quickJumpQuery.isNotBlank()) 0 else selectedPositionInGrid.coerceAtLeast(0)
         gridState.scrollToItem(targetPos)
