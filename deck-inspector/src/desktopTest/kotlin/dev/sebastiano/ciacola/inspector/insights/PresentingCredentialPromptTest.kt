@@ -15,8 +15,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -30,13 +28,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
+import org.junit.Rule
 
 /**
  * Studio-level checks that a credential helper (here a fake `op read`) never runs while presenting,
  * never runs at startup or deck open, and runs at most once per session otherwise.
  */
-@OptIn(ExperimentalPathApi::class)
 class PresentingCredentialPromptTest {
+    @get:Rule
+    val folders = TestFoldersRule()
 
     private val savedConfig = InsightsConfig(
         level = InsightsLevel.All,
@@ -165,7 +165,7 @@ class PresentingCredentialPromptTest {
                 lint.close()
             }
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
