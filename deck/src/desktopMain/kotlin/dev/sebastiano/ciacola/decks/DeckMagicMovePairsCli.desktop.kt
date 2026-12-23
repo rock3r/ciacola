@@ -25,13 +25,23 @@ internal object DeckMagicMovePairsCli {
         args.firstOrNull { it.startsWith("--deck=") }?.removePrefix("--deck=") to
             args.firstOrNull { it.startsWith("--dir=") }?.removePrefix("--dir=")
 
+    /** The error [run] reports for [args] before it does any work, or null. */
+    internal fun argumentError(args: Array<String>): String? {
+        val unknown = args.firstOrNull { it != FLAG && !it.startsWith("--deck=") && !it.startsWith("--dir=") }
+        return when {
+            unknown != null -> "Unknown flag: $unknown. $FLAG takes --deck=<id|path> and --dir=<decks folder>"
+            deckArgs(args).first.isNullOrBlank() -> "$FLAG needs --deck=<id|path>"
+            else -> null
+        }
+    }
+
     fun run(args: Array<String>, out: PrintStream = System.out): Int {
-        val (deckArg, dirArg) = deckArgs(args)
-        if (deckArg.isNullOrBlank()) {
-            System.err.println("Error: $FLAG needs --deck=<id|path>")
+        argumentError(args)?.let { problem ->
+            System.err.println("Error: $problem")
             return 1
         }
-        val resolved = runCatching { DeckAgentCli.resolveAndDecodeDeck(deckArg, dirArg) }.getOrElse { err ->
+        val (deckArg, dirArg) = deckArgs(args)
+        val resolved = runCatching { DeckAgentCli.resolveAndDecodeDeck(deckArg.orEmpty(), dirArg) }.getOrElse { err ->
             System.err.println("Error: ${err.message ?: "Failed to open deck"}")
             return 1
         }

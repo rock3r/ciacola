@@ -172,4 +172,16 @@ class LegacyOverridesImporterCliTest {
     private fun originalFirstSlideBeats(): Int = beatsOfFirstSlide(String(originalBytes, StandardCharsets.UTF_8))
 
     private fun firstSlideBeats(): Int = beatsOfFirstSlide(Files.readString(deckFile, StandardCharsets.UTF_8))
+
+    @Test
+    fun `a damaged legacy file is an error that leaves the deck and the legacy files in place`() {
+        val damaged = storyboardDir.resolve("timeline-overrides.json")
+        Files.writeString(damaged, """{"loopPeriodsMs":{""", StandardCharsets.UTF_8)
+
+        assertEquals(1, runImport())
+
+        assertContentEquals(originalBytes, Files.readAllBytes(deckFile))
+        assertTrue(Files.exists(damaged))
+        assertTrue(Files.exists(storyboardDir.resolve("element-overrides.json")))
+    }
 }

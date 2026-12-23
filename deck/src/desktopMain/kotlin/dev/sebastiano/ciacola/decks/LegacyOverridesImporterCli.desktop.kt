@@ -100,13 +100,23 @@ internal object LegacyOverridesImporterCli {
             val archiveDir = storyboardDir.toPath().resolve("archived-legacy").resolve(deckId)
             // Import with no archive folder: the legacy files move only after the deck is saved, so a
             // refused or failed write leaves them in place for the next run.
-            val report = LegacyOverridesImporter.importFromFiles(
-                document = success.document,
-                elementOverridesFile = elemFile,
-                timelineOverridesFile = timelineFile,
-                designSystemOverridesByTheme = designByTheme,
-                archiveDir = null,
-            )
+            val report = try {
+                LegacyOverridesImporter.importFromFiles(
+                    document = success.document,
+                    elementOverridesFile = elemFile,
+                    timelineOverridesFile = timelineFile,
+                    designSystemOverridesByTheme = designByTheme,
+                    archiveDir = null,
+                )
+            } catch (_: IllegalArgumentException) {
+                // Not JSON, or not the expected shape. The parser's message quotes the file, so it is not printed.
+                System.err.println(
+                    "${file.name}: a legacy file in $candidateDir is damaged. The deck was not " +
+                        "written and the legacy files were left in place.",
+                )
+                failed = true
+                continue
+            }
 
             val postLoadErrors = DeckDocumentCodec.validate(
                 document = report.document,

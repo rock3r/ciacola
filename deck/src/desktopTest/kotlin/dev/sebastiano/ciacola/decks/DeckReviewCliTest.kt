@@ -682,4 +682,51 @@ class DeckReviewCliTest {
         assertFailsWith<IllegalArgumentException> { parseReviewTimeout("9223372036854775807h") }
         assertFailsWith<IllegalStateException> { parseReviewTimeout("soon") }
     }
+
+    @Test
+    fun aDeckFileWithoutTheDeckSuffixIsAPathAndAStemFindsTheIdInsideTheFile() {
+        // The other commands open any .json file, and the app then names the queue after its stem.
+        assertEquals("review-cli-no-such-talk", reviewDeckIdFor("review-cli-no-such-talk.json"))
+
+        // The other commands also accept the stem of a deck in the decks folder.
+        val dir = Files.createTempDirectory("review-deck-stem")
+        Files.writeString(
+            dir.resolve("conference-keynote.deck.json"),
+            """{"format":1,"id":"conf-2026","title":"Keynote 2026","slides":[{"id":"s1"}]}""",
+        )
+        val previous = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY)
+        System.setProperty(DECKS_DIR_SYSTEM_PROPERTY, dir.toString())
+        try {
+            assertEquals("conf-2026", reviewDeckIdFor("conference-keynote"))
+            assertEquals("conf-2026", reviewDeckIdFor("conf-2026"))
+        } finally {
+            if (previous == null) System.clearProperty(DECKS_DIR_SYSTEM_PROPERTY)
+            else System.setProperty(DECKS_DIR_SYSTEM_PROPERTY, previous)
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun theLongestTimeoutStillHandsOverACommentQueuedDuringTheWait() {
+        val dir = Files.createTempDirectory("review-longest-wait")
+        val commentsFile = dir.resolve(DeckReviewCli.COMMENTS_FILE_NAME)
+        val lines = mutableListOf<String>()
+        var sleeps = 0
+
+        val code = DeckReviewCli.runWait(
+            commentsFile = commentsFile,
+            takenFile = dir.resolve(DeckReviewCli.TAKEN_FILE_NAME),
+            timeoutMillis = parseReviewTimeout("${Long.MAX_VALUE}"),
+            out = { lines += it },
+            outputFailed = { false },
+            sleep = {
+                sleeps++
+                check(sleeps < 5) { "the wait never looked at the queue again" }
+                if (sleeps == 1) writeComments(dir, comment("rc-late"))
+            },
+        )
+
+        assertEquals(DeckReviewCli.EXIT_OK, code)
+        assertTrue(lines.single().contains("rc-late"), lines.toString())
+    }
 }

@@ -261,4 +261,13 @@ class AppCommandFailClosedTest {
         assertEquals(AppTimeouts.DEFAULT.total, read.total)
         assertEquals(2, warnings.size)
     }
+
+    @Test
+    fun `format with an unknown argument is refused while an app runs, and says which one`() {
+        server(runStep = { 0 })
+        val result = client("format", "--help")
+        assertEquals(AppCommandClient.INVALID, result.code)
+        assertTrue("Unknown argument: --help" in result.err, result.err)
+        assertTrue("No step ran" in result.err, result.err)
+    }
 }

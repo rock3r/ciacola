@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.decks
 
 import dev.bnorm.storyboard.easel.resolveDefaultStoryboardDir
+import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.forExternalFile
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
@@ -48,8 +49,10 @@ internal fun parseReviewTimeout(raw: String): Long {
  */
 internal fun reviewDeckIdFor(deckArg: String): String {
     val trimmed = deckArg.trim()
-    val looksLikeAPath = trimmed.endsWith(".deck.json") || trimmed.contains('/') || trimmed.contains('\\')
-    if (!looksLikeAPath) return trimmed
+    val looksLikeAPath = trimmed.endsWith(".json") || trimmed.contains('/') || trimmed.contains('\\')
+    // The other commands also find a deck by its file's stem, and the app names the queue after the
+    // id inside that file, so a stem must become that id here too.
+    if (!looksLikeAPath) return DeckCatalog.byIdOrNull(trimmed)?.id ?: trimmed
     val file = Path.of(trimmed).toAbsolutePath().normalize()
     // The id the app writes its queue under is the one declared inside the file, which need not
     // match the file's name: DeckEntry.forExternalFile reads conference-keynote.deck.json as

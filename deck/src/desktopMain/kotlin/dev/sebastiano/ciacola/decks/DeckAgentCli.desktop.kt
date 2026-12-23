@@ -110,13 +110,13 @@ object DeckAgentCli {
             return DeckFontCli.run(args)
         }
         if ("--help" in args || "-h" in args || args.isEmpty()) {
-            printAgentCliUsage()
+            printAgentCliUsage(if (args.isEmpty()) System.err else System.out)
             return if (args.isEmpty()) 1 else 0
         }
 
         val parsed = runCatching { parseArgs(args) }.getOrElse { err ->
             System.err.println("Error: ${err.message}")
-            printAgentCliUsage()
+            printAgentCliUsage(System.err)
             return 1
         }
 
@@ -558,11 +558,12 @@ object DeckAgentCli {
 
     /**
      * The error [runCli] would report for [args] before it does any work, or null. It follows the
-     * same order as [runCli]: captures and magic-move-pairs parse their own arguments, and help
-     * needs none. Nothing runs.
+     * same order as [runCli]: captures, magic-move-pairs and the font tools check their own
+     * arguments, and help needs none. Nothing runs.
      */
     internal fun argumentError(args: Array<String>): String? = when {
-        DeckAgentCliCapture.handles(args) || DeckMagicMovePairsCli.handles(args) -> null
+        DeckAgentCliCapture.handles(args) -> DeckAgentCliCapture.argumentError(args)
+        DeckMagicMovePairsCli.handles(args) -> DeckMagicMovePairsCli.argumentError(args)
         DeckFontCli.handles(args) -> DeckFontCli.argumentError(args)
         "--help" in args || "-h" in args || args.isEmpty() -> null
         else -> runCatching { parseArgs(args) }.exceptionOrNull()?.let { it.message ?: it::class.simpleName }
@@ -570,11 +571,11 @@ object DeckAgentCli {
 
     /** Finds the deck as [resolveAndDecodeDeck] does; the command router uses it to compare decks. */
     internal fun locateDeck(deckArg: String, dirArg: String?): DeckLocation {
-        val decksDir = resolveDefaultDecksDirectory(dirArg)
         val deckPathCandidate = Path.of(deckArg)
         val isDirectPath = deckArg.endsWith(".deck.json") ||
             deckArg.endsWith(".json") ||
             Files.isRegularFile(deckPathCandidate)
+        val decksDir = if (isDirectPath) resolveDefaultDecksDirectory(dirArg) else requestedDecksDirectory(dirArg)
 
         val entry = if (isDirectPath) {
             require(Files.isRegularFile(deckPathCandidate)) {
