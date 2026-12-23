@@ -28,7 +28,7 @@ internal fun Modifier.elementCancelBinding(
 
 /**
  * Ends the innermost thing in progress, one per call: saves an open inline text edit (only the
- * editor's own Esc or Cancel discards it), else cancels a gesture, else a stage drag preview, else
+ * editor's own Esc or Cancel discards it), else cancels a gesture or a marquee, else a stage drag preview, else
  * clears the selection. Returns `false` when there was nothing to end.
  */
 internal fun DocumentElementInspectorController.cancelInnermost(): Boolean {
@@ -36,7 +36,7 @@ internal fun DocumentElementInspectorController.cancelInnermost(): Boolean {
         saveInlineTextEdit()
         return true
     }
-    if (cancelGesture()) return true
+    if (cancelGesture() || StageMarquees.cancel()) return true
     if (dragPreviewNodeId != null) {
         cancelStageDragPreview()
         return true
@@ -49,7 +49,7 @@ internal fun DocumentElementInspectorController.cancelInnermost(): Boolean {
 }
 
 /**
- * Whether `Esc` has a gesture, an inline edit, a drag or a selection to end. It reads every snapshot
+ * Whether `Esc` has a gesture, an inline edit, a drag, a marquee or a selection to end. It reads every snapshot
  * input before it combines them: the root derives this flag, and a derived state that stops at a
  * plain field keeps no subscription and never updates again (#229).
  */
@@ -57,8 +57,9 @@ internal fun DocumentElementInspectorController.hasSomethingToCancel(): Boolean 
     val openTransaction = hasActiveTransaction
     val inlineEditing = inlineEditingNodeId != null
     val dragPreview = dragPreviewNodeId != null
+    val marquee = StageMarquees.isDragging
     val selected = selectedNodeId != null
-    return openTransaction || inlineEditing || dragPreview || selected
+    return openTransaction || inlineEditing || dragPreview || marquee || selected
 }
 
 /**

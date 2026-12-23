@@ -26,6 +26,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -351,6 +352,11 @@ fun DocumentStageDirectEditOverlay(
         }
     }
 
+    // Esc or an undo can cancel a move while the button is down: its guides go away with it.
+    LaunchedEffect(controller, smartGuides) {
+        snapshotFlow { controller.dragPreviewNodeId == null }.collect { noMove -> if (noMove) smartGuides.clear() }
+    }
+
     fun buildSnapSnapshots(nodes: List<NodeSpec>): List<StageNodeSnapshot> {
         // The marquee picks what it touches on screen: each node's drawn bounds.
         val inspected = inspectionRegistry?.nodes?.values
@@ -513,6 +519,7 @@ fun DocumentStageDirectEditOverlay(
                         // Empty canvas: rubber-band marquee (or click to clear the selection).
                         var dragging = false
                         var upSeen = false
+                        var marquee: StageMarquee? = null
                         try {
                             while (true) {
                                 val event = awaitPointerEvent(pass = PointerEventPass.Main)
@@ -525,6 +532,7 @@ fun DocumentStageDirectEditOverlay(
                                 val cur = Offset(change.position.x / latestSafeScale, change.position.y / latestSafeScale)
                                 if (!dragging && hypot((cur.x - stagePt.x) * latestSafeScale, (cur.y - stagePt.y) * latestSafeScale) > slop) {
                                     dragging = true
+                                    marquee = StageMarquees.begin()
                                 }
                                 if (dragging) {
                                     change.consume()
@@ -534,7 +542,8 @@ fun DocumentStageDirectEditOverlay(
                                     )
                                 }
                             }
-                            val rect = marqueeStage
+                            // Esc cancelled it: the selection stays as it was.
+                            val rect = marqueeStage.takeIf { marquee?.cancelled != true }
                             if (dragging && upSeen && rect != null) {
                                 val picked = filterMarqueePicks(
                                     picked = StageSelectionModel.resolveMarquee(rect, buildSnapSnapshots(latestResolvedNodes)),
@@ -547,6 +556,7 @@ fun DocumentStageDirectEditOverlay(
                                 controller.selectNode(null)
                             }
                         } finally {
+                            marquee?.let { StageMarquees.end(it) }
                             marqueeStage = null
                         }
                         return@awaitEachGesture
@@ -574,6 +584,11 @@ fun DocumentStageDirectEditOverlay(
                                 change.consume()
                                 upUptimeMs = change.uptimeMillis
                                 break
+                            }
+                            // Cancelled with the button still down: the rest of the drag moves nothing and shows no guides.
+                            if (dragging && controller.dragPreviewNodeId == null) {
+                                change.consume()
+                                continue
                             }
                             val delta = change.positionChange()
                             if (delta != Offset.Zero) {
@@ -688,7 +703,7 @@ fun DocumentStageDirectEditOverlay(
                 halo = LocalDeckTheme.current.colors.background.copy(alpha = 0.45f),
             )
 
-            marqueeStage?.let { m -> MarqueeRect(m, chromePxScale) }
+            marqueeStage?.takeIf { StageMarquees.isDragging }?.let { m -> MarqueeRect(m, chromePxScale) }
         }
 
         val editingNodeId = controller.inlineEditingNodeId

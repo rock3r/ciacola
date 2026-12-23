@@ -388,7 +388,8 @@ private fun InspectorNumberFieldContent(
     val latestDecimals by rememberUpdatedState(format.decimals)
     val latestMaxDigits by rememberUpdatedState(maxDigits)
 
-    fun round(v: Double): Double = (v / latestUnit).roundToLong() * latestUnit
+    // Divides by a whole power of ten: `3 * 0.1` is 0.30000000000000004, `3 / 10.0` is 0.3.
+    fun round(v: Double): Double = (v / latestUnit).roundToLong() / 10.0.pow(latestDecimals)
     fun snap(v: Double): Double = round(v).coerceIn(latestRange.start, latestRange.endInclusive)
     fun format(v: Double): String = format.format(v)
     fun shown(v: Double) = if (latestMixed) "" else format(v)

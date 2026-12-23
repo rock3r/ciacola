@@ -22,6 +22,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class StageSmartGuidesOverlayTest {
@@ -68,6 +69,43 @@ class StageSmartGuidesOverlayTest {
         }
         waitForIdle()
         assertEquals(52.0, frameOf(store, "a").x)
+    }
+
+    @Test
+    fun cancellingAMoveHidesItsGuidesForTheRestOfTheDrag() = runComposeUiTest {
+        val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)
+                }
+            }
+        }
+        waitForIdle()
+        val px = density.density
+        val overlay = onNodeWithTag("ciacola-doc-stage-direct-edit")
+        overlay.performMouseInput {
+            moveTo(Offset(100f * px, 75f * px))
+            press()
+            repeat(8) { moveBy(Offset(18.5f * px, 0f)) }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-stage-snap-guides", useUnmergedTree = true).assertExists()
+
+        // Esc, with the button still down.
+        runOnIdle { assertTrue(c.cancelInnermost()) }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-stage-snap-guides", useUnmergedTree = true).assertDoesNotExist()
+
+        // One more unit to the right is still within snapping reach of "b".
+        overlay.performMouseInput { moveBy(Offset(0.5f * px, 0f)) }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-stage-snap-guides", useUnmergedTree = true).assertDoesNotExist()
+        overlay.performMouseInput { release() }
+        waitForIdle()
+        assertEquals(100.0, frameOf(store, "a").x)
     }
 
     @Test

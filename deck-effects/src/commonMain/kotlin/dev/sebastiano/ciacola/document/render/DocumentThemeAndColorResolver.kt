@@ -566,12 +566,20 @@ fun parseStrokeCap(cap: String?): StrokeCap = when (cap?.lowercase()) {
     else -> StrokeCap.Round
 }
 
-/** Builds a [PathEffect.dashPathEffect], preserving crisp circular dots (`>= 0.01f`) under [StrokeCap.Round]. */
+/** The longest dash or gap in stage units. Skia refuses a dash list whose total length is not finite. */
+private const val MAX_DASH_LENGTH = 1_000_000f
+
+/**
+ * Builds a [PathEffect.dashPathEffect], preserving crisp circular dots (`>= 0.01f`) under [StrokeCap.Round].
+ *
+ * Skia takes only an even number of lengths (dash, gap, dash, gap) and Skiko throws on any other list. As
+ * in SVG, an odd list is therefore used twice: `[12, 6, 2]` draws as `[12, 6, 2, 12, 6, 2]`.
+ */
 fun buildDashPathEffect(dash: List<Double>?, cap: StrokeCap, phase: Float = 0f): PathEffect? =
-    dash?.takeIf { it.size >= 2 }?.let { d ->
-        val intervals = FloatArray(d.size) { i ->
+    dash?.takeIf { it.isNotEmpty() }?.let { d ->
+        val intervals = FloatArray(if (d.size % 2 == 0) d.size else d.size * 2) { i ->
             val minLen = if (i % 2 == 0 && cap == StrokeCap.Round) 0.01f else 0.5f
-            d[i].toFloat().coerceAtLeast(minLen)
+            d[i % d.size].toFloat().coerceIn(minLen, MAX_DASH_LENGTH)
         }
         PathEffect.dashPathEffect(intervals, phase)
     }

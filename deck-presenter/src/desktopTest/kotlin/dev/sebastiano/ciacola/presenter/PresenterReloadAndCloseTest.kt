@@ -254,6 +254,27 @@ class PresenterReloadAndCloseTest {
     }
 
     @Test
+    fun theJumpDialogFindsATitleByTheNumberInIt() = runComposeUiTest {
+        showStageAndPresenter(slide("intro", title = "Intro"), slide("plan", title = "2026 roadmap"), slide("end", title = "Thanks"))
+        runOnIdle { controller.openJumpDialog(JumpDialogHost.Presenter) }
+        settle()
+        onNodeWithTag("ciacola-presenter-jump-input").performTextReplacement("2026")
+        settle()
+        onNodeWithTag("ciacola-presenter-jump-option-2").assertIsDisplayed()
+        onNodeWithTag("ciacola-presenter-jump-confirm").performClick()
+        settle()
+
+        assertEquals("plan", controller.currentNoteTarget()?.slideId)
+    }
+
+    @Test
+    fun aSlideNumberStillComesBeforeATitleThatHoldsIt() {
+        val entries = listOf(1 to "Intro", 2 to "3 rules", 3 to "Thanks")
+        assertEquals(listOf(3 to "Thanks"), filterJumpEntries("3", entries))
+        assertEquals(emptyList(), filterJumpEntries("99", entries))
+    }
+
+    @Test
     fun savingNotesThatWereNotEditedKeepsANewerNote() = runComposeUiTest {
         showStageAndPresenter(slide("a", notes = "Old"))
         runOnIdle { assertTrue(controller.beginEditingNotes()) }

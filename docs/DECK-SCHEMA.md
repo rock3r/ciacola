@@ -202,7 +202,7 @@ Common layout/transform properties on `NodeSpec`:
   - Gradient: `{ "gradient": { "type": "linear"|"radial", "angle": 45, "center": {"x":0.5,"y":0.5}, "radius": 0.8, "stops": [{"at":0.0,"color":"#..."},{"at":1.0,"color":"#..."}] } }`
   - Image: `{ "image": { "src": "backdrop.png", "fit": "cover"|"contain"|"fill", "tint": "#..." } }`
 - **`PaddingSpec`**: uniform number `24` or `{ "left": 24, "top": 16, "right": 24, "bottom": 16 }` (also accepts `"horizontal"` / `"vertical"` on decode).
-- **`StrokeSpec`**: `{ "color": "border", "width": 2.0, "dash": [8, 6], "cap": "round", "join": "round" }`
+- **`StrokeSpec`**: `{ "color": "border", "width": 2.0, "dash": [8, 6], "cap": "round", "join": "round" }`. `dash` lists dash and gap lengths in turn. A list with an odd number of lengths is used twice, as in SVG.
 - **`SurfaceSpec`**: `{ "fill": ..., "stroke": ..., "cornerRadius": 16, "padding": 24 }`
 
 ### Payload Reference
