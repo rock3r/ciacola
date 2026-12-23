@@ -11,6 +11,8 @@ import dev.bnorm.storyboard.text.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -195,6 +197,79 @@ class StoryboardPdfExporterTest {
     }
 
     @Test
+    fun scaledTextKeepsEveryLineWhereThePageShowsIt() = runTest {
+        // Two copies of one text: as laid out at the top, and at half size in the lower half.
+        val scaledDeck = Storyboard.build(
+            title = "ScaledTextDeck",
+            format = SceneFormat(IntSize(960, 540), Density(1f)),
+        ) {
+            scene(frames = listOf(0)) {
+                Box(Modifier.fillMaxSize()) {
+                    Text("Alpha\nBravo\nCharlie\nDelta", fontSize = 40.sp)
+                    Box(
+                        Modifier.padding(top = 300.dp).graphicsLayer {
+                            scaleX = 0.5f
+                            scaleY = 0.5f
+                            transformOrigin = TransformOrigin(0f, 0f)
+                        },
+                    ) {
+                        Text("Echo\nFoxtrot\nGolf\nHotel", fontSize = 40.sp)
+                    }
+                }
+            }
+        }
+
+        withExportedPage(scaledDeck) { text, stripper ->
+            for (line in listOf("Echo", "Foxtrot", "Golf", "Hotel")) {
+                assertTrue(text.contains(line), "Missing '$line' in:\n$text")
+            }
+            val fullStep = stripper.firstYFor("Bravo") - stripper.firstYFor("Alpha")
+            val halfStep = stripper.firstYFor("Foxtrot") - stripper.firstYFor("Echo")
+            assertEquals(fullStep / 2f, halfStep, 1f, "Lines at half size sit half as far apart")
+        }
+    }
+
+    @Test
+    fun textTurnedByAQuarterIsSelectable() = runTest {
+        val turnedDeck = Storyboard.build(
+            title = "TurnedTextDeck",
+            format = SceneFormat(IntSize(960, 540), Density(1f)),
+        ) {
+            scene(frames = listOf(0)) {
+                Box(Modifier.fillMaxSize()) {
+                    Text("Upward\nlabel", fontSize = 24.sp, modifier = Modifier.padding(start = 200.dp, top = 200.dp).graphicsLayer { rotationZ = -90f })
+                    Text("Downward\nlegend", fontSize = 24.sp, modifier = Modifier.padding(start = 600.dp, top = 200.dp).graphicsLayer { rotationZ = 90f })
+                }
+            }
+        }
+
+        withExportedPage(turnedDeck) { text, stripper ->
+            for (word in listOf("Upward", "label", "Downward", "legend")) {
+                assertTrue(text.contains(word), "Missing '$word' in:\n$text")
+            }
+            assertEquals(90f, stripper.directionOf("Upward"), "The label reads upwards")
+            assertEquals(270f, stripper.directionOf("Downward"), "The legend reads downwards")
+        }
+    }
+
+    private suspend fun withExportedPage(storyboard: Storyboard, check: (String, RecordingTextStripper) -> Unit) {
+        val dir = Files.createTempDirectory("pdf-export-placement")
+        try {
+            val pdfPath = dir.resolve("placement.pdf")
+            val exporter = StoryboardPdfExporter()
+            exporter.exportAsPdf(storyboard, pdfPath)
+            assertNull(exporter.status)
+            Loader.loadPDF(pdfPath.toFile()).use { doc ->
+                // Without sorting, PDFBox splits turned text into letters. PDFKit reads it as words either way.
+                val stripper = RecordingTextStripper().apply { sortByPosition = true }
+                check(stripper.getText(doc), stripper)
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun cancellingMidPdfExportResetsStateAndDoesNotWriteOutput() = runTest {
         val dir = Files.createTempDirectory("pdf-export-cancel")
         try {
@@ -220,15 +295,21 @@ class StoryboardPdfExporterTest {
 
     private class RecordingTextStripper : PDFTextStripper() {
         private val positions = mutableListOf<Pair<String, Float>>()
+        private val directions = mutableListOf<Pair<String, Float>>()
 
         override fun writeString(text: String, textPositions: MutableList<TextPosition>) {
             textPositions.firstOrNull()?.let { pos ->
                 positions += text to pos.yDirAdj
+                directions += text to pos.dir
             }
             super.writeString(text, textPositions)
         }
 
         fun firstYFor(substring: String): Float =
             positions.first { (chunk, _) -> chunk.contains(substring) }.second
+
+        /** The angle the text reads at, counterclockwise: 0, 90, 180 or 270. */
+        fun directionOf(substring: String): Float =
+            directions.first { (chunk, _) -> chunk.contains(substring) }.second
     }
 }

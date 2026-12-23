@@ -68,6 +68,20 @@ internal object DeckStructureAuthoringEdits {
     private fun changedMarkAnchor(change: Build.Change): String? =
         ((change.set["mark"] as? JsonObject)?.get("anchor") as? JsonPrimitive)?.takeIf { it.isString }?.content
 
+    /**
+     * This build without the connector ends it moves to a [removed] element, so the connector keeps the
+     * end it had before. A left-over id would hide the connector on this step, or join it to a later
+     * element that gets the same id.
+     */
+    private fun Build.Change.withoutConnectorEnds(removed: Set<String>): Build.Change {
+        val connector = set["connector"] as? JsonObject ?: return this
+        val kept = connector.filterNot { (key, value) ->
+            (key == "from" || key == "to") && (value as? JsonPrimitive)?.takeIf { it.isString }?.content in removed
+        }
+        if (kept.size == connector.size) return this
+        return copy(set = JsonObject(if (kept.isEmpty()) set - "connector" else set + ("connector" to JsonObject(kept))))
+    }
+
     fun deleteNode(
         document: DeckDocument,
         slideId: String,
@@ -79,7 +93,8 @@ internal object DeckStructureAuthoringEdits {
             if (n.id in removed) return@mapNotNull null
             val cleanedBuilds = if (removeReferences) {
                 n.builds.map { b ->
-                    if (b.after?.substringBefore('#') in removed) b.withAfter(null) else b
+                    val unlinked = if (b.after?.substringBefore('#') in removed) b.withAfter(null) else b
+                    if (unlinked is Build.Change) unlinked.withoutConnectorEnds(removed) else unlinked
                 }
             } else {
                 n.builds
