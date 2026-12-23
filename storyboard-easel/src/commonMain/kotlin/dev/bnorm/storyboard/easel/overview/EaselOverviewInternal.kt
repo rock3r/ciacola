@@ -72,7 +72,8 @@ internal fun cleanOverviewSlideTitle(
     val trimmed = rawTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val oneBased = slideIndex + 1
     // Strip redundant "Slide N · " or "Slide N:" prefix since cards already carry a `#NN` badge.
-    val prefixRegex = Regex("^Slide\\s+0?$oneBased\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
+    // The number must end there: "Slide 10" on slide 1 is a title, not a prefix.
+    val prefixRegex = Regex("^Slide\\s+0?$oneBased(?![\\p{L}\\p{N}])\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
     val stripped = trimmed.replace(prefixRegex, "").trim()
     if (stripped.isEmpty()) return null
     val specimenMatch = RAW_SPECIMEN_TITLE_REGEX.matchEntire(stripped)

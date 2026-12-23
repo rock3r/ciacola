@@ -550,23 +550,25 @@ object FontTableInspector {
         val lookupListRel = reader.u16(base + 8L).toLong()
         val featureVariationsRel = if (minor == 1) reader.u32(base + 10L) else 0L
 
-        if (scriptListRel < headerSize || scriptListRel >= table.length) {
+        // An offset of 0 means that the font has no such list. Several Noto fonts have no lookups.
+        fun outOfBounds(rel: Long) = rel != 0L && (rel < headerSize || rel >= table.length)
+        if (outOfBounds(scriptListRel)) {
             return fail("GSUB scriptListOffset $scriptListRel out of bounds.", major, minor)
         }
-        if (featureListRel < headerSize || featureListRel >= table.length) {
+        if (outOfBounds(featureListRel)) {
             return fail("GSUB featureListOffset $featureListRel out of bounds.", major, minor)
         }
-        if (lookupListRel < headerSize || lookupListRel >= table.length) {
+        if (outOfBounds(lookupListRel)) {
             return fail("GSUB lookupListOffset $lookupListRel out of bounds.", major, minor)
         }
-        if (featureVariationsRel != 0L && (featureVariationsRel < headerSize || featureVariationsRel >= table.length)) {
+        if (outOfBounds(featureVariationsRel)) {
             return fail("GSUB featureVariationsOffset $featureVariationsRel out of bounds.", major, minor)
         }
 
         // 1. Parse ALL LookupList entries, unwrap Extension 7, and validate every subtable against domain G.
         val lookupBase = base + lookupListRel
         if (lookupBase + 2L > tableEnd) return fail("GSUB LookupList header truncated.", major, minor)
-        val lookupCount = reader.u16(lookupBase)
+        val lookupCount = if (lookupListRel == 0L) 0 else reader.u16(lookupBase)
         if (lookupBase + 2L + lookupCount.toLong() * 2L > tableEnd) {
             return fail("GSUB LookupList offset array exceeds table bounds.", major, minor, lookupCount)
         }
@@ -692,7 +694,7 @@ object FontTableInspector {
         // 3. Parse FeatureList.
         val featureBase = base + featureListRel
         if (featureBase + 2L > tableEnd) return fail("GSUB FeatureList header truncated.", major, minor, lookupCount)
-        val featureCount = reader.u16(featureBase)
+        val featureCount = if (featureListRel == 0L) 0 else reader.u16(featureBase)
         if (featureBase + 2L + featureCount.toLong() * 6L > tableEnd) {
             return fail("GSUB FeatureList records exceed bounds.", major, minor, lookupCount, featureCount)
         }
@@ -714,7 +716,7 @@ object FontTableInspector {
         if (scriptBase + 2L > tableEnd) {
             return fail("GSUB ScriptList header truncated.", major, minor, lookupCount, featureCount, 0, featureTags)
         }
-        val scriptCount = reader.u16(scriptBase)
+        val scriptCount = if (scriptListRel == 0L) 0 else reader.u16(scriptBase)
         if (scriptBase + 2L + scriptCount.toLong() * 6L > tableEnd) {
             return fail("GSUB ScriptList records exceed bounds.", major, minor, lookupCount, featureCount, 0, featureTags)
         }

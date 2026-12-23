@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -31,13 +32,16 @@ internal object ZoomNavigationEdits {
 
     /**
      * The zoom node picker row: `Zoom card → 3 · Details`. The target slide shows by its name and
-     * position, never by its raw id (#180).
+     * position among the slides that play, as in the timeline, never by its raw id (#180). A skipped
+     * slide has no position.
      */
     fun zoomNodeLabel(doc: DeckDocument, node: NodeSpec): String {
         val target = node.zoom?.target
-        val index = doc.slides.indexOfFirst { it.id == target }
+        val slide = doc.slides.firstOrNull { it.id == target }
         val slideLabel = when {
-            index >= 0 -> TimelineDisplayNames.slideSegmentLabel(doc.slides[index], index)
+            slide != null && !slide.skipped ->
+                TimelineDisplayNames.slideSegmentLabel(slide, doc.slides.filterNot { it.skipped }.indexOf(slide))
+            slide != null -> DeckDisplayNames.slideName(slide) ?: TimelineDisplayNames.humanizeId(slide.id)
             target != null -> TimelineDisplayNames.humanizeId(target)
             else -> null
         }

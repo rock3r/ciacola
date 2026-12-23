@@ -76,6 +76,18 @@ class DocumentTimelineZoomNavigationTest {
     }
 
     @Test
+    fun `the zoom node picker numbers the target slide as the timeline does, without skipped slides`() {
+        fun labels(skipped: String): List<String> {
+            val doc = deck().let { d ->
+                d.copy(slides = d.slides.map { it.copy(title = if (it.id == "a1") "Shaders" else it.title, skipped = it.id == skipped) })
+            }
+            return ZoomNavigationEdits.zoomNodes(doc, doc.slides.first()).map { ZoomNavigationEdits.zoomNodeLabel(doc, it) }
+        }
+        assertEquals(listOf("To a → 2 · Shaders", "To b → Slide 3"), labels(skipped = "a2"))
+        assertEquals(listOf("To a → Shaders", "To b → Slide 3"), labels(skipped = "a1"), "a skipped slide has no number")
+    }
+
+    @Test
     fun `turning return off removes the reprise and the zoom out`() {
         val on = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
         val off = ZoomNavigationEdits.setReturnToHub(on, "hub", on = false)

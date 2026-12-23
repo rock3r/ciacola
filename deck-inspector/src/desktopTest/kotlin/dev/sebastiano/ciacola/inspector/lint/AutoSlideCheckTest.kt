@@ -120,6 +120,26 @@ class AutoSlideCheckTest {
     }
 
     @Test
+    fun checkingAMovedSlideKeepsTheIssuesOfTheOthers() = runBlocking {
+        val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store)
+        try {
+            controller.startFullDeckAudit(this, themeNames = listOf("dark"))
+            awaitThat("the whole deck is checked") { controller.auditScope == LintAuditScope.Deck && !controller.isAuditing }
+            assertTrue((0 until 3).all { controller.flagged("s$it-dim") }, "${controller.allIssues}")
+
+            // The first slide goes last, to the position where the last one was.
+            assertTrue(store.edit("Move slide") { it.copy(slides = it.slides.drop(1) + it.slides.first()) })
+            controller.lintSlideNow(2, listOf("dark"))
+
+            val positions = controller.allIssues.filter { it.nodeId?.endsWith("-dim") == true }.associate { it.nodeId to it.slideIndex }
+            assertEquals(mapOf<String?, Int>("s1-dim" to 0, "s2-dim" to 1, "s0-dim" to 2), positions)
+        } finally {
+            controller.close()
+        }
+    }
+
+    @Test
     fun theCheckRunsOffTheCallersThread() = runBlocking {
         val store = DeckDocumentStore(deck(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store)

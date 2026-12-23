@@ -153,7 +153,9 @@ class StudioVisualCritiqueController(
                 if (runId == currentRun && !closed) {
                     if (insights.level == InsightsLevel.All) {
                         insights.lintController.replaceVisualInsights(findings)
-                        state = VisualCritiqueRunState.Completed(findings.size, usedBrief)
+                        // Count what Issues shows: hidden findings and those of slides edited meanwhile are not there.
+                        val shown = insights.lintController.issues.count { it.source == DocumentLintSource.VisualInsight }
+                        state = VisualCritiqueRunState.Completed(shown, usedBrief)
                     } else {
                         state = VisualCritiqueRunState.Idle
                     }

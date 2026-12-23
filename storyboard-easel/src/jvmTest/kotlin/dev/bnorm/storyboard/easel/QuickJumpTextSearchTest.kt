@@ -26,6 +26,7 @@ import dev.bnorm.storyboard.easel.overview.OverviewSlideSearchText
 import dev.bnorm.storyboard.easel.overview.OverviewState
 import dev.bnorm.storyboard.easel.overview.filterOverviewSlideColumns
 import dev.bnorm.storyboard.easel.overview.overviewMatchSnippet
+import dev.bnorm.storyboard.easel.overview.overviewSlideLabel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -52,6 +53,13 @@ class QuickJumpTextSearchTest {
             9 -> OverviewSlideSearchText(body = "Nothing to see here")
             else -> null
         }
+    }
+
+    @Test
+    fun titleThatStartsWithTheSlideNumberKeepsItsWords() {
+        val titled: (Int) -> String? = { listOf("Slide 10", "Slide 2nd chance", "Slide 3 · Results", "Slide 4").getOrNull(it) }
+        val labels = state.columns.take(4).map { overviewSlideLabel(it, titled) }
+        assertEquals(listOf("Slide 10", "Slide 2nd chance", "Results", "Slide 4"), labels)
     }
 
     @Test

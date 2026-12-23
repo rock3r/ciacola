@@ -93,6 +93,21 @@ class IssuesPanelTest {
     }
 
     @Test
+    fun issuesFollowTheirSlideWhenItMoves() {
+        val moved = doc().let { it.copy(slides = it.slides.reversed()) }
+        val groups = groupLintIssuesBySlide(
+            listOf(
+                issue("before", "SCHEMA_X", 0, "intro", null, "SCHEMA_X", "slides[0].nodes: something is wrong"),
+                issue("after", "SCHEMA_X", 1, "intro", null, "SCHEMA_X", "slides[1].nodes: something is wrong"),
+                issue("deck", "SCHEMA_X", 0, "<deck>", null, "SCHEMA_X", "something is wrong"),
+            ),
+            moved,
+        )
+        assertEquals(listOf("<deck>" to 0, "intro" to 1), groups.map { it.slideId to it.slideIndex })
+        assertEquals("Slide 2 · \u201CWelcome\u201D · 2 issues", groups.last().headerText)
+    }
+
+    @Test
     fun notCheckedYetEmptyStateThenGroupedRowsWithShowAndFix() = runComposeUiTest {
         val store = DeckDocumentStore(doc(), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store)
