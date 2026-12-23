@@ -292,7 +292,8 @@ object LayerEffects {
         val scaleXOf: (Float) -> Float = { if (axis == "y") 1f else it }
         val scaleYOf: (Float) -> Float = { if (axis == "x") 1f else it }
         // `fadeWindow`: share of the build the fade takes (default all of it); small values make
-        // the object appear almost at once and then keep scaling.
+        // the object appear almost at once and then keep scaling. An exit mirrors it: the fade
+        // takes the last share of the build, after the object has scaled at full opacity.
         val fadeWindow = args.float("fadeWindow", 1f).coerceIn(0.01f, 1f)
 
         return when (kind) {
@@ -339,7 +340,8 @@ object LayerEffects {
                     } else {
                         CurveV2.EaseIn
                     }
-                    val alphaVal = if (fade) (1f - effectiveCurve.sample(p)).coerceIn(0f, 1f) else 1f
+                    val fadeP = ((p - (1f - fadeWindow)) / fadeWindow).coerceIn(0f, 1f)
+                    val alphaVal = if (fade) (1f - effectiveCurve.sample(fadeP)).coerceIn(0f, 1f) else 1f
                     val sp = if (p <= scaleDelay) 0f else ((p - scaleDelay) / (1f - scaleDelay)).coerceIn(0f, 1f)
                     val s = lerp(fromScale, toScale, effectiveCurve.sample(sp))
                     LayerState(

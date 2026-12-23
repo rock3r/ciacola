@@ -862,12 +862,13 @@ object MotionPresets {
     }
 
     /**
-     * Size of 1 em in px: the piece's font size when known, otherwise one line of the node's height
-     * (height / 1.2) for whole-node delivery, with `16 * density` as the last resort.
+     * Size of 1 em in px: the piece's font size when known, then the node's, otherwise one line of
+     * the node's height (height / 1.2) for whole-node delivery, with `16 * density` as the last resort.
      */
     internal fun emPx(context: EffectEvalContext): Float {
         val piece = context.piece
         if (piece.emPx > 0f) return piece.emPx
+        if (context.emPx > 0f) return context.emPx
         val lineGuess = context.nodeBounds.height / 1.2f
         return if (lineGuess.isFinite() && lineGuess > 1f) lineGuess else 16f * context.density
     }

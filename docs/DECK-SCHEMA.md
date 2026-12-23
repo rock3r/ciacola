@@ -758,8 +758,10 @@ are drawn by character, with every character on the build's own timing (no stagg
 `trackingBreathe` by paragraph is also drawn by character, and each character keeps its
 paragraph's timing.
 
-Channels and units (lengths are in em of the piece's font size; for whole-node delivery 1 em is one
-line of the node's height):
+Channels and units (lengths are in em of the piece's font size). For whole-node delivery 1 em is one
+line of the node's height. A whole text node without a height (a text box, or a frame without `h`)
+uses its font size. With `by: "child"`, a text child uses its own font size, and any other child
+uses the container's height:
 
 | Channel | Rest | Unit |
 |---|---|---|

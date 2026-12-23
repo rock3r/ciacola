@@ -114,6 +114,36 @@ class StyleGuideLibraryTest {
     }
 
     @Test
+    fun `guides whose names differ only in non-Latin letters are kept apart`() = withTempDir { root ->
+        val library = StyleGuideLibrary(root.resolve("style-guides"))
+        val talk = root.resolve("\u767A\u8868.md").also { Files.writeString(it, "# First guide") }
+        val lecture = root.resolve("\u8B1B\u6F14.md").also { Files.writeString(it, "# Second guide") }
+        val first = library.import(talk)
+        val second = library.import(lecture)
+        assertEquals(setOf("First guide", "Second guide"), library.list().filter { it.kind == StyleGuideKind.Imported }.map { it.name }.toSet())
+        assertEquals("First guide", library.find(first.id)?.name)
+        assertEquals(second.id, library.selectedId())
+
+        Files.writeString(talk, "# First guide, revised")
+        assertEquals(first.id, library.import(talk).id, "The same name still replaces its earlier import")
+        assertEquals("First guide, revised", library.selected().name)
+        assertEquals(3, library.list().size)
+    }
+
+    @Test
+    fun `a byte order mark does not hide the guide's title`() = withTempDir { root ->
+        val dir = root.resolve("style-guides")
+        val library = StyleGuideLibrary(dir)
+        val source = root.resolve("notes.md").also { Files.writeString(it, "\uFEFF# Dana's style\n\n# Second part\n") }
+        assertEquals("Dana's style", library.import(source).name)
+        assertEquals("Dana's style", library.resolve(source.toString()).name)
+
+        // A guide imported before the mark was dropped still has it on disk.
+        Files.writeString(dir.resolve("older.md"), "\uFEFF# Older style")
+        assertEquals("Older style", library.find("older")?.name)
+    }
+
+    @Test
     fun `imports reject files that are not usable Markdown guides`() = withTempDir { root ->
         val library = StyleGuideLibrary(root.resolve("style-guides"))
         val text = root.resolve("guide.txt").also { Files.writeString(it, "# Guide") }
