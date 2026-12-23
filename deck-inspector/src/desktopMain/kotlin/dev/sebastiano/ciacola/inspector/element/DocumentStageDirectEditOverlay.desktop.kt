@@ -833,12 +833,15 @@ private fun StageSelectionChrome(
     // Drawn rects place the outline, handles and hit boxes; layout rects (the authored frame) feed
     // the W × H readout and the resize math. Each is (drawn, layout), or `null` before the node is placed.
     fun chromeRectsOf(node: NodeSpec): Pair<Rect, Rect>? {
+        val ops = DocumentElementArrangeOps
         var r = nodeRect(node) ?: return null
         var layout = layoutRect(node) ?: r
         if (node.id == controller.resizePreviewNodeId) {
             controller.resizePreviewFrame?.let { f ->
-                val x = (f.x ?: layout.left.toDouble()).toFloat()
-                val y = (f.y ?: layout.top.toDouble()).toFloat()
+                // A node its container still places is where the stage measures it, not where the resize started.
+                val placed = slide?.let { ops.findAncestorChain(it.nodes, node.id) }?.let { ops.isPlacedFromFrame(node, it) } ?: true
+                val x = (f.x?.takeIf { placed } ?: layout.left.toDouble()).toFloat()
+                val y = (f.y?.takeIf { placed } ?: layout.top.toDouble()).toFloat()
                 layout = Rect(x, y, x + (f.w ?: layout.width.toDouble()).toFloat(), y + (f.h ?: layout.height.toDouble()).toFloat())
                 r = drawnRect(node, layout) ?: layout
             }

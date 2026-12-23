@@ -76,17 +76,20 @@ internal class RotateDragTracker(private val pivot: Offset, start: Offset) {
  *
  * With [snapToSteps] (Shift held), a single node lands on a multiple of [ROTATE_SNAP_STEP_DEGREES].
  * For several nodes the turn itself snaps, so every node keeps its angle relative to the others.
+ *
+ * The nodes of [mirrored] sit in mirrored containers, which draw their turn the other way round.
  */
 internal fun rotatedAngles(
     startDegrees: Map<String, Double>,
     turnedDegrees: Double,
     snapToSteps: Boolean,
+    mirrored: Set<String> = emptySet(),
 ): Map<String, Double> {
     fun step(value: Double) = round(value / ROTATE_SNAP_STEP_DEGREES) * ROTATE_SNAP_STEP_DEGREES
     val single = startDegrees.size == 1
     val turn = if (snapToSteps && !single) step(turnedDegrees) else turnedDegrees
-    return startDegrees.mapValues { (_, start) ->
-        val raw = start + turn
+    return startDegrees.mapValues { (id, start) ->
+        val raw = if (id in mirrored) start - turn else start + turn
         snapHalfUnit(if (snapToSteps && single) step(raw) else raw)
     }
 }
@@ -138,6 +141,10 @@ internal class StageRotateDrag(
 ) {
     private val tracker = RotateDragTracker(pivot, start)
 
+    private val mirrored: Set<String> = controller.activeSlide().let { slide ->
+        startDegrees.keys.filterTo(HashSet()) { ContainerSpace.of(slide, controller.activeBeat, it).mirrors }
+    }
+
     /** Opens the undo step. Returns `false` when nothing can rotate. */
     fun begin(): Boolean {
         if (startDegrees.isEmpty() || controller.store.isReadOnly) return false
@@ -149,13 +156,14 @@ internal class StageRotateDrag(
     /** Turns the nodes to follow [pointer] (overlay px). [snapToSteps] is Shift. */
     fun update(pointer: Offset, snapToSteps: Boolean) {
         val turned = tracker.moveTo(pointer)
-        val angles = rotatedAngles(startDegrees, turned, snapToSteps)
+        val angles = rotatedAngles(startDegrees, turned, snapToSteps, mirrored)
         state?.pointer = pointer
         state?.readout = if (angles.size == 1) {
             formatRotationReadout(angles.values.single())
         } else {
             val first = startDegrees.entries.first()
-            formatRotationReadout(angles.getValue(first.key) - first.value, signed = true)
+            val turn = angles.getValue(first.key) - first.value
+            formatRotationReadout(if (first.key in mirrored) -turn else turn, signed = true)
         }
         controller.applyPatchesToNodes(
             label = ROTATE_UNDO_LABEL,

@@ -513,12 +513,13 @@ class DocumentElementInspectorController(
         useActiveGesture: Boolean = false,
         allBeats: Boolean = false,
         nodeId: String? = null,
+        snap: (Double) -> Double = ::snapHalfUnit,
     ): Boolean {
         val framePatch = buildJsonObject {
-            x?.let { put("x", snapHalfUnit(it)) }
-            y?.let { put("y", snapHalfUnit(it)) }
-            w?.let { put("w", snapHalfUnit(it).coerceAtLeast(1.0)) }
-            h?.let { put("h", snapHalfUnit(it).coerceAtLeast(1.0)) }
+            x?.let { put("x", snap(it)) }
+            y?.let { put("y", snap(it)) }
+            w?.let { put("w", snap(it).coerceAtLeast(1.0)) }
+            h?.let { put("h", snap(it).coerceAtLeast(1.0)) }
         }
         if (framePatch.isEmpty()) return false
         val patch = buildJsonObject { put("frame", framePatch) }
@@ -820,6 +821,8 @@ class DocumentElementInspectorController(
 
     /** Whether the node being resized is a direct child of a `row` or `column` flow container. */
     private var resizeIsFlowChild: Boolean = false
+    private var resizeSpace = ContainerSpace(null)
+    private var groupResize: StageGroupResize? = null
 
     /** Begins an interactive 8-handle resize transaction (`store.begin`/`update`/`commit`, 1 undo step). */
     fun beginResizeGesture(nodeId: String, initialFrame: FrameSpec): Boolean {
@@ -829,20 +832,22 @@ class DocumentElementInspectorController(
         resizePreviewNodeId = nodeId
         resizePreviewFrame = initialFrame
         resizeStartFrame = initialFrame
+        resizeSpace = ContainerSpace.of(activeSlide(), activeBeat, nodeId)
         resizeParentOrigin = DocumentElementArrangeOps.parentContentStageOrigin(this, nodeId)
         resizeIsFlowChild = DocumentElementArrangeOps.isFlowChild(this, nodeId)
         return true
     }
 
-    /** Updates the active resize transaction snapped to `0.5` stage units so stage content reflows live. */
+    /** Updates the active resize transaction, snapped with [ContainerSpace.snap], so stage content reflows live. */
     fun updateResizeGesture(nodeId: String, nextFrame: FrameSpec): Boolean {
         val isFlow = resizeIsFlowChild
         val start = resizeStartFrame
+        val space = resizeSpace
         val snapped = FrameSpec(
-            x = if (isFlow) start?.x else nextFrame.x?.let(::snapHalfUnit),
-            y = if (isFlow) start?.y else nextFrame.y?.let(::snapHalfUnit),
-            w = nextFrame.w?.let { snapHalfUnit(it).coerceAtLeast(16.0) },
-            h = nextFrame.h?.let { snapHalfUnit(it).coerceAtLeast(16.0) },
+            x = if (isFlow) start?.x else nextFrame.x?.let(space::snap),
+            y = if (isFlow) start?.y else nextFrame.y?.let(space::snap),
+            w = nextFrame.w?.let { space.snap(it).coerceAtLeast(16.0) },
+            h = nextFrame.h?.let { space.snap(it).coerceAtLeast(16.0) },
         )
         resizePreviewNodeId = nodeId
         resizePreviewFrame = snapped
@@ -863,16 +868,11 @@ class DocumentElementInspectorController(
             )
             val localSx = sx - parentOrigin.x
             val localSy = sy - parentOrigin.y
-            val startLocalRect = Rect(
-                localSx.toFloat(),
-                localSy.toFloat(),
-                (localSx + sw).toFloat(),
-                (localSy + sh).toFloat(),
-            )
+            val startLocalRect = Rect(localSx.toFloat(), localSy.toFloat(), (localSx + sw).toFloat(), (localSy + sh).toFloat())
             val beat = activeBeat
             return applyMutation("Resize ${displayNameOf(nodeId)}", useActiveGesture = true) { doc ->
                 DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) {
-                    DocumentElementArrangeOps.offsetFrameAcrossAllBuilds(it, delta, startLocalRect, activeBeat = beat)
+                    DocumentElementArrangeOps.offsetFrameAcrossAllBuilds(it, delta, startLocalRect, activeBeat = beat, snap = space::snap)
                 }
             }
         }
@@ -883,6 +883,7 @@ class DocumentElementInspectorController(
             h = snapped.h,
             useActiveGesture = true,
             nodeId = nodeId,
+            snap = space::snap,
         )
     }
 
@@ -896,12 +897,7 @@ class DocumentElementInspectorController(
     }
 
     fun cancelResizeGesture() {
-        resizePreviewNodeId = null
-        resizePreviewFrame = null
-        resizeStartFrame = null
-        resizeParentOrigin = Offset.Zero
-        resizeIsFlowChild = false
-        cancelGesture()
+        cancelGesture() // It also ends the resize preview.
     }
 
     /** Plain display name for undo labels (`Move “Hello stage world”`), never the raw node id. */
@@ -913,13 +909,15 @@ class DocumentElementInspectorController(
     /** Begins a proportional resize of the whole multi-selection from its union handles (1 undo step). */
     fun beginGroupResizeGesture(nodeCount: Int): Boolean {
         if (store.isReadOnly || nodeCount < 2) return false
+        groupResize = null
         return beginGesture("Resize $nodeCount elements")
     }
 
     /** Resizes every node in [startRects] proportionally so their union becomes [nextUnion]. */
     fun updateGroupResizeGesture(startUnion: Rect, nextUnion: Rect, startRects: Map<String, Rect>): Boolean {
         groupResizeIds = startRects.keys
-        return DocumentElementArrangeOps.resizeGroupTo(this, startUnion, nextUnion, startRects)
+        val group = groupResize ?: StageGroupResize(this, startRects).also { groupResize = it }
+        return DocumentElementArrangeOps.resizeGroupTo(this, startUnion, nextUnion, group)
     }
 
     /** Ends a group resize: [commit] keeps it as one undo step, otherwise it is rolled back. */

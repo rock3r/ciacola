@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
@@ -104,6 +105,9 @@ private val StageResizeHandle.verticalSign: Int
  *
  * A side that starts below its minimum (a divider or a horizontal line, 4 units tall) stays as it is
  * until the drag takes it past the minimum, so a drag along the line does not make it thicker.
+ *
+ * [snap] rounds the frame: to half units, or finer inside a scaled or rotated container, where a half
+ * unit of the drawn frame is no half unit of the authored one (see [ContainerSpace.snap]).
  */
 internal fun computeResizedFrame(
     handle: StageResizeHandle,
@@ -115,6 +119,7 @@ internal fun computeResizedFrame(
     minHeightForWidth: ((Double) -> Double)? = null,
     symmetric: Boolean = false,
     widthOnly: Boolean = false,
+    snap: (Double) -> Double = ::snapHalfUnit,
 ): FrameSpec {
     val origX = startFrame.x ?: 0.0
     val origY = startFrame.y ?: 0.0
@@ -134,21 +139,21 @@ internal fun computeResizedFrame(
     when {
         sx == 0 || keepsThinW -> Unit
         symmetric -> {
-            nextW = snapHalfUnit((origW + 2.0 * sx * deltaStageX).coerceAtLeast(minWidth))
+            nextW = snap((origW + 2.0 * sx * deltaStageX).coerceAtLeast(minWidth))
             nextX = origX + (origW - nextW) / 2.0
         }
-        sx > 0 -> nextW = snapHalfUnit((origW + deltaStageX).coerceAtLeast(minWidth))
+        sx > 0 -> nextW = snap((origW + deltaStageX).coerceAtLeast(minWidth))
         else -> {
-            val proposedX = snapHalfUnit(origX + deltaStageX)
+            val proposedX = snap(origX + deltaStageX)
             val clampedX = proposedX.coerceAtMost(origRight - minWidth)
             nextX = clampedX
-            nextW = snapHalfUnit((origRight - clampedX).coerceAtLeast(minWidth))
+            nextW = snap((origRight - clampedX).coerceAtLeast(minWidth))
         }
     }
 
     if (widthOnly) {
-        val width = if (keepsThinW) origW else snapHalfUnit(nextW).coerceAtLeast(minWidth)
-        return FrameSpec(x = snapHalfUnit(nextX), y = startFrame.y, w = width, h = null)
+        val width = if (keepsThinW) origW else snap(nextW).coerceAtLeast(minWidth)
+        return FrameSpec(x = snap(nextX), y = startFrame.y, w = width, h = null)
     }
 
     val textHeight = minHeightForWidth?.invoke(nextW) ?: 0.0
@@ -161,23 +166,23 @@ internal fun computeResizedFrame(
         keepsThinH -> Unit
         sy == 0 -> nextH = nextH.coerceAtLeast(floorH)
         symmetric -> {
-            nextH = snapHalfUnit((origH + 2.0 * sy * deltaStageY).coerceAtLeast(floorH))
+            nextH = snap((origH + 2.0 * sy * deltaStageY).coerceAtLeast(floorH))
             nextY = origY + (origH - nextH) / 2.0
         }
-        sy > 0 -> nextH = snapHalfUnit((origH + deltaStageY).coerceAtLeast(floorH))
+        sy > 0 -> nextH = snap((origH + deltaStageY).coerceAtLeast(floorH))
         else -> {
-            val proposedY = snapHalfUnit(origY + deltaStageY)
+            val proposedY = snap(origY + deltaStageY)
             val clampedY = proposedY.coerceAtMost(origBottom - floorH)
             nextY = clampedY
-            nextH = snapHalfUnit((origBottom - clampedY).coerceAtLeast(floorH))
+            nextH = snap((origBottom - clampedY).coerceAtLeast(floorH))
         }
     }
 
     return FrameSpec(
-        x = snapHalfUnit(nextX),
-        y = snapHalfUnit(nextY),
-        w = if (keepsThinW) origW else snapHalfUnit(nextW).coerceAtLeast(minWidth),
-        h = if (keepsThinH) origH else snapHalfUnit(nextH).coerceAtLeast(floorH),
+        x = snap(nextX),
+        y = snap(nextY),
+        w = if (keepsThinW) origW else snap(nextW).coerceAtLeast(minWidth),
+        h = if (keepsThinH) origH else snap(nextH).coerceAtLeast(floorH),
     )
 }
 
@@ -413,9 +418,17 @@ internal fun StageSelectionHandlesOverlay(
                             // Multi-selection: resize the union proportionally (one undo step).
                             val group = latestGroup?.takeIf { it.size > 1 }
                             // A turned node resizes along its own axes, from its authored frame.
-                            val turned = latestTurned.takeIf { group == null }
+                            // A node its container places has no such frame: its box is worked out from what the stage measured.
+                            val measured = controller.measuredResizeBox(nodeId)
+                            val turned = latestTurned.takeIf { group == null }?.let { frame ->
+                                measured?.let { StageTurnedFrame(frame.quad, it.layout, it::turnedQuad) } ?: frame
+                            }
                             // Drawn bounds to authored frame; a text box's frame has no height to map.
-                            val toLayout = latestDrawnToLayout.takeIf { group == null }
+                            val toLayout: ((Rect) -> Rect)? = if (measured != null) {
+                                { drawn -> NodeDrawTransform.layoutForDrawn(measured::drawnBounds, measured.layout, drawn) }
+                            } else {
+                                latestDrawnToLayout.takeIf { group == null }
+                            }
                             fun layoutFrameOf(drawn: FrameSpec): FrameSpec {
                                 val map = toLayout ?: return drawn
                                 val r = map(drawn.copy(h = drawn.h ?: startFrame.h).toRect())
@@ -428,6 +441,11 @@ internal fun StageSelectionHandlesOverlay(
                             val startLayout = layoutFrameOf(startFrame)
                             // The text floor is measured on the authored frame, then drawn at the node's scale.
                             val drawnPerLayoutY = ((startFrame.h ?: 0.0) / (startLayout.h ?: 0.0)).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+                            val drawnPerLayoutX = ((startFrame.w ?: 0.0) / (startLayout.w ?: 0.0)).takeIf { it.isFinite() && it > 0.0 } ?: 1.0
+                            // No smaller than what the controller writes: it would widen the frame again and move the edge that must stay put.
+                            val minDrawnW = maxOf(24.0, LEAST_WRITTEN_SIZE * drawnPerLayoutX)
+                            val minDrawnH = maxOf(24.0, LEAST_WRITTEN_SIZE * drawnPerLayoutY)
+                            val space = ContainerSpace.of(controller.activeSlide(), controller.activeBeat, nodeId)
                             val textFloor = latestTextFloor?.let { floor ->
                                 if (toLayout == null) {
                                     floor
@@ -472,7 +490,8 @@ internal fun StageSelectionHandlesOverlay(
                                     if (!dragged) {
                                         dragged = true
                                         gestureOpen = if (isStageRotateModifierDown(event.keyboardModifiers)) {
-                                            val ids = group?.keys ?: setOf(nodeId)
+                                            // A selected node inside a selected container turns with it, and only once.
+                                            val ids = DocumentElementArrangeOps.topMostIds(controller.activeSlide(), group?.keys ?: setOf(nodeId))
                                             val drag = StageRotateDrag(controller, latestRotateState, pivot, startPointer, controller.resolvedRotations(ids))
                                             rotateDrag = drag
                                             drag.begin().also { open ->
@@ -519,6 +538,7 @@ internal fun StageSelectionHandlesOverlay(
                                             minHeightForWidth = latestTextFloor,
                                             symmetric = symmetric,
                                             widthOnly = latestIsTextBox,
+                                            snap = space::snap,
                                         )?.let { controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(it, turned.layout.toFrameSpec())) }
                                     }
                                     continue
@@ -538,9 +558,12 @@ internal fun StageSelectionHandlesOverlay(
                                         startFrame,
                                         accumStageX + snap.x,
                                         accumStageY + snap.y,
+                                        minWidth = minDrawnW,
+                                        minHeight = minDrawnH,
                                         minHeightForWidth = if (group == null) textFloor else null,
                                         symmetric = symmetric,
                                         widthOnly = widthOnly,
+                                        snap = space::snap,
                                     )
                                     // A text box's frame has no height; its guides use the height it renders at.
                                     val guideRect = if (widthOnly) next.copy(h = startFrame.h).toRect() else next.toRect()

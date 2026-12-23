@@ -798,24 +798,27 @@ object DocumentElementArrangeOps {
     /**
      * Proportional frames for every node when the multi-selection union [startUnion] is resized to
      * [nextUnion] from its outside handles: each node keeps its relative position and size inside
-     * the union. Values snap to half stage units.
+     * the union. Values snap with [snap], to half stage units by default.
      *
      * The union is the bounds the nodes draw at, and [startRects] are their layout boxes. With
-     * [drawnOf] (a node's drawn bounds for a layout box), each node's drawn box is resized inside
-     * the union and then mapped back to a layout box, as a single-node resize does. Without it the
-     * layout boxes are resized directly, which is right only when nothing has its own transform.
+     * [drawnOf] (a node's drawn bounds at the start) and [layoutFor] (the layout box for new drawn
+     * bounds), each node's drawn box is resized inside the union and then mapped back to a layout
+     * box, as a single-node resize does. Without them the layout boxes are resized directly, which
+     * is right only when nothing has a transform.
      */
     fun groupResizeFrames(
         startUnion: Rect,
         nextUnion: Rect,
         startRects: Map<String, Rect>,
-        drawnOf: ((String, Rect) -> Rect?)? = null,
+        snap: (Double) -> Double = ::snapHalfUnit,
+        drawnOf: (String) -> Rect = { startRects.getValue(it) },
+        layoutFor: (Rect) -> Rect = { it },
     ): Map<String, FrameSpec> {
         if (startUnion.width <= 0f || startUnion.height <= 0f) return emptyMap()
         val sx = nextUnion.width.toDouble() / startUnion.width
         val sy = nextUnion.height.toDouble() / startUnion.height
-        return startRects.mapValues { (id, layout) ->
-            val drawn = drawnOf?.invoke(id, layout) ?: layout
+        return startRects.mapValues { (id, _) ->
+            val drawn = drawnOf(id)
             val nl = nextUnion.left + (drawn.left - startUnion.left) * sx
             val nt = nextUnion.top + (drawn.top - startUnion.top) * sy
             // A node never gets smaller than 16 units, or than it is when it starts thinner (a divider).
@@ -825,31 +828,26 @@ object DocumentElementArrangeOps {
                 (nl + (drawn.width * sx).coerceAtLeast(minOf(16.0, drawn.width.toDouble()))).toFloat(),
                 (nt + (drawn.height * sy).coerceAtLeast(minOf(16.0, drawn.height.toDouble()))).toFloat(),
             )
-            val next = if (drawn == layout || drawnOf == null) {
-                nextDrawn
-            } else {
-                NodeDrawTransform.layoutForDrawn({ drawnOf(id, it) ?: it }, layout, nextDrawn)
-            }
+            val next = layoutFor(nextDrawn)
             FrameSpec(
-                x = snapHalfUnit(next.left.toDouble()),
-                y = snapHalfUnit(next.top.toDouble()),
-                w = snapHalfUnit(next.width.toDouble().coerceAtLeast(1.0)),
-                h = snapHalfUnit(next.height.toDouble().coerceAtLeast(1.0)),
+                x = snap(next.left.toDouble()),
+                y = snap(next.top.toDouble()),
+                w = snap(next.width.toDouble().coerceAtLeast(1.0)),
+                h = snap(next.height.toDouble().coerceAtLeast(1.0)),
             )
         }
     }
 
-    /** Applies [groupResizeFrames] inside the controller's active gesture transaction. */
-    fun resizeGroupTo(
+    /** Applies the frames of [group] inside the controller's active gesture transaction. */
+    internal fun resizeGroupTo(
         controller: DocumentElementInspectorController,
         startUnion: Rect,
         nextUnion: Rect,
-        startRects: Map<String, Rect>,
+        group: StageGroupResize,
     ): Boolean {
         // The union handles sit on the drawn bounds: resize what each node draws, then map it back.
-        val frames = groupResizeFrames(startUnion, nextUnion, startRects) { id, layout ->
-            nodeDrawnStageBounds(controller, id, layoutOverride = layout)
-        }
+        val frames = group.frames(startUnion, nextUnion)
+        val startRects = group.startLayouts
         if (frames.isEmpty()) return false
         val label = "Resize ${frames.size} elements"
         val baseDocument = controller.activeGestureStartDocument() ?: controller.store.document
@@ -892,7 +890,7 @@ object DocumentElementArrangeOps {
                         dh = if (id in textBoxes) 0.0 else (f.h ?: 0.0) - start.height,
                     )
                     DocumentThemeResolver.updateNodeInSlide(acc, slide.id, id) {
-                        offsetFrameAcrossAllBuilds(it, delta, startLocal, activeBeat = activeBeat)
+                        offsetFrameAcrossAllBuilds(it, delta, startLocal, activeBeat = activeBeat, snap = group.snapFor(id))
                     }
                 }
             }
@@ -903,13 +901,14 @@ object DocumentElementArrangeOps {
             val postParentX = preParentOrigin.x + ancShift.x
             val postParentY = preParentOrigin.y + ancShift.y
             val isFlow = id in flowChildren
+            val snap = group.snapFor(id)
             buildJsonObject {
                 put(
                     "frame",
                     buildJsonObject {
                         if (!isFlow) {
-                            put("x", snapHalfUnit((f.x ?: 0.0) - postParentX))
-                            put("y", snapHalfUnit((f.y ?: 0.0) - postParentY))
+                            put("x", snap((f.x ?: 0.0) - postParentX))
+                            put("y", snap((f.y ?: 0.0) - postParentY))
                         }
                         put("w", f.w ?: DEFAULT_W)
                         if (id !in textBoxes) put("h", f.h ?: DEFAULT_H)
