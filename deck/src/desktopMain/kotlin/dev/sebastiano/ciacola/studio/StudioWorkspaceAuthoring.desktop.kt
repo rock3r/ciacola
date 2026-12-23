@@ -18,6 +18,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
+import dev.sebastiano.ciacola.inspector.element.isDragOpen
 import dev.sebastiano.ciacola.inspector.element.pruneMissingSelection
 import dev.sebastiano.ciacola.inspector.element.saveInlineTextEdit
 import dev.sebastiano.ciacola.timeline.requestAddTransition
@@ -460,7 +461,10 @@ fun StudioWorkspaceSyncEffects(
 
     LaunchedEffect(activeSlideId, activeBeatIndex, pauseTimelineSync) {
         if (!pauseTimelineSync && activeSlideId != null) {
-            workspace.elementController.selectLocation(activeSlideId, activeBeatIndex)
+            val elements = workspace.elementController
+            // A drag saves to the build it began on, so a new build of the same slide waits for its end.
+            if (elements.activeSlideId == activeSlideId) snapshotFlow { elements.isDragOpen }.first { open -> !open }
+            elements.selectLocation(activeSlideId, activeBeatIndex)
         }
     }
 
