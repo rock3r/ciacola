@@ -255,8 +255,12 @@ fun DocumentStageDirectEditOverlay(
             // Stage-unit deltas → overlay pixels: the same `safeScale` the selection chrome uses,
             // so the dragged node and its outline/handles never detach when `stageScale != 1`.
             // Only translate top-most moving nodes so descendants inside a moving container are not shifted twice.
-            val offset = stageDragPreviewOffset(activeDragDx, activeDragDy, safeScale, density.density)
-            for (id in DocumentElementArrangeOps.topMostIds(slide, movingIds)) stageDragPreview.set(id, offset)
+            // The renderer adds the offset inside the node's containers, so it is taken back through their scale and rotation.
+            val drawn = Offset(activeDragDx.toFloat(), activeDragDy.toFloat())
+            for (id in DocumentElementArrangeOps.topMostIds(slide, movingIds)) {
+                val move = ContainerSpace.of(slide, controller.activeBeat, id).toFrame(drawn)
+                stageDragPreview.set(id, stageDragPreviewOffset(move.x.toDouble(), move.y.toDouble(), safeScale, density.density))
+            }
         }
     }
 
@@ -343,7 +347,7 @@ fun DocumentStageDirectEditOverlay(
             val layout = nodeStageBounds(n) ?: return@let null
             val drawn = nodeDrawnBounds(n) ?: layout
             // Measured from the top of the drawn bounds, which is what the drag moves.
-            textBaselineOffsets(controller, n, layout)?.let { BaselineOffsets(it.first + layout.top - drawn.top, it.last + layout.top - drawn.top) }
+            stageTextBaselines(controller, n, layout)?.let { BaselineOffsets(it.first - drawn.top, it.last - drawn.top) }
         }
     }
 
@@ -843,7 +847,7 @@ private fun StageSelectionChrome(
             val moveX = controller.dragPreviewDeltaX.toFloat()
             val moveY = controller.dragPreviewDeltaY.toFloat()
             r = r.translate(moveX, moveY)
-            layout = layout.translate(moveX, moveY)
+            layout = layout.translate(controller.layoutMoveOf(node.id, Offset(moveX, moveY)))
         }
         return r to layout
     }

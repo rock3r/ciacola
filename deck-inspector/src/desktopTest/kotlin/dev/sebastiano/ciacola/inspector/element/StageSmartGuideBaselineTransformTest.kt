@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.element
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -88,5 +89,26 @@ class StageSmartGuideBaselineTransformTest {
     fun rotatedTextHasNoBaseline() {
         val tilted = heading.copy(rotation = 12.0)
         assertNull(textBaselineOffsets(controller(tilted), tilted, frameRect(tilted)))
+    }
+
+    @Test
+    fun textInAScaledContainerSnapsByTheBaselineTheContainerDraws() {
+        val label = NodeSpec(
+            id = "label",
+            frame = FrameSpec(x = 100.0, y = 50.0, w = 200.0, h = 80.0),
+            text = TextPayload(value = RichTextValue.Plain("Label"), size = 40.0),
+        )
+        val stack = NodeSpec(
+            id = "stack",
+            frame = FrameSpec(x = 200.0, y = 100.0, w = 400.0, h = 200.0),
+            scale = ScaleValue.Uniform(2.0),
+            origin = Vec2(0.0, 0.0),
+            stack = ContainerPayload(children = listOf(label)),
+        )
+        // Laid out at (300, 150), its baseline is 40 lower, at 190. The stack doubles it about 100: 280.
+        val layout = Rect(300f, 150f, 500f, 230f)
+        assertEquals(BaselineOffsets(280f, 280f), stageTextBaselines(controller(stack), label, layout))
+        assertEquals(BaselineOffsets(190f, 190f), stageTextBaselines(controller(stack.copy(scale = null)), label, layout))
+        assertNull(stageTextBaselines(controller(stack.copy(rotation = 30.0)), label, layout), "a turned container leaves no level baseline")
     }
 }
