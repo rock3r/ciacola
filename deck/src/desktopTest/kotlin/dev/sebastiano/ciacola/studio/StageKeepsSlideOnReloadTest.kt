@@ -1,0 +1,461 @@
+package dev.sebastiano.ciacola.studio
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.AdvanceDirection
+import dev.bnorm.storyboard.ContentDecorator
+import dev.bnorm.storyboard.Storyboard
+import dev.bnorm.storyboard.easel.Animatic
+import dev.bnorm.storyboard.easel.Easel
+import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.DocSegment
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.LocalDeckClock
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
+import dev.sebastiano.ciacola.document.StudioSessionState
+import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.deckSpecimens
+import dev.sebastiano.ciacola.document.rememberDocumentAnimatic
+import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
+import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.document.render.rememberDocumentStoryboard
+import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
+import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.presenter.PresenterController
+import dev.sebastiano.ciacola.presenter.PresenterDashboard
+import dev.sebastiano.ciacola.rememberMainPresenterWindow
+import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
+import dev.sebastiano.ciacola.theme.DeckThemePreset
+import dev.sebastiano.ciacola.timeline.DocumentTimelineController
+import dev.sebastiano.ciacola.timeline.DocumentTimelineWindow
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertSame
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/**
+ * Another program changes the deck file while a slide is on stage. The stage stays on that slide,
+ * found by its id, and no other slide is composed on the way.
+ */
+@OptIn(ExperimentalTestApi::class)
+class StageKeepsSlideOnReloadTest {
+
+    /** The slides whose content was composed, and those the stage said it was on, in order. */
+    private val composed = mutableListOf<String>()
+    private val onStage = mutableListOf<String>()
+
+    /** What Studio's root saw as the slide on stage, each time it composed. */
+    private val presented = mutableListOf<String?>()
+
+    /** The slides the Presenter window previewed as current and as next, titled its notes with, and would edit notes of. */
+    private val previewed = mutableListOf<String>()
+    private val previewedNext = mutableListOf<String>()
+    private val presenterNotes = mutableListOf<String>()
+    private val presenterTargets = mutableListOf<String?>()
+    private lateinit var presenter: PresenterController
+    private lateinit var animatic: Animatic
+    private lateinit var scope: CoroutineScope
+    private lateinit var workspace: StudioWorkspaceController
+
+    private fun slide(id: String, beats: Int = 3) = SlideSpec(
+        id = id,
+        title = "Title $id",
+        transition = TransitionSpec(type = TransitionType.Dissolve, durationMs = 600),
+        beats = List(beats) { BeatSpec(notes = "Notes of $id") },
+        nodes = listOf(
+            NodeSpec(
+                id = "$id-text",
+                frame = FrameSpec(100.0, 100.0, 1600.0, 300.0),
+                text = TextPayload(value = RichTextValue.Plain("Text of $id")),
+            ),
+            NodeSpec(
+                id = "$id-probe",
+                frame = FrameSpec(100.0, 500.0, 400.0, 100.0),
+                specimen = SpecimenPayload(ref = "probe.$id"),
+            ),
+        ),
+    )
+
+    private val slides = listOf(slide("a"), slide("b"), slide("c"), slide("d"))
+
+    /** One specimen for each slide a test can show. It records that its slide was composed. */
+    private val probes = probes(composed)
+    private val previewProbes = probes(previewed)
+    private val nextProbes = probes(previewedNext)
+
+    private fun probes(record: MutableList<String>) = deckSpecimens {
+        for (id in listOf("a", "b", "c", "d", "new")) {
+            specimen("probe.$id") { content { record += id } }
+        }
+    }
+
+    private val recordStage = ContentDecorator { content ->
+        when (val segment = LocalDeckClock.current?.segment) {
+            is DocSegment.Rest -> onStage += segment.slideId
+            is DocSegment.AtStart -> onStage += segment.slideId
+            is DocSegment.Entrance -> onStage += segment.slideId
+            is DocSegment.Beat -> onStage += segment.slideId
+            is DocSegment.Cross -> onStage += listOf(segment.fromSlideId, segment.toSlideId)
+            null -> Unit
+        }
+        content()
+    }
+
+    /** Composes the parts of Studio's root that decide which slide is on stage and what is selected. */
+    private fun ComposeUiTest.showStudio(
+        slides: List<SlideSpec> = this@StageKeepsSlideOnReloadTest.slides,
+        mode: StudioMode = StudioMode.Edit,
+        session: DeckSessionNavigationController? = null,
+        withPresenter: Boolean = false,
+    ): DeckDocumentStore {
+        val store = DeckDocumentStore(DeckDocument(id = "reload", title = "Reload", slides = slides), initialLoad = DeckLoadState.Loaded)
+        val lintController = DocumentDeckLintController(store = store, specimens = DeckSpecimenRegistry.Empty)
+        mainClock.autoAdvance = false
+        setContent {
+            scope = rememberCoroutineScope()
+            workspace = remember {
+                StudioWorkspaceController(
+                    store = store,
+                    timelineController = DocumentTimelineController(store = store),
+                    elementController = DocumentElementInspectorController(store = store),
+                    themeController = DocumentThemeInspectorController(store = store),
+                    lintController = lintController,
+                )
+            }
+            val document = store.document
+            val storyboard = rememberDocumentStoryboard(
+                session = remember { RenderSession.forPresent(store = store, freeClockMillis = { 0L }) },
+                config = remember { DocumentRenderConfig(specimens = probes, stageDecorator = recordStage) },
+            )
+            animatic = rememberDocumentAnimatic(storyboard, document)
+            if (session != null) {
+                DeckSessionNavigationEffect(session, animatic, document, document.id, restoreOnEnter = true)
+            }
+            TimelineAnimaticSyncEffects(
+                timelineController = workspace.timelineController,
+                animatic = animatic,
+                appScope = scope,
+                paused = workspace.isTimelineBackgroundSyncPaused,
+                pendingSlideJump = workspace.pendingSlideJump,
+            )
+            val shown = remember(document) { document.slides.filterNot { it.skipped } }
+            PresentedLocationScope(animatic) { sceneIndex, beatIndex ->
+                val slideId = shown.getOrNull(sceneIndex)?.id
+                presented += slideId
+                StudioWorkspaceSyncEffects(workspace, slideId, beatIndex, animatic, sceneIndex, scope)
+            }
+            Box(Modifier.size(960.dp, 540.dp)) { Easel(animatic) }
+            if (withPresenter) Presenter(store)
+        }
+        settle()
+        if (mode != StudioMode.Edit) {
+            runOnIdle { workspace.switchMode(mode) }
+            settle()
+        }
+        return store
+    }
+
+    /** The Presenter window's content, with Studio's own wiring and previews that record their slides. */
+    @Composable
+    private fun Presenter(store: DeckDocumentStore) {
+        val (current, next) = listOf(previewProbes, nextProbes).map { probes ->
+            rememberDocumentStoryboard(
+                session = remember { RenderSession.forPresent(store = store, freeClockMillis = { 0L }) },
+                config = remember { DocumentRenderConfig(specimens = probes) },
+            )
+        }
+        val timelineWindow = remember { DocumentTimelineWindow(controller = workspace.timelineController, initialDocked = true) }
+        val window = rememberMainPresenterWindow(
+            animatic = animatic,
+            store = store,
+            activeDeck = remember { DeckEntry(id = "reload", title = "Reload") },
+            currentPreset = DeckThemePreset.StageDark,
+            studioWorkspace = workspace,
+            elementController = workspace.elementController,
+            reviewStageCoordinator = rememberReviewStageCoordinator(),
+            keyboardController = remember { DocumentKeyboardCaptureController() },
+            textInputTracker = remember { AuthoringTextInputFocusTracker() },
+            timelineWindow = timelineWindow,
+            presenterWindowProvider = { null },
+            previewStoryboardProvider = { current },
+            nextPreviewStoryboardProvider = { next },
+        )
+        presenter = window.controller
+        CiacolaJewelTheme(isDark = true) {
+            Box(Modifier.size(1_100.dp, 720.dp)) {
+                PresenterDashboard(controller = window.controller, modifier = Modifier.shortcutTestHost())
+            }
+            presenterNotes += window.controller.resolvedCurrentNotes().sceneTitle
+            presenterTargets += window.controller.currentNoteTarget()?.slideId
+        }
+    }
+
+    private fun ComposeUiTest.settle() {
+        mainClock.advanceTimeBy(1_500)
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.goTo(sceneIndex: Int, beatIndex: Int) {
+        runOnIdle { scope.launch { animatic.jumpTo(Storyboard.Index(sceneIndex, beatIndex)) } }
+        settle()
+        assertEquals(Storyboard.Index(sceneIndex, beatIndex), animatic.currentIndex)
+    }
+
+    /** Changes the slides as a reload of the deck file does, and records only what is composed after that. */
+    private fun ComposeUiTest.reload(store: DeckDocumentStore, slides: List<SlideSpec>) {
+        runOnIdle {
+            composed.clear()
+            onStage.clear()
+            presented.clear()
+            previewed.clear()
+            previewedNext.clear()
+            presenterNotes.clear()
+            presenterTargets.clear()
+            store.applyExternalChange(store.document.copy(slides = slides))
+        }
+        settle()
+    }
+
+    /** The stage rests on [slideId] at [beatIndex], and showed no other slide since the reload. */
+    private fun assertStayedOn(slideId: String, sceneIndex: Int, beatIndex: Int, what: String = "") {
+        assertEquals(Storyboard.Index(sceneIndex, beatIndex), animatic.currentIndex, "$what: position")
+        assertEquals(Storyboard.Index(sceneIndex, beatIndex), animatic.targetIndex, "$what: at rest")
+        assertEquals(setOf(slideId), composed.toSet(), "$what: slides composed")
+        assertEquals(setOf(slideId), onStage.toSet(), "$what: slides on stage")
+        assertEquals(setOf<String?>(slideId), presented.toSet(), "$what: slides Studio saw")
+    }
+
+    private fun assertStays(sceneIndex: Int, change: (List<SlideSpec>) -> List<SlideSpec>) {
+        for (mode in listOf(StudioMode.Edit, StudioMode.Present)) {
+            runComposeUiTest {
+                val store = showStudio(mode = mode)
+                goTo(sceneIndex = 1, beatIndex = 2)
+
+                reload(store, change(slides))
+
+                assertStayedOn("b", sceneIndex, beatIndex = 2, what = mode.name)
+            }
+        }
+    }
+
+    @Test
+    fun `a slide inserted before the one on stage leaves the stage on it`() =
+        assertStays(sceneIndex = 2) { listOf(slide("new")) + it }
+
+    @Test
+    fun `a slide removed before the one on stage leaves the stage on it`() =
+        assertStays(sceneIndex = 0) { it.drop(1) }
+
+    @Test
+    fun `a slide moved before the one on stage leaves the stage on it`() =
+        assertStays(sceneIndex = 2) { listOf(it[3], it[0], it[1], it[2]) }
+
+    @Test
+    fun `the slide on stage moved to another place stays on stage`() =
+        assertStays(sceneIndex = 3) { listOf(it[0], it[2], it[3], it[1]) }
+
+    @Test
+    fun `a slide skipped before the one on stage leaves the stage on it`() =
+        assertStays(sceneIndex = 0) { listOf(it[0].copy(skipped = true)) + it.drop(1) }
+
+    @Test
+    fun `when the slide on stage is removed the next one shows from its first step`() = runComposeUiTest {
+        val store = showStudio()
+        goTo(sceneIndex = 1, beatIndex = 2)
+
+        // A slide before it goes too, so the same number would show "d".
+        reload(store, slides.drop(2))
+
+        assertStayedOn("c", sceneIndex = 0, beatIndex = 0)
+    }
+
+    @Test
+    fun `when the last slide is on stage and is removed the new last one shows`() = runComposeUiTest {
+        val store = showStudio()
+        goTo(sceneIndex = 3, beatIndex = 1)
+
+        reload(store, listOf(slide("new")) + slides.dropLast(1))
+
+        assertStayedOn("c", sceneIndex = 3, beatIndex = 0)
+    }
+
+    @Test
+    fun `a step the slide no longer has becomes its last step`() = runComposeUiTest {
+        val store = showStudio()
+        goTo(sceneIndex = 1, beatIndex = 2)
+
+        reload(store, listOf(slide("new"), slides[0], slide("b", beats = 2), slides[2], slides[3]))
+
+        assertStayedOn("b", sceneIndex = 2, beatIndex = 1)
+    }
+
+    @Test
+    fun `a slide on stage whose id alone changes stays on stage`() = runComposeUiTest {
+        val store = showStudio()
+        goTo(sceneIndex = 1, beatIndex = 2)
+
+        reload(store, slides.map { if (it.id == "b") it.copy(id = "b-renamed") else it })
+
+        assertEquals(Storyboard.Index(1, 2), animatic.currentIndex)
+        assertEquals(setOf<String?>("b-renamed"), presented.toSet())
+    }
+
+    @Test
+    fun `a change that keeps the slides in place keeps the same animatic`() = runComposeUiTest {
+        val store = showStudio()
+        goTo(sceneIndex = 1, beatIndex = 2)
+        val before = animatic
+
+        reload(store, slides.map { it.copy(title = "${it.title} edited") })
+
+        assertSame(before, animatic)
+        assertEquals(Storyboard.Index(1, 2), animatic.currentIndex)
+    }
+
+    @Test
+    fun `the selection stays while its element exists`() = runComposeUiTest {
+        val store = showStudio()
+        goTo(sceneIndex = 1, beatIndex = 2)
+        runOnIdle { workspace.elementController.selectNode("b-text") }
+        settle()
+
+        reload(store, listOf(slide("new")) + slides)
+
+        assertEquals("b", workspace.elementController.activeSlideId)
+        assertEquals(2, workspace.elementController.activeBeat)
+        assertEquals(setOf("b-text"), workspace.elementController.selectedNodeIds)
+        assertEquals("b-text", workspace.elementController.selectedNodeId)
+    }
+
+    @Test
+    fun `a transition playing during the reload ends on the slide it was going to`() = runComposeUiTest {
+        val store = showStudio()
+        goTo(sceneIndex = 1, beatIndex = 2)
+        runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+        mainClock.advanceTimeBy(250)
+        runOnIdle {
+            assertEquals(Storyboard.Index(1, 2), animatic.currentIndex, "still playing")
+            assertEquals(Storyboard.Index(2, 0), animatic.targetIndex)
+        }
+
+        reload(store, listOf(slide("new")) + slides)
+
+        assertStayedOn("c", sceneIndex = 3, beatIndex = 0)
+        // The stage still moves on from there.
+        runOnIdle { scope.launch { animatic.advance(AdvanceDirection.Forward) } }
+        settle()
+        assertEquals(Storyboard.Index(3, 1), animatic.currentIndex)
+    }
+
+    /** Drags the timeline's playhead to the middle of the transition from slide "b" to slide "c". */
+    private fun ComposeUiTest.scrubBetweenBAndC(): Float {
+        val timeline = workspace.timelineController
+        val segment = animatic.stateDescriptors.first { it.sceneIndex == 1 && it.isBoundaryEnd }.stateIndex
+        val span = timeline.snapshot.snapshot.stateSpans.first { it.stateIndex == segment && !it.isHold }
+        runOnIdle { timeline.seekToMs(span.startMs + span.durationMs / 2, isTimelineScrub = true) }
+        settle()
+        assertEquals(segment to segment + 1, animatic.activeFromStateIndex to animatic.activeToStateIndex, "between the slides")
+        assertEquals(0.5f, animatic.activeFraction, 0.05f, "half way")
+        return animatic.activeFraction
+    }
+
+    @Test
+    fun `a playhead parked between two slides stays between them`() = runComposeUiTest {
+        val store = showStudio()
+        val fraction = scrubBetweenBAndC()
+
+        reload(store, listOf(slide("new")) + slides)
+
+        val from = animatic.stateDescriptors[animatic.activeFromStateIndex]
+        assertEquals(2, from.sceneIndex)
+        assertEquals(true, from.isBoundaryEnd, "between the slides")
+        assertEquals(fraction, animatic.activeFraction, 0.05f)
+        assertEquals(setOf("b", "c"), composed.toSet())
+        assertEquals(setOf("b", "c"), onStage.toSet())
+    }
+
+    @Test
+    fun `a playhead parked between two slides rests on the second when a slide comes between them`() = runComposeUiTest {
+        val store = showStudio()
+        scrubBetweenBAndC()
+
+        reload(store, slides.take(2) + slide("new") + slides.drop(2))
+
+        assertStayedOn("c", sceneIndex = 3, beatIndex = 0)
+        assertEquals(animatic.activeFromStateIndex, animatic.activeToStateIndex, "at rest")
+    }
+
+    @Test
+    fun `the Presenter window stays on the same slide and notes`() = runComposeUiTest {
+        val store = showStudio(withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+
+        reload(store, listOf(slide("new")) + slides)
+
+        assertStayedOn("b", sceneIndex = 2, beatIndex = 2)
+        assertSame(animatic, presenter.animatic)
+        assertEquals(setOf("b"), previewed.toSet(), "slides previewed as current")
+        assertEquals(setOf("c"), previewedNext.toSet(), "slides previewed as next")
+        assertEquals(setOf("Title b"), presenterNotes.toSet(), "slides whose notes showed")
+        assertEquals(setOf<String?>("b"), presenterTargets.toSet(), "slides whose notes Edit would change")
+    }
+
+    @Test
+    fun `notes being edited in the Presenter window stay open`() = runComposeUiTest {
+        val store = showStudio(withPresenter = true)
+        goTo(sceneIndex = 1, beatIndex = 2)
+        runOnIdle { assertEquals(true, presenter.beginEditingNotes()) }
+        settle()
+
+        reload(store, listOf(slide("new")) + slides)
+
+        assertEquals(true, presenter.isEditingNotes)
+        assertEquals("b", presenter.currentNoteTarget()?.slideId)
+    }
+
+    @Test
+    fun `the saved position is restored once and not again after a reload`() = runComposeUiTest {
+        val saved = StudioSessionState(lastSlideIdByDeck = mapOf("reload" to "b"), lastBeatByDeck = mapOf("reload" to 1))
+        var loads = 0
+        val session = DeckSessionNavigationController(
+            loadSession = { saved.also { loads++ } },
+            savePosition = {},
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+        val store = showStudio(session = session)
+        assertEquals(Storyboard.Index(1, 1), animatic.currentIndex, "restored at launch")
+        goTo(sceneIndex = 2, beatIndex = 2)
+        val before = animatic
+
+        reload(store, listOf(slide("new")) + slides)
+
+        assertNotSame(before, animatic)
+        assertStayedOn("c", sceneIndex = 3, beatIndex = 2)
+        assertEquals(1, loads, "session.json is read once")
+    }
+}

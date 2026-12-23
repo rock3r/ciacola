@@ -11,10 +11,19 @@ import dev.bnorm.storyboard.Storyboard
 
 private class RetainedAnimaticHolder(var current: Animatic? = null)
 
+/**
+ * Remembers an [Animatic] for [storyboard]. When [storyboard] gives another storyboard, the new
+ * animatic starts where the previous one was: on the same index, clamped to the new storyboard.
+ *
+ * @param restoreIndex Finds a beat of the previous storyboard in the new one, for a caller that knows
+ *   which scenes moved. It runs while composing, only when the storyboard changes, so the first frame
+ *   of the new storyboard already shows the right scene. Without it, scenes are matched by number.
+ */
 @Composable
 fun rememberAnimatic(
     initialIndex: Storyboard.Index = Storyboard.Index(0, 0),
     backwardNavigation: BackwardNavigation = BackwardNavigation.Instant,
+    restoreIndex: ((Storyboard.Index) -> Storyboard.Index)? = null,
     storyboard: () -> Storyboard,
 ): Animatic {
     val holder = remember { RetainedAnimaticHolder() }
@@ -23,8 +32,13 @@ fun rememberAnimatic(
 
     // The previous animatic's position is read without observing it: a navigation must not
     // recompose the caller through these one-time reads.
+    val position = remember(builtStoryboard) {
+        Snapshot.withoutReadObservation {
+            retainedPosition(holder.current, builtStoryboard, initialIndex, restoreIndex ?: { it })
+        }
+    }
     val transitionState = remember(builtStoryboard) {
-        Snapshot.withoutReadObservation { retainedTransitionState(holder.current, builtStoryboard, states, initialIndex) }
+        SeekableTransitionState(states.find { it.index == position.index } ?: states.first())
     }
 
     // The transition reads its current and target state while composing. It is remembered in its own
@@ -36,8 +50,8 @@ fun rememberAnimatic(
         Snapshot.withoutReadObservation {
             val prev = holder.current
             Animatic(builtStoryboard, states, transitionState, transition).also { next ->
-                if (prev != null && prev.isRestingMidSegment) {
-                    next.retainScrubPositionFrom(prev)
+                if (prev != null && position.isPausedInside) {
+                    next.retainScrubPositionFrom(prev, position.index)
                 }
                 holder.current = next
             }
@@ -51,22 +65,29 @@ fun rememberAnimatic(
     return animatic
 }
 
-private fun retainedTransitionState(
+/** Where a new animatic starts: on [index], or paused between it and the next beat when [isPausedInside]. */
+private class RetainedPosition(val index: Storyboard.Index, val isPausedInside: Boolean)
+
+private fun retainedPosition(
     prev: Animatic?,
     builtStoryboard: Storyboard,
-    states: List<Animatic.LinkedState<*>>,
     initialIndex: Storyboard.Index,
-): SeekableTransitionState<Animatic.LinkedState<*>> {
+    restoreIndex: (Storyboard.Index) -> Storyboard.Index,
+): RetainedPosition {
+    val indices = builtStoryboard.indices
+    if (prev == null) return RetainedPosition(clampStoryboardIndex(indices, initialIndex), isPausedInside = false)
     // If an advance() was in flight when the storyboard rebuilt (e.g. a theme switch mid-slide),
     // land on its destination beat rather than snapping back to the starting beat.
-    val desiredIndex = if (prev != null && !prev.isRestingMidSegment) {
-        prev.targetIndex
-    } else {
-        prev?.currentIndex ?: initialIndex
+    val target = restoreIndex(prev.targetIndex)
+    if (prev.isRestingMidSegment) {
+        // A scrub is paused between two beats. It can stay there only while one still follows the
+        // other: with another scene between them, the same place would show that scene instead.
+        val from = indices.indexOf(restoreIndex(prev.currentIndex))
+        if (from >= 0 && indices.getOrNull(from + 1) == target) {
+            return RetainedPosition(indices[from], isPausedInside = true)
+        }
     }
-    val clampedIndex = clampStoryboardIndex(builtStoryboard.indices, desiredIndex)
-    val initialState = states.find { it.index == clampedIndex } ?: states.first()
-    return SeekableTransitionState(initialState)
+    return RetainedPosition(clampStoryboardIndex(indices, target), isPausedInside = false)
 }
 
 /** The transition that [AnimaticTransition] remembered, read by its caller in the same pass. */

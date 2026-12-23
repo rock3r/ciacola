@@ -226,6 +226,16 @@ class DeckClockAndSpecimensTest {
             restoreNavigationIndex(slides, "s2", 0, listOf(slides[0])),
             "When no following slide survives, fall back to nearest preceding surviving slide",
         )
+        assertEquals(
+            Storyboard.Index(0, 1),
+            restoreNavigationIndex(slides, "s0", 1, listOf(slides[0].copy(id = "renamed")) + slides.drop(1)),
+            "A slide whose id alone changed is still the slide on show, at the same beat",
+        )
+        assertEquals(
+            Storyboard.Index(1, 0),
+            restoreNavigationIndex(slides, "s0", 1, listOf(slides[0].copy(id = "other", title = "Other")) + slides.drop(1)),
+            "A new slide in the place of a removed one is not the slide on show",
+        )
     }
 
     @Test

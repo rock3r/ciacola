@@ -19,9 +19,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ApplicationScope
 import dev.bnorm.storyboard.ContentDecorator
-import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
-import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.plus
 import dev.sebastiano.ciacola.BindStudioRootCallbacks
 import dev.sebastiano.ciacola.CommittedWindowRef
@@ -37,6 +35,7 @@ import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.RenderSession
+import dev.sebastiano.ciacola.document.rememberDocumentAnimatic
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
@@ -377,10 +376,7 @@ internal fun ApplicationScope.QaStudioApplication(options: QaStudioLaunchOptions
             )
 
             val animatic = key(activeDeck.id) {
-                rememberAnimatic(
-                    initialIndex = Storyboard.Index(0, 0),
-                    storyboard = { storyboard },
-                )
+                rememberDocumentAnimatic(storyboard, store.document)
             }.also {
                 animaticRef.set(it)
                 overlayAnimaticRef[0] = it
