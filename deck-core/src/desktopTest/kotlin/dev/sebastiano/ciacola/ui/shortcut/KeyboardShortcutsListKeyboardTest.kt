@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
@@ -96,5 +97,24 @@ class KeyboardShortcutsListKeyboardTest {
         onNodeWithTag("ciacola-shortcuts-search", useUnmergedTree = true).performTextInput("slide")
         waitForIdle()
         onNodeWithText("Slide command 1", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun clearingTheSearchWithAClickKeepsTheKeyboardInTheField() = runComposeUiTest {
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                StudioPopupShortcutRoot {
+                    Box(Modifier.size(560.dp, 360.dp)) { KeyboardShortcutsPanel(StudioShortcutReference.rows(isMac = false)) }
+                }
+            }
+        }
+        waitForIdle()
+        val search = onNodeWithTag("ciacola-shortcuts-search", useUnmergedTree = true)
+        search.performTextInput("undo")
+        waitForIdle()
+
+        onNodeWithTag("Jewel.Search.Clear", useUnmergedTree = true).performClick()
+        waitForIdle()
+        search.assertIsFocused()
     }
 }
