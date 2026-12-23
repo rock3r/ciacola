@@ -216,9 +216,10 @@ private fun ReviewOuterWindowOverlay(
     val stageHostTheme = remember(preset) { DeckThemes.forPreset(preset) }
 
     val composerNoteState = rememberTextFieldState(initialText = coordinator.composerDraftText)
-    var lastSeenPending by remember { mutableStateOf<PendingReviewSelection?>(null) }
-    var lastStoryboard by remember { mutableStateOf(animatic.storyboard) }
-    var rebuildRestoredSelection by remember { mutableStateOf<PendingReviewSelection?>(null) }
+    // Keyed on the store: another deck must not reopen the composer that this deck had open.
+    var lastSeenPending by remember(store) { mutableStateOf<PendingReviewSelection?>(null) }
+    var lastStoryboard by remember(store) { mutableStateOf(animatic.storyboard) }
+    var rebuildRestoredSelection by remember(store) { mutableStateOf<PendingReviewSelection?>(null) }
 
     if (animatic.storyboard !== lastStoryboard) {
         val openBeforeRebuild = coordinator.pendingSelection ?: lastSeenPending
@@ -244,6 +245,7 @@ private fun ReviewOuterWindowOverlay(
     val pending = rawPending ?: rebuildRestoredSelection
     val liveDraftText = composerNoteState.text.toString()
     SideEffect {
+        coordinator.showComposerDraftOf(store.storyboardDir)
         val restore = rebuildRestoredSelection
         if (coordinator.pendingSelection == null && restore != null) {
             coordinator.composerEntryPoint = ReviewComposerEntryPoint.DraftRestore
@@ -297,13 +299,11 @@ private fun ReviewOuterWindowOverlay(
 
     val targetIndex = animatic.targetIndex
     val currentSlideComments = store.comments.filter {
-        it.sceneIndex == targetIndex.sceneIndex && it.frameIndex == targetIndex.frameIndex
+        windowController.stageIndexOf(it) == targetIndex
     }
     coordinator.currentSlideCommentsProvider = {
         val idx = animatic.targetIndex
-        store.comments.filter {
-            it.sceneIndex == idx.sceneIndex && it.frameIndex == idx.frameIndex
-        }
+        store.comments.filter { windowController.stageIndexOf(it) == idx }
     }
     coordinator.commentDisplayNumberProvider = { id -> reviewDisplayNumber(store.comments, id) }
     coordinator.currentSlideContextProvider = {
@@ -465,6 +465,8 @@ private fun ReviewOuterWindowOverlay(
             }
 
             if (pending != null) {
+                // Read once, when the composer opens: the slide's number can change while the author types.
+                val pendingSlideId = remember(pending) { windowController.slideIdProvider?.invoke(pending.sceneIndex) }
                 AnchoredCommentComposerPopup(
                     pending = pending,
                     entryPoint = coordinator.composerEntryPoint,
@@ -476,7 +478,7 @@ private fun ReviewOuterWindowOverlay(
                     noteState = composerNoteState,
                     deckId = windowController.deckIdProvider(),
                     deckFilePath = windowController.deckFilePathProvider(),
-                    slideId = windowController.slideIdProvider?.invoke(pending.sceneIndex),
+                    slideId = pendingSlideId,
                     onDismiss = { _ -> dismissComposerPreservingDraft() },
                     onSubmit = { comment, dispatchImmediate, pngBytes ->
                         rebuildRestoredSelection = null
@@ -495,7 +497,7 @@ private fun ReviewOuterWindowOverlay(
                                 // The queue was busy and nothing was written. A notice alone
                                 // would leave the author retyping a note they had already
                                 // sent, so the draft comes back.
-                                coordinator.composerDraftText = submittedNote
+                                coordinator.restoreComposerDraft(store.storyboardDir, submittedNote)
                             }
                         }
                     },

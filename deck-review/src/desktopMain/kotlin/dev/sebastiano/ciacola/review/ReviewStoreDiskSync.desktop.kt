@@ -99,6 +99,12 @@ internal fun ReviewCommentStore.writeConfigInternal(newConfig: ReviewConfig, exp
                 Files.createDirectories(configFile.toAbsolutePath().normalize().parent)
                 writeAtomically(configFile, json.encodeToString(newConfig) + "\n")
                 lastConfigStat = TargetFileStat.readOrNull(configFile)
+            }.onFailure {
+                postNotice(
+                    kind = ReviewNoticeKind.Failed,
+                    text = agentConnectionNotSavedNotice(),
+                    autoDismissMillis = STICKY_NOTICE_MILLIS,
+                )
             }
         }
         synchronized(configLock) {

@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.review
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
@@ -12,7 +14,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 
 /**
@@ -223,5 +230,101 @@ class ReviewCommentSaveFailureTest {
         assertEquals(store.onDisk().single(), returned, "the comment itself is saved")
         assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
         assertEquals(sendFailureNotSavedNotice(count = 1).second, store.activityNotice?.detail)
+    }
+
+    @Test
+    fun aCommentThatCannotBeTakenBackStaysWithItsAgent() = runBlocking {
+        val store = openStore()
+        assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
+        ReviewClaims.write(store.claimsFile, listOf(ReviewClaim("rc-1")))
+        store.reloadClaimsAsync()
+        val before = store.onDisk()
+
+        blockWrites()
+        store.releaseClaim("rc-1")
+
+        assertNothingChanged(store, before, "Could not take the comment back from the agent")
+        assertEquals(setOf("rc-1"), ReviewClaims.readIds(store.claimsFile))
+        assertEquals(listOf("rc-1"), store.claimedIds.toList())
+    }
+
+    @Test
+    fun aFolderThatCannotHoldTheLockFileIsReportedForEachAction() = runBlocking {
+        val store = openStore()
+        store.awaitReady()
+        // Nothing has used the queue yet, so there is no lock file and it cannot be created either.
+        blockWrites()
+
+        assertNull(store.submitComment(comment("rc-lost"), dispatchImmediate = false))
+        assertEquals("Could not save the comment", store.activityNotice?.title)
+
+        assertEquals(ClearAppliedOutcome.WriteFailed, store.clearAppliedCommentsAsync())
+        assertEquals("Could not clear applied comments", store.activityNotice?.title)
+    }
+
+    @Test
+    fun aBusyReviewFileIsReportedAsTheActionThatFailed() = runBlocking {
+        val store = openStore()
+        assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
+        val before = store.onDisk()
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            ReviewQueueFile.withLock(storyboardDir) {
+                held.countDown()
+                release.await()
+            }
+        }
+        try {
+            held.await()
+            store.deleteCommentAsync("rc-1")
+        } finally {
+            release.countDown()
+            holder.join()
+        }
+
+        assertNothingChanged(store, before, "Could not discard the comment")
+        assertEquals(queueBusyNotice("").second, store.activityNotice?.detail)
+    }
+
+    @Test
+    fun retryDoesNotReopenACommentTheAgentHasApplied() = runBlocking {
+        val sent = root.resolve("sent")
+        val store = openStoreWithAgent("touch '$sent'")
+        assertNotNull(store.submitComment(comment("rc-1"), dispatchImmediate = false))
+        store.markCommentAppliedAsync("rc-1")
+
+        store.retryComment("rc-1")
+
+        assertEquals(ReviewCommentStatus.Applied, store.onDisk().single().status)
+        assertFalse(Files.exists(sent), "the agent must not get finished work again")
+    }
+
+    @Test
+    fun aSendThatFailsAfterItsScopeEndedIsStillRecorded() = runBlocking {
+        val started = root.resolve("started")
+        val store = openStoreWithAgent("touch '$started'\nsleep 1\nexit 1")
+
+        // The scope of the review UI ends when the author switches deck.
+        val click = launch(Dispatchers.Default) {
+            store.submitComment(comment("rc-1"), dispatchImmediate = true)
+        }
+        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
+        click.cancelAndJoin()
+
+        assertEquals(ReviewCommentStatus.Failed, store.onDisk().single().status, "the comment must not look sent")
+    }
+
+    @Test
+    fun anAgentConnectionThatCannotBeSavedIsReported() = runBlocking {
+        val store = openStore()
+        store.awaitReady()
+        // A file where the config folder should be: creating the folder fails.
+        Files.writeString(root.resolve("config"), "")
+
+        store.saveConfigAsync(ReviewConfig(conversationId = "conversation"))
+
+        assertEquals(ReviewNoticeKind.Failed, store.activityNotice?.kind)
+        assertEquals("Could not save the agent connection", store.activityNotice?.title)
     }
 }

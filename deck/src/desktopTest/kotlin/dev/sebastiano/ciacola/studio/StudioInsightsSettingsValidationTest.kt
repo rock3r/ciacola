@@ -2,7 +2,10 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
@@ -138,6 +141,23 @@ class StudioInsightsSettingsValidationTest {
         }
     }
 
+    @Test
+    fun closingThePageSavesTheFieldThatIsStillBeingEdited() = runComposeUiTest {
+        var open by mutableStateOf(true)
+        withSettingsPage(isOpen = { open }) { controller ->
+            onNodeWithTag("ciacola-insights-endpoint-field").performClick()
+            onNodeWithTag("ciacola-insights-endpoint-field").performTextReplacement("http://127.0.0.1:8080/v1")
+            waitForIdle()
+
+            // Esc and the window's close button remove the page while the field still has focus.
+            runOnIdle { open = false }
+            waitForIdle()
+
+            assertEquals("http://127.0.0.1:8080/v1", controller.config.endpoint)
+            assertEquals("http://127.0.0.1:8080/v1", controller.configStore.load().endpoint)
+        }
+    }
+
     private fun hasError(message: String? = null): SemanticsMatcher =
         SemanticsMatcher("has error ${message.orEmpty()}") { node ->
             val error = node.config.getOrElseNullable(SemanticsProperties.Error) { null }
@@ -146,7 +166,10 @@ class StudioInsightsSettingsValidationTest {
 
     private fun hasNoError(): SemanticsMatcher = SemanticsMatcher.keyNotDefined(SemanticsProperties.Error)
 
-    private fun ComposeUiTest.withSettingsPage(block: ComposeUiTest.(StudioInsightsController) -> Unit) {
+    private fun ComposeUiTest.withSettingsPage(
+        isOpen: () -> Boolean = { true },
+        block: ComposeUiTest.(StudioInsightsController) -> Unit,
+    ) {
         val temp = Files.createTempDirectory("ciacola-settings-validation-")
         try {
             val paths = CiacolaAppPaths(
@@ -174,7 +197,7 @@ class StudioInsightsSettingsValidationTest {
                     val scope = rememberCoroutineScope()
                     CiacolaJewelTheme(isDark = false) {
                         Box(Modifier.size(440.dp, 900.dp)) {
-                            InsightsSettingsPage(controller = controller, scope = scope)
+                            if (isOpen()) InsightsSettingsPage(controller = controller, scope = scope)
                         }
                     }
                 }

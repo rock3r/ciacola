@@ -539,7 +539,7 @@ class ReviewCommentStore(
      */
     suspend fun releaseClaim(commentId: String) {
         // On IO: this takes a cross-process lock, and the caller is a button in the review UI.
-        inQueueTransactionOrNotify {
+        inQueueTransactionOrNotify(takeBackFailedNotice()) {
             val updatedClaims = releaseClaimsInternal(listOf(commentId))
             if (updatedClaims != null) {
                 ReviewQueueLog.claimReleased(commentId)
@@ -593,17 +593,30 @@ class ReviewCommentStore(
         }
     }
 
-    /** As [inQueueTransaction], but reports a busy queue to the author rather than throwing. */
-    internal suspend fun <T> inQueueTransactionOrNotify(block: () -> T): T? = withContext(queueLockDispatcher) {
+    /**
+     * As [inQueueTransaction], but tells the author when the queue is busy or a file cannot be
+     * written, rather than throwing. Most callers are buttons, with nobody to catch the exception.
+     *
+     * [failureNotice] names the action that failed. [busyNotice] replaces it while another program
+     * holds the queue. Returns null for a busy queue and [onWriteFailed] for a failed write.
+     */
+    internal suspend fun <T> inQueueTransactionOrNotify(
+        failureNotice: Pair<String, String>,
+        busyNotice: Pair<String, String> = queueBusyNotice(failureNotice.first),
+        onWriteFailed: T? = null,
+        block: () -> T,
+    ): T? = withContext(queueLockDispatcher) {
         try {
             inQueueTransaction(block)
-        } catch (e: ReviewQueueFile.Busy) {
+        } catch (e: IOException) {
+            val busy = e is ReviewQueueFile.Busy
+            ReviewQueueLog.queueActionFailed(e)
             postNotice(
                 kind = ReviewNoticeKind.Failed,
-                text = queueBusyNotice(e.file),
+                text = if (busy) busyNotice else failureNotice,
                 autoDismissMillis = STICKY_NOTICE_MILLIS,
             )
-            null
+            if (busy) null else onWriteFailed
         }
     }
 
@@ -656,7 +669,7 @@ class ReviewCommentStore(
         // OrNotify, not the throwing form: a busy queue must surface as a notice and leave the
         // composer's text where the author can send it again. Thrown from here it would escape
         // the click handler's scope with the note already discarded.
-        val snapshot = inQueueTransactionOrNotify {
+        val snapshot = inQueueTransactionOrNotify(commentNotSavedNotice()) {
             val next = comments.toList() + prepared
             prepared.takeIf { persistCommentsInternal(next, failureNotice = commentNotSavedNotice()) }
         } ?: return null
@@ -691,7 +704,7 @@ class ReviewCommentStore(
         // Reading the claims and writing `Applying` have to be one transaction: a reviewWait
         // landing in the gap claims the same comments before the status says they are taken, and
         // two agents edit the same slide.
-        val outcome = inQueueTransactionOrNotify {
+        val outcome = inQueueTransactionOrNotify(sendNotStartedNotice(count = 2)) {
             val claimed = ReviewClaims.readIds(claimsFile) {}
             val waiting = comments.filter {
                 it.status == ReviewCommentStatus.Queued ||
@@ -739,7 +752,7 @@ class ReviewCommentStore(
     }
 
     suspend fun deleteCommentAsync(commentId: String) {
-        inQueueTransactionOrNotify {
+        inQueueTransactionOrNotify(discardFailedNotice()) {
             val target = comments.firstOrNull { it.id == commentId }
             persistCommentsInternal(
                 updated = comments.filterNot { it.id == commentId },
@@ -757,7 +770,7 @@ class ReviewCommentStore(
         }
     }
 
-    suspend fun restoreComment(commentId: String): Boolean = inQueueTransactionOrNotify {
+    suspend fun restoreComment(commentId: String): Boolean = inQueueTransactionOrNotify(restoreFailedNotice()) {
         val idx = synchronized(trashLock) { trashedComments.indexOfFirst { it.id == commentId } }
         if (idx < 0) {
             false
@@ -789,7 +802,7 @@ class ReviewCommentStore(
         }
     }
 
-    suspend fun restoreLastDeletedAsync(): SlideReviewComment? = inQueueTransactionOrNotify {
+    suspend fun restoreLastDeletedAsync(): SlideReviewComment? = inQueueTransactionOrNotify(restoreFailedNotice()) {
         val last = synchronized(trashLock) { trashedComments.lastOrNull() }
         if (last == null) {
             null
@@ -832,7 +845,7 @@ class ReviewCommentStore(
         commentId: String,
         resolutionNote: String = "Marked applied manually",
     ) {
-        inQueueTransactionOrNotify {
+        inQueueTransactionOrNotify(markAppliedFailedNotice()) {
             var changed = false
             val updated = comments.map { existing ->
                 // Already applied, by an agent that got there first: leave its resolution alone
@@ -872,7 +885,10 @@ class ReviewCommentStore(
      * not the file, not the claims and not the window. The author gets a notice either way.
      */
     suspend fun clearAppliedCommentsAsync(): ClearAppliedOutcome =
-        inQueueTransactionOrNotify {
+        inQueueTransactionOrNotify(
+            failureNotice = clearAppliedFailedNotice(),
+            onWriteFailed = ClearAppliedOutcome.WriteFailed,
+        ) {
             val cleared = comments.filter { it.status == ReviewCommentStatus.Applied }
             if (cleared.isEmpty()) return@inQueueTransactionOrNotify ClearAppliedOutcome.Cleared(0)
             val written = persistCommentsInternal(
@@ -884,10 +900,13 @@ class ReviewCommentStore(
         } ?: ClearAppliedOutcome.QueueBusy
 
     suspend fun retryComment(commentId: String) {
-        val outcome = inQueueTransactionOrNotify {
+        val outcome = inQueueTransactionOrNotify(sendNotStartedNotice(count = 1)) {
             val target = comments.firstOrNull { it.id == commentId }
             when {
-                target == null -> RetryOutcome(null, claimedAlready = false)
+                // The agent may have applied it since the button was drawn: sending it again would
+                // reopen finished work.
+                target == null || target.status == ReviewCommentStatus.Applied ->
+                    RetryOutcome(null, claimedAlready = false)
                 // An agent is already on it; pushing would be the same double delivery
                 // flushQueued avoids, one comment at a time.
                 commentId in ReviewClaims.readIds(claimsFile) {} ->

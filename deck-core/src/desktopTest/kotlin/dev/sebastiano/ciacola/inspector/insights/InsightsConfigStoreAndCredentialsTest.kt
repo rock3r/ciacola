@@ -314,4 +314,42 @@ class InsightsConfigStoreAndCredentialsTest {
         assertIs<InsightsConfigDecodeResult.FallbackDefault>(InsightsConfigCodec.decode("""{"format": 99}"""))
         assertIs<InsightsConfigDecodeResult.FallbackDefault>(InsightsConfigCodec.decode("""{"format": 0}"""))
     }
+
+    @Test
+    fun `settings that cannot be read are kept when the next change replaces them`() {
+        val tempRoot = Files.createTempDirectory("ciacola-insights-damaged-")
+        try {
+            for ((name, unreadable) in mapOf(
+                "damaged" to """{"apiKey": "op://Vault/Item/field", "samples": """,
+                "newer" to """{"format": 99, "apiKey": "op://Vault/Item/field"}""",
+            )) {
+                val file = tempRoot.resolve(name).resolve("insights.json")
+                Files.createDirectories(file.parent)
+                Files.writeString(file, unreadable)
+                val store = InsightsConfigStore(file, warn = {})
+                assertEquals(InsightsConfig.Default, store.load())
+
+                assertTrue(store.save(InsightsConfig.Default.copy(samples = 4)))
+
+                val copy = file.resolveSibling("insights.corrupt.json")
+                assertTrue(Files.isRegularFile(copy), "The $name file must survive")
+                assertEquals(unreadable, Files.readString(copy))
+                assertEquals(4, store.load().samples)
+                assertNull(store.lastLoadWarning, "The new file is readable")
+            }
+        } finally {
+            tempRoot.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a settings file that cannot be read is never quoted in the warning`() {
+        for (unreadable in listOf(
+            """{"apiKey": "placeholder-secret" "samples": 3}""",
+            """{"apiKey": "placeholder-secret", "samples": "placeholder-secret"}""",
+        )) {
+            val result = assertIs<InsightsConfigDecodeResult.FallbackDefault>(InsightsConfigCodec.decode(unreadable))
+            assertFalse("placeholder-secret" in result.reason, "The warning must not quote the file")
+        }
+    }
 }

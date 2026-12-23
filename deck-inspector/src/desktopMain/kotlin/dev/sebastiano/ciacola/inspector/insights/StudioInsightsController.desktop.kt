@@ -678,7 +678,7 @@ class StudioInsightsController(
         config = next
         if (configStore.save(next)) {
             configPersistedOnDisk = true
-            configLoadWarning = null
+            configLoadWarning = configStore.lastLoadWarning
         } else {
             configLoadWarning = "Could not save Insights settings to ${configStore.configFile}."
         }
