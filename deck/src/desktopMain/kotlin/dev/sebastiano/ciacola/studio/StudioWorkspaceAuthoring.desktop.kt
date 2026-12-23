@@ -14,6 +14,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.StageHostCallbacks
@@ -28,9 +29,9 @@ import java.awt.FileDialog
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
 import java.io.IOException
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -38,6 +39,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
+import org.jetbrains.skia.Data
+import org.jetbrains.skia.Image as SkiaImage
+import org.jetbrains.skia.svg.SVGDOM
 import dev.sebastiano.ciacola.ui.EditDrags
 
 internal fun StudioWorkspaceController.pickImageAssetForInsertImpl(): String? {
@@ -117,20 +121,7 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
             if (outcome.errorMessage != null) {
                 imageImportError = outcome.errorMessage
             } else if (outcome.relativeSrc != null) {
-                if (store.document.slides.none { it.id == targetSlideId }) return@launch
-                val id = DocumentElementArrangeOps.insertNode(
-                    controller = elementController,
-                    kind = InsertElementKind.Image,
-                    targetStagePoint = targetStagePoint,
-                    imageSrc = outcome.relativeSrc,
-                    targetSlideId = targetSlideId,
-                )
-                if (id != null) {
-                    timelineController.refreshSnapshot()
-                    if (elementController.activeSlide()?.id == targetSlideId) {
-                        onRestoreStageFocus?.invoke()
-                    }
-                }
+                insertImportedImage(outcome.relativeSrc, targetStore, targetSlideId, targetStagePoint)
             }
         }
         return null
@@ -158,6 +149,40 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
         onRestoreStageFocus?.invoke()
     }
     return id
+}
+
+/**
+ * Puts the imported image [src] on [targetSlideId]. The copy can end while the user drags or scrubs,
+ * and the store takes no other edit during a gesture, so the image then waits for the gesture to end.
+ * Does nothing when the deck was switched or the slide was deleted meanwhile.
+ */
+private suspend fun StudioWorkspaceController.insertImportedImage(
+    src: String,
+    targetStore: DeckDocumentStore,
+    targetSlideId: String,
+    targetStagePoint: Offset?,
+) {
+    while (store === targetStore && targetStore.document.slides.any { it.id == targetSlideId }) {
+        val id = DocumentElementArrangeOps.insertNode(
+            controller = elementController,
+            kind = InsertElementKind.Image,
+            targetStagePoint = targetStagePoint,
+            imageSrc = src,
+            targetSlideId = targetSlideId,
+        )
+        if (id != null) {
+            timelineController.refreshSnapshot()
+            if (elementController.activeSlide()?.id == targetSlideId) {
+                onRestoreStageFocus?.invoke()
+            }
+            return
+        }
+        if (!targetStore.hasOpenTransaction) {
+            imageImportError = "Could not add image '$src': the deck cannot be edited right now."
+            return
+        }
+        snapshotFlow { targetStore.hasOpenTransaction }.first { open -> !open }
+    }
 }
 
 internal fun StudioWorkspaceController.insertElementImpl(
@@ -517,7 +542,8 @@ internal data class ImageImportOutcome(
  * `<deckDir>/<deckId>.assets` if stored outside), returning a relative asset `src` compatible with
  * `DocumentDeckLintAssets.resolveAssetPathOnDisk` and `ImagePayload.src`.
  *
- * Rejects unsupported non-image extensions, isolates sibling decks' `*.assets` folders, and catches
+ * Rejects unsupported extensions and files whose content is not an image, never changes which file an
+ * image already in the deck loads from, isolates sibling decks' `*.assets` folders, and catches
  * [IOException] cleanly so errors can be surfaced without throwing out of UI handlers.
  */
 internal fun importImageAssetForDeck(
@@ -558,22 +584,37 @@ internal fun importImageAssetWithResult(
         return ImageImportOutcome(errorMessage = "Selected image file was not found: $rawName.")
     }
 
+    val unreadable = try {
+        !isReadableImage(extLower, Files.readAllBytes(srcAbs))
+    } catch (e: IOException) {
+        return ImageImportOutcome(errorMessage = "Could not read image '$rawName': ${e.message ?: e::class.simpleName}")
+    }
+    if (unreadable) {
+        return ImageImportOutcome(
+            errorMessage = "Could not read '$rawName' as an image. The file may be damaged, or in another format than its name says.",
+        )
+    }
+
     // Only treat this deck's own asset roots as already-imported (never sibling `<other>.assets/` dirs).
+    val deckRoot = deckDir?.toAbsolutePath()?.normalize()
     val ownAssetsRoots = listOfNotNull(
         assetsDir?.toAbsolutePath()?.normalize(),
-        deckDir?.toAbsolutePath()?.normalize()?.resolve("$deckId.assets")?.normalize(),
+        deckRoot?.resolve("$deckId.assets")?.normalize(),
     ).distinct()
+    // Where the renderer looks for a `src`, in order: the first folder that has the file wins.
+    val searchRoots = (ownAssetsRoots + listOfNotNull(deckRoot)).distinct()
     for (root in ownAssetsRoots) {
         if (srcAbs.startsWith(root)) {
             val rel = root.relativize(srcAbs).toString().replace('\\', '/')
-            if (rel.isNotEmpty() && !rel.startsWith("..")) {
+            // A folder searched earlier can hold another file with this name. Then this one needs a copy.
+            val loaded = searchRoots.map { it.resolve(rel.trim()) }.firstOrNull { Files.isRegularFile(it) }
+            if (rel.isNotEmpty() && !rel.startsWith("..") && loaded == srcAbs) {
                 return ImageImportOutcome(relativeSrc = rel)
             }
         }
     }
 
-    val targetRoot = ownAssetsRoots.firstOrNull()
-        ?: deckDir?.toAbsolutePath()?.normalize()
+    val targetRoot = searchRoots.firstOrNull()
         ?: return ImageImportOutcome(errorMessage = "Deck has no asset directory for importing '$rawName'.")
 
     return try {
@@ -586,21 +627,46 @@ internal fun importImageAssetWithResult(
             .ifEmpty { "image" }
         val ext = if (dot > 0 && dot < effectiveName.lastIndex) effectiveName.substring(dot) else ""
 
-        var candidate = targetRoot.resolve("$stem$ext")
+        // A slide can already show a file with this name from a folder searched later. The copy would
+        // hide that file, so it takes another name.
+        fun wouldHideAnotherFile(name: String): Boolean = searchRoots.any { root ->
+            val other = root.resolve(name)
+            root != targetRoot && other != srcAbs && Files.isRegularFile(other)
+        }
+
+        var name = "$stem$ext"
         var suffix = 2
-        while (Files.exists(candidate)) {
-            candidate = targetRoot.resolve("$stem-$suffix$ext")
+        while (wouldHideAnotherFile(name) || !copyToNewFile(srcAbs, targetRoot.resolve(name))) {
+            name = "$stem-$suffix$ext"
             suffix++
         }
-        Files.copy(srcAbs, candidate, StandardCopyOption.REPLACE_EXISTING)
-        val rel = targetRoot.relativize(candidate).toString().replace('\\', '/')
-        ImageImportOutcome(relativeSrc = rel)
+        ImageImportOutcome(relativeSrc = name)
     } catch (e: IOException) {
         ImageImportOutcome(
             errorMessage = "Could not import image '${rawName.ifBlank { "file" }}': ${e.message ?: e::class.simpleName}",
         )
     }
 }
+
+/**
+ * Copies [source] to [target], or returns `false` when [target] is taken. A link to a file that is
+ * not there now (a drive that is not connected) also takes the name, so it is never replaced.
+ */
+private fun copyToNewFile(source: Path, target: Path): Boolean = try {
+    Files.copy(source, target)
+    true
+} catch (_: FileAlreadyExistsException) {
+    false
+}
+
+/** Whether the renderer can decode [bytes]: it reads `.svg` files as SVG and detects every other format. */
+private fun isReadableImage(extension: String, bytes: ByteArray): Boolean = runCatching {
+    if (extension == "svg") {
+        Data.makeFromBytes(bytes).use { data -> SVGDOM(data).close() }
+    } else {
+        SkiaImage.makeFromEncoded(bytes).close()
+    }
+}.isSuccess
 
 /** How long after a mode or full-screen change Studio keeps putting the keyboard back on the stage. */
 private const val STAGE_FOCUS_SETTLE_MS = 2_000L

@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.core.fonts.pairing.PairingRegister
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
+import dev.sebastiano.ciacola.document.render.documentFontFile
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.charset.StandardCharsets
@@ -379,6 +380,21 @@ class DeckFontCliTest {
         assertFalse(again["changed"]!!.jsonPrimitive.boolean)
         assertEquals(requestsBefore, transport.requests.size)
         assertEquals(text, Files.readString(deck))
+    }
+
+    @Test
+    fun `embed into a renamed deck file puts the fonts where the deck loads them`() {
+        val transport = fakeTransportFor("Fraunces")
+        DeckFontCli.embedderFactory = { c ->
+            GoogleFontEmbedder(GoogleFontsCache(GoogleFontsSource(transport, GoogleFontEmbedder.revisionOf(c)), temp.resolve("cache")))
+        }
+        val deck = writeDeck().let { Files.move(it, it.resolveSibling("talk-final.deck.json")) }
+
+        runJson("--font-embed", "--deck=$deck", "--display=Fraunces", "--apply-theme")
+
+        val document = assertNotNull((DeckDocumentCodec.decode(Files.readString(deck)) as? DeckDecodeResult.Success)?.document)
+        val src = assertNotNull(document.fonts.single().src)
+        assertNotNull(documentFontFile(document, deck.parent.toString(), src), "Studio and the exports must find $src")
     }
 
     @Test
