@@ -400,6 +400,10 @@ object DeckAgentCli {
         if (resolvedMode == CliMode.ReviewResolve && resolveCommentId.isNullOrEmpty()) {
             error("Missing --review-resolve=<commentId> (or -Pciacola.comment=<commentId>)")
         }
+        if (resolvedMode == CliMode.Lint) {
+            if (!playbackCheck) refuseWithout("--playback-check", args, playbackCheckOptions)
+            if (!visualCritique && styleGuideArg != null) refuseWithout("--visual-critique", args, setOf("--style-guide"))
+        }
         if (playbackCheck && insightsLevel == InsightsLevel.Off) {
             error("--playback-check does not run with --insights=off. Use --insights=structure, or drop one of the two.")
         }
@@ -449,6 +453,17 @@ object DeckAgentCli {
             reviewStatus = reviewStatus,
             reviewTimeoutMillis = reviewTimeoutMillis,
         )
+    }
+
+    /** The lint options that only `--playback-check` reads. */
+    private val playbackCheckOptions = setOf("--fps", "--size", "--frame-budget-ms", "--playback-backend")
+
+    /** Fails when [args] give any of [options], which lint reads only together with [needed]. */
+    private fun refuseWithout(needed: String, args: Array<String>, options: Set<String>) {
+        val given = args.map { it.substringBefore('=') }.filter { it in options }.distinct()
+        if (given.isEmpty()) return
+        val verb = if (given.size == 1) "works" else "work"
+        error("${given.joinToString(" and ")} only $verb with $needed. Add $needed, or drop ${given.joinToString(" and ")}.")
     }
 
     internal fun parseSize(raw: String): IntSize {

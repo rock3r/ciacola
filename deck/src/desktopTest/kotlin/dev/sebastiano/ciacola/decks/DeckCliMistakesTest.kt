@@ -145,6 +145,23 @@ class DeckCliMistakesTest {
     }
 
     @Test
+    fun `a lint option that only works with another one is refused without it`() {
+        // Some of these are the default values: what counts is that the option was written.
+        val cases = mapOf(
+            listOf("--fps=60") to "--fps only works with --playback-check",
+            listOf("--size=1280x720", "--visual-critique") to "--size only works with --playback-check",
+            listOf("--frame-budget-ms=33.3", "--playback-backend=raster") to
+                "--frame-budget-ms and --playback-backend only work with --playback-check",
+            listOf("--style-guide=seb", "--playback-check") to "--style-guide only works with --visual-critique",
+        )
+        for ((options, expected) in cases) {
+            val result = cli("lint", "--deck=nope", *options.toTypedArray())
+            assertEquals(1, result.code, "$options ${result.out}")
+            assertTrue(expected in result.err, "$options: ${result.err}")
+        }
+    }
+
+    @Test
     fun `a playback check with insights off is refused, because it would not run`() {
         val result = cli("lint", "--deck=foundation", "--playback-check", "--insights=off")
         assertEquals(1, result.code, result.out)
