@@ -144,7 +144,17 @@ class ClipPlayhead {
         private set
 
     private var currentState: ClipBeatState? = null
-    private val entryPositions = HashMap<Int, Double>()
+    private val entryPositions = HashMap<Int, EntryPosition>()
+
+    /** Where a beat was entered, and the [ClipBeatState.anchorMs] it had then. */
+    private class EntryPosition(val positionMs: Double, val anchorMs: Int)
+
+    /**
+     * Where [beat] was last entered, else its anchor. An edit that moves the anchor (the trim start,
+     * or an earlier `atMs`) makes the recorded position stale, so the new anchor wins.
+     */
+    private fun entryPosition(beat: Int, state: ClipBeatState): Double =
+        entryPositions[beat]?.takeIf { it.anchorMs == state.anchorMs }?.positionMs ?: state.anchorMs.toDouble()
 
     /** Set by [hold]: the frame stays put, and the next beat at or after zero counts as a fresh arrival. */
     private var held = false
@@ -168,9 +178,9 @@ class ClipPlayhead {
         val position = when {
             state.pinnedAtBeat -> state.anchorMs.toDouble()
             forwardStep -> positionMs
-            else -> entryPositions[beat] ?: state.anchorMs.toDouble()
+            else -> entryPosition(beat, state)
         }
-        if (forwardStep || previous == null) entryPositions[beat] = window.clamp(position)
+        if (forwardStep || previous == null) entryPositions[beat] = EntryPosition(window.clamp(position), state.anchorMs)
         apply(beat, state, window.clamp(position))
         updateAtEnd(window)
     }
@@ -179,7 +189,7 @@ class ClipPlayhead {
     fun restart(window: ClipWindow) {
         val beat = currentBeat?.takeIf { it >= 0 } ?: return
         val state = currentState ?: return
-        val position = if (state.pinnedAtBeat) state.anchorMs.toDouble() else entryPositions[beat] ?: state.anchorMs.toDouble()
+        val position = if (state.pinnedAtBeat) state.anchorMs.toDouble() else entryPosition(beat, state)
         apply(beat, state, window.clamp(position))
         updateAtEnd(window)
     }

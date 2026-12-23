@@ -241,4 +241,21 @@ class SimClockTest {
         d.rest(0, 0.0)
         assertEquals(atEntry0, show())
     }
+
+    @Test
+    fun comingBackToASlideThatLeftTheStageLandsOnTheBeatEntryState() {
+        val d = Driver()
+        d.segment(SimSegment.Entrance, 500f)
+        d.rest(0, 1000.0)
+        d.segment(SimSegment.Beat(0), 400f)
+        d.rest(1, 5000.0)
+        // The beat was reached after the entrance, the first rest and the step.
+        val entry1 = d.clock.restEntryMs(1)
+        assertEquals(500.0 + 1000.0 + 400.0, entry1, 2 * Driver.FRAME)
+        d.segment(SimSegment.Leaving(1), 600f)
+        d.clock.leaveStage()
+        assertEquals(entry1, d.clock.update(SimSegment.Rest(1), 0f, 0f, d.now, SimClockMode.Live), 1e-9)
+        assertEquals(1, d.clock.scheduledThroughBeat)
+        assertEquals(entry1 + 1000.0, d.rest(1, 1000.0), 2 * Driver.FRAME)
+    }
 }

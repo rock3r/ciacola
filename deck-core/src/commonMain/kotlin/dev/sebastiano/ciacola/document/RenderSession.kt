@@ -47,6 +47,7 @@ class RenderSession private constructor(
     private val loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long?,
     private val playheadResting: () -> Boolean = { false },
     private val playheadSlideTimingProvider: (slideId: String) -> PlayheadSlideTiming? = { null },
+    private val capturesTimelineMoments: Boolean = false,
 ) {
     /**
      * True while the Timeline (or Studio) drives this session's time instead of the free-running
@@ -59,9 +60,10 @@ class RenderSession private constructor(
      * True while the playhead drives this session and moves: Timeline scrubbing, a gesture, or
      * Timeline playback. Simulations then show the deterministic frame for the playhead. While a
      * controlled playhead rests (Studio Edit with nothing moving), they run live as in show mode.
+     * Also true for a capture of single Timeline moments, which has no running clock.
      */
     val isPlayheadSeeking: Boolean
-        get() = isPlayheadControlled && !playheadResting()
+        get() = capturesTimelineMoments || (isPlayheadControlled && !playheadResting())
 
     /**
      * Where the controlled playhead is on [slideId] and when that slide's beats start on the
@@ -69,7 +71,7 @@ class RenderSession private constructor(
      * unknown.
      */
     fun playheadSlideTiming(slideId: String): PlayheadSlideTiming? =
-        if (isPlayheadControlled) playheadSlideTimingProvider(slideId) else null
+        if (isPlayheadControlled || capturesTimelineMoments) playheadSlideTimingProvider(slideId) else null
 
     /**
      * Current document rendered by this session (live for [RenderPurpose.Present], frozen
@@ -662,10 +664,14 @@ class RenderSession private constructor(
          * [loopActivationOriginMillis] can give each loop its own start on the export clock, so a
          * loop keeps its phase when its scene is rebuilt. By default a loop starts counting when
          * it is first mounted.
+         *
+         * [playheadSlideTiming] is for captures that show chosen Timeline moments instead of playing
+         * the deck: simulations then show the frame for that moment, as Timeline scrubbing does.
          */
         fun forVideo(
             documentSnapshot: DeckDocument,
             loopActivationOriginMillis: (loopId: String, rawMs: Long) -> Long? = { _, _ -> null },
+            playheadSlideTiming: ((slideId: String) -> PlayheadSlideTiming?)? = null,
         ): RenderSession = RenderSession(
             purpose = RenderPurpose.Video,
             documentProvider = { documentSnapshot },
@@ -673,6 +679,8 @@ class RenderSession private constructor(
             masterPlayheadMillis = { null },
             subCompositionScrubMillis = { null },
             loopActivationOriginMillis = loopActivationOriginMillis,
+            playheadSlideTimingProvider = playheadSlideTiming ?: { _ -> null },
+            capturesTimelineMoments = playheadSlideTiming != null,
         )
     }
 }

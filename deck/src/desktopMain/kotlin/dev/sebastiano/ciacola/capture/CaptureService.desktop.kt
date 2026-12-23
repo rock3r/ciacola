@@ -53,13 +53,13 @@ class CaptureService(
                 .getOrElse { throw CaptureException(it.message ?: "Unknown theme '$theme'") }
         } ?: DocumentThemeResolver.resolveActiveThemeName(doc)
 
-        val snapshot = DocumentTimelinePlannerCache().buildSnapshot(
+        val documentTimeline = DocumentTimelinePlannerCache().buildSnapshot(
             document = doc,
             themeName = themeName,
             reducedMotion = false,
             specimens = resolved.entry.specimens,
-        ).snapshot
-        val timeline = CaptureTimeline(snapshot)
+        )
+        val timeline = CaptureTimeline(documentTimeline.snapshot)
         val plan = try {
             CapturePlanner(doc, slides, timeline).plan(request)
         } catch (e: IllegalArgumentException) {
@@ -81,6 +81,13 @@ class CaptureService(
             forVideo = true,
             decksDir = resolved.decksDir,
             loopOriginMillis = { loopId, _ -> stage.frame?.let { timeline.loopOriginMs(loopId, it) } },
+            // A simulation shows the frame Studio shows at this moment, whatever was captured before.
+            // It runs on while a loop video holds the stage, but never before the stage position.
+            playheadSlideTiming = { slideId ->
+                stage.frame?.let { frame ->
+                    documentTimeline.playheadSlideTiming(slideId, maxOf(frame.moment.timeMs.toLong(), frame.clockMs).toInt())
+                }
+            },
         )
         val files = ArrayList<CaptureFile>()
         CaptureRenderer(storyboard, request.width, request.height).use { renderer ->

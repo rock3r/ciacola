@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.sim
 
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -888,7 +887,8 @@ class RigidWorld(val config: RigidWorldConfig) {
                     val rx = biasX - cvx
                     val ry = biasY - cvy
                     val det = k11 * k22 - k12 * k12
-                    if (abs(det) < 1e-12f) return
+                    // Shrinks with the square of the mass, so a fixed cutoff would drop heavy bodies.
+                    if (det <= 0f) return
                     val ix = (k22 * rx - k12 * ry) / det
                     val iy = (-k12 * rx + k11 * ry) / det
                     s.vx[i] += invMass[i] * ix

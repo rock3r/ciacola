@@ -106,6 +106,19 @@ class RigidWorldTest {
     }
 
     @Test
+    fun aHeavyBodyHangsFromItsPinToo() {
+        val world = RigidWorld(
+            RigidWorldConfig(
+                bodies = listOf(BodyDef(BodyShape.Polygon.box(400f, 300f), x = 400f, y = 200f, density = 10f)),
+                joints = listOf(JointDef.Pin(0)),
+            ),
+        )
+        val s = run(world, 1f)
+        assertEquals(400f, s.x[0], 2f)
+        assertEquals(200f, s.y[0], 2f)
+    }
+
+    @Test
     fun breakingANailLetsTheSlateSwingThenFall() {
         // A slate nailed at both top corners, like a sign on a wall.
         val world = RigidWorld(

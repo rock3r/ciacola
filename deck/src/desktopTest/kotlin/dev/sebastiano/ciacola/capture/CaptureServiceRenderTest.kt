@@ -1,6 +1,15 @@
 package dev.sebastiano.ciacola.capture
 
 import dev.bnorm.storyboard.easel.export.VideoFrameSink
+import dev.sebastiano.ciacola.document.CanonicalJson
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticleEmitterSpec
+import dev.sebastiano.ciacola.document.ParticlesPayload
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.Vec2
 import java.awt.image.BufferedImage
 import java.nio.file.Files
 import java.nio.file.Path
@@ -102,6 +111,63 @@ class CaptureServiceRenderTest {
             assertEquals(21, clip.frameCount)
         } finally {
             outDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `particles show the captured moment whatever was captured before it`() {
+        val dir = Files.createTempDirectory("ciacola-capture-particles-")
+        try {
+            val doc = DeckDocument(
+                id = "capture-particles",
+                title = "Capture particles",
+                slides = listOf(
+                    SlideSpec(
+                        id = "a",
+                        title = "Particles",
+                        background = Fill.Solid("#000000"),
+                        nodes = listOf(
+                            NodeSpec(
+                                id = "fountain",
+                                frame = FrameSpec(0.0, 0.0, 1920.0, 1080.0),
+                                particles = ParticlesPayload(
+                                    seed = 5,
+                                    emitters = listOf(
+                                        ParticleEmitterSpec(
+                                            id = "e",
+                                            at = Vec2(960.0, 900.0),
+                                            rate = 60.0,
+                                            speed = 500.0,
+                                            spread = 40.0,
+                                            size = 40.0,
+                                            colors = listOf("#FF0000"),
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val deck = dir.resolve("capture-particles.deck.json")
+            Files.writeString(deck, CanonicalJson.print(doc))
+            fun capture(name: String, vararg timesMs: Int): List<BufferedImage> = CaptureService().capture(
+                CaptureRequest(
+                    deck = deck.toString(),
+                    frames = timesMs.map { FrameTarget(timeMs = it) },
+                    width = 640,
+                    height = 360,
+                    outDir = dir.resolve(name).toString(),
+                ),
+            ).files.map { ImageIO.read(Path.of(it.path).toFile()) }
+
+            // Both moments are in the slide's only hold.
+            val (early, late) = capture("both", 600, 1_400)
+            val lateAlone = capture("alone", 1_400).single()
+            assertTrue(differingPixels(early, late) > 0, "Two moments of one hold show the same particles")
+            assertEquals(0, differingPixels(late, lateAlone), "An earlier capture changed the particles at 1400 ms")
+        } finally {
+            dir.toFile().deleteRecursively()
         }
     }
 }

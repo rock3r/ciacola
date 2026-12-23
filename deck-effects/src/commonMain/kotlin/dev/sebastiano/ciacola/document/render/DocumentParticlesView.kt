@@ -399,6 +399,14 @@ private fun ParticlesCanvas(
     val settledBeat = slide.settledFromBeat
     val lastBeat = settledBeat ?: slide.beats.lastIndex.coerceAtLeast(0)
     val canvasModifier = if (payload.clip) modifier.clipToBounds() else modifier
+    // The runtime outlives this canvas. Tell its clock when the slide left the stage, so that coming
+    // back is an arrival. A canvas that goes while its slide stays (a Magic Move overlay handing over,
+    // a rebuilt scene) leaves the clock running.
+    DisposableEffect(runtime.clock, clockProvider, slide.id, lastBeat) {
+        onDispose {
+            if (SimulationSegments.of(clockProvider(), slide.id, lastBeat) == null) runtime.clock.leaveStage()
+        }
+    }
     val layerAlphaProvider = LocalParticlesLayerAlpha.current
     val layerPaint = remember { Paint() }
     Canvas(canvasModifier) {
@@ -450,7 +458,8 @@ private fun ParticlesCanvas(
  * How a particles system's clock runs:
  * - canonical (the beat's `stillMs`) in stills, PDF, under reduced motion and outside an animated
  *   mount;
- * - at the playhead's time while the Timeline playhead moves (scrubbing, a gesture, playback);
+ * - at the playhead's time while the Timeline playhead moves (scrubbing, a gesture, playback), and in
+ *   captures of single Timeline moments;
  * - paused with ambient loops paused;
  * - otherwise live, in show mode and in Studio while the playhead rests.
  */
@@ -464,7 +473,7 @@ internal fun particlesClockMode(
     reducedMotion -> SimClockMode.Canonical
     purpose == RenderPurpose.Still -> SimClockMode.Canonical
     !animatedMount -> SimClockMode.Canonical
-    purpose == RenderPurpose.Present && playheadSeeking -> SimClockMode.Playhead
+    playheadSeeking -> SimClockMode.Playhead
     purpose == RenderPurpose.Present && ambientLoopsPaused -> SimClockMode.Paused
     else -> SimClockMode.Live
 }
