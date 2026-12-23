@@ -41,6 +41,7 @@ import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
+import dev.sebastiano.ciacola.inspector.element.StageMarquees
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
 import dev.sebastiano.ciacola.timeline.rememberDocumentTimelineWindow
@@ -171,6 +172,27 @@ class StudioEscapeHierarchyTest {
         press(Key.Escape)
         assertEquals(StudioMode.Edit, workspace.mode, "4: Edit stops there")
         assertEquals(false, workspace.overview.isVisible)
+    }
+
+    @Test
+    fun `Esc cancels a marquee before it clears the selection`() = runComposeUiTest {
+        val workspace = showStudio()
+        val element = workspace.elementController
+        val marquee = runOnIdle {
+            element.selectNode("s1:eyebrow")
+            StageMarquees.begin()
+        }
+        try {
+            waitForIdle()
+            press(Key.Escape)
+            assertTrue(marquee.cancelled, "the first Esc cancels the marquee")
+            assertEquals(setOf("s1:eyebrow"), element.selectedNodeIds.toSet(), "and keeps the selection")
+
+            press(Key.Escape)
+            assertTrue(element.selectedNodeIds.isEmpty(), "the next Esc clears it")
+        } finally {
+            StageMarquees.end(marquee)
+        }
     }
 
     @Test

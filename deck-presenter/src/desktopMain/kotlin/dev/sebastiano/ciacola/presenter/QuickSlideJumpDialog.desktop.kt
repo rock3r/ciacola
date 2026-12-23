@@ -183,12 +183,14 @@ internal fun QuickSlideJumpContent(
     fun submitJump() {
         val numeric = query.toIntOrNull()
         if (numeric != null && !highlightTouched) {
-            if (numeric !in 1..slideCount) {
+            if (numeric in 1..slideCount) {
+                controller.jumpToSlide(navigationScope, numeric)
+                return
+            }
+            if (matches.isEmpty()) {
                 validationError = "Enter a slide number from 1 to $slideCount"
                 return
             }
-            controller.jumpToSlide(navigationScope, numeric)
-            return
         }
         val target = if (query.isEmpty() && !highlightTouched) {
             controller.currentSceneIndex + 1
@@ -341,7 +343,9 @@ internal fun filterJumpEntries(query: String, entries: List<Pair<Int, String>>):
     if (trimmed.isEmpty()) return entries
     val numeric = trimmed.toIntOrNull()
     if (numeric != null) {
-        return entries.filter { (num, _) -> num == numeric || num.toString().startsWith(trimmed) }
+        val byNumber = entries.filter { (num, _) -> num == numeric || num.toString().startsWith(trimmed) }
+        // No slide has this number, but a title can hold it, such as "2026 roadmap".
+        return byNumber.ifEmpty { entries.filter { (_, title) -> title.contains(trimmed) } }
     }
     val lower = trimmed.lowercase()
     val exactOrPrefix = entries.filter { (_, title) -> title.lowercase().contains(lower) }

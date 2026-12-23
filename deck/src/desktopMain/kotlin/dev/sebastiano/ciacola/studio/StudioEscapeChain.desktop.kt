@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import dev.sebastiano.ciacola.inspector.element.StageMarquees
 import dev.sebastiano.ciacola.timeline.clearMotionPathPointSelection
 import dev.sebastiano.ciacola.timeline.hasMotionPathPointSelection
 import dev.sebastiano.ciacola.ui.NumberFieldScrubs
@@ -85,9 +86,10 @@ private fun StudioWorkspaceController.closeIssuesDock() {
     issuesDockHasFocus = false
 }
 
-/** Whether Esc step 3 has a gesture to cancel: a drag anywhere, or the stage's drag preview. */
+/** Whether Esc step 3 has a gesture to cancel: a drag anywhere, the stage's drag preview or its marquee. */
 internal val StudioWorkspaceController.hasGestureToCancel: Boolean
     get() = NumberFieldScrubs.isScrubbing ||
+        StageMarquees.isDragging ||
         store.hasOpenTransaction ||
         timelineController.hasActiveGesture ||
         elementController.hasActiveTransaction ||
@@ -95,10 +97,11 @@ internal val StudioWorkspaceController.hasGestureToCancel: Boolean
         elementController.dragPreviewNodeId != null
 
 /**
- * Esc step 3: cancels every active gesture and the stage's drag preview. A numeric field's label
+ * Esc step 3: cancels every active gesture, the stage's drag preview and its marquee. A numeric field's label
  * scrub also stops, so the rest of its drag changes nothing ([cancelAnyActiveGestureImpl]).
  */
 internal fun StudioWorkspaceController.cancelGestureForEscape() {
+    StageMarquees.cancel()
     elementController.cancelStageDragPreview()
     cancelAnyActiveGesture()
 }

@@ -182,6 +182,42 @@ class InspectorNumberFieldTest {
     }
 
     @Test
+    fun aDecimalEntryIsSavedExactlyAsTyped() = runComposeUiTest {
+        var value by mutableDoubleStateOf(0.2)
+        val changes = mutableListOf<Double>()
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                InspectorNumberField(
+                    label = "Damping",
+                    value = value,
+                    onValueChange = { next, _ ->
+                        changes += next
+                        value = next
+                    },
+                    tag = "damping",
+                    range = 0.0..1.0,
+                    step = 0.05,
+                    decimals = 2,
+                    modifier = Modifier.width(200.dp),
+                )
+            }
+        }
+        val input = onNodeWithTag("ciacola-scrub-input-damping", useUnmergedTree = true)
+        input.performClick()
+        input.performTextReplacement("0.35")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf(0.35), changes, "not 0.35000000000000003")
+
+        // Typing the same number again is no change, so it adds no undo step.
+        input.performTextReplacement("0.3")
+        input.performTextReplacement("0.35")
+        input.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(listOf(0.35), changes)
+    }
+
+    @Test
     fun draggingTheLabelScrubsAsOneGesture() = runComposeUiTest {
         var value by mutableIntStateOf(100)
         val events = mutableListOf<String>()

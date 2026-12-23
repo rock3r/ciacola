@@ -82,6 +82,48 @@ class StageMultiSelectOverlayTest {
     }
 
     @Test
+    fun cancellingAMarqueeKeepsTheSelection() = runComposeUiTest {
+        val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        c.selectNode("c")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(960.dp, 540.dp)) {
+                    DocumentStageDirectEditOverlay(controller = c, stageScale = density.density * 0.5f)
+                }
+            }
+        }
+        waitForIdle()
+        val px = density.density
+        val overlay = onNodeWithTag("ciacola-doc-stage-direct-edit")
+        // The same marquee over "a" and "b" as above, cancelled with the button still down.
+        overlay.performMouseInput {
+            moveTo(Offset(20f * px, 20f * px))
+            press()
+            repeat(9) { moveBy(Offset(24f * px, 15f * px)) }
+        }
+        waitForIdle()
+        runOnIdle { assertTrue(c.cancelInnermost()) }
+        overlay.performMouseInput {
+            moveBy(Offset(24f * px, 15f * px))
+            release()
+        }
+        waitForIdle()
+        assertEquals(setOf("c"), c.selectedNodeIds)
+
+        // The next marquee selects as usual.
+        overlay.performMouseInput {
+            moveTo(Offset(20f * px, 20f * px))
+            press()
+            repeat(10) { moveBy(Offset(24f * px, 15f * px)) }
+            release()
+        }
+        waitForIdle()
+        assertEquals(setOf("a", "b"), c.selectedNodeIds)
+    }
+
+    @Test
     fun shiftClickOnStageTogglesMultiSelection() = runComposeUiTest {
         val store = DeckDocumentStore(arrangeTestDocument(), initialLoad = DeckLoadState.Loaded)
         val c = DocumentElementInspectorController(store)
