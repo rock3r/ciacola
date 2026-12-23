@@ -23,7 +23,7 @@ internal data class ResolvedTextMetrics(
 )
 
 /** Preset `sp` to document units: the stage renders the 1920x1080 document at this density. */
-private val SP_TO_DOCUMENT_UNITS = DocumentRenderConfig().baseDensity.toDouble()
+internal val SP_TO_DOCUMENT_UNITS = DocumentRenderConfig().baseDensity.toDouble()
 
 internal fun resolveTextMetrics(
     payload: TextPayload,

@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextRangeEdit
 import dev.sebastiano.ciacola.document.TextStyleOverride
+import dev.sebastiano.ciacola.document.ThemeColorTokens
 import dev.sebastiano.ciacola.document.isLightThemePreset
 import dev.sebastiano.ciacola.document.resolveDeckCodeScheme
 import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
@@ -37,6 +38,12 @@ val DOCUMENT_THEME_COLOR_KEYS: List<String> = listOf(
     "chipBackground",
     "onAccent",
 )
+
+/**
+ * The slide palette spelling of a theme color key. A theme's `colors` may use either one, and the
+ * stage's canvas and default ink read the palette spelling first.
+ */
+internal val THEME_COLOR_ALIASES: Map<String, String> = mapOf("background" to "canvas", "foreground" to "ink", "muted" to "mutedInk")
 
 /**
  * Standard typography role names editable in `DeckThemeSpec.typography` and selectable via
@@ -155,41 +162,16 @@ object DocumentThemeResolver {
             "code.operator" to codePalette.operator,
             "code.preprocessor" to codePalette.preprocessor,
         )
-        for ((token, hexOrRef) in themeSpec.colors) {
-            val parsed = parseHexColorOrNull(hexOrRef) ?: out[hexOrRef]
-            if (parsed != null) {
-                out[token] = parsed
-                when (token) {
-                    "codeBackground" -> out["code.background"] = parsed
-                    "code.background" -> out["codeBackground"] = parsed
-                    "codeForeground" -> out["code.foreground"] = parsed
-                    "code.foreground" -> out["codeForeground"] = parsed
-                    "code.function" -> out["code.functionCall"] = parsed
-                    "code.functionCall" -> out["code.function"] = parsed
-                }
-            }
-        }
-        // Deterministic primary-key precedence independent of map iteration order:
-        // codeBackground > code.background, codeForeground > code.foreground, code.functionCall > code.function.
-        for ((primary, alias) in listOf(
-            "codeBackground" to "code.background",
-            "codeForeground" to "code.foreground",
-            "code.functionCall" to "code.function",
-        )) {
-            val primaryColor = themeSpec.colors[primary]?.let { parseHexColorOrNull(it) ?: out[it] }
-            val aliasColor = themeSpec.colors[alias]?.let { parseHexColorOrNull(it) ?: out[it] }
-            val effective = primaryColor ?: aliasColor
-            if (effective != null) {
-                out[primary] = effective
-                out[alias] = effective
-            }
-        }
+        // The renderer's own rules: every literal syntax it reads, and tokens that name other tokens.
+        val resolve = ThemeColorTokens.resolver(themeSpec)
+        for (token in out.keys + themeSpec.colors.keys) resolve(token)?.let { out[token] = it }
         return out
     }
 
     /**
-     * Resolves a color string (either `#RRGGBB` / `#AARRGGBB`, a slide palette token such as
-     * `canvas` / `ink` / `mutedInk` / `accent` / `surface` / `border`, or a theme color token).
+     * Resolves a color string (a literal such as `#RRGGBB`, a slide palette token such as `canvas` /
+     * `ink` / `mutedInk` / `accent` / `surface` / `border`, or a theme color token) to the color the
+     * stage draws.
      */
     fun resolveColor(
         raw: String?,
@@ -200,30 +182,19 @@ object DocumentThemeResolver {
         val trimmed = raw.trim()
         parseHexColorOrNull(trimmed)?.let { return it }
 
-        val paletteRaw = when (trimmed) {
-            "canvas", "palette.canvas" -> slidePalette?.canvas
-            "ink", "palette.ink" -> slidePalette?.ink
-            "mutedInk", "palette.mutedInk" -> slidePalette?.mutedInk
-            "accent", "palette.accent" -> slidePalette?.accent
-            "surface", "palette.surface" -> slidePalette?.surface
-            "border", "palette.border" -> slidePalette?.border
-            else -> null
+        val resolve = ThemeColorTokens.resolver(themeSpec, slidePalette)
+        if (trimmed.startsWith("palette.")) {
+            return when (trimmed.removePrefix("palette.")) {
+                "canvas" -> slidePalette?.canvas
+                "ink" -> slidePalette?.ink
+                "mutedInk" -> slidePalette?.mutedInk
+                "accent" -> slidePalette?.accent
+                "surface" -> slidePalette?.surface
+                "border" -> slidePalette?.border
+                else -> null
+            }?.let(resolve)
         }
-        if (paletteRaw != null) {
-            parseHexColorOrNull(paletteRaw)?.let { return it }
-            resolveThemeColorMap(themeSpec)[paletteRaw]?.let { return it }
-        }
-
-        val themeColors = resolveThemeColorMap(themeSpec)
-        themeColors[trimmed]?.let { return it }
-        return when (trimmed) {
-            "canvas" -> themeColors["background"]
-            "ink" -> themeColors["foreground"]
-            "mutedInk" -> themeColors["muted"]
-            "codeBackground" -> themeColors["code.background"]
-            "codeForeground" -> themeColors["code.foreground"]
-            else -> null
-        }
+        return resolve(trimmed) ?: resolveThemeColorMap(themeSpec)[trimmed]
     }
 
     fun resolveSlideCanvasColor(slide: SlideSpec, document: DeckDocument, themeSpec: DeckThemeSpec): Color {
@@ -242,7 +213,11 @@ object DocumentThemeResolver {
         return resolveThemeColorMap(themeSpec)["foreground"] ?: Color(0xFFF4F1EA)
     }
 
-    fun resolveTypographyRole(role: String?, themeSpec: DeckThemeSpec): ResolvedTypographyStyle {
+    /**
+     * The style of [role] in [themeSpec]. The preset's sizes are in `sp`, and an override's are in
+     * document units: [unitsPerSp] converts the first into the second.
+     */
+    fun resolveTypographyRole(role: String?, themeSpec: DeckThemeSpec, unitsPerSp: Double = 1.0): ResolvedTypographyStyle {
         val baseTypo = DeckThemes.buildTypography()
         val key = role ?: "body"
         val composeStyle = when (key) {
@@ -272,12 +247,12 @@ object DocumentThemeResolver {
 
         return ResolvedTypographyStyle(
             font = override?.font ?: defaultFont,
-            size = override?.size ?: defaultSize,
+            size = override?.size ?: (defaultSize * unitsPerSp),
             weight = override?.weight ?: defaultWeight,
             italic = override?.italic ?: false,
             color = override?.color,
-            lineHeight = override?.lineHeight ?: defaultLineHeight,
-            tracking = override?.tracking ?: defaultTracking,
+            lineHeight = override?.lineHeight ?: (defaultLineHeight * unitsPerSp),
+            tracking = override?.tracking ?: (defaultTracking * unitsPerSp),
             align = override?.align ?: "start",
         )
     }

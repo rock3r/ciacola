@@ -91,9 +91,9 @@ class ThemeDialogContentTest {
     @Test
     fun typographyRolesEqualToThePresetAreNotModified() {
         val base = DeckThemeSpec(preset = "stageDark")
-        val same = base.copy(typography = mapOf("body" to TextStyleOverride(size = 30.0, weight = 400)))
+        val same = base.copy(typography = mapOf("body" to TextStyleOverride(size = 60.0, weight = 400)))
         assertTrue(modifiedTypographyRoles(same).isEmpty(), "a role written out with its preset values is not modified")
-        val bigger = base.copy(typography = mapOf("body" to TextStyleOverride(size = 60.0)))
+        val bigger = base.copy(typography = mapOf("body" to TextStyleOverride(size = 80.0)))
         assertEquals(setOf("body"), modifiedTypographyRoles(bigger))
     }
 
@@ -171,7 +171,7 @@ class ThemeDialogContentTest {
 
     @Test
     fun typeRoleListShowsEveryRoleAndItsFamilySizeAndWeight() = runComposeUiTest {
-        val themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(size = 60.0))))
+        val themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(size = 80.0))))
         val store = store(doc(themes))
         val controller = DocumentThemeInspectorController(store)
         setKeymapContent {
@@ -186,8 +186,8 @@ class ThemeDialogContentTest {
         for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
             onNodeWithTag("ciacola-doc-theme-type-role-$role", useUnmergedTree = true).assertExists()
         }
-        onNodeWithTag("ciacola-doc-theme-type-role-summary-body", useUnmergedTree = true).assertTextContains("Inter · 60 · 400")
-        onNodeWithTag("ciacola-doc-theme-type-role-summary-code", useUnmergedTree = true).assertTextContains("JetBrains Mono · 27 · 400", substring = true)
+        onNodeWithTag("ciacola-doc-theme-type-role-summary-body", useUnmergedTree = true).assertTextContains("Inter · 80 · 400")
+        onNodeWithTag("ciacola-doc-theme-type-role-summary-code", useUnmergedTree = true).assertTextContains("JetBrains Mono · 54 · 400", substring = true)
         onNodeWithTag("ciacola-doc-theme-type-role-reset-body-modified-dot", useUnmergedTree = true).assertExists()
         onNodeWithTag("ciacola-doc-theme-type-role-reset-title-modified-dot", useUnmergedTree = true).assertDoesNotExist()
 
@@ -206,7 +206,7 @@ class ThemeDialogContentTest {
 
     @Test
     fun enterOnATypeRoleResetDotResetsTheRoleInsteadOfSelectingIt() = runComposeUiTest {
-        val themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(size = 60.0))))
+        val themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark", typography = mapOf("body" to TextStyleOverride(size = 80.0))))
         val store = store(doc(themes))
         val controller = DocumentThemeInspectorController(store)
         setKeymapContent {

@@ -75,6 +75,9 @@ class DocumentElementInspectorController(
     var fontSheets: dev.sebastiano.ciacola.inspector.design.FontSheetLauncher? by mutableStateOf(null)
     var textHeightMeasurer: DocumentTextHeightMeasurer? = null
 
+    /** Wired by the Studio: the theme the stage shows, or `null` for the deck's default theme. */
+    var stageThemeName: () -> String? = { null }
+
     /** Wired by the Studio: text baselines, so smart guides can line text up by baseline. */
     var textBaselineMeasurer: DocumentTextBaselineMeasurer? = null
 
@@ -215,10 +218,7 @@ class DocumentElementInspectorController(
         return DocumentThemeResolver.findNode(slide.nodes, id)
     }
 
-    fun selectedResolvedNode(): NodeSpec? {
-        val base = selectedBaseNode() ?: return null
-        return JsonMergePatch.resolveNodeAtBeat(base, activeBeat)
-    }
+    fun selectedResolvedNode(): NodeSpec? = selectedBaseNode()?.let { JsonMergePatch.resolveNodeAtBeat(it, activeBeat) }
 
     fun isSelectedNodePresentOnBeat(): Boolean {
         val base = selectedBaseNode() ?: return false
@@ -1037,7 +1037,7 @@ class DocumentElementInspectorController(
     ): Boolean {
         val allBuilds = formats.isNotEmpty() && editAllBuilds && startBeat > 0 // Formats replay on each build step.
         return applyTextEdits(listOf(id), startSlideId, startBeat, live, writesAllBuilds = allBuilds) { doc, slideId, nodeId, beat ->
-            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds)
+            applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds, stageThemeName())
         }
     }
 

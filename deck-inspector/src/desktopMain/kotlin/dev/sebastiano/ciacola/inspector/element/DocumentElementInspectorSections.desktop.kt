@@ -162,9 +162,10 @@ internal fun DocumentTextSection(
     val currentText = if (mixedText) "" else textPayload.value.plainText
     val textFieldState = rememberTextFieldState(initialText = currentText)
     val beat = controller.activeBeat
-    val themeSpec = DocumentThemeResolver.resolveThemeSpec(controller.store.document)
-    val deckTheme = remember(controller.store.document.themes, controller.store.document.defaultTheme) {
-        resolveDeckTheme(controller.store.document)
+    val themeName = controller.stageThemeName()
+    val themeSpec = DocumentThemeResolver.resolveThemeSpec(controller.store.document, themeName)
+    val deckTheme = remember(controller.store.document.themes, controller.store.document.defaultTheme, themeName) {
+        resolveDeckTheme(controller.store.document, themeName)
     }
     val metrics = resolveTextMetrics(textPayload, deckTheme, themeSpec.typography)
 

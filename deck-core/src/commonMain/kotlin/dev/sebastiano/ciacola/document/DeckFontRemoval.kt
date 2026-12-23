@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.DeckFontFamilyChoices
 
 /**
  * Removing a font family from a deck's `fonts`. The deck keeps a family while something still
@@ -19,9 +20,18 @@ object DeckFontRemoval {
      */
     fun isInUse(document: DeckDocument, family: String): Boolean {
         if (document.fonts.none { it.family == family }) return false
-        if (DeckFontReferences.of(document).any { it.family == family }) return true
+        if (DeckFontReferences.of(document).any { drawsWith(document, it, family) }) return true
         return fontIssueCount(withoutFamily(document, family)) > fontIssueCount(document)
     }
+
+    /**
+     * Whether [reference] draws with the declared [family]. The font resolver takes the exact name
+     * first, then ignores case, spaces and punctuation, so `JetBrainsMono` draws with a declared
+     * `JetBrains Mono`.
+     */
+    fun drawsWith(document: DeckDocument, reference: DeckFontReference, family: String): Boolean =
+        reference.family == family ||
+            (DeckFontFamilyChoices.sameFamily(reference.family, family) && document.fonts.none { it.family == reference.family })
 
     /**
      * The font declaration issues of [document]. A placeholder face keeps the checks on when the

@@ -41,11 +41,24 @@ object ThemeColorTokens {
         val palette = slideId
             ?.let { id -> document.slides.firstOrNull { it.id == id }?.palette }
             ?.let { document.palettes[it] }
-        val isLight = isLightThemePreset(theme?.preset ?: themeKey)
-        val preset = if (isLight) DeckThemes.KeynoteLightColors else DeckThemes.StageDarkColors
-        // Like resolveDeckTheme: a theme's code scheme replaces the preset's code colours.
-        val base = theme?.let { preset.copy(code = DeckCodePalette.fromScheme(resolveDeckCodeScheme(it, isLight))) } ?: preset
+        val base = theme?.let(::baseColors) ?: DeckThemes.StageDarkColors
         return resolve(token.trim(), theme?.colors.orEmpty(), palette, base, depth = 0)
+    }
+
+    /**
+     * Looks up what a literal or a token shows with [theme] on a slide with [palette], or `null`
+     * when it is unknown. One resolver serves many lookups: the theme's base colours are read once.
+     */
+    fun resolver(theme: DeckThemeSpec, palette: SlidePaletteSpec? = null): (String) -> Color? {
+        val base = baseColors(theme)
+        return { raw -> resolve(raw.trim(), theme.colors, palette, base, depth = 0) }
+    }
+
+    /** Like resolveDeckTheme: a theme's code scheme replaces the preset's code colours. */
+    private fun baseColors(theme: DeckThemeSpec): DeckColors {
+        val isLight = isLightThemePreset(theme.preset)
+        val preset = if (isLight) DeckThemes.KeynoteLightColors else DeckThemes.StageDarkColors
+        return preset.copy(code = DeckCodePalette.fromScheme(resolveDeckCodeScheme(theme, isLight)))
     }
 
     private fun resolve(
@@ -117,6 +130,7 @@ object ThemeColorTokens {
             "surface" -> base.surface
             "elevatedSurface" -> base.elevatedSurface
             "border" -> base.border
+            "chipBackground" -> base.chipBackground
             "onAccent" -> base.onAccent
             "codeBackground", "code.background" -> base.code.background
             "codeForeground", "code.foreground" -> base.code.foreground

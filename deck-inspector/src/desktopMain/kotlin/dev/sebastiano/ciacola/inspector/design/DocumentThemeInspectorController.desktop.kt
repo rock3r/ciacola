@@ -2,9 +2,11 @@ package dev.sebastiano.ciacola.inspector.design
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.core.fonts.FontAxisCatalog
 import dev.sebastiano.ciacola.document.Curve
@@ -25,6 +27,9 @@ import dev.sebastiano.ciacola.document.toCodeSchemeSpec
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
+import dev.sebastiano.ciacola.inspector.document.THEME_COLOR_ALIASES
+import dev.sebastiano.ciacola.inspector.element.SP_TO_DOCUMENT_UNITS
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
 import dev.sebastiano.ciacola.syntax.theme.SyntaxSchemeImporters
@@ -47,6 +52,9 @@ data class CodeSchemeStatus(
     val isError: Boolean,
 )
 
+/** The duration the Motion tab shows for a theme that sets none. */
+internal const val DEFAULT_THEME_MOTION_DURATION_MS: Int = 500
+
 /** A deck's one dark theme and one light theme, by name. */
 @Immutable
 data class ThemePreviewPair(val dark: String, val light: String)
@@ -67,8 +75,14 @@ internal fun modifiedThemeColorKeys(theme: DeckThemeSpec): Set<String> {
     if (theme.colors.isEmpty()) return emptySet()
     val resolved = DocumentThemeResolver.resolveThemeColorMap(theme)
     val base = DocumentThemeResolver.resolveThemeColorMap(theme.copy(colors = emptyMap()))
-    return DOCUMENT_THEME_COLOR_KEYS.filterTo(LinkedHashSet()) { it in theme.colors && resolved[it] != base[it] }
+    return DOCUMENT_THEME_COLOR_KEYS.filterTo(LinkedHashSet()) {
+        (it in theme.colors || THEME_COLOR_ALIASES[it] in theme.colors) && resolved[it] != base[it]
+    }
 }
+
+/** The style of [role] in document units, the unit of a theme's own sizes, so an inherited size reads as the stage draws it. */
+internal fun themeRoleStyle(role: String, theme: DeckThemeSpec): ResolvedTypographyStyle =
+    DocumentThemeResolver.resolveTypographyRole(role, theme, unitsPerSp = SP_TO_DOCUMENT_UNITS)
 
 /**
  * The typography roles whose style differs from the base preset's style for that role.
@@ -82,7 +96,7 @@ internal fun modifiedTypographyRoles(theme: DeckThemeSpec): Set<String> {
     return DOCUMENT_TYPOGRAPHY_ROLES.filterTo(LinkedHashSet()) { role ->
         val override = theme.typography[role] ?: return@filterTo false
         override.axes.isNotEmpty() ||
-            DocumentThemeResolver.resolveTypographyRole(role, theme) != DocumentThemeResolver.resolveTypographyRole(role, base)
+            themeRoleStyle(role, theme) != themeRoleStyle(role, base)
     }
 }
 
@@ -97,9 +111,23 @@ class DocumentThemeInspectorController(
     val store: DeckDocumentStore,
     initialThemeName: String? = null,
 ) {
-    var activeThemeName: String by mutableStateOf(
+    private var requestedThemeName: String by mutableStateOf(
         DocumentThemeResolver.resolveActiveThemeName(store.document, initialThemeName),
     )
+    private val resolvedThemeName: String by derivedStateOf(structuralEqualityPolicy()) {
+        val document = store.document
+        if (document.themes.isEmpty()) requestedThemeName else DocumentThemeResolver.resolveActiveThemeName(document, requestedThemeName)
+    }
+
+    /**
+     * The theme this pane shows and edits. Undo or an outside edit can take the chosen theme away:
+     * the deck's default theme stands in for it, so an edit never brings back a theme that is gone.
+     */
+    var activeThemeName: String
+        get() = resolvedThemeName
+        set(value) {
+            requestedThemeName = value
+        }
 
     var selectedTypographyRole: String by mutableStateOf("body")
 
@@ -217,17 +245,27 @@ class DocumentThemeInspectorController(
         hexColor: String,
         useActiveGesture: Boolean = false,
     ): Boolean = mutateActiveTheme("Edit theme color $tokenKey", useActiveGesture) { theme ->
+        // A drag back to the colour it started from changes nothing, so an inherited colour stays inherited.
+        if (useActiveGesture && isThemeColor(theme, tokenKey, hexColor)) return@mutateActiveTheme theme
         val nextColors = LinkedHashMap(theme.colors)
+        THEME_COLOR_ALIASES[tokenKey]?.let { nextColors.remove(it) } // The stage would read it before this one.
         nextColors[tokenKey] = hexColor
         theme.copy(colors = nextColors)
     }
 
     fun resetThemeColor(tokenKey: String): Boolean =
         mutateActiveTheme("Reset theme color $tokenKey") { theme ->
-            if (tokenKey !in theme.colors) return@mutateActiveTheme theme
-            val nextColors = LinkedHashMap(theme.colors).apply { remove(tokenKey) }
+            val nextColors = LinkedHashMap(theme.colors).apply {
+                remove(tokenKey)
+                THEME_COLOR_ALIASES[tokenKey]?.let { remove(it) }
+            }
             theme.copy(colors = nextColors)
         }
+
+    private fun isThemeColor(theme: DeckThemeSpec, tokenKey: String, hexColor: String): Boolean {
+        val current = DocumentThemeResolver.resolveThemeColorMap(theme)[tokenKey] ?: return false
+        return current.toArgbLong() == parseHexColorOrNull(hexColor)?.toArgbLong()
+    }
 
     // ── Code Highlighting Schemes ────────────────────────────────────────────────────────────────
 
@@ -415,7 +453,11 @@ class DocumentThemeInspectorController(
         val existing = theme.typography[role] ?: TextStyleOverride()
         val next = LinkedHashMap(theme.typography)
         next[role] = transform(existing)
-        theme.copy(typography = next)
+        val edited = theme.copy(typography = next)
+        // As for colours: a drag back to the start leaves an inherited value inherited.
+        val unchanged = next[role]?.axes == existing.axes &&
+            themeRoleStyle(role, edited) == themeRoleStyle(role, theme)
+        if (useActiveGesture && unchanged) theme else edited
     }
 
     fun resetTypographyRole(role: String): Boolean =
@@ -434,14 +476,14 @@ class DocumentThemeInspectorController(
         val current = currentThemeSpec().typography[role]?.font
         if (current == family) return false
         val key = activeThemeName
-        return applyMutation("Change typography $role font", useActiveGesture = false) { doc ->
-            val theme = doc.themes[key] ?: DocumentThemeResolver.resolveThemeSpec(doc, key)
+        return applyMutation("Change typography $role font", useActiveGesture = false) { document ->
+            val doc = DocumentThemeResolver.withConcreteTheme(document, key)
+            val theme = doc.themes.getValue(key)
             val next = LinkedHashMap(theme.typography)
             next[role] = (theme.typography[role] ?: TextStyleOverride()).copy(font = family)
             doc.copy(
                 fonts = doc.fonts + declare.filter { it !in doc.fonts },
                 themes = LinkedHashMap(doc.themes).apply { put(key, theme.copy(typography = next)) },
-                defaultTheme = doc.defaultTheme ?: key,
             )
         }
     }
@@ -479,7 +521,10 @@ class DocumentThemeInspectorController(
         useActiveGesture: Boolean = false,
     ): Boolean = mutateActiveTheme("Edit theme motion duration", useActiveGesture) { theme ->
         val motion = theme.motion ?: ThemeMotionDefaults()
-        theme.copy(motion = motion.copy(durationMs = durationMs.coerceAtLeast(0)))
+        val next = durationMs.coerceAtLeast(0)
+        // As for colours: a drag back to the start leaves an inherited value inherited.
+        if (useActiveGesture && next == (motion.durationMs ?: DEFAULT_THEME_MOTION_DURATION_MS)) return@mutateActiveTheme theme
+        theme.copy(motion = motion.copy(durationMs = next))
     }
 
     /** Removes the theme's own default duration, so slides fall back to the built-in one. */
@@ -539,11 +584,18 @@ class DocumentThemeInspectorController(
         return ok
     }
 
+    /** Adds an empty palette under the first free `palette-N` name, so it never replaces another palette. */
+    fun addNewPalette(): Boolean {
+        val taken = store.document.palettes.keys
+        return addPalette(generateSequence(taken.size + 1) { it + 1 }.map { "palette-$it" }.first { it !in taken })
+    }
+
+    /** Removes [paletteName] and, in the same undo step, the slides' choice of it: they use the theme's colours. */
     fun removePalette(paletteName: String): Boolean {
         val ok = applyMutation("Remove palette $paletteName", useActiveGesture = false) { doc ->
             if (paletteName !in doc.palettes) return@applyMutation doc
             val next = LinkedHashMap(doc.palettes).apply { remove(paletteName) }
-            doc.copy(palettes = next)
+            doc.copy(palettes = next, slides = doc.slides.map { if (it.palette == paletteName) it.copy(palette = null) else it })
         }
         if (ok && selectedPaletteName == paletteName) {
             selectedPaletteName = store.document.palettes.keys.firstOrNull()
@@ -579,7 +631,8 @@ class DocumentThemeInspectorController(
             } else {
                 LinkedHashMap(doc.palettes).apply { putAll(sourceDocument.palettes) }
             }
-            val nextDefault = doc.defaultTheme?.takeIf { it in nextThemes }
+            // A deck without a default shows its first theme: that one stays the default.
+            val nextDefault = (doc.defaultTheme ?: doc.themes.keys.firstOrNull())?.takeIf { it in nextThemes }
                 ?: sourceDocument.defaultTheme?.takeIf { it in nextThemes }
                 ?: nextThemes.keys.firstOrNull()
             doc.copy(
@@ -589,9 +642,6 @@ class DocumentThemeInspectorController(
             )
         }
         if (ok) {
-            if (activeThemeName !in store.document.themes) {
-                activeThemeName = DocumentThemeResolver.resolveActiveThemeName(store.document)
-            }
             lastCopyStatus = "Copied ${sourceDocument.themes.size} theme(s) from '${sourceDocument.id}'."
         }
         return ok
@@ -639,14 +689,14 @@ class DocumentThemeInspectorController(
         transform: (DeckThemeSpec) -> DeckThemeSpec,
     ): Boolean {
         val key = activeThemeName
-        return applyMutation(label, useActiveGesture) { doc ->
-            val current = doc.themes[key] ?: DocumentThemeResolver.resolveThemeSpec(doc, key)
-            val nextThemes = LinkedHashMap(doc.themes)
-            nextThemes[key] = transform(current)
-            doc.copy(
-                themes = nextThemes,
-                defaultTheme = doc.defaultTheme ?: key,
-            )
+        return applyMutation(label, useActiveGesture) { document ->
+            val current = document.themes[key] ?: DocumentThemeResolver.resolveThemeSpec(document, key)
+            val edited = transform(current)
+            // Nothing to write, not even a theme the deck only implies.
+            if (edited == current) return@applyMutation document
+            // Only a deck with no themes gets a default here: naming one otherwise could change the theme it shows.
+            val doc = DocumentThemeResolver.withConcreteTheme(document, key)
+            doc.copy(themes = LinkedHashMap(doc.themes).apply { put(key, edited) })
         }
     }
 

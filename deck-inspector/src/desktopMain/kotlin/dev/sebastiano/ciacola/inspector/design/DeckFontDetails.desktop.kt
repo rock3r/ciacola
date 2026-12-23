@@ -5,6 +5,7 @@ import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontsCatalog
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckFontReference
 import dev.sebastiano.ciacola.document.DeckFontReferences
+import dev.sebastiano.ciacola.document.DeckFontRemoval
 import java.awt.Desktop
 import java.net.URI
 import java.nio.file.Files
@@ -75,7 +76,7 @@ internal fun openExternalUrl(url: String) {
  */
 internal fun deckFontUseSummary(document: DeckDocument, family: String, inUse: Boolean): String? {
     if (!inUse) return null
-    val refs = DeckFontReferences.of(document).filter { it.family == family }
+    val refs = DeckFontReferences.of(document).filter { DeckFontRemoval.drawsWith(document, it, family) }
     fun count(kind: DeckFontReference.Kind) = refs.filter { it.kind == kind }.map { it.address }.distinct().size
     val roles = refs.filter { it.kind == DeckFontReference.Kind.ThemeRole }
         .map { humanizeTokenKey(it.address.substringAfterLast('/')) }

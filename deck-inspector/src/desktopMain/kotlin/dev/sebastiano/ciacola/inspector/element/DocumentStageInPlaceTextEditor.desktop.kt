@@ -156,8 +156,9 @@ internal fun DocumentStageInPlaceTextEditor(
     // Only the deck's themes, not the whole document: each keystroke writes the document, and the editor
     // (with its field) must not recompose for it.
     val themes by remember(controller) { derivedStateOf { controller.store.document.let { it.themes to it.defaultTheme } } }
-    val deckTheme = remember(themes) { resolveDeckTheme(controller.store.document) }
-    val themeSpec = remember(themes) { DocumentThemeResolver.resolveThemeSpec(controller.store.document) }
+    val themeName = controller.stageThemeName()
+    val deckTheme = remember(themes, themeName) { resolveDeckTheme(controller.store.document, themeName) }
+    val themeSpec = remember(themes, themeName) { DocumentThemeResolver.resolveThemeSpec(controller.store.document, themeName) }
     val focusRequester = remember(editingNodeId) { FocusRequester() }
     var editorCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var hitCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }

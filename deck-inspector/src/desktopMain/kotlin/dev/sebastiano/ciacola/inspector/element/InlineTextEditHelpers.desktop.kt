@@ -150,10 +150,11 @@ internal fun applyInlineSessionToDocument(
     edits: List<TextRangeEdit>,
     formats: List<InlineFormatStep>,
     allBuilds: Boolean = false,
+    themeName: String? = null,
     // Each build step can set its own text style, so each one resolves the role it inherits.
     roleAt: ((TextPayload) -> TextRoleBase)? = null,
 ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
-    val stepRoles by lazy { roleAt ?: documentTextRoles(doc) }
+    val stepRoles by lazy { roleAt ?: documentTextRoles(doc, themeName) }
     var current = doc
     var text = oldText
     var used = 0
@@ -197,10 +198,10 @@ internal fun applyInlineSessionToDocument(
     return current to notices
 }
 
-/** What a text payload inherits from its role in [doc]'s default theme, as the stage editor resolves it. */
-internal fun documentTextRoles(doc: DeckDocument): (TextPayload) -> TextRoleBase {
-    val theme = resolveDeckTheme(doc)
-    val overrides = DocumentThemeResolver.resolveThemeSpec(doc).typography
+/** What a text payload inherits from its role in [doc]'s theme [themeName] (default: the deck's own), as the stage editor resolves it. */
+internal fun documentTextRoles(doc: DeckDocument, themeName: String? = null): (TextPayload) -> TextRoleBase {
+    val theme = resolveDeckTheme(doc, themeName)
+    val overrides = DocumentThemeResolver.resolveThemeSpec(doc, themeName).typography
     return { resolveTextRoleBase(it, theme, overrides) }
 }
 

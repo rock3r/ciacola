@@ -407,6 +407,8 @@ private fun HexField(
     }
 
     fun tryCommit(): Boolean {
+        // Entering and leaving the field without typing must not rewrite how the deck spells its colour.
+        if (tfState.text.toString() == latestValue) return true
         val raw = tfState.text.toString().trim()
         if (raw.isEmpty() && allowEmpty) {
             syncedText = tfState.text.toString()
@@ -712,7 +714,7 @@ private fun ThemeColorsEditorSection(
 @Composable
 private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorController) {
     val motion = rememberThemeSpec(controller).value.motion
-    val durationMs = motion?.durationMs ?: 500
+    val durationMs = motion?.durationMs ?: DEFAULT_THEME_MOTION_DURATION_MS
     val colors = JewelTheme.globalColors
 
     InspectorSection(title = "Motion defaults", testTag = "ciacola-doc-theme-motion-section") {
@@ -728,7 +730,7 @@ private fun ThemeMotionEditorSection(controller: DocumentThemeInspectorControlle
             onChange = { raw ->
                 val snapped = ((raw / 10f).roundToInt() * 10).coerceIn(50, 2000)
                 // Compare against the CURRENT document value, never a stale local copy.
-                if (snapped != (controller.currentThemeSpec().motion?.durationMs ?: 500)) {
+                if (snapped != (controller.currentThemeSpec().motion?.durationMs ?: DEFAULT_THEME_MOTION_DURATION_MS)) {
                     controller.setMotionDefaultDurationMs(snapped, useActiveGesture = true)
                 }
             },
@@ -789,7 +791,7 @@ private fun ThemePalettesEditorSection(
     }
     val paletteSpec = paletteSpecState.value
     val colors = JewelTheme.globalColors
-    val addPalette: () -> Unit = { controller.addPalette("palette-${paletteNames.size + 1}") }
+    val addPalette: () -> Unit = { controller.addNewPalette() }
     // The empty state's button goes away once it adds a palette: the keyboard moves on to the new
     // palette's selector, so it never drops out of the dialog (and the dialog's Esc keeps working).
     val selectorFocus = remember { FocusRequester() }
@@ -845,6 +847,7 @@ private fun ThemePalettesEditorSection(
                 modifier = Modifier.testTag("ciacola-doc-palette-remove"),
             ) { Text("Remove", style = inspectorBodyStyle()) }
         }
+        val themeSpec = rememberThemeSpec(controller).value
         val slots = listOf(
             "canvas" to paletteSpec.canvas,
             "ink" to paletteSpec.ink,
@@ -859,7 +862,7 @@ private fun ThemePalettesEditorSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ColorSwatch(value?.let { parseHexColorOrNull(it) }, 16.dp)
+                ColorSwatch(DocumentThemeResolver.resolveColor(value, paletteSpec, themeSpec), 16.dp, tag = "ciacola-doc-palette-swatch-$slotName")
                 Text(humanizeTokenKey(slotName), style = inspectorBodyStyle(), modifier = Modifier.weight(1f), maxLines = 1)
                 HexField(
                     value = value.orEmpty(),
