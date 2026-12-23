@@ -24,10 +24,10 @@ import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckMigrations
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.decodeDeckBytes
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
@@ -600,11 +600,10 @@ object DeckAgentCli {
             is DeckSource.File -> {
                 val rawBytes = Files.readAllBytes(source.file)
                 fingerprint = DeckFileSync.sha256Hex(rawBytes)
-                val rawText = String(rawBytes, StandardCharsets.UTF_8)
                 val deckDir = source.file.parent
                 val assetsDir = source.assetsDir
-                DeckDocumentCodec.decode(
-                    rawText = rawText,
+                decodeDeckBytes(
+                    bytes = rawBytes,
                     specimens = entry.specimens,
                     effects = BuildEffectRegistry.Standard,
                     migrations = DeckMigrations.Default,

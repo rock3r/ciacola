@@ -3,11 +3,12 @@ package dev.sebastiano.ciacola.decks
 import dev.sebastiano.ciacola.document.BuildEffectRegistry
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckDecodeResult
-import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.IssueSeverity
+import dev.sebastiano.ciacola.document.decodeDeckBytes
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.system.exitProcess
 
 /**
@@ -24,7 +25,10 @@ object DeckCanonicalizerCli {
     }
 
     /** Runs one command and returns its exit code, so that [DeckCli] can run several in one JVM. */
-    fun run(args: Array<String>): Int {
+    fun run(args: Array<String>): Int = run(args, beforeWrite = {})
+
+    /** [run] with a test hook: [beforeWrite] gets each deck file right before the check that precedes its write. */
+    internal fun run(args: Array<String>, beforeWrite: (Path) -> Unit): Int {
         if ("--import-legacy-overrides" in args) {
             return LegacyOverridesImporterCli.run(args, { resolveDecksDir(it) })
         }
@@ -53,9 +57,9 @@ object DeckCanonicalizerCli {
             val deckId = file.name.removeSuffix(".deck.json")
             val specimens = AllDocumentDecks.resolveSpecimensForDeck(deckId)
             val assetsDir = File(decksDir, "$deckId.assets")
-            val raw = Files.readString(file.toPath(), StandardCharsets.UTF_8)
-            val decoded = DeckDocumentCodec.decode(
-                rawText = raw,
+            val rawBytes = Files.readAllBytes(file.toPath())
+            val decoded = decodeDeckBytes(
+                bytes = rawBytes,
                 specimens = specimens,
                 effects = BuildEffectRegistry.Standard,
                 assetExists = { src ->
@@ -89,6 +93,7 @@ object DeckCanonicalizerCli {
                 continue
             }
 
+            val raw = String(rawBytes, StandardCharsets.UTF_8)
             val canonical = CanonicalJson.print(success.document)
             if (verifyOnly) {
                 if (canonical != raw) {
@@ -96,6 +101,12 @@ object DeckCanonicalizerCli {
                     failed = true
                 }
             } else if (canonical != raw) {
+                beforeWrite(file.toPath())
+                if (DeckFileWrites.fingerprintOf(file.toPath()) != DeckFileWrites.fingerprint(rawBytes)) {
+                    System.err.println("${file.name}: the file changed on disk while it was formatted, so it was not written. Run the command again.")
+                    failed = true
+                    continue
+                }
                 DeckFileWrites.writeAtomically(file.toPath(), canonical)
                 println("Formatted ${file.name}")
             }

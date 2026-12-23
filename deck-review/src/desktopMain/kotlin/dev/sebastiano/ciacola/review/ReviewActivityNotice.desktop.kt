@@ -99,6 +99,11 @@ internal fun queueBusyNotice(file: java.nio.file.Path): Pair<String, String> =
     "Could not save the comment" to
         "Another program is using the review file. Nothing changed. Try again in a moment."
 
+/** Shown: plain words, for a comment that is not on disk. The composer gets its text back. */
+internal fun commentNotSavedNotice(): Pair<String, String> =
+    "Could not save the comment" to
+        "The review file could not be saved. Nothing changed. Check that the disk has space and try again."
+
 /** Shown: plain words. The cause stays in the log; a disk error means nothing to the author. */
 internal fun clearAppliedFailedNotice(): Pair<String, String> =
     "Could not clear applied comments" to
