@@ -17,6 +17,7 @@ import java.io.PrintStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Locale
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.AfterTest
@@ -440,5 +441,18 @@ class DeckFontCliTest {
         val fonts = deck.resolveSibling("talk.assets").resolve("fonts")
         val left = if (Files.isDirectory(fonts)) Files.list(fonts).use { it.toList() } else emptyList()
         assertTrue(left.isEmpty(), "The font folders this run prepared must be removed: $left")
+    }
+
+    @Test
+    fun `pair scores use a decimal point in every locale`() {
+        val previous = Locale.getDefault()
+        Locale.setDefault(Locale.ITALY)
+        val result = try {
+            run("--font-pair", "--display=Fraunces", "--limit=1")
+        } finally {
+            Locale.setDefault(previous)
+        }
+        assertEquals(0, result.code, result.err)
+        assertTrue(Regex("""\(score \d+\.\d{3}\)""").containsMatchIn(result.out), result.out)
     }
 }

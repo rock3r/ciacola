@@ -46,8 +46,11 @@ internal object AppCommandRouting {
         /** Send these steps to the app that has [deckPath] open. */
         data class App(val deckPath: String, val steps: List<AppCommandStep>) : Decision
 
-        /** A step formats the decks in [decksDirs] on disk; the whole chain then runs on its own. */
-        data class Format(val decksDirs: List<String>) : Decision
+        /**
+         * A step formats the decks in [decksDirs] on disk; the whole chain then runs on its own.
+         * [problem] says why the folder of a format step is unknown; [decksDirs] is then empty.
+         */
+        data class Format(val decksDirs: List<String>, val problem: String? = null) : Decision
 
         /** Run in this JVM; [reason] says why, for the message. */
         data class Direct(val reason: String) : Decision
@@ -59,8 +62,8 @@ internal object AppCommandRouting {
         if (formats.isNotEmpty()) {
             // The same resolver the canonicalizer uses, so the check covers the folder it formats.
             val dirs = formats.map { format ->
-                val dir = runCatching { DeckCanonicalizerCli.decksDir(format.args, cwd) }.getOrNull()
-                    ?: return Decision.Format(emptyList())
+                val dir = runCatching { DeckCanonicalizerCli.decksDir(format.args, cwd) }
+                    .getOrElse { return Decision.Format(emptyList(), problem = it.message) }
                 canonicalDeckPath(dir.path)
             }
             return Decision.Format(dirs.distinct())

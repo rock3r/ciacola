@@ -42,6 +42,14 @@ internal object DeckAgentCliCapture {
         return 0
     }
 
+    /** The error [run] reports for [args] before it captures anything, or null. */
+    fun argumentError(args: Array<String>): String? =
+        if ("--help" in args || "-h" in args) {
+            null
+        } else {
+            runCatching { parseRequest(args) }.exceptionOrNull()?.let { it.message ?: it::class.simpleName }
+        }
+
     /** Builds a [CaptureRequest] from command-line flags. */
     fun parseRequest(args: Array<String>): CaptureRequest {
         val flags = LinkedHashMap<String, String>()

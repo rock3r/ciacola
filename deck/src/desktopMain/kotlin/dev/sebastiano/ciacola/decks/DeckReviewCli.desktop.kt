@@ -211,7 +211,9 @@ internal object DeckReviewCli {
         onPoll: () -> Unit,
     ): Int {
         val dir = commentsFile.toAbsolutePath().parent
-        val deadline = nowMillis() + timeoutMillis
+        // Capped: a sum that overflows lands in the past, and the loop would then never look again.
+        val start = nowMillis()
+        val deadline = start + minOf(timeoutMillis, Long.MAX_VALUE - start)
         var first = true
         while (true) {
             onPoll()

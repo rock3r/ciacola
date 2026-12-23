@@ -7,6 +7,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrendDelta
+import java.io.PrintStream
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -190,8 +191,9 @@ internal data class RenderManifest(
     val byKey: Map<String, String>,
 )
 
-internal fun printAgentCliUsage() {
-    println(
+/** Prints the usage text: to stdout when it was asked for, to stderr after an error. */
+internal fun printAgentCliUsage(out: PrintStream) {
+    out.println(
         """
         Usage: DeckAgentCli <--lint | --verify-rewrite | --insights-ignore-list |
                              --insights-ignore-add | --insights-ignore-restore |

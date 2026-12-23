@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.decks
 
+import java.io.IOException
+import java.io.PrintStream
 import kotlin.system.exitProcess
 
 /**
@@ -36,7 +38,7 @@ object DeckCli {
 
     fun run(args: Array<String>): Int {
         if (args.isEmpty() || args.first() in setOf("help", "--help", "-h")) {
-            printUsage()
+            printUsage(if (args.isEmpty()) System.err else System.out)
             return if (args.isEmpty()) 1 else 0
         }
         val invocations = runCatching { resolveChain(args.toList()) }.getOrElse { error ->
@@ -275,9 +277,15 @@ object DeckCli {
         invocation.warnings.forEach(System.err::println)
         return withProperties(invocation) {
             val args = invocation.args.toTypedArray()
-            when (invocation.tool) {
-                DeckCliTool.Canonicalizer -> DeckCanonicalizerCli.run(args)
-                DeckCliTool.Agent -> DeckAgentCli.runCli(args)
+            try {
+                when (invocation.tool) {
+                    DeckCliTool.Canonicalizer -> DeckCanonicalizerCli.run(args)
+                    DeckCliTool.Agent -> DeckAgentCli.runCli(args)
+                }
+            } catch (error: IOException) {
+                // A file or folder that cannot be read or written, such as --out=<an existing file>.
+                System.err.println("Error: ${error::class.simpleName}: ${error.message}")
+                1
             }
         }
     }
@@ -295,12 +303,12 @@ object DeckCli {
         }
     }
 
-    private fun printUsage() {
+    private fun printUsage(out: PrintStream) {
         val names = DeckCliCommands.all.joinToString("\n") { command ->
             val alias = if (command.gradleTask.isEmpty()) "" else "  (or ${command.gradleTask} -Pciacola.*=...)"
             "  ${command.name}$alias"
         }
-        System.err.println(
+        out.println(
             """
             |Usage: scripts/ciacola-cli [--rebuild] [--no-app] <command> [args] [--then <command> [args]]...
             |

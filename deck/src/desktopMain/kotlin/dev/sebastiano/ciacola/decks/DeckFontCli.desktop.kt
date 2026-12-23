@@ -27,6 +27,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import java.io.File
 import java.io.PrintStream
 import java.nio.file.Path
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -388,7 +389,7 @@ internal object DeckFontCli {
         out.println("${kits.size} ${plural(kits.size, "kit", "kits")}, register ${registerName(register)}:")
         for ((index, kit) in kits.withIndex()) {
             out.println()
-            out.println("Kit ${index + 1}  (score ${"%.3f".format(kit.score)})")
+            out.println("Kit ${index + 1}  (score ${"%.3f".format(Locale.US, kit.score)})")
             for (role in FontRole.entries) {
                 val choice = kit[role]
                 val tag = if (choice.locked) "locked" else "suggested"

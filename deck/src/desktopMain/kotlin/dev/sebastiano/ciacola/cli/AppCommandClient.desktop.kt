@@ -145,7 +145,8 @@ object AppCommandClient {
         timeouts: AppTimeouts,
     ): Int {
         if (decision.decksDirs.isEmpty()) {
-            return refuse(err, "a format step has no decks folder (--dir=<folder>)", INVALID)
+            val problem = decision.problem?.trimEnd('.') ?: "a format step has no decks folder (--dir=<folder>)"
+            return refuse(err, problem, INVALID)
         }
         for (entry in entries) {
             val status = status(entry, timeouts) ?: return refuse(

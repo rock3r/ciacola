@@ -16,6 +16,8 @@ import kotlin.system.exitProcess
  * and `:deck:importLegacyOverrides`.
  */
 object DeckCanonicalizerCli {
+    private val modeFlags = setOf("--format", "--verify")
+
     @JvmStatic
     fun main(args: Array<String>) {
         val code = run(args)
@@ -119,9 +121,13 @@ object DeckCanonicalizerCli {
      * The decks folder that [run] formats or verifies for [args]: `--dir=<folder>`, or the
      * repository decks folder. Relative paths resolve against [cwd] (the JVM's working folder when
      * null). The format preflight in the command line uses this too, so both always agree. A
-     * repeated `--dir` is an error.
+     * repeated `--dir` is an error, and so is any argument the command does not know: ignoring
+     * `--dir <folder>` or `--help` would format the repository decks instead.
      */
     fun decksDir(args: List<String>, cwd: File? = null): File {
+        args.firstOrNull { it !in modeFlags && !it.startsWith("--dir=") }?.let { unknown ->
+            throw IllegalArgumentException("Unknown argument: $unknown. The only option is --dir=<folder>.")
+        }
         val dirs = args.filter { it.startsWith("--dir=") }.map { it.removePrefix("--dir=") }
         require(dirs.size <= 1) { "--dir is given more than once. Give it once." }
         fun file(path: String) = File(path).let { if (it.isAbsolute || cwd == null) it else File(cwd, path) }

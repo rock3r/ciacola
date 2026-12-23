@@ -101,6 +101,17 @@ fun resolveDefaultDecksDirectory(
 }
 
 /**
+ * The decks folder in which a command line tool looks up a deck id: [dirArg] (`--dir`), or the
+ * default one when it is blank. A named folder that does not exist is an error. Falling back to the
+ * repository decks there would read, or change, another deck than the one the command names.
+ */
+internal fun requestedDecksDirectory(dirArg: String?): Path? {
+    val explicit = dirArg?.trim()?.takeIf { it.isNotEmpty() }?.let { Path.of(it).toAbsolutePath().normalize() }
+    require(explicit == null || Files.isDirectory(explicit)) { "Decks folder not found: $explicit" }
+    return explicit ?: resolveDefaultDecksDirectory(dirArg)
+}
+
+/**
  * Resolves the app-scoped recovery root directory outside `.storyboard/`.
  *
  * An explicit [overrideProperty] (`-Dciacola.recovery.dir`) wins; otherwise this delegates to

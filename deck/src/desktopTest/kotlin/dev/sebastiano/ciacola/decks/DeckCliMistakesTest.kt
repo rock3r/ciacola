@@ -1,0 +1,147 @@
+package dev.sebastiano.ciacola.decks
+
+import java.io.ByteArrayOutputStream
+import java.io.PrintStream
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** What scripts/ciacola-cli does with a mistyped command: it says so, and touches no deck. */
+@OptIn(ExperimentalPathApi::class)
+class DeckCliMistakesTest {
+    private lateinit var root: Path
+
+    /** Stands in for the repository decks folder, which commands use without `--dir`. */
+    private lateinit var defaultDecks: Path
+    private lateinit var deckFile: Path
+    private lateinit var unformatted: ByteArray
+    private val previousDefault = System.getProperty(DEFAULT_DIR_PROPERTY)
+
+    @BeforeTest
+    fun setUp() {
+        root = Files.createTempDirectory("deck-cli-mistakes")
+        defaultDecks = Files.createDirectories(root.resolve("decks"))
+        deckFile = defaultDecks.resolve("foundation.deck.json")
+        unformatted = checkNotNull(javaClass.classLoader.getResourceAsStream("decks/foundation.deck.json")) {
+            "The foundation deck is not on the test classpath"
+        }.use { it.readBytes() } + "\n\n".toByteArray()
+        Files.write(deckFile, unformatted)
+        System.setProperty(DEFAULT_DIR_PROPERTY, defaultDecks.toString())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        if (previousDefault == null) System.clearProperty(DEFAULT_DIR_PROPERTY)
+        else System.setProperty(DEFAULT_DIR_PROPERTY, previousDefault)
+        root.deleteRecursively()
+    }
+
+    private class Result(val code: Int, val out: String, val err: String)
+
+    private fun cli(vararg args: String): Result {
+        val out = ByteArrayOutputStream()
+        val err = ByteArrayOutputStream()
+        val originalOut = System.out
+        val originalErr = System.err
+        System.setOut(PrintStream(out, true, StandardCharsets.UTF_8))
+        System.setErr(PrintStream(err, true, StandardCharsets.UTF_8))
+        val code = try {
+            DeckCli.run(arrayOf(*args))
+        } finally {
+            System.setOut(originalOut)
+            System.setErr(originalErr)
+        }
+        return Result(code, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8))
+    }
+
+    private fun assertDeckUntouched(label: String) =
+        assertContentEquals(unformatted, Files.readAllBytes(deckFile), "$label changed the deck")
+
+    @Test
+    fun `format with an argument it does not know formats nothing`() {
+        val other = Files.createDirectories(root.resolve("other")).toString()
+        for (extra in listOf(listOf("--help"), listOf("--dir", other), listOf(other), listOf("--verfy"))) {
+            val result = cli("format", *extra.toTypedArray())
+            assertDeckUntouched("format $extra")
+            assertEquals(2, result.code, "format $extra")
+            assertTrue("Unknown argument: ${extra.first()}" in result.err, result.err)
+        }
+        // The real option still works.
+        assertEquals(0, cli("format", "--dir=$defaultDecks").code)
+    }
+
+    @Test
+    fun `a mistake in a later capture or magic-move-pairs step stops the chain before format runs`() {
+        val laterSteps = listOf(
+            listOf("capture-frames", "--deck=foundation", "--slidee=1"),
+            listOf("capture-request", root.resolve("missing.json").toString()),
+            listOf("magic-move-pairs"),
+            listOf("magic-move-pairs", "--deck=foundation", "--slides=1"),
+        )
+        for (step in laterSteps) {
+            val result = cli("format", "--then", *step.toTypedArray())
+            assertDeckUntouched("format before $step")
+            assertEquals(2, result.code, step.toString())
+            assertTrue("step 2 (${step.first()})" in result.err, result.err)
+        }
+    }
+
+    @Test
+    fun `magic-move-pairs refuses a flag it does not know`() {
+        val result = cli("magic-move-pairs", "--deck=foundation", "--json")
+        assertEquals(1, result.code)
+        assertEquals("", result.out)
+        assertTrue("Unknown flag: --json" in result.err, result.err)
+        assertEquals(0, cli("magic-move-pairs", "--deck=foundation").code)
+    }
+
+    @Test
+    fun `a decks folder that does not exist is an error, not the repository folder`() {
+        val missing = root.resolve("no-such-folder")
+        val lint = cli("lint", "--deck=foundation", "--dir=$missing", "--insights=off")
+        assertEquals(1, lint.code, lint.out)
+        assertTrue("Decks folder not found: $missing" in lint.err, lint.err)
+
+        val ignores = cli("insights-ignore-list", "--deck=foundation", "--dir=$missing")
+        assertEquals(1, ignores.code, ignores.out)
+        assertTrue("Decks folder not found: $missing" in ignores.err, ignores.err)
+
+        // A deck given as a file does not need the folder.
+        assertEquals(0, cli("insights-ignore-list", "--deck=$deckFile", "--dir=$missing").code)
+    }
+
+    @Test
+    fun `usage goes to stderr after an error and to stdout when asked for`() {
+        val mistake = cli("lint", "--deck=foundation", "--json", "--no-such-flag")
+        assertEquals(1, mistake.code)
+        assertEquals("", mistake.out)
+        assertTrue("Unknown CLI flag: --no-such-flag" in mistake.err, mistake.err)
+        assertTrue("Usage: DeckAgentCli" in mistake.err, mistake.err)
+
+        val help = cli("help")
+        assertEquals(0, help.code)
+        assertTrue("Usage: scripts/ciacola-cli" in help.out, help.out)
+        assertEquals("", help.err)
+    }
+
+    @Test
+    fun `an output folder that is a file is an error message, not a crash`() {
+        val taken = Files.writeString(root.resolve("taken"), "keep me")
+        val result = cli("render-slides", "--deck=foundation", "--slides=1", "--beats=0", "--out=$taken")
+        assertEquals(1, result.code)
+        assertTrue("Error: FileAlreadyExistsException: $taken" in result.err, result.err)
+        assertEquals("keep me", Files.readString(taken))
+    }
+
+    private companion object {
+        const val DEFAULT_DIR_PROPERTY = "ciacola.cli.defaultDecksDir"
+    }
+}

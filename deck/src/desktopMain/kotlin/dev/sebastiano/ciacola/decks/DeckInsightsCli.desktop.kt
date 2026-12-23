@@ -378,11 +378,11 @@ internal object DeckInsightsCli {
     )
 
     private fun resolveIgnoreSidecarTarget(deckArg: String, dirArg: String?): ResolvedIgnoreTarget {
-        val decksDir = resolveDefaultDecksDirectory(dirArg)
         val deckPathCandidate = Path.of(deckArg)
         val isDirectPath = deckArg.endsWith(".deck.json") ||
             deckArg.endsWith(".json") ||
             Files.isRegularFile(deckPathCandidate)
+        val decksDir = if (isDirectPath) resolveDefaultDecksDirectory(dirArg) else requestedDecksDirectory(dirArg)
 
         val entry = if (isDirectPath) {
             require(Files.isRegularFile(deckPathCandidate)) {
