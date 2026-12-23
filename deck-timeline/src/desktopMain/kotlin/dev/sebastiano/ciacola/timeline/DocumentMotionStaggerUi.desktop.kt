@@ -181,6 +181,10 @@ fun DocumentMotionStaggerInspector(
 
         is DocumentTimelineSelection.TransitionHeader -> {
             val headerInfo = controller.snapshot.transitionHeader(selection.fromSlideId, selection.toSlideId)
+            // What plays: the plan resolves the theme's timing and each type's own default curve.
+            val trTrackRef = controller.snapshot.trackRefsByTrackId.values
+                .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
+                .firstOrNull { it.fromSlideId == selection.fromSlideId && it.toSlideId == selection.toSlideId }
             val transition = controller.effectiveTransitionSpec(selection.fromSlideId)
             val stagger = transition.stagger ?: Stagger()
             val resolvedPhases = controller.resolvedTransitionPhases(selection.fromSlideId)
@@ -255,7 +259,7 @@ fun DocumentMotionStaggerInspector(
                         TransitionColorRow(controller, selection.fromSlideId, transition.color)
                     }
                     if (transition.type != TransitionType.None && transition.type != TransitionType.MagicMove) {
-                        val effectiveDurationMs = transition.durationMs ?: headerInfo?.segmentMs?.takeIf { it > 0 } ?: 500
+                        val effectiveDurationMs = transition.durationMs ?: trTrackRef?.trackPlan?.durationMs?.takeIf { it > 0 } ?: 500
                         val durationScrub = rememberNumberScrubLink()
                         InspectorRow("Duration", labelStyle = studioLabelStyle(), labelModifier = Modifier.numberScrubLabel(durationScrub)) {
                             InspectorNumberField(
@@ -281,14 +285,11 @@ fun DocumentMotionStaggerInspector(
 
                 if (transition.type != TransitionType.MagicMove) {
                     if (transition.type != TransitionType.None) {
-                        val trTrackRef = controller.snapshot.trackRefsByTrackId.values
-                            .filterIsInstance<DocumentTimelineTrackRef.TransitionTrackBar>()
-                            .firstOrNull { it.fromSlideId == selection.fromSlideId && it.toSlideId == selection.toSlideId }
                         if (trTrackRef != null) {
                             InspectorSection(title = "Curve", testTag = "ciacola-animate-section-transition-curve") {
                                 DocumentTimelineCurveEditor(
                                     targetKey = "transition:${selection.fromSlideId}",
-                                    curve = transition.curve ?: Curve.EaseInOut,
+                                    curve = transition.curve ?: trTrackRef.trackPlan.curve,
                                     onBeginGesture = { controller.beginGesture("Adjust transition curve") },
                                     onCommitGesture = { controller.commitActiveGesture() },
                                     onCancelGesture = { controller.cancelActiveGesture() },
@@ -573,6 +574,7 @@ fun IntraTextFragmentStaggerEditor(
                     stagger = morphSpec.stagger ?: Stagger(),
                     focusRingColor = focusRingColor,
                     tagPrefix = "text-morph",
+                    editTarget = trackRef.trackId,
                     onBeginGesture = { controller.beginGesture("Adjust text fragment stagger") },
                     onCommitGesture = { controller.commitActiveGesture() },
                     onStaggerMsChanged = { ms, inGesture -> controller.updateTextMorphStagger(trackRef, ms = ms, useActiveGesture = inGesture) },
@@ -609,7 +611,7 @@ fun IntraTextFragmentStaggerEditor(
                 if (manualMap.isNotEmpty()) {
                     CompactTextButton(
                         label = "Reset ${manualMap.size} manual",
-                        onClick = { manualMap.keys.toList().forEach { controller.resetFragmentManualDelay(trackRef, it) } },
+                        onClick = { controller.resetAllFragmentManualDelays(trackRef) },
                         tag = "ciacola-fragment-reset-all",
                     )
                 }

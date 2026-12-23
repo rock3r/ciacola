@@ -87,7 +87,9 @@ internal object DeckStructureAuthoringEdits {
             val cleaned = n.copy(builds = cleanedBuilds)
             cleaned.withChildren(filterTree(cleaned.children))
         }
-        slide.copy(nodes = filterTree(slide.nodes))
+        val nodes = filterTree(slide.nodes)
+        val goneIds = collectAllNodeIds(slide.nodes) - collectAllNodeIds(nodes)
+        slide.copy(nodes = nodes, beats = slide.beats.map { it.withoutManualDelays(goneIds) })
     }
 
     fun duplicateNodes(

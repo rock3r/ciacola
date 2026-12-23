@@ -87,7 +87,7 @@ internal object DocumentTimelineBuildClipboard {
         val original = target.builds
         var next = doc
         for (i in original.indices.reversed()) {
-            if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i)
+            if (isEffect(original[i])) next = DeckStructureEdits.deleteBuild(next, slideId, nodeId, i, keepBeatDelay = true)
         }
         next = DocumentTimelineMutationSupport.updateNodeOnSlide(next, slideId, nodeId) { node ->
             node.copy(builds = mergeIntoSequence(original, node.builds, adapted))

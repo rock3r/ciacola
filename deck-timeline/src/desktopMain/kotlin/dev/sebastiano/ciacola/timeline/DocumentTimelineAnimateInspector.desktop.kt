@@ -121,7 +121,8 @@ private fun RightInspectorContent(controller: DocumentTimelineController) {
             SelectedTrackInspectorSection(controller = controller, ref = t.ref)
         }
         is AnimateInspectorTarget.Loop -> key(t.site) { LoopWithElementAnimationsSection(controller = controller, ref = t.ref) }
-        is AnimateInspectorTarget.Header -> {
+        // Keyed by the header, so a value typed for one step or transition is saved there and never on the next.
+        is AnimateInspectorTarget.Header -> key(t.selection) {
             DropUnconsumedAddAnimationRequest(controller)
             DocumentMotionStaggerInspector(controller = controller, selection = t.selection)
         }
