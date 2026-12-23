@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.animation.AnimationInfo
 import dev.sebastiano.ciacola.animation.AnimationTooLargeException
 import dev.sebastiano.ciacola.animation.decodeAnimatedFrames
 import dev.sebastiano.ciacola.animation.probeAnimation as probeAnimationBytes
+import dev.sebastiano.ciacola.animation.reachesItsEnd
 import java.io.File
 import java.util.Collections
 import java.util.Optional
@@ -100,8 +101,25 @@ internal object DocumentAssetLoader {
         val cacheKey = assetKey(deckId, clean, assetsRootDir)
         painterCache[cacheKey]?.let { return it }
 
-        val bytes = readAssetBytes(deckId, clean, assetsRootDir) ?: return null
-        return decodeImage(clean, bytes)?.also { cacheImage(cacheKey, it) }?.painter
+        return load(deckId, clean, assetsRootDir, { bytes -> bytes?.let { decodeImage(clean, it) } }) { cacheImage(cacheKey, it) }?.painter
+    }
+
+    /**
+     * Reads and decodes an asset, then caches it unless the file was reloaded meanwhile: what was read
+     * before that is old, and would replace the new image for good.
+     */
+    private fun <T : Any> load(
+        deckId: String,
+        clean: String,
+        assetsRootDir: String?,
+        decode: (ByteArray?) -> T?,
+        cache: (T) -> Unit,
+    ): T? {
+        val asset = tracked(assetKey(deckId, clean, assetsRootDir))
+        val reloads = asset.reloads
+        val decoded = decode(readAssetBytes(deckId, clean, assetsRootDir)) ?: return null
+        synchronized(asset) { if (asset.reloads == reloads) cache(decoded) }
+        return decoded
     }
 
     private class DecodedImage(val painter: Painter, val bitmap: ImageBitmap?)
@@ -126,6 +144,11 @@ internal object DocumentAssetLoader {
         var loaded: AssetStamp? = null
             private set
 
+        /** How often the file was reloaded. */
+        @Volatile
+        var reloads = 0
+            private set
+
         /** The changed file that the last check found. */
         var changedTo: AssetStamp? = null
 
@@ -140,6 +163,7 @@ internal object DocumentAssetLoader {
         fun onReload(stamp: AssetStamp) {
             loaded = stamp
             changedTo = null
+            reloads++
         }
     }
 
@@ -187,15 +211,17 @@ internal object DocumentAssetLoader {
         val budgets = synchronized(animationCache) { animationCache.keys.filter { it.startsWith("$key|") } }
         val clips = budgets.associateWith { budget -> bytes?.let { decodeFrames(it, budgetFor(budget.substringAfterLast('|').toLong())) } }
         if (!maySwap()) return
-        if (image != null) {
-            cacheImage(key, image)
-        } else {
-            painterCache.remove(key)
-            bitmapCache.remove(key)
+        synchronized(asset) {
+            if (image != null) {
+                cacheImage(key, image)
+            } else {
+                painterCache.remove(key)
+                bitmapCache.remove(key)
+            }
+            animationInfoCache.remove(key)
+            for ((budget, frames) in clips) animationCache[budget] = Optional.ofNullable(frames)
+            asset.onReload(stamp)
         }
-        animationInfoCache.remove(key)
-        for ((budget, frames) in clips) animationCache[budget] = Optional.ofNullable(frames)
-        asset.onReload(stamp)
         Snapshot.withMutableSnapshot { asset.version.intValue++ }
     }
 
@@ -209,10 +235,7 @@ internal object DocumentAssetLoader {
         val cacheKey = assetKey(deckId, clean, assetsRootDir)
         bitmapCache[cacheKey]?.let { return it }
 
-        val bytes = readAssetBytes(deckId, clean, assetsRootDir) ?: return null
-        val bitmap = decodeRasterBitmap(bytes) ?: return null
-        bitmapCache[cacheKey] = bitmap
-        return bitmap
+        return load(deckId, clean, assetsRootDir, { bytes -> bytes?.let(::decodeRasterBitmap) }) { bitmapCache[cacheKey] = it }
     }
 
     /**
@@ -223,9 +246,10 @@ internal object DocumentAssetLoader {
         val clean = src.trim().removePrefix("/")
         if (!isAnimatableSource(clean)) return null
         val cacheKey = assetKey(deckId, clean, assetsRootDir)
-        return animationInfoCache.getOrPut(cacheKey) {
-            Optional.ofNullable(readAssetBytes(deckId, clean, assetsRootDir)?.let(::probeAnimationBytes))
-        }.orElse(null)
+        animationInfoCache[cacheKey]?.let { return it.orElse(null) }
+        return load(deckId, clean, assetsRootDir, { bytes -> Optional.ofNullable(bytes?.let(::probeAnimationBytes)) }) {
+            animationInfoCache[cacheKey] = it
+        }?.orElse(null)
     }
 
     /**
@@ -275,12 +299,13 @@ internal object DocumentAssetLoader {
         assetsRootDir: String?,
         cacheKey: String,
         maxPixels: Long?,
-    ): List<AnimationFrame>? {
-        val bytes = readAssetBytes(deckId, clean, assetsRootDir) ?: return null
-        val frames = decodeFrames(bytes, budgetFor(maxPixels))
-        animationCache[cacheKey] = Optional.ofNullable(frames)
-        return frames
-    }
+    ): List<AnimationFrame>? = load(
+        deckId,
+        clean,
+        assetsRootDir,
+        decode = { bytes -> bytes?.let { Optional.ofNullable(decodeFrames(it, budgetFor(maxPixels))) } },
+        cache = { animationCache[cacheKey] = it },
+    )?.orElse(null)
 
     private fun decodeFrames(bytes: ByteArray, budget: AnimationBudget): List<AnimationFrame>? = try {
         decodeAnimatedFrames(bytes, budget)
@@ -355,9 +380,9 @@ internal object DocumentAssetLoader {
         SkiaImage.makeFromEncoded(bytes).use { img -> img.toComposeImageBitmap() }
     }.getOrNull()
 
-    /** False for a picture that is cut short: [decodeRasterBitmap] draws what there is of it. */
+    /** False for an image that is cut short: the decoders take what there is of it. */
     private fun isWhole(clean: String, bytes: ByteArray): Boolean = clean.endsWith(".svg", ignoreCase = true) ||
-        runCatching { Codec.makeFromData(Data.makeFromBytes(bytes)).use { codec -> codec.readPixels().close() } }.isSuccess
+        reachesItsEnd(bytes) && runCatching { Codec.makeFromData(Data.makeFromBytes(bytes)).use { codec -> codec.readPixels().close() } }.isSuccess
 
     private fun createSvgPainter(bytes: ByteArray): Painter? = runCatching {
         val data = Data.makeFromBytes(bytes)

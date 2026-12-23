@@ -22,7 +22,9 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import javax.imageio.IIOImage
 import javax.imageio.ImageIO
+import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -40,7 +42,9 @@ class DocumentAssetReloadTest {
     private val full = FrameSpec(0.0, 0.0, stage.width.toDouble(), stage.height.toDouble())
     private var mayReload = true
 
-    private val clip = checkNotNull(javaClass.getResourceAsStream("/animated-images/sample.webp")).use { it.readBytes() }
+    private val clip = sample("sample.webp")
+
+    private fun sample(name: String) = checkNotNull(javaClass.getResourceAsStream("/animated-images/$name")).use { it.readBytes() }
 
     @AfterTest
     fun cleanUp() {
@@ -175,6 +179,49 @@ class DocumentAssetReloadTest {
     }
 
     @Test
+    fun `an animation still being written keeps the one that was there`() {
+        val play = Build.Playback(beat = 1, action = PlaybackAction.Play)
+        // The poster is the last frame. Three quarters of the file hold the first frame, but not all of that one.
+        val clips = listOf(
+            Triple("clip.webp", clip, 700),
+            Triple("clip.gif", gif(64, 48, listOf(Color.RED, Color.BLUE)), 150),
+        )
+        val shown = clips.associate { (name, whole, posterMs) ->
+            file(name).writeBytes(whole)
+            var result = ""
+            open(deck(slide(image(name, builds = listOf(play), posterMs = posterMs)))) { reloader ->
+                val before = shown()
+                file(name).writeBytes(whole.copyOf(whole.size * 3 / 4))
+                reloader.checkTwice()
+                result = "$before then ${shown()}"
+            }
+            name to result
+        }
+        assertEquals(mapOf("clip.webp" to "blue then blue", "clip.gif" to "blue then blue"), shown)
+    }
+
+    @Test
+    fun `a load of the old file that ends after the reload does not bring it back`() {
+        fun painterWidth() = loadDocumentImagePainter("reload", "big.svg", folder.absolutePath)?.intrinsicSize?.width
+        fun frames() = DocumentAssetLoader.loadAnimation("reload", "long.gif", folder.absolutePath)?.size
+        val document = deck(slide(image("big.svg"), image("long.gif").copy(id = "clip")))
+        val reloader = DocumentAssetReloader({ document }, folder.absolutePath) { true }
+        // Both take far longer to decode than the files that replace them.
+        val shapes = """<rect width="1" height="1"/>""".repeat(400_000)
+        file("big.svg").writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">$shapes</svg>""")
+        file("long.gif").writeBytes(gif(640, 480, List(60) { Color.RED }))
+
+        val loads = listOf(thread { painterWidth() }, thread { frames() })
+        Thread.sleep(150)
+        file("big.svg").writeBytes(svg("#00a000"))
+        file("long.gif").writeBytes(gif(64, 48, listOf(Color.RED, Color.BLUE)))
+        reloader.checkTwice()
+        loads.forEach { it.join() }
+
+        assertEquals("64.0 wide, 2 frames", "${painterWidth()} wide, ${frames()} frames")
+    }
+
+    @Test
     fun `nothing reloads while it may not and the change is taken afterwards`() {
         file("a.png").writeBytes(png(Color.RED))
         open(deck(slide(image("a.png")))) { reloader ->
@@ -224,13 +271,26 @@ class DocumentAssetReloadTest {
     }
 
     private fun png(color: Color): ByteArray = ByteArrayOutputStream().also { out ->
-        val image = BufferedImage(64, 48, BufferedImage.TYPE_INT_RGB)
-        image.createGraphics().apply {
+        ImageIO.write(picture(64, 48, color), "png", out)
+    }.toByteArray()
+
+    private fun picture(width: Int, height: Int, color: Color) = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB).apply {
+        createGraphics().apply {
             this.color = color
-            fillRect(0, 0, 64, 48)
+            fillRect(0, 0, width, height)
             dispose()
         }
-        ImageIO.write(image, "png", out)
+    }
+
+    private fun gif(width: Int, height: Int, frames: List<Color>): ByteArray = ByteArrayOutputStream().also { out ->
+        val writer = ImageIO.getImageWritersBySuffix("gif").next()
+        ImageIO.createImageOutputStream(out).use { stream ->
+            writer.output = stream
+            writer.prepareWriteSequence(null)
+            for (color in frames) writer.writeToSequence(IIOImage(picture(width, height, color), null, null), null)
+            writer.endWriteSequence()
+        }
+        writer.dispose()
     }.toByteArray()
 
     private fun svg(color: String): ByteArray =

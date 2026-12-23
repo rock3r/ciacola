@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -183,6 +185,20 @@ fun probeAnimation(bytes: ByteArray): AnimationInfo? {
     return info?.takeIf { it.frameCount > 1 }
 }
 
+/**
+ * False when a GIF or WebP stops before its own end, for example while it is still being written.
+ * The decoders do not tell: they play the frames that are there. True for any other format.
+ */
+internal fun reachesItsEnd(bytes: ByteArray): Boolean {
+    val header = String(bytes, 0, minOf(bytes.size, WEBP_HEADER_BYTES), Charsets.ISO_8859_1)
+    return when {
+        header.startsWith("GIF87a") || header.startsWith("GIF89a") -> gifReachesTrailer(bytes)
+        WEBP_HEADER.matches(header) -> bytes.size >= RIFF_HEADER_BYTES + ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(4).toUInt().toLong()
+        else -> true
+    }
+}
+
+private const val RIFF_HEADER_BYTES = 8L
 internal const val MIN_FRAME_DELAY_MS = 100
 private const val WEBP_HEADER_BYTES = 12
 private val WEBP_HEADER = Regex("RIFF.{4}WEBP", RegexOption.DOT_MATCHES_ALL)

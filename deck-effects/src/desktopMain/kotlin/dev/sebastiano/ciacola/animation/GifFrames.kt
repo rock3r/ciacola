@@ -63,6 +63,27 @@ internal fun probeGif(input: InputStream): AnimationInfo? =
         }
     }
 
+/** Walks the blocks of a GIF, without decoding them, to see whether its trailer is there. */
+internal fun gifReachesTrailer(bytes: ByteArray): Boolean {
+    fun at(index: Int): Int = bytes.getOrNull(index)?.let { it.toInt() and 0xFF } ?: -1
+    fun colorTableBytes(flags: Int): Int = if (flags and 0x80 != 0) 3 shl ((flags and 0x07) + 1) else 0
+    fun afterSubBlocks(start: Int): Int {
+        var index = start
+        while (at(index) > 0) index += at(index) + 1
+        return index + 1
+    }
+
+    var index = 13 + colorTableBytes(at(10))
+    while (true) {
+        index = when (at(index)) {
+            0x21 -> afterSubBlocks(index + 2) // extension
+            0x2C -> afterSubBlocks(index + 11 + colorTableBytes(at(index + 9))) // image
+            0x3B -> return true
+            else -> return false
+        }
+    }
+}
+
 private fun composeGifFrame(
     reader: ImageReader,
     index: Int,
