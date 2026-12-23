@@ -2,12 +2,15 @@ package dev.sebastiano.ciacola.qa
 
 import androidx.compose.ui.awt.ComposeWindow
 import dev.sebastiano.ciacola.core.logging.CiacolaLogging
+import dev.sebastiano.ciacola.presenter.QUICK_SLIDE_JUMP_TITLE
 import dev.sebastiano.spectre.core.AutomatorNode
 import dev.sebastiano.spectre.core.ComposeAutomator
 import dev.sebastiano.spectre.core.RobotDriver
 import java.awt.Component
 import java.awt.Container
+import java.awt.Dialog
 import java.awt.KeyboardFocusManager
+import java.awt.Toolkit
 import java.awt.Window
 import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
@@ -45,7 +48,7 @@ object ClickerSessionScenario {
     @JvmStatic
     fun main(args: Array<String>) {
         val failure = runCatching {
-            runBlocking { withTimeout(220.seconds) { ClickerSessionRun(File(args[0])).run() } }
+            runBlocking { withTimeout(260.seconds) { ClickerSessionRun(File(args[0])).run() } }
         }.exceptionOrNull()
         if (failure == null) {
             println(PASSED)
@@ -156,12 +159,38 @@ private class ClickerSessionRun(evidence: File) {
         move("Page Down goes to the next slide", target, VK_PAGE_DOWN, here)
         step("Period blanks the slides", target, KeyEvent.VK_PERIOD, at = here, blank = Blank.Black)
         step("Period again resumes", target, KeyEvent.VK_PERIOD, at = here)
+        quickJumpBehindABlackout(target, here)
         step("W blanks the slides to white", target, KeyEvent.VK_W, at = here, blank = Blank.White)
         step("A held Esc resumes and keeps presenting", target, KeyEvent.VK_ESCAPE, at = here, held = true)
         step(
             "A held Esc stops presenting once", target, KeyEvent.VK_ESCAPE, at = here,
             presenting = false, held = true, settleMs = FULL_SCREEN_MS,
         )
+    }
+
+    /** The slides stay blank while the speaker picks a slide, and a press right after a jump goes on from it. */
+    private suspend fun quickJumpBehindABlackout(target: () -> ComposeWindow, here: Position) {
+        step("B blanks the slides", target, KeyEvent.VK_B, at = here, blank = Blank.Black)
+        openQuickJump(target, here)
+        step("Esc closes the quick slide jump, the slides stay blank", ::jumpDialog, KeyEvent.VK_ESCAPE, at = here, blank = Blank.Black)
+        check(jumpDialogOrNull() == null) { "Esc did not close the quick slide jump" }
+        openQuickJump(target, here)
+        type(jumpDialog(), '1')
+        step("Enter jumps to slide 1 and resumes", ::jumpDialog, KeyEvent.VK_ENTER, at = Position(1, 1), moves = listOf(Position(1, 1)))
+        step("B blanks the slides", target, KeyEvent.VK_B, at = Position(1, 1), blank = Blank.Black)
+        openQuickJump(target, Position(1, 1))
+        type(jumpDialog(), '2')
+        step(
+            "Enter jumps to slide 2 and Page Down at once steps from it", ::jumpDialog, KeyEvent.VK_ENTER, at = Position(2, 2),
+            moves = listOf(Position(2, 2)), thenAtOnce = target to VK_PAGE_DOWN,
+        )
+        move("Page Up", target, VK_PAGE_UP, here)
+    }
+
+    private suspend fun openQuickJump(target: () -> ComposeWindow, here: Position) {
+        val primary = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
+        step("The quick slide jump opens, the slides stay blank", target, KeyEvent.VK_G, at = here, blank = Blank.Black, modifiers = primary)
+        checkNotNull(waitUntil(5_000) { jumpDialogOrNull() }) { "The quick slide jump did not open" }
     }
 
     private suspend fun move(name: String, target: () -> ComposeWindow, code: Int, to: Position) =
@@ -171,10 +200,13 @@ private class ClickerSessionRun(evidence: File) {
      * Sends one key press to [target] and checks the state it leads to. [moves] are the positions the
      * app must log because of this key, in order: none when the key does not step. A wrong mode ends the
      * session. Any other failure is recorded, and the session goes on.
+     *
+     * [thenAtOnce] is a window and a key that it gets right after this one. The app may then skip the
+     * log line of the first key's position, so only the last position counts.
      */
     private suspend fun step(
         name: String,
-        target: () -> ComposeWindow,
+        target: () -> Window,
         code: Int,
         at: Position,
         moves: List<Position> = emptyList(),
@@ -183,22 +215,30 @@ private class ClickerSessionRun(evidence: File) {
         modifiers: Int = 0,
         held: Boolean = false,
         settleMs: Long = STEP_MS,
+        thenAtOnce: Pair<() -> ComposeWindow, Int>? = null,
     ) {
         stepNumber++
         val window = target()
-        val where = if (window === presenterWindowOrNull()) "Presenter window" else "slides window"
+        val where = when (window) {
+            presenterWindowOrNull() -> "Presenter window"
+            jumpDialogOrNull() -> "quick slide jump"
+            else -> "slides window"
+        }
         recorder.caption = "$stepNumber. $name   [key sent to the $where]"
         val before = loggedPositions().size
         press(window, code, modifiers, repeats = if (held) HELD_REPEATS else 0)
+        if (thenAtOnce != null) press(thenAtOnce.first(), thenAtOnce.second, modifiers = 0, repeats = 0)
 
         // Wait for the expected state, then wait again: a second, unwanted action must have time to show.
         waitUntil(8_000) {
-            (loggedPositions().size >= before + moves.size && isPresenting() == presenting && curtain() == blank).takeIf { it }
+            val logged = loggedPositions()
+            val moved = logged.size >= before + moves.size && (thenAtOnce == null || logged.lastOrNull() == at)
+            (moved && isPresenting() == presenting && curtain() == blank).takeIf { it }
         }
         delay(settleMs)
 
         val logged = loggedPositions()
-        val moved = logged.drop(before)
+        val moved = logged.drop(before).let { if (thenAtOnce == null) it else it.takeLast(1) }
         val actual = if (isPresenting()) logged.lastOrNull() else breadcrumb()
         val problems = buildList {
             if (isPresenting() != presenting) add("presenting is ${!presenting}, expected $presenting")
@@ -226,8 +266,8 @@ private class ClickerSessionRun(evidence: File) {
     private fun log(text: String) = println("CLICKER $text")
 
     /** A press and a release; a held key repeats its press before the release, as the system does. */
-    private suspend fun press(window: ComposeWindow, code: Int, modifiers: Int, repeats: Int) {
-        val canvas = runOnEdt { checkNotNull(keyListener(window)) { "'${window.title}' has no key recipient" } }
+    private suspend fun press(window: Window, code: Int, modifiers: Int, repeats: Int) {
+        val canvas = runOnEdt { checkNotNull(keyListener(window)) { "'${window.name}' has no key recipient" } }
         repeat(repeats + 1) { index ->
             send(canvas, KeyEvent.KEY_PRESSED, code, modifiers)
             if (repeats > 0) delay(if (index == 0) 400 else 60)
@@ -242,6 +282,16 @@ private class ClickerSessionRun(evidence: File) {
         SwingUtilities.invokeLater {
             KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(canvas, event)
         }
+    }
+
+    /** Types [char] into the focused field of [window]. */
+    private suspend fun type(window: Window, char: Char) {
+        val canvas = runOnEdt { checkNotNull(keyListener(window)) { "No key recipient for typing" } }
+        SwingUtilities.invokeAndWait {
+            val event = KeyEvent(canvas, KeyEvent.KEY_TYPED, System.currentTimeMillis(), 0, KeyEvent.VK_UNDEFINED, char)
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(canvas, event)
+        }
+        delay(300)
     }
 
     private fun keyListener(component: Component): Component? {
@@ -259,6 +309,9 @@ private class ClickerSessionRun(evidence: File) {
     private fun presenterWindowOrNull(): ComposeWindow? = composeWindow(" - Presenter")
     private fun storyWindow(): ComposeWindow = checkNotNull(storyWindowOrNull()) { "No slides window" }
     private fun presenterWindow(): ComposeWindow = checkNotNull(presenterWindowOrNull()) { "No Presenter window" }
+
+    private fun jumpDialogOrNull(): Window? = Window.getWindows().filterIsInstance<Dialog>().firstOrNull { it.isShowing && it.title == QUICK_SLIDE_JUMP_TITLE }
+    private fun jumpDialog(): Window = checkNotNull(jumpDialogOrNull()) { "No quick slide jump" }
 
     private suspend fun placement() = runOnEdt { storyWindow().placement }
 
