@@ -115,6 +115,12 @@ class InsightsConfigStore(
     var lastLoadWarning: String? = null
         private set
 
+    /**
+     * What the owner of this store last read or saved. The difference from it is the owner's own
+     * change. Every other value on disk can come from another Studio.
+     */
+    private var lastKnown: InsightsConfig? = null
+
     fun load(): InsightsConfig = synchronized(lockFor(normalizedFile)) {
         loadUnlocked()
     }
@@ -127,6 +133,10 @@ class InsightsConfigStore(
         }
     }
 
+    /**
+     * Saves [config]. Values that [config] did not change since the last [load] or [save] keep what
+     * is on disk now, so two open Studios do not undo each other's settings.
+     */
     fun save(config: InsightsConfig): Boolean = synchronized(lockFor(normalizedFile)) {
         saveUnlocked(config)
     }
@@ -149,7 +159,7 @@ class InsightsConfigStore(
         LoadAttempt.Missing -> InsightsConfig.Default
         is LoadAttempt.Loaded -> attempt.config
         is LoadAttempt.Failed -> InsightsConfig.Default
-    }
+    }.also { lastKnown = it.normalized() }
 
     private fun loadAttemptUnlocked(): LoadAttempt {
         lastLoadWarning = null
@@ -180,7 +190,8 @@ class InsightsConfigStore(
 
     /** Replaces the file. One that cannot be read is copied first, and stays as it is if that fails. */
     private fun saveUnlocked(config: InsightsConfig): Boolean {
-        if (loadAttemptUnlocked() is LoadAttempt.Failed) {
+        val onDisk = loadAttemptUnlocked()
+        if (onDisk is LoadAttempt.Failed) {
             val copy = copyDamagedStateFile(normalizedFile)
             if (copy == null) {
                 warn("Did not replace $normalizedFile: it cannot be read, and it could not be copied.")
@@ -190,7 +201,14 @@ class InsightsConfigStore(
                 "${copy.fileName} and started from the default settings."
         }
         return try {
-            writeAtomically(normalizedFile, InsightsConfigCodec.print(config))
+            val base = lastKnown
+            val merged = if (onDisk is LoadAttempt.Loaded && base != null) {
+                mergeOntoDisk(onDisk = onDisk.config, base = base, updated = config.normalized())
+            } else {
+                config
+            }
+            writeAtomically(normalizedFile, InsightsConfigCodec.print(merged))
+            lastKnown = config.normalized()
             true
         } catch (err: Exception) {
             warn("Failed to write $normalizedFile: ${err.message ?: err::class.simpleName}")
@@ -212,6 +230,30 @@ class InsightsConfigStore(
         } finally {
             runCatching { Files.deleteIfExists(tmp) }
         }
+    }
+
+    /**
+     * Applies the change from [base] to [updated] to [onDisk]. The backend values are one unit: an
+     * API key must never end up next to the endpoint of another provider.
+     */
+    private fun mergeOntoDisk(onDisk: InsightsConfig, base: InsightsConfig, updated: InsightsConfig): InsightsConfig {
+        fun <T> pick(value: (InsightsConfig) -> T): T = value(if (value(updated) != value(base)) updated else onDisk)
+        fun InsightsConfig.backendOnly() = InsightsConfig(
+            provider = provider,
+            endpoint = endpoint,
+            model = model,
+            apiKey = apiKey,
+            backendConfigured = backendConfigured,
+        )
+        val backend = pick { it.backendOnly() }
+        return backend.copy(
+            level = pick { it.level },
+            samples = pick { it.samples },
+            requestTimeoutMs = pick { it.requestTimeoutMs },
+            abstainLow = pick { it.abstainLow },
+            abstainHigh = pick { it.abstainHigh },
+            calibrationMinAccuracy = pick { it.calibrationMinAccuracy },
+        )
     }
 
     companion object {

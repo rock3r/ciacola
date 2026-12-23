@@ -137,4 +137,22 @@ class InsightsTrendStoreTest {
         )
         assertEquals(listOf(2L, 3L, 4L, 5L), store.list(doc.id).map { it.recordedAtMillis })
     }
+
+    @Test
+    fun `a deck does not delete the history of another deck that shares its folder`() = withTempDir { root ->
+        val store = InsightsTrendStore(root, retention = 2)
+        val first = deck(slide("a", "One")).copy(id = "発表")
+        val second = first.copy(id = "講演")
+        assertEquals(store.deckDir(first.id), store.deckDir(second.id), "both ids give the same folder name")
+        fun record(document: DeckDocument, at: Long) = store.record(
+            InsightsTrend.snapshot(document, emptyList(), InsightsTrend.ORIGIN_STUDIO, InsightsLevel.All, listOf("dark"), at),
+        )
+
+        record(first, 1)
+        record(first, 2)
+        for (at in 3L..5L) record(second, at)
+
+        assertEquals(listOf(1L, 2L), store.list(first.id).map { it.recordedAtMillis })
+        assertEquals(listOf(4L, 5L), store.list(second.id).map { it.recordedAtMillis }, "its own history is pruned")
+    }
 }

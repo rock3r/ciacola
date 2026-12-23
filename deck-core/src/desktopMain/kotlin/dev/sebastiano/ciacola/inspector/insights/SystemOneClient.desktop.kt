@@ -142,9 +142,10 @@ class SystemOneClient private constructor(
 
         if (!response.status.isSuccess()) {
             val detail = extractErrorMessage(rawBody)
-            val msg = "SystemOne HTTP ${response.status.value} from $endpointUrl" +
-                if (detail != null) ": $detail" else ""
-            logger?.warn(msg)
+            val outcome = "SystemOne HTTP ${response.status.value} from $endpointUrl"
+            val msg = outcome + if (detail != null) ": $detail" else ""
+            // Not the detail: a server can quote the request in it, and the request holds slide text.
+            logger?.warn(outcome)
             throw SystemOneHttpException(response.status.value, msg)
         }
 

@@ -35,6 +35,7 @@ import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -138,6 +139,20 @@ class StudioInsightsSettingsValidationTest {
             onNodeWithTag("ciacola-insights-endpoint-field").performTextReplacement("http://127.0.0.1:8080/v1")
             waitForIdle()
             onNodeWithTag("ciacola-insights-endpoint-field").assert(hasNoError())
+        }
+    }
+
+    @Test
+    fun openingAndClosingThePageSavesNothing() = runComposeUiTest {
+        var open by mutableStateOf(true)
+        withSettingsPage(isOpen = { open }) { controller ->
+            onNodeWithTag("ciacola-insights-advanced-toggle").performClick()
+            waitForIdle()
+            runOnIdle { open = false }
+            waitForIdle()
+
+            assertFalse(controller.config.backendConfigured, "nobody chose a backend")
+            assertFalse(Files.exists(controller.configStore.configFile), "nothing was changed, so nothing is saved")
         }
     }
 

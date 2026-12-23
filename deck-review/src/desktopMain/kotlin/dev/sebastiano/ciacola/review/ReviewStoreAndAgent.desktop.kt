@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.joinAll
@@ -125,6 +126,10 @@ class ReviewCommentStore(
 
     internal val deliveryLock = Any()
 
+    /** Where the slide of a comment is in the open deck now; set while a review window shows the deck. */
+    @Volatile
+    internal var currentSlideOf: ((SlideReviewComment) -> CurrentSlide?)? = null
+
     private data class FlushOutcome(
         val dispatched: List<SlideReviewComment>,
         val allClaimed: List<SlideReviewComment>,
@@ -150,6 +155,21 @@ class ReviewCommentStore(
             job.start()
         }
         return job
+    }
+
+    /**
+     * Runs a save or a send to its end, also when the caller's scope ends: a comment that is on disk as
+     * sent must really be sent. [awaitIdle] and [closeAndAwait] wait for it.
+     */
+    private suspend fun <T> untilDone(block: suspend () -> T): T = withContext(NonCancellable) {
+        val running = Job()
+        pendingJobs.add(running)
+        try {
+            block()
+        } finally {
+            pendingJobs.remove(running)
+            running.complete()
+        }
     }
 
     private fun launchQueueIo(block: suspend CoroutineScope.() -> Unit): Job =
@@ -333,12 +353,14 @@ class ReviewCommentStore(
         }
     }
 
+    /** Closes the store and waits. A send that is still running after [timeoutMs] is marked as failed. */
     suspend fun closeAndAwait(timeoutMs: Long = CLOSE_DRAIN_TIMEOUT_MS) {
         close()
         withTimeoutOrNull(timeoutMs) {
             drainJob?.join()
             awaitWatcherStopped()
         }
+        markUnfinishedSends()
     }
 
     suspend fun loadConfigAsync(): ReviewConfig = withContext(ioDispatcher) {
@@ -630,6 +652,12 @@ class ReviewCommentStore(
         comment: SlideReviewComment,
         dispatchImmediate: Boolean,
         pngBytes: ByteArray? = null,
+    ): SlideReviewComment? = untilDone { saveAndSend(comment, dispatchImmediate, pngBytes) }
+
+    private suspend fun saveAndSend(
+        comment: SlideReviewComment,
+        dispatchImmediate: Boolean,
+        pngBytes: ByteArray?,
     ): SlideReviewComment? {
         val savedScreenshotPath = if (pngBytes != null && pngBytes.isNotEmpty()) {
             try {
@@ -700,7 +728,9 @@ class ReviewCommentStore(
      * Returns how many comments it tried to send. When they cannot be marked as sent on disk, it
      * sends nothing: a waiting agent could take the same comments from the file.
      */
-    suspend fun flushQueued(): Int {
+    suspend fun flushQueued(): Int = untilDone { sendQueued() }
+
+    private suspend fun sendQueued(): Int {
         // Reading the claims and writing `Applying` have to be one transaction: a reviewWait
         // landing in the gap claims the same comments before the status says they are taken, and
         // two agents edit the same slide.
@@ -899,7 +929,9 @@ class ReviewCommentStore(
             if (written) ClearAppliedOutcome.Cleared(cleared.size) else ClearAppliedOutcome.WriteFailed
         } ?: ClearAppliedOutcome.QueueBusy
 
-    suspend fun retryComment(commentId: String) {
+    suspend fun retryComment(commentId: String) = untilDone { sendAgain(commentId) }
+
+    private suspend fun sendAgain(commentId: String) {
         val outcome = inQueueTransactionOrNotify(sendNotStartedNotice(count = 1)) {
             val target = comments.firstOrNull { it.id == commentId }
             when {

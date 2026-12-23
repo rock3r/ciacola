@@ -14,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -313,6 +314,69 @@ class ReviewCommentSaveFailureTest {
         click.cancelAndJoin()
 
         assertEquals(ReviewCommentStatus.Failed, store.onDisk().single().status, "the comment must not look sent")
+    }
+
+    @Test
+    fun aSendWhoseScopeEndsWhileTheQueueIsBusyStillReachesTheAgent() = runBlocking {
+        val sent = root.resolve("sent")
+        val store = openStoreWithAgent("touch '$sent'")
+        store.awaitReady()
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = thread {
+            ReviewQueueFile.withLock(storyboardDir) {
+                held.countDown()
+                release.await()
+            }
+        }
+        try {
+            held.await()
+            // The scope of the review UI ends when the author switches deck.
+            val click = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                store.submitComment(comment("rc-1"), dispatchImmediate = true)
+            }
+            delay(200)
+            click.cancel()
+            release.countDown()
+            click.join()
+        } finally {
+            release.countDown()
+            holder.join()
+        }
+
+        assertEquals(ReviewCommentStatus.Applying, store.onDisk().single().status)
+        assertTrue(Files.exists(sent), "a comment that looks sent must have been sent")
+    }
+
+    @Test
+    fun aSendThatIsStillRunningWhenStudioClosesDoesNotLookSent() = runBlocking {
+        val started = root.resolve("started")
+        val store = openStoreWithAgent("touch '$started'\nsleep 2")
+        val click = launch(Dispatchers.Default) {
+            store.submitComment(comment("rc-1"), dispatchImmediate = true)
+        }
+        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
+
+        store.closeAndAwait(timeoutMs = 50)
+
+        val atExit = store.onDisk().single()
+        assertEquals(ReviewCommentStatus.Failed, atExit.status)
+        assertTrue(atExit.deliveryError.orEmpty().startsWith("Studio closed before"), atExit.deliveryError)
+        click.join()
+    }
+
+    @Test
+    fun aSecondDamagedReviewFileKeepsTheCopyOfTheFirst() = runBlocking {
+        val store = openStore()
+        store.awaitReady()
+        val damaged = listOf("[{ first", "[{ second one")
+        damaged.forEachIndexed { index, text ->
+            Files.writeString(store.commentsFile, text)
+            assertNotNull(store.submitComment(comment("rc-$index"), dispatchImmediate = false))
+        }
+
+        assertEquals(damaged[0], Files.readString(storyboardDir.resolve("review-comments.corrupt.json")))
+        assertEquals(damaged[1], Files.readString(storyboardDir.resolve("review-comments.corrupt-2.json")))
     }
 
     @Test
