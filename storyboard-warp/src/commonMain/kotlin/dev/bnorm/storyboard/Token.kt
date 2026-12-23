@@ -84,9 +84,9 @@ internal fun List<Token>.splitIntoLexicalTokens(): List<Token> = buildList(size 
             val multiOp = CODE_MULTI_CHAR_OPERATORS.firstOrNull { op -> text.startsWith(op, offset) }
             val end = when {
                 multiOp != null -> offset + multiOp.length
-                text[offset].isLetterOrDigit() || text[offset] == '_' -> {
+                text[offset].isWordPart() -> {
                     var i = offset + 1
-                    while (i < text.length && (text[i].isLetterOrDigit() || text[i] == '_')) i++
+                    while (i < text.length && (text[i].isWordPart() || text[i].isJoiner())) i++
                     i
                 }
                 text[offset].isWhitespace() -> {
@@ -94,23 +94,7 @@ internal fun List<Token>.splitIntoLexicalTokens(): List<Token> = buildList(size 
                     while (i < text.length && text[i].isWhitespace()) i++
                     i
                 }
-                text[offset].isHighSurrogate() && offset + 1 < text.length && text[offset + 1].isLowSurrogate() -> {
-                    var i = offset + 2
-                    while (i < text.length) {
-                        val c = text[i]
-                        when {
-                            c == '\uFE0F' || c == '\uFE0E' || c == '\u20E3' -> i++
-                            c == '\u200D' && i + 1 < text.length -> {
-                                i++
-                                i += if (text[i].isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) 2 else 1
-                            }
-                            c == '\uD83C' && i + 1 < text.length && text[i + 1] in '\uDFFB'..'\uDFFF' -> i += 2
-                            else -> break
-                        }
-                    }
-                    i
-                }
-                else -> offset + 1
+                else -> text.symbolEnd(offset)
             }
             if (offset == 0 && end == text.length) {
                 add(token)
@@ -131,4 +115,49 @@ internal fun List<Token>.splitIntoLexicalTokens(): List<Token> = buildList(size 
             offset = end
         }
     }
+}
+
+private const val ZERO_WIDTH_NON_JOINER = '\u200C'
+private const val ZERO_WIDTH_JOINER = '\u200D'
+
+private fun Char.isJoiner(): Boolean = this == ZERO_WIDTH_JOINER || this == ZERO_WIDTH_NON_JOINER
+
+/** Accents, vowel signs, emoji variation selectors and keycap frames: they draw on the character before them. */
+private fun Char.isCombining(): Boolean = when (category) {
+    CharCategory.NON_SPACING_MARK, CharCategory.COMBINING_SPACING_MARK, CharCategory.ENCLOSING_MARK -> true
+    else -> false
+}
+
+private fun Char.isWordPart(): Boolean = isLetterOrDigit() || this == '_' || isCombining()
+
+/** The end of the code point at [index]: two chars for a surrogate pair. */
+private fun String.codePointEnd(index: Int): Int =
+    if (this[index].isHighSurrogate() && index + 1 < length && this[index + 1].isLowSurrogate()) index + 2 else index + 1
+
+/** One half of a flag emoji, such as the `🇮` of `🇮🇹`. */
+private fun String.isRegionalIndicatorAt(index: Int): Boolean =
+    index + 1 < length && this[index] == '\uD83C' && this[index + 1] in '\uDDE6'..'\uDDFF'
+
+/** An emoji skin tone, or a tag character that names the region of a flag such as Scotland's. */
+private fun String.isEmojiModifierAt(index: Int): Boolean = index + 1 < length && (
+    (this[index] == '\uD83C' && this[index + 1] in '\uDFFB'..'\uDFFF') ||
+        (this[index] == '\uDB40' && this[index + 1] in '\uDC20'..'\uDC7F')
+    )
+
+/**
+ * The end of the symbol at [start], with everything that draws as one glyph with it. Each token draws as
+ * its own text, so a flag or an emoji split into two tokens would draw as two wrong glyphs.
+ */
+private fun String.symbolEnd(start: Int): Int {
+    var end = codePointEnd(start)
+    if (isRegionalIndicatorAt(start) && isRegionalIndicatorAt(end)) end += 2
+    while (end < length) {
+        end = when {
+            this[end].isCombining() -> end + 1
+            isEmojiModifierAt(end) -> end + 2
+            this[end] == ZERO_WIDTH_JOINER && end + 1 < length -> codePointEnd(end + 1)
+            else -> return end
+        }
+    }
+    return end
 }
