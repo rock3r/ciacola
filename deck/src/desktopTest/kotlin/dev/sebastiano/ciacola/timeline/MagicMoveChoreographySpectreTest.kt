@@ -82,7 +82,8 @@ class MagicMoveChoreographySpectreTest {
     private val QaStudio.transition get() = store.document.slides[0].transition!!
 
     private suspend fun QaStudio.step(keyCode: Int, expected: Storyboard.Index) {
-        automator.pressKey(keyCode)
+        // After a click on the ruler no element has the keyboard, so the key goes to the window.
+        input.tap(keyCode)
         automator.waitUntil(description = "step to $expected (at ${animatic.presentedIndex})", timeout = 5.seconds) {
             animatic.presentedIndex == expected
         }
@@ -298,7 +299,7 @@ class MagicMoveChoreographySpectreTest {
             restOnBeat(0, 0)
             automator.click(ruler)
             restOnBeat(0, 0)
-            automator.pressKey(KeyEvent.VK_PAGE_DOWN)
+            input.tap(KeyEvent.VK_PAGE_DOWN)
             var highest = Double.MAX_VALUE
             var frames = 0
             val started = System.nanoTime()
