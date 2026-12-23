@@ -22,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -71,7 +72,9 @@ fun DocumentElementInspectorUi(
     // Derived: the save state flips on every edit and save, read-only only when the file is (#229).
     val writable by remember(controller) { derivedStateOf { !controller.store.isReadOnly } }
     CompositionLocalProvider(LocalInspectorEnabled provides writable) {
-        ElementInspectorContent(controller, modifier, showHeaderUndoRedo)
+        // Another deck gets fields of its own: decks share slide and element ids, and undo in a field
+        // must not bring back the other deck's text.
+        key(controller) { ElementInspectorContent(controller, modifier, showHeaderUndoRedo) }
     }
 }
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.ui.InspectorSection
+import dev.sebastiano.ciacola.ui.LineFeedsOnly
 import dev.sebastiano.ciacola.ui.RegisterPendingTextEdit
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.multiLineTextFieldTabKeys
@@ -147,7 +148,9 @@ internal fun StudioSpeakerNotesPanel(
         fillHeight = true,
     ) {
         // Keyed by location: moving to another slide or beat disposes the field, which saves its own notes.
-        key(slideId, beatIndex) {
+        // The deck is part of it: decks share slide ids, and undo in the field must not bring back
+        // another deck's notes.
+        key(store, slideId, beatIndex) {
             SpeakerNotesField(
                 store,
                 slideId,
@@ -221,6 +224,7 @@ private fun SpeakerNotesField(
         state = state,
         enabled = enabled,
         readOnly = leaving,
+        inputTransformation = LineFeedsOnly,
         lineLimits = TextFieldLineLimits.MultiLine(),
         placeholder = { Text("What do you want to say here?", style = inspectorBodyStyle(), color = JewelTheme.globalColors.text.info) },
         textStyle = inspectorBodyStyle(),

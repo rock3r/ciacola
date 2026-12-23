@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -16,9 +17,12 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -42,6 +46,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.jetbrains.skiko.hostOs
 
 /** Speaker notes in the Studio main window: saved on a debounce or on blur, one undo step per burst. */
 @OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
@@ -412,5 +417,42 @@ class StudioSpeakerNotesPanelTest {
         assertEquals("Hello, slide one", store.notes("s1", 0))
         assertEquals(null, store.notes("s2", 0), "Nothing lands on the slide moved to")
         onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).assertTextEquals("")
+    }
+
+    @Test
+    fun undoInTheNotesAfterADeckSwitchNeverBringsTheOtherDecksNotes() = runComposeUiTest {
+        val second = DeckDocumentStore(
+            DeckDocument(id = "second", slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(notes = "Second deck"))))),
+            initialLoad = DeckLoadState.Loaded,
+        )
+        var shown by mutableStateOf(store())
+        setContent {
+            CompositionLocalProvider(LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker()) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = shown, slideId = "s1", beatIndex = 0) }
+                }
+            }
+        }
+        waitForIdle()
+        // Both decks have a slide "s1".
+        runOnIdle { shown = second }
+        waitForIdle()
+        val field = onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true)
+        field.assertTextEquals("Second deck")
+        field.performClick()
+        waitForIdle()
+        field.performKeyInput { withKeyDown(if (hostOs.isMacOS) Key.MetaLeft else Key.CtrlLeft) { pressKey(Key.Z) } }
+        pauseTyping()
+        assertEquals("Second deck", second.notes("s1", 0))
+        assertFalse(second.canUndo, "nothing was edited in the second deck")
+    }
+
+    @Test
+    fun otherLineBreaksInTheNotesAreSavedAsLineFeeds() = runComposeUiTest {
+        val store = store()
+        val field = focusedNotesField(store)
+        field.performTextReplacement("one\r\ntwo\rthree")
+        pauseTyping()
+        assertEquals("one\ntwo\nthree", store.notes("s1", 0))
     }
 }

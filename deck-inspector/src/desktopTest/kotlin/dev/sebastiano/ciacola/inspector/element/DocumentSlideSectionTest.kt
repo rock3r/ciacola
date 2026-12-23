@@ -2,10 +2,14 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +19,7 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -240,5 +245,34 @@ class DocumentSlideSectionTest {
         runOnIdle { setAutoAdvance(null) }
         waitForIdle()
         assertNull(store.document.slides.first().beats[0].autoAdvanceMs)
+    }
+
+    @Test
+    fun undoInTheTitleAfterADeckSwitchNeverBringsTheOtherDecksTitle() = runComposeUiTest {
+        fun deck(title: String): DocumentElementInspectorController {
+            val base = arrangeTestDocument()
+            val slides = base.slides.map { it.copy(title = title) }
+            val store = DeckDocumentStore(base.copy(slides = slides), initialLoad = DeckLoadState.Loaded)
+            return DocumentElementInspectorController(store).also { it.selectLocation("s1", 0) }
+        }
+        val second = deck("Second deck")
+        var shown by mutableStateOf(deck("First deck"))
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 1200.dp)) { DocumentElementInspectorUi(controller = shown, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        // Both decks have a slide "s1".
+        runOnIdle { shown = second }
+        waitForIdle()
+        val title = onNodeWithTag("ciacola-doc-slide-title", useUnmergedTree = true)
+        title.assertTextEquals("Second deck")
+        title.performClick()
+        title.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Z) } }
+        title.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals("Second deck", second.store.document.slides.first().title)
+        assertFalse(second.store.canUndo, "nothing was edited in the second deck")
     }
 }

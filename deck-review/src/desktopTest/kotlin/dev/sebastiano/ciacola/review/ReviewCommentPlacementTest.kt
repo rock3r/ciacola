@@ -162,6 +162,21 @@ class ReviewCommentPlacementTest {
     }
 
     @Test
+    fun otherLineBreaksInACommentAreSavedAsLineFeeds() = runComposeUiTest {
+        val store = openStore("talk")
+        setContent { ReviewedDeck(store, listOf("intro", "end")) }
+        waitForIdle()
+        runOnIdle { openComposer() }
+        waitForIdle()
+        onNodeWithTag("ciacola-review-note-input").performTextInput("one\r\ntwo\rthree")
+        waitForIdle()
+        onNodeWithTag("ciacola-review-queue-button").performClick()
+        waitUntil(timeoutMillis = 10_000) { store.comments.size == 1 }
+
+        assertEquals("one\ntwo\nthree", store.comments.single().note)
+    }
+
+    @Test
     fun anUnsentCommentStaysWithItsDeck() = runComposeUiTest {
         val first = openStore("first")
         val second = openStore("second")

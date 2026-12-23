@@ -328,4 +328,16 @@ class CodeSectionTest {
         assertEquals(original, store.code().value)
         assertEquals(listOf(2), store.code().highlightLines, "one undo step")
     }
+
+    @Test
+    fun otherLineBreaksInTheSourceAreSavedAsLineFeeds() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("fun x() = 1\r\nfun y() = 2\rfun z() = 3")
+        source.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals("fun x() = 1\nfun y() = 2\nfun z() = 3", store.code().value)
+    }
 }
