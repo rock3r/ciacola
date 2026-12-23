@@ -50,3 +50,12 @@ internal fun DocumentElementInspectorController.chromeDocument(): DeckDocument =
 
 /** Whether the deck is read-only, for the stage chrome: it changes only when the answer changes, not on every sync state change. */
 internal fun DocumentElementInspectorController.chromeIsReadOnly(): Boolean = stageChromeReads.isReadOnly.value
+
+/**
+ * Whether a drag that edits elements is open: a move on the stage, or a gesture that this controller
+ * began (a resize, a rotation, an inspector slider). A live text edit does not count: the next
+ * location saves it. It reads snapshot state, so a flow can wait for the end of the drag.
+ */
+val DocumentElementInspectorController.isDragOpen: Boolean
+    get() = dragPreviewNodeId != null ||
+        (store.hasOpenTransaction && activeGestureStartDocument() != null && !isLiveTextEditOpen)
