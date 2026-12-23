@@ -1,14 +1,11 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import dev.sebastiano.ciacola.document.Build
-import dev.sebastiano.ciacola.document.LoupeGlass
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.imageStates
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.doubleOrNull
 import org.jetbrains.skia.Image
 import java.nio.file.Files
 import java.nio.file.Path
@@ -88,22 +85,26 @@ internal object DocumentLoupeLint {
         }
     }
 
-    /** The loupe's `maxZoom` when set, otherwise the highest `zoom` it has at rest or via `change` builds. */
+    /**
+     * The highest zoom the lens can reach while it is on the slide: its `maxZoom` when set, otherwise
+     * its `zoom`. A node's builds on one beat run in list order, so a lens can show a zoom for only
+     * part of a beat.
+     */
     internal fun highestZoom(loupeNode: NodeSpec): Double {
-        val loupe = loupeNode.loupe ?: return 1.0
-        loupe.maxZoom?.let { return it }
-        var highest = loupe.resolvedZoom
-        for (build in loupeNode.builds) {
-            if (build !is Build.Change) continue
-            val patch = build.set["loupe"] as? JsonObject ?: continue
-            (patch["zoom"] as? JsonPrimitive)?.doubleOrNull?.let { highest = max(highest, it) }
-            // A lifted glass lens magnifies by its lift, up to the default ceiling.
-            (patch["lift"] as? JsonPrimitive)?.doubleOrNull?.let {
-                highest = max(highest, LoupeGlass.zoomForLift(it, loupe.resolvedMaxZoom))
-            }
+        var visible = loupeNode.builds.none { it is Build.Enter }
+        var highest = if (visible) zoomCeiling(loupeNode) else 1.0
+        for ((index, build) in loupeNode.builds.withIndex().sortedBy { it.value.beat }) {
+            if (build is Build.Enter) visible = true
+            if (build is Build.Exit) visible = false
+            if (!visible) continue
+            // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
+            runCatching { JsonMergePatch.resolveNodeAfterBuild(loupeNode, index) }
+                .onSuccess { highest = max(highest, zoomCeiling(it)) }
         }
         return highest
     }
+
+    private fun zoomCeiling(loupeNode: NodeSpec): Double = loupeNode.loupe?.let { it.maxZoom ?: it.resolvedZoom } ?: 1.0
 
     /**
      * Screen pixels per source pixel at rest: the node's frame (in slide units, one per pixel at the
