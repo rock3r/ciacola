@@ -129,8 +129,11 @@ private class StudioTabCycleRun(private val shots: File) {
                 check("${walk.name}: $part is one stop", cycle.count { it.appBarPart == part } == 1, "${cycle.map { it.appBarPart ?: it.tag }}")
             }
         }
-        val forwardCycle = forward.cycle.orEmpty()
-        val backwardReversed = backward.cycle.orEmpty().reversed()
+        // The slide arrows over the stage hide by themselves two seconds after the last pointer event,
+        // so one walk may pass them and the other not.
+        fun Walk.lastingStops() = cycle.orEmpty().filterNot { it.tag.orEmpty().startsWith("easel-overlay-nav-") }
+        val forwardCycle = forward.lastingStops()
+        val backwardReversed = backward.lastingStops().reversed()
         check(
             "Shift+Tab visits the same stops as Tab, in reverse",
             forwardCycle.isNotEmpty() && forwardCycle.size == backwardReversed.size &&
