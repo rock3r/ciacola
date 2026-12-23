@@ -1,5 +1,8 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
+
 /**
  * Removes timeline selections that no longer exist in the document, for example after Undo or Redo
  * removed an animation. Rows whose track or loop is gone leave the selection; the primary row moves
@@ -67,4 +70,144 @@ private fun DocumentTimelineController.dropSelectionQuietly(): Boolean {
     expandedTextTrackId = null
     selectedFragmentAddress = null
     return true
+}
+
+/**
+ * Keeps the selection on the same animations when a re-plan moves them in their element's list, for
+ * example when Undo puts back an animation before the selected one, or a reload adds one there. A
+ * row id contains the animation's position in that list, so without this the selection would point
+ * at another animation. A selected animation that is gone leaves the selection when another one
+ * took its position.
+ *
+ * [before] is the snapshot planned from [oldDocument]; [DocumentTimelineController.snapshot] is
+ * already planned from [newDocument]. Like [pruneMissingSelection], it never changes the stage selection.
+ */
+internal fun DocumentTimelineController.keepSelectionOnSameBuilds(
+    before: DocumentTimelineSnapshot,
+    oldDocument: DeckDocument,
+    newDocument: DeckDocument,
+) {
+    if (oldDocument === newDocument) return
+    val rows = selectedTrackIds
+    val expanded = expandedTextTrackId
+    val morph = selectedMorphPhase
+    val changed = HashMap<String, String?>()
+    for (id in (rows + listOfNotNull(expanded, morph?.first)).distinct()) {
+        val now = rowOfSameBuild(id, before, oldDocument, newDocument)
+        if (now != id) changed[id] = now
+    }
+    if (changed.isEmpty()) return
+    fun follow(id: String): String? = if (id in changed) changed[id] else id
+
+    if (morph != null) selectedMorphPhase = follow(morph.first)?.let { it to morph.second }
+    val nextExpanded = expanded?.let(::follow)
+    if (rows.any { it in changed }) {
+        val primary = (selection as? DocumentTimelineSelection.Track)?.trackId
+        val nextRows = rows.mapNotNull(::follow)
+        if (nextRows.isEmpty()) {
+            dropSelectionQuietly()
+            return
+        }
+        val nextPrimary = if (primary == null) null else follow(primary) ?: nextRows.last()
+        val nextAnchor = rowSelection.anchor?.let(::follow) ?: nextPrimary ?: nextRows.last()
+        // A loop row that is the primary one keeps its place; only the rows around it moved.
+        selection = if (nextPrimary == null || nextPrimary == primary) selection else rowSelectionFor(nextPrimary)
+        if (nextRows.size > 1) rowSelection.set(nextRows, nextAnchor)
+    }
+    if (nextExpanded != expanded) {
+        expandedTextTrackId = nextExpanded
+        if (nextExpanded == null) selectedFragmentAddress = null
+    }
+}
+
+private fun DocumentTimelineController.rowSelectionFor(rowId: String): DocumentTimelineSelection {
+    val ref = snapshot.trackRefsByTrackId[rowId]
+    if (ref is DocumentTimelineTrackRef.LoopTrackBar) return DocumentTimelineSelection.Loop(ref.loopId)
+    val firstBlock = snapshot.snapshot.tracks.firstOrNull { it.trackId == rowId }?.blocks?.firstOrNull()?.id
+    return DocumentTimelineSelection.Track(rowId, firstBlock)
+}
+
+/** The row that now shows the animation [rowId] showed in [before]; `null` when it is gone and [rowId] shows another one. */
+private fun DocumentTimelineController.rowOfSameBuild(
+    rowId: String,
+    before: DocumentTimelineSnapshot,
+    oldDocument: DeckDocument,
+    newDocument: DeckDocument,
+): String? {
+    val ref = before.trackRefsByTrackId[rowId] as? DocumentTimelineTrackRef.SlideBuildTrack ?: return rowId
+    val old = DocumentTimelineMutationSupport.findNodeOnSlide(oldDocument, ref.slideId, ref.nodeId)?.builds ?: return rowId
+    val new = DocumentTimelineMutationSupport.findNodeOnSlide(newDocument, ref.slideId, ref.nodeId)?.builds ?: return rowId
+    if (old == new || ref.buildIndex !in old.indices) return rowId
+    val newIndices = matchBuilds(old, new)
+    val index = newIndices[ref.buildIndex]
+    if (index == ref.buildIndex) return rowId
+    if (index >= 0) {
+        // A delivery over several steps has a row on each of them, so the row moves as far as the build did.
+        val beat = ref.beatIndex + new[index].beat - old[ref.buildIndex].beat
+        val moved = snapshot.trackRefsByTrackId.values.firstOrNull {
+            it is DocumentTimelineTrackRef.SlideBuildTrack && it.slideId == ref.slideId && it.nodeId == ref.nodeId &&
+                it.buildIndex == index && it.beatIndex == beat
+        }
+        if (moved != null) return moved.trackId
+    }
+    return if (ref.buildIndex in newIndices && rowId in snapshot.trackRefsByTrackId) null else rowId
+}
+
+/**
+ * For each build of [old], its index in [new], or -1 when none is known to be the same one.
+ *
+ * Builds that did not change or have the same id match first. An edit can make a build equal to what
+ * its neighbour was: a longer duration, or a Build Step inserted before both. So when the list is as
+ * long as before and was not only reordered, a build that still has its kind and effect at its own
+ * index was edited there. Other builds match an equal one at another index, and then one that differs
+ * only in its id, step and `after`, which deleting another build can rewrite.
+ */
+internal fun matchBuilds(old: List<Build>, new: List<Build>): IntArray {
+    val result = IntArray(old.size) { -1 }
+    val free = new.indices.toMutableSet()
+    fun open() = old.indices.filter { result[it] < 0 }
+    fun inPlace(same: (Build, Build) -> Boolean) {
+        for (i in open()) if (i in free && same(old[i], new[i])) {
+            result[i] = i
+            free -= i
+        }
+    }
+    fun anywhere(same: (Build, Build) -> Boolean) {
+        for (i in open()) {
+            val at = free.firstOrNull { same(old[i], new[it]) } ?: continue
+            result[i] = at
+            free -= at
+        }
+    }
+    fun reordered(key: (Build) -> Build): Boolean =
+        open().groupingBy { key(old[it]) }.eachCount() == free.groupingBy { key(new[it]) }.eachCount()
+
+    inPlace { a, b -> a == b }
+    anywhere { a, b -> a.id != null && a.id == b.id }
+    if (old.size == new.size && !reordered { it }) {
+        inPlace { a, b -> a.withoutLinks() == b.withoutLinks() }
+        if (!reordered { it.withoutLinks() }) inPlace { a, b -> (a.id == null || b.id == null) && a.look() == b.look() }
+    }
+    anywhere { a, b -> a == b }
+    anywhere { a, b -> a.withoutLinks() == b.withoutLinks() }
+    return result
+}
+
+/** What a build plays, without how: its kind, and its effect, action or changed properties. */
+private fun Build.look(): Pair<Any, Any> = when (this) {
+    is Build.Enter -> Build.Enter::class to effect
+    is Build.Exit -> Build.Exit::class to effect
+    is Build.Emphasis -> Build.Emphasis::class to effect
+    is Build.Change -> Build.Change::class to set.keys
+    is Build.Playback -> Build.Playback::class to action
+    is Build.Sim -> Build.Sim::class to (action to target)
+}
+
+private fun Build.withoutLinks(): Build = when (this) {
+    is Build.Enter -> copy(id = null, beat = 0, after = null)
+    is Build.Exit -> copy(id = null, beat = 0, after = null)
+    is Build.Emphasis -> copy(id = null, beat = 0, after = null)
+    is Build.Change -> copy(id = null, beat = 0, after = null)
+    is Build.Playback -> copy(id = null, beat = 0)
+    is Build.Sim -> copy(id = null, beat = 0)
 }

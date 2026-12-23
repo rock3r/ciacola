@@ -104,7 +104,8 @@ The join undoes a split. Studio finds where along the joined curve the point sat
 through its two controls, and stretches the outer controls by that much. It keeps that fraction
 even when the point sits very close to an end. So removing a point that
 was just added gives back the original segment exactly (tested within 1e-6). For a corner point,
-the share of the chord length before the point stands in. Two straight segments join into one
+the share of the chord length before the point stands in. The same is true for a smooth point whose
+controls were pulled so far that they no longer show where the point sits. Two straight segments join into one
 straight segment, and a joined curve that is really a quadratic stays a `Q`.
 
 Studio never removes the last anchor, because it is the end of the move. Delete then does
