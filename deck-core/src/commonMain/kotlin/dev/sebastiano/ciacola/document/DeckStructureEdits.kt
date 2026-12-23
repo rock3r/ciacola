@@ -511,6 +511,10 @@ object DeckStructureEdits {
     /**
      * Applies an inline range edit to a text node at [beat] and remaps its `stagger.manual`
      * entries (including cross-slide `transition.text`) using [FragmentProvenance.remapForRangeEdit].
+     *
+     * With [allBeats], every beat gets the edited text of [beat]. A beat that showed the same text gets
+     * the same edit on its own runs, so its formatting stays; a beat with other text loses it and
+     * inherits the new text.
      */
     fun applyTextRangeEdit(
         document: DeckDocument,
@@ -518,8 +522,9 @@ object DeckStructureEdits {
         nodeId: String,
         beat: Int,
         edit: TextRangeEdit,
+        allBeats: Boolean = false,
     ): Pair<DeckDocument, List<ManualDelayRemapNotice>> = applyTextNodeMutation(
-        document, slideId, nodeId, beat, allBeats = false,
+        document, slideId, nodeId, beat, allBeats = allBeats,
         knownEdit = edit,
         transformValue = { RichTextValueEdits.applyRangeEdit(it, edit) },
         remap = { oldText, _, manual, by, isExit -> FragmentProvenance.remapForRangeEdit(oldText, edit, manual, by, isExit) },
@@ -565,7 +570,7 @@ object DeckStructureEdits {
                 nodes = slide.nodes.map { root ->
                     rewriteNodeTree(root) { node ->
                         if (node.id != nodeId || node.text == null) return@rewriteNodeTree node
-                        val resolvedBefore = if (allBeats) node else JsonMergePatch.resolveNodeAtBeat(node, beat)
+                        val resolvedBefore = if (allBeats && knownEdit == null) node else JsonMergePatch.resolveNodeAtBeat(node, beat)
                         val currentValue = resolvedBefore.text?.value ?: return@rewriteNodeTree node
                         val oldText = currentValue.plainText
                         val newValue = transformValue(currentValue)
@@ -573,7 +578,9 @@ object DeckStructureEdits {
                         editedOldText = oldText
                         editedNewText = newText
                         val patch = JsonMergePatch.nestedPatch(listOf("text", "value"), RichTextValueEdits.encodeJson(newValue))
-                        val textPatched = if (allBeats) {
+                        val textPatched = if (allBeats && knownEdit != null) {
+                            editTextOnAllBeats(node, oldText, newText, anchorBeats, transformValue)
+                        } else if (allBeats) {
                             JsonMergePatch.applyToAllBeats(node, patch, anchorBeats)
                         } else {
                             JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats)
@@ -616,6 +623,33 @@ object DeckStructureEdits {
             updated
         }
         return finalDoc to notices
+    }
+
+    /**
+     * [node] with [newText] on every beat. A beat that showed [oldText] gets [transform] on its own
+     * value, and keeps the result as its own only where it differs from what the beat inherits.
+     */
+    private fun editTextOnAllBeats(
+        node: NodeSpec,
+        oldText: String,
+        newText: String,
+        anchorBeats: Set<Int>,
+        transform: (RichTextValue) -> RichTextValue,
+    ): NodeSpec {
+        fun editedAt(beat: Int): RichTextValue? =
+            JsonMergePatch.resolveNodeAtBeat(node, beat).text?.value?.takeIf { it.plainText == oldText }?.let(transform)
+        fun patch(value: RichTextValue) = JsonMergePatch.nestedPatch(listOf("text", "value"), RichTextValueEdits.encodeJson(value))
+        val base = editedAt(0) ?: RichTextValueEdits.replaceWholeText(node.text?.value, newText)
+        val own = LinkedHashMap<Int, RichTextValue>()
+        var inherited = base
+        for (beat in node.builds.filterIsInstance<Build.Change>().mapTo(HashSet()) { it.beat }.filter { it > 0 }.sorted()) {
+            val value = editedAt(beat) ?: continue
+            if (value != inherited) own[beat] = value
+            inherited = value
+        }
+        // The beats that keep a value of their own keep their change build, in its place.
+        val cleared = JsonMergePatch.applyToAllBeats(node, patch(base), anchorBeats + own.keys)
+        return own.entries.fold(cleared) { edited, (beat, value) -> JsonMergePatch.applyEditAtBeat(edited, beat, patch(value), anchorBeats) }
     }
 
     private fun shiftNodeBeatsOnInsert(node: NodeSpec, atBeat: Int): NodeSpec {

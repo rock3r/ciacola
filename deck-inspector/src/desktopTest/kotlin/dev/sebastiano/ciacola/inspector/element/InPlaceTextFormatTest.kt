@@ -25,6 +25,8 @@ import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.CanonicalJson
+import dev.sebastiano.ciacola.document.ConflictInfo
+import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
@@ -36,13 +38,16 @@ import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextRangeEdit
 import dev.sebastiano.ciacola.document.TextRun
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -54,7 +59,7 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalTestApi::class, InternalComposeUiApi::class, ExperimentalComposeUiApi::class)
 class InPlaceTextFormatTest {
 
-    private fun controller(beats: Int = 1, beat: Int = 0): DocumentElementInspectorController {
+    private fun controller(beats: Int = 1, beat: Int = 0, value: RichTextValue = RichTextValue.Plain("Initial")): DocumentElementInspectorController {
         val doc = DeckDocument(
             id = "in-place-format",
             title = "In-place format",
@@ -68,7 +73,7 @@ class InPlaceTextFormatTest {
                         NodeSpec(
                             id = "s1:headline",
                             frame = FrameSpec(x = 120.0, y = 120.0, w = 420.0, h = 80.0),
-                            text = TextPayload(value = RichTextValue.Plain("Initial")),
+                            text = TextPayload(value = value),
                         ),
                     ),
                 ),
@@ -280,6 +285,116 @@ class InPlaceTextFormatTest {
 
         assertEquals(RichTextValue.Plain("Initial"), controller.headline(beat = 0).value)
         assertEquals(RichTextValue.Runs(listOf(TextRun(text = "Init"), TextRun(text = "ial", weight = 700))), controller.headline(beat = 1).value)
+    }
+
+    @Test
+    fun textTypedAfterDeletingAFormattedWordLooksTheSameBeforeAndAfterEsc() = runComposeUiTest {
+        val controller = controller(value = RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 700))))
+        openEditor(controller)
+        keys { selectBack(5) }
+        keys { pressKey(Key.Backspace) }
+        onNodeWithTag(FIELD).performTextInput("there")
+        waitForIdle()
+
+        val expected = RichTextValue.Runs(listOf(TextRun(text = "Hello there")))
+        assertEquals(expected, controller.headline().value, "the stage shows the style that is saved")
+        keys { pressKey(Key.Escape) }
+        assertNull(controller.inlineEditingNodeId)
+        assertEquals(expected, controller.headline().value)
+    }
+
+    @Test
+    fun aForwardDeleteAfterTypingAtAFormatChangeKeepsTheTypedStyle() {
+        // "Hello " + bold "world": type "X" before "world", then forward delete the "w".
+        val controller = controller(value = RichTextValue.Runs(listOf(TextRun(text = "Hello "), TextRun(text = "world", weight = 700))))
+        assertTrue(controller.startInlineTextEdit("s1:headline"))
+        assertTrue(controller.previewInlineTextEdits(listOf(TextRangeEdit(6, 0, "X"), TextRangeEdit(7, 1, "")), "Hello Xorld"))
+        assertEquals(
+            RichTextValue.Runs(listOf(TextRun(text = "Hello X"), TextRun(text = "orld", weight = 700))),
+            controller.headline().value,
+        )
+    }
+
+    @Test
+    fun aReloadBeforeAnythingIsTypedIsNotOverwrittenByTheNextKey() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        runOnIdle {
+            val doc = controller.store.document
+            val slide = doc.slides.single()
+            val changed = slide.nodes.single().copy(text = TextPayload(value = RichTextValue.Plain("Changed outside")))
+            assertNotNull(controller.store.applyExternalChangeIfClean(doc.copy(slides = listOf(slide.copy(nodes = listOf(changed))))))
+        }
+        waitForIdle()
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "the editor stays open")
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        keys { pressKey(Key.Escape) }
+
+        assertEquals(RichTextValue.Plain("Changed outside!"), controller.headline().value)
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals(RichTextValue.Plain("Changed outside"), controller.headline().value, "undo takes back only the typing")
+    }
+
+    private fun DeckDocument.withoutHeadline() = copy(slides = slides.map { it.copy(nodes = emptyList()) })
+
+    private fun ComposeUiTest.assertEditorClosedWithNothingWritten(controller: DocumentElementInspectorController, expected: DeckDocument) {
+        waitForIdle()
+        assertNull(controller.inlineEditingNodeId, "the editor closes")
+        assertTrue(controller.selectedNodeIds.isEmpty(), "the deleted element is not selected any more")
+        assertEquals(expected, controller.store.document)
+        assertFalse(controller.store.hasOpenTransaction)
+        onNodeWithTag("test-stage-root").assertIsFocused()
+        // The outside change itself is the only undo step.
+        runOnIdle { controller.performUndo() }
+        waitForIdle()
+        assertEquals(RichTextValue.Plain("Initial"), controller.headline().value)
+        assertFalse(controller.store.canUndo)
+    }
+
+    @Test
+    fun anOutsideChangeThatDeletesTheElementClosesTheEditor() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        val changed = controller.store.document.withoutHeadline()
+        runOnIdle { assertNotNull(controller.store.applyExternalChangeIfClean(changed)) }
+        assertEditorClosedWithNothingWritten(controller, changed)
+    }
+
+    @Test
+    fun anOutsideChangeThatDeletesTheSlideClosesTheEditor() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        val changed = controller.store.document.copy(slides = listOf(SlideSpec(id = "s2", beats = listOf(BeatSpec()))))
+        runOnIdle { assertNotNull(controller.store.applyExternalChangeIfClean(changed)) }
+        assertEditorClosedWithNothingWritten(controller, changed)
+    }
+
+    @Test
+    fun aForcedReloadThatDeletesTheElementClosesTheEditorWithTypedText() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        val changed = controller.store.document.withoutHeadline()
+        runOnIdle { controller.store.applyExternalChange(changed) }
+        assertEditorClosedWithNothingWritten(controller, changed)
+    }
+
+    @Test
+    fun typedTextIsKeptAsAConflictWhenTheFileDeletesTheElement() = runComposeUiTest {
+        val controller = controller()
+        openEditor(controller)
+        onNodeWithTag(FIELD).performTextInput("!")
+        waitForIdle()
+        val conflict = ConflictInfo(ConflictKind.Unwritten, targetPath = "deck", theirsPath = "deck", theirsHash = "hash", reason = "changed")
+        runOnIdle { assertNull(controller.store.applyExternalChangeIfClean(controller.store.document.withoutHeadline(), conflictOnDirty = conflict)) }
+        waitForIdle()
+        assertEquals("s1:headline", controller.inlineEditingNodeId, "the element is still there, so the editor stays open")
+        keys { pressKey(Key.Escape) }
+        assertEquals(RichTextValue.Plain("Initial!"), controller.headline().value)
+        assertIs<SyncState.Conflict>(controller.store.sync)
     }
 
     private companion object {

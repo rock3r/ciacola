@@ -161,7 +161,7 @@ object MarkEdits {
                 val want = if (was.anchor != textNodeId || old == null || new == null || old == new) {
                     was
                 } else {
-                    val edit = knownEdit?.takeIf { it.applyTo(old) == new } ?: diff(old, new)
+                    val edit = knownEdit?.takeIf { it.oldEnd <= old.length && it.applyTo(old) == new } ?: diff(old, new)
                     if (edit == null) was else remap(was, edit)
                 }
                 val now = JsonMergePatch.resolveNodeAtBeat(current, beat).mark ?: continue

@@ -310,6 +310,17 @@ class InPlacePasteEscapeTest {
         assertEquals("Hey!", scene.savedText())
     }
 
+    @Test
+    fun windowsAndOldMacLineEndsPasteAsPlainNewLines() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText(" one\r\ntwo\rthree", 0)))
+        onNodeWithTag(FIELD).performKeyInput {
+            primaryPaste()
+            pressKey(Key.Escape)
+        }
+        scene.awaitSessionEnd(this)
+        assertEquals("Hello one\ntwo\nthree", scene.savedText())
+    }
+
     private class Scene(val controller: DocumentElementInspectorController, val liveText: () -> String) {
         fun savedPayload(): TextPayload = controller.store.document.slides.first().nodes.first { it.id == HEADLINE }.text!!
 

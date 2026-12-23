@@ -187,6 +187,17 @@ internal class InPlaceTextSession(private val clockMs: () -> Long = { System.nan
         version++
     }
 
+    /** Forgets every edit, format and history step: the session starts again on another text. */
+    fun clear() {
+        recordedEdits.clear()
+        formatSteps.clear()
+        undoStack.clear()
+        redoStack.clear()
+        clearPending()
+        endBurst()
+        version++
+    }
+
     /**
      * Records turning the [style] mark on or off ([on]) over `[start, end)` of [text] as its own undo
      * step. An empty range stands for the whole text.

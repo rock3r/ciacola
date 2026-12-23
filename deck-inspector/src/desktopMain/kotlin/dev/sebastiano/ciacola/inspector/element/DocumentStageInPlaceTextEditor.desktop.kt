@@ -408,7 +408,10 @@ internal fun DocumentStageInPlaceTextEditor(
             session.history(state.text.toString())
         }
         controller.inlineEditFlush = flush
-        onDispose { if (controller.inlineEditFlush === flush) controller.inlineEditFlush = null }
+        onDispose {
+            if (controller.inlineEditFlush === flush) controller.inlineEditFlush = null
+            controller.closeInlineEditIfTextIsGone() // The stage itself can go with the last slide.
+        }
     }
     LaunchedEffect(editingNodeId) {
         runCatching { focusRequester.requestFocus() }
@@ -427,6 +430,25 @@ internal fun DocumentStageInPlaceTextEditor(
         snapshotFlow { state.text.toString() to session.version }.conflate().collect {
             withFrameNanos { }
             flushPreview()
+        }
+    }
+    // A reload of the deck file (an agent's edit, for example) can change this text before anything is
+    // typed. The session takes the new text, or the first key would write the old text back over it.
+    LaunchedEffect(editingNodeId) {
+        snapshotFlow { controller.store.externalChangeRevision }.collect {
+            if (pastes.hasPending || session.formats.isNotEmpty() || state.text.toString() != controller.inlineOriginalText) return@collect
+            val text = controller.adoptReloadedInlineText() ?: return@collect
+            session.clear()
+            state.edit {
+                replace(0, length, text)
+                placeCursorAtEnd()
+            }
+        }
+    }
+    // An outside change can delete this element or its slide: there is nothing left to edit or to save.
+    LaunchedEffect(editingNodeId) {
+        snapshotFlow { controller.isInlineEditedTextGone() }.collect { gone ->
+            if (gone && controller.closeInlineEditIfTextIsGone()) latestRestore?.invoke()
         }
     }
 
@@ -743,10 +765,11 @@ private val ModifierKeys = setOf(
 private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease
 private val IsMac = DocumentElementAuthoringOps.isMacOs()
 
-/** The clipboard's plain text, or null when it has none. */
+/** The clipboard's plain text with `\n` for every line break (some apps copy `\r` or `\r\n`), or null when it has none. */
 @OptIn(ExperimentalComposeUiApi::class)
 private fun ClipEntry.plainText(): String? = try {
-    asAwtTransferable?.takeIf { it.isDataFlavorSupported(DataFlavor.stringFlavor) }?.getTransferData(DataFlavor.stringFlavor) as? String
+    (asAwtTransferable?.takeIf { it.isDataFlavorSupported(DataFlavor.stringFlavor) }?.getTransferData(DataFlavor.stringFlavor) as? String)
+        ?.replace("\r\n", "\n")?.replace('\r', '\n')
 } catch (_: UnsupportedFlavorException) {
     null
 } catch (_: IOException) {
