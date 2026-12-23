@@ -496,8 +496,10 @@ object DeckDocumentCodec {
 
             node.image?.let { img ->
                 hasImageRefs = true
-                if (assetExists != null && !assetExists(img.src)) {
-                    issues += lintError("MISSING_ASSET", addr, "Image asset '${img.src}' not found.")
+                if (assetExists != null) {
+                    for (src in node.imageStates().mapNotNull { it.image?.src }.distinct()) {
+                        if (!assetExists(src)) issues += lintError("MISSING_ASSET", addr, "Image asset '$src' not found.")
+                    }
                 }
                 validateImagePlaybackFields(img, addr, issues)
             }

@@ -15,6 +15,9 @@ import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 class ClipLintTest {
     @Test
@@ -98,6 +101,43 @@ class ClipLintTest {
             val issue = lint(deck("d", node("wide", ImagePayload("wide.gif"))), assets).single()
             assertEquals("CLIP_OVER_BUDGET", issue.code)
             kotlin.test.assertTrue("8192" in issue.detail && "maxPixels" !in issue.detail, issue.detail)
+        } finally {
+            assets.toFile().deleteRecursively()
+        }
+    }
+
+    private fun swapTo(src: String, beat: Int = 1) =
+        Build.Change(beat = beat, set = buildJsonObject { putJsonObject("image") { put("src", src) } })
+
+    @Test
+    fun `an image that a build swaps in is checked like the first one`() {
+        val assets = Files.createTempDirectory("clip-lint-swap")
+        try {
+            Files.write(assets.resolve("clip.webp"), Base64.getDecoder().decode(SAMPLE_WEBP))
+            Files.write(assets.resolve("wide.gif"), wideGif(width = 8193))
+            ImageIO.write(BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB), "png", assets.resolve("still.png").toFile())
+            val play = Build.Playback(beat = 1, action = PlaybackAction.Play)
+            val still = ImagePayload("still.png")
+            val issues = lint(
+                deck(
+                    "d",
+                    node("to-missing", still, listOf(swapTo("gone.webp"), play)),
+                    node("to-wide", still, listOf(swapTo("wide.gif"))),
+                    node("clip-to-still", ImagePayload("clip.webp"), listOf(swapTo("still.png"), play)),
+                    // Both are fine: the clip plays while it is the one that shows.
+                    node("still-to-clip", still, listOf(swapTo("clip.webp"), play)),
+                    node("still-after-clip", ImagePayload("clip.webp", loop = true), listOf(swapTo("still.png"))),
+                ),
+                assets,
+            )
+            assertEquals(
+                setOf(
+                    "to-missing" to "CLIP_SOURCE_MISSING",
+                    "to-wide" to "CLIP_OVER_BUDGET",
+                    "clip-to-still" to "CLIP_SOURCE_NOT_ANIMATED",
+                ),
+                issues.map { it.nodeId to it.code }.toSet(),
+            )
         } finally {
             assets.toFile().deleteRecursively()
         }
