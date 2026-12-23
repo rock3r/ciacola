@@ -306,6 +306,28 @@ class DeckSlideEditsTest {
     }
 
     @Test
+    fun deleteNeverPointsARecapAtItselfWhileAnotherSlideFollows() {
+        // a → b → recap (shows b) → c: the recap is the slide that takes b's place.
+        val recap = SlideSpec(id = "recap", nodes = listOf(NodeSpec(id = "toB", frame = FrameSpec(0.0, 0.0, 480.0, 270.0), zoom = ZoomPayload(target = "b"))))
+        val source = DeckDocument(id = "recap-deck", slides = listOf(SlideSpec(id = "a"), SlideSpec(id = "b"), recap, SlideSpec(id = "c")))
+        val (after, report) = DeckSlideEdits.deleteSlide(source, "b")
+        assertEquals("c", after.slides.single { it.id == "recap" }.nodes.single().zoom?.target)
+        assertEquals(listOf("recap/toB"), report.retargetedZooms)
+    }
+
+    @Test
+    fun aZoomOutIsRecognisedInAnyCaseWhenItsSlideIsDuplicatedOrTheNextOneDeleted() {
+        // The validator and the renderer accept `Out` too.
+        val zoomOut = TransitionSpec(type = TransitionType.Zoom, direction = "Out", via = "toB")
+        val source = deck().let { doc ->
+            doc.copy(slides = doc.slides.map { if (it.id == "c") it.copy(nodes = listOf(text("toB", "C")), transition = zoomOut) else it })
+        }
+        val (duplicated, copyId) = DeckSlideEdits.duplicateSlide(source, "c")
+        assertEquals("toB", duplicated.slides.single { it.id == copyId }.transition?.via, "via names a node on the next slide, not the copy's own")
+        assertEquals("c" to null, DeckSlideEdits.deleteReport(source, "hub-return").relinkedZoomOut)
+    }
+
+    @Test
     fun duplicateRenamesNodeReferencesInPatchChildrenAndAfterButKeepsSlideIds() {
         val patch = buildJsonObject {
             putJsonObject("zoom") { put("target", "c") }

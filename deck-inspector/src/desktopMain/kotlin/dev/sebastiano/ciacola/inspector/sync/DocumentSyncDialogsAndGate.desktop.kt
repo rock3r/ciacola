@@ -525,8 +525,11 @@ fun DocumentLoadStateGate(
                     }
                 }
 
-                is DeckLoadState.Invalid if unusableFileInContent -> Box(Modifier.fillMaxSize()) { loadedContent() }
-                is DeckLoadState.ReadOnlyNewerFormat if unusableFileInContent -> Box(Modifier.fillMaxSize()) { loadedContent() }
+                is DeckLoadState.Invalid if unusableFileInContent ->
+                    UnusableFileContent(controller, isAudiencePresentingProvider(), loadedContent)
+
+                is DeckLoadState.ReadOnlyNewerFormat if unusableFileInContent ->
+                    UnusableFileContent(controller, isAudiencePresentingProvider(), loadedContent)
 
                 is DeckLoadState.Invalid -> {
                     DocumentInvalidLoadScreen(
@@ -616,6 +619,19 @@ fun DocumentLoadStateGate(
             stacked = closeGuard,
         )
         if (!controller.recoveryPickerOpen) closeGuard()
+    }
+}
+
+/** The content's own error state, under the notice of a recovery copy that did not open. */
+@Composable
+private fun UnusableFileContent(
+    controller: DocumentSyncController,
+    isAudiencePresenting: Boolean,
+    content: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        DocumentStatusNoticeBanner(controller, isAudiencePresenting)
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 

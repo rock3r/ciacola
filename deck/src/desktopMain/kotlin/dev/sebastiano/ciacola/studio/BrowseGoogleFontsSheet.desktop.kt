@@ -57,6 +57,7 @@ import dev.sebastiano.ciacola.ui.GoogleFontPreviewRow
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.LocalGoogleFontPreviews
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.RefocusClearedSearch
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.inspectorCaptionStyle
 import dev.sebastiano.ciacola.ui.rememberGoogleFontsOffline
@@ -124,6 +125,7 @@ internal fun BrowseGoogleFontsSheet(sheets: StudioFontSheets, request: FontSheet
         }
     }
     LaunchedEffect(Unit) { runCatching { searchFocus.requestFocus() } }
+    RefocusClearedSearch(query, searchFocus)
 
     val list = rows.orEmpty()
     val busy = work is FontSheetWork.Working

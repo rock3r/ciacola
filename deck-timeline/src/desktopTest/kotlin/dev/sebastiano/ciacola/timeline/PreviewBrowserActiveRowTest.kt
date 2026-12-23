@@ -13,9 +13,11 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performKeyPress
@@ -132,6 +134,20 @@ class PreviewBrowserActiveRowTest {
         mainClock.advanceTimeBy(STAGE_PREVIEW_SETTLE_MS * 3)
         waitForIdle()
         assertNull(controller.stagePreview)
+    }
+
+    @Test
+    fun `clearing the search with a click gives the keyboard back to the field`() = runComposeUiTest {
+        openOn(TransitionType.Cube)
+        type("zzzz")
+        onNodeWithText("Clear search", useUnmergedTree = true).performClick()
+        waitForIdle()
+        search().assertIsFocused()
+
+        type("zzzz")
+        onNodeWithTag("Jewel.Search.Clear", useUnmergedTree = true).performClick()
+        waitForIdle()
+        search().assertIsFocused()
     }
 
     @Test

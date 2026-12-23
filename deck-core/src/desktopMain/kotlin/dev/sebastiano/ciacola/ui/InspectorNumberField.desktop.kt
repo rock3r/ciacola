@@ -439,6 +439,13 @@ private fun InspectorNumberFieldContent(
     // An edit typed for a target the field no longer shows is checked against that target's range.
     fun typedRange() = pending.rangeFor(latestEditTarget) ?: latestRange
 
+    /** The value typed and not committed yet, or `null` when there is none or it is not valid. */
+    fun typedValue(): Double? {
+        if (!edited) return null
+        val input = parseNumberInput(field.text.toString(), typedRange()) as? NumberFieldInput.Valid ?: return null
+        return round(input.value).coerceIn(typedRange())
+    }
+
     /** Commits a valid entry; returns `false` (and flags the field) when the entry cannot be committed. */
     fun commitTyped(): Boolean = if (!edited || (latestMixed && field.text.isEmpty())) {
         // Nothing typed: leaving must not round `100.14` to the `100.1` it shows and push an undo step.
@@ -505,8 +512,10 @@ private fun InspectorNumberFieldContent(
             onStart = {
                 // A scrub takes over from typing: leaving the field commits what was typed (or
                 // nothing), and the field then follows the scrubbed value.
+                val typed = typedValue()
                 if (focusedNow()) focusManager.clearFocus()
-                scrubBase = latestValue
+                // The host has the typed value now, but `latestValue` waits for the next composition.
+                scrubBase = typed ?: latestValue
                 scrubAccum = 0.0
                 latestBegin()
             },
@@ -577,6 +586,8 @@ private fun InspectorNumberFieldContent(
                         val reset = latestReset
                         if (event.buttons.isSecondaryPressed && reset != null) {
                             event.changes.forEach { it.consume() }
+                            // Reset replaces what is being typed: kept, the edit would be committed over it.
+                            if (edited) revert()
                             reset()
                         } else {
                             selectAllOnNextCaret = !focused
@@ -667,13 +678,16 @@ private fun InspectorNumberFieldContent(
                         selectAllOnNextCaret = false
                         val magnitude = max(step * scrubMultiplier(ev.isShiftPressed, ev.isAltPressed), unit)
                         val delta = round(if (ev.key == Key.DirectionUp) magnitude else -magnitude)
-                        val next = snap(latestValue + delta)
-                        if (!mixed) show(format(next), selectAll = false)
+                        // A step starts from what was typed, and saves both in one change.
+                        val typed = typedValue()
+                        val next = snap((typed ?: latestValue) + delta)
+                        if (!mixed || typed != null) show(format(next), selectAll = false)
                         invalid = false
                         edited = false
                         pending.clear()
                         val nudge = latestNudge
-                        if (nudge != null) nudge(delta, false) else emit(next, inGesture = false)
+                        // A typed value goes to every element, so there is no offset between them to keep.
+                        if (nudge != null && typed == null) nudge(delta, false) else emit(next, inGesture = false)
                     }
                     .claimShortcut(EnterStroke) { commitTyped() }
                     // Esc reverts the edit and leaves the field.

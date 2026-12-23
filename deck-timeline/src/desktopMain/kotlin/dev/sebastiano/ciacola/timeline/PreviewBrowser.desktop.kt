@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.LocalStudioMotion
+import dev.sebastiano.ciacola.ui.RefocusClearedSearch
 import dev.sebastiano.ciacola.ui.StudioMotion
 import dev.sebastiano.ciacola.ui.StudioMotionValues
 import dev.sebastiano.ciacola.ui.studioScrollToItem
@@ -174,6 +175,8 @@ internal fun <T> PreviewBrowserPopup(
         snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it == count }
         listState.reveal(groups, key, motion)
     }
+
+    RefocusClearedSearch(query, searchFocus)
 
     // The stage preview this browser shows, and whether a choice was picked (its play-on-choose
     // preview then owns the stage).

@@ -159,13 +159,19 @@ object DeckSlideEdits {
         require(canDeleteSlide(document, slideId)) { "Cannot delete the last slide that plays." }
         val deleted = document.slides[index]
         val byId = document.slides.associateBy { it.id }
-        val replacement = document.slides.drop(index + 1).firstOrNull { !it.skipped && it.reprise != slideId }?.id
-            ?: document.slides.drop(index + 1).firstOrNull()?.id
+        val following = document.slides.drop(index + 1)
+        // The slide a zoom on [onSlide] shows now. Not that slide itself while another one follows: a
+        // recap right after the deleted slide would show a picture of itself.
+        fun replacementFor(onSlide: String): String? {
+            val others = following.filter { it.id != onSlide }.ifEmpty { following }
+            return (others.firstOrNull { !it.skipped && it.reprise != slideId } ?: others.firstOrNull())?.id
+        }
 
         val materialized = ArrayList<String>()
         val retargeted = ArrayList<String>()
         val orphaned = ArrayList<String>()
         val remaining = document.slides.filter { it.id != slideId }.map { slide ->
+            val replacement = replacementFor(slide.id)
             val base = if (slide.reprise == slideId) {
                 materialized += slide.id
                 materializeReprise(slide, byId, specimens)
@@ -211,7 +217,7 @@ object DeckSlideEdits {
         }
 
         val relinkedZoomOut = document.slides.take(index).lastOrNull { !it.skipped }
-            ?.takeIf { !deleted.skipped && it.transition?.type == TransitionType.Zoom && it.transition.direction == "out" }
+            ?.takeIf { !deleted.skipped && it.transition?.let(ZoomNavigation::isZoomOut) == true }
             ?.let { it.id to document.slides.drop(index + 1).firstOrNull { s -> !s.skipped }?.id }
 
         val updated = document.copy(
@@ -302,7 +308,7 @@ object DeckSlideEdits {
             nodes = source.nodes.map(::copyNode),
             beats = source.beats.map { beat -> beat.copy(stagger = beat.stagger?.remapNodeIds(idMap)) },
             transition = source.transition?.let { t ->
-                val zoomOut = t.type == TransitionType.Zoom && t.direction == "out"
+                val zoomOut = ZoomNavigation.isZoomOut(t)
                 // A manual delay names an element that leaves this slide, or one on the next slide. Both
                 // can have the same id, so the copy's element gets the delay and the old key stays.
                 val stagger = t.stagger?.let { s ->

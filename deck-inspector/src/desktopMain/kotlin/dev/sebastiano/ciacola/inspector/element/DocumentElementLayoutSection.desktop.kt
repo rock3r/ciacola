@@ -91,6 +91,12 @@ internal fun DocumentElementInspectorController.editTargets(): List<EditTarget> 
     }
 }
 
+/** This target as the document has it now, or as it was when its element is gone from the active slide. */
+private fun EditTarget.latest(controller: DocumentElementInspectorController): EditTarget {
+    val base = controller.activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, id) } ?: return this
+    return if (base == this.base) this else EditTarget(id, base, JsonMergePatch.resolveNodeAtBeat(base, controller.activeBeat))
+}
+
 /** Whether a `change` build on [beat] explicitly sets [keyPath] to a non-null value. */
 internal fun isKeyPatchedAtBeat(base: NodeSpec, beat: Int, keyPath: List<String>): Boolean =
     base.builds.any { build ->
@@ -226,8 +232,9 @@ internal class GridPropertyEditor(
 ) {
     private var scrubStart: Map<String, Double> = emptyMap()
 
+    /** Read from the document: a typed entry saved in this same event is not in [targets] yet. */
     private fun current(): Map<String, Double> =
-        targets.mapNotNull { t -> property.read(controller, t)?.let { t.id to it } }.toMap()
+        targets.mapNotNull { t -> property.read(controller, t.latest(controller))?.let { t.id to it } }.toMap()
 
     private fun patchesFor(
         desired: Map<String, Double>,
