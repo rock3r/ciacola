@@ -359,7 +359,12 @@ LineStrRef
     ;
 
 LineStrText
-    : ~('\\' | '"' | '$')+ | '$'
+    : ~('\\' | '"' | '$' | '\r' | '\n')+ | '$'
+    ;
+
+// A single-line string cannot cross a line end. An unclosed one stops here.
+LineStrNewline
+    : ('\n' | '\r' '\n'?) -> popMode, type(NL)
     ;
 
 LineStrEscapedChar
@@ -412,7 +417,11 @@ MultiDollarLine_StrEscapedChar
     ;
 
 MultiDollarLine_StrText
-    : (~('\\' | '"' | '$')+ | '$'+) -> type(LineStrText)
+    : (~('\\' | '"' | '$' | '\r' | '\n')+ | '$'+) -> type(LineStrText)
+    ;
+
+MultiDollarLine_Newline
+    : ('\n' | '\r' '\n'?) { exitMultiDollar(); } -> type(NL)
     ;
 
 mode MultiDollarMultiLineString;

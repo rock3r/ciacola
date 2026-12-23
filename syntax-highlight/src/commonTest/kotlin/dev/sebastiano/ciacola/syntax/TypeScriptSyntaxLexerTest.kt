@@ -332,4 +332,92 @@ class TypeScriptSyntaxLexerTest {
         val unionObjTokens = assertLosslessInvariants(TypeScriptSyntaxLexer, unionObjectReturn, "ts-union-obj-return-regex")
         assertEquals(SyntaxTokenKind.String, unionObjTokens.first { it.slice(unionObjectReturn) == "/re/" }.kind)
     }
+
+    @Test
+    fun coloursEveryTypeMemberLikeTheFirstOne() {
+        val code = """
+            interface User {
+              first: string;
+              readonly second: number;
+              third?: boolean
+              fourth: { inner: string; other: number }
+            }
+            class Box {
+              private fifth: number = 0;
+              sixth!: string;
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(TypeScriptSyntaxLexer, code, "ts-members")
+        for (name in listOf("first", "second", "third", "fourth", "inner", "other", "fifth", "sixth")) {
+            assertEquals(SyntaxTokenKind.Property, tokens.first { it.slice(code) == name }.kind, "member $name")
+        }
+
+        val other = "function f(k) {\n  run();\n  outer: for (;;) { break outer; }\n  switch (k) {\n    case one: return k ? two : three;\n  }\n}"
+        val otherTokens = assertValidSnippetHasNoInvalidTokens(TypeScriptSyntaxLexer, other, "ts-not-members")
+        for (name in listOf("outer", "one", "two", "three")) {
+            assertEquals(SyntaxTokenKind.Plain, otherTokens.first { it.slice(other) == name }.kind, "not a member: $name")
+        }
+    }
+
+    @Test
+    fun coloursCallsWithTypeArgumentsAsFunctions() {
+        val code = "const a = useState<string | null>(null);\nconst b = wrap<Array<User>>(c);\nthis.http.get<User[]>(url);\n" +
+            "const m = new Map<string, number>();\nconst ok = x < y && z > (w);\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(TypeScriptSyntaxLexer, code, "ts-generic-calls")
+        for (name in listOf("useState", "wrap", "get")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, "call $name")
+        }
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "Map" }.kind)
+        for (name in listOf("x", "z")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, "variable $name")
+        }
+    }
+
+    @Test
+    fun keepsTypesInsideTypeArgumentsApartFromCalls() {
+        val code = "const a = useRef<React.ElementRef<\"div\">>(null);\nconst b = useState<z.infer<typeof schema>>(c);\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(TypeScriptSyntaxLexer, code, "ts-nested-type-arguments")
+        for (name in listOf("useRef", "useState")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, "call $name")
+        }
+        for (name in listOf("ElementRef", "infer")) {
+            assertEquals(SyntaxTokenKind.Property, tokens.first { it.slice(code) == name }.kind, "type $name")
+        }
+    }
+
+    @Test
+    fun keepsLabelsBeforeIfAndTryPlain() {
+        val code = "function f(k) {\n  run();\n  check: if (k) { break check; }\n  load: try { run(); } catch {}\n}"
+        val tokens = assertValidSnippetHasNoInvalidTokens(TypeScriptSyntaxLexer, code, "ts-statement-labels")
+        for (name in listOf("check", "load")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, "label $name")
+        }
+    }
+
+    @Test
+    fun keepsLabelledBlocksAndStatementsPlain() {
+        val code = "function f() { run(); exit: { break exit; } }\n" +
+            "class A {\n  m() {\n    run();\n    inner: { break inner; }\n    again: run();\n  }\n}\n" +
+            "type T = string\nfunction g() {\n  run()\n  last: { break last }\n}\n" +
+            "switch (k) { case f(x): { run(); deep: { break deep; } } }\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(TypeScriptSyntaxLexer, code, "ts-labelled-blocks")
+        for (name in listOf("exit", "inner", "again", "last", "deep")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, "label $name")
+        }
+    }
+
+    @Test
+    fun coloursMembersWhereverAnObjectTypeCanStand() {
+        val code = "type A<K> = { a0: K; a1: number };\ntype B = Named & { b0: string; b1: number };\n" +
+            "type C = { kind: 1; c1: string } | { kind: 2; c2: string };\n" +
+            "function f(p: { d0: string; d1: number }): { e0: string; e1: number } { return p; }\n" +
+            "const g: { g0: string; g1: number } = h;\nlet i: Promise<{ i0: string, i1: number }>;\n" +
+            "const j = k as { j0: string; j1: number };\n" +
+            "export abstract class L<M> extends mix(N)<O> implements P, Q { l0: string; l1: number; }\n" +
+            "const r = class { r0: string; r1: number; };\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(TypeScriptSyntaxLexer, code, "ts-object-types")
+        for (name in listOf("a1", "b1", "c1", "c2", "d1", "e1", "g1", "i1", "j1", "l1", "r1")) {
+            assertEquals(SyntaxTokenKind.Property, tokens.first { it.slice(code) == name }.kind, "member $name")
+        }
+    }
 }

@@ -259,4 +259,14 @@ class RustSyntaxLexerTest {
     fun matchesShikiAndPygmentsOracles() {
         assertAllOracleFixtures(rustOracleFixtures)
     }
+
+    @Test
+    fun coloursCallsWithExplicitTypesAsFunctions() {
+        val code = "let v = it.collect::<Vec<_>>();\nlet n = s.parse::<i32>();\nlet z = size_of::<u32>();\nlet w = Vec::<i32>::new();\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(RustSyntaxLexer, code, "rust-turbofish")
+        for (name in listOf("collect", "parse", "size_of")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, "call $name")
+        }
+        assertEquals(2, tokens.count { it.slice(code) == "Vec" && it.kind == SyntaxTokenKind.Type })
+    }
 }

@@ -261,6 +261,7 @@ private fun classifySwiftTokens(code: String, raw: List<RawSwiftToken>) {
                 index = i,
                 prev = prev,
                 next = next,
+                precededByNewline = precededByNewline,
                 lineStart = lineStart,
                 nextOnNewline = nextOnNewline,
                 inPrecedenceGroup = inPrecedenceGroup && braceDepth == precedenceBraceDepth,
@@ -300,6 +301,7 @@ private fun classifySwiftContextualKeyword(
     index: Int,
     prev: RawSwiftToken?,
     next: RawSwiftToken?,
+    precededByNewline: List<Boolean>,
     lineStart: Boolean,
     nextOnNewline: Boolean,
     inPrecedenceGroup: Boolean,
@@ -357,7 +359,11 @@ private fun classifySwiftContextualKeyword(
                 nextType == SwiftTokens.RPAREN ||
                 nextType == SwiftTokens.COMMA ||
                 (nextType == SwiftTokens.IDENT && (nextText == "get" || nextText == "throws"))
-            if ((validAfter || validBefore) && nextType != SwiftTokens.ASSIGN && nextType != SwiftTokens.COLON) {
+            val isAsyncRequirement = prevText == "get" &&
+                isSwiftAccessorRequirement(code, raw, visible, precededByNewline, index - 1)
+            if ((validAfter || validBefore || isAsyncRequirement) &&
+                nextType != SwiftTokens.ASSIGN && nextType != SwiftTokens.COLON
+            ) {
                 SyntaxTokenKind.Keyword
             } else {
                 null
@@ -446,6 +452,11 @@ private fun classifySwiftContextualKeyword(
                     (text == "unowned" || text == "weak") && nextType == SwiftTokens.VAR)
             ) {
                 SyntaxTokenKind.Keyword
+            } else if (
+                text in SWIFT_ACCESSOR_MODIFIERS &&
+                isSwiftAccessorRequirement(code, raw, visible, precededByNewline, index + 1)
+            ) {
+                SyntaxTokenKind.Keyword
             } else {
                 null
             }
@@ -471,7 +482,14 @@ private fun classifySwiftContextualKeyword(
                 (nextType == SwiftTokens.LPAREN && (text == "willSet" || text == "didSet" || text == "set")) ||
                 (nextType == SwiftTokens.IDENT && (nextText == "async" || nextText == "throws")) ||
                 nextType == SwiftTokens.THROWS
-            if (accessorPrev && accessorNext) SyntaxTokenKind.Keyword else null
+            if (
+                (accessorPrev && accessorNext) ||
+                isSwiftAccessorRequirement(code, raw, visible, precededByNewline, index)
+            ) {
+                SyntaxTokenKind.Keyword
+            } else {
+                null
+            }
         }
 
         "infix",
@@ -508,6 +526,56 @@ private fun classifySwiftContextualKeyword(
             }
         }
     }
+}
+
+/**
+ * True for `get` or `set` at [index] in a list of accessors without bodies, as in `var name: String { get set }`.
+ * The list must belong to a `var` with a type or to a `subscript`. In `values.map { get }` it is a normal name.
+ */
+private fun isSwiftAccessorRequirement(
+    code: String,
+    raw: List<RawSwiftToken>,
+    visible: List<Int>,
+    precededByNewline: List<Boolean>,
+    index: Int,
+): Boolean {
+    if (index < 1 || index + 1 >= visible.size) return false
+    val text = code.substring(raw[visible[index]].start, raw[visible[index]].end)
+    if (text != "get" && text != "set") return false
+    if (raw[visible[index + 1]].type != SwiftTokens.RBRACE && !isSwiftAccessorListWord(code, raw[visible[index + 1]])) {
+        return false
+    }
+
+    var braceIndex = index - 1
+    while (braceIndex >= 0 && isSwiftAccessorListWord(code, raw[visible[braceIndex]])) braceIndex--
+    if (braceIndex < 1 || raw[visible[braceIndex]].type != SwiftTokens.LBRACE) return false
+
+    // Walk back over the type to the start of the declaration.
+    var depth = 0
+    var hasColon = false
+    var hasArrow = false
+    for (j in braceIndex - 1 downTo maxOf(0, braceIndex - 64)) {
+        when (raw[visible[j]].type) {
+            SwiftTokens.RPAREN, SwiftTokens.RBRACK -> depth++
+            SwiftTokens.LPAREN, SwiftTokens.LBRACK -> if (--depth < 0) return false
+            SwiftTokens.LBRACE, SwiftTokens.RBRACE, SwiftTokens.SEMI -> return false
+            SwiftTokens.ASSIGN -> if (depth == 0) return false
+            SwiftTokens.COLON -> if (depth == 0) hasColon = true
+            SwiftTokens.ARROW -> if (depth == 0) hasArrow = true
+            SwiftTokens.VAR -> if (depth == 0) return hasColon
+            SwiftTokens.SUBSCRIPT -> if (depth == 0) return hasArrow
+        }
+        // The declaration would have to start on an earlier line.
+        if (depth == 0 && precededByNewline[j]) return false
+    }
+    return false
+}
+
+private fun isSwiftAccessorListWord(code: String, tok: RawSwiftToken): Boolean {
+    if (tok.type == SwiftTokens.THROWS) return true
+    if (tok.type != SwiftTokens.IDENT) return false
+    val text = code.substring(tok.start, tok.end)
+    return text == "get" || text == "set" || text == "async" || text in SWIFT_ACCESSOR_MODIFIERS
 }
 
 private fun classifySwiftIdentifier(

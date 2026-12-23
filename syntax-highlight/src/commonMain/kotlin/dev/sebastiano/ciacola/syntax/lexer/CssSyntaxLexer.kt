@@ -123,7 +123,7 @@ private fun classifyCssTokens(source: String, raw: List<RawCssToken>): List<Synt
             r + 1 < raw.size &&
             raw[r + 1].type == CssTokens.NUMBER &&
             tok.end == raw[r + 1].start &&
-            isUnaryMinusContext(raw, lastVisibleRawIdx)
+            (isUnaryMinusContext(raw, lastVisibleRawIdx) || (r > 0 && raw[r - 1].type == CssTokens.WS))
         ) {
             val num = raw[r + 1]
             out += SyntaxToken(SyntaxTokenKind.Number, tok.start, num.end)
@@ -215,6 +215,12 @@ private fun classifyAtRuleSegment(
     kinds: Array<SyntaxTokenKind>,
 ) {
     kinds[visible[segStart]] = SyntaxTokenKind.Keyword
+    val atRule = raw[visible[segStart]]
+    val atRuleName = source.substring(atRule.start, atRule.end).lowercase()
+    val hasCondition = atRuleName in CSS_CONDITION_AT_RULES
+    val outerContent = if (atRuleName in CSS_SELECTOR_AT_RULES) CssParenContent.Selector else CssParenContent.Condition
+    // What each open parenthesis holds. One inside a selector or a value holds the same.
+    val parens = ArrayList<CssParenContent>()
     var parenDepth = 0
     for (idx in (segStart + 1) until segEnd) {
         val rawIdx = visible[idx]
@@ -222,8 +228,23 @@ private fun classifyAtRuleSegment(
         val prev = raw[visible[idx - 1]]
         val next = if (idx + 1 < segEnd) raw[visible[idx + 1]] else null
         when (tok.type) {
-            CssTokens.LPAREN, CssTokens.URL_LPAREN -> parenDepth++
-            CssTokens.RPAREN, CssTokens.URL_RPAREN -> if (parenDepth > 0) parenDepth--
+            CssTokens.LPAREN, CssTokens.URL_LPAREN -> {
+                parenDepth++
+                val outer = parens.lastOrNull() ?: outerContent
+                val isSelector = source.substring(prev.start, prev.end).lowercase() == "selector"
+                parens += when {
+                    outer != CssParenContent.Condition -> outer
+                    isSelector -> CssParenContent.Selector
+                    tok.type == CssTokens.URL_LPAREN -> CssParenContent.Value
+                    else -> CssParenContent.Condition
+                }
+            }
+            CssTokens.RPAREN, CssTokens.URL_RPAREN -> {
+                if (parenDepth > 0) parenDepth--
+                parens.removeLastOrNull()
+            }
+            // `(display: grid)` holds a value after the colon.
+            CssTokens.COLON -> if (parens.lastOrNull() == CssParenContent.Condition) parens[parens.lastIndex] = CssParenContent.Value
             CssTokens.HASH_TOKEN -> {
                 kinds[rawIdx] = SyntaxTokenKind.Attribute
             }
@@ -232,7 +253,12 @@ private fun classifyAtRuleSegment(
                 kinds[rawIdx] = when {
                     identText.startsWith("--") -> SyntaxTokenKind.Property
                     prev.type == CssTokens.DOT -> SyntaxTokenKind.Attribute
+                    prev.type == CssTokens.COLON && parens.lastOrNull() == CssParenContent.Value ->
+                        if (next?.type == CssTokens.LPAREN) SyntaxTokenKind.Function else SyntaxTokenKind.Plain
                     prev.type == CssTokens.COLON || prev.type == CssTokens.DOUBLE_COLON -> SyntaxTokenKind.Annotation
+                    hasCondition && (parens.lastOrNull() ?: outerContent) == CssParenContent.Condition &&
+                        isConditionOperator(identText, prev, next) ->
+                        SyntaxTokenKind.Keyword
                     next?.type == CssTokens.LPAREN -> SyntaxTokenKind.Function
                     parenDepth > 0 && next?.type == CssTokens.COLON -> SyntaxTokenKind.Property
                     else -> SyntaxTokenKind.Plain
@@ -252,6 +278,23 @@ private fun classifyAtRuleSegment(
                 kinds[rawIdx] = SyntaxTokenKind.Operator
             }
         }
+    }
+}
+
+/** What the text inside a parenthesis of an at-rule is. Only a condition can hold `and`, `or` and `not`. */
+private enum class CssParenContent { Condition, Selector, Value }
+
+private val CSS_SELECTOR_AT_RULES = setOf("@scope", "@custom-selector", "@nest")
+
+private val CSS_CONDITION_AT_RULES = setOf("@media", "@supports", "@container", "@import", "@custom-media", "@when", "@else")
+
+/** True for `and`, `or` and `not` where they join or negate conditions: `screen and (…)`, `not (…)`. */
+private fun isConditionOperator(text: String, prev: RawCssToken, next: RawCssToken?): Boolean {
+    if (next?.type != CssTokens.LPAREN && next?.type != CssTokens.IDENT) return false
+    return when (text.lowercase()) {
+        "not" -> true
+        "and", "or" -> prev.type == CssTokens.RPAREN || prev.type == CssTokens.URL_RPAREN || prev.type == CssTokens.IDENT
+        else -> false
     }
 }
 

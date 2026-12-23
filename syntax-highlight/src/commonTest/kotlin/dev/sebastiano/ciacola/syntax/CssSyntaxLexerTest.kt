@@ -227,4 +227,75 @@ class CssSyntaxLexerTest {
         assertEquals(SyntaxTokenKind.Operator, tokens.first { it.slice(code) == "|" }.kind)
         assertEquals(SyntaxTokenKind.Operator, tokens.first { it.slice(code) == "||" }.kind)
     }
+
+    @Test
+    fun coloursConditionWordsAsKeywordsAndFeatureValuesAsPlain() {
+        val code = "@media screen and (orientation: landscape) { a { color: red; } }\n" +
+            "@supports not (display: grid) { a { color: red; } }\n" +
+            "@supports (gap: 1px) or (float: left) { a { color: red; } }\n" +
+            "@supports selector(a:hover) { a { color: red; } }\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(CssSyntaxLexer, code, "css-conditions")
+        for (word in listOf("and", "not", "or")) {
+            assertEquals(SyntaxTokenKind.Keyword, tokens.first { it.slice(code) == word }.kind, "word $word")
+        }
+        for (value in listOf("landscape", "grid", "left")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == value }.kind, "value $value")
+        }
+        assertEquals(SyntaxTokenKind.Annotation, tokens.first { it.slice(code) == "hover" }.kind)
+    }
+
+    @Test
+    fun keepsTheMinusSignWithEveryNegativeValue() {
+        val code = ".a { margin: 0 -10px; width: calc(100% - 5px); }"
+        val tokens = assertValidSnippetHasNoInvalidTokens(CssSyntaxLexer, code, "css-negative-values")
+        assertTrue(tokens.any { it.slice(code) == "-10px" && it.kind == SyntaxTokenKind.Number })
+        assertTrue(tokens.any { it.slice(code) == "-" && it.kind == SyntaxTokenKind.Operator })
+    }
+
+    @Test
+    fun keepsPseudoClassesInsideSelectorConditions() {
+        val code = "@supports selector(:is(a:hover)) { a { color: red; } }\n@supports selector(p:not(a:focus)) { a { color: red; } }\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(CssSyntaxLexer, code, "css-nested-selector-conditions")
+        for (name in listOf("hover", "focus")) {
+            assertEquals(SyntaxTokenKind.Annotation, tokens.first { it.slice(code) == name }.kind, "pseudo-class $name")
+        }
+    }
+
+    @Test
+    fun keepsNamesThatLookLikeConditionWordsPlain() {
+        for (code in listOf(
+            "@keyframes and { from { top: 0; } }",
+            "@supports selector(and) { a { top: 0; } }",
+            "@supports selector(b and) { a { top: 0; } }",
+            "@supports (animation: x and y) { a { top: 0; } }",
+            "@layer base, and;",
+        )) {
+            val tokens = assertValidSnippetHasNoInvalidTokens(CssSyntaxLexer, code, "css-names")
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == "and" }.kind, code)
+        }
+    }
+
+    @Test
+    fun coloursConditionWordsInsideParentheses() {
+        val code = "@supports ((gap: 1px) and (not (float: left))) { a { top: 0; } }\n@container card (width > 1px) or style(--x: 1) { a { top: 0; } }\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(CssSyntaxLexer, code, "css-nested-conditions")
+        for (word in listOf("and", "not", "or")) {
+            assertEquals(SyntaxTokenKind.Keyword, tokens.first { it.slice(code) == word }.kind, "word $word")
+        }
+    }
+
+    @Test
+    fun keepsPseudoClassesWhereverASelectorStands() {
+        for (code in listOf(
+            "@supports selector(::slotted(a:hover)) { a { top: 0; } }",
+            "@supports selector(::part(x):is(b, a:hover)) { a { top: 0; } }",
+            "@supports (display: grid) and selector(:host(a:hover)) { a { top: 0; } }",
+            "@import url(x.css) supports(selector(a:hover));",
+            "@scope (a:hover) to (b) { a { top: 0; } }",
+            "@custom-selector :--link :is(a:hover);",
+        )) {
+            val tokens = assertValidSnippetHasNoInvalidTokens(CssSyntaxLexer, code, "css-selector-places")
+            assertEquals(SyntaxTokenKind.Annotation, tokens.first { it.slice(code) == "hover" }.kind, code)
+        }
+    }
 }

@@ -217,4 +217,95 @@ class GoSyntaxLexerTest {
     fun matchesShikiAndPygmentsOracles() {
         assertAllOracleFixtures(goOracleFixtures)
     }
+
+    @Test
+    fun coloursStructLiteralKeysAsProperties() {
+        val code = """
+            func main() {
+                u := User{Name: "Ada", Age: 36, email: mail}
+                s := &http.Server{
+                    Addr: ":80",
+                    Handler: mux,
+                }
+                switch v {
+                case Active, Paused:
+                    run(u, s)
+                }
+            }
+        """.trimIndent()
+        val tokens = assertValidSnippetHasNoInvalidTokens(GoSyntaxLexer, code, "go-literal-keys")
+        for (key in listOf("Name", "Age", "email", "Addr", "Handler")) {
+            assertEquals(SyntaxTokenKind.Property, tokens.first { it.slice(code) == key }.kind, "key $key")
+        }
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "User" }.kind)
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "Paused" }.kind)
+
+        val labelCode = "func f() {\nouter:\n\tfor {\n\t\tbreak outer\n\t}\n}\n"
+        val labelTokens = assertValidSnippetHasNoInvalidTokens(GoSyntaxLexer, labelCode, "go-first-label")
+        assertEquals(SyntaxTokenKind.Plain, labelTokens.first { it.slice(labelCode) == "outer" }.kind)
+    }
+
+    @Test
+    fun coloursEveryNameInASharedFieldDeclaration() {
+        val code = "type Box struct {\n\tWidth, Height int\n\tX, Y float64\n\tCache lru.Cache[pkg.Key, Value]\n}\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(GoSyntaxLexer, code, "go-shared-fields")
+        for (field in listOf("Width", "Height", "X", "Y")) {
+            assertEquals(SyntaxTokenKind.Property, tokens.first { it.slice(code) == field }.kind, "field $field")
+        }
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "Value" }.kind)
+    }
+
+    @Test
+    fun keepsMapAndSliceKeysPlain() {
+        val snippets = listOf(
+            "m := map[string]int{key: 1, other: 2}",
+            "s := []string{key: \"a\", other: \"b\"}",
+            "s := [...]string{key: \"a\", other: \"b\"}",
+            "m := map[string]pkg.User{key: a, other: b}",
+            "m := map[string]*User{key: a, other: b}",
+            "m := map[string]Box[int]{key: a, other: b}",
+            "m := map[string]struct{ A int }{key: {A: 1}, other: {A: 2}}",
+            // A key of a struct from another package starts with an upper-case letter. This is a map type.
+            "h := http.Header{key: a, other: b}",
+            // The element type can be a map, so the inner keys are not known to be fields.
+            "m := []Headers{{key: a, other: b}}",
+        )
+        for (snippet in snippets) {
+            val code = "func main() {\n\t$snippet\n}\n"
+            val tokens = assertValidSnippetHasNoInvalidTokens(GoSyntaxLexer, code, "go-map-keys")
+            for (key in listOf("key", "other")) {
+                assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == key }.kind, "$key in $snippet")
+            }
+        }
+    }
+
+    @Test
+    fun keepsLabelsInBlocksPlain() {
+        val headers = listOf("if ok {", "for range items {", "switch v {\n\tcase 1:\n\t}\n\tif a[i] {", "func() User {")
+        for (header in headers) {
+            val code = "func main() {\n\t$header outer: for {\n\t\tbreak outer\n\t}\n\t}\n}\n"
+            val tokens = assertValidSnippetHasNoInvalidTokens(GoSyntaxLexer, code, "go-block-labels")
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == "outer" }.kind, "label after $header")
+        }
+    }
+
+    @Test
+    fun coloursKeysOfEveryKnownStructLiteral() {
+        val snippets = listOf(
+            "b := Box[int]{Key: 1, other: 2}",
+            "b := Pair[string, []int]{Key: 1, other: 2}",
+            "b := struct{ Key, other int }{Key: 1, other: 2}",
+            "for _, t := range []struct{ a, b int }{{Key: 1, other: 2}} {\n\t}",
+            "m := map[string]User{\"a\": User{Key: 1, other: 2}}",
+            "var f func(int) User\n\tb := User{Key: 1, other: 2}",
+            "if b == (User{Key: 1, other: 2}) {\n\t}",
+        )
+        for (snippet in snippets) {
+            val code = "func main() {\n\t$snippet\n}\n"
+            val tokens = assertValidSnippetHasNoInvalidTokens(GoSyntaxLexer, code, "go-struct-keys")
+            for (key in listOf("Key", "other")) {
+                assertEquals(SyntaxTokenKind.Property, tokens.last { it.slice(code) == key }.kind, "$key in $snippet")
+            }
+        }
+    }
 }
