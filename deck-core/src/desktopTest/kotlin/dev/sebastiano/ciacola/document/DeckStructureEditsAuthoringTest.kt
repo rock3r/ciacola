@@ -459,4 +459,171 @@ class DeckStructureEditsAuthoringTest {
         val nested = DeckStructureEdits.sendNodesToBack(doc, "s0", setOf("card-label"))
         assertEquals(order(doc), order(nested))
     }
+
+    private fun textNode(id: String, builds: List<Build> = emptyList()) = NodeSpec(
+        id = id,
+        frame = FrameSpec(100.0, 100.0, 400.0, 80.0),
+        text = TextPayload(value = RichTextValue.Plain("Words")),
+        builds = builds,
+    )
+
+    private fun shapeNode(id: String, builds: List<Build> = emptyList()) = NodeSpec(
+        id = id,
+        frame = FrameSpec(100.0, 300.0, 100.0, 100.0),
+        shape = ShapePayload(geometry = ShapeGeometry.Rect),
+        builds = builds,
+    )
+
+    /** `s0` with [nodes] on [beats] build steps, then an empty `s1` with [targetBeats]. */
+    private fun twoSlides(nodes: List<NodeSpec>, beats: Int = 1, targetBeats: Int = 1) = DeckDocument(
+        id = "refs",
+        themes = mapOf("dark" to DeckThemeSpec(preset = "stageDark")),
+        defaultTheme = "dark",
+        slides = listOf(
+            SlideSpec(id = "s0", beats = List(beats) { BeatSpec() }, nodes = nodes),
+            SlideSpec(id = "s1", beats = List(targetBeats) { BeatSpec() }),
+        ),
+    )
+
+    private fun errorsOf(doc: DeckDocument) =
+        DeckDocumentCodec.validate(doc).filter { it.severity == IssueSeverity.LintError || it.severity == IssueSeverity.LoadError }
+
+    private fun particlesOn(text: String) = NodeSpec(
+        id = "dust",
+        frame = FrameSpec(0.0, 0.0, 800.0, 600.0),
+        particles = ParticlesPayload(
+            fields = listOf(ParticleFieldSpec(id = "goal", kind = ParticleFieldKinds.GOAL, target = text)),
+            physics = ParticlePhysics(bodies = listOf(PhysicsBodySpec(id = "letters", shape = PhysicsBodyShapes.TEXT, text = text))),
+        ),
+    )
+
+    @Test
+    fun copiedParticlesFollowTheCopiedText() {
+        val store = DeckDocumentStore(twoSlides(listOf(textNode("word"), particlesOn("word"))), initialLoad = DeckLoadState.Loaded)
+        val clipboard = store.document.slides[0].nodes
+
+        // On another slide the old id does not exist, which is a load error: the paste was refused.
+        assertTrue(
+            store.edit("Paste") { DeckStructureEdits.insertCopiedNodes(it, "s1", clipboard, offsetX = 0.0, offsetY = 0.0).first },
+            "the paste was refused: ${store.lastRejectedEditErrors}",
+        )
+        val pasted = store.document.slides[1].nodes.first { it.particles != null }.particles!!
+        assertEquals("word-copy", pasted.fields.single().target)
+        assertEquals("word-copy", pasted.physics!!.bodies.single().text)
+
+        val (both, _) = DeckStructureEdits.duplicateNodes(store.document, "s0", listOf("word", "dust"))
+        assertEquals("word-copy", both.slides[0].nodes.first { it.id == "dust-copy" }.particles!!.fields.single().target)
+        assertEquals("word", both.slides[0].nodes.first { it.id == "dust" }.particles!!.fields.single().target)
+
+        // Particles duplicated on their own keep aiming at the same text.
+        val (alone, _) = DeckStructureEdits.duplicateNodes(store.document, "s0", listOf("dust"))
+        assertEquals("word", alone.slides[0].nodes.first { it.id == "dust-copy" }.particles!!.fields.single().target)
+    }
+
+    @Test
+    fun copiedChangePatchesAndChildDelaysFollowTheCopiedElements() {
+        val patch = buildJsonObject { put("connector", buildJsonObject { put("to", "c") }) }
+        val group = NodeSpec(
+            id = "group",
+            frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+            stack = ContainerPayload(children = listOf(textNode("child"))),
+            builds = listOf(
+                Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Child, stagger = Stagger(ms = 100, manual = mapOf("child" to 700))),
+            ),
+        )
+        val doc = twoSlides(
+            nodes = listOf(
+                shapeNode("a"),
+                shapeNode("b"),
+                shapeNode("c"),
+                NodeSpec(id = "link", connector = ConnectorPayload(from = "a", to = "b"), builds = listOf(Build.Change(beat = 1, set = patch))),
+                group,
+            ),
+            beats = 2,
+        )
+        val (dup, _) = DeckStructureEdits.duplicateNodes(doc, "s0", listOf("a", "b", "c", "link", "group"))
+        val byId = dup.slides[0].nodes.associateBy { it.id }
+        assertEquals("c-copy", JsonMergePatch.resolveNodeAtBeat(byId.getValue("link-copy"), 1).connector!!.to)
+        assertEquals("c", JsonMergePatch.resolveNodeAtBeat(byId.getValue("link"), 1).connector!!.to)
+        val enter = byId.getValue("group-copy").builds.single() as Build.Enter
+        assertEquals(mapOf("child-copy" to 700), enter.stagger!!.manual)
+    }
+
+    @Test
+    fun deletingAGroupRemovesWhatPointsAtItsChildren() {
+        val doc = twoSlides(
+            nodes = listOf(
+                NodeSpec(
+                    id = "group",
+                    frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+                    stack = ContainerPayload(children = listOf(textNode("child", builds = listOf(Build.Enter(beat = 1, effect = "dissolve"))))),
+                ),
+                shapeNode("other", builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "child"))),
+                NodeSpec(
+                    id = "link",
+                    connector = ConnectorPayload(from = "child", to = "other"),
+                    builds = listOf(Build.Enter(beat = 1, effect = "dissolve")),
+                ),
+                shapeNode("last", builds = listOf(Build.Enter(beat = 1, effect = "dissolve", after = "link"))),
+            ),
+            beats = 2,
+        )
+        assertTrue(errorsOf(doc).isEmpty(), "${errorsOf(doc)}")
+        val after = DeckStructureEdits.deleteNode(doc, "s0", "group", removeReferences = true)
+        assertEquals(listOf("other", "last"), after.slides[0].nodes.map { it.id })
+        assertTrue(after.slides[0].nodes.all { it.builds.single().after == null }, "no build waits for a removed element")
+        assertTrue(errorsOf(after).isEmpty(), "${errorsOf(after)}")
+    }
+
+    @Test
+    fun deletingATextRemovesItsMarksUnlessAChangeMovesThemToAnotherText() {
+        val moved = buildJsonObject { put("mark", buildJsonObject { put("anchor", "stays") }) }
+        val doc = twoSlides(
+            nodes = listOf(
+                textNode("goes"),
+                textNode("stays"),
+                NodeSpec(id = "mark", mark = MarkPayload(anchor = "goes")),
+                NodeSpec(id = "roaming", mark = MarkPayload(anchor = "goes"), builds = listOf(Build.Change(beat = 1, set = moved))),
+                NodeSpec(id = "kept", mark = MarkPayload(anchor = "stays")),
+            ),
+            beats = 2,
+        )
+        val after = DeckStructureEdits.deleteNode(doc, "s0", "goes", removeReferences = true)
+        assertEquals(listOf("stays", "roaming", "kept"), after.slides[0].nodes.map { it.id })
+    }
+
+    @Test
+    fun pastingKeepsAnimationsOnTheFirstBuildStep() {
+        val pulse = Build.Emphasis(beat = 0, effect = "pulse", durationMs = 300)
+        val out = Build.Exit(beat = 0, effect = "dissolve", durationMs = 300)
+        val source = shapeNode("box", builds = listOf(pulse, out))
+        for (targetBeats in listOf(1, 3)) {
+            val (after, _) = DeckStructureEdits.insertCopiedNodes(
+                twoSlides(listOf(source), targetBeats = targetBeats), "s1", listOf(source), offsetX = 0.0, offsetY = 0.0,
+            )
+            assertEquals(listOf(pulse, out), after.slides[1].nodes.single().builds, "$targetBeats build steps")
+        }
+        // An emphasis on a step the slide does not have still does not move to the first one.
+        val late = shapeNode("box", builds = listOf(pulse.copy(beat = 2)))
+        val (single, _) = DeckStructureEdits.insertCopiedNodes(twoSlides(listOf(late), beats = 3), "s1", listOf(late), offsetX = 0.0, offsetY = 0.0)
+        assertTrue(single.slides[1].nodes.single().builds.isEmpty())
+    }
+
+    @Test
+    fun pastingASpecimenMovesItsTracksToAStepTheSlideHas() {
+        val source = NodeSpec(
+            id = "demo",
+            frame = FrameSpec(0.0, 0.0, 400.0, 300.0),
+            specimen = SpecimenPayload(
+                ref = "demo.any",
+                tracks = mapOf("late" to SpecimenTrackOverride(beat = 3, delayMs = 50), "default" to SpecimenTrackOverride(durationMs = 200)),
+            ),
+        )
+        val (after, _) = DeckStructureEdits.insertCopiedNodes(
+            twoSlides(listOf(source), beats = 4, targetBeats = 2), "s1", listOf(source), offsetX = 0.0, offsetY = 0.0,
+        )
+        val tracks = after.slides[1].nodes.single().specimen!!.tracks
+        assertEquals(SpecimenTrackOverride(beat = 1, delayMs = 50), tracks["late"])
+        assertEquals(SpecimenTrackOverride(durationMs = 200), tracks["default"], "a track without its own step keeps the declared one")
+    }
 }
