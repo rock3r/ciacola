@@ -8,6 +8,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.IntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -299,16 +300,7 @@ actual fun DocumentShapePayloadView(
     shapeReferenceSizeProvider: (() -> Size?)?,
 ) {
     val imageBitmapCache = remember(deckId, assetsRootDir) {
-        object {
-            var lastSrc: String? = null
-            var bitmap: ImageBitmap? = null
-            fun resolve(targetSrc: String): ImageBitmap? {
-                if (targetSrc == lastSrc) return bitmap
-                lastSrc = targetSrc
-                bitmap = DocumentAssetLoader.loadImageBitmap(deckId, targetSrc, assetsRootDir)
-                return bitmap
-            }
-        }
+        DocumentImageHolder(deckId, assetsRootDir, DocumentAssetLoader::loadImageBitmap)
     }
     val initialSvgPath = remember(payload.geometry) {
         (payload.geometry as? ShapeGeometry.Path)?.let { geom ->
@@ -466,22 +458,14 @@ actual fun DocumentImagePayloadView(
     ) {
         return
     }
+    val version = rememberDocumentImageVersion(deckId, src, assetsRootDir)
     if (payloadProvider != null) {
         val painterCache = remember(deckId, assetsRootDir) {
-            object {
-                var lastSrc: String? = null
-                var painter: Painter? = null
-                fun resolve(targetSrc: String): Painter? {
-                    if (targetSrc == lastSrc) return painter
-                    lastSrc = targetSrc
-                    painter = DocumentAssetLoader.loadPainter(deckId, targetSrc, assetsRootDir)
-                    return painter
-                }
-            }
+            DocumentImageHolder(deckId, assetsRootDir, DocumentAssetLoader::loadPainter)
         }
         val initialTint = tint
         val lensBitmap = if (LocalLoupeBitmapRegistry.current != null) {
-            remember(deckId, src, assetsRootDir) { DocumentAssetLoader.loadImageBitmap(deckId, src, assetsRootDir) }
+            remember(deckId, src, assetsRootDir, version) { DocumentAssetLoader.loadImageBitmap(deckId, src, assetsRootDir) }
         } else {
             null
         }
@@ -563,7 +547,7 @@ actual fun DocumentImagePayloadView(
         }
         return
     }
-    val painter = remember(deckId, src, assetsRootDir) {
+    val painter = remember(deckId, src, assetsRootDir, version) {
         DocumentAssetLoader.loadPainter(deckId, src, assetsRootDir)
     }
     if (painter != null) {
@@ -571,7 +555,7 @@ actual fun DocumentImagePayloadView(
         val colorFilter = tint?.let { ColorFilter.tint(it) }
         // Inside a nearest-sampling glass loupe the lens redraws this bitmap itself.
         val lensBitmap = if (LocalLoupeBitmapRegistry.current != null) {
-            remember(deckId, src, assetsRootDir) { DocumentAssetLoader.loadImageBitmap(deckId, src, assetsRootDir) }
+            remember(deckId, src, assetsRootDir, version) { DocumentAssetLoader.loadImageBitmap(deckId, src, assetsRootDir) }
         } else {
             null
         }
@@ -596,7 +580,8 @@ actual fun DocumentImageFillView(
     assetsRootDir: String?,
     modifier: Modifier,
 ) {
-    val painter = remember(deckId, src, assetsRootDir) {
+    val version = rememberDocumentImageVersion(deckId, src, assetsRootDir)
+    val painter = remember(deckId, src, assetsRootDir, version) {
         DocumentAssetLoader.loadPainter(deckId, src, assetsRootDir)
     }
     if (painter != null) {
@@ -615,6 +600,14 @@ internal actual fun loadDocumentImagePainter(
     src: String,
     assetsRootDir: String?,
 ): Painter? = DocumentAssetLoader.loadPainter(deckId, src, assetsRootDir)
+
+internal actual fun documentImageVersion(deckId: String, src: String, assetsRootDir: String?): IntState =
+    DocumentAssetLoader.version(deckId, src, assetsRootDir)
+
+/** The current [documentImageVersion]: a key for what a composition remembers of the image. */
+@Composable
+internal fun rememberDocumentImageVersion(deckId: String, src: String, assetsRootDir: String?): Int =
+    remember(deckId, src, assetsRootDir) { documentImageVersion(deckId, src, assetsRootDir) }.intValue
 
 @Composable
 actual fun DocumentConnectorPayloadView(

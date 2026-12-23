@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
@@ -805,21 +804,14 @@ fun Modifier.applyDocumentSurfaceChrome(
     val initialRadiusDp = (fallbackSurface?.cornerRadius ?: 0.0).toStageDp(density)
     val initialShape: Shape = RoundedCornerShape(initialRadiusDp)
     val imageClipPath = Path()
-    var cachedImageSrc: String? = null
-    var cachedImagePainter: Painter? = null
+    val imagePainter = deckId?.let { DocumentImageHolder(it, assetsRootDir, ::loadDocumentImagePainter) }
     return this
         .drawBehind {
             val s = surfaceProvider() ?: return@drawBehind
             val radiusPx = (s.cornerRadius ?: 0.0).toFloat().coerceAtLeast(0f)
             when (val fill = s.fill) {
-                is Fill.Image -> if (deckId != null) {
-                    val src = fill.image.src
-                    val painter = if (src == cachedImageSrc) {
-                        cachedImagePainter
-                    } else {
-                        cachedImageSrc = src
-                        loadDocumentImagePainter(deckId, src, assetsRootDir).also { cachedImagePainter = it }
-                    }
+                is Fill.Image -> if (imagePainter != null) {
+                    val painter = imagePainter.resolve(fill.image.src)
                     if (painter != null) {
                         val contentScale = parseDocumentContentScale(fill.image.fit ?: "cover")
                         val tintColor = fill.image.tint?.let { colorResolver.resolveOrNull(it) }

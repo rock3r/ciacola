@@ -8,11 +8,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
+import dev.sebastiano.ciacola.document.render.DocumentAssetReloader
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -91,6 +94,23 @@ internal class StudioDeckSessionHolder(
 internal fun ActiveDeckFileSyncEffect(fileSync: DeckFileSync?) {
     LaunchedEffect(fileSync) {
         fileSync?.startBackgroundSync(this)
+    }
+}
+
+/**
+ * Reloads the images of the deck in [store] when their files change on disk, while this composition
+ * is active and [mayReload] is true. A deck inside the app has no files of its own to watch.
+ */
+@Composable
+internal fun ActiveDeckAssetReloadEffect(
+    store: DeckDocumentStore,
+    source: DeckSource,
+    assetsRootDir: String?,
+    mayReload: () -> Boolean,
+) {
+    val latestMayReload by rememberUpdatedState(mayReload)
+    LaunchedEffect(store, source, assetsRootDir) {
+        if (source is DeckSource.File) DocumentAssetReloader({ store.document }, assetsRootDir) { latestMayReload() }.run()
     }
 }
 
