@@ -113,6 +113,66 @@ class QuickJumpTextSearchTest {
     }
 
     @Test
+    fun accentsDoNotMatterInTheQueryOrTheSlide() {
+        val accented: (Int) -> String? = { listOf("Perché Compose", "Perche\u0301 no", "Perche si", "Altro").getOrNull(it) }
+        val text: (Int) -> OverviewSlideSearchText? = { idx ->
+            when (idx) {
+                10 -> OverviewSlideSearchText(body = "PERCHÉ ORA")
+                11 -> OverviewSlideSearchText(body = "", notes = "Dire perche\u0301")
+                else -> null
+            }
+        }
+        for (query in listOf("perche", "perché", "perche\u0301", "PERCHÉ")) {
+            val matches = filterOverviewSlideColumns(state.columns, query, accented, text).map { it.index }
+            assertEquals(listOf(0, 1, 2, 10, 11), matches, "query '$query'")
+        }
+    }
+
+    @Test
+    fun snippetMarksTheWholeWordWhenItsAccentIsASeparateMark() {
+        val text: (Int) -> OverviewSlideSearchText? = { idx ->
+            if (idx == 7) OverviewSlideSearchText(body = "Una citta\u0300 vivace") else null
+        }
+        assertEquals(
+            OverviewMatchSnippet(text = "Una citta\u0300 vivace", fromNotes = false, match = 4..9),
+            overviewMatchSnippet(state.columns[7], "città", titles, text),
+        )
+    }
+
+    @Test
+    fun arrowsInTheStripStayOnTheResultsItShows() = runComposeUiTest {
+        val deck = Storyboard.build(title = "StripArrows") {
+            repeat(12) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
+        }
+        lateinit var animatic: Animatic
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            val visibility = rememberOverviewVisibility(initiallyVisible = true)
+            Box(Modifier.size(1_100.dp, 720.dp)) {
+                EaselOverview(animatic = animatic, visibility = visibility, slideTitle = { "Topic ${it + 1}" }) {
+                    Easel(animatic)
+                }
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        val input = onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true)
+        input.performTextInput("topic")
+        waitForIdle()
+        onNodeWithTag("easel-overview-quick-jump-result-7", useUnmergedTree = true).assertExists()
+        onNodeWithTag("easel-overview-quick-jump-result-8", useUnmergedTree = true).assertDoesNotExist()
+
+        input.performKeyInput { repeat(10) { pressKey(Key.DirectionDown) } }
+        waitForIdle()
+        input.performKeyInput { pressKey(Key.Enter) }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        assertEquals(7, animatic.currentIndex.sceneIndex, "Down stops on the last result the strip shows")
+    }
+
+    @Test
     fun noSnippetForTitleOrNumberMatchesOrBlankQueries() {
         assertNull(overviewMatchSnippet(state.columns[2], "vanishing", titles, searchText), "title matches need no snippet")
         assertNull(overviewMatchSnippet(state.columns[23], "24", titles, searchText), "number matches need no snippet")

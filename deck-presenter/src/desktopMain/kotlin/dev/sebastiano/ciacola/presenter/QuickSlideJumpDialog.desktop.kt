@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.toMainKeyboardKey
+import dev.bnorm.storyboard.easel.overview.foldForSlideSearch
 import dev.sebastiano.ciacola.ui.CiacolaDialogWindow
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
@@ -347,10 +348,10 @@ internal fun filterJumpEntries(query: String, entries: List<Pair<Int, String>>):
         // No slide has this number, but a title can hold it, such as "2026 roadmap".
         return byNumber.ifEmpty { entries.filter { (_, title) -> title.contains(trimmed) } }
     }
-    val lower = trimmed.lowercase()
-    val exactOrPrefix = entries.filter { (_, title) -> title.lowercase().contains(lower) }
+    val folded = trimmed.foldForSlideSearch()
+    val exactOrPrefix = entries.filter { (_, title) -> title.foldForSlideSearch().contains(folded) }
     if (exactOrPrefix.isNotEmpty()) return exactOrPrefix
-    return entries.filter { (_, title) -> isSubsequenceMatch(lower, title.lowercase()) }
+    return entries.filter { (_, title) -> isSubsequenceMatch(folded, title.foldForSlideSearch()) }
 }
 
 private fun isSubsequenceMatch(needle: String, haystack: String): Boolean {

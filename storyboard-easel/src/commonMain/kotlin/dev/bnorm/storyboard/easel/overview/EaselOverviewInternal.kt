@@ -105,7 +105,7 @@ internal fun overviewSlideLabel(
 
 /** A Quick Jump query split into the forms the number and title tiers compare against. */
 private class QuickJumpQuery(query: String) {
-    val normalized = query.trim().lowercase()
+    val normalized = query.trim().foldForSlideSearch()
     val isBlank get() = normalized.isEmpty()
     val strippedHash = normalized.removePrefix("#").trim()
     val numericToken = strippedHash.removePrefix("slide").removePrefix("s").trim()
@@ -120,13 +120,13 @@ private fun QuickJumpQuery.titleTier(col: OverviewState.SceneColumn<*>, slideTit
     val cleanTitle = cleanOverviewSlideTitle(slideTitle?.invoke(col.index), col.index).orEmpty()
     val rawTitle = slideTitle?.invoke(col.index)?.trim().orEmpty()
     val label = overviewSlideLabel(col, slideTitle)
-    val searchable = "$cleanTitle $rawTitle $label".lowercase()
+    val searchable = "$cleanTitle $rawTitle $label".foldForSlideSearch()
     val words = searchable.split(WORD_SPLIT_REGEX).filter { it.isNotEmpty() }
     return when {
         canonicalNumeric != null && numStr == canonicalNumeric -> 0
         canonicalNumeric != null && (numStr.startsWith(canonicalNumeric) || padded.startsWith(numericToken)) -> 1
         canonicalNumeric != null && numStr.contains(canonicalNumeric) -> 2
-        words.any { it.startsWith(strippedHash) } || cleanTitle.lowercase().startsWith(strippedHash) -> 3
+        words.any { it.startsWith(strippedHash) } || cleanTitle.foldForSlideSearch().startsWith(strippedHash) -> 3
         searchable.contains(normalized) ||
             searchable.contains(strippedHash) ||
             "#$numStr".contains(normalized) ||
@@ -143,8 +143,8 @@ private val WHITESPACE_RUN_REGEX = Regex("\\s+")
 /** Tier 5 for a match in the slide's text, 6 for one only in its notes, -1 otherwise. */
 private fun QuickJumpQuery.textTier(text: OverviewSlideSearchText?): Int = when {
     text == null -> -1
-    oneLine(text.body).contains(normalized, ignoreCase = true) -> 5
-    oneLine(text.notes).contains(normalized, ignoreCase = true) -> 6
+    oneLine(text.body).foldForSlideSearch().contains(normalized) -> 5
+    oneLine(text.notes).foldForSlideSearch().contains(normalized) -> 6
     else -> -1
 }
 
@@ -209,19 +209,35 @@ internal fun overviewMatchSnippet(
     }
 }
 
-private fun snippetAround(line: String, needle: String, fromNotes: Boolean): OverviewMatchSnippet {
-    // Searched on the original line: lowercasing can change its length ("İ" becomes two chars).
-    val at = line.indexOf(needle, ignoreCase = true).coerceAtLeast(0)
+private fun snippetAround(line: String, needle: String, fromNotes: Boolean): OverviewMatchSnippet? {
+    // Folding can change the length of the line, so each folded char keeps the place it came from.
+    val folded = StringBuilder()
+    val origins = mutableListOf<Int>()
+    line.forEachIndexed { index, char ->
+        for (foldedChar in char.toString().foldForSlideSearch()) {
+            folded.append(foldedChar)
+            origins += index
+        }
+    }
+    val foldedAt = folded.indexOf(needle)
+    // Some rare symbols fold only as a pair of chars, so the match can be missing here.
+    if (foldedAt < 0) return null
+    val at = origins[foldedAt]
+    var matchEnd = origins[foldedAt + needle.length - 1] + 1
+    while (matchEnd < line.length && line[matchEnd].isAccentMark()) matchEnd++
     var start = (at - SNIPPET_LEAD).coerceAtLeast(0)
-    var end = (at + needle.length + SNIPPET_TRAIL).coerceAtMost(line.length)
+    var end = (matchEnd + SNIPPET_TRAIL).coerceAtMost(line.length)
     if (start > 0) start = line.indexOf(' ', start).takeIf { it in 0 until at }?.plus(1) ?: start
-    if (end < line.length) end = line.lastIndexOf(' ', end).takeIf { it >= at + needle.length } ?: end
+    if (end < line.length) end = line.lastIndexOf(' ', end).takeIf { it >= matchEnd } ?: end
     val prefix = if (start > 0) "…" else ""
     val suffix = if (end < line.length) "…" else ""
     val body = line.substring(start, end).trimEnd()
     val matchStart = prefix.length + at - start
-    return OverviewMatchSnippet(prefix + body + suffix, fromNotes, matchStart until matchStart + needle.length)
+    return OverviewMatchSnippet(prefix + body + suffix, fromNotes, matchStart until matchStart + matchEnd - at)
 }
+
+/** How many Quick Jump results the strip shows, in one row. */
+private const val MAX_STRIP_RESULTS = 8
 
 private const val SNIPPET_LEAD = 12
 private const val SNIPPET_TRAIL = 40
@@ -250,7 +266,8 @@ internal fun EaselOverviewInternal(
     var isGridMode by remember(deckTitle) { mutableStateOf(slideCount > OVERVIEW_LARGE_DECK_THRESHOLD) }
     var quickJumpOpen by remember(deckTitle) { mutableStateOf(false) }
     var quickJumpQuery by remember(deckTitle) { mutableStateOf("") }
-    var quickJumpHighlightColumnIndex by remember(deckTitle) { mutableStateOf<Int?>(null) }
+    // The result chosen with the arrow keys; null until one is, and again after each edit of the query.
+    var quickJumpPickedColumnIndex by remember(deckTitle) { mutableStateOf<Int?>(null) }
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
     val cardDrag = remember(visibility) { visibility?.cardDrag ?: OverviewCardDrag() }
@@ -289,32 +306,36 @@ internal fun EaselOverviewInternal(
     LaunchedEffect(quickJumpOpen) {
         if (quickJumpOpen) {
             runCatching { quickJumpFocusRequester.requestFocus() }
-        } else {
-            quickJumpHighlightColumnIndex = null
         }
     }
 
-    // Track the top Quick Jump candidate purely as a preview highlight without mutating
-    // overviewState or animatic.currentIndex until the user explicitly confirms (Enter / click).
-    LaunchedEffect(quickJumpOpen, quickJumpQuery, filteredColumns) {
-        quickJumpHighlightColumnIndex = if (quickJumpOpen && quickJumpQuery.isNotBlank()) {
-            filteredColumns.firstOrNull()?.index
-        } else {
-            null
-        }
+    // The results on screen, and the one Enter jumps to. The highlight is only a preview: overviewState
+    // and animatic.currentIndex stay as they are until the user confirms (Enter / click).
+    val quickJumpResults = when {
+        !quickJumpOpen || quickJumpQuery.isBlank() -> emptyList()
+        isGridMode -> filteredColumns
+        else -> filteredColumns.take(MAX_STRIP_RESULTS)
+    }
+    val quickJumpHighlight = quickJumpResults.firstOrNull { it.index == quickJumpPickedColumnIndex }
+        ?: quickJumpResults.firstOrNull()
+
+    fun moveQuickJumpHighlight(by: Int) {
+        if (quickJumpResults.isEmpty()) return
+        val position = (quickJumpResults.indexOf(quickJumpHighlight) + by).coerceIn(quickJumpResults.indices)
+        quickJumpPickedColumnIndex = quickJumpResults[position].index
     }
 
     fun closeQuickJump() {
         quickJumpOpen = false
         quickJumpQuery = ""
-        quickJumpHighlightColumnIndex = null
+        quickJumpPickedColumnIndex = null
         runCatching { overviewFocusRequester.requestFocus() }
     }
 
     fun confirmColumnJump(column: OverviewState.SceneColumn<*>) {
         quickJumpOpen = false
         quickJumpQuery = ""
-        quickJumpHighlightColumnIndex = null
+        quickJumpPickedColumnIndex = null
         overviewState.jumpTo(column.index)
         onExitOverview(column.items[column.currentItemIndex].index)
     }
@@ -377,23 +398,23 @@ internal fun EaselOverviewInternal(
             quickJumpOpen = quickJumpOpen,
             quickJumpQuery = quickJumpQuery,
             onOpenQuickJump = { quickJumpOpen = true },
-            onQueryChange = { quickJumpQuery = it },
+            onQueryChange = {
+                quickJumpQuery = it
+                quickJumpPickedColumnIndex = null
+            },
             onCloseQuickJump = ::closeQuickJump,
             onSubmitQuickJump = {
-                val target = filteredColumns.firstOrNull { it.index == quickJumpHighlightColumnIndex }
-                    ?: filteredColumns.firstOrNull()
+                val target = quickJumpHighlight ?: filteredColumns.firstOrNull()
                 if (target != null) {
                     confirmColumnJump(target)
                 }
             },
+            onMoveQuickJumpHighlight = ::moveQuickJumpHighlight,
             matchCount = filteredColumns.size,
             totalSlides = slideCount,
             quickJumpFocusRequester = quickJumpFocusRequester,
-            stripMatches = if (!isGridMode && quickJumpOpen && quickJumpQuery.isNotBlank()) {
-                filteredColumns.take(8)
-            } else {
-                emptyList()
-            },
+            stripMatches = if (isGridMode) emptyList() else quickJumpResults,
+            highlightedMatch = quickJumpHighlight,
             slideTitle = slideTitle,
             matchSnippet = matchSnippet,
             onPickMatch = ::confirmColumnJump,
@@ -448,7 +469,7 @@ internal fun EaselOverviewInternal(
             ) {
                 if (isGridMode) {
                     val highlightedColumnIndex = if (quickJumpOpen && quickJumpQuery.isNotBlank()) {
-                        quickJumpHighlightColumnIndex
+                        quickJumpHighlight?.index
                     } else {
                         overviewState.currentColumnIndex
                     }

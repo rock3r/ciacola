@@ -162,6 +162,7 @@ object StudioShortcutReference {
             entry("Overview", "Move between slides and build steps", arrows),
             entry("Overview", "Go to the selected slide", key(Key.Enter)),
             entry("Overview", "Jump to Slide", ShortcutKeys.Bound(StudioActions.JumpToSlide)),
+            entry("Overview", "Go to the next / previous match", key(Key.DirectionDown), key(Key.DirectionUp)),
             // StudioActions.StageAuthoring and Cancel on the Story window (studioStageBindings; Design tab, stage focused).
             entry("Stage editing", "Nudge the selection by 1", arrows),
             entry("Stage editing", "Nudge the selection by 10", ShortcutKeys.Label("⇧ Arrow, ⌥ Arrow", "Shift+Arrow, Alt+Arrow")),
