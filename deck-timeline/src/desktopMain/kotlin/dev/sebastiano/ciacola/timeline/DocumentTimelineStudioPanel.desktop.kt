@@ -187,11 +187,10 @@ fun DocumentTimelineStudioPanel(
         groupScenes.indexOfFirst { it != null && it > activeSceneIndex }.let { if (it < 0) rowCount else it }
 
     // Stage <-> Timeline viewport <-> track list sync when the slide or scope changes.
-    var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Triple<Int, TimelineTrackFilterMode, Boolean>?>(null) }
-    LaunchedEffect(activeSceneIndex, activeSlideId, controller.trackFilterMode, canvasWidthPx, structure.slideCount) {
+    var lastAutoSyncedKey by remember(surface, controller) { mutableStateOf<Pair<Int, TimelineTrackFilterMode>?>(null) }
+    LaunchedEffect(activeSceneIndex, activeSlideId, controller.trackFilterMode, canvasWidthPx) {
         if (controller.hasActiveGesture || canvasWidthPx <= 0) return@LaunchedEffect
-        val isLargeDeck = structure.slideCount > 12
-        val syncKey = Triple(activeSceneIndex, controller.trackFilterMode, isLargeDeck)
+        val syncKey = activeSceneIndex to controller.trackFilterMode
         val previous = lastAutoSyncedKey
         if (previous == syncKey) return@LaunchedEffect
         lastAutoSyncedKey = syncKey

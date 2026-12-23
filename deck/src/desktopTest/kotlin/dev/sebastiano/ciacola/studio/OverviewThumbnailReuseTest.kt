@@ -15,6 +15,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.Animatic
@@ -189,6 +190,21 @@ class OverviewThumbnailReuseTest {
         drawnFor(store) { DeckSlideEdits.moveSlideNextTo(it, "s0", "s5", after = true) }
         assertEquals(top, onNodeWithTag("easel-overview-grid-card-0", useUnmergedTree = true).getBoundsInRoot().top)
         onNodeWithTag("easel-overview-grid-caption-0", useUnmergedTree = true).assertTextContains("Title s1", substring = true)
+    }
+
+    @Test
+    fun `the grid stays where it was scrolled to when a slide is added or removed`() = runComposeUiTest {
+        val store = showOverview(List(60) { slide("s$it") })
+        onNodeWithTag("easel-overview-grid", useUnmergedTree = true).performScrollToIndex(24)
+        settle()
+        fun cardTop() = onNodeWithTag("easel-overview-grid-card-24", useUnmergedTree = true).getBoundsInRoot().top
+        val top = cardTop()
+
+        drawnFor(store) { DeckSlideEdits.duplicateSlide(it, "s59").first }
+        assertEquals(top, cardTop(), "adding a slide")
+
+        drawnFor(store) { DeckSlideEdits.deleteSlide(it, "s59").first }
+        assertEquals(top, cardTop(), "removing a slide")
     }
 
     @Test

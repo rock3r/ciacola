@@ -59,8 +59,11 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.inspector.design.CheckerboardBackground
 import dev.sebastiano.ciacola.inspector.design.HsvChannelPickers
+import dev.sebastiano.ciacola.inspector.design.HsvColor
+import dev.sebastiano.ciacola.inspector.design.hsvToColor
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
 import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
+import dev.sebastiano.ciacola.inspector.design.toArgbLong
 import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.design.toHsv
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_THEME_COLOR_KEYS
@@ -236,7 +239,13 @@ internal fun ColorPopoverContent(
 ) {
     val accent = inspectorAccent()
     val baseColor = resolved ?: Color.White
-    var hsv by remember(tagPrefix, currentValue) { mutableStateOf(baseColor.toHsv()) }
+    // Black, white and greys have no hue of their own. While the colour is still the one picked here,
+    // the picker keeps the picked hue and saturation instead of reading them back from the hex value.
+    var picked by remember(tagPrefix) { mutableStateOf<HsvColor?>(null) }
+    var hsv by remember(tagPrefix, currentValue) {
+        val kept = picked?.takeIf { hsvToColor(it.hue, it.saturation, it.value, it.alpha).toArgbLong() == baseColor.toArgbLong() }
+        mutableStateOf(kept ?: baseColor.toHsv())
+    }
     val hexText = resolved?.toHexString(includeAlpha = resolved.alpha < 0.999f) ?: ""
     val hexState = rememberTextFieldState(if (currentValue?.trim()?.startsWith("#") == true) currentValue.trim() else hexText)
     var hexFocused by remember { mutableStateOf(false) }
@@ -360,6 +369,7 @@ internal fun ColorPopoverContent(
             onGestureStart = onGestureStart,
             onGestureEnd = onGestureEnd,
             onHsvAndColorChanged = { updated, nextColor, coalesce ->
+                picked = updated
                 hsv = updated
                 onPick(nextColor.toHexString(includeAlpha = nextColor.alpha < 0.999f), coalesce)
             },
