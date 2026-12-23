@@ -24,6 +24,7 @@ import dev.sebastiano.ciacola.document.DeckFileSync
 import dev.sebastiano.ciacola.document.DeckMigrations
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.document.followDeckLink
 import dev.sebastiano.ciacola.inspector.sync.DocumentLoadStateGate
 import dev.sebastiano.ciacola.inspector.sync.DocumentSyncController
 import java.nio.charset.StandardCharsets
@@ -131,7 +132,7 @@ private suspend fun openDeckSession(
         is DeckSource.File -> {
             val isWritable = Files.isRegularFile(source.file) &&
                 Files.isWritable(source.file) &&
-                (source.file.parent?.let(Files::isWritable) != false)
+                (followDeckLink(source.file).parent?.let(Files::isWritable) != false)
             if (!isWritable) {
                 val store = openReadOnlyFileDeckStore(entry, source.file, source.assetsDir)
                 currentCoroutineContext().ensureActive()

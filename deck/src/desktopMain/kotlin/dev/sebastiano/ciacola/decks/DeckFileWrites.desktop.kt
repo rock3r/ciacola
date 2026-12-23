@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.decks
 
 import dev.sebastiano.ciacola.document.DeckFileSync
+import dev.sebastiano.ciacola.document.followDeckLink
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -24,12 +25,16 @@ internal object DeckFileWrites {
         null
     }
 
-    /** Writes [text] to a temporary file next to [target], then moves it over [target] atomically. */
+    /**
+     * Writes [text] to a temporary file next to [target], then moves it over [target] atomically.
+     * When [target] is a symbolic link, this writes the file it points to and keeps the link.
+     */
     fun writeAtomically(target: Path, text: String) {
-        val temp = Files.createTempFile(target.toAbsolutePath().parent, ".${target.fileName}.", ".tmp")
+        val file = followDeckLink(target)
+        val temp = Files.createTempFile(file.toAbsolutePath().parent, ".${file.fileName}.", ".tmp")
         try {
             Files.writeString(temp, text, StandardCharsets.UTF_8)
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
             Files.deleteIfExists(temp)
         }

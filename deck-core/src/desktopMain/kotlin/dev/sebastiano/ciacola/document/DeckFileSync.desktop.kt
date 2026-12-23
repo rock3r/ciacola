@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
  * and holds close on unresolved conflict, write failure, or unsaved edits.
  */
 class DeckFileSync(
-    val targetFile: Path,
+    targetFile: Path,
     val recoveryRootDir: Path,
     val store: DeckDocumentStore,
     private val fileOps: AtomicFileOps = NativeAtomicFileOps,
@@ -50,9 +50,13 @@ class DeckFileSync(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
 ) : AutoCloseable {
 
-    val deckDir: Path = targetFile.toAbsolutePath().normalize().parent
+    /** The deck file on disk. When the caller passes a symbolic link, this is the file it points to. */
+    val targetFile: Path = followDeckLink(targetFile)
+
+    // `this.`: in an initializer, the plain name is the constructor parameter, which can be the link.
+    val deckDir: Path = this.targetFile.toAbsolutePath().normalize().parent
         ?: error("Deck file must have a parent directory: $targetFile")
-    val syncDir: Path = deckDir.resolve(".${targetFile.fileName}.sync")
+    val syncDir: Path = deckDir.resolve(".${this.targetFile.fileName}.sync")
     val quarantineDir: Path = syncDir.resolve("quarantine")
     val journalFile: Path = syncDir.resolve("journal")
     val lockFile: Path = syncDir.resolve("lock")
@@ -67,7 +71,7 @@ class DeckFileSync(
     private var watcherJob: Job? = null
 
     private var lastObservedStat: TargetStat? = null
-    private val syncLog = DeckSyncLog(targetFile, store)
+    private val syncLog = DeckSyncLog(this.targetFile, store)
     private var inFlightTxId: String? = null
     private var inFlightRevision: Long? = null
     private val dismissedNames: MutableSet<String> = LinkedHashSet()
@@ -169,13 +173,7 @@ class DeckFileSync(
             recordStatSnapshot()
             val initialHash = SyncFilesHelper.sha256Hex(initialBytes)
 
-            val decoded = DeckDocumentCodec.decode(
-                rawText = initialBytes.toString(StandardCharsets.UTF_8),
-                specimens = specimenRegistry,
-                effects = effectsRegistry,
-                migrations = migrations,
-                assetExists = assetExists,
-            )
+            val decoded = decodeBytes(initialBytes)
 
             when (decoded) {
                 is DeckDecodeResult.ReadOnlyNewerFormat -> {
@@ -410,13 +408,7 @@ class DeckFileSync(
                     } catch (e: IOException) {
                         return@withLock Result.failure(e)
                     }
-                    val decoded = DeckDocumentCodec.decode(
-                        rawText = targetBytes.toString(StandardCharsets.UTF_8),
-                        specimens = specimenRegistry,
-                        effects = effectsRegistry,
-                        migrations = migrations,
-                        assetExists = assetExists,
-                    )
+                    val decoded = decodeBytes(targetBytes)
                     if (decoded !is DeckDecodeResult.Success) {
                         return@withLock Result.failure(IllegalStateException("Target file is not a valid deck."))
                     }
@@ -440,13 +432,7 @@ class DeckFileSync(
                     } catch (e: IOException) {
                         return@withLock Result.failure(e)
                     }
-                    val decoded = DeckDocumentCodec.decode(
-                        rawText = theirsBytes.toString(StandardCharsets.UTF_8),
-                        specimens = specimenRegistry,
-                        effects = effectsRegistry,
-                        migrations = migrations,
-                        assetExists = assetExists,
-                    )
+                    val decoded = decodeBytes(theirsBytes)
                     if (decoded !is DeckDecodeResult.Success) {
                         return@withLock Result.failure(IllegalStateException("Quarantined .theirs file is not a valid deck."))
                     }
@@ -964,13 +950,7 @@ class DeckFileSync(
         syncLog.reload(currentHash) { applyDecodedExternalUnlogged(bytes, currentHash) }
 
     private suspend fun applyDecodedExternalUnlogged(bytes: ByteArray, currentHash: String): DeckDecodeResult {
-        val decoded = DeckDocumentCodec.decode(
-            rawText = bytes.toString(StandardCharsets.UTF_8),
-            specimens = specimenRegistry,
-            effects = effectsRegistry,
-            migrations = migrations,
-            assetExists = assetExists,
-        )
+        val decoded = decodeBytes(bytes)
 
         if (store.load is DeckLoadState.Invalid) {
             when (decoded) {
@@ -1023,6 +1003,9 @@ class DeckFileSync(
         }
         return decoded
     }
+
+    private fun decodeBytes(bytes: ByteArray): DeckDecodeResult =
+        decodeDeckBytes(bytes, specimenRegistry, effectsRegistry, migrations, assetExists)
 
     private fun ensureSyncDirectoriesAndLock(): Boolean = dirLock.ensureDirectoriesAndAcquire()
 

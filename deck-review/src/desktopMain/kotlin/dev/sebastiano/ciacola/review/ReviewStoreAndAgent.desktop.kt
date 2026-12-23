@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateList
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -606,17 +607,28 @@ class ReviewCommentStore(
         }
     }
 
+    /**
+     * Saves [comment] to the queue and, with [dispatchImmediate], sends it to the agent.
+     *
+     * Returns null when the comment is not on disk, because the queue was busy or a file could not
+     * be written. The author then sees a notice, and the caller must keep the author's text.
+     */
     suspend fun submitComment(
         comment: SlideReviewComment,
         dispatchImmediate: Boolean,
         pngBytes: ByteArray? = null,
     ): SlideReviewComment? {
         val savedScreenshotPath = if (pngBytes != null && pngBytes.isNotEmpty()) {
-            withContext(ioDispatcher) {
-                Files.createDirectories(capturesDir)
-                val targetFile = capturesDir.resolve("${comment.id}.png").toAbsolutePath()
-                targetFile.writeBytes(pngBytes)
-                targetFile.toString()
+            try {
+                withContext(ioDispatcher) {
+                    Files.createDirectories(capturesDir)
+                    val targetFile = capturesDir.resolve("${comment.id}.png").toAbsolutePath()
+                    targetFile.writeBytes(pngBytes)
+                    targetFile.toString()
+                }
+            } catch (_: IOException) {
+                postCommentNotSaved()
+                return null
             }
         } else {
             comment.screenshotPath
@@ -642,8 +654,12 @@ class ReviewCommentStore(
         // the click handler's scope with the note already discarded.
         val snapshot = inQueueTransactionOrNotify {
             val next = comments.toList() + prepared
-            persistCommentsInternal(next)
-            prepared
+            if (persistCommentsInternal(next, publishOnFailure = false)) {
+                prepared
+            } else {
+                postCommentNotSaved()
+                null
+            }
         } ?: return null
         ReviewQueueLog.requestSaved(snapshot, sendNow = dispatchImmediate)
 
@@ -661,6 +677,12 @@ class ReviewCommentStore(
         }
         return dispatchItemsToAgent(listOf(snapshot)).singleOrNull()
     }
+
+    private fun postCommentNotSaved() = postNotice(
+        kind = ReviewNoticeKind.Failed,
+        text = commentNotSavedNotice(),
+        autoDismissMillis = STICKY_NOTICE_MILLIS,
+    )
 
     /**
      * Pushes everything still waiting, except what an agent has already taken.

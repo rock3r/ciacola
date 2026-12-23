@@ -6,9 +6,9 @@ import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.IssueSeverity
 import dev.sebastiano.ciacola.document.LegacyOverridesImporter
+import dev.sebastiano.ciacola.document.decodeDeckBytes
 import java.io.File
 import java.io.IOException
-import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -60,8 +60,7 @@ internal object LegacyOverridesImporterCli {
             val specimens = reg?.specimens ?: AllDocumentDecks.allSpecimens
             val rawBytes = Files.readAllBytes(file.toPath())
             val readFingerprint = DeckFileWrites.fingerprint(rawBytes)
-            val raw = String(rawBytes, StandardCharsets.UTF_8)
-            val decoded = DeckDocumentCodec.decode(raw, specimens = specimens, effects = BuildEffectRegistry.Standard)
+            val decoded = decodeDeckBytes(rawBytes, specimens = specimens, effects = BuildEffectRegistry.Standard)
             val success = when (decoded) {
                 is DeckDecodeResult.Success -> decoded
                 is DeckDecodeResult.ReadOnlyNewerFormat -> {
