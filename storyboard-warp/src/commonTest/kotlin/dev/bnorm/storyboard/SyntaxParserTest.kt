@@ -337,4 +337,26 @@ class SyntaxParserTest {
             }
         }
     }
+
+    /** Each token draws as its own text, so half a flag or an accent on its own draws as a wrong glyph. */
+    @Test
+    fun lexicalTokenSplittingKeepsFlagsAccentsAndVariationSelectorsWhole() {
+        val italy = "\uD83C\uDDEE\uD83C\uDDF9"
+        val france = "\uD83C\uDDEB\uD83C\uDDF7"
+        val scotland = "\uD83C\uDFF4\uDB40\uDC67\uDB40\uDC62\uDB40\uDC73\uDB40\uDC63\uDB40\uDC74\uDB40\uDC7F"
+        val redHeart = "\u2764\uFE0F"
+        val heartOnFire = "\u2764\uFE0F\u200D\uD83D\uDD25"
+        val keycap = "1\uFE0F\u20E3"
+        val decomposedWord = "cafe\u0301s"
+        val hindiWord = "\u0928\u092E\u0938\u094D\u0924\u0947"
+        val whole = listOf(italy, france, scotland, redHeart, heartOnFire, keycap, decomposedWord, hindiWord)
+
+        for (symbol in whole) {
+            val contents = assertLosslessAndWellFormed("val a = 1 // x $symbol y", Kotlin).map { it.content }
+            assertTrue(symbol in contents, "Expected '$symbol' as one token in $contents")
+        }
+        // Two flags side by side stay two tokens, so each still matches on its own.
+        val flags = assertLosslessAndWellFormed("// $italy$france", Kotlin).map { it.content }
+        assertTrue(italy in flags && france in flags, "Expected two whole flags in $flags")
+    }
 }
