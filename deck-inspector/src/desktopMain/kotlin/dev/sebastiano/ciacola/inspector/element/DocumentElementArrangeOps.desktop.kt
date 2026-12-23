@@ -72,7 +72,7 @@ object DocumentElementArrangeOps {
         }
     }
 
-    private fun findAncestorChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
+    internal fun findAncestorChain(nodes: List<NodeSpec>, targetId: String): List<NodeSpec>? {
         for (node in nodes) {
             if (node.id == targetId) return listOf(node)
             val childChain = findAncestorChain(node.children, targetId)
@@ -81,7 +81,7 @@ object DocumentElementArrangeOps {
         return null
     }
 
-    private fun containerContentInset(node: NodeSpec): Pair<Double, Double> {
+    internal fun containerContentInset(node: NodeSpec): Pair<Double, Double> {
         val (containerPad, surfacePad) = when {
             node.stack != null -> node.stack!!.padding to node.stack!!.surface?.padding
             node.row != null -> node.row!!.padding to node.row!!.surface?.padding
@@ -303,7 +303,7 @@ object DocumentElementArrangeOps {
     }
 
     /** The map from [nodeId]'s local box to the stage, and the size of that box. */
-    private fun nodeDrawnStageMap(
+    internal fun nodeDrawnStageMap(
         controller: DocumentElementInspectorController,
         nodeId: String,
         stageBoundsProvider: ((String) -> Rect?)?,
@@ -356,7 +356,7 @@ object DocumentElementArrangeOps {
      * part, moved so that box starts at [layout]'s top-left corner. `null` for a node placed from
      * its frame, without such ancestors, or when the layers cannot be inverted.
      */
-    private fun measuredLocalMap(
+    internal fun measuredLocalMap(
         controller: DocumentElementInspectorController,
         chain: List<NodeSpec>,
         node: NodeSpec,
@@ -376,11 +376,11 @@ object DocumentElementArrangeOps {
         return shift * linear to Size(w.toFloat(), h.toFloat())
     }
 
-    private fun isPlacedFromFrame(node: NodeSpec, chain: List<NodeSpec>): Boolean =
+    internal fun isPlacedFromFrame(node: NodeSpec, chain: List<NodeSpec>): Boolean =
         node.frame?.x != null && node.frame?.y != null && !isFlowChild(chain)
 
     /** The stage-space product of the layers of [chain]'s ancestors, or `null` when none transforms. */
-    private fun ancestorLayers(
+    internal fun ancestorLayers(
         controller: DocumentElementInspectorController,
         chain: List<NodeSpec>,
         stageBoundsProvider: ((String) -> Rect?)?,
@@ -545,15 +545,24 @@ object DocumentElementArrangeOps {
         return bounds
     }
 
-    /** Moves each node by its stage delta (compensating for selected moving ancestors) in ONE undo step. */
+    /**
+     * Moves each node by its stage delta (compensating for selected moving ancestors) in ONE undo step.
+     *
+     * With [asDrawn], a delta is a move seen on the stage (a drag or a nudge), so the frame moves by
+     * that delta taken back through the scale and rotation of the node's containers on the active
+     * build. Without it, a delta is between layout boxes, which are measured before those layers
+     * (align and distribute), and moves the frame as it is.
+     */
     fun moveNodesBy(
         controller: DocumentElementInspectorController,
         deltas: Map<String, Offset>,
         label: String,
+        asDrawn: Boolean = false,
     ): Boolean {
         if (controller.store.isReadOnly) return false
         val slide = controller.activeSlide() ?: return false
         val slideId = slide.id
+        data class LocalMove(val delta: Offset, val resolved: ResolvedArrangeNode, val space: ContainerSpace)
         data class MoveCandidate(
             val id: String,
             val stageDelta: Offset,
@@ -563,20 +572,22 @@ object DocumentElementArrangeOps {
         val candidates = deltas.entries.mapNotNull { (id, delta) ->
             val chain = findAncestorChain(slide.nodes, id) ?: return@mapNotNull null
             if (isFlowChild(chain)) return@mapNotNull null
-            val resolved = resolveArrangeNode(controller, id) ?: return@mapNotNull null
+            var resolved = resolveArrangeNode(controller, id) ?: return@mapNotNull null
+            if (asDrawn) controller.alignedBoxInContainer(chain)?.let { resolved = resolved.copy(stageBounds = it.translate(resolved.parentOrigin)) }
             MoveCandidate(id, delta, chain, resolved)
         }.sortedBy { it.chain.size }
 
         // Subtract the nearest selected ancestor's stage movement so descendants inside a moving
         // container are not shifted twice.
         val effectiveStageShifts = HashMap<String, Offset>()
-        val localMoves = LinkedHashMap<String, Pair<Offset, ResolvedArrangeNode>>()
+        val localMoves = LinkedHashMap<String, LocalMove>()
         for (c in candidates) {
             val ancestorShift = nearestAncestorShift(c.chain, effectiveStageShifts)
-            val localDelta = Offset(c.stageDelta.x - ancestorShift.x, c.stageDelta.y - ancestorShift.y)
+            val space = if (asDrawn) ContainerSpace.of(slide, controller.activeBeat, c.id) else ContainerSpace(null)
+            val localDelta = space.toFrame(Offset(c.stageDelta.x - ancestorShift.x, c.stageDelta.y - ancestorShift.y))
             effectiveStageShifts[c.id] = c.stageDelta
             if (moved(localDelta.x) || moved(localDelta.y)) {
-                localMoves[c.id] = localDelta to c.resolved
+                localMoves[c.id] = LocalMove(localDelta, c.resolved, space)
             }
         }
         if (localMoves.isEmpty()) return false
@@ -584,22 +595,23 @@ object DocumentElementArrangeOps {
         if (controller.editAllBuilds && controller.activeBeat > 0) {
             val activeBeat = controller.activeBeat
             return controller.applyMutation(label, useActiveGesture = false) { doc ->
-                localMoves.entries.fold(doc) { acc, (id, pair) ->
-                    val (localDelta, resolved) = pair
+                localMoves.entries.fold(doc) { acc, (id, move) ->
+                    val (localDelta, resolved, space) = move
                     DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
                         offsetFrameAcrossAllBuilds(
                             node = node,
                             delta = FrameDelta(dx = localDelta.x.toDouble(), dy = localDelta.y.toDouble()),
                             fallbackBounds = resolved.localBounds,
                             activeBeat = activeBeat,
+                            snap = space::snap,
                         )
                     }
                 }
             }
         }
         val patches = LinkedHashMap<String, JsonObject>()
-        for ((id, pair) in localMoves) {
-            val (localDelta, resolved) = pair
+        for ((id, move) in localMoves) {
+            val (localDelta, resolved, space) = move
             val moveX = moved(localDelta.x)
             val moveY = moved(localDelta.y)
             // When an alignment-positioned node has neither frame.x nor frame.y, setting one axis
@@ -611,8 +623,8 @@ object DocumentElementArrangeOps {
                 put(
                     "frame",
                     buildJsonObject {
-                        if (writeX) put("x", snapHalfUnit(resolved.localLeft + localDelta.x))
-                        if (writeY) put("y", snapHalfUnit(resolved.localTop + localDelta.y))
+                        if (writeX) put("x", space.snap(resolved.localLeft + localDelta.x))
+                        if (writeY) put("y", space.snap(resolved.localTop + localDelta.y))
                     },
                 )
             }
@@ -627,13 +639,14 @@ object DocumentElementArrangeOps {
     /**
      * Offsets [node]'s frame by [delta] on the base AND on every build override that sets that key,
      * so per-build differences (motion between builds) survive `All builds` moves and resizes.
-     * Width / height stay at least 1 stage unit; everything snaps to half units.
+     * Width / height stay at least 1 stage unit; everything snaps with [snap], to half units by default.
      */
     fun offsetFrameAcrossAllBuilds(
         node: NodeSpec,
         delta: FrameDelta,
         fallbackBounds: Rect,
         activeBeat: Int = 0,
+        snap: (Double) -> Double = ::snapHalfUnit,
     ): NodeSpec {
         fun frameSetsKey(set: JsonObject, key: String): Boolean {
             val rawFrame = set["frame"] ?: return false
@@ -666,7 +679,7 @@ object DocumentElementArrangeOps {
         }
         if (keys.isEmpty()) return node
         fun adjust(key: String, value: Double, d: Double): Double {
-            val next = snapHalfUnit(value + d)
+            val next = snap(value + d)
             return if (key == "w" || key == "h") next.coerceAtLeast(1.0) else next
         }
         fun effectiveResetValue(key: String, beat: Int): Double = when (key) {
@@ -748,7 +761,7 @@ object DocumentElementArrangeOps {
         val ids = presentTargetIds(controller)
         if (ids.isEmpty()) return false
         val delta = Offset(dx.toFloat(), dy.toFloat())
-        return moveNodesBy(controller, ids.associateWith { delta }, nudgeLabel(ids.size))
+        return moveNodesBy(controller, ids.associateWith { delta }, nudgeLabel(ids.size), asDrawn = true)
     }
 
     fun alignSelected(controller: DocumentElementInspectorController, alignment: NodeAlignment): Boolean {

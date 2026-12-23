@@ -785,7 +785,7 @@ class DocumentElementInspectorController(
         cancelStageDragPreview()
         if (moving.isEmpty() || (abs(deltaX) < 0.01 && abs(deltaY) < 0.01)) return false
         val label = if (moving.size == 1) "Move ${displayNameOf(moving.first())}" else "Move ${moving.size} elements"
-        return DocumentElementArrangeOps.moveNodesBy(this, moving.associateWith { Offset(deltaX.toFloat(), deltaY.toFloat()) }, label)
+        return DocumentElementArrangeOps.moveNodesBy(this, moving.associateWith { Offset(deltaX.toFloat(), deltaY.toFloat()) }, label, asDrawn = true)
     }
 
     fun cancelStageDragPreview() {
@@ -935,11 +935,8 @@ class DocumentElementInspectorController(
     fun commitStageDrag(nodeId: String, deltaX: Double, deltaY: Double): Boolean {
         cancelStageDragPreview()
         if (abs(deltaX) < 0.01 && abs(deltaY) < 0.01) return false
-        return DocumentElementArrangeOps.moveNodesBy(
-            controller = this,
-            deltas = mapOf(nodeId to Offset(deltaX.toFloat(), deltaY.toFloat())),
-            label = "Move ${displayNameOf(nodeId)}",
-        )
+        val deltas = mapOf(nodeId to Offset(deltaX.toFloat(), deltaY.toFloat()))
+        return DocumentElementArrangeOps.moveNodesBy(this, deltas, "Move ${displayNameOf(nodeId)}", asDrawn = true)
     }
 
     internal var inlineStartSlideId: String? = null

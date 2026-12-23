@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.selected
@@ -39,6 +40,7 @@ import dev.sebastiano.ciacola.document.ScaleValue
 import dev.sebastiano.ciacola.document.Vec2
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.inspector.stageAncestorIdsOf
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.CompactSliderRow
 import dev.sebastiano.ciacola.ui.InspectorNumberField
@@ -164,9 +166,13 @@ private fun framePatch(key: String, value: Double, minimum: Double? = null): Jso
  */
 private fun bounds(c: DocumentElementInspectorController, t: EditTarget): Rect? {
     val rest = c.nodeStageBounds(t.id) ?: return null
-    if (!DocumentElementArrangeOps.hasSelfOrAncestorIn(c.activeSlide(), t.id, c.dragPreviewNodeIds)) return rest
-    val left = snapHalfUnit(rest.left + c.dragPreviewDeltaX).toFloat()
-    val top = snapHalfUnit(rest.top + c.dragPreviewDeltaY).toFloat()
+    val slide = c.activeSlide() ?: return rest
+    // The outermost dragged element moves; what is inside it moves along.
+    val movedId = (stageAncestorIdsOf(slide.nodes, t.id) + t.id).firstOrNull { it in c.dragPreviewNodeIds } ?: return rest
+    val move = c.layoutMoveOf(t.id, Offset(c.dragPreviewDeltaX.toFloat(), c.dragPreviewDeltaY.toFloat()), movedId)
+    val space = ContainerSpace.of(slide, c.activeBeat, movedId)
+    val left = space.snap(rest.left.toDouble() + move.x).toFloat()
+    val top = space.snap(rest.top.toDouble() + move.y).toFloat()
     return Rect(left, top, left + rest.width, top + rest.height)
 }
 

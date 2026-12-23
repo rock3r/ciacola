@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.sebastiano.ciacola.document.NodeSpec
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -92,8 +93,8 @@ internal fun buildStageSmartGuideSpace(
     val baselines = nodes.filter { it.id in targetIds }.mapNotNull { n ->
         val bounds = nodeRect(n) ?: return@mapNotNull null
         val layout = layoutRect(n) ?: bounds
-        val offsets = textBaselineOffsets(controller, n, layout) ?: return@mapNotNull null
-        TextBaselineTarget(bounds, layout.top + offsets.first, layout.top + offsets.last)
+        val lines = stageTextBaselines(controller, n, layout) ?: return@mapNotNull null
+        TextBaselineTarget(bounds, lines.first, lines.last)
     }
     return SmartGuideSpace(
         targets = StageSmartGuideEngine.targetsFrom(candidates, excluded),
@@ -101,6 +102,23 @@ internal fun buildStageSmartGuideSpace(
         stageHeight = stageHeight,
         baselines = baselines,
     )
+}
+
+/**
+ * Where the baselines of text node [node], laid out at [layout], are on the stage, as stage y positions. A node
+ * placed from its frame is laid out before its containers' layers, so its baselines go through them too. A turned
+ * container leaves no horizontal baseline.
+ */
+internal fun stageTextBaselines(controller: DocumentElementInspectorController, node: NodeSpec, layout: Rect): BaselineOffsets? {
+    val offsets = textBaselineOffsets(controller, node, layout) ?: return null
+    val first = layout.top + offsets.first
+    val last = layout.top + offsets.last
+    val ops = DocumentElementArrangeOps
+    val chain = controller.chromeSlide()?.let { ops.findAncestorChain(it.nodes, node.id) }?.takeIf { ops.isPlacedFromFrame(node, it) }
+    val layers = chain?.let { ops.ancestorLayers(controller, it, controller.stageBoundsProvider) } ?: return BaselineOffsets(first, last)
+    if (abs(layers.b) > 1e-6) return null
+    fun toStage(y: Float): Float = layers.mapPoint(layout.left.toDouble(), y.toDouble()).y.toFloat()
+    return BaselineOffsets(toStage(first), toStage(last))
 }
 
 /**
