@@ -10,7 +10,9 @@ on:
       - '**'
 
 env:
-  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx8g -Dorg.gradle.daemon=false -Dkotlin.incremental=false"
+  # The runner has 16 GB for Gradle, the Kotlin compiler (which takes Gradle's limit unless it has its own),
+  # the test JVM (3 GB and its native graphics memory) and the system.
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false -Dkotlin.incremental=false"
 
 jobs:
   build:
@@ -37,7 +39,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Check project
-        run: ./gradlew check compileKotlinWasmJs --no-parallel --continue -x wasmJsBrowserTest
+        run: |
+          # When the runner runs out of memory, the log just stops. These lines show how much was left.
+          (while sleep 60; do free -m | awk '/^Mem/ {m=$7} /^Swap/ {s=$4} END {print "[memory] available " m " MB, free swap " s " MB"}'; done) &
+          trap "kill $!" EXIT
+          ./gradlew check compileKotlinWasmJs --no-parallel --continue -x wasmJsBrowserTest -Pkotlin.daemon.jvmargs=-Xmx4g
 
       - uses: mikepenz/action-junit-report@v6
         if: success() || failure()
