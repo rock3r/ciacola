@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.DeckSlideEdits
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.GradientStop
@@ -210,5 +211,34 @@ class DocumentSlideSectionTest {
         runOnIdle { gradientBackground(store) }
         typeAngleThen(c) { store.setBackground(Fill.Solid("#ABCDEF")) }
         assertEquals(Fill.Solid("#ABCDEF"), store.document.slides.first().background)
+    }
+
+    @Test
+    fun aTypedImageSourceDoesNotBringBackAnImageThatIsGone() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { store.setBackground(Fill.Image(ImageFillSpec(src = "old.png"))) }
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-slide-image-src", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("new.png")
+        waitForIdle()
+        runOnIdle { store.setBackground(Fill.Solid("#ABCDEF")) }
+        waitForIdle()
+        assertEquals(Fill.Solid("#ABCDEF"), store.document.slides.first().background)
+    }
+
+    @Test
+    fun aTypedAdvanceTimeDoesNotTurnAutoAdvanceBackOn() = runComposeUiTest {
+        val (store, c) = setup()
+        fun setAutoAdvance(ms: Int?) = store.edit("Other change") { doc -> DeckSlideEdits.setBeatAutoAdvance(doc, "s1", 0, ms) }
+        runOnIdle { setAutoAdvance(2000) }
+        show(c)
+        val ms = onNodeWithTag("ciacola-scrub-input-ciacola-doc-slide-auto-advance-ms", useUnmergedTree = true)
+        ms.performClick()
+        ms.performTextReplacement("1500")
+        waitForIdle()
+        runOnIdle { setAutoAdvance(null) }
+        waitForIdle()
+        assertNull(store.document.slides.first().beats[0].autoAdvanceMs)
     }
 }

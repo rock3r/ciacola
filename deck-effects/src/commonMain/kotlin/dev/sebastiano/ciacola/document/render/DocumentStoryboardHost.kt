@@ -320,7 +320,7 @@ fun documentSceneZIndex(
         clock = clock,
     ) { slideId ->
         val s = nonSkipped.firstOrNull { it.id == slideId }
-        val eff = s?.let { effectiveSlideTransition(it, themeSpec) }
+        val eff = s?.let { effectiveSlideTransition(it, themeSpec).withoutUnusableZoom(it, clock, doc) }
         if (reduced && eff != null && eff.type != TransitionType.None && eff.type != TransitionType.FadeThroughColor) {
             TransitionSpec(type = TransitionType.Dissolve)
         } else {

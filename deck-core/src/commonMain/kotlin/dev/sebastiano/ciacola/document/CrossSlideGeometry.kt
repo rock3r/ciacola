@@ -488,7 +488,8 @@ object CrossSlideGeometry {
                 val isOut = dir != null && (
                     dir.equals("out", ignoreCase = true) ||
                         dir.equals("close", ignoreCase = true) ||
-                        dir.equals("shrink", ignoreCase = true)
+                        dir.equals("shrink", ignoreCase = true) ||
+                        dir.equals("toCenter", ignoreCase = true)
                     )
                 if (isOut) SlideLayerOrder.AOverB else SlideLayerOrder.BOverA
             }

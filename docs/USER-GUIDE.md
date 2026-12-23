@@ -417,7 +417,8 @@ directory.
   `--loop-ms`.
 - `capture-request <file.json>` runs a JSON capture request instead, with any mix of frames and
   videos. The format is `CaptureRequest` in `deck/src/desktopMain/kotlin/dev/sebastiano/ciacola/capture/`.
-- `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH`.
+- `export-video` and `render-slides` are unchanged. Videos need `ffmpeg` on `PATH` or
+  in Homebrew's folder.
 
 #### Fonts from the command line
 

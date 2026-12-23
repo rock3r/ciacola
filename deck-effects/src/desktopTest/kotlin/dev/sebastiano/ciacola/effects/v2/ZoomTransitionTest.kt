@@ -2,14 +2,23 @@ package dev.sebastiano.ciacola.effects.v2
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import dev.sebastiano.ciacola.document.CrossSlideGeometry
+import dev.sebastiano.ciacola.document.DeckClock
+import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.ZoomPayload
+import dev.sebastiano.ciacola.document.render.withoutUnusableZoom
 import dev.sebastiano.ciacola.document.render.zoomContentRect
 import dev.sebastiano.ciacola.document.render.toSlideTransitionV2
 import dev.sebastiano.ciacola.document.render.zoomContentRectOnStage
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -242,5 +251,23 @@ class ZoomTransitionTest {
         assertNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(out, t, hub, stage))
         // Zooming in from the same hub, it has long entered.
         assertNotNull(dev.sebastiano.ciacola.document.render.zoomTransitionRect(out.copy(direction = null), hub, t, stage))
+    }
+
+    @Test
+    fun `a zoom out that dissolves shows the slide that arrives on top`() {
+        val via = NodeSpec(id = "toT", frame = FrameSpec(100.0, 100.0, 480.0, 270.0), zoom = ZoomPayload(target = "t"))
+        val section = SlideSpec(id = "t")
+        val clock = DeckClock(DocSegment.Cross("t", "hub"), 0.5f, 300f)
+        val out = TransitionSpec(type = TransitionType.Zoom, direction = "out", via = "toT")
+        fun hubIsOnTop(node: NodeSpec): Boolean {
+            val hub = SlideSpec(id = "hub", nodes = listOf(node))
+            val document = DeckDocument(format = 1, id = "zoom", title = "Zoom", slides = listOf(hub, section))
+            fun z(index: Int, id: String) =
+                CrossSlideGeometry.sceneZIndex(index, id, clock) { out.withoutUnusableZoom(section, clock, document) }
+            return z(0, "hub") > z(1, "t")
+        }
+        assertTrue(hubIsOnTop(via.copy(rotation = 15.0)), "a rotated via node")
+        assertTrue(hubIsOnTop(via.copy(id = "other")), "a missing via node")
+        assertFalse(hubIsOnTop(via), "a real zoom out keeps the section on top")
     }
 }

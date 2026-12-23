@@ -498,7 +498,7 @@ internal fun transitionFramesForDurationNanos(durationNanos: Long, fps: Int): In
 internal suspend fun defaultCheckFfmpegAvailable(): Boolean =
     runInterruptible(Dispatchers.IO) {
         try {
-            val process = ProcessBuilder("ffmpeg", "-version")
+            val process = ProcessBuilder(findFfmpeg(), "-version")
                 .redirectErrorStream(true)
                 .start()
             process.inputStream.use { it.readBytes() }
@@ -515,17 +515,24 @@ internal suspend fun defaultCheckFfmpegAvailable(): Boolean =
     }
 
 /** [VideoFrameSink] that pipes RGBA frames into `ffmpeg` and writes an H.264 MP4 to [outputPath]. */
-class FfmpegVideoFrameSink(
+class FfmpegVideoFrameSink internal constructor(
     outputPath: Path,
     width: Int,
     height: Int,
     fps: Int,
+    ffmpeg: String,
+    startProcess: (ProcessBuilder) -> Process,
+    onShutdown: (action: () -> Unit) -> (() -> Unit),
 ) : VideoFrameSink {
+    constructor(outputPath: Path, width: Int, height: Int, fps: Int) :
+        this(outputPath, width, height, fps, findFfmpeg(), ProcessBuilder::start, ::runAtShutdown)
+
     private val destination = exportDestination(outputPath)
     private val tempOutput: Path
     private val logFile: Path
     private val process: Process
     private val stdin: BufferedOutputStream
+    private val cancelShutdownCleanup: () -> Unit
 
     @Volatile
     private var finished = false
@@ -550,8 +557,8 @@ class FfmpegVideoFrameSink(
 
         var spawned: Process? = null
         try {
-            val started = ProcessBuilder(
-                "ffmpeg",
+            val command = ProcessBuilder(
+                ffmpeg,
                 "-y",
                 "-f", "rawvideo",
                 "-pix_fmt", "rgba",
@@ -572,13 +579,14 @@ class FfmpegVideoFrameSink(
             )
                 .redirectErrorStream(true)
                 .redirectOutput(logFile.toFile())
-                .start()
+            val started = startProcess(command)
             spawned = started
             if (Thread.currentThread().isInterrupted) {
                 throw IOException("Interrupted while spawning ffmpeg")
             }
             process = started
             stdin = BufferedOutputStream(started.outputStream, 1024 * 1024)
+            cancelShutdownCleanup = onShutdown { cleanUpAtShutdown(started, tempOutput, logFile) }
         } catch (t: Throwable) {
             spawned?.destroyForcibly()
             runCatching { Files.deleteIfExists(tempOutput) }
@@ -615,6 +623,7 @@ class FfmpegVideoFrameSink(
                 finished = true
             } finally {
                 runCatching { Files.deleteIfExists(logFile) }
+                if (finished) cancelShutdownCleanup()
             }
         }
     }
@@ -632,6 +641,7 @@ class FfmpegVideoFrameSink(
         }
         runCatching { Files.deleteIfExists(tempOutput) }
         runCatching { Files.deleteIfExists(logFile) }
+        cancelShutdownCleanup()
     }
 
     /**
@@ -659,4 +669,15 @@ class FfmpegVideoFrameSink(
                 ""
             }
         }.getOrDefault("")
+}
+
+/**
+ * Stops ffmpeg and removes the unfinished files while the JVM shuts down. It leaves the pipe alone:
+ * the export thread may still be writing to it, and closing it would wait for that write.
+ */
+private fun cleanUpAtShutdown(process: Process, vararg files: Path) {
+    process.destroyForcibly()
+    // Once it has ended, ffmpeg cannot create its output again.
+    runCatching { process.waitFor(500, TimeUnit.MILLISECONDS) }
+    for (file in files) runCatching { Files.deleteIfExists(file) }
 }

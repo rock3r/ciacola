@@ -49,4 +49,17 @@ class TransitionOptionsTest {
         assertTrue("TRANSITION_COUNT_RANGE" in codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Bars, count = 1)))
         assertTrue(codes(TransitionSpec(type = TransitionType.Wipe, shape = WipeShape.Bars, count = 12)).none { it.startsWith("TRANSITION_") })
     }
+
+    /** A closing iris clips the outgoing slide, so that slide must be on top, however the deck spells it. */
+    @Test
+    fun `every spelling of a closing iris keeps the outgoing slide on top`() {
+        for (direction in listOf("out", "close", "shrink", "toCenter")) {
+            val iris = TransitionSpec(type = TransitionType.Iris, direction = direction)
+            assertEquals(SlideLayerOrder.AOverB, CrossSlideGeometry.transitionLayerOrder(iris), direction)
+        }
+        for (direction in listOf(null, "in", "open", "expand", "fromCenter")) {
+            val iris = TransitionSpec(type = TransitionType.Iris, direction = direction)
+            assertEquals(SlideLayerOrder.BOverA, CrossSlideGeometry.transitionLayerOrder(iris), direction)
+        }
+    }
 }
