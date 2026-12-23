@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.inspector.visual
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.ContentDecorator
 import dev.bnorm.storyboard.Storyboard
@@ -36,7 +37,10 @@ fun interface SlideStillRendererFactory {
 
 /** Renders resting slide beats of one deck snapshot to PNG bytes. */
 interface SlideStillRenderSession : AutoCloseable {
-    /** Renders `Storyboard.Index(sceneIndex, beatIndex)` at rest and returns PNG bytes. */
+    /**
+     * Renders `Storyboard.Index(sceneIndex, beatIndex)` at rest and returns PNG bytes. Throws an
+     * [java.io.IOException] when a slide crashed, instead of returning the last picture it drew.
+     */
     fun renderPng(sceneIndex: Int, beatIndex: Int): ByteArray
 }
 
@@ -67,6 +71,7 @@ private class ComposeSlideStillRenderSession(
     fontsDir: String?,
 ) : SlideStillRenderSession {
     private val storyboard: Storyboard
+    private val sceneFailure = OffscreenSceneFailure()
     private val scene: ImageComposeScene
     private val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
     private val bitmap = Bitmap().apply { allocPixels(info) }
@@ -102,7 +107,7 @@ private class ComposeSlideStillRenderSession(
             width = width,
             height = height,
             density = storyboard.format.density,
-            coroutineContext = OffscreenSceneThread.dispatcher,
+            coroutineContext = OffscreenSceneThread.dispatcher + sceneFailure,
         ) {
             scope = rememberCoroutineScope()
             val active = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
@@ -137,12 +142,14 @@ private class ComposeSlideStillRenderSession(
             while (!job.isCompleted && pump++ < MAX_JUMP_PUMPS) {
                 scene.render(nextNanos()).close()
             }
+            sceneFailure.throwIfFailed()
             check(job.isCompleted) { "Timed out jumping to $target after $pump frames" }
         }
         settle()
         scene.render(nextNanos()).close()
         val image = scene.render(nextNanos())
         try {
+            sceneFailure.throwIfFailed()
             check(image.readPixels(bitmap, 0, 0)) { "Failed to read pixels for $target" }
             val rgba = bitmap.readPixels(info, width * 4, 0, 0) ?: error("Failed to extract pixels for $target")
             return SkiaImage.makeRaster(info, rgba, width * 4).use { raster ->

@@ -1,7 +1,10 @@
 package dev.sebastiano.ciacola.inspector.visual
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -9,12 +12,16 @@ import dev.sebastiano.ciacola.document.ImagePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.deckSpecimens
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -345,5 +352,58 @@ class SlideStillCaptureTest {
         assertContentEquals(first, second, "Same deck, theme and size must render identical bytes")
         val light = factory.open(doc, "light", 320, 180).use { it.renderPng(1, 1) }
         assertFalse(first.contentEquals(light), "Dark and light renders must differ")
+    }
+
+    @Test
+    fun aSlideThatCrashesAsItAppearsFailsTheCaptureAndSaysWhy() = runBlocking {
+        val specimens = deckSpecimens {
+            specimen("test.broken") { content { error("broken slide") } }
+        }
+        val (error, kept) = captureWithBrokenSecondSlide(specimens)
+
+        assertTrue("broken slide" in error.message.orEmpty(), error.message)
+        assertEquals(listOf("s1"), kept)
+    }
+
+    @Test
+    fun aSlideThatCrashesAfterItAppearedDoesNotGiveItsPictureToTheNextSlide() = runBlocking {
+        val specimens = deckSpecimens {
+            specimen("test.broken") {
+                content {
+                    LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        error("broken animation")
+                    }
+                }
+            }
+        }
+        val (error, kept) = captureWithBrokenSecondSlide(specimens)
+
+        assertTrue("broken animation" in error.message.orEmpty(), error.message)
+        assertEquals(listOf("s1"), kept, "No later slide may be stored with the picture of the broken one")
+    }
+
+    /** Captures three slides, the second with the specimen `test.broken`. Returns the error and the ids of the stored slides. */
+    private suspend fun captureWithBrokenSecondSlide(specimens: DeckSpecimenRegistry): Pair<IOException, List<String>> {
+        val broken = slide("s2", "Two").let { spec ->
+            spec.copy(
+                nodes = spec.nodes + NodeSpec(
+                    id = "s2:broken",
+                    frame = FrameSpec(x = 0.0, y = 0.0, w = 100.0, h = 100.0),
+                    specimen = SpecimenPayload(ref = "test.broken"),
+                ),
+            )
+        }
+        val store = VisualCaptureStore(Files.createTempDirectory("visual-capture-crash"))
+        val coordinator = SlideStillCaptureCoordinator(
+            store = store,
+            rendererFactory = ComposeSlideStillRendererFactory(specimens = specimens, assetsRootDir = null, fontsDir = null),
+            specimens = specimens,
+        )
+        val request = VisualCaptureRequest(themeNames = listOf("dark"), width = 320, height = 180)
+        val error = assertFailsWith<IOException> {
+            coordinator.capture(deck(slide("s1", "One"), broken, slide("s3", "Three")), request)
+        }
+        return error to store.load()?.entries.orEmpty().map { it.key.slideId }
     }
 }
