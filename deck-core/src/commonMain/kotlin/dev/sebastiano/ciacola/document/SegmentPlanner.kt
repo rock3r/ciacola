@@ -422,6 +422,11 @@ object SegmentPlanner {
         val step: IntRange? = null,
     )
 
+    /** Whether a build of [node] starts on [beat], or is a `perBeat` delivery that continues there. */
+    internal fun hasBuildOn(node: NodeSpec, beat: Int, lastBeat: Int): Boolean = node.builds.withIndex().any { (index, build) ->
+        build.beat == beat || perBeatStep(node, index, build, beat, lastBeat, BuildEffectRegistry.Standard) != null
+    }
+
     /**
      * The data pieces a `perBeat` chart or table enter [build] delivers on [beat] (see
      * [ChartDelivery.stepPieces]), or `null` when the build does not step or has nothing here.

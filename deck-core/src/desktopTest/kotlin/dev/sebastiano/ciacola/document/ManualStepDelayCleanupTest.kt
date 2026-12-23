@@ -47,4 +47,29 @@ class ManualStepDelayCleanupTest {
         val deleted = DeckStructureEdits.deleteNode(doc, "s", "one", removeReferences = true)
         assertEquals(Stagger(ms = 50, manual = mapOf("two" to 90)), deleted.stepStagger)
     }
+
+    /** A chart of three bars that enters one bar per step from step 1, with a manual delay on step 2. */
+    private fun chartDeck(vararg more: Build): DeckDocument {
+        val chart = NodeSpec(
+            id = "c",
+            frame = FrameSpec(0.0, 0.0, 800.0, 450.0),
+            chart = ChartPayload(type = ChartType.Bar, categories = listOf("A", "B", "C"), series = listOf(ChartSeries("x", listOf(1.0, 2.0, 3.0)))),
+            builds = listOf(Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Set, perBeat = true, durationMs = 300)) + more,
+        )
+        val beats = List(4) { if (it == 2) BeatSpec(stagger = Stagger(manual = mapOf("c" to 400))) else BeatSpec() }
+        return DeckDocument(id = "chart-delays", slides = listOf(SlideSpec(id = "s", beats = beats, nodes = listOf(chart))))
+    }
+
+    @Test
+    fun `the delay stays while a chart still enters piece by piece on the step`() {
+        val doc = chartDeck(Build.Emphasis(beat = 2, effect = "pulse", durationMs = 200))
+        val deleted = DeckStructureEdits.deleteBuild(doc, "s", "c", 1)
+        assertEquals(mapOf("c" to 400), deleted.slides.single().beats[2].stagger?.manual)
+        assertEquals(400, SegmentPlanner.planSegment(deleted, "s", beat = 2).tracks.single { it.nodeId == "c" }.startMs)
+    }
+
+    @Test
+    fun `deleting a piece by piece enter drops the delays of the later steps too`() {
+        assertNull(DeckStructureEdits.deleteBuild(chartDeck(), "s", "c", 0).slides.single().beats[2].stagger)
+    }
 }
