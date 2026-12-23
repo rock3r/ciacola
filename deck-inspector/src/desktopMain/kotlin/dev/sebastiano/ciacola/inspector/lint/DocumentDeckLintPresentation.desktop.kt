@@ -42,9 +42,21 @@ fun lintSlideTitle(slide: SlideSpec?): String {
     return InspectorDisplayNames.excerpt(firstText?.text?.value?.plainText, 36)
 }
 
-/** Groups [issues] by slide, ordered by slide index, keeping each slide's issues errors-first. */
+/**
+ * These issues with the position that their slide has in [document] now. An issue keeps the position
+ * from its check, and slides can move after that. An issue of the whole deck keeps its own.
+ */
+internal fun List<DocumentLintIssue>.atCurrentPositions(document: DeckDocument): List<DocumentLintIssue> {
+    val positions = document.slides.withIndex().associate { (index, slide) -> slide.id to index }
+    return map { issue ->
+        val position = positions[issue.slideId] ?: issue.slideIndex
+        if (position == issue.slideIndex) issue else issue.copy(slideIndex = position)
+    }
+}
+
+/** Groups [issues] by slide in the order of [document], keeping each slide's issues errors-first. */
 fun groupLintIssuesBySlide(issues: List<DocumentLintIssue>, document: DeckDocument?): List<LintSlideGroup> =
-    issues
+    (if (document == null) issues else issues.atCurrentPositions(document))
         .groupBy { it.slideIndex to it.slideId }
         .entries
         .sortedBy { it.key.first }

@@ -1,23 +1,5 @@
 package dev.sebastiano.ciacola.core.fonts
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-
-internal class BigEndianReader(private val bytes: ByteArray) {
-    private val buffer: ByteBuffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-
-    fun u16(offset: Long): Int = buffer.getShort(offset.toInt()).toInt() and 0xFFFF
-    fun i16(offset: Long): Int = buffer.getShort(offset.toInt()).toInt()
-    fun u32(offset: Long): Long = buffer.getInt(offset.toInt()).toLong() and 0xFFFFFFFFL
-    fun fixed1616(offset: Long): Float = buffer.getInt(offset.toInt()) / 65536f
-
-    fun tag(offset: Long): String {
-        val i = offset.toInt()
-        val chars = CharArray(4) { k -> (bytes[i + k].toInt() and 0xFF).toChar() }
-        return String(chars)
-    }
-}
-
 internal data class GsubSubtableTarget(
     val effectiveType: Int,
     val subtableStart: Long,
@@ -444,7 +426,7 @@ internal object GsubRuleParser {
             return budget.fail("SequenceContextFormat2 classSet offsets out of bounds.")
         }
         val cov = parseSortedCoverage(reader, subStart + covRel, tableEnd, numGlyphs, budget) ?: return null
-        val classDef = parseClassDef(reader, subStart + clsRel, tableEnd, numGlyphs, budget) ?: return null
+        val classDef = parseClassDef(reader, subStart, clsRel, tableEnd, numGlyphs, budget) ?: return null
 
         val rules = ArrayList<GsubRule>()
         for (clsIdx in 0 until classSetCount) {
@@ -643,9 +625,9 @@ internal object GsubRuleParser {
         }
 
         val cov = parseSortedCoverage(reader, subStart + covRel, tableEnd, numGlyphs, budget) ?: return null
-        val backCls = parseClassDef(reader, subStart + backClsRel, tableEnd, numGlyphs, budget) ?: return null
-        val inputCls = parseClassDef(reader, subStart + inputClsRel, tableEnd, numGlyphs, budget) ?: return null
-        val lookCls = parseClassDef(reader, subStart + lookClsRel, tableEnd, numGlyphs, budget) ?: return null
+        val backCls = parseClassDef(reader, subStart, backClsRel, tableEnd, numGlyphs, budget) ?: return null
+        val inputCls = parseClassDef(reader, subStart, inputClsRel, tableEnd, numGlyphs, budget) ?: return null
+        val lookCls = parseClassDef(reader, subStart, lookClsRel, tableEnd, numGlyphs, budget) ?: return null
 
         val rules = ArrayList<GsubRule>()
         for (clsIdx in 0 until classSetCount) {
@@ -994,13 +976,20 @@ internal object GsubRuleParser {
             }
     }
 
+    /**
+     * Reads the ClassDef at [offset] from [subStart]. An offset of 0 means that the font has no
+     * such table, as in many Noto fonts: every glyph is then in class 0.
+     */
     private fun parseClassDef(
         reader: BigEndianReader,
-        start: Long,
+        subStart: Long,
+        offset: Long,
         tableEnd: Long,
         numGlyphs: Int,
         budget: GsubParseBudget,
     ): ParsedClassDef? {
+        if (offset == 0L) return ParsedClassDef(emptyMap(), EMPTY_INT_ARRAY)
+        val start = subStart + offset
         if (start + 4L > tableEnd) return budget.fail("ClassDef table truncated.")
         val format = reader.u16(start)
         val map = hashMapOf<Int, MutableList<Int>>()

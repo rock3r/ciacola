@@ -15,6 +15,7 @@ import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
+import dev.sebastiano.ciacola.inspector.lint.DocumentLintSource
 import dev.sebastiano.ciacola.inspector.visual.SlideStillCaptureCoordinator
 import dev.sebastiano.ciacola.inspector.visual.SlideStillRenderSession
 import dev.sebastiano.ciacola.inspector.visual.SlideStillRendererFactory
@@ -83,8 +84,14 @@ class StudioVisualCritiqueControllerTest {
         }
     }
 
-    /** Answers calibration correctly and reports no deck problems, holding deck questions until [gate] completes. */
-    private inner class GatedClient(private val gate: CompletableDeferred<Unit>) : SystemOneDecisionClient {
+    /**
+     * Answers calibration correctly, holding deck questions until [gate] completes. It then reports a
+     * problem for each deck question when [deckHasProblems], or none.
+     */
+    private inner class GatedClient(
+        private val gate: CompletableDeferred<Unit>,
+        private val deckHasProblems: Boolean,
+    ) : SystemOneDecisionClient {
         override suspend fun ask(config: InsightsConfig, request: SystemOneRequest): SystemOneResponse {
             val (checkId, _) = request.questions.entries.single()
             val check = battery.checkById(checkId)!!
@@ -97,7 +104,7 @@ class StudioVisualCritiqueControllerTest {
                     check.stateJson(it.deckBrief, battery.calibrationStyleGuide, it.speakerNotes) == request.state
             }
             if (item == null) gate.await()
-            val hasProblem = item?.expected == Verdict.Fail
+            val hasProblem = if (item == null) deckHasProblems else item.expected == Verdict.Fail
             val pTrue = if (hasProblem == check.problemWhenTrue) 0.92 else 0.08
             return SystemOneResponse(model = "fake-clef", answers = mapOf(checkId to SystemOneAnswer.Noul(noul = pTrue)))
         }
@@ -118,6 +125,7 @@ class StudioVisualCritiqueControllerTest {
         root: Path,
         gate: CompletableDeferred<Unit>,
         renderer: RecordingRenderer,
+        deckHasProblems: Boolean = false,
     ): Triple<DocumentDeckLintController, StudioInsightsController, StudioVisualCritiqueController> {
         val paths = CiacolaAppPaths(
             configDir = root.resolve("config"),
@@ -142,7 +150,7 @@ class StudioVisualCritiqueControllerTest {
             themeNameProvider = { "light" },
             evaluatorFactory = { p, _ ->
                 VisualCritiqueEvaluator(
-                    client = GatedClient(gate),
+                    client = GatedClient(gate, deckHasProblems),
                     fixtureStills = VisualFixtureStillSource { b, _ -> b.referencedSlideIds.associateWith { it.toByteArray() } },
                     battery = battery,
                     verdictCache = InsightsVerdictCache(p),
@@ -178,6 +186,53 @@ class StudioVisualCritiqueControllerTest {
                 withTimeout(30_000) { while (visual.isRunning) delay(10) }
                 assertIs<VisualCritiqueRunState.Completed>(visual.state)
                 assertEquals(0, (visual.state as VisualCritiqueRunState.Completed).findingCount)
+
+                visual.close()
+                insights.close()
+                lint.close()
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** The status line in Hector's popup says how many findings the author gets to see in Issues. */
+    @Test
+    fun `counts the findings that Issues shows, without hidden ones and slides edited meanwhile`() {
+        val root = Files.createTempDirectory("visual-critique-count")
+        try {
+            runBlocking {
+                val gate = CompletableDeferred<Unit>()
+                val (lint, insights, visual) = controllers(root, gate, RecordingRenderer(), deckHasProblems = true)
+                lint.ignoreStore = InsightsIgnoreStore(root.resolve("deck.insights-ignores.json"), warn = {})
+                fun shown() = lint.issues.count { it.source == DocumentLintSource.VisualInsight }
+                suspend fun finishedCount(): Int {
+                    withTimeout(30_000) { while (visual.isRunning) delay(10) }
+                    return assertIs<VisualCritiqueRunState.Completed>(visual.state).findingCount
+                }
+
+                // Every slide changes while the model looks at the old pictures: no finding applies any more.
+                visual.start(this)
+                withTimeout(30_000) { while (visual.state !is VisualCritiqueRunState.Critiquing) delay(10) }
+                assertTrue(
+                    lint.store.edit("Edit every slide") { deck ->
+                        deck.copy(slides = deck.slides.map { it.copy(nodes = it.nodes.map { node -> node.copy(opacity = 0.5) }) })
+                    },
+                )
+                gate.complete(Unit)
+                assertEquals(0, finishedCount())
+                assertEquals(0, shown())
+
+                visual.start(this)
+                val all = finishedCount()
+                assertTrue(all > 1, "the critique of the edited deck has findings")
+                assertEquals(all, shown())
+
+                val hidden = lint.issues.first { it.source == DocumentLintSource.VisualInsight }
+                assertIs<InsightsIgnoreUpdateResult.Updated>(lint.hideInsight(hidden))
+                visual.start(this)
+                assertEquals(all - 1, finishedCount())
+                assertEquals(all - 1, shown())
 
                 visual.close()
                 insights.close()

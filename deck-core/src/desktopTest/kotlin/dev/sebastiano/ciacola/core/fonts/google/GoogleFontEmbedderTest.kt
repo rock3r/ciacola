@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.core.fonts.google
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.SyntheticTtfBuilder
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -79,6 +80,35 @@ class GoogleFontEmbedderTest {
 
         assertContentEquals(fake.fonts.getValue(name), Files.readAllBytes(deckFontDir("testserif").resolve(name)))
         assertTrue(probe.rawUrl(fake.family.repoDir, name) in transport.requests)
+    }
+
+    @Test
+    fun `embeds a family whose substitution table has no lookups`() {
+        val table = SyntheticTtfBuilder.buildGsubTable(SyntheticTtfBuilder.GsubSpec())
+        // The offset of the lookup list is 0: the font has none, like several Noto families.
+        table[8] = 0
+        table[9] = 0
+        val fake = variableFamily().let { family ->
+            FakeFamily(
+                family = family.family,
+                metadata = family.metadata,
+                fonts = family.fonts.keys.associateWith { name ->
+                    SyntheticTtfBuilder.buildTtf(
+                        familyName = family.family.family,
+                        axes = listOf(SyntheticTtfBuilder.AxisSpec("wght", 100f, 400f, 900f)),
+                        os2IsItalic = "Italic" in name,
+                        extraTables = mapOf("GSUB" to table),
+                    )
+                },
+                licenseName = family.licenseName,
+                license = family.license,
+            )
+        }
+        fake.serveFrom(transport, "jsdelivr")
+
+        val result = embedder().embed(store(), location, listOf(fake.family))
+
+        assertTrue(result.committed)
     }
 
     @Test

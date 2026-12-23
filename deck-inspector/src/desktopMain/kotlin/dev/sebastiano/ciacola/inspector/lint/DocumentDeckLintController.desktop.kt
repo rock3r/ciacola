@@ -537,7 +537,7 @@ class DocumentDeckLintController(
                         .deckWideNeighborhoodSlideIndices(document, slideIndex)
                         .toHashSet()
                 }
-                val merged = allIssues.filterNot { existing ->
+                val merged = allIssues.atCurrentPositions(document).filterNot { existing ->
                     (!currentIncludeStructural && existing.severity == LintSeverity.Insight) ||
                         (existing.isModelInsight() && !isModelInsightStillValid(store.document, existing)) ||
                         (
