@@ -1,16 +1,23 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.runtime.snapshots.Snapshot
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.ImageFillSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.render.DocumentAssetReloader
+import java.awt.image.BufferedImage
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -65,11 +72,14 @@ class AutoSlideCheckTest {
 
     private fun DocumentDeckLintController.flagged(nodeId: String): Boolean = allIssues.any { it.nodeId == nodeId }
 
+    /** On the UI thread, as in Studio: a check may be drawing a slide there. */
+    private fun sendStateChanges() = OffscreenSceneThread.invokeAndWait { Snapshot.sendApplyNotifications() }
+
     private suspend fun awaitThat(what: String, timeoutMs: Long = 5_000, condition: () -> Boolean) {
         try {
             withTimeout(timeoutMs) {
                 while (!condition()) {
-                    Snapshot.sendApplyNotifications()
+                    sendStateChanges()
                     delay(5)
                 }
             }
@@ -79,8 +89,8 @@ class AutoSlideCheckTest {
     }
 
     private fun edit(store: DeckDocumentStore, label: String, transform: (DeckDocument) -> DeckDocument) {
-        assertTrue(store.edit(label, transform), "edit '$label' applies")
-        Snapshot.sendApplyNotifications()
+        assertTrue(OffscreenSceneThread.invokeAndWait { store.edit(label, transform) }, "edit '$label' applies")
+        sendStateChanges()
     }
 
     private fun withFollowedSlide(
@@ -117,6 +127,38 @@ class AutoSlideCheckTest {
     }
 
     @Test
+    fun aReloadedImageIsCheckedAgainEvenAfterACheckOfTheOldOne() = runBlocking {
+        val folder = Files.createTempDirectory("auto-slide-check-image")
+        fun photo(rgb: Int) {
+            val image = BufferedImage(64, 36, BufferedImage.TYPE_INT_RGB)
+            for (y in 0 until image.height) for (x in 0 until image.width) image.setRGB(x, y, rgb)
+            ImageIO.write(image, "png", folder.resolve("photo.png").toFile())
+        }
+        photo(0x0A0D14)
+        val dark = deck().run { copy(slides = slides.map { it.copy(background = Fill.Image(ImageFillSpec("photo.png", fit = "cover"))) }) }
+        val store = DeckDocumentStore(dark, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store, deckDir = folder, assetsDir = folder)
+        controller.autoCheckSettleMs = 50
+        val follow = launch(Dispatchers.Default) { controller.followSlide(0, enabled = true) { listOf("dark") } }
+        try {
+            awaitThat("the dark text on the dark photo is flagged") { controller.flagged("s0-dim") }
+
+            photo(0xF8F8F8)
+            // The new file is there, but this check still draws the old photo.
+            controller.lintSlideNow(0, listOf("dark"))
+            val reloader = DocumentAssetReloader({ store.document }, folder.toString()) { true }
+            repeat(2) { reloader.check() }
+
+            awaitThat("the dark text on the reloaded bright photo is no longer flagged") { !controller.flagged("s0-dim") }
+        } finally {
+            follow.cancelAndJoin()
+            controller.close()
+            folder.toFile().deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun issuesUpdateAfterAGestureEndsNotDuringIt() = withFollowedSlide { store, controller, checks ->
         assertTrue(controller.flagged("s0-dim"), "the first check flags the dim line")
         val before = checks.get()
@@ -125,7 +167,7 @@ class AutoSlideCheckTest {
         val tx = store.begin("Recolor")!!
         repeat(10) { i ->
             tx.update { it.withColor("s0-dim", if (i % 2 == 0) "#FFFFFF" else "#FAFAFA") }
-            Snapshot.sendApplyNotifications()
+            sendStateChanges()
             delay(30)
         }
         delay(300)
@@ -134,7 +176,7 @@ class AutoSlideCheckTest {
 
         val endedAt = System.nanoTime()
         assertTrue(tx.commit())
-        Snapshot.sendApplyNotifications()
+        sendStateChanges()
         awaitThat("the fix is checked") { !controller.flagged("s0-dim") }
         val latencyMs = (System.nanoTime() - endedAt) / 1_000_000
         assertEquals(before + 1, checks.get(), "one check after the gesture")
@@ -160,11 +202,11 @@ class AutoSlideCheckTest {
         awaitThat("the fix is checked") { !controller.flagged("s0-dim") }
 
         store.undo()
-        Snapshot.sendApplyNotifications()
+        sendStateChanges()
         awaitThat("Undo brings the finding back") { controller.flagged("s0-dim") }
 
         store.redo()
-        Snapshot.sendApplyNotifications()
+        sendStateChanges()
         awaitThat("Redo removes it again") { !controller.flagged("s0-dim") }
     }
 

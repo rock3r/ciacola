@@ -5,10 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Reloads the images of [document] whose files changed on disk, appeared or went away.
@@ -38,21 +34,10 @@ class DocumentAssetReloader(
         if (!mayReload()) return
         val current = document()
         if (current !== sourcesOf) {
-            sources = buildSet { collectSources(Json.encodeToJsonElement(DeckDocument.serializer(), current)) }
+            sources = DocumentImageReloads.sourcesIn(Json.encodeToJsonElement(DeckDocument.serializer(), current))
             sourcesOf = current
         }
         for (src in sources) DocumentAssetLoader.reloadIfChanged(current.id, src, assetsRootDir, mayReload)
-    }
-
-    /** Every `src` in the document's JSON, so images that `change` builds swap in are found too. */
-    private fun MutableSet<String>.collectSources(element: JsonElement) {
-        when (element) {
-            is JsonObject -> for ((key, value) in element) {
-                if (key == "src" && value is JsonPrimitive && value.isString) add(value.content) else collectSources(value)
-            }
-            is JsonArray -> element.forEach { collectSources(it) }
-            is JsonPrimitive -> Unit
-        }
     }
 
     private companion object {

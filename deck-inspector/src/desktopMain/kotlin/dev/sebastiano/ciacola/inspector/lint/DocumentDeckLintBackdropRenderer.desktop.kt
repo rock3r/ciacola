@@ -74,6 +74,9 @@ internal data class RenderInputDigest(val w0: Long, val w1: Long, val w2: Long, 
 
 private val digestJson = Json { encodeDefaults = true }
 
+/** The folder that checks load a deck's images from. */
+internal fun lintAssetsRootDir(deckDir: Path?, assetsDir: Path?): String? = (assetsDir ?: deckDir)?.toAbsolutePath()?.toString()
+
 internal class DocumentDeckLintBackdropRenderer(
     private val specimens: DeckSpecimenRegistry,
     renderCacheMaxBytes: Long = 0L,
@@ -181,7 +184,7 @@ internal class DocumentDeckLintBackdropRenderer(
     ): RealSlideRenderRequest {
         val backdropSlide = hideTextGlyphsInSlide(slide, excludedOverlayNodeIds).copy(skipped = false)
         val backdropDoc = document.copy(slides = listOf(backdropSlide))
-        val assetsRootDir = (assetsDir ?: deckDir)?.toAbsolutePath()?.toString()
+        val assetsRootDir = lintAssetsRootDir(deckDir, assetsDir)
         val fontsDir = deckDir?.toAbsolutePath()?.toString()
         val renderConfig = DocumentRenderConfig(
             themeName = themeName,

@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.awt.LocalAwtWindow
@@ -155,10 +156,10 @@ class PresentationWarmUp internal constructor(
  * ([gestureActive]). The default policy adds none. The warm-up stops a unit part-way when a hold
  * starts.
  *
- * The first pass starts shortly after the deck loads. An edit ([contentVersion] changes) holds the
- * work at once. Once Studio has been idle for a moment, a new plan queues only the units whose slides
- * changed: the units already drawn stay drawn, and the progress keeps counting them. [presenting]
- * holds the work: Present never waits for it.
+ * The first pass starts shortly after the deck loads. An edit ([contentVersion] changes) or an image
+ * reloaded from disk holds the work at once. Once Studio has been idle for a moment, a new plan queues
+ * only the units whose slides changed: the units already drawn stay drawn, and the progress keeps
+ * counting them. [presenting] holds the work: Present never waits for it.
  *
  * [sceneKey] gives everything that decides how a slide by scene index looks (see
  * [presentationWarmUpSceneKey]), so the warm-up can tell which units changed.
@@ -198,7 +199,7 @@ fun rememberPresentationWarmUp(
     }
 
     // A new presenting screen or scale needs other GPU programs: it requeues every unit, like an edit.
-    LaunchedEffect(controller, enabled, animatic, contentVersion, presentingStage) {
+    LaunchedEffect(controller, enabled, animatic, contentVersion, DocumentImageReloads.count, presentingStage) {
         if (!enabled) {
             controller.reset()
             return@LaunchedEffect
