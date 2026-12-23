@@ -182,6 +182,9 @@ internal object DocumentAssetLoader {
 
     private fun tracked(key: String): TrackedAsset = trackedAssets.computeIfAbsent(key) { TrackedAsset() }
 
+    /** See [DocumentImageReloads.count]. */
+    val reloadCount = mutableIntStateOf(0)
+
     /** See [documentImageVersion]. */
     fun version(deckId: String, src: String, assetsRootDir: String?): IntState =
         tracked(assetKey(deckId, src.trim().removePrefix("/"), assetsRootDir)).version
@@ -222,7 +225,10 @@ internal object DocumentAssetLoader {
             for ((budget, frames) in clips) animationCache[budget] = Optional.ofNullable(frames)
             asset.onReload(stamp)
         }
-        Snapshot.withMutableSnapshot { asset.version.intValue++ }
+        Snapshot.withMutableSnapshot {
+            asset.version.intValue++
+            reloadCount.intValue++
+        }
     }
 
     fun loadImageBitmap(

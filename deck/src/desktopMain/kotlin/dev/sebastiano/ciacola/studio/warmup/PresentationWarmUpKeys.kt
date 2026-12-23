@@ -8,6 +8,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlidePaletteSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StageSize
+import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.document.render.resolveActiveThemeSpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,8 +31,15 @@ import kotlinx.serialization.json.JsonPrimitive
  *
  * The slides a slide shows are part of its key too: the slide it reprises and the slides its zoom
  * thumbnails show.
+ *
+ * [imageVersion] tells how often an image, by its `src`, was reloaded from disk. It is asked each time
+ * a key is, so the key of a slide changes when an image that it shows was reloaded.
  */
-internal fun presentationWarmUpSceneKey(document: DeckDocument, themeName: String?): (sceneIndex: Int) -> Any? {
+internal fun presentationWarmUpSceneKey(
+    document: DeckDocument,
+    themeName: String?,
+    imageVersion: (src: String) -> Int = { 0 },
+): (sceneIndex: Int) -> Any? {
     val visible = document.slides.filterNot { it.skipped }
     val theme = resolveActiveThemeSpec(document, themeName)
     val references = SlideReferences(document, theme)
@@ -39,11 +47,12 @@ internal fun presentationWarmUpSceneKey(document: DeckDocument, themeName: Strin
     val cache = arrayOfNulls<SceneLook>(visible.size)
     return { sceneIndex ->
         val slide = visible.getOrNull(sceneIndex)
-        if (slide == null) {
-            SceneLook(emptyList(), deckWide, references.sharedUses)
+        val look = if (slide == null) {
+            SceneLook(emptyList(), deckWide, references.sharedUses, images = emptySet())
         } else {
             cache[sceneIndex] ?: references.lookOf(slide, deckWide).also { cache[sceneIndex] = it }
         }
+        look to look.images.associateWith(imageVersion)
     }
 }
 
@@ -52,6 +61,8 @@ private data class SceneLook(
     val slides: List<SlideSpec>,
     val deckWide: DeckWideLook,
     val uses: DeckEntries,
+    /** The `src` of every image that [slides] show. */
+    val images: Set<String>,
 )
 
 private data class DeckWideLook(
@@ -137,7 +148,10 @@ private class SlideReferences(private val document: DeckDocument, theme: DeckThe
             fonts = fonts,
             anyFontDeclared = document.fonts.isNotEmpty(),
         )
-        return SceneLook(shown, deckWide, uses)
+        val images = shown.flatMapTo(HashSet()) {
+            DocumentImageReloads.sourcesIn(json.encodeToJsonElement(SlideSpec.serializer(), it))
+        }
+        return SceneLook(shown, deckWide, uses, images)
     }
 
     private fun attributable(loopKey: String): Boolean {

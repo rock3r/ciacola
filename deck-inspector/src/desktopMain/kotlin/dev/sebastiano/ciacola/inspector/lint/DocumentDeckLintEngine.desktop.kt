@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
 import java.awt.EventQueue
@@ -154,7 +155,7 @@ class DocumentDeckLintEngine(
     // Concurrent: the controller reads asset fingerprints on the UI thread while a slide check runs.
     private val assetStatCache = ConcurrentHashMap<Path, AssetStatCacheEntry>()
     private val backdropRenderer = DocumentDeckLintBackdropRenderer(specimens, renderCacheMaxBytes) { doc, deckDir, assetsDir ->
-        computeAssetFingerprints(deckDir, doc, slideIndex = 0, assetsDir = assetsDir)
+        drawnAssetFingerprints(deckDir, doc, slideIndex = 0, assetsDir)
     }
     private var lastFullDeckSummarySnapshot: DeckWideSummarySnapshot? = null
 
@@ -236,7 +237,7 @@ class DocumentDeckLintEngine(
 
         val deckBgTag = DocumentDeckStructuralInsights.deckBackgroundColorStats(document).cacheTag
         val lintCacheTag = "$fontResolverTag|$deckBgTag"
-        val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
+        val fingerprints = drawnAssetFingerprints(deckDir, document, slideIndex, assetsDir)
         val seenResolvedHashes = HashSet<String>()
         var targetSlideSummary: CachedDeckWideSummary? = null
 
@@ -454,7 +455,7 @@ class DocumentDeckLintEngine(
             DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
             DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
             DocumentConnectorLint.collect(slide, slideIndex, allIssues)
-            val fingerprints = computeAssetFingerprints(deckDir, document, slideIndex, assetsDir = assetsDir)
+            val fingerprints = drawnAssetFingerprints(deckDir, document, slideIndex, assetsDir)
             val seenStyleHashes = HashSet<String>()
             var recordedSlideSummary: CachedDeckWideSummary? = null
 
@@ -672,6 +673,23 @@ class DocumentDeckLintEngine(
             }
         }
         return out
+    }
+
+    /**
+     * [computeAssetFingerprints], plus how often each image was reloaded. For a moment after a file
+     * changes, a check still draws the old image: without the count, its result would be kept as the
+     * new file's.
+     */
+    private fun drawnAssetFingerprints(
+        deckDir: Path?,
+        document: DeckDocument,
+        slideIndex: Int,
+        assetsDir: Path?,
+    ): Map<String, String> {
+        val rootDir = lintAssetsRootDir(deckDir, assetsDir)
+        return computeAssetFingerprints(deckDir, document, slideIndex, assetsDir).mapValues { (src, fingerprint) ->
+            "$fingerprint:${DocumentImageReloads.of(document.id, src, rootDir)}"
+        }
     }
 
     override fun close() {

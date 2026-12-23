@@ -528,8 +528,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
         enabled = warmUpEnabled,
         presenting = studioWorkspace.mode == dev.sebastiano.ciacola.studio.StudioMode.Present,
         contentVersion = store.revision to themeController.activeThemeName,
-        sceneKey = remember(store.document, themeController.activeThemeName) {
-            presentationWarmUpSceneKey(store.document, themeController.activeThemeName)
+        sceneKey = remember(store.document, themeController.activeThemeName, assetsRootDir) {
+            presentationWarmUpSceneKey(store.document, themeController.activeThemeName) { dev.sebastiano.ciacola.document.render.DocumentImageReloads.of(store.document.id, it, assetsRootDir) }
         },
         mode = { studioWorkspace.mode },
         hasSelection = { elementController.selectedNodeIds.isNotEmpty() },

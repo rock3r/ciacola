@@ -5,12 +5,18 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.ImageFillSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.render.DocumentAssetReloader
+import java.awt.image.BufferedImage
+import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -114,6 +120,38 @@ class AutoSlideCheckTest {
         assertNotEquals(caller, checkThread, "the engine work does not run on the caller's thread")
         assertTrue(controller.flagged("s0-dim"), "the result is still published: ${controller.allIssues}")
         controller.close()
+    }
+
+    @Test
+    fun aReloadedImageIsCheckedAgainEvenAfterACheckOfTheOldOne() = runBlocking {
+        val folder = Files.createTempDirectory("auto-slide-check-image")
+        fun photo(rgb: Int) {
+            val image = BufferedImage(64, 36, BufferedImage.TYPE_INT_RGB)
+            for (y in 0 until image.height) for (x in 0 until image.width) image.setRGB(x, y, rgb)
+            ImageIO.write(image, "png", folder.resolve("photo.png").toFile())
+        }
+        photo(0x0A0D14)
+        val dark = deck().run { copy(slides = slides.map { it.copy(background = Fill.Image(ImageFillSpec("photo.png", fit = "cover"))) }) }
+        val store = DeckDocumentStore(dark, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentDeckLintController(store, deckDir = folder, assetsDir = folder)
+        controller.autoCheckSettleMs = 50
+        val follow = launch(Dispatchers.Default) { controller.followSlide(0, enabled = true) { listOf("dark") } }
+        try {
+            awaitThat("the dark text on the dark photo is flagged") { controller.flagged("s0-dim") }
+
+            photo(0xF8F8F8)
+            // The new file is there, but this check still draws the old photo.
+            controller.lintSlideNow(0, listOf("dark"))
+            val reloader = DocumentAssetReloader({ store.document }, folder.toString()) { true }
+            repeat(2) { reloader.check() }
+
+            awaitThat("the dark text on the reloaded bright photo is no longer flagged") { !controller.flagged("s0-dim") }
+        } finally {
+            follow.cancelAndJoin()
+            controller.close()
+            folder.toFile().deleteRecursively()
+        }
+        Unit
     }
 
     @Test
