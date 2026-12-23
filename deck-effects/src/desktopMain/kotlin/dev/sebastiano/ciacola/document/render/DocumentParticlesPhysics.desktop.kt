@@ -9,13 +9,10 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.isSpecified
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import dev.sebastiano.ciacola.core.fonts.DeckFontResolver
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -23,7 +20,6 @@ import dev.sebastiano.ciacola.document.PhysicsBodySpec
 import dev.sebastiano.ciacola.sim.BodyShape
 import dev.sebastiano.ciacola.sim.RigidState
 import dev.sebastiano.ciacola.text.v2.SkiaTypefaceCache
-import kotlin.math.ceil
 import org.jetbrains.skia.Font
 import org.jetbrains.skia.FontHinting
 import org.jetbrains.skia.Paint
@@ -43,37 +39,21 @@ internal actual fun physicsTextPieces(
     val targetId = spec.text ?: return null
     val resolver = fontFamilyResolver as? FontFamily.Resolver ?: return null
     val textNode = findSlideNode(ctx.slide.nodes, targetId) ?: return null
-    val payload = textNode.text ?: return null
-    val frame = textNode.frame
-    // Measure in slide units: one unit per pixel at density 1, as the goal-field targets do.
-    val density = Density(1f, 1f)
-    val padding = payload.surface?.padding
-    val maxWidth = textContentMaxWidth(textNode, ctx)
-    val layout = measureDocumentTextLayoutForAudit(
-        payload = payload,
-        document = ctx.document,
-        theme = ctx.theme,
-        colorResolver = ctx.colorResolver,
-        fontResolver = ctx.fontResolverHandle as? DeckFontResolver,
-        density = density,
-        measurer = TextMeasurer(resolver, density, LayoutDirection.Ltr, cacheSize = 0),
-        maxWidthPx = ceil(maxWidth).toInt(),
-        // An explicit width is also the layout's minimum on stage, which places aligned lines.
-        minWidthPx = if (frame?.w != null) ceil(maxWidth).toInt() else 0,
-    )
+    val placed = placedTextLayout(textNode, ctx, resolver) ?: return null
+    val layout = placed.layout
     // Both positions in slide coordinates, as the goal-field targets do.
-    val (textX, textY) = slideOrigin(ctx.slide.nodes, targetId) ?: ((frame?.x ?: 0.0) to (frame?.y ?: 0.0))
+    val (textX, textY) = slideOrigin(ctx.slide.nodes, targetId) ?: ((textNode.frame?.x ?: 0.0) to (textNode.frame?.y ?: 0.0))
     val (systemX, systemY) = slideOrigin(ctx.slide.nodes, particlesNode.id)
         ?: ((particlesNode.frame?.x ?: 0.0) to (particlesNode.frame?.y ?: 0.0))
-    val offsetX = (textX + (padding?.left ?: 0.0) - systemX).toFloat()
-    val offsetY = (textY + (padding?.top ?: 0.0) - systemY).toFloat()
+    val offsetX = (textX + placed.left - systemX).toFloat()
+    val offsetY = (textY + placed.top - systemY).toFloat()
     val fallback = ctx.colorResolver.resolve("text", Color.White).toArgb()
     val boxes = ArrayList<Float>()
     val outlines = ArrayList<Any>()
     val colors = ArrayList<Int>()
     val fontResolver = ctx.fontResolverHandle as? DeckFontResolver
-    // The crop is authored in the text node's units; the layout starts inside its padding.
-    val crop = spec.crop?.let { cropRect(it, padding?.left ?: 0.0, padding?.top ?: 0.0) }
+    // The crop is authored in the text node's units; the layout starts at its own place inside it.
+    val crop = spec.crop?.let { cropRect(it, placed.left, placed.top) }
     for (range in pieceRanges(layout, spec.by ?: "character")) {
         val uncropped = glyphOutline(layout, range, fontResolver)
             ?: layout.getPathForRange(range.first, range.last + 1).asSkiaPath()

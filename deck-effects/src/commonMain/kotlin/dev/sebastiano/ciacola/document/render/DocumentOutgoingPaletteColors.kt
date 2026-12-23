@@ -29,10 +29,14 @@ internal fun List<MatchedPair>.withOutgoingPalette(
     return map { it.copy(fromNode = colors.node(it.fromNode)) }
 }
 
-/** This context for a child that exists only on [fromSlide]: it keeps the palette of that slide. */
+/**
+ * This context for a child that exists only on [fromSlide]: it keeps the palette of that slide, and
+ * the nodes of that slide that travel by themselves stay out of it.
+ */
 internal fun DocumentNodeRenderContext.forOutgoingChild(fromSlide: SlideSpec): DocumentNodeRenderContext {
     val base = copy(
         slide = fromSlide,
+        suppressedNodeIds = outgoingSuppressedNodeIds,
         resolveNodeAtBeat = JsonMergePatch::resolveNodeAtBeat,
         resolveNodeAfterBuild = JsonMergePatch::resolveNodeAfterBuild,
     )

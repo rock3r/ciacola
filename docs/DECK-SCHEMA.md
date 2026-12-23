@@ -567,8 +567,8 @@ either direction, the copies show the earlier beat's `repeat`. Moving forward, t
 when the later beat settles. Stepping back, they show the earlier beat's state as soon as the step
 starts.
 
-Known limits: a node that travels in a Magic Move draws its copies before and after the move, but
-the travelling overlay does not draw them during it.
+During a Magic Move the copies keep drawing, also for a node inside a container. Copies that both
+slides have blend from one slide's `repeat` to the other's, and copies that only one slide has fade.
 
 Lint: `REPEAT_UNKNOWN_LAYOUT`, `REPEAT_BAD_RANGE` (a negative `count`, `columns` or `rows` below 1,
 a scale at or below 0, an opacity outside `0..1`, or a value that is not finite) and

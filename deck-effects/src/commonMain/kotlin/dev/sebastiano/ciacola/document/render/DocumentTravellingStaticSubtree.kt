@@ -605,7 +605,7 @@ private fun staticOverlayNodeModifier(
     val sy = (node.scale?.scaleY ?: 1.0).toFloat()
     val alpha = node.opacity.toFloat().coerceIn(0f, 1f)
     if (tx != 0f || ty != 0f || rot != 0f || sx != 1f || sy != 1f || alpha < 0.9999f) {
-        val holdsParticles = alpha < 0.9999f && containsParticles(node)
+        val holdsParticles = alpha < 0.9999f && (containsParticles(node) || containsRepeater(node))
         val origin = node.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
         val overflow = if (alpha < 0.9999f) NodeVisualOverflow.of(node) else NodeVisualOverflow.None
         mod = mod.graphicsLayer {
@@ -615,10 +615,15 @@ private fun staticOverlayNodeModifier(
             scaleX = sx
             scaleY = sy
             transformOrigin = origin
-            // A node that is or holds a particles system fades without cutting them to its frame.
+            // A node that is or holds a particles system or repeat copies fades without cutting them to its frame.
             this.alpha = if (holdsParticles) 1f else alpha
             overflow.applyTo(this)
         }.unboundedFade(holdsParticles) { alpha }
+    }
+    // The node keeps the copies of the beat it rests on. A travelling node's own overlay draws its
+    // copies, and only an empty box is left here.
+    if (node.kind != NodeKind.Loupe && node.repeat != null && node.id !in ctx.suppressedNodeIds) {
+        mod = mod.documentRepeat(node.repeat, ctx.colorResolver) { null }
     }
     return mod
 }
