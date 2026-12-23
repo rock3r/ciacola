@@ -195,7 +195,7 @@ internal object DeckAgentCliLint {
             emptyList()
         }
 
-        val playbackProfile: PlaybackProfileResult? = if (request.playbackCheck && request.insightsLevel != InsightsLevel.Off) {
+        val playbackProfile: PlaybackProfileResult? = if (request.playbackCheck) {
             runCatching {
                 val activeThemeForPlayback = themeNames.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(doc)
                 DeckPlaybackPerformanceCli.profileDeckPlayback(

@@ -22,6 +22,15 @@ object DeckCli {
     /** Set by the staged argument file: the repository decks folder, which format and verify always use. */
     private const val DEFAULT_DECKS_DIR_PROPERTY = "ciacola.cli.defaultDecksDir"
 
+    /** Options whose value is a path, or can be one: a deck is an id or a file, a font a family or a file. */
+    private val pathFlags = setOf(
+        "--out", "--dir", "--deck", "--storyboard-dir", "--style-guide", "--import", "--capture-request",
+        "--display", "--body", "--code",
+    )
+
+    /** Options that take a text, or `@` and the path of a file with the text. */
+    private val textOrFileFlags = setOf("--before", "--after")
+
     @JvmStatic
     fun main(args: Array<String>) {
         val code = run(args)
@@ -117,12 +126,33 @@ object DeckCli {
     }
 
     internal fun resolve(step: List<String>): Invocation {
-        val invocation = resolveStep(step)
+        val invocation = expandHome(resolveStep(step))
         repeatedFlag(invocation.args)?.let { flag ->
             throw IllegalArgumentException("$flag is given more than once. Give it once.")
         }
         return invocation
     }
+
+    /**
+     * Replaces a leading `~` with the home folder in every option that takes a path. The shell leaves
+     * it alone in `--out=~/x`, and the tools would then use a folder that is really called `~`.
+     */
+    private fun expandHome(invocation: Invocation): Invocation = invocation.copy(
+        args = invocation.args.map { arg ->
+            val flag = arg.substringBefore('=')
+            val value = arg.substringAfter('=', "")
+            when {
+                '=' !in arg -> arg
+                flag in pathFlags -> "$flag=${homePath(value)}"
+                flag in textOrFileFlags && value.startsWith("@") -> "$flag=@${homePath(value.drop(1))}"
+                else -> arg
+            }
+        },
+        systemProperties = invocation.systemProperties.mapValues { homePath(it.value) },
+    )
+
+    private fun homePath(path: String): String =
+        if (path == "~" || path.startsWith("~/")) System.getProperty("user.home") + path.drop(1) else path
 
     private fun resolveStep(step: List<String>): Invocation {
         val name = step.first()

@@ -402,6 +402,9 @@ object DeckAgentCli {
         if ((styleGuideImportArg != null || styleGuideSelectArg != null) && resolvedMode != CliMode.StyleGuides) {
             error("--import and --select only work with --style-guides")
         }
+        if (playbackCheck && insightsLevel == InsightsLevel.Off) {
+            error("--playback-check does not run with --insights=off. Use --insights=structure, or drop one of the two.")
+        }
         if (resolvedMode == CliMode.VerifyRewrite) {
             if (beforeText == null) error("Missing --before=<text|@file> for --verify-rewrite")
             if (afterText == null) error("Missing --after=<text|@file> for --verify-rewrite")

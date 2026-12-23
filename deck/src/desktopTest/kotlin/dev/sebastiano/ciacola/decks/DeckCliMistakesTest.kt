@@ -119,6 +119,14 @@ class DeckCliMistakesTest {
     }
 
     @Test
+    fun `a playback check with insights off is refused, because it would not run`() {
+        val result = cli("lint", "--deck=foundation", "--playback-check", "--insights=off")
+        assertEquals(1, result.code, result.out)
+        assertEquals("", result.out)
+        assertTrue("--playback-check does not run with --insights=off" in result.err, result.err)
+    }
+
+    @Test
     fun `usage goes to stderr after an error and to stdout when asked for`() {
         val mistake = cli("lint", "--deck=foundation", "--json", "--no-such-flag")
         assertEquals(1, mistake.code)
