@@ -494,15 +494,14 @@ object DeckDocumentCodec {
                 }
             }
 
-            node.image?.let { img ->
-                hasImageRefs = true
-                if (assetExists != null) {
-                    for (src in node.imageStates().mapNotNull { it.image?.src }.distinct()) {
-                        if (!assetExists(src)) issues += lintError("MISSING_ASSET", addr, "Image asset '$src' not found.")
-                    }
+            val imageSources = node.imageSources()
+            if (imageSources.isNotEmpty()) hasImageRefs = true
+            if (assetExists != null) {
+                for (src in imageSources) {
+                    if (!assetExists(src)) issues += lintError("MISSING_ASSET", addr, "Image asset '$src' not found.")
                 }
-                validateImagePlaybackFields(img, addr, issues)
             }
+            node.image?.let { img -> validateImagePlaybackFields(img, addr, issues) }
 
             node.specimen?.let { spec ->
                 validateSpecimenNode(spec, slide, addr, specimens, issues)
