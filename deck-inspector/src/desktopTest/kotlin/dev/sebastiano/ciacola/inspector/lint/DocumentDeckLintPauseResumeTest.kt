@@ -35,7 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 
 @OptIn(ExperimentalTestApi::class)
 class DocumentDeckLintPauseResumeTest {
@@ -73,6 +72,28 @@ class DocumentDeckLintPauseResumeTest {
             )
         },
     )
+
+    /**
+     * Starts a full-deck check and returns once its first slide is done. The check runs off this thread, so
+     * without a hold it can finish the whole deck before the test pauses it. It goes on when the returned
+     * function is called.
+     */
+    private suspend fun DocumentDeckLintController.startAuditHeldAfterFirstSlide(scope: CoroutineScope): () -> Unit {
+        val slideDone = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fullDeckCheckProgressHook = {
+            if (slideDone.count > 0L) {
+                slideDone.countDown()
+                release.await(10, TimeUnit.SECONDS)
+            }
+        }
+        startFullDeckAudit(scope = scope, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
+        withContext(Dispatchers.IO) { assertTrue(slideDone.await(10, TimeUnit.SECONDS)) }
+        return {
+            release.countDown()
+            fullDeckCheckProgressHook = null
+        }
+    }
 
     @Test
     fun pauseDuringInFlightAuditCancelsWithoutErrorAndResumesUsingCache() = runBlocking {
@@ -174,15 +195,11 @@ class DocumentDeckLintPauseResumeTest {
         val store = DeckDocumentStore(syntheticDeck(slideCount = 6), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store)
         try {
-            controller.startFullDeckAudit(scope = this, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
-            var steps = 0
-            while (controller.auditedSlides < 1 && controller.isAuditing && steps < 100) {
-                yield()
-                steps++
-            }
+            val letCheckContinue = controller.startAuditHeldAfterFirstSlide(this)
             assertTrue(controller.isAuditing)
 
             controller.pauseForPresenting()
+            letCheckContinue()
             assertTrue(controller.hasPausedAudit)
 
             controller.cancelAudit()
@@ -233,13 +250,9 @@ class DocumentDeckLintPauseResumeTest {
     fun closeClearsPendingResumeAndBlocksSubsequentRuns() = runBlocking {
         val store = DeckDocumentStore(syntheticDeck(slideCount = 6), initialLoad = DeckLoadState.Loaded)
         val controller = DocumentDeckLintController(store)
-        controller.startFullDeckAudit(scope = this, themeNames = listOf("dark"), sliceBudgetMs = 0.0)
-        var steps = 0
-        while (controller.auditedSlides < 1 && controller.isAuditing && steps < 100) {
-            yield()
-            steps++
-        }
+        val letCheckContinue = controller.startAuditHeldAfterFirstSlide(this)
         controller.pauseForPresenting()
+        letCheckContinue()
         assertTrue(controller.hasPausedAudit)
 
         controller.close()
