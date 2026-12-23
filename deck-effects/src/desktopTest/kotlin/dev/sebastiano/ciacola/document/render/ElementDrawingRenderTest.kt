@@ -122,6 +122,26 @@ class ElementDrawingRenderTest {
     }
 
     @Test
+    fun `a tint colours an SVG image like a raster image`() {
+        val root = Files.createTempDirectory("svg-tint").toFile()
+        try {
+            val assets = File(root, "element-drawing.assets").apply { mkdirs() }
+            assets.resolve("green.svg").writeText(
+                """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#00FF00"/></svg>""",
+            )
+            val green = BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB)
+            for (y in 0 until 64) for (x in 0 until 64) green.setRGB(x, y, Color.GREEN.rgb)
+            ImageIO.write(green, "png", assets.resolve("green.png"))
+            for (src in listOf("green.png", "green.svg")) {
+                val frame = renderImageFill(root, ImageFillSpec(src, tint = "#0000FF"))
+                assertEquals("blue", frame.nameAt(150, 110), src)
+            }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `an SVG whose size is not its view box size fills its frame once`() {
         val root = Files.createTempDirectory("svg-size").toFile()
         try {

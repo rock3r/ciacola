@@ -43,8 +43,10 @@ class EaselOverviewStripBadgeCallsTest {
             calls.getOrPut(index) { AtomicInteger() }.incrementAndGet()
             if (index == 0) "Reprise" else null
         }
+        lateinit var story: Animatic
         setContent {
             val animatic = rememberAnimatic(storyboard = { deck })
+            story = animatic
             CompositionLocalProvider(LocalOverviewSlideBadgeProvider provides provider) {
                 Box(Modifier.size(1400.dp, 700.dp)) {
                     EaselOverview(animatic) { Easel(animatic) }
@@ -56,6 +58,7 @@ class EaselOverviewStripBadgeCallsTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         onNodeWithTag("easel-overview-strip-item-0-3", useUnmergedTree = true).assertExists()
+        assertTrue(calls.getValue(0).get() > 0, "the strip shows the badge of the host")
         calls.clear()
 
         // Step through the builds of slide 1: each step moves the current build of that column.
@@ -65,11 +68,12 @@ class EaselOverviewStripBadgeCallsTest {
             waitForIdle()
         }
 
+        assertEquals(Storyboard.Index(0, 3), story.currentIndex)
         val slide1Calls = calls[0]?.get() ?: 0
         println("Strip badge provider calls for slide 1 over 3 build steps: $slide1Calls")
         // Asked per build item, the strip made 68 lookups here: every item asked again on each frame of
         // its border color animation. Asked per column, it makes at most one per build step.
-        assertTrue(slide1Calls in 1..3, "expected at most one badge lookup per build step, got $slide1Calls")
+        assertTrue(slide1Calls <= 3, "expected at most one badge lookup per build step, got $slide1Calls")
     }
 
     @Test

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -173,6 +174,12 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
     }
 }
 
+/**
+ * The beat the overview opens on: the one a running advance is heading for, because opening the overview
+ * ends that advance and the press must not be lost. A story that a scrub moved stays on its beat.
+ */
+private fun Animatic.overviewOpeningIndex(): Storyboard.Index = if (lastMoveWasAdvance) targetIndex else currentIndex
+
 @Composable
 fun rememberOverviewVisibility(initiallyVisible: Boolean = false): OverviewVisibility =
     remember { OverviewVisibility(initiallyVisible) }
@@ -215,9 +222,21 @@ fun EaselOverview(
     // so Enter never jumps back to a stale selection. The overview's own selection changes move the
     // animatic to the same index, so this converges instead of looping.
     LaunchedEffect(animatic, overviewState, visibility) {
-        snapshotFlow { animatic.currentIndex to visibility.isVisible }.collect { (index, _) ->
+        var wasVisible = false
+        snapshotFlow { animatic.currentIndex to visibility.isVisible }.collect { (index, isVisible) ->
+            val selected = if (isVisible && !wasVisible) animatic.overviewOpeningIndex() else index
+            wasVisible = isVisible
             if (storyboard.indices.isNotEmpty()) {
-                overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, index))
+                overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, selected))
+            }
+        }
+    }
+    // The open overview moves the story to its selection at once, which can be before the effect above
+    // runs, so the selection is set in the same composition that opens it.
+    remember(overviewState, overviewVisible) {
+        if (overviewVisible && storyboard.indices.isNotEmpty()) {
+            Snapshot.withoutReadObservation {
+                overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, animatic.overviewOpeningIndex()))
             }
         }
     }
@@ -232,7 +251,7 @@ fun EaselOverview(
             // A held Esc that just closed the overview must not reopen it.
             if (visibility.escapePressHeld) return true
             visibility.escapePressHeld = true
-            overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, animatic.currentIndex))
+            overviewState.jumpToIndex(clampStoryboardIndex(storyboard.indices, animatic.overviewOpeningIndex()))
             visibility.open()
             return true
         }

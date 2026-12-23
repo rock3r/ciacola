@@ -380,7 +380,8 @@ private data class IssuesPanelModel(val groups: List<LintGroupModel>, val hidden
 
 private fun DocumentDeckLintController.issuesPanelModel(showHidden: Boolean): IssuesPanelModel {
     val hidden = hiddenIssues
-    val filter = severityFilter
+    // The toolbar shows no filter when every finding is hidden, so an old choice must not hide them again.
+    val filter = if (issues.isEmpty()) LintSeverityFilter.All else severityFilter
     val shownHidden = if (showHidden) hidden.filter { filter.accepts(it.severity) } else emptyList()
     val filtered = filteredIssues
     val listed = if (shownHidden.isEmpty()) filtered else (filtered + shownHidden).sortedWith(LintIssueOrder)

@@ -217,7 +217,7 @@ class DocumentDeckLintEngine(
         val staticIssues = staticDeckIssues(document, assetExistsFn, deckDir, onlySlideId = slide.id)
         for (docIssue in staticIssues) {
             // Deck-wide findings (an undeclared theme font) affect every slide, so a slide check lists them too.
-            if (docIssue.address.contains(slide.id) || docIssue.isDeckWide()) {
+            if (docIssue.slideIndexIn(document) == slideIndex || docIssue.isDeckWide()) {
                 val mapped = mapDocumentIssue(docIssue, document, defaultSlideIndex = slideIndex)
                 allIssues.putIfAbsent(mapped.id, mapped)
             }
@@ -228,7 +228,7 @@ class DocumentDeckLintEngine(
         DocumentConnectorLint.collect(slide, slideIndex, allIssues)
         collectCrossSlideIssuesForNeighbor(document, slideIndex, allIssues)
         for (ext in externalEditWarnings) {
-            if (ext.address.contains(slide.id)) {
+            if (ext.slideIndexIn(document) == slideIndex) {
                 val mapped = mapDocumentIssue(ext, document, defaultSlideIndex = slideIndex, source = DocumentLintSource.Provenance)
                 allIssues.putIfAbsent(mapped.id, mapped)
             }
