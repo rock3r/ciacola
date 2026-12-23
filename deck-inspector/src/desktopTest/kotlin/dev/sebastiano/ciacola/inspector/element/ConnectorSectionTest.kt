@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -26,6 +27,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.HeadStyle
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LineHeads
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
@@ -35,6 +37,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -155,5 +158,28 @@ class ConnectorSectionTest {
         runOnIdle { c.selectNodes(setOf("link", "a"), primaryId = "a") }
         waitForIdle()
         onNodeWithTag("ciacola-doc-inspector-frame-section").assertExists()
+    }
+
+    @Test
+    fun aWidthForAllBuildsSkipsTheBuildsWithoutAStroke() = runComposeUiTest {
+        val nodes = setup().first.document.slides.single().nodes
+        val doc = DeckDocument(id = "connector-builds", slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec()), nodes = nodes)))
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 1)
+        c.selectNode("link2")
+        // Only build 1 gives this connector a stroke of its own.
+        c.editAllBuilds = false
+        c.setConnectorField(listOf("stroke", "color"), JsonPrimitive("#FF0000"), "Edit connector stroke")
+        c.editAllBuilds = true
+        show(c)
+        val width = onNodeWithTag("ciacola-scrub-input-ciacola-doc-connector-width", useUnmergedTree = true)
+        width.performClick()
+        width.performTextReplacement("9")
+        width.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        val link = store.document.slides.single().nodes.first { it.id == "link2" }
+        assertEquals(StrokeSpec(color = "#FF0000", width = 9.0), JsonMergePatch.resolveNodeAtBeat(link, 1).connector?.stroke)
+        assertEquals(null, link.connector?.stroke, "the base keeps the default line")
     }
 }

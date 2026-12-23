@@ -669,6 +669,7 @@ fun DocumentStageDirectEditOverlay(
                     overlaySizePx = chromeSizePx,
                     nodeRect = { nodeStageRect(it, chromePxScale) },
                     layoutRect = { nodeStageBounds(it) },
+                    drawnFrame = { nodeDrawnBounds(it) },
                     drawnRect = { n, layout -> nodeDrawnBounds(n, layout) },
                     transformedRect = { n, layout -> nodeDrawnBounds(n, layout, clipToContent = false) },
                     turnedQuad = { n, layout -> nodeTurnedQuad(n, layout) },
@@ -805,6 +806,8 @@ private fun StageSelectionChrome(
     overlaySizePx: IntSize,
     nodeRect: (NodeSpec) -> Rect?,
     layoutRect: (NodeSpec) -> Rect?,
+    /** Where a node draws, without the least size that [nodeRect] gives a thin node. */
+    drawnFrame: (NodeSpec) -> Rect?,
     drawnRect: (NodeSpec, Rect) -> Rect?,
     /** [drawnRect] without the content clip: the linear layout-to-drawn map the handle drag inverts. */
     transformedRect: (NodeSpec, Rect) -> Rect? = drawnRect,
@@ -956,6 +959,7 @@ private fun StageSelectionChrome(
                 },
             rotateState = rotateState,
             turnedFrame = singleTurned,
+            drawnFrame = singleNode?.let(drawnFrame),
         )
         resolvedNodes.firstOrNull { it.id == single }?.let { LoupeAnchorHandle(controller, it, safeScale, nodeRect) }
     }

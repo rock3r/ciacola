@@ -56,7 +56,7 @@ private fun ImagePayload.mayBeClip(): Boolean = src.endsWith(".gif", ignoreCase 
 
 /**
  * Writes one field of the `image` payload at the current build, in one undo step: to [nodeId] only,
- * or to every selected image when it is `null`.
+ * or to every selected image when it is `null`. [at] replaces the image, slide and build.
  */
 internal fun DocumentElementInspectorController.setImageField(
     field: String,
@@ -64,7 +64,14 @@ internal fun DocumentElementInspectorController.setImageField(
     label: String,
     nodeId: String? = null,
     useActiveGesture: Boolean = false,
-): Boolean = applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("image", field), value), nodeId = nodeId, useActiveGesture = useActiveGesture)
+    at: NodeEditTarget? = null,
+): Boolean = applyPatchAtCurrentBeat(
+    label = label,
+    patch = JsonMergePatch.nestedPatch(listOf("image", field), value),
+    nodeId = nodeId,
+    useActiveGesture = useActiveGesture,
+    at = at,
+)
 
 /**
  * The **Image** section (#154): the file, the fit and the tint, and for a GIF or WebP the clip's
@@ -85,8 +92,9 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
             )
         }
         InspectorLabeledRow("File") {
-            // Keyed by image: selecting another one disposes this field, which saves to its own image.
-            key(node.id) { ImageSourceField(controller, node.id, image, enabled = single, modifier = Modifier.weight(1f)) }
+            // Keyed by image and build: leaving either disposes this field, which saves where it was typed.
+            val target = controller.nodeEditTarget(listOf(node.id))
+            if (target != null) key(target) { ImageSourceField(controller, target, image, enabled = single, modifier = Modifier.weight(1f)) }
         }
         InspectorLabeledRow("Fit") {
             val current = image.fit ?: "contain"
@@ -127,14 +135,14 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
 @Composable
 private fun ImageSourceField(
     controller: DocumentElementInspectorController,
-    nodeId: String,
+    target: NodeEditTarget,
     image: ImagePayload,
     enabled: Boolean,
     modifier: Modifier,
 ) {
     val edit = rememberElementTextEdit(image.src) { text ->
         val src = text.trim()
-        src.isNotEmpty() && (src == image.src || controller.setImageField("src", JsonPrimitive(src), "Edit image file", nodeId))
+        src.isNotEmpty() && (src == image.src || controller.setImageField("src", JsonPrimitive(src), "Edit image file", at = target))
     }
     TextField(
         state = edit.state,

@@ -18,13 +18,21 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.jetbrains.jewel.ui.component.CheckboxRow
 import org.jetbrains.jewel.ui.component.Text
 
-/** Writes `table.<field>` at the active beat; `null` removes it, so the default applies. */
-internal fun DocumentElementInspectorController.setTableField(field: String, value: JsonElement?, inGesture: Boolean = false): Boolean =
-    applyPatchAtCurrentBeat(
-        label = "Edit table ${InspectorDisplayNames.fieldWords(field)}",
-        patch = JsonMergePatch.nestedPatch(listOf("table", field), value ?: JsonNull),
-        useActiveGesture = inGesture,
-    )
+/**
+ * Writes `table.<field>` at the active beat, or at [target]; `null` removes it, so the default
+ * applies.
+ */
+internal fun DocumentElementInspectorController.setTableField(
+    field: String,
+    value: JsonElement?,
+    inGesture: Boolean = false,
+    target: NodeEditTarget? = null,
+): Boolean = applyPatchAtCurrentBeat(
+    label = "Edit table ${InspectorDisplayNames.fieldWords(field)}",
+    patch = JsonMergePatch.nestedPatch(listOf("table", field), value ?: JsonNull),
+    useActiveGesture = inGesture,
+    at = target,
+)
 
 /**
  * `Table` section of the Design inspector for a table node: its size, its header rows and columns
@@ -64,14 +72,17 @@ internal fun DocumentTableSection(controller: DocumentElementInspectorController
 
 @Composable
 private fun TableCount(controller: DocumentElementInspectorController, label: String, accessibleName: String, field: String, value: Int, max: Int) {
+    // The tables selected now, on this build: a typed count is saved here even if either changes first.
+    val target = controller.nodeEditTarget(controller.targetsFor(null))
     InspectorNumberField(
         value = value.coerceIn(0, max),
-        onValueChange = { v, inGesture -> controller.setTableField(field, JsonPrimitive(v.coerceIn(0, max)), inGesture) },
+        onValueChange = { v, inGesture -> controller.setTableField(field, JsonPrimitive(v.coerceIn(0, max)), inGesture, target) },
         tag = "ciacola-table-$field",
         label = label,
         accessibleName = accessibleName,
         step = 1,
         range = 0..max,
+        editTarget = target,
         enabled = LocalInspectorEnabled.current,
         onBeginGesture = { controller.beginGesture("Edit table ${InspectorDisplayNames.fieldWords(field)}") },
         onCommitGesture = { controller.commitGesture() },

@@ -55,6 +55,23 @@ internal class ElementTextEdit(val state: TextFieldState, private val save: (Str
         if (!invalid) saved = text
     }
 
+    /**
+     * The document now holds [text] (an undo, a reload, another edit). A field with nothing typed
+     * since it last matched the document follows it, even while it has the focus. Otherwise leaving
+     * the field would write the old text back.
+     */
+    internal fun documentChanged(text: String) {
+        if (text == documentText) return
+        val shown = state.text.toString()
+        val untouched = shown == documentText || shown == saved
+        documentText = text
+        saved = text
+        if (untouched) {
+            if (shown != text) state.setTextAndPlaceCursorAtEnd(text)
+            invalid = false
+        }
+    }
+
     /** Puts the document's text back. */
     fun revert() {
         state.setTextAndPlaceCursorAtEnd(documentText)
@@ -74,9 +91,8 @@ internal class ElementTextEdit(val state: TextFieldState, private val save: (Str
 internal fun rememberElementTextEdit(documentText: String, save: (String) -> Boolean): ElementTextEdit {
     val latestSave by rememberUpdatedState(save)
     val edit = remember { ElementTextEdit(TextFieldState(documentText)) { latestSave(it) } }
-    SideEffect { edit.documentText = documentText }
-    LaunchedEffect(documentText) { edit.saved = documentText }
-    // Follow the document (undo, another build) unless the author is typing.
+    SideEffect { edit.documentChanged(documentText) }
+    // Once the author leaves the field, it shows the document's text again.
     LaunchedEffect(documentText, edit.focused) {
         if (!edit.focused && edit.state.text.toString() != documentText) {
             edit.state.setTextAndPlaceCursorAtEnd(documentText)

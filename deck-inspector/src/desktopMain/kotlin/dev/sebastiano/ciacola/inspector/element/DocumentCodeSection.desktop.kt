@@ -28,7 +28,6 @@ import dev.sebastiano.ciacola.ui.InspectorTokens
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import dev.sebastiano.ciacola.ui.inspectorBodyStyle
 import dev.sebastiano.ciacola.ui.shortcut.saveEditShortcut
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -43,17 +42,20 @@ import org.jetbrains.jewel.foundation.shortcut.JewelKeyStroke
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 
+/** The highest line number the Highlight field takes: a longer range would only fill the memory. */
+private const val MAX_HIGHLIGHT_LINE = 100_000
+
 /**
  * Reads `1, 3-5` as lines 1, 3, 4 and 5 (sorted, no repeats); `null` for anything that is not a
- * list of positive line numbers and ascending ranges.
+ * list of line numbers from 1 to [MAX_HIGHLIGHT_LINE] and ascending ranges.
  */
 internal fun parseHighlightLines(text: String): List<Int>? {
     val lines = sortedSetOf<Int>()
     for (part in text.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
-        val bounds = part.split('-').map { it.trim().toIntOrNull() ?: return null }
+        val bounds = part.split('-').map { it.trim().toIntOrNull()?.takeIf { line -> line in 1..MAX_HIGHLIGHT_LINE } ?: return null }
         when (bounds.size) {
-            1 -> lines += bounds[0].takeIf { it > 0 } ?: return null
-            2 -> if (bounds[0] in 1..bounds[1]) lines += bounds[0]..bounds[1] else return null
+            1 -> lines += bounds[0]
+            2 -> if (bounds[0] <= bounds[1]) lines += bounds[0]..bounds[1] else return null
             else -> return null
         }
     }
@@ -100,10 +102,15 @@ private val CodeFits = listOf("default" to "Default", "fillWidth" to "Fill width
 
 /**
  * Writes one field of the `code` payload at the current build, in one undo step: to [nodeId] only,
- * or to every selected block when it is `null`.
+ * or to every selected block when it is `null`. [at] replaces the block, slide and build.
  */
-internal fun DocumentElementInspectorController.setCodeField(field: String, value: JsonElement, label: String, nodeId: String? = null): Boolean =
-    applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("code", field), value), nodeId = nodeId)
+internal fun DocumentElementInspectorController.setCodeField(
+    field: String,
+    value: JsonElement,
+    label: String,
+    nodeId: String? = null,
+    at: NodeEditTarget? = null,
+): Boolean = applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("code", field), value), nodeId = nodeId, at = at)
 
 /**
  * The **Code** section (#154): the source (the stage edits only text in place, so code is edited
@@ -118,6 +125,7 @@ internal fun DocumentElementInspectorController.setCodeField(field: String, valu
 internal fun DocumentCodeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val code = node.code ?: return
     val single = controller.selectedNodeIds.size <= 1
+    val target = controller.nodeEditTarget(listOf(node.id)) ?: return
     InspectorSection(title = "Code", testTag = "ciacola-doc-inspector-code-section") {
         if (!single) {
             InlineInformationBanner(
@@ -125,8 +133,8 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
                 modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-code-single-notice"),
             )
         }
-        // Keyed by block: selecting another one disposes this editor, which saves to its own block.
-        key(node.id) { CodeSourceEditor(controller, node.id, code, enabled = single) }
+        // Keyed by block and build: leaving either disposes this editor, which saves where it was typed.
+        key(target) { CodeSourceEditor(controller, target, code, enabled = single) }
         InspectorLabeledRow("Language") {
             val current = code.language?.let(SyntaxLanguage::fromNameOrAlias)
             InspectorMenuComboBox(
@@ -168,15 +176,15 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
             text = "Text size comes from the theme's Code type role (Code Compact when Fit is Compact).",
             modifier = Modifier.fillMaxWidth().testTag("ciacola-doc-code-size-notice"),
         )
-        InspectorLabeledRow("Highlight") { key(node.id) { HighlightLinesField(controller, node.id, code, enabled = single, Modifier.weight(1f)) } }
+        InspectorLabeledRow("Highlight") { key(target) { HighlightLinesField(controller, target, code, enabled = single, Modifier.weight(1f)) } }
     }
 }
 
 /** The source in a monospace area: Cmd/Ctrl+Enter or leaving commits it in one undo step, Esc reverts. */
 @Composable
-private fun CodeSourceEditor(controller: DocumentElementInspectorController, nodeId: String, code: CodePayload, enabled: Boolean) {
-    // Only this block: the selection may have grown or moved by the time the field is left.
-    val edit = rememberElementTextEdit(code.value) { text -> controller.setCodeField("value", JsonPrimitive(text), "Edit code", nodeId) }
+private fun CodeSourceEditor(controller: DocumentElementInspectorController, target: NodeEditTarget, code: CodePayload, enabled: Boolean) {
+    // Only this block on this build: either may have changed by the time the field is left.
+    val edit = rememberElementTextEdit(code.value) { text -> controller.setCodeSource(text, target) }
     TextArea(
         state = edit.state,
         readOnly = edit.readOnly,
@@ -204,7 +212,7 @@ private fun CodeSourceEditor(controller: DocumentElementInspectorController, nod
 @Composable
 private fun HighlightLinesField(
     controller: DocumentElementInspectorController,
-    nodeId: String,
+    target: NodeEditTarget,
     code: CodePayload,
     enabled: Boolean,
     modifier: Modifier,
@@ -212,8 +220,7 @@ private fun HighlightLinesField(
     val edit = rememberElementTextEdit(formatHighlightLines(code.highlightLines.map { it + 1 })) { text ->
         val lines = parseHighlightLines(text)?.map { it - 1 } ?: return@rememberElementTextEdit false
         if (lines != code.highlightLines) {
-            val value = if (lines.isEmpty()) JsonNull else JsonArray(lines.map(::JsonPrimitive))
-            controller.setCodeField("highlightLines", value, "Edit highlighted lines", nodeId)
+            controller.setCodeField("highlightLines", highlightLinesJson(lines), "Edit highlighted lines", at = target)
         }
         true
     }

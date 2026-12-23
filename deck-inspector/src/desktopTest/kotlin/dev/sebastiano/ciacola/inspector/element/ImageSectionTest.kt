@@ -18,11 +18,13 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.ImagePayload
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -33,13 +35,14 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class ImageSectionTest {
 
-    private fun setup(select: String = "photo"): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+    private fun setup(select: String = "photo", beats: Int = 1): Pair<DeckDocumentStore, DocumentElementInspectorController> {
         val doc = DeckDocument(
             id = "image-doc",
             title = "Images",
             slides = listOf(
                 SlideSpec(
                     id = "s1",
+                    beats = List(beats) { BeatSpec() },
                     nodes = listOf(
                         NodeSpec(id = "photo", frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 300.0), image = ImagePayload(src = "chris.png", fit = "contain")),
                         NodeSpec(id = "logo", frame = FrameSpec(x = 500.0, y = 0.0, w = 200.0, h = 200.0), image = ImagePayload(src = "logo.svg")),
@@ -137,5 +140,21 @@ class ImageSectionTest {
         runOnIdle { c.selectNode("photo") }
         waitForIdle()
         onNodeWithTag("ciacola-doc-image-loop", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aFileTypedOnOneBuildStaysOnThatBuildWhenTheBuildChanges() = runComposeUiTest {
+        val (store, c) = setup(beats = 2)
+        c.selectLocation("s1", 1)
+        c.editAllBuilds = false
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-image-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("later.png")
+        runOnIdle { c.selectLocation("s1", 0) }
+        waitForIdle()
+        val photo = store.document.slides.single().nodes.first { it.id == "photo" }
+        assertEquals("later.png", JsonMergePatch.resolveNodeAtBeat(photo, 1).image?.src)
+        assertEquals("chris.png", photo.image?.src, "the build shown after keeps its file")
     }
 }

@@ -205,7 +205,7 @@ internal fun withStrokeEdit(
 }
 
 /** The base (beat 0) and every beat on which a build changes [node]. */
-private fun buildBeats(node: NodeSpec): List<Int> =
+internal fun buildBeats(node: NodeSpec): List<Int> =
     (listOf(0) + node.builds.filterIsInstance<Build.Change>().map { it.beat }).distinct().sorted()
 
 /** A stroke merge patch with only the fields that differ between [current] and [want]. */
