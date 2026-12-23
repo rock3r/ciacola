@@ -290,6 +290,12 @@ class PresenterController(
 
     private var advanceJob: Job? = null
 
+    /**
+     * The Story window's scope, while that window shows the stage. Steps and jumps run in it, so closing
+     * the Presenter window during a transition does not stop the stage half-way between two slides.
+     */
+    internal var stageScope: CoroutineScope? = null
+
     val currentIndex: Storyboard.Index
         get() = animatic.targetIndex
 
@@ -529,13 +535,18 @@ class PresenterController(
         return commitEditingNotesIfDirty()
     }
 
-    /** Saves [text] (blank clears the note) to the target captured by [beginEditingNotes]. */
+    /**
+     * Saves [text] (blank clears the note) to the target captured by [beginEditingNotes]. Text that was
+     * not changed is not written: the note can have changed elsewhere since the editor opened.
+     */
     fun commitEditingNotes(text: String): Boolean {
         val target = editingNoteTarget
+        val initial = editingNoteInitial
         val save = onSaveSpeakerNote
         clearEditingState()
         if (target == null || save == null) return false
-        save(target.slideId, target.beatIndex, text.normalizedNote())
+        val normalized = text.normalizedNote()
+        if (normalized != initial) save(target.slideId, target.beatIndex, normalized)
         return true
     }
 
@@ -689,6 +700,7 @@ class PresenterController(
         }
     }
 
+    /** Moves one build step. It runs in [scope] only when no Story window shows the stage. */
     fun step(scope: CoroutineScope, direction: AdvanceDirection) {
         if (isEditingNotes) commitEditingNotesIfDirty()
         if (curtain != StageCurtain.None) {
@@ -696,11 +708,12 @@ class PresenterController(
         }
         // Animatic.advance supersedes the running press itself. Cancelling the previous press's
         // job here instead would drop that press if it had not started yet.
-        val job = scope.launch { animatic.advance(direction) }
+        val job = (stageScope ?: scope).launch { animatic.advance(direction) }
         advanceJob = job
         job.invokeOnCompletion { if (advanceJob === job) advanceJob = null }
     }
 
+    /** Jumps to a slide by its number. It runs in [scope] only when no Story window shows the stage. */
     fun jumpToSlide(scope: CoroutineScope, oneBasedSlide: Int): Boolean {
         val targetScene = oneBasedSlide - 1
         if (targetScene !in 0 until slideCount) return false
@@ -711,7 +724,7 @@ class PresenterController(
         curtain = StageCurtain.None
         jumpDialogHost = null
         advanceJob?.cancel()
-        advanceJob = scope.launch {
+        advanceJob = (stageScope ?: scope).launch {
             animatic.jumpTo(targetIdx)
             advanceJob = null
         }
@@ -771,7 +784,8 @@ class PresenterController(
             val trimmed = rawTitle.trim()
             val oneBased = sceneIndex + 1
             if (trimmed.isEmpty()) return "Slide $oneBased"
-            val prefixRegex = Regex("^Slide\\s+0?$oneBased\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
+            // The number must end there: "Slide 10" on slide 1 is a title, not a prefix.
+            val prefixRegex = Regex("^Slide\\s+0?$oneBased(?![\\p{L}\\p{N}])\\s*(?:[·:\\-–—]+\\s*)?", RegexOption.IGNORE_CASE)
             val stripped = trimmed.replace(prefixRegex, "").trim()
             if (stripped.isEmpty()) return "Slide $oneBased"
             val match = RAW_SPECIMEN_KEY_REGEX.matchEntire(stripped)

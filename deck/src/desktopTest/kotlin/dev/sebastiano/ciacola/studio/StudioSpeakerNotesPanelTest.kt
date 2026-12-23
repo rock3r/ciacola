@@ -9,7 +9,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -196,6 +198,58 @@ class StudioSpeakerNotesPanelTest {
         runOnIdle { store.undo() }
         waitForIdle()
         onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).assertTextEquals("Hello and welcome")
+    }
+
+    private fun ComposeUiTest.focusedNotesField(store: DeckDocumentStore): SemanticsNodeInteraction {
+        setContent {
+            CompositionLocalProvider(LocalAuthoringTextInputTracker provides AuthoringTextInputFocusTracker()) {
+                CiacolaJewelTheme(isDark = true) {
+                    Column(Modifier.size(360.dp, 400.dp)) { StudioSpeakerNotesPanel(store = store, slideId = "s1", beatIndex = 0) }
+                }
+            }
+        }
+        waitForIdle()
+        return onNodeWithTag(SpeakerNotesPanelTags.FIELD, useUnmergedTree = true).also {
+            it.performClick()
+            waitForIdle()
+        }
+    }
+
+    private fun ComposeUiTest.pauseTyping() {
+        mainClock.advanceTimeBy(SPEAKER_NOTES_DEBOUNCE_MS + 100)
+        waitForIdle()
+    }
+
+    @Test
+    fun undoOfSavedNotesShowsInTheFieldThatStillHasFocus() = runComposeUiTest {
+        val store = store()
+        val field = focusedNotesField(store)
+        field.performTextReplacement("Hello and welcome")
+        pauseTyping()
+        assertEquals("Hello and welcome", store.notes("s1", 0))
+
+        // Undo from the App Bar or the Edit menu leaves the keyboard in the field.
+        runOnIdle { store.undo() }
+        waitForIdle()
+        field.assertTextEquals("Hello")
+
+        // Typing goes on from the notes the deck holds: the undone text does not come back.
+        field.performTextInput(" you")
+        pauseTyping()
+        assertEquals("Hello you", store.notes("s1", 0))
+    }
+
+    @Test
+    fun savingNotesThatEndInASpaceLeavesTheTypedTextAlone() = runComposeUiTest {
+        val store = store()
+        val field = focusedNotesField(store)
+        field.performTextReplacement("Hello there ")
+        pauseTyping()
+        assertEquals("Hello there", store.notes("s1", 0))
+        field.assertTextEquals("Hello there ")
+        field.performTextInput("friends")
+        pauseTyping()
+        assertEquals("Hello there friends", store.notes("s1", 0))
     }
 
     private fun workspaceFor(store: DeckDocumentStore): Pair<StudioWorkspaceController, DocumentElementInspectorController> {

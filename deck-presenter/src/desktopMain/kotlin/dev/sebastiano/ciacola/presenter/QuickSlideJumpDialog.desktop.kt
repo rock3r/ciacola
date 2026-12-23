@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -137,7 +138,8 @@ internal fun QuickSlideJumpContent(
 ) {
     val globalColors = JewelTheme.globalColors
     val slideCount = controller.slideCount.coerceAtLeast(1)
-    val allEntries = remember(slideCount, controller.currentSceneIndex) { controller.slideJumpEntries() }
+    // Follows the deck: a reload while the dialog is open can move or rename slides.
+    val allEntries by remember(controller) { derivedStateOf { controller.slideJumpEntries() } }
     val inputState = rememberTextFieldState(initialText = "")
     var validationError by remember { mutableStateOf<String?>(null) }
     var highlightedIndex by remember { mutableIntStateOf(0) }

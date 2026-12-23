@@ -179,15 +179,24 @@ private fun SpeakerNotesField(
     val state = remember { TextFieldState(documentNotes) }
     var focused by remember { mutableStateOf(false) }
 
-    // Follow the document (undo, redo, the Presenter's editor) unless the author is typing here.
+    // The last text the collector below handled. Newer text is typing that is not in [draft] yet.
+    val handledText = remember { arrayOf(documentNotes) }
+
+    // Follow the document (undo, redo, the Presenter's editor) unless the author is typing here. While
+    // the field has focus, a save that only dropped trailing spaces leaves the text and caret alone.
     LaunchedEffect(documentNotes, focused) {
-        if (!focused && !draft.hasPending && state.text.toString() != documentNotes) {
-            state.setTextAndPlaceCursorAtEnd(documentNotes)
+        val text = state.text.toString()
+        val differs = if (focused) {
+            text == handledText[0] && text.trimEnd() != documentNotes.trimEnd()
+        } else {
+            text != documentNotes
         }
+        if (!draft.hasPending && differs) state.setTextAndPlaceCursorAtEnd(documentNotes)
     }
     // Every change the author types starts or extends a burst; following the document is not one.
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { text ->
+            handledText[0] = text
             if (focused) draft.onTextChanged(text, saved = latestDocumentNotes(latestStore, slideId, beatIndex))
         }
     }

@@ -85,7 +85,10 @@ internal fun PresenterSpeakerNotesPane(
     val resolved = controller.resolvedCurrentNotes()
     val scrollState = rememberScrollState()
 
-    LaunchedEffect(resolved.sceneIndex, resolved.beatIndex) {
+    // By slide id, not number: a reload can give the same slide another number, and another deck has
+    // other notes at the same number.
+    val noteTarget = controller.currentNoteTarget()
+    LaunchedEffect(noteTarget?.deckId, noteTarget?.slideId ?: resolved.sceneIndex, resolved.beatIndex) {
         scrollState.scrollTo(0)
     }
     // Navigating away (Story window, deck switch) closes an editor bound to the previous build,
