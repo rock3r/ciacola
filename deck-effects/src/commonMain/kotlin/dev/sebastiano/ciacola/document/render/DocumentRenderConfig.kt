@@ -136,6 +136,8 @@ fun holdDurationForState(
  * Fires `autoAdvanceMs` strictly when arriving at a resting beat via forward navigation (`next > prev`
  * in storyboard order and immediately adjacent, never on initial mount, backward travel, jump, or
  * scrub) and cancels any pending timer immediately upon any other navigation or disposal.
+ *
+ * While [isHeld] is `true` (the screen is blanked) the timer waits, and starts again afterwards.
  */
 @Composable
 fun AutoAdvanceEffect(
@@ -144,6 +146,7 @@ fun AutoAdvanceEffect(
     enabled: Boolean = true,
     isScrubbing: Boolean = false,
     controller: AutoAdvanceController? = null,
+    isHeld: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     // Remembered on every pass, built only when no controller is passed in.
@@ -163,6 +166,7 @@ fun AutoAdvanceEffect(
 
     SideEffect {
         effectiveController.isScrubbing = isScrubbing || !enabled
+        effectiveController.isHeld = isHeld
     }
 
     DisposableEffect(effectiveController) {
@@ -251,6 +255,9 @@ internal class AutoAdvanceArrivalTracker(initialScrubEpoch: Int) {
                 if (obs.tgt != from) {
                     lastForwardTarget = obs.tgt.takeIf { from != null && isImmediateForwardStep(document, from, obs.tgt) }
                 }
+                // A new segment starts again at 0, also in the middle of one step (a slide's transition,
+                // then its first build). Only a drop within one segment is a reversal.
+                if (obs.toIdx != headingStateIndex) prevLiveFraction = -1f
                 headingStateIndex = obs.toIdx
                 headingTarget = obs.tgt
                 if (!obs.settling && prevLiveFraction >= 0f && obs.activeFraction < prevLiveFraction - 0.001f) {

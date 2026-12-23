@@ -23,7 +23,8 @@ import kotlinx.serialization.json.Json
 /**
  * A whole presenting session in the real application, driven only by the keys a presentation clicker
  * sends (#327): enter Present, step builds both ways across a slide boundary, blank and resume, and
- * exit, from the slides window and then from the Presenter window ([ClickerSessionScenario]).
+ * exit, from the slides window and then from the Presenter window ([ClickerSessionScenario]). There it
+ * also opens the quick slide jump behind a blackout, and steps right after a jump.
  *
  * The scenario runs in a separate JVM on a small deck this test writes. It saves a video and one
  * picture per step in `CIACOLA_SPECTRE_CAPTURE_DIR`, or else in `build/qa/clicker-session`.
@@ -35,7 +36,7 @@ import kotlinx.serialization.json.Json
 class ClickerSessionSpectreTest {
 
     @Test
-    fun aClickerAloneRunsAWholePresentingSession(): Unit = runSpectreTest(timeout = 300.seconds) {
+    fun aClickerAloneRunsAWholePresentingSession(): Unit = runSpectreTest(timeout = 340.seconds) {
         val root = Files.createTempDirectory("clicker-session").toFile()
         File(root, "settings.gradle.kts").writeText("// Marks the workspace root.\n")
         val decks = File(root, "decks").apply { mkdirs() }
@@ -105,7 +106,7 @@ class ClickerSessionSpectreTest {
 
     private companion object {
         const val DECK = "clicker-session"
-        const val SCENARIO_WAIT_SECONDS = 240L
+        const val SCENARIO_WAIT_SECONDS = 280L
         const val LOG_TAIL = 8_000
     }
 }

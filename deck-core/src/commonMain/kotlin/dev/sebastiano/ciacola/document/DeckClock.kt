@@ -499,6 +499,7 @@ fun restoreNavigationIndex(
  * - Any navigation cancels a pending auto-advance.
  * - Holds at most one pending job keyed on [forwardArrivalToken].
  * - Inactive while [isScrubbing] is `true`.
+ * - Waits while [isHeld] is `true`.
  */
 @Stable
 class AutoAdvanceController(
@@ -514,10 +515,27 @@ class AutoAdvanceController(
             if (value) cancelPending()
         }
 
+    /**
+     * `true` while the audience cannot see the slide, for example behind a blackout. The pending
+     * advance then waits, and its whole time starts again when this turns `false`.
+     */
+    var isHeld: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            val waitingMs = pendingAdvanceMs ?: return
+            pendingJob?.cancel()
+            pendingJob = null
+            if (!value) schedule(waitingMs)
+        }
+
     val hasPendingAdvance: Boolean
         get() = pendingJob?.isActive == true
 
     private var pendingJob: Job? = null
+
+    /** The wait of the advance that has not fired yet, also while [isHeld] keeps it from running. */
+    private var pendingAdvanceMs: Int? = null
 
     /**
      * Records a forward-advance arrival at rest. Increments [forwardArrivalToken] and schedules
@@ -527,6 +545,11 @@ class AutoAdvanceController(
         cancelPending()
         forwardArrivalToken++
         if (isScrubbing || autoAdvanceMs == null || autoAdvanceMs < 0) return
+        pendingAdvanceMs = autoAdvanceMs
+        if (!isHeld) schedule(autoAdvanceMs)
+    }
+
+    private fun schedule(autoAdvanceMs: Int) {
         val expectedToken = forwardArrivalToken
         var scheduledJob: Job? = null
         scheduledJob = scope.launch {
@@ -538,6 +561,7 @@ class AutoAdvanceController(
             if (!isScrubbing && forwardArrivalToken == expectedToken) {
                 if (pendingJob === scheduledJob) {
                     pendingJob = null
+                    pendingAdvanceMs = null
                 }
                 onAdvanceForward()
             }
@@ -556,5 +580,6 @@ class AutoAdvanceController(
     fun cancelPending() {
         pendingJob?.cancel()
         pendingJob = null
+        pendingAdvanceMs = null
     }
 }
