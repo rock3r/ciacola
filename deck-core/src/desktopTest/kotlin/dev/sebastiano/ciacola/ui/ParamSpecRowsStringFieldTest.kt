@@ -15,6 +15,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.ParamSpec
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -23,7 +24,7 @@ import kotlinx.serialization.json.JsonPrimitive
 class ParamSpecRowsStringFieldTest {
     private val spec = ParamSpec.StringParam(name = "caption", label = "Caption", defaultValue = "Hello")
 
-    private object NoopEditor : ParamRowEditor {
+    private open class NoopEditor : ParamRowEditor {
         override fun isModified(name: String) = false
         override fun setFloat(spec: ParamSpec.FloatParam, value: Float, inGesture: Boolean) = Unit
         override fun setInt(spec: ParamSpec.IntParam, value: Int, inGesture: Boolean) = Unit
@@ -41,7 +42,7 @@ class ParamSpecRowsStringFieldTest {
         setContent {
             CiacolaJewelTheme(isDark = false) {
                 Box(Modifier.width(320.dp)) {
-                    ParamSpecRows(listOf(spec), values, NoopEditor, tagPrefix = "test", resetKey = "node-1")
+                    ParamSpecRows(listOf(spec), values, NoopEditor(), tagPrefix = "test", resetKey = "node-1")
                 }
             }
         }
@@ -63,7 +64,7 @@ class ParamSpecRowsStringFieldTest {
         setContent {
             CiacolaJewelTheme(isDark = false) {
                 Box(Modifier.width(320.dp)) {
-                    ParamSpecRows(listOf(spec), values, NoopEditor, tagPrefix = "test", resetKey = "node-1")
+                    ParamSpecRows(listOf(spec), values, NoopEditor(), tagPrefix = "test", resetKey = "node-1")
                 }
             }
         }
@@ -71,5 +72,64 @@ class ParamSpecRowsStringFieldTest {
         waitForIdle()
 
         onNodeWithTag("ciacola-test-caption").assertTextEquals("Changed elsewhere")
+    }
+
+    @Test
+    fun outsideValueChangeShowsInAFocusedFieldWithNothingTyped() = runComposeUiTest {
+        var values by mutableStateOf<Map<String, JsonElement>>(mapOf("caption" to JsonPrimitive("Hello")))
+        val saved = mutableListOf<String>()
+        val editor = SavingEditor(saved)
+        var key by mutableStateOf("node-1")
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.width(320.dp)) {
+                    ParamSpecRows(listOf(spec), values, editor, tagPrefix = "test", resetKey = key)
+                }
+            }
+        }
+        val field = onNodeWithTag("ciacola-test-caption")
+        field.performClick()
+
+        // An undo of an earlier edit changes the stored value: nothing typed here stands in its way.
+        values = mapOf("caption" to JsonPrimitive("Undone"))
+        waitForIdle()
+        field.assertTextEquals("Undone")
+
+        // Leaving the field must not write the old value back.
+        key = "node-2"
+        waitForIdle()
+        assertEquals(emptyList(), saved)
+    }
+
+    @Test
+    fun typedTextIsSavedOnceToItsOwnEditorWhenTheSelectionMoves() = runComposeUiTest {
+        val values = mapOf<String, JsonElement>("caption" to JsonPrimitive("Hello"))
+        val first = mutableListOf<String>()
+        val second = mutableListOf<String>()
+        val editors = mapOf("node-1" to SavingEditor(first), "node-2" to SavingEditor(second))
+        var key by mutableStateOf("node-1")
+        setContent {
+            CiacolaJewelTheme(isDark = false) {
+                Box(Modifier.width(320.dp)) {
+                    ParamSpecRows(listOf(spec), values, editors.getValue(key), tagPrefix = "test", resetKey = key)
+                }
+            }
+        }
+        val field = onNodeWithTag("ciacola-test-caption")
+        field.performClick()
+        field.performTextInput(" world")
+        key = "node-2"
+        waitForIdle()
+
+        assertEquals(listOf("Hello world"), first)
+        assertEquals(emptyList(), second)
+        onNodeWithTag("ciacola-test-caption").assertTextEquals("Hello")
+    }
+
+    /** Records each text it is asked to save in [saved]. */
+    private class SavingEditor(private val saved: MutableList<String>) : NoopEditor() {
+        override fun setString(spec: ParamSpec.StringParam, value: String) {
+            saved += value
+        }
     }
 }

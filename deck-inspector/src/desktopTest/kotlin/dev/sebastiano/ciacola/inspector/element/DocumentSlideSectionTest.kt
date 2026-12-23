@@ -6,9 +6,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -17,6 +20,8 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.GradientSpec
+import dev.sebastiano.ciacola.document.GradientStop
 import dev.sebastiano.ciacola.document.ImageFillSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
@@ -140,5 +145,70 @@ class DocumentSlideSectionTest {
         typeThenMoveToS2(c, "ciacola-doc-slide-image-src", "new.png")
         assertEquals("new.png", (store.document.slides.single { it.id == "s1" }.background as Fill.Image).image.src)
         assertNull(store.document.slides.single { it.id == "s2" }.background, "the slide the stage moved to keeps no background")
+    }
+
+    private fun gradientBackground(store: DeckDocumentStore) = store.edit("Gradient background") { doc ->
+        val stops = listOf(GradientStop(0.0, "#112233"), GradientStop(1.0, "#445566"))
+        doc.copy(slides = doc.slides.map { if (it.id == "s1") it.copy(background = Fill.Gradient(GradientSpec(stops = stops))) else it })
+    }
+
+    /** The stage draws a gradient without an angle at 180°, so the field must show that, and 0 is a new value. */
+    @Test
+    fun aGradientWithoutAnAngleShowsTheOneItIsDrawnAt() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { gradientBackground(store) }
+        show(c)
+        val angle = onNodeWithTag("ciacola-scrub-input-ciacola-doc-slide-gradient-angle", useUnmergedTree = true)
+        angle.performClick()
+        angle.performTextReplacement("0")
+        angle.performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(0.0, (store.document.slides.first().background as Fill.Gradient).gradient.angle)
+    }
+
+    @Test
+    fun switchingAGradientBackToAColorKeepsItsFirstColor() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { gradientBackground(store) }
+        show(c)
+        onNodeWithTag("ciacola-doc-slide-background-kind", useUnmergedTree = true).performMouseInput { click() }
+        waitForIdle()
+        onNodeWithText("Color").performClick()
+        waitForIdle()
+        assertEquals(Fill.Solid("#112233"), store.document.slides.first().background)
+    }
+
+    /** Types an angle without saving it, then runs [change], as an undo or a reload of the file would. */
+    private fun androidx.compose.ui.test.ComposeUiTest.typeAngleThen(c: DocumentElementInspectorController, change: () -> Unit) {
+        show(c)
+        val angle = onNodeWithTag("ciacola-scrub-input-ciacola-doc-slide-gradient-angle", useUnmergedTree = true)
+        angle.performClick()
+        angle.performTextReplacement("45")
+        waitForIdle()
+        runOnIdle { change() }
+        waitForIdle()
+    }
+
+    private fun DeckDocumentStore.setBackground(background: Fill) = edit("Other change") { doc ->
+        doc.copy(slides = doc.slides.map { if (it.id == "s1") it.copy(background = background) else it })
+    }
+
+    @Test
+    fun aTypedAngleKeepsStopsThatChangedMeanwhile() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { gradientBackground(store) }
+        val stops = listOf(GradientStop(0.0, "#ABCDEF"), GradientStop(1.0, "#445566"))
+        typeAngleThen(c) { store.setBackground(Fill.Gradient(GradientSpec(stops = stops))) }
+        onNodeWithTag("ciacola-scrub-input-ciacola-doc-slide-gradient-angle", useUnmergedTree = true).performKeyInput { pressKey(Key.Enter) }
+        waitForIdle()
+        assertEquals(Fill.Gradient(GradientSpec(angle = 45.0, stops = stops)), store.document.slides.first().background)
+    }
+
+    @Test
+    fun aTypedAngleDoesNotBringBackAGradientThatIsGone() = runComposeUiTest {
+        val (store, c) = setup()
+        runOnIdle { gradientBackground(store) }
+        typeAngleThen(c) { store.setBackground(Fill.Solid("#ABCDEF")) }
+        assertEquals(Fill.Solid("#ABCDEF"), store.document.slides.first().background)
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -124,7 +125,7 @@ fun ModifiedDot(
                 .size(6.dp)
                 .clip(CircleShape)
                 .background(inspectorAccent())
-                .then(if (onReset != null) Modifier.clickable { onReset() } else Modifier)
+                .then(if (onReset != null) Modifier.clickable(enabled = LocalInspectorEnabled.current) { onReset() } else Modifier)
                 .semantics {
                     role = Role.Button
                     contentDescription = "Reset $label"
@@ -461,49 +462,71 @@ fun ParamSpecRows(
                 }
             }
             is ParamSpec.StringParam -> {
-                val resolved = ParamResolver.resolve(spec, values[spec.name]).value
-                val tfState = rememberTextFieldState(initialText = resolved)
-                var fieldFocused by remember(resetKey) { mutableStateOf(false) }
-                // A new selection always shows its value; while the author is typing, an outside change
-                // to the value waits until the field loses focus instead of replacing the text (#202).
-                LaunchedEffect(resetKey) { tfState.setTextAndPlaceCursorAtEnd(resolved) }
-                LaunchedEffect(resolved, fieldFocused) {
-                    if (!fieldFocused && tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
-                }
-                // Undo from the App Bar or a menu while typing here puts the value back, as `⌘Z` in the
-                // field does. Redo and leaving the deck save the typed value first, as leaving the field would.
-                RegisterPendingTextEdit(
-                    flush = { if (fieldFocused && tfState.text.toString() != resolved) editor.setString(spec, tfState.text.toString()) },
-                    revert = {
-                        val typed = fieldFocused && tfState.text.toString() != resolved
-                        if (typed) tfState.setTextAndPlaceCursorAtEnd(resolved)
-                        typed
-                    },
-                )
-                InspectorRow(
-                    label = spec.label,
-                    labelStyle = inspectorBodyStyle(),
-                    leading = { ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix-${spec.name}") { editor.reset(spec.name) } },
-                ) {
-                    TextField(
-                        enabled = LocalInspectorEnabled.current,
-                        state = tfState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { st ->
-                                fieldFocused = st.isFocused
-                                editor.onTextFocusChanged(st.isFocused)
-                                if (!st.isFocused) {
-                                    val v = tfState.text.toString()
-                                    if (v != resolved) editor.setString(spec, v)
-                                }
-                            }
-                            .trackAuthoringTextInputFocus()
-                            .semantics { contentDescription = spec.label }
-                            .testTag("ciacola-$tagPrefix-${spec.name}"),
-                    )
-                }
+                // Each [resetKey] has its own field, which saves its text to its own [editor] when it goes.
+                key(resetKey) { StringParamRow(spec, values[spec.name], editor, "$tagPrefix-${spec.name}") }
             }
         }
+    }
+}
+
+/**
+ * A text parameter's row. Leaving the field, or removing it (the selection moved), saves what was
+ * typed. Until something is typed the field follows the value, also while it has the focus.
+ */
+@Composable
+private fun StringParamRow(spec: ParamSpec.StringParam, raw: JsonElement?, editor: ParamRowEditor, tagPrefix: String) {
+    val resolved = ParamResolver.resolve(spec, raw).value
+    val tfState = rememberTextFieldState(initialText = resolved)
+    var fieldFocused by remember { mutableStateOf(false) }
+    // The value the field last showed or saved: any other text was typed since.
+    var shown by remember { mutableStateOf(resolved) }
+    fun typed(): Boolean = tfState.text.toString().let { it != shown && it != resolved }
+    fun show() {
+        if (tfState.text.toString() != resolved) tfState.setTextAndPlaceCursorAtEnd(resolved)
+        shown = resolved
+    }
+    fun save() {
+        if (!typed()) return
+        val text = tfState.text.toString()
+        shown = text
+        editor.setString(spec, text)
+    }
+    // While the author is typing, an outside change to the value waits until the field loses focus
+    // instead of replacing the text (#202).
+    LaunchedEffect(resolved, fieldFocused) { if (!fieldFocused || !typed()) show() }
+    val latestDispose by rememberUpdatedState({
+        if (fieldFocused) editor.onTextFocusChanged(false)
+        save()
+    })
+    DisposableEffect(Unit) { onDispose { latestDispose() } }
+    // Undo from the App Bar or a menu while typing here puts the value back, as `⌘Z` in the
+    // field does. Redo and leaving the deck save the typed value first, as leaving the field would.
+    RegisterPendingTextEdit(
+        flush = { if (fieldFocused) save() },
+        revert = {
+            val typed = fieldFocused && typed()
+            if (typed) show()
+            typed
+        },
+    )
+    InspectorRow(
+        label = spec.label,
+        labelStyle = inspectorBodyStyle(),
+        leading = { ModifiedDot(editor.isModified(spec.name), spec.label, "ciacola-$tagPrefix") { editor.reset(spec.name) } },
+    ) {
+        TextField(
+            enabled = LocalInspectorEnabled.current,
+            state = tfState,
+            modifier = Modifier
+                .weight(1f)
+                .onFocusChanged { st ->
+                    fieldFocused = st.isFocused
+                    editor.onTextFocusChanged(st.isFocused)
+                    if (!st.isFocused) save()
+                }
+                .trackAuthoringTextInputFocus()
+                .semantics { contentDescription = spec.label }
+                .testTag("ciacola-$tagPrefix"),
+        )
     }
 }

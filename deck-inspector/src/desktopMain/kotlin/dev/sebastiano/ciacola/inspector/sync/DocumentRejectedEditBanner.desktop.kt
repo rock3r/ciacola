@@ -15,6 +15,7 @@ import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DocumentIssue
+import dev.sebastiano.ciacola.document.HistoryActionNames
 import org.jetbrains.jewel.ui.component.DefaultErrorBanner
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.Tooltip
@@ -39,10 +40,10 @@ private val PlainEditErrorReasons = mapOf(
 
 /**
  * One plain sentence for a refused edit: what was refused and the first reason. The node and slide
- * names come from [document], never from raw ids.
+ * names come from [document], never from raw ids, and the edit is named as in Edit > Undo.
  */
 fun rejectedEditMessage(label: String?, errors: List<DocumentIssue>, document: DeckDocument?): String {
-    val what = label?.takeIf { it.isNotBlank() }?.let { "“$it”" } ?: "This change"
+    val what = HistoryActionNames.actionName(label)?.let { "“$it”" } ?: "This change"
     val first = errors.firstOrNull() ?: return "$what was not applied."
     val reason = PlainEditErrorReasons[first.code] ?: plainDeckErrorMessage(first).trimEnd('.').replaceFirstChar { it.lowercase() }
     val where = plainDeckErrorLocation(first, document)

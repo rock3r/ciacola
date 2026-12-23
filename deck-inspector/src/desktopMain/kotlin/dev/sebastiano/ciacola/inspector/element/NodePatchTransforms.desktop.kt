@@ -29,11 +29,48 @@ fun DocumentElementInspectorController.patchNodesTransform(
                 when {
                     !isPatchCompatible(node, patch.keys) -> node
                     allBuilds -> JsonMergePatch.applyToAllBeats(node, patch, anchorBeats)
-                    else -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats)
+                    beat == 0 -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats)
+                    else -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats).takeUnless { showsTheSame(node, it, beat) } ?: node
                 }
             }
         }
     }
+}
+
+/**
+ * Whether [edited] shows the same as [node] on build [beat]. Such an edit (picking the value a row
+ * already shows) must not add a change to the build. The caller then keeps [node] as it is, so a
+ * change that sets the same value as the base stays.
+ */
+private fun showsTheSame(node: NodeSpec, edited: NodeSpec, beat: Int): Boolean {
+    fun shown(spec: NodeSpec) = JsonMergePatch.resolveNodeAtBeat(spec, beat).copy(builds = emptyList())
+    return try {
+        shown(edited) == shown(node)
+    } catch (_: IllegalArgumentException) {
+        false // A patch that does not decode: the store refuses the edit and says why.
+    }
+}
+
+/**
+ * Where a choice row writes [picked]: the nodes [ids], by default those [applyPatchAtCurrentBeat]
+ * edits. With `This build` on a later build, it leaves out the nodes that already show [picked].
+ *
+ * [patchNodesTransform] skips a patch that changes nothing, but it cannot know the default a row
+ * shows for a value the deck leaves out. [shown] reads that: what the row shows for a node.
+ */
+internal fun <T> DocumentElementInspectorController.choiceTarget(
+    picked: T,
+    ids: List<String> = targetsFor(null),
+    shown: (NodeSpec) -> T?,
+): NodeEditTarget? {
+    if (editAllBuilds || activeBeat == 0) return nodeEditTarget(ids)
+    val slide = activeSlide() ?: return null
+    return nodeEditTarget(
+        ids.filter { id ->
+            val node = DocumentThemeResolver.findNode(slide.nodes, id) ?: return@filter false
+            shown(JsonMergePatch.resolveNodeAtBeat(node, activeBeat)) != picked
+        },
+    )
 }
 
 /**

@@ -1,6 +1,10 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.ChartPayload
+import dev.sebastiano.ciacola.document.ChartSeries
+import dev.sebastiano.ciacola.document.ChartType
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -89,6 +93,23 @@ class AuthorUiNoRawIdsTest {
         assertNoRawId(store.undoLabel)
         assertTrue(c.resetSpecimenParam("flowSpeed"))
         assertNoRawId(store.undoLabel)
+    }
+
+    @Test
+    fun `chart and text edits store a label in words`() {
+        val (store, c) = controller()
+        val chart = ChartPayload(categories = listOf("A"), series = listOf(ChartSeries("s", listOf(1.0))))
+        val text = TextPayload(value = RichTextValue.Plain("Hello"))
+        store.edit("Add") { doc ->
+            doc.copy(slides = doc.slides.map { it.copy(nodes = it.nodes + NodeSpec(id = "chart", chart = chart) + NodeSpec(id = "text", text = text)) })
+        }
+        c.selectNode("chart")
+        assertTrue(c.setChartType(ChartType.Line))
+        assertEquals("Edit chart type", store.undoLabel)
+
+        c.selectNode("text")
+        assertTrue(c.setTextFont("Inter", declare = listOf(DeckFontDeclaration(family = "Inter"))))
+        assertEquals("Edit text font", store.undoLabel)
     }
 
     @Test

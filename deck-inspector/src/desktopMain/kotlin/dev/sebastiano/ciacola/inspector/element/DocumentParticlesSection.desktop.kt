@@ -65,13 +65,13 @@ internal fun DocumentElementInspectorController.editParticles(
     }
 }
 
-/** Replaces emitter [index] of the payload with [transform] applied to it. */
-internal fun ParticlesPayload.withEmitter(index: Int, transform: (ParticleEmitterSpec) -> ParticleEmitterSpec): ParticlesPayload =
-    if (index !in emitters.indices) this else copy(emitters = emitters.mapIndexed { i, e -> if (i == index) transform(e) else e })
+/** Replaces the emitter [id] of the payload with [transform] applied to it. */
+internal fun ParticlesPayload.withEmitter(id: String, transform: (ParticleEmitterSpec) -> ParticleEmitterSpec): ParticlesPayload =
+    copy(emitters = emitters.map { if (it.id == id) transform(it) else it })
 
-/** Replaces field [index] of the payload with [transform] applied to it. */
-internal fun ParticlesPayload.withField(index: Int, transform: (ParticleFieldSpec) -> ParticleFieldSpec): ParticlesPayload =
-    if (index !in fields.indices) this else copy(fields = fields.mapIndexed { i, f -> if (i == index) transform(f) else f })
+/** Replaces the field [id] of the payload with [transform] applied to it. */
+internal fun ParticlesPayload.withField(id: String, transform: (ParticleFieldSpec) -> ParticleFieldSpec): ParticlesPayload =
+    copy(fields = fields.map { if (it.id == id) transform(it) else it })
 
 /**
  * The `particles` inspector: system settings (seed, budget, lifespan, gravity, drag, pre-warm and the
@@ -95,6 +95,8 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         step: Float,
         default: Double? = null,
         format: InspectorNumberFormat = InspectorNumberFormat.forStep(step.toDouble()),
+        // The emitter or field the row shows: a typed number stays with it when the row shows another one.
+        part: String? = null,
         onSet: (Double, ParticlesPayload) -> ParticlesPayload,
     ) = DocumentNumberControl(
         label = label,
@@ -106,7 +108,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         controller = controller,
         onChanged = { v, inTx -> controller.editParticles("Edit particles $label", inTx, target) { onSet(v, it) } },
         onReset = default?.let { d -> fun() { controller.editParticles("Reset particles $label", target = target) { onSet(d, it) } } },
-        editTarget = target,
+        editTarget = if (part == null) target else target to part,
         modified = default != null && value != default,
     )
 
@@ -167,15 +169,15 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             val index = selected.coerceIn(0, particles.emitters.lastIndex)
             val emitter = particles.emitters[index]
             PickerRow("Emitter", "emitter", particles.emitters.map { InspectorDisplayNames.humanizeIdentifier(it.id) }, index) { selected = it }
-            number("emitter-rate", "Rate", emitter.rate, 0f..5000f, 10f, 0.0) { v, p -> p.withEmitter(index) { it.copy(rate = v) } }
-            number("emitter-speed", "Speed", emitter.speed, 0f..2000f, 5f, 100.0) { v, p -> p.withEmitter(index) { it.copy(speed = v) } }
-            number("emitter-direction", "Direction", emitter.direction, -180f..180f, 1f, -90.0, InspectorNumberFormat.Angle) { v, p ->
-                p.withEmitter(index) { it.copy(direction = v) }
+            number("emitter-rate", "Rate", emitter.rate, 0f..5000f, 10f, 0.0, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(rate = v) } }
+            number("emitter-speed", "Speed", emitter.speed, 0f..2000f, 5f, 100.0, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(speed = v) } }
+            number("emitter-direction", "Direction", emitter.direction, -180f..180f, 1f, -90.0, InspectorNumberFormat.Angle, part = emitter.id) { v, p ->
+                p.withEmitter(emitter.id) { it.copy(direction = v) }
             }
-            number("emitter-spread", "Spread", emitter.spread, 0f..360f, 1f, 0.0, InspectorNumberFormat.Angle) { v, p -> p.withEmitter(index) { it.copy(spread = v) } }
-            number("emitter-size", "Size", emitter.size, 1f..120f, 0.5f, format = InspectorNumberFormat.Length) { v, p -> p.withEmitter(index) { it.copy(size = v) } }
+            number("emitter-spread", "Spread", emitter.spread, 0f..360f, 1f, 0.0, InspectorNumberFormat.Angle, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(spread = v) } }
+            number("emitter-size", "Size", emitter.size, 1f..120f, 0.5f, format = InspectorNumberFormat.Length, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(size = v) } }
             CheckRow("On at start", "emitter-active", emitter.active) { on ->
-                controller.editParticles("Toggle emitter ${InspectorDisplayNames.humanizeIdentifier(emitter.id)}") { p -> p.withEmitter(index) { it.copy(active = on) } }
+                controller.editParticles("Toggle emitter ${InspectorDisplayNames.humanizeIdentifier(emitter.id)}") { p -> p.withEmitter(emitter.id) { it.copy(active = on) } }
             }
         }
 
@@ -184,9 +186,9 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             val index = selected.coerceIn(0, particles.fields.lastIndex)
             val field = particles.fields[index]
             PickerRow("Field", "field", particles.fields.map { "${InspectorDisplayNames.humanizeIdentifier(it.id)} (${humanizeTokenKey(it.kind)})" }, index) { selected = it }
-            number("field-strength", "Strength", field.strength, 0f..2f, 0.01f, 1.0) { v, p -> p.withField(index) { it.copy(strength = v) } }
+            number("field-strength", "Strength", field.strength, 0f..2f, 0.01f, 1.0, part = field.id) { v, p -> p.withField(field.id) { it.copy(strength = v) } }
             field.force?.let { force ->
-                number("field-force", "Force", force, 0f..2000f, 1f) { v, p -> p.withField(index) { it.copy(force = v) } }
+                number("field-force", "Force", force, 0f..2000f, 1f, part = field.id) { v, p -> p.withField(field.id) { it.copy(force = v) } }
             }
         }
 
@@ -245,6 +247,6 @@ private fun CheckRow(label: String, tag: String, checked: Boolean, onChange: (Bo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        CheckboxRow(text = label, checked = checked, onCheckedChange = onChange, textStyle = inspectorBodyStyle())
+        CheckboxRow(text = label, checked = checked, onCheckedChange = onChange, textStyle = inspectorBodyStyle(), enabled = LocalInspectorEnabled.current)
     }
 }

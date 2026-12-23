@@ -2,8 +2,10 @@ package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.inspector.design.FontSheetTarget
 import dev.sebastiano.ciacola.inspector.design.pairRoleOfTypography
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -22,11 +24,28 @@ fun DocumentElementInspectorController.setTextFont(
     if (ids.isEmpty()) return false
     val patch = JsonMergePatch.nestedPatch(listOf("text", "font"), value)
     return applyPatchesToNodes(
-        label = "Edit text.font",
+        label = "Edit text font",
         patches = ids.associateWith { patch },
         prepare = { doc -> doc.copy(fonts = doc.fonts + declare.filter { it !in doc.fonts }) },
     )
 }
+
+/**
+ * Writes [value] to `text.<field>` when a choice row picks [picked]. [shown] reads what the row
+ * shows for a text, with the default of a value the deck leaves out (see [choiceTarget]).
+ */
+internal fun <T> DocumentElementInspectorController.setTextChoice(
+    field: String,
+    value: JsonElement,
+    picked: T,
+    useActiveGesture: Boolean = false,
+    shown: (TextPayload) -> T?,
+): Boolean = applyPatchAtCurrentBeat(
+    label = "Edit text ${InspectorDisplayNames.fieldWords(field)}",
+    patch = JsonMergePatch.nestedPatch(listOf("text", field), value),
+    useActiveGesture = useActiveGesture,
+    at = choiceTarget(picked) { it.text?.let(shown) },
+)
 
 /**
  * The target of Design → Text → Font for the font sheets: Add sets the selected text's font at the

@@ -155,13 +155,13 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
     )
 
     InspectorSection(title = "Loupe", testTag = "ciacola-doc-loupe-section") {
-        LoupeChoiceRow("Mode", "mode", LoupeModes.ALL.toList(), loupe.mode ?: LoupeModes.CALLOUT, modified("mode"), controller)
+        LoupeChoiceRow("Mode", "mode", LoupeModes.ALL.toList(), loupe, modified("mode"), controller) { it.mode ?: LoupeModes.CALLOUT }
         if (!loupe.isGlass) {
             number("zoom", "Zoom", loupe.resolvedZoom, 0.25f..16f, 0.05f)
             number("diameter", "Diameter", loupe.diameter ?: LoupeGlass.DEFAULT_SIZE, 40f..1200f, 1f, InspectorNumberFormat.Length)
             return@InspectorSection
         }
-        LoupeChoiceRow("Shape", "shape", LoupeShapes.ALL.toList(), loupe.shape ?: LoupeShapes.CIRCLE, modified("shape"), controller)
+        LoupeChoiceRow("Shape", "shape", LoupeShapes.ALL.toList(), loupe, modified("shape"), controller) { it.shape ?: LoupeShapes.CIRCLE }
         if (loupe.shape == LoupeShapes.ROUNDED_RECT) {
             number("cornerRadius", "Corners", loupe.cornerRadius ?: 28.0, 0f..200f, 1f, InspectorNumberFormat.Length)
             number("aspectRatio", "Aspect", loupe.aspectRatio ?: 1.6, 0.25f..4f, 0.05f)
@@ -203,10 +203,10 @@ internal fun DocumentLoupeSection(controller: DocumentElementInspectorController
             "Bitmaps",
             "bitmapSampling",
             LoupeBitmapSampling.ALL.toList(),
-            loupe.bitmapSampling ?: LoupeBitmapSampling.SMOOTH,
+            loupe,
             modified("bitmapSampling"),
             controller,
-        )
+        ) { it.bitmapSampling ?: LoupeBitmapSampling.SMOOTH }
     }
 }
 
@@ -228,15 +228,18 @@ private fun loupeFieldsSet(loupe: LoupePayload): Set<String> = buildSet {
     if (loupe.bitmapSampling != null) add("bitmapSampling")
 }
 
+/** One choice of a loupe. [shown] reads it, with the default of a value the deck leaves out. */
 @Composable
 private fun LoupeChoiceRow(
     label: String,
     field: String,
     choices: List<String>,
-    current: String,
+    loupe: LoupePayload,
     modified: Boolean,
     controller: DocumentElementInspectorController,
+    shown: (LoupePayload) -> String,
 ) {
+    val current = shown(loupe)
     InspectorLabeledRow(label, modified = modified, dotTag = "ciacola-loupe-$field", onReset = { controller.resetLoupeField(field) }) {
         InspectorMenuComboBox(
             labelContent = { Text(humanizeTokenKey(current), style = inspectorBodyStyle()) },
@@ -246,7 +249,7 @@ private fun LoupeChoiceRow(
                 for (choice in choices) {
                     selectableItem(
                         selected = current == choice,
-                        onClick = { controller.setLoupeField(field, JsonPrimitive(choice)) },
+                        onClick = { controller.setLoupeField(field, JsonPrimitive(choice), target = controller.choiceTarget(choice) { it.loupe?.let(shown) }) },
                     ) { Text(humanizeTokenKey(choice), style = inspectorBodyStyle()) }
                 }
             },
