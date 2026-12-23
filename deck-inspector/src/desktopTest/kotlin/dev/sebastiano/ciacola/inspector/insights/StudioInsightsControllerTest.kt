@@ -18,8 +18,6 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.io.path.ExperimentalPathApi
-import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -35,9 +33,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.junit.Rule
 
-@OptIn(ExperimentalPathApi::class)
 class StudioInsightsControllerTest {
+    @get:Rule
+    val folders = TestFoldersRule()
 
     private fun testPaths(root: java.nio.file.Path) = CiacolaAppPaths(
         configDir = root.resolve("config"),
@@ -179,7 +179,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -249,7 +249,7 @@ class StudioInsightsControllerTest {
             errController.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -309,7 +309,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -394,7 +394,7 @@ class StudioInsightsControllerTest {
             backgroundExec.shutdownNow()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -441,7 +441,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -518,7 +518,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -587,7 +587,7 @@ class StudioInsightsControllerTest {
         } finally {
             uiThreadExecutor.shutdownNow()
             bgThreadExecutor.shutdownNow()
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -695,7 +695,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -767,7 +767,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -833,7 +833,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -906,7 +906,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -984,7 +984,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -1152,7 +1152,7 @@ class StudioInsightsControllerTest {
             controller.close()
             lint.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 
@@ -1228,7 +1228,7 @@ class StudioInsightsControllerTest {
             restartedController.close()
             lint2.close()
         } finally {
-            tmp.deleteRecursively()
+            folders.deleteAfterTest(tmp)
         }
     }
 }
