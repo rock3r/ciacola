@@ -9,6 +9,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.io.path.extension
 import kotlin.io.path.name
@@ -192,7 +193,7 @@ class StyleGuideLibrary(
             .mapNotNull { file ->
                 val id = file.name.removeSuffix(".md")
                 if (!isSafeId(id) || presets.any { it.id == id }) return@mapNotNull null
-                runCatching { Files.readString(file) }.getOrNull()
+                runCatching { Files.readString(file).removePrefix(BYTE_ORDER_MARK) }.getOrNull()
                     ?.takeIf { it.isNotBlank() }
                     ?.let { toImported(id, it) }
             }
@@ -203,10 +204,15 @@ class StyleGuideLibrary(
         SpeakerStyleGuide(id = id, name = titleOf(markdown) ?: id, kind = StyleGuideKind.Imported, markdown = markdown)
 
     private fun importedIdFor(source: Path): String {
-        val base = source.nameWithoutExtension.lowercase(Locale.ROOT)
+        // macOS hands out decomposed names, so the same name is composed first.
+        val fileName = Normalizer.normalize(source.nameWithoutExtension, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+        val ascii = fileName
             .replace(UNSAFE_ID, "-")
             .trim('-', '.')
             .ifEmpty { "style-guide" }
+        // An ID keeps ASCII only. A hash of the full name keeps two names apart that differ in the
+        // characters it drops, such as two Japanese ones, so one guide never replaces the other.
+        val base = if (fileName.any { it.code > 0x7F }) "$ascii-${fileName.hashCode().toUInt().toString(16)}" else ascii
         return if (presets.any { it.id == base }) "$base-imported" else base
     }
 
@@ -223,6 +229,7 @@ class StyleGuideLibrary(
                 .onUnmappableCharacter(CodingErrorAction.REPORT)
                 .decode(java.nio.ByteBuffer.wrap(Files.readAllBytes(source)))
                 .toString()
+                .removePrefix(BYTE_ORDER_MARK)
         } catch (_: CharacterCodingException) {
             throw StyleGuideException("${source.name} is not UTF-8 text.")
         }
@@ -247,6 +254,9 @@ class StyleGuideLibrary(
     companion object {
         /** Seb's style guide: the default when no guide is picked. */
         const val DEFAULT_PRESET_ID: String = "seb"
+
+        /** Some editors start a UTF-8 file with it. It would hide a heading on the first line. */
+        private const val BYTE_ORDER_MARK: String = "\uFEFF"
 
         private const val SELECTION_FILE_NAME: String = "selected"
         private const val MAX_GUIDE_BYTES: Long = 512L * 1024L

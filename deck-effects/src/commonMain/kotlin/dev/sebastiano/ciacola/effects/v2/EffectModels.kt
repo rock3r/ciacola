@@ -582,6 +582,9 @@ data class PathTrimState(
  * When [stageOffset] is non-null, [nodeBounds] is translated by [stageOffset] to place it in
  * stage coordinates (`0..stageSize.width`, `0..stageSize.height`). When [stageOffset] is null,
  * stage-clearing effects conservatively guarantee full [stageSize] clearance.
+ *
+ * [emPx] is the font size in px of a text node that plays as one layer, or 0 when the node is not
+ * text or its frame height stands for its line. A piece's own [PieceContext.emPx] wins over it.
  */
 @Immutable
 data class EffectEvalContext(
@@ -592,6 +595,7 @@ data class EffectEvalContext(
     val stageOffset: Offset? = null,
     /** Piece-level placement for per-piece effects (motion presets); defaults describe a whole node. */
     val piece: PieceContext = PieceContext.Whole,
+    val emPx: Float = 0f,
 )
 
 /**

@@ -40,6 +40,7 @@ import dev.sebastiano.ciacola.effects.v2.EffectEvalContext
 import dev.sebastiano.ciacola.effects.v2.EffectTier
 import dev.sebastiano.ciacola.effects.v2.LayerState
 import dev.sebastiano.ciacola.effects.v2.PathTrimState
+import dev.sebastiano.ciacola.effects.v2.PieceContext
 import kotlinx.serialization.json.JsonElement
 import kotlin.math.roundToInt
 
@@ -347,6 +348,7 @@ object DocumentMotionEvaluator {
             stageSize = stageSize,
             density = densityValue,
             reducedMotion = reducedMotion,
+            emPx = wholeTextEmPx(resolvedNode, colorResolver, densityValue),
         )
 
         if (isPreEntrance) {
@@ -938,7 +940,7 @@ object DocumentMotionEvaluator {
         // Container child-by-child staggered delivery (`by: child`)
         if (by == DeliveryBy.Child && rawNode.children.isNotEmpty() && track.pieces != null) {
             val schedule = track.pieces
-            for (child in rawNode.children) {
+            for ((childIndex, child) in rawNode.children.withIndex()) {
                 val slot = schedule?.slot(child.id)
                 val childRawP = if (slot != null) {
                     track.progressFor(clock.t, slot.startMs, slot.durationMs, reducedMotion)
@@ -961,7 +963,10 @@ object DocumentMotionEvaluator {
                             effectId = effectId,
                             kind = kind,
                             progress = childRawP,
-                            context = evalContext,
+                            context = evalContext.copy(
+                                piece = PieceContext(index = childIndex, count = rawNode.children.size),
+                                emPx = child.text?.let { textEmPx(it, colorResolver, evalContext.density) } ?: 0f,
+                            ),
                             args = args,
                             curve = childCurve,
                         )
