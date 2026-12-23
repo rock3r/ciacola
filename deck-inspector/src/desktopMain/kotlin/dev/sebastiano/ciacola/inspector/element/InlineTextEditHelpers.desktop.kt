@@ -28,6 +28,9 @@ internal fun rectOverlapArea(a: Rect, b: Rect): Float {
  * For example, typing `'i'`, `'t'`, `'e'`, `'m'`, `' '` at UTF-16 offset `0` before `"item"`
  * coalesces into a single `TextRangeEdit(start = 0, removedLength = 0, insertedText = "item ")`
  * rather than transiently fusing `"i"` + `"item"` -> `"iitem"`.
+ *
+ * A deletion never joins an insertion next to it: as one replacement, the new text would take the
+ * style of the deleted text on the stage, and another style once each step is saved on its own.
  */
 internal fun coalesceTextRangeEdits(edits: List<TextRangeEdit>): List<TextRangeEdit> {
     if (edits.isEmpty()) return emptyList()
@@ -42,7 +45,7 @@ internal fun coalesceTextRangeEdits(edits: List<TextRangeEdit>): List<TextRangeE
         val prevEndAfter = prev.start + prev.insertedText.length
         when {
             // Sequential typing / insertion immediately at the end of the previous edit.
-            next.removedLength == 0 && next.start == prevEndAfter -> {
+            next.removedLength == 0 && prev.insertedText.isNotEmpty() && next.start == prevEndAfter -> {
                 out[out.lastIndex] = prev.copy(insertedText = prev.insertedText + next.insertedText)
             }
             // Sequential backspace inside previously inserted text (shrinking insertedText).
@@ -68,7 +71,7 @@ internal fun coalesceTextRangeEdits(edits: List<TextRangeEdit>): List<TextRangeE
                 )
             }
             // Sequential forward delete right at prevEndAfter.
-            next.insertedText.isEmpty() && next.start == prevEndAfter -> {
+            next.insertedText.isEmpty() && prev.insertedText.isEmpty() && next.start == prevEndAfter -> {
                 out[out.lastIndex] = prev.copy(removedLength = prev.removedLength + next.removedLength)
             }
             else -> out += next
@@ -109,19 +112,20 @@ internal fun applyInlineRangeEditsToDocument(
     finalText: String,
     currentText: String?,
     editsToApply: List<TextRangeEdit>,
+    allBuilds: Boolean = false,
 ): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
     if (currentText == null) return doc to emptyList()
     if (currentText != oldText) {
         return if (currentText == finalText) {
             doc to emptyList()
         } else {
-            DeckStructureEdits.applyWholeTextReplacement(doc, slideId, nodeId, beat, finalText)
+            DeckStructureEdits.applyWholeTextReplacement(doc, slideId, nodeId, beat, finalText, allBeats = allBuilds)
         }
     }
     val collectedNotices = mutableListOf<ManualDelayRemapNotice>()
     var current = doc
     for (edit in editsToApply) {
-        val (next, notices) = DeckStructureEdits.applyTextRangeEdit(current, slideId, nodeId, beat, edit)
+        val (next, notices) = DeckStructureEdits.applyTextRangeEdit(current, slideId, nodeId, beat, edit, allBeats = allBuilds)
         current = next
         collectedNotices += notices
     }
@@ -134,10 +138,11 @@ internal fun applyInlineRangeEditsToDocument(
  * and manual fragment delays remap as before; each format edit then applies to the text as it was
  * at that moment. With no format edits this is exactly [applyInlineRangeEditsToDocument].
  *
- * With [allBuilds], the session writes every build step itself. Typed text replaces the text on every
- * step, as a typing-only "All builds" edit does. Each format edit is replayed on every step's own
- * formatting ([RichTextFormatEdits.formatTextNodeOnAllBeats]), so only the attribute and the
- * characters the user chose spread, and values that one build step sets for itself stay there.
+ * With [allBuilds], the session writes every build step itself. Typed text changes the text on every
+ * step, and a step that showed the same text keeps its own formatting. Each format edit is replayed
+ * on every step's own formatting ([RichTextFormatEdits.formatTextNodeOnAllBeats]), so only the
+ * attribute and the characters the user chose spread, and values that one build step sets for itself
+ * stay there.
  * A mark toggle adds or removes `mark` elements ([MarkEdits.setMark]) on the text as it was then.
  */
 internal fun applyInlineSessionToDocument(
@@ -160,22 +165,13 @@ internal fun applyInlineSessionToDocument(
     var used = 0
     val notices = mutableListOf<ManualDelayRemapNotice>()
     fun textTo(target: String, upTo: Int) {
-        if (allBuilds) {
-            if (resolvedNodeText(current, slideId, nodeId, beat) != target) {
-                val (next, found) = DeckStructureEdits.applyWholeTextReplacement(current, slideId, nodeId, beat = 0, newText = target, allBeats = true)
-                current = next
-                notices += found
-            }
-            text = target
-            used = upTo.coerceIn(0, edits.size)
-            return
-        }
         val slice = edits.subList(used.coerceAtMost(upTo), upTo.coerceIn(0, edits.size))
         val (next, found) = applyInlineRangeEditsToDocument(
             doc = current, slideId = slideId, nodeId = nodeId, beat = beat,
             oldText = text, finalText = target,
             currentText = resolvedNodeText(current, slideId, nodeId, beat),
             editsToApply = if (text == target) emptyList() else inlineEditsToApply(text, slice, target),
+            allBuilds = allBuilds,
         )
         current = next
         notices += found
@@ -210,6 +206,51 @@ internal fun DocumentElementInspectorController.inlineEditingPayload(): TextPayl
     val id = inlineEditingNodeId ?: return null
     val node = DocumentThemeResolver.findNode(activeSlide()?.nodes ?: return null, id) ?: return null
     return JsonMergePatch.resolveNodeAtBeat(node, activeBeat).text
+}
+
+/**
+ * Puts [newText], typed in the inspector on [beat], on every build step. With [keepStepFormatting] it is
+ * written as one edit found from the two texts, so a step that showed the same text keeps its own
+ * formatting. In repeated text that edit can be placed on another copy of the same characters.
+ */
+internal fun applyTextOnAllBuilds(
+    doc: DeckDocument,
+    slideId: String,
+    nodeId: String,
+    beat: Int,
+    newText: String,
+    keepStepFormatting: Boolean,
+): Pair<DeckDocument, List<ManualDelayRemapNotice>> {
+    val oldText = if (keepStepFormatting) resolvedNodeText(doc, slideId, nodeId, beat) else null
+    if (oldText == null) return DeckStructureEdits.applyWholeTextReplacement(doc, slideId, nodeId, beat = 0, newText = newText, allBeats = true)
+    val edit = DocumentThemeResolver.computeTextRangeEdit(oldText, newText) ?: return doc to emptyList()
+    return DeckStructureEdits.applyTextRangeEdit(doc, slideId, nodeId, beat, edit, allBeats = true)
+}
+
+/** Whether the text being edited on the stage is no longer in the document: its element or its slide was deleted. */
+internal fun DocumentElementInspectorController.isInlineEditedTextGone(): Boolean {
+    val id = inlineEditingNodeId ?: return false
+    val slide = store.document.slides.firstOrNull { it.id == inlineStartSlideId } ?: return true
+    return DocumentThemeResolver.findNode(slide.nodes, id)?.text == null
+}
+
+/** Closes the stage editor without writing anything when its text is gone. Returns whether it closed. */
+internal fun DocumentElementInspectorController.closeInlineEditIfTextIsGone(): Boolean {
+    if (!isInlineEditedTextGone()) return false
+    cancelInlineTextEdit()
+    pruneMissingSelection()
+    return true
+}
+
+/**
+ * Starts the open stage session again from the document's text, when a reload of the deck file changed
+ * it before anything was typed. Returns the new text, or `null` when there is nothing to take over.
+ */
+internal fun DocumentElementInspectorController.adoptReloadedInlineText(): String? {
+    if (isLiveTextEditOpen) return null
+    val text = inlineEditingPayload()?.value?.plainText?.takeIf { it != inlineOriginalText } ?: return null
+    inlineOriginalText = text
+    return text
 }
 
 /**

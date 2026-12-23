@@ -168,7 +168,7 @@ class DocumentElementInspectorController(
     var inlineEditingNodeId: String? by mutableStateOf(null)
         private set
     var inlineOriginalText: String by mutableStateOf("")
-        private set
+        internal set
     /** Whether the in-place editor opens with all its text selected, so typing replaces it (a new text box). */
     internal var inlineSelectAllOnStart: Boolean = false
         private set
@@ -732,7 +732,7 @@ class DocumentElementInspectorController(
                 val (next, nextNotices) = if (finalText == null) {
                     updated to notices
                 } else {
-                    DeckStructureEdits.applyWholeTextReplacement(doc, slideId, id, beat = 0, newText = finalText, allBeats = true)
+                    applyTextOnAllBuilds(doc, slideId, id, beat, finalText, keepStepFormatting = nodeIds.size == 1)
                 }
                 capturedNotices = capturedNotices + nextNotices
                 growFrameToFitText(next, slideId, id, beat, allBuilds, textHeightMeasurer)
@@ -1035,7 +1035,7 @@ class DocumentElementInspectorController(
         live: Boolean = false,
         formats: List<InlineFormatStep> = emptyList(),
     ): Boolean {
-        val allBuilds = formats.isNotEmpty() && editAllBuilds && startBeat > 0 // Formats replay on each build step.
+        val allBuilds = editAllBuilds && startBeat > 0 // Edits and formats replay on each build step.
         return applyTextEdits(listOf(id), startSlideId, startBeat, live, writesAllBuilds = allBuilds) { doc, slideId, nodeId, beat ->
             applyInlineSessionToDocument(doc, slideId, nodeId, beat, oldText, finalText, editsToApply, formats, allBuilds, stageThemeName())
         }
