@@ -31,11 +31,13 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
+import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.TextTokenizer
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
@@ -319,6 +321,18 @@ class InPlacePasteEscapeTest {
         }
         scene.awaitSessionEnd(this)
         assertEquals("Hello one\ntwo\nthree", scene.savedText())
+    }
+
+    @Test
+    fun softLineBreaksFromSlideAppsPasteAsNewLines() = runComposeUiTest {
+        val scene = openEditor(FakeClipboard(SlowText(" one\u000Btwo\u2028three\u2029four", 0)))
+        onNodeWithTag(FIELD).performKeyInput {
+            primaryPaste()
+            pressKey(Key.Escape)
+        }
+        scene.awaitSessionEnd(this)
+        assertEquals("Hello one\ntwo\nthree\nfour", scene.savedText())
+        assertEquals(4, TextTokenizer.tokenizeForDelivery(scene.savedText(), DeliveryBy.Paragraph).size, "each line is a piece to reveal")
     }
 
     private class Scene(val controller: DocumentElementInspectorController, val liveText: () -> String) {

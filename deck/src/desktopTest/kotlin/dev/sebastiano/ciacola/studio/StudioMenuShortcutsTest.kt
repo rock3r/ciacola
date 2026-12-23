@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.setContent
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorWindow
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -223,6 +225,64 @@ class StudioMenuShortcutsTest {
         waitForIdle()
         for (title in selectionItems) assertNotNull(bar.item("Edit", title).accelerator, "$title shows its key while the stage owns it")
         assertTrue(bar.item("Edit", "Bring to Front").isEnabled || bar.item("Edit", "Send to Back").isEnabled)
+    }
+
+    /** Puts the menu bar of [ws] in a real [JMenuBar]. */
+    private fun ComposeUiTest.menuBar(ws: StudioWorkspaceController): JMenuBar {
+        val bar = JMenuBar()
+        setContent {
+            ws.timelineWindow = rememberDocumentTimelineWindow(controller = ws.timelineController, initialDocked = true)
+            val parent = rememberCompositionContext()
+            DisposableEffect(Unit) {
+                val composition = bar.setContent(parent) { StudioMenus(ws, actions, sections) }
+                onDispose { composition.dispose() }
+            }
+        }
+        waitForIdle()
+        return bar
+    }
+
+    @Test
+    fun slideItemsLeaveTheirKeysToACapturedKeyboardSpecimen() = runComposeUiTest {
+        val ws = workspace()
+        val capture = DocumentKeyboardCaptureController()
+        ws.keyboardController = capture
+        val bar = menuBar(ws)
+        val withKeys = StudioActions.SlideOperations.filter { ws.keymap.strokeFor(it) != null }.map { it.title }
+        assertTrue(StudioActions.DuplicateSlide.title in withKeys, "Duplicate Slide has a key: $withKeys")
+        for (title in withKeys) assertNotNull(bar.item("Edit", title).accelerator, "$title shows its key")
+
+        runOnIdle { capture.enterInteractive("s1", "keys") }
+        waitForIdle()
+        for (title in withKeys) assertNull(bar.item("Edit", title).accelerator, "$title leaves its key to the specimen")
+        assertTrue(bar.item("Edit", StudioActions.DuplicateSlide.title).isEnabled, "the item still works with a click")
+
+        runOnIdle { capture.exitInteractive() }
+        waitForIdle()
+        for (title in withKeys) assertNotNull(bar.item("Edit", title).accelerator, "$title shows its key again")
+    }
+
+    @Test
+    fun moveSlideItemsAreOffWhereTheSlideCannotMove() = runComposeUiTest {
+        val ws = workspace()
+        val playing = ws.store.document.slides.filterNot { it.skipped }
+        assertTrue(playing.size >= 3, "the deck has a first, a middle and a last slide")
+        ws.timelineController.updatePresentedLocation(playing.first().id, sceneIndex = 0, beatIndex = 0)
+        val bar = menuBar(ws)
+        fun assertMoves(slideId: String, up: Boolean, down: Boolean) {
+            assertEquals(slideId, ws.presentedSlideId)
+            assertEquals(up, bar.item("Edit", StudioActions.MoveSlideUp.title).isEnabled, "Move Slide Up on $slideId")
+            assertEquals(down, bar.item("Edit", StudioActions.MoveSlideDown.title).isEnabled, "Move Slide Down on $slideId")
+        }
+        assertMoves(playing.first().id, up = false, down = true)
+
+        runOnIdle { ws.timelineController.updatePresentedLocation(playing[1].id, sceneIndex = 1, beatIndex = 0) }
+        waitForIdle()
+        assertMoves(playing[1].id, up = true, down = true)
+
+        runOnIdle { ws.timelineController.updatePresentedLocation(playing.last().id, sceneIndex = playing.lastIndex, beatIndex = 0) }
+        waitForIdle()
+        assertMoves(playing.last().id, up = true, down = false)
     }
 
     @Test

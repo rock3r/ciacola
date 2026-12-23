@@ -765,11 +765,15 @@ private val ModifierKeys = setOf(
 private val OnceUntilRelease = ShortcutRepeatPolicy.OnceUntilRelease
 private val IsMac = DocumentElementAuthoringOps.isMacOs()
 
-/** The clipboard's plain text with `\n` for every line break (some apps copy `\r` or `\r\n`), or null when it has none. */
+// `\r\n` and `\r`, the vertical tab PowerPoint and Word copy for a soft line break, and Unicode's line and
+// paragraph separators, which Keynote and Pages copy. Builds and magic text split lines only at `\n`.
+private val OtherLineBreaks = Regex("\r\n|[\r\u000B\u2028\u2029]")
+
+/** The clipboard's plain text with `\n` for every line break ([OtherLineBreaks]), or null when it has none. */
 @OptIn(ExperimentalComposeUiApi::class)
 private fun ClipEntry.plainText(): String? = try {
     (asAwtTransferable?.takeIf { it.isDataFlavorSupported(DataFlavor.stringFlavor) }?.getTransferData(DataFlavor.stringFlavor) as? String)
-        ?.replace("\r\n", "\n")?.replace('\r', '\n')
+        ?.replace(OtherLineBreaks, "\n")
 } catch (_: UnsupportedFlavorException) {
     null
 } catch (_: IOException) {

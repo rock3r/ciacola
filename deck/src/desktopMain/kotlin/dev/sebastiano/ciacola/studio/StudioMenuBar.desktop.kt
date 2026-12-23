@@ -227,7 +227,11 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
 private fun MenuScope.SlideItems(workspace: StudioWorkspaceController) {
     Menu("Slide") {
         val enabled = workspace.canEditSlides && !workspace.isTextEditingActive
-        StudioActions.SlideOperations.forEach { CommandItem(workspace, it, enabled = enabled, withShortcut = !workspace.isTextEditingActive) { workspace.runSlideOperation(it) } }
+        // A text field or a captured keyboard specimen keeps its keys, as in the View menu.
+        val withShortcut = !workspace.isTextEditingActive && !workspace.isKeyboardCapturedBySpecimen
+        StudioActions.SlideOperations.forEach {
+            CommandItem(workspace, it, enabled = enabled && workspace.canRunSlideOperation(it), withShortcut = withShortcut) { workspace.runSlideOperation(it) }
+        }
         val skipped = workspace.skippedSlideMenuItems()
         Menu("Skipped Slides", enabled = enabled && skipped.isNotEmpty()) { skipped.forEach { (label, unskip) -> Item(label, onClick = unskip) } }
     }

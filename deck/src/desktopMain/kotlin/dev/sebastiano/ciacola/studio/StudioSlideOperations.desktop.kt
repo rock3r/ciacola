@@ -261,6 +261,19 @@ internal fun StudioWorkspaceController.registerSlideMenus() {
     TimelineSlideMenus.register(timelineController) { slideId -> slideMenuEntries(slideId) }
 }
 
+/**
+ * Whether [action] has something to do on the presented slide: the first and last playing slides
+ * cannot move further. Skip and Delete stay on, because they say why they refuse.
+ */
+internal fun StudioWorkspaceController.canRunSlideOperation(action: JewelAction): Boolean {
+    val direction = when (action) {
+        StudioActions.MoveSlideUp -> -1
+        StudioActions.MoveSlideDown -> 1
+        else -> return true
+    }
+    return presentedSlideId?.let { DeckSlideEdits.canMoveSlideBy(store.document, it, direction) } == true
+}
+
 /** Runs one of [StudioActions.SlideOperations] on the presented slide (the Edit ▸ Slide menu). */
 internal fun StudioWorkspaceController.runSlideOperation(action: JewelAction) {
     when (action) {

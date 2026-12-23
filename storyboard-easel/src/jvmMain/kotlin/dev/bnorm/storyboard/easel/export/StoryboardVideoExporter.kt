@@ -108,6 +108,8 @@ class StoryboardVideoExporter(
      * presentation does. Spans then come in reverse beat order.
      */
     private val backward: Boolean = false,
+    /** Asks where to write the file, given a suggested name without an extension. `null` cancels. */
+    private val chooseTarget: suspend (suggestedName: String) -> Path? = ::chooseVideoExportTarget,
 ) {
     init {
         require(fps > 0) { "fps must be positive, got $fps" }
@@ -136,15 +138,11 @@ class StoryboardVideoExporter(
             if (!ffmpegChecker()) {
                 throw MissingFfmpegException()
             }
-            val file = FileKit.openFileSaver(
-                suggestedName = storyboard.title,
-                defaultExtension = "mp4",
-                allowedExtensions = setOf("mp4"),
-            )
-            if (file != null) {
+            val path = chooseTarget(exportFileName(storyboard.title))
+            if (path != null) {
                 exportAsMp4Locked(
                     storyboard = storyboard,
-                    path = file.file.toPath(),
+                    path = path,
                     updateStatus = updateStatus,
                 )
             }
@@ -681,3 +679,10 @@ private fun cleanUpAtShutdown(process: Process, vararg files: Path) {
     runCatching { process.waitFor(500, TimeUnit.MILLISECONDS) }
     for (file in files) runCatching { Files.deleteIfExists(file) }
 }
+
+private suspend fun chooseVideoExportTarget(suggestedName: String): Path? =
+    FileKit.openFileSaver(
+        suggestedName = suggestedName,
+        defaultExtension = "mp4",
+        allowedExtensions = setOf("mp4"),
+    )?.file?.toPath()

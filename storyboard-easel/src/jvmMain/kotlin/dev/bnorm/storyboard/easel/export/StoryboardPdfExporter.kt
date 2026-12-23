@@ -64,8 +64,14 @@ internal data class PdfTextRun(
     val quarterTurns: Int = 0,
 )
 
+/**
+ * Exports a storyboard as a PDF, one page per resting state. [chooseTarget] asks where to write the
+ * file: it gets the suggested file name without an extension and returns `null` when the user
+ * cancels. The default shows the native save dialog.
+ */
 class StoryboardPdfExporter(
     private val coordinator: ExportCoordinator = ExportCoordinator(),
+    private val chooseTarget: suspend (suggestedName: String) -> Path? = ::choosePdfExportTarget,
 ) {
     val status: ExportStatus? get() = coordinator.status
 
@@ -81,15 +87,11 @@ class StoryboardPdfExporter(
     /** Asks for a target file and exports [storyboard] to it. Ignored while an export is running. */
     suspend fun export(storyboard: Storyboard) {
         coordinator.runExclusive(kind = "PDF", failureMessage = ::failureMessage) { updateStatus ->
-            val file = FileKit.openFileSaver(
-                suggestedName = storyboard.title,
-                defaultExtension = "pdf",
-                allowedExtensions = setOf("pdf"),
-            )
-            if (file != null) {
+            val path = chooseTarget(exportFileName(storyboard.title))
+            if (path != null) {
                 exportAsPdfLocked(
                     storyboard = storyboard,
-                    path = file.file.toPath(),
+                    path = path,
                     updateStatus = updateStatus,
                 )
             }
@@ -538,3 +540,10 @@ private fun supportsUnicodeSample(font: PDFont): Boolean = try {
 } catch (_: Exception) {
     false
 }
+
+private suspend fun choosePdfExportTarget(suggestedName: String): Path? =
+    FileKit.openFileSaver(
+        suggestedName = suggestedName,
+        defaultExtension = "pdf",
+        allowedExtensions = setOf("pdf"),
+    )?.file?.toPath()
