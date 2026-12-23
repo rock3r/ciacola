@@ -184,6 +184,8 @@ data class DocumentColorResolver(
     val slidePaletteSpec: SlidePaletteSpec? = null,
     /** Platform font resolver (see [rememberDocumentFontResolverHandle]) used for variable font axis defaults. */
     val fontResolverHandle: Any? = null,
+    /** Blend gradient stops along a move. On for a Magic Move between slides with different palettes. */
+    val blendGradientStops: Boolean = false,
 ) {
     /**
      * The coordinate [text] renders axis [tag] at when its own `axes` leave the tag out, as the
