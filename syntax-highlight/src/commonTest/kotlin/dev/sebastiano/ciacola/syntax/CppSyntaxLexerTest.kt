@@ -193,4 +193,28 @@ class CppSyntaxLexerTest {
     fun matchesShikiAndPygmentsOracles() {
         assertAllOracleFixtures(cppOracleFixtures)
     }
+
+    @Test
+    fun coloursCallsWithTemplateArgumentsAsFunctions() {
+        val code = "auto p = std::make_unique<Foo>(1);\nauto x = std::get<0>(t);\nauto y = obj.as<std::vector<int>>();\n" +
+            "auto z = std::vector<int>(3);\nbool ok = a < b && c > (d);\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(CppSyntaxLexer, code, "cpp-template-calls")
+        for (name in listOf("make_unique", "get", "as")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, "call $name")
+        }
+        assertEquals(2, tokens.count { it.slice(code) == "vector" && it.kind == SyntaxTokenKind.Type })
+        for (name in listOf("a", "c")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, "variable $name")
+        }
+    }
+
+    @Test
+    fun keepsTypesInsideTemplateArgumentsPlain() {
+        val code = "auto p = make<my_list<int>>(1);\nauto q = make<ns::my_map<int, my_set<int>>>(2);\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(CppSyntaxLexer, code, "cpp-nested-template-types")
+        assertEquals(2, tokens.count { it.slice(code) == "make" && it.kind == SyntaxTokenKind.Function })
+        for (name in listOf("my_list", "my_map", "my_set")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, "type $name")
+        }
+    }
 }

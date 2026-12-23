@@ -404,4 +404,53 @@ class SwiftSyntaxLexerTest {
     fun matchesDualOracleFixture() {
         assertMatchesOracleFixture(SwiftOracleFixtures.actorsRegexStringsAndMacros)
     }
+
+    @Test
+    fun coloursProtocolAccessorRequirementsAsKeywords() {
+        val code = "protocol Shape {\n    var area: Double { get }\n    var name: String { get set }\n}\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-protocol-accessors")
+        assertEquals(2, tokens.count { it.slice(code) == "get" && it.kind == SyntaxTokenKind.Keyword })
+        assertEquals(1, tokens.count { it.slice(code) == "set" && it.kind == SyntaxTokenKind.Keyword })
+    }
+
+    @Test
+    fun coloursEveryFormOfAccessorRequirement() {
+        val declarations = listOf(
+            "var a: Int { get }",
+            "var a: [String: (Int) -> Int]? { get set }",
+            "var a: Int { get async throws }",
+            "var a: Int { get async }",
+            "var a: Int { mutating get }",
+            "var a: Int { get nonmutating set }",
+            "static var a: Int {\n        get\n        set\n    }",
+            "subscript(i: Int) -> Int { get set }",
+        )
+        val words = setOf("get", "set", "async", "throws", "mutating", "nonmutating")
+        for (declaration in declarations) {
+            val code = "protocol P {\n    var first: Int { get }\n    $declaration\n}\n"
+            val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-accessor-forms")
+            for (token in tokens.filter { it.slice(code) in words }) {
+                assertEquals(SyntaxTokenKind.Keyword, token.kind, "${token.slice(code)} in $declaration")
+            }
+        }
+    }
+
+    @Test
+    fun keepsVariablesNamedGetPlain() {
+        val snippets = listOf(
+            "let values = [1].map { get }",
+            "var values: [Int] = [1].map { get }",
+            "var values: [Int]\nitems.forEach { get }",
+            "func f() -> Int { get }",
+            "run(1, { get })",
+            "if ready { get }",
+            "while ready { get }",
+            "do { get }",
+        )
+        for (snippet in snippets) {
+            val code = "let get = 1\n$snippet\n"
+            val tokens = assertValidSnippetHasNoInvalidTokens(SwiftSyntaxLexer, code, "swift-get-variable")
+            assertEquals(SyntaxTokenKind.Plain, tokens.last { it.slice(code) == "get" }.kind, snippet)
+        }
+    }
 }

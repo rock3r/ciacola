@@ -313,4 +313,11 @@ class JavaScriptSyntaxLexerTest {
         val voidTokens = assertLosslessInvariants(JavaScriptSyntaxLexer, voidDiv, "js-void-div")
         assertEquals(SyntaxTokenKind.Operator, voidTokens.first { it.slice(voidDiv) == "/" }.kind)
     }
+
+    @Test
+    fun coloursOfInForAwaitLoopsAsKeyword() {
+        val code = "for await (const chunk of stream) { use(chunk); }"
+        val tokens = assertValidSnippetHasNoInvalidTokens(JavaScriptSyntaxLexer, code, "js-for-await")
+        assertEquals(SyntaxTokenKind.Keyword, tokens.first { it.slice(code) == "of" }.kind)
+    }
 }

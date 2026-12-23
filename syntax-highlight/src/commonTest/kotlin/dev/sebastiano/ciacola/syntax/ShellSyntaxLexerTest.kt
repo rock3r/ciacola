@@ -664,4 +664,13 @@ class ShellSyntaxLexerTest {
     fun matchesDualOracleFixtures() {
         assertAllOracleFixtures(shellOracleFixtures)
     }
+
+    @Test
+    fun coloursSemicolonsInArithmeticForLoopsAsPunctuation() {
+        val code = "for ((i = 0; i < 3; i++)); do echo hi; done\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(ShellSyntaxLexer, code, "shell-arith-for")
+        val semicolons = tokens.filter { it.slice(code) == ";" }
+        assertEquals(4, semicolons.size)
+        assertTrue(semicolons.take(2).all { it.kind == SyntaxTokenKind.Punctuation })
+    }
 }

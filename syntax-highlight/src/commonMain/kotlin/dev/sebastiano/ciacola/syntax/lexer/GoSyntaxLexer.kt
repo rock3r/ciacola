@@ -130,9 +130,12 @@ private fun classifyGoRawTokens(code: String, raw: List<RawGoToken>) {
     var parenDepth = 0
     var expectingTypeParamBracket = false
     var typeParamBracketDepth = 0
+    var lastFieldNameIndex = -1
     val declaredTypeParams = HashSet<String>()
+    val braces = GoBraceTracker(code, raw, visible, precededByNewline)
 
     for (i in visible.indices) {
+        braces.advance(i)
         val tok = raw[visible[i]]
         val prev = if (i > 0) raw[visible[i - 1]] else null
         val next = if (i + 1 < visible.size) raw[visible[i + 1]] else null
@@ -277,17 +280,29 @@ private fun classifyGoRawTokens(code: String, raw: List<RawGoToken>) {
             continue
         }
 
-        // Struct field declarations (e.g. `Port int`, `Name string`)
+        // Struct literal keys (e.g. `User{Name: "Ada"}`), but not map or slice keys, labels or `case Foo, Bar:`.
+        if (
+            next?.type == GoTokens.COLON &&
+            (prev?.type == GoTokens.LBRACE || prev?.type == GoTokens.COMMA) &&
+            braces.canHaveFieldKey(text)
+        ) {
+            tok.kind = SyntaxTokenKind.Property
+            continue
+        }
+
+        // Struct field declarations (e.g. `Port int`, `Name string`, `X, Y float64`)
+        val continuesFieldNames = prev?.type == GoTokens.COMMA && i >= 2 && lastFieldNameIndex == i - 2
         if (
             structBraceDepth > 0 &&
             braceDepth == structBraceDepth &&
-            (lineStart || prev?.type == GoTokens.LBRACE || prev?.type == GoTokens.SEMI) &&
+            (lineStart || prev?.type == GoTokens.LBRACE || prev?.type == GoTokens.SEMI || continuesFieldNames) &&
             next != null &&
             next.type != GoTokens.DOT &&
             next.type != GoTokens.RBRACE &&
             next.type != GoTokens.LPAREN
         ) {
             tok.kind = SyntaxTokenKind.Property
+            lastFieldNameIndex = i
             continue
         }
 
@@ -295,6 +310,150 @@ private fun classifyGoRawTokens(code: String, raw: List<RawGoToken>) {
             tok.kind = SyntaxTokenKind.Type
             continue
         }
+    }
+}
+
+private enum class GoBracket {
+    StructLiteral,
+
+    /** `pkg.T{...}`. Only upper-case keys can be fields of a struct from another package. */
+    QualifiedLiteral,
+
+    /** The fields in `struct { ... }`. */
+    StructType,
+
+    /** The fields of an element type, as in `[]struct { ... }`. */
+    StructElementType,
+
+    /** The elements in `[]struct { ... }{ ... }`. */
+    StructElements,
+    Other,
+}
+
+/**
+ * Finds out which `{` opens a struct literal. The type in front of the brace decides: `User{` and `&http.Server{`
+ * do, but `map[string]int{`, `[]User{` and blocks such as `switch v {` do not. The inner braces in `[]User{{...}}`
+ * have no type in front of them and `User` can be any type, so their keys are not known to be fields.
+ */
+private class GoBraceTracker(
+    private val code: String,
+    private val raw: List<RawGoToken>,
+    private val visible: List<Int>,
+    private val precededByNewline: List<Boolean>,
+) {
+    private class Header(val depth: Int, val isFunc: Boolean)
+
+    private val openBrackets = ArrayList<GoBracket>()
+
+    /** `if`, `for`, `switch`, `select` and `func` that still wait for the `{` of their block. */
+    private val headers = ArrayList<Header>()
+    private var pendingStruct: GoBracket? = null
+    private var closedStruct: GoBracket? = null
+    private var closedStructIndex = -1
+
+    fun canHaveFieldKey(key: String): Boolean = when (openBrackets.lastOrNull()) {
+        GoBracket.StructLiteral -> true
+        GoBracket.QualifiedLiteral -> key[0].isUpperCase()
+        else -> false
+    }
+
+    /** Must be called once for every visible token, in order. */
+    fun advance(index: Int) {
+        if (precededByNewline[index] && index > 0 && headers.lastOrNull()?.depth == openBrackets.size && endsGoLine(index - 1)) {
+            headers.removeAt(headers.lastIndex)
+        }
+        when (raw[visible[index]].type) {
+            GoTokens.IDENT -> when (textAt(index)) {
+                "if", "for", "switch", "select" -> headers += Header(openBrackets.size, isFunc = false)
+                "func" -> headers += Header(openBrackets.size, isFunc = true)
+                "struct" ->
+                    pendingStruct = if (isElementType(index)) GoBracket.StructElementType else GoBracket.StructType
+            }
+            GoTokens.LPAREN, GoTokens.LBRACK -> openBrackets += GoBracket.Other
+            GoTokens.LBRACE -> openBrackets += classifyBrace(index)
+            GoTokens.RPAREN, GoTokens.RBRACK, GoTokens.RBRACE -> {
+                if (openBrackets.isNotEmpty()) {
+                    val closed = openBrackets.removeAt(openBrackets.lastIndex)
+                    if (closed == GoBracket.StructType || closed == GoBracket.StructElementType) {
+                        closedStruct = closed
+                        closedStructIndex = index
+                    }
+                }
+                while (headers.isNotEmpty() && headers[headers.lastIndex].depth > openBrackets.size) {
+                    headers.removeAt(headers.lastIndex)
+                }
+            }
+        }
+    }
+
+    private fun classifyBrace(index: Int): GoBracket {
+        val struct = pendingStruct
+        if (struct != null) {
+            pendingStruct = null
+            return struct
+        }
+        val header = headers.lastOrNull()?.takeIf { it.depth == openBrackets.size }
+
+        if (index > 0 && closedStructIndex == index - 1 && header?.isFunc != true) {
+            return if (closedStruct == GoBracket.StructType) GoBracket.StructLiteral else GoBracket.StructElements
+        }
+
+        val typeEnd = typeNameEnd(index - 1)
+        if (typeEnd >= 0) {
+            val isQualified = typeEnd >= 2 && raw[visible[typeEnd - 1]].type == GoTokens.DOT
+            if (isElementType(if (isQualified) typeEnd - 2 else typeEnd)) return GoBracket.Other
+            if (header == null) return if (isQualified) GoBracket.QualifiedLiteral else GoBracket.StructLiteral
+        }
+        if (header != null) {
+            headers.removeAt(headers.lastIndex)
+            return GoBracket.Other
+        }
+
+        val prevType = if (index > 0) raw[visible[index - 1]].type else null
+        val isElement = prevType == GoTokens.LBRACE || prevType == GoTokens.COMMA || prevType == GoTokens.COLON
+        return if (isElement && openBrackets.lastOrNull() == GoBracket.StructElements) {
+            GoBracket.StructLiteral
+        } else {
+            GoBracket.Other
+        }
+    }
+
+    /** Index of the type name that ends at [end], before any type arguments (`Box` in `Box[int]`), or -1. */
+    private fun typeNameEnd(end: Int): Int {
+        var index = end
+        if (index >= 0 && raw[visible[index]].type == GoTokens.RBRACK) {
+            var depth = 0
+            while (index >= 0) {
+                when (raw[visible[index]].type) {
+                    GoTokens.RBRACK -> depth++
+                    GoTokens.LBRACK -> depth--
+                }
+                if (depth == 0) break
+                index--
+            }
+            if (index < 1 || raw[visible[index - 1]].end != raw[visible[index]].start) return -1
+            index--
+        }
+        if (index < 0 || raw[visible[index]].type != GoTokens.IDENT || textAt(index) in GO_KEYWORDS) return -1
+        return index
+    }
+
+    /** True for the last type in `[]T`, `[3]T`, `map[K]T` and `[]*T`. */
+    private fun isElementType(typeStart: Int): Boolean {
+        val before = if (typeStart >= 1) raw[visible[typeStart - 1]].type else return false
+        if (before == GoTokens.RBRACK) return true
+        return before == GoTokens.STAR && typeStart >= 2 && raw[visible[typeStart - 2]].type == GoTokens.RBRACK
+    }
+
+    /** A line end after an operator, a comma or a dot does not end the statement. */
+    private fun endsGoLine(index: Int): Boolean {
+        val tok = raw[visible[index]]
+        return tok.kind != SyntaxTokenKind.Operator && tok.type != GoTokens.COMMA && tok.type != GoTokens.DOT
+    }
+
+    private fun textAt(index: Int): String {
+        val tok = raw[visible[index]]
+        return code.substring(tok.start, tok.end)
     }
 }
 

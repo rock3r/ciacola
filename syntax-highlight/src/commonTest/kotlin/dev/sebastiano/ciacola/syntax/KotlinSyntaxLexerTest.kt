@@ -223,4 +223,31 @@ class KotlinSyntaxLexerTest {
         assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == "名前" }.kind)
         assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == "변수" }.kind)
     }
+
+    @Test
+    fun coloursCallsWithTypeArgumentsAsFunctions() {
+        val code = "val a = listOf<Int>(1)\nval b = mutableStateOf<String?>(null)\nval c = emptyList<Map<String, Int>>()\n" +
+            "val d = json.decode<User>(text)\nval e = MutableStateFlow<Int>(0)\nval f = x < y && z > (w)\n"
+        val tokens = assertValidSnippetHasNoInvalidTokens(KotlinSyntaxLexer, code, "kotlin-generic-calls")
+        for (name in listOf("listOf", "mutableStateOf", "emptyList", "decode")) {
+            assertEquals(SyntaxTokenKind.Function, tokens.first { it.slice(code) == name }.kind, "call $name")
+        }
+        assertEquals(SyntaxTokenKind.Type, tokens.first { it.slice(code) == "MutableStateFlow" }.kind)
+        for (name in listOf("x", "z")) {
+            assertEquals(SyntaxTokenKind.Plain, tokens.first { it.slice(code) == name }.kind, "variable $name")
+        }
+    }
+
+    @Test
+    fun unclosedStringStopsAtTheEndOfItsLine() {
+        for (opening in listOf("\"abc", "\$\$\"abc", "f(\"abc")) {
+            for (lineEnd in listOf("\n", "\r\n")) {
+                val code = "val a = $opening${lineEnd}val b = 1$lineEnd"
+                val tokens = assertLosslessInvariants(KotlinSyntaxLexer, code, "kotlin-unclosed-string")
+                assertEquals(SyntaxTokenKind.String, tokens.first { it.slice(code) == "abc" }.kind)
+                assertEquals(2, tokens.count { it.slice(code) == "val" && it.kind == SyntaxTokenKind.Keyword })
+                assertEquals(SyntaxTokenKind.Number, tokens.first { it.slice(code) == "1" }.kind)
+            }
+        }
+    }
 }

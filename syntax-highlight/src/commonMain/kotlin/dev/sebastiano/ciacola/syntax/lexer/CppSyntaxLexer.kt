@@ -268,6 +268,7 @@ private fun classifyCppRawTokens(
                 text = text,
                 prev = prev,
                 next = next,
+                isTemplateCall = dialect.isCpp && isCppTemplateCall(normalized, visible, i),
                 dialect = dialect,
                 templateTypeParams = templateTypeParams,
                 inTypedef = inTypedef,
@@ -298,11 +299,48 @@ private fun isCppUdlBaseLiteral(type: Int): Boolean = when (type) {
     else -> false
 }
 
+/** True for a name directly followed by `<...>(`, such as `make_unique<Foo>(1)`. */
+private fun isCppTemplateCall(raw: List<RawCppToken>, visible: List<Int>, nameIndex: Int): Boolean {
+    val openIndex = nameIndex + 1
+    if (openIndex >= visible.size) return false
+    val open = raw[visible[openIndex]]
+    if (open.type != CppTokens.LT || open.start != raw[visible[nameIndex]].end) return false
+
+    var angleDepth = 1
+    var parenDepth = 0
+    val limit = minOf(visible.size - 1, openIndex + 65)
+    for (j in openIndex + 1 until limit) {
+        val tok = raw[visible[j]]
+        when (tok.type) {
+            CppTokens.LPAREN -> parenDepth++
+            CppTokens.RPAREN -> if (--parenDepth < 0) return false
+            CppTokens.SEMI,
+            CppTokens.LBRACE,
+            CppTokens.RBRACE,
+            -> return false
+            CppTokens.ANDAND,
+            CppTokens.OROR,
+            -> if (parenDepth == 0 && raw[visible[j + 1]].type != CppTokens.GT) return false
+            CppTokens.LT -> if (parenDepth == 0) angleDepth++
+            CppTokens.GT -> if (parenDepth == 0) angleDepth--
+            CppTokens.SHR -> if (parenDepth == 0) angleDepth -= 2
+        }
+        // `>>` can also close an outer list: in `make<list<int>>(1)`, `list` is a type.
+        if (angleDepth < 0) return false
+        if (angleDepth == 0) {
+            val after = raw[visible[j + 1]]
+            return after.type == CppTokens.LPAREN && after.start == tok.end
+        }
+    }
+    return false
+}
+
 private fun classifyCppIdentifier(
     code: String,
     text: String,
     prev: RawCppToken?,
     next: RawCppToken?,
+    isTemplateCall: Boolean,
     dialect: CFamilyDialect,
     templateTypeParams: Set<String>,
     inTypedef: Boolean,
@@ -319,7 +357,7 @@ private fun classifyCppIdentifier(
     }
 
     if (prev?.type == CppTokens.DOT || prev?.type == CppTokens.ARROW) {
-        return SyntaxTokenKind.Property
+        return if (isTemplateCall) SyntaxTokenKind.Function else SyntaxTokenKind.Property
     }
 
     if (dialect.isCpp && prev?.type == CppTokens.COLONCOLON && text in CPP_STD_TYPES) {
@@ -344,6 +382,8 @@ private fun classifyCppIdentifier(
     if (text.length > 1 && text[0].isUpperCase() && text.all { it.isUpperCase() || it.isDigit() || it == '_' }) {
         return SyntaxTokenKind.Constant
     }
+
+    if (isTemplateCall) return SyntaxTokenKind.Function
 
     return SyntaxTokenKind.Plain
 }

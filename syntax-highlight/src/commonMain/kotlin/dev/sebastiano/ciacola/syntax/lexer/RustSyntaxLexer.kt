@@ -204,12 +204,16 @@ private fun classifyRustRawTokens(code: String, raw: List<RawRustToken>): List<R
 
         if ((tok.type == RustTokens.IDENT || tok.type == RustTokens.RAW_IDENT) && tok.kind == SyntaxTokenKind.Plain) {
             val text = code.substring(tok.start, tok.end)
+            val hasTurbofish = next?.type == RustTokens.COLONCOLON &&
+                i + 2 < visible.size &&
+                normalized[visible[i + 2]].type == RustTokens.LT
             tok.kind = classifyRustIdentifier(
                 code = code,
                 text = text,
                 isRawIdent = tok.type == RustTokens.RAW_IDENT,
                 prev = prev,
                 next = next,
+                hasTurbofish = hasTurbofish,
                 angleDepth = angleDepth,
             )
         }
@@ -265,6 +269,7 @@ private fun classifyRustIdentifier(
     isRawIdent: Boolean,
     prev: RawRustToken?,
     next: RawRustToken?,
+    hasTurbofish: Boolean,
     angleDepth: Int,
 ): SyntaxTokenKind {
     if (!isRawIdent) {
@@ -287,7 +292,7 @@ private fun classifyRustIdentifier(
     }
 
     if (prev?.type == RustTokens.DOT) {
-        return SyntaxTokenKind.Property
+        return if (hasTurbofish) SyntaxTokenKind.Function else SyntaxTokenKind.Property
     }
 
     if (looksLikeTypeName(rawName)) return SyntaxTokenKind.Type
@@ -321,6 +326,9 @@ private fun classifyRustIdentifier(
     if (rawName.length > 1 && rawName[0].isUpperCase() && rawName.all { it.isUpperCase() || it.isDigit() || it == '_' }) {
         return SyntaxTokenKind.Constant
     }
+
+    // Generic call with explicit types, e.g. `size_of::<u32>()`.
+    if (hasTurbofish) return SyntaxTokenKind.Function
 
     return SyntaxTokenKind.Plain
 }

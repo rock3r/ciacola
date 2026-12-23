@@ -109,6 +109,9 @@ private fun classifyJsTokens(
     val containerStack = ArrayList<Int>()
     var pendingEnumBlock = false
     var enumBraceDepth = -1
+    // The depths of the open braces that hold type members, and whether the last closed brace did.
+    val memberBraceDepths = ArrayList<Int>()
+    var closedMemberBrace = false
 
     var i = 0
     while (i < visible.size) {
@@ -135,7 +138,8 @@ private fun classifyJsTokens(
 
         when (tok.type) {
             JsTokens.LPAREN -> {
-                val isFor = prevText == "for"
+                val isFor = prevText == "for" ||
+                    (prevText == "await" && i >= 2 && isJsIdent(source, raw[visible[i - 2]], "for"))
                 parenIsForStack.add(isFor)
                 if (isFor) forParenDepth++
                 containerStack.add(JsTokens.LPAREN)
@@ -153,8 +157,21 @@ private fun classifyJsTokens(
             JsTokens.JSX_TAG_EXPR_START,
             JsTokens.JSX_CHILDREN_EXPR_START,
             -> {
+                val holdsMembers = isTypeScript &&
+                    tok.type == JsTokens.LBRACE &&
+                    opensTsMembers(
+                        source = source,
+                        raw = raw,
+                        visible = visible,
+                        braceIndex = i,
+                        inTypeArguments = angleDepth > 0,
+                        inParens = containerStack.lastOrNull() == JsTokens.LPAREN,
+                        inMembers = memberBraceDepths.lastOrNull() == containerStack.size,
+                        afterMembers = closedMemberBrace,
+                    )
                 angleDepth = 0
                 containerStack.add(JsTokens.LBRACE)
+                if (holdsMembers) memberBraceDepths.add(containerStack.size)
                 if (pendingEnumBlock) {
                     enumBraceDepth = containerStack.size
                     pendingEnumBlock = false
@@ -167,9 +184,11 @@ private fun classifyJsTokens(
                 if (containerStack.size == enumBraceDepth) {
                     enumBraceDepth = -1
                 }
+                closedMemberBrace = memberBraceDepths.lastOrNull() == containerStack.size
+                if (closedMemberBrace) memberBraceDepths.removeAt(memberBraceDepths.size - 1)
                 if (containerStack.isNotEmpty()) containerStack.removeAt(containerStack.size - 1)
             }
-            JsTokens.LT -> if (isTypeScript && isGenericOpenContext(prev, prevText) && hasMatchingClosingAngle(raw, visible, i)) angleDepth++
+            JsTokens.LT -> if (isTypeScript && isGenericOpenContext(prev, prevText) && matchingClosingAngle(raw, visible, i) >= 0) angleDepth++
             JsTokens.GT -> if (angleDepth > 0) angleDepth--
             JsTokens.RSHIFT -> if (angleDepth >= 2) angleDepth -= 2 else angleDepth = 0
             JsTokens.URSHIFT -> if (angleDepth >= 3) angleDepth -= 3 else angleDepth = 0
@@ -264,6 +283,9 @@ private fun classifyJsTokens(
             }
             val enclosingIsBrace = containerStack.lastOrNull() == JsTokens.LBRACE
             val inEnumBody = enumBraceDepth > 0 && containerStack.size == enumBraceDepth
+            val isTypeMember = isTypeScript &&
+                memberBraceDepths.lastOrNull() == containerStack.size &&
+                isTsMemberName(source, raw, visible, precededByNewline, i)
             kinds[rawIdx] = classifyJsIdentifier(
                 text = text,
                 prev = prev,
@@ -276,6 +298,8 @@ private fun classifyJsTokens(
                 angleDepth = angleDepth,
                 enclosingIsBrace = enclosingIsBrace,
                 inEnumBody = inEnumBody,
+                isTypeMember = isTypeMember,
+                isGenericCall = isTypeScript && isTsGenericCall(raw, visible, i),
             )
         }
 
@@ -287,11 +311,118 @@ private fun classifyJsTokens(
     }
 }
 
-private fun hasMatchingClosingAngle(
+private fun isJsIdent(source: String, tok: RawJsToken, text: String): Boolean =
+    tok.type == JsTokens.IDENT && source.substring(tok.start, tok.end) == text
+
+/**
+ * True when the `{` at [braceIndex] opens the members of an interface, a class or an object type.
+ * Blocks and object literals look the same inside, so the code in front of the brace decides: a name
+ * with a colon is a label in a block (`exit: { break exit; }`) and a member here.
+ */
+private fun opensTsMembers(
+    source: String,
+    raw: List<RawJsToken>,
+    visible: List<Int>,
+    braceIndex: Int,
+    inTypeArguments: Boolean,
+    inParens: Boolean,
+    inMembers: Boolean,
+    afterMembers: Boolean,
+): Boolean {
+    fun type(index: Int): Int? = if (index in visible.indices) raw[visible[index]].type else null
+    fun text(index: Int): String? =
+        if (type(index) == JsTokens.IDENT) raw[visible[index]].let { source.substring(it.start, it.end) } else null
+
+    val prevType = type(braceIndex - 1) ?: return false
+    if (inTypeArguments || prevType == JsTokens.LT) return true
+    if (text(braceIndex - 1) == "as" || text(braceIndex - 1) == "satisfies") return true
+    val isUnion = prevType == JsTokens.BIT_OR || prevType == JsTokens.BIT_AND
+    if (isUnion && type(braceIndex - 2) == JsTokens.RBRACE) return afterMembers
+    if (prevType == JsTokens.COLON || isUnion) {
+        // A parameter, or the type of a member.
+        if (inParens || inMembers) return true
+    }
+    if (prevType == JsTokens.COLON) {
+        // `const user: {` or the result type in `function load(): {`, but not `case f(x): {`.
+        if (text(braceIndex - 3) in TS_VARIABLE_KEYWORDS) return true
+        if (type(braceIndex - 2) != JsTokens.RPAREN) return false
+    }
+    // `type User = {`, `type User = Named & {`: the brace continues the alias.
+    val canContinueAlias = isUnion || prevType == JsTokens.ASSIGN || prevType == JsTokens.QUESTION
+    var index = braceIndex - 1
+    while (index >= 0 && type(index) !in TS_DECLARATION_BOUNDARIES) {
+        val word = text(index)
+        val afterDot = type(index - 1) == JsTokens.DOT || type(index - 1) == JsTokens.OPT_CHAIN
+        val beforeName = type(index + 1) == JsTokens.IDENT || index + 1 == braceIndex
+        when {
+            word == null || afterDot -> Unit
+            word == "case" -> return false
+            prevType == JsTokens.COLON -> Unit
+            (word == "class" || word == "interface") && beforeName -> return true
+            word == "type" && beforeName -> return canContinueAlias
+            word in TS_VARIABLE_KEYWORDS || word in TS_STATEMENT_KEYWORDS -> return false
+        }
+        index--
+    }
+    return prevType == JsTokens.COLON
+}
+
+/**
+ * True for a member name in an interface, class or object type: `id: string`, `id?: string` or
+ * `id!: string`. Members can follow a `;`, a modifier or a line end, not only `{` and `,`. The caller
+ * checks that the enclosing brace holds members ([opensTsMembers]).
+ */
+private fun isTsMemberName(
+    source: String,
+    raw: List<RawJsToken>,
+    visible: List<Int>,
+    precededByNewline: List<Boolean>,
+    index: Int,
+): Boolean {
+    if (index == 0 || index + 1 >= visible.size) return false
+    val nextType = raw[visible[index + 1]].type
+    val colonIndex = if (nextType == JsTokens.QUESTION || nextType == JsTokens.BANG) index + 2 else index + 1
+    if (colonIndex >= visible.size || raw[visible[colonIndex]].type != JsTokens.COLON) return false
+
+    val prev = raw[visible[index - 1]]
+    return when (prev.type) {
+        JsTokens.LBRACE,
+        JsTokens.COMMA,
+        JsTokens.SEMI,
+        -> true
+        JsTokens.IDENT ->
+            precededByNewline[index] || source.substring(prev.start, prev.end) in TS_MEMBER_MODIFIERS
+        JsTokens.STRING,
+        JsTokens.RBRACE,
+        JsTokens.RBRACK,
+        JsTokens.RPAREN,
+        JsTokens.GT,
+        JsTokens.RSHIFT,
+        -> precededByNewline[index]
+        else -> false
+    }
+}
+
+/** True for a name directly followed by `<...>(`, such as `useState<string>("")`. */
+private fun isTsGenericCall(raw: List<RawJsToken>, visible: List<Int>, nameIndex: Int): Boolean {
+    val openIndex = nameIndex + 1
+    if (openIndex >= visible.size) return false
+    val open = raw[visible[openIndex]]
+    if (open.type != JsTokens.LT || open.start != raw[visible[nameIndex]].end) return false
+    // `>>` can also close an outer list: in `useRef<React.ElementRef<"div">>(null)`, `ElementRef` is not a call.
+    val closeIndex = matchingClosingAngle(raw, visible, openIndex, mustCloseExactly = true)
+    if (closeIndex < 0 || closeIndex + 1 >= visible.size) return false
+    val after = raw[visible[closeIndex + 1]]
+    return after.type == JsTokens.LPAREN && after.start == raw[visible[closeIndex]].end
+}
+
+/** Index in [visible] of the token that closes the `<` at [ltVisibleIndex], or -1 if it is not a type list. */
+private fun matchingClosingAngle(
     raw: List<RawJsToken>,
     visible: List<Int>,
     ltVisibleIndex: Int,
-): Boolean {
+    mustCloseExactly: Boolean = false,
+): Int {
     var subAngle = 1
     var paren = 0
     var brace = 0
@@ -300,12 +431,12 @@ private fun hasMatchingClosingAngle(
     for (idx in (ltVisibleIndex + 1) until maxLookahead) {
         when (raw[visible[idx]].type) {
             JsTokens.LPAREN -> paren++
-            JsTokens.RPAREN -> if (--paren < 0) return false
+            JsTokens.RPAREN -> if (--paren < 0) return -1
             JsTokens.LBRACE -> brace++
-            JsTokens.RBRACE -> if (--brace < 0) return false
+            JsTokens.RBRACE -> if (--brace < 0) return -1
             JsTokens.LBRACK -> bracket++
-            JsTokens.RBRACK -> if (--bracket < 0) return false
-            JsTokens.SEMI -> return false
+            JsTokens.RBRACK -> if (--bracket < 0) return -1
+            JsTokens.SEMI -> return -1
             JsTokens.LOGICAL_AND,
             JsTokens.LOGICAL_OR,
             JsTokens.NULLISH,
@@ -313,22 +444,24 @@ private fun hasMatchingClosingAngle(
             JsTokens.NEQ,
             JsTokens.STRICT_EQ,
             JsTokens.STRICT_NEQ,
-            -> if (paren == 0 && brace == 0 && bracket == 0) return false
+            -> if (paren == 0 && brace == 0 && bracket == 0) return -1
             JsTokens.LT -> if (paren == 0 && brace == 0 && bracket == 0) subAngle++
             JsTokens.GT -> if (paren == 0 && brace == 0 && bracket == 0) {
-                if (--subAngle <= 0) return true
+                if (--subAngle <= 0) return idx
             }
             JsTokens.RSHIFT -> if (paren == 0 && brace == 0 && bracket == 0) {
                 subAngle -= 2
-                if (subAngle <= 0) return true
+                if (subAngle < 0 && mustCloseExactly) return -1
+                if (subAngle <= 0) return idx
             }
             JsTokens.URSHIFT -> if (paren == 0 && brace == 0 && bracket == 0) {
                 subAngle -= 3
-                if (subAngle <= 0) return true
+                if (subAngle < 0 && mustCloseExactly) return -1
+                if (subAngle <= 0) return idx
             }
         }
     }
-    return false
+    return -1
 }
 
 private fun classifyJsxTypeIdent(text: String, nextType: Int?): SyntaxTokenKind = when {
@@ -363,16 +496,19 @@ private fun classifyJsIdentifier(
     angleDepth: Int,
     enclosingIsBrace: Boolean,
     inEnumBody: Boolean,
+    isTypeMember: Boolean,
+    isGenericCall: Boolean,
 ): SyntaxTokenKind {
     val prevType = prev?.type
     val nextType = next?.type
 
     // Member access after `.` or `?.`: property name unless invoked as a method `foo.bar()`.
     if (prevType == JsTokens.DOT || prevType == JsTokens.OPT_CHAIN) {
-        return if (nextType == JsTokens.LPAREN) SyntaxTokenKind.Function else SyntaxTokenKind.Property
+        return if (nextType == JsTokens.LPAREN || isGenericCall) SyntaxTokenKind.Function else SyntaxTokenKind.Property
     }
 
-    val isObjectKey = enclosingIsBrace && nextType == JsTokens.COLON && (prevType == JsTokens.LBRACE || prevType == JsTokens.COMMA)
+    val isObjectKey = isTypeMember ||
+        (enclosingIsBrace && nextType == JsTokens.COLON && (prevType == JsTokens.LBRACE || prevType == JsTokens.COMMA))
 
     if (text in JS_CONSTANTS) {
         if (isObjectKey) return SyntaxTokenKind.Property
@@ -495,6 +631,8 @@ private fun classifyJsIdentifier(
     if (looksLikeTypeName(text)) {
         return SyntaxTokenKind.Type
     }
+
+    if (isGenericCall) return SyntaxTokenKind.Function
 
     return SyntaxTokenKind.Plain
 }
@@ -715,6 +853,25 @@ private val JS_EXPRESSION_PREFIX_KEYWORDS = setOf(
     "in",
     "of",
     "instanceof",
+)
+
+private val TS_DECLARATION_BOUNDARIES = setOf(JsTokens.SEMI, JsTokens.LBRACE, JsTokens.RBRACE, JsTokens.ARROW)
+
+private val TS_VARIABLE_KEYWORDS = setOf("const", "let", "var")
+
+/** Words that start a statement, so a brace after them does not belong to an earlier declaration. */
+private val TS_STATEMENT_KEYWORDS = setOf("function", "return", "if", "for", "while", "switch", "throw", "import", "enum")
+
+private val TS_MEMBER_MODIFIERS = setOf(
+    "readonly",
+    "private",
+    "protected",
+    "public",
+    "static",
+    "override",
+    "declare",
+    "abstract",
+    "accessor",
 )
 
 private val JS_DECLARATION_RESET_KEYWORDS = setOf(

@@ -229,7 +229,7 @@ private fun classifyKotlinRawTokens(code: String, raw: List<RawKotlinToken>) {
             KotlinTokens.PACKAGE, KotlinTokens.IMPORT -> inPackageOrImport = true
             KotlinTokens.AS -> inPackageOrImport = false
             KotlinTokens.SEMICOLON, KotlinTokens.LCURL, KotlinTokens.RCURL -> angleDepth = 0
-            KotlinTokens.LANGLE -> if (hasMatchingKotlinAngleClose(raw, visible, i)) angleDepth++
+            KotlinTokens.LANGLE -> if (matchingKotlinAngleClose(raw, visible, i) >= 0) angleDepth++
             KotlinTokens.RANGLE -> if (angleDepth > 0) angleDepth--
         }
 
@@ -304,6 +304,7 @@ private fun classifyKotlinRawTokens(code: String, raw: List<RawKotlinToken>) {
                 text = text,
                 prev = prev,
                 next = next,
+                isGenericCall = isKotlinGenericCall(raw, visible, i),
                 inPackageOrImport = inPackageOrImport,
                 angleDepth = angleDepth,
             )
@@ -313,11 +314,24 @@ private fun classifyKotlinRawTokens(code: String, raw: List<RawKotlinToken>) {
     }
 }
 
-private fun hasMatchingKotlinAngleClose(
+/** True for a name directly followed by `<...>(`, such as `listOf<Int>(1)`. */
+private fun isKotlinGenericCall(raw: List<RawKotlinToken>, visible: List<Int>, nameIndex: Int): Boolean {
+    val openIndex = nameIndex + 1
+    if (openIndex >= visible.size) return false
+    val open = raw[visible[openIndex]]
+    if (open.type != KotlinTokens.LANGLE || open.start != raw[visible[nameIndex]].end) return false
+    val closeIndex = matchingKotlinAngleClose(raw, visible, openIndex)
+    if (closeIndex < 0 || closeIndex + 1 >= visible.size) return false
+    val after = raw[visible[closeIndex + 1]]
+    return after.type == KotlinTokens.LPAREN && after.start == raw[visible[closeIndex]].end
+}
+
+/** Index in [visible] of the `>` that closes the `<` at [openIndex], or -1 if it is not a type list. */
+private fun matchingKotlinAngleClose(
     raw: List<RawKotlinToken>,
     visible: List<Int>,
     openIndex: Int,
-): Boolean {
+): Int {
     var depth = 1
     var nestedParens = 0
     val limit = minOf(visible.size, openIndex + 65)
@@ -330,14 +344,14 @@ private fun hasMatchingKotlinAngleClose(
             KotlinTokens.RPAREN,
             KotlinTokens.RSQUARE,
             -> {
-                if (nestedParens == 0) return false
+                if (nestedParens == 0) return -1
                 nestedParens--
             }
 
             KotlinTokens.SEMICOLON,
             KotlinTokens.LCURL,
             KotlinTokens.RCURL,
-            -> return false
+            -> return -1
 
             KotlinTokens.ASSIGNMENT,
             KotlinTokens.EQEQ,
@@ -357,16 +371,16 @@ private fun hasMatchingKotlinAngleClose(
             KotlinTokens.CLASS,
             KotlinTokens.INTERFACE,
             KotlinTokens.OBJECT,
-            -> if (nestedParens == 0) return false
+            -> if (nestedParens == 0) return -1
 
             KotlinTokens.LANGLE -> if (nestedParens == 0) depth++
             KotlinTokens.RANGLE -> if (nestedParens == 0) {
                 depth--
-                if (depth == 0) return true
+                if (depth == 0) return j
             }
         }
     }
-    return false
+    return -1
 }
 
 private fun isSoftKeywordActingAsKeyword(
@@ -531,6 +545,7 @@ private fun classifyKotlinIdentifier(
     text: String,
     prev: RawKotlinToken?,
     next: RawKotlinToken?,
+    isGenericCall: Boolean,
     inPackageOrImport: Boolean,
     angleDepth: Int,
 ): SyntaxTokenKind {
@@ -572,7 +587,7 @@ private fun classifyKotlinIdentifier(
     }
 
     if (prevType == KotlinTokens.DOT || prevType == KotlinTokens.COLONCOLON) {
-        return SyntaxTokenKind.Property
+        return if (isGenericCall) SyntaxTokenKind.Function else SyntaxTokenKind.Property
     }
 
     if (
@@ -589,6 +604,7 @@ private fun classifyKotlinIdentifier(
     if (text.length > 1 && text[0].isUpperCase() && text.all { it.isUpperCase() || it.isDigit() || it == '_' }) {
         return SyntaxTokenKind.Property
     }
+    if (isGenericCall) return SyntaxTokenKind.Function
     return SyntaxTokenKind.Plain
 }
 
