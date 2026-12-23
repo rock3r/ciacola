@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.document.render
 
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.imageSourcesIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -34,7 +35,7 @@ class DocumentAssetReloader(
         if (!mayReload()) return
         val current = document()
         if (current !== sourcesOf) {
-            sources = DocumentImageReloads.sourcesIn(Json.encodeToJsonElement(DeckDocument.serializer(), current))
+            sources = imageSourcesIn(Json.encodeToJsonElement(DeckDocument.serializer(), current))
             sourcesOf = current
         }
         for (src in sources) DocumentAssetLoader.reloadIfChanged(current.id, src, assetsRootDir, mayReload)

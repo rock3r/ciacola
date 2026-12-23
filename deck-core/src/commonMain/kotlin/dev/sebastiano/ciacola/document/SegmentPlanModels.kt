@@ -225,19 +225,9 @@ internal object SlidePlanCacheKeys {
     ): String {
         val baseKey = slidePlanCacheKey(document, slideIndex, themeName, specimens)
         val slide = document.slides.getOrNull(slideIndex) ?: return baseKey
-        val referencedAssets = linkedSetOf<String>()
-        (slide.background as? Fill.Image)?.let { referencedAssets += it.image.src }
-        fun collectAssets(nodes: List<NodeSpec>) {
-            for (n in nodes) {
-                n.image?.let { referencedAssets += it.src }
-                (n.shape?.fill as? Fill.Image)?.let { referencedAssets += it.image.src }
-                collectAssets(n.children)
-            }
-        }
-        collectAssets(slide.nodes)
         val extra = buildString {
             append(baseKey).append('|').append(fontResolverTag)
-            for (asset in referencedAssets.sorted()) {
+            for (asset in slide.imageSources().sorted()) {
                 append('|').append(asset).append('=').append(assetFingerprints[asset].orEmpty())
             }
         }

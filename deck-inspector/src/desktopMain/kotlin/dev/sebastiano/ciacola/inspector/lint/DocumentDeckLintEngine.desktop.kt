@@ -10,10 +10,9 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.hidesRepeatOriginal
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.DocumentIssue
-import dev.sebastiano.ciacola.document.Fill
-import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.imageSources
 import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
@@ -628,25 +627,7 @@ class DocumentDeckLintEngine(
         assetsDir: Path? = null,
     ): Map<String, String> {
         if ((deckDir == null && assetsDir == null) || slideIndex !in document.slides.indices) return emptyMap()
-        val slide = document.slides[slideIndex]
-        val refs = LinkedHashSet<String>()
-
-        fun collectFill(fill: Fill?) {
-            if (fill is Fill.Image) refs += fill.image.src
-        }
-        fun collectNode(node: NodeSpec) {
-            node.image?.let { refs += it.src }
-            collectFill(node.text?.surface?.fill)
-            collectFill(node.code?.surface?.fill)
-            collectFill(node.shape?.fill)
-            collectFill(node.stack?.surface?.fill)
-            collectFill(node.row?.surface?.fill)
-            collectFill(node.column?.surface?.fill)
-            collectFill(node.loupe?.lensFill)
-            for (c in node.children) collectNode(c)
-        }
-        collectFill(slide.background)
-        slide.nodes.forEach(::collectNode)
+        val refs = LinkedHashSet(document.slides[slideIndex].imageSources())
         document.fonts.forEach { f -> f.src?.let { refs += it } }
 
         val out = LinkedHashMap<String, String>()

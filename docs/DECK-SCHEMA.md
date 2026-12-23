@@ -387,7 +387,7 @@ An `image` whose `src` is an animated WebP or GIF plays in the live deck. All fr
 - **Presenter window:** `P` pauses or resumes the clips and `Shift+R` restarts them (`R` there resets the talk timer). The `Current` preview mirrors the stage clips, including pauses, scrubbing and restarts; the `Next` preview shows the poster frame.
 - **`magicMove` transitions** carry a clip on the frame it is on in show mode (its poster frame in exports).
 - **Stills, PDF, video export and lint** always show the `posterMs` frame and never the progress bar.
-- `lintDeck` warns with `CLIP_SOURCE_MISSING` (playback builds on a missing asset), `CLIP_SOURCE_NOT_ANIMATED` (playback builds or clip fields on a still image, or on a source that is not `.gif`/`.webp`) and `CLIP_OVER_BUDGET` (with the `maxPixels` value the clip needs, or a note that a side is over the 8192 px limit).
+- `lintDeck` warns with `CLIP_SOURCE_MISSING` (playback builds on a missing asset), `CLIP_SOURCE_NOT_ANIMATED` (playback builds or clip fields on a still image, or on a source that is not `.gif`/`.webp`) and `CLIP_OVER_BUDGET` (with the `maxPixels` value the clip needs, or a note that a side is over the 8192 px limit). Images that a `change` build sets are checked too.
 
 ```json
 {

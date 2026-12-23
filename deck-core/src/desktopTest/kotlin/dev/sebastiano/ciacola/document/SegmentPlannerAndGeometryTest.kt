@@ -1015,6 +1015,23 @@ class SegmentPlannerAndGeometryTest {
     }
 
     @Test
+    fun lintKeyChangesWithEveryImageOfTheSlide() {
+        val fill = Fill.Image(ImageFillSpec(src = "img.png"))
+        val swap = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("image") { put("src", "img.png") } })
+        val uses = mapOf(
+            "container surface" to NodeSpec(id = "n", stack = ContainerPayload(surface = SurfaceSpec(fill = fill))),
+            "text surface" to NodeSpec(id = "n", text = TextPayload(RichTextValue.Plain("Hi"), surface = SurfaceSpec(fill = fill))),
+            "change build" to NodeSpec(id = "n", image = ImagePayload(src = "first.png"), builds = listOf(swap)),
+        )
+        val ignored = uses.filterValues { node ->
+            val doc = DeckDocument(id = "d", slides = listOf(SlideSpec(id = "s", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(node))))
+            fun key(fingerprint: String) = SegmentPlanner.slideLintCacheKey(doc, 0, assetFingerprints = mapOf("img.png" to fingerprint))
+            key("h1") == key("h2")
+        }
+        assertEquals(emptySet(), ignored.keys, "these images can change without a new check")
+    }
+
+    @Test
     fun effectDefaultCurvePreservationKeynotePresetsContainerDescendantsAndCodeHighlightWarp() {
         // 1. Exact Apple Keynote Bezier presets
         assertEquals(Curve.Bezier(0.4063, 0.4998, 0.6016, 1.0), CurveEvaluator.PRESET_BEZIERS["keynote.moveIn"])
