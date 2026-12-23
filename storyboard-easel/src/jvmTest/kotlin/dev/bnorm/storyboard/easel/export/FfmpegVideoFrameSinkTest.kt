@@ -38,7 +38,7 @@ class FfmpegVideoFrameSinkTest {
 
         val decoded = dir.resolve("frame.rgb")
         val process = ProcessBuilder(
-            "ffmpeg", "-v", "error", "-i", video.toString(), "-frames:v", "1",
+            findFfmpeg(), "-v", "error", "-i", video.toString(), "-frames:v", "1",
             "-vf", "scale=in_color_matrix=bt709,format=rgb24", "-f", "rawvideo", decoded.toString(),
         ).redirectErrorStream(true).redirectOutput(dir.resolve("log").toFile()).start()
         assertTrue(process.waitFor(30, TimeUnit.SECONDS))

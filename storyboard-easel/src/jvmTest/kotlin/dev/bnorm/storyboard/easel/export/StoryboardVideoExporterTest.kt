@@ -294,7 +294,7 @@ class StoryboardVideoExporterTest {
             assertTrue(mp4Path.exists() && mp4Path.fileSize() > 0L, "Expected non-empty MP4 output")
 
             val verifyProcess = ProcessBuilder(
-                "ffmpeg", "-v", "error", "-i", mp4Path.toString(), "-f", "null", "-"
+                findFfmpeg(), "-v", "error", "-i", mp4Path.toString(), "-f", "null", "-"
             )
                 .redirectErrorStream(true)
                 .start()

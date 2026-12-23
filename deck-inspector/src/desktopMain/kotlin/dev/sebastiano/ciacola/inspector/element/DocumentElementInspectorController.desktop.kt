@@ -592,27 +592,6 @@ class DocumentElementInspectorController(
         return applyScoped("Edit fill", "Apply fill to all beats", patch, allBeats, useActiveGesture)
     }
 
-    fun setShapeStroke(
-        stroke: StrokeSpec?,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
-        val el = strokeJson(stroke)
-        val patch = JsonMergePatch.nestedPatch(listOf("shape", "stroke"), el)
-        return applyScoped("Edit stroke", "Apply stroke to all beats", patch, allBeats, useActiveGesture)
-    }
-
-    fun setSurfaceFill(
-        nodeKind: NodeKind,
-        colorTokenOrHex: String?,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
-        val value: JsonElement = if (colorTokenOrHex == null) JsonNull else JsonPrimitive(colorTokenOrHex)
-        val patch = JsonMergePatch.nestedPatch(listOf(nodeKind.payloadKey, "surface", "fill"), value)
-        return applyScoped("Edit surface fill", "Apply surface fill to all beats", patch, allBeats, useActiveGesture)
-    }
-
     fun setSurfaceStroke(
         nodeKind: NodeKind,
         stroke: StrokeSpec?,

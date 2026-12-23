@@ -198,7 +198,13 @@ private fun SlideBackgroundRows(controller: DocumentElementInspectorController, 
                 if (current == null) d else DeckSlideEdits.setBackground(d, id, Fill.Gradient(edit(current.gradient)))
             }
         }
-        is Fill.Image -> ImageRows(controller, slideId, background.image) { spec -> set(Fill.Image(spec)) }
+        is Fill.Image -> ImageRows(controller, background.image) { inGesture, edit ->
+            // Reads the image when it writes, as the gradient does.
+            controller.editSlide(slideId, "Edit slide background", inGesture) { d, id ->
+                val current = d.slides.firstOrNull { it.id == id }?.background as? Fill.Image
+                if (current == null) d else DeckSlideEdits.setBackground(d, id, Fill.Image(edit(current.image)))
+            }
+        }
     }
 }
 
@@ -262,15 +268,12 @@ private fun GradientRows(
 @Composable
 private fun ImageRows(
     controller: DocumentElementInspectorController,
-    slideId: String,
     image: ImageFillSpec,
-    onChange: (ImageFillSpec) -> Unit,
+    onChange: (inGesture: Boolean, edit: (ImageFillSpec) -> ImageFillSpec) -> Boolean,
 ) {
     val edit = rememberElementTextEdit(image.src) { text ->
         val src = text.trim()
-        src.isNotEmpty() && (src == image.src || controller.editSlide(slideId, "Edit slide background") { d, id ->
-            DeckSlideEdits.setBackground(d, id, Fill.Image(image.copy(src = src)))
-        })
+        src.isNotEmpty() && (src == image.src || onChange(false) { it.copy(src = src) })
     }
     InspectorLabeledRow("Source") {
         TextField(
@@ -295,19 +298,15 @@ private fun ImageRows(
         tag = "image-fit",
         choices = listOf("cover" to "Cover", "contain" to "Contain", "fill" to "Fill"),
         current = image.fit ?: "cover",
-    ) { onChange(image.copy(fit = it)) }
+    ) { fit -> onChange(false) { it.copy(fit = fit) } }
     InspectorColorRow(
         label = "Tint",
         currentValue = image.tint,
         controller = controller,
         tagPrefix = "slide-image-tint",
         modified = image.tint != null,
-        onChanged = { value, inGesture ->
-            controller.editSlide(slideId, "Edit slide background", inGesture) { d, id ->
-                DeckSlideEdits.setBackground(d, id, Fill.Image(image.copy(tint = value)))
-            }
-        },
-        onReset = { onChange(image.copy(tint = null)) },
+        onChanged = { value, inGesture -> onChange(inGesture) { it.copy(tint = value) } },
+        onReset = { onChange(false) { it.copy(tint = null) } },
     )
 }
 
@@ -346,7 +345,11 @@ private fun SlideAutoAdvanceRows(controller: DocumentElementInspectorController,
     if (autoAdvance != null) {
         InspectorNumberField(
             value = autoAdvance,
-            onValueChange = { v, inGesture -> set(v, inGesture) },
+            onValueChange = { v, inGesture ->
+                // A time typed before another change turned auto-advance off must not turn it on again.
+                val current = controller.store.document.slides.firstOrNull { it.id == slideId }?.beats?.getOrNull(beat)
+                if (current?.autoAdvanceMs != null) set(v, inGesture)
+            },
             tag = "ciacola-doc-slide-auto-advance-ms",
             editTarget = slideId to beat,
             label = "After",

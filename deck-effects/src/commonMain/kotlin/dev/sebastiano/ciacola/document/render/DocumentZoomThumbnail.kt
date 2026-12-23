@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.sebastiano.ciacola.document.ClipPlayback
 import dev.sebastiano.ciacola.document.DeckClock
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.LocalDeckClock
@@ -37,6 +38,7 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SegmentPlan
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomBackground
 import dev.sebastiano.ciacola.document.ZoomBeat
 import dev.sebastiano.ciacola.document.ZoomNavigation
@@ -102,6 +104,20 @@ fun zoomTransitionRect(transition: TransitionSpec, from: SlideSpec, to: SlideSpe
     // Zooming out, the hub is still arriving, where a node with an enter build has not entered yet.
     if (!JsonMergePatch.isNodePresentAtBeat(node, if (out) ClipPlayback.BEFORE_FIRST_BEAT else beat)) return null
     return zoomContentRectShown(JsonMergePatch.resolveNodeAtBeat(node, beat), stageSize)
+}
+
+/**
+ * This transition from [from] as the stage draws it at [clock]: a zoom through a `via` node that
+ * gives no rect is a dissolve. The slide order must follow it, because a zoom out keeps the slide
+ * that leaves on top, where a dissolve would never show the slide that arrives.
+ */
+internal fun TransitionSpec.withoutUnusableZoom(from: SlideSpec, clock: DeckClock, document: DeckDocument): TransitionSpec {
+    val cross = clock.segment as? DocSegment.Cross
+    if (type != TransitionType.Zoom || via == null || cross == null || cross.fromSlideId != from.id) return this
+    val to = document.slides.firstOrNull { it.id == cross.toSlideId } ?: return this
+    val stageSize = Size(document.stage.width.toFloat(), document.stage.height.toFloat())
+    val rect = zoomTransitionRect(this, from, to, stageSize)
+    return if (rect == null || rect.width <= 0f || rect.height <= 0f) TransitionSpec(type = TransitionType.Dissolve) else this
 }
 
 /**

@@ -133,7 +133,7 @@ class CaptureService(
         val sink = try {
             sinkFactory(path, renderer.width, renderer.height, clip.fps)
         } catch (e: IOException) {
-            throw CaptureException("MP4 capture needs ffmpeg on PATH (${e.message})")
+            throw CaptureException(clipStartError(e))
         }
         var finished = false
         try {
@@ -301,3 +301,11 @@ internal class CapturePlanner(
 
     private fun safe(id: String): String = id.replace(Regex("""[^A-Za-z0-9._-]"""), "_")
 }
+
+/** Why an MP4 could not be started: `ffmpeg` did not run, or its files could not be created. */
+internal fun clipStartError(error: IOException): String =
+    if (error.message.orEmpty().startsWith("Cannot run program")) {
+        "MP4 capture needs ffmpeg (${error.message})"
+    } else {
+        "The MP4 could not be created: ${error::class.simpleName} ${error.message.orEmpty()}".trim()
+    }
