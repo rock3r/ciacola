@@ -21,6 +21,7 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.TextLine
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -161,5 +162,12 @@ class PhysicsGlyphOutlineTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun characterPiecesKeepALetterAndItsAccentTogether() {
+        // "e" and a combining accent, a space, then a flag made of two code points.
+        val text = "e\u0301x \uD83C\uDDEE\uD83C\uDDF9"
+        assertEquals(listOf(0..1, 2..2, 4..7), pieceRanges(layout(text), "character"))
     }
 }

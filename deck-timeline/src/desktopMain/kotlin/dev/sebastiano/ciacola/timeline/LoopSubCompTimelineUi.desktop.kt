@@ -258,34 +258,7 @@ internal fun DocumentLoopSubCompTimelineView(
 
     // Live 60 fps playback when Play is pressed inside the Loop Sub-Comp.
     LaunchedEffect(controller.isPlaying, ref.loopId, periodMs, pauseMs, iterations) {
-        if (!controller.isPlaying) return@LaunchedEffect
-        var prevNanos = -1L
-        var completedCycles = 0
-        var curMs = (controller.subCompositionScrubMillis ?: 0L).coerceIn(0L, periodMs)
-        if (iterations != null && curMs >= activeMs) {
-            curMs = 0L
-            controller.scrubLoopSubComp(0L)
-        }
-        while (controller.isPlaying) {
-            withFrameNanos { nanos ->
-                if (prevNanos >= 0L) {
-                    val deltaMs = ((nanos - prevNanos) / 1_000_000L).coerceIn(0L, 100L)
-                    curMs += deltaMs
-                    if (curMs >= periodMs) {
-                        completedCycles += 1
-                        if (iterations != null && completedCycles >= iterations) {
-                            curMs = activeMs.coerceAtMost(periodMs)
-                            controller.scrubLoopSubComp(curMs)
-                            controller.isPlaying = false
-                            return@withFrameNanos
-                        }
-                        curMs %= periodMs
-                    }
-                    controller.scrubLoopSubComp(curMs)
-                }
-                prevNanos = nanos
-            }
-        }
+        if (controller.isPlaying) playLoopSubComp(controller, periodMs, activeMs, iterations)
     }
 
     val ribbonPx = with(density) { SUBCOMP_RIBBON_HEIGHT.toPx() }
@@ -580,6 +553,43 @@ internal fun DocumentLoopSubCompTimelineView(
                 val px = leftPad + scrubFrac * usableW
                 drawPlayheadWithPentagonCap(x = px, height = size.height, color = colors.playhead)
             }
+        }
+    }
+}
+
+/**
+ * Plays the open loop at real speed while [DocumentTimelineController.isPlaying], from where it was
+ * scrubbed to. A loop with a repeat count stops at the end of its last cycle.
+ */
+internal suspend fun playLoopSubComp(controller: DocumentTimelineController, periodMs: Long, activeMs: Long, iterations: Int?) {
+    var prevNanos = -1L
+    var completedCycles = 0
+    var curMs = (controller.subCompositionScrubMillis ?: 0L).coerceIn(0L, periodMs)
+    if (iterations != null && curMs >= activeMs) {
+        curMs = 0L
+        controller.scrubLoopSubComp(0L)
+    }
+    while (controller.isPlaying) {
+        withFrameNanos { nanos ->
+            if (prevNanos < 0L) {
+                prevNanos = nanos
+                return@withFrameNanos
+            }
+            val elapsedMs = (nanos - prevNanos) / 1_000_000L
+            // Only the whole milliseconds are used up: the rest counts on the next frame.
+            prevNanos += elapsedMs * 1_000_000L
+            curMs += elapsedMs.coerceIn(0L, 100L)
+            if (curMs >= periodMs) {
+                completedCycles += 1
+                if (iterations != null && completedCycles >= iterations) {
+                    curMs = activeMs.coerceAtMost(periodMs)
+                    controller.scrubLoopSubComp(curMs)
+                    controller.isPlaying = false
+                    return@withFrameNanos
+                }
+                curMs %= periodMs
+            }
+            controller.scrubLoopSubComp(curMs)
         }
     }
 }

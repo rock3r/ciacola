@@ -35,4 +35,16 @@ class SvgPolylineTest {
         assertNull(SvgPolyline.flatten(""))
         assertNull(SvgPolyline.flatten("hello"))
     }
+
+    @Test
+    fun arcFlagsNeedNoSeparators() {
+        val line = assertNotNull(SvgPolyline.flatten("M0 0a10 10 0 0120 0 10 10 0 0120 0L40 30"))
+        assertContentEquals(floatArrayOf(0f, 0f, 20f, 0f, 40f, 0f, 40f, 30f), line.points)
+    }
+
+    @Test
+    fun lettersThatAreNoCommandsAreStillSkipped() {
+        val line = assertNotNull(SvgPolyline.flatten("M0 0 L10px 0px L10 20"))
+        assertContentEquals(floatArrayOf(0f, 0f, 10f, 0f, 10f, 20f), line.points)
+    }
 }

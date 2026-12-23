@@ -94,6 +94,7 @@ import dev.sebastiano.ciacola.effects.v2.drawLineDrawPath
 import dev.sebastiano.ciacola.inspector.LocalStageDragPreview
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
+import dev.sebastiano.ciacola.sim.SvgPathTokens
 import dev.sebastiano.ciacola.text.v2.DeckTextRendererV2
 import dev.sebastiano.ciacola.text.v2.EffectCallV2
 import dev.sebastiano.ciacola.text.v2.MagicTextV2Config
@@ -123,13 +124,16 @@ private val sharedMagicTextRenderer: MagicTextV2Renderer = MagicTextV2Renderer()
 val DefaultMagicTextV2Renderer: MagicTextV2Renderer
     get() = sharedMagicTextRenderer
 
+/** Parses the SVG path data of a shape or a motion path. Throws when it has an unknown command. */
+private fun parseSvgPath(pathData: String): Path = PathParser().parsePathString(SvgPathTokens.spaced(pathData)).toPath()
+
 actual fun sampleSvgPathOffset(pathData: String, fraction: Float): Offset {
     if (pathData.isBlank()) return Offset.Zero
     val f = fraction.coerceIn(0f, 1f)
     if (f <= 0f) return Offset.Zero
     val skiaPath = parsedSvgPathCache.getOrPut(pathData) {
         runCatching {
-            PathParser().parsePathString(pathData).toPath().asSkiaPath()
+            parseSvgPath(pathData).asSkiaPath()
         }.getOrElse { SkiaPath() }
     }
     if (skiaPath.isEmpty) return Offset.Zero
@@ -307,7 +311,7 @@ actual fun DocumentShapePayloadView(
     }
     val initialSvgPath = remember(payload.geometry) {
         (payload.geometry as? ShapeGeometry.Path)?.let { geom ->
-            runCatching { PathParser().parsePathString(geom.path).toPath() }.getOrNull()
+            runCatching { parseSvgPath(geom.path) }.getOrNull()
         }
     }
     val svgCache = remember(payload.geometry) {
@@ -318,7 +322,7 @@ actual fun DocumentShapePayloadView(
                 if (geometry == geom) return path
                 geom = geometry
                 path = (geometry as? ShapeGeometry.Path)?.let { g ->
-                    runCatching { PathParser().parsePathString(g.path).toPath() }.getOrNull()
+                    runCatching { parseSvgPath(g.path) }.getOrNull()
                 }
                 return path
             }

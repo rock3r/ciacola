@@ -194,4 +194,55 @@ class MotionPathTest {
         assertTrue("PATH_ALIGN_WITHOUT_PATH" !in codes, "$codes")
         assertEquals(codes.sorted(), withinSeconds(5) { IncrementalDeckValidator().validate(doc).map { it.code }.sorted() })
     }
+
+    private fun moveCodes(path: String): List<String> = DeckDocumentCodec.validate(
+        DeckDocument(
+            format = CURRENT_DECK_FORMAT_VERSION,
+            id = "arc-path",
+            slides = listOf(
+                SlideSpec(
+                    id = "s0",
+                    beats = listOf(BeatSpec(), BeatSpec()),
+                    nodes = listOf(
+                        NodeSpec(
+                            id = "car",
+                            frame = FrameSpec(0.0, 0.0, 10.0, 10.0),
+                            shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                            builds = listOf(
+                                Build.Change(beat = 1, set = buildJsonObject { put("frame", buildJsonObject { put("x", 100) }) }, path = path),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    ).map { it.code }
+
+    @Test
+    fun `arc flags need no separators`() {
+        val arc = assertNotNull(MotionPath.parse("M0 0a50 50 0 0110 10"))
+        assertEquals(
+            MotionPath.Segment.Arc(50.0, 50.0, 0.0, largeArc = false, sweep = true, end = MotionPath.Point(10.0, 10.0)),
+            arc.segments[1],
+        )
+        // The second arc has no command letter, and its numbers touch the flags.
+        val two = assertNotNull(MotionPath.parse("M0 0a10 10 0 0120 0 10 10 0 01.5.5"))
+        assertEquals(3, two.segments.size)
+        assertEquals(MotionPath.Point(20.5, 0.5), two.end)
+        // Separated flags still read the same.
+        assertEquals(arc.toSvg(), assertNotNull(MotionPath.parse("M 0 0 A 50,50 0 0 1 10,10")).toSvg())
+    }
+
+    @Test
+    fun `a move along an arc with compact flags is a valid path`() {
+        val codes = moveCodes("M0 0a50 50 0 01100 0")
+        assertTrue("INVALID_MOTION_PATH" !in codes && "MOTION_PATH_ENDPOINT_MISMATCH" !in codes, "$codes")
+    }
+
+    @Test
+    fun `a path with units is reported because playback cannot read it`() {
+        assertNull(MotionPath.parse("M 0 0 L 100px 0px"))
+        val codes = moveCodes("M 0 0 L 100px 0px")
+        assertTrue("INVALID_MOTION_PATH" in codes, "$codes")
+    }
 }

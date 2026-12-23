@@ -1,13 +1,13 @@
 package dev.sebastiano.ciacola.document
 
+import dev.sebastiano.ciacola.sim.SvgPathTokens
+
 /**
  * Pre-parse JSON duplicate-key scanner, SVG path endpoint parser, and schema key tables extracted
  * from [DeckDocumentCodec] to keep each file focused and maintainable.
  */
 internal object DeckJsonScanner {
 
-    private val SVG_TOKEN_REGEX: Regex =
-        Regex("[AaCcHhLlMmQqSsTtVvZz]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
     private val OFFSET_REGEX: Regex = Regex("at offset (\\d+)")
     private val VALID_COLOR_REGEX: Regex = Regex("^#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
 
@@ -202,7 +202,7 @@ internal object DeckJsonScanner {
      * final `(x, y)` point, or `null` if malformed/empty.
      */
     fun parseSvgPathEndpoint(pathData: String): Pair<Double, Double>? {
-        val tokens = SVG_TOKEN_REGEX.findAll(pathData).map { it.value }.toList()
+        val tokens = SvgPathTokens.split(pathData)
         if (tokens.isEmpty()) return null
 
         var idx = 0
