@@ -437,10 +437,13 @@ internal fun rememberMainPresenterWindow(
     presentScreenMemory: PresentScreenMemory? = null,
 ): PresenterWindow {
     val speakerNotesMemo = remember(store) { DocumentSpeakerNotesMemo() }
+    // The window gets this document together with the animatic that plays it. Reading the store itself
+    // would pair a reloaded deck with the old position for a moment, and show another slide's notes.
+    val document = store.document
     return rememberPresenterWindow(
         animatic = animatic,
-        speakerNotesProvider = { speakerNotesMemo.notesFor(store.document) },
-        documentProvider = { store.document },
+        speakerNotesProvider = { speakerNotesMemo.notesFor(document) },
+        documentProvider = { document },
         deckTitleProvider = { activeDeck.title },
         onSaveSpeakerNote = if (store.isReadOnly) null else { id, beat, note -> saveSpeakerNote(store, id, beat, note) },
         initialNotesFontSizeSp = initialNotesFontSizeSp,

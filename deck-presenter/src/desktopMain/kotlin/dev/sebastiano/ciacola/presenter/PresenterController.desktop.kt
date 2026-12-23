@@ -378,7 +378,8 @@ class PresenterController(
     // The Presenter window shows these few values of the document. They are derived, so an edit that
     // leaves them equal, such as each move of a Timeline bar, does not recompose its panes.
     private val speakerNotes: DeckSpeakerNotes by derivedStateOf {
-        speakerNotesProvider(animatic.storyboard) ?: DeckSpeakerNotes.Empty
+        // Without `this`, the name means the constructor parameter here, which never changes.
+        this.speakerNotesProvider(animatic.storyboard) ?: DeckSpeakerNotes.Empty
     }
     private val zoomLine: String? by derivedStateOf { findCurrentZoomLine() }
     private val noteTarget: SpeakerNoteTarget? by derivedStateOf { findCurrentNoteTarget() }

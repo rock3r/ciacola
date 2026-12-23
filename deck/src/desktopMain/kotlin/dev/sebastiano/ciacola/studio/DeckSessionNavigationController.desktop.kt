@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.studio
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import dev.bnorm.storyboard.Storyboard
@@ -169,8 +170,8 @@ private class AnimaticSessionNavigator(private val animatic: Animatic) : DeckSes
 
 /**
  * Runs [controller] for [animatic] while this composition shows [deckId]. Restores the saved slide
- * and build step only when [restoreOnEnter] is `true` (the first deck of a launch); a deck switch
- * lands on the first slide. All the logic is in [DeckSessionNavigationController].
+ * and build step once, and only when [restoreOnEnter] is `true` (the first deck of a launch); a deck
+ * switch lands on the first slide. All the logic is in [DeckSessionNavigationController].
  */
 @Composable
 internal fun DeckSessionNavigationEffect(
@@ -182,13 +183,21 @@ internal fun DeckSessionNavigationEffect(
 ) {
     val hasSlides = document.slides.isNotEmpty()
     val latestDocument by rememberUpdatedState(document)
+    // An edit to the slides makes a new animatic, which starts where the last one was. Restoring again
+    // would pull it back to the last saved step, for example out of a transition that was playing.
+    val restored = remember(controller, deckId) { booleanArrayOf(false) }
     LaunchedEffect(controller, animatic, deckId, restoreOnEnter, hasSlides) {
         if (!hasSlides) return@LaunchedEffect
+        val navigator = AnimaticSessionNavigator(animatic)
+        if (restoreOnEnter && !restored[0]) {
+            controller.restore(deckId, latestDocument.slides, navigator)
+            restored[0] = true
+        }
         controller.run(
             deckId = deckId,
-            restoreOnEnter = restoreOnEnter,
+            restoreOnEnter = false,
             slides = { latestDocument.slides },
-            navigator = AnimaticSessionNavigator(animatic),
+            navigator = navigator,
         )
     }
 }

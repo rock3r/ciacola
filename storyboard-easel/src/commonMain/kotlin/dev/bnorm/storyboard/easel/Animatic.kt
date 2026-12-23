@@ -381,22 +381,19 @@ class Animatic internal constructor(
     private var retainedScrubSegment by mutableIntStateOf(-1)
     private var retainedScrubFraction by mutableFloatStateOf(0f)
 
-    internal fun retainScrubPositionFrom(previous: Animatic) {
-        val prevFrom = previous.stateDescriptors.getOrNull(previous.activeFromStateIndex) ?: return
+    /** Pauses this animatic between [from] and the next beat, as [previous] is between the same two beats. */
+    internal fun retainScrubPositionFrom(previous: Animatic, from: Storyboard.Index) {
         val prevFrac = previous.activeFraction.coerceIn(0f, 1f)
         if (prevFrac <= 0f) return
-        val matched = stateDescriptors.firstOrNull {
-            it.sceneIndex == prevFrom.sceneIndex &&
-                it.frameIndex == prevFrom.frameIndex &&
-                it.isBoundaryStart == prevFrom.isBoundaryStart &&
-                it.isBoundaryEnd == prevFrom.isBoundaryEnd
-        } ?: return
-        if (matched.stateIndex >= states.lastIndex) return
-        retainedScrubSegment = matched.stateIndex
+        // Between two scenes there are boundary states too, so keep the distance from the first beat.
+        val fromState = states.indexOfFirst { it.index == from }
+        val segment = fromState + previous.activeFromStateIndex - previous.currentState.stateIndex
+        if (fromState < 0 || segment !in 0 until states.lastIndex) return
+        retainedScrubSegment = segment
         retainedScrubFraction = prevFrac
         restingMidSegment = true
-        currentState = resolveBackwardValueState(matched.stateIndex)
-        targetState = resolveForwardValueState(matched.stateIndex + 1)
+        currentState = resolveBackwardValueState(segment)
+        targetState = resolveForwardValueState(segment + 1)
     }
 
     internal suspend fun restoreRetainedScrubIfNeeded() {

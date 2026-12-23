@@ -19,10 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.ui.window.application
-import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.DesktopExportActions
-import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.bnorm.storyboard.easel.resolveStoryboardWorkspaceRoot
 import dev.sebastiano.ciacola.core.logging.CiacolaLogging
 import dev.sebastiano.ciacola.core.logging.StartupTrace
@@ -34,6 +32,7 @@ import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
 import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.HotReloadCompositionRecovery
 import dev.sebastiano.ciacola.document.SpecimenCodeReloads
+import dev.sebastiano.ciacola.document.rememberDocumentAnimatic
 import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
@@ -501,10 +500,8 @@ private fun ApplicationScope.CiacolaStudioApplication(
 
     val liveStoryboard = renderPipelines.liveStoryboard
     val animatic = key(activeSession.entry.id, activeSession.loadToken) {
-        rememberAnimatic(
-            initialIndex = Storyboard.Index(0, 0),
-            storyboard = { liveStoryboard },
-        )
+        // Stays on the slide on stage, by its id, when the deck file changes on disk.
+        rememberDocumentAnimatic(liveStoryboard, currentDoc)
     }
     SideEffect {
         animaticRef[0] = animatic
