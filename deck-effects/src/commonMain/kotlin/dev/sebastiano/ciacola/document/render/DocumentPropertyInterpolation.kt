@@ -10,6 +10,7 @@ import dev.sebastiano.ciacola.document.CurveEvaluator
 import dev.sebastiano.ciacola.document.DeckClock
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.GradientSpec
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -488,7 +489,22 @@ private fun interpolateFill(
             return Fill.Solid(colorToHexArgb(lerpColor(ca, cb, t)))
         }
     }
+    if (colorResolver.blendGradientStops && a is Fill.Gradient && b is Fill.Gradient) {
+        blendGradients(a.gradient, b.gradient, t, colorResolver)?.let { return Fill.Gradient(it) }
+    }
     return if (t >= 0.5f) b else a
+}
+
+/** Two gradients that differ only in their stop colours, blended. `null` when anything else differs. */
+private fun blendGradients(a: GradientSpec, b: GradientSpec, t: Float, colorResolver: DocumentColorResolver): GradientSpec? {
+    if (a.stops.size != b.stops.size || a.copy(stops = b.stops) != b) return null
+    val stops = a.stops.zip(b.stops) { from, to ->
+        val ca = colorResolver.resolveOrNull(from.color)
+        val cb = colorResolver.resolveOrNull(to.color)
+        if (from.at != to.at || ca == null || cb == null) return null
+        to.copy(color = colorToHexArgb(lerpColor(ca, cb, t)))
+    }
+    return b.copy(stops = stops)
 }
 
 private fun interpolateStroke(
@@ -523,7 +539,7 @@ private fun interpolateColorString(
     return if (t >= 0.5f) b else a
 }
 
-private fun colorToHexArgb(color: Color): String {
+internal fun colorToHexArgb(color: Color): String {
     val a = (color.alpha * 255f + 0.5f).toInt().coerceIn(0, 255)
     val r = (color.red * 255f + 0.5f).toInt().coerceIn(0, 255)
     val g = (color.green * 255f + 0.5f).toInt().coerceIn(0, 255)

@@ -612,11 +612,7 @@ internal fun RenderTravellingChildEntry(
                 isFromSide = true,
                 transitionSpec = transitionSpec,
                 toSlideTransition = toSlideTransition,
-                ctx = ctx.copy(
-                    slide = fromSlide,
-                    resolveNodeAtBeat = JsonMergePatch::resolveNodeAtBeat,
-                    resolveNodeAfterBuild = JsonMergePatch::resolveNodeAfterBuild,
-                ),
+                ctx = remember(ctx, fromSlide) { ctx.forOutgoingChild(fromSlide) },
                 maxWidthPx = maxWidthPx,
                 modifier = childMod,
                 effectiveAlphaProvider = exitAlphaProvider,

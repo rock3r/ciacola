@@ -105,12 +105,17 @@ internal fun DocumentMagicMoveOverlayLayer(
     val solidBgA = remember(fromSlide.background, colorResolverA) {
         resolveEffectiveSolidBackground(fromSlide, colorResolverA)
     }
-    val colorResolverB = remember(activeThemeSpec, theme, toSlide.palette, doc.palettes) {
+    val colorResolverB = remember(activeThemeSpec, theme, toSlide.palette, doc.palettes, colorResolverA) {
+        val paletteB = toSlide.palette?.let { doc.palettes[it] }
         DocumentColorResolver(
             themeSpec = activeThemeSpec,
             baseTheme = theme,
-            slidePaletteSpec = toSlide.palette?.let { doc.palettes[it] },
+            slidePaletteSpec = paletteB,
+            blendGradientStops = paletteB != colorResolverA.slidePaletteSpec,
         )
+    }
+    val coloredPairs = remember(matchedPairs, colorResolverA, colorResolverB) {
+        matchedPairs.withOutgoingPalette(outgoing = colorResolverA, incoming = colorResolverB)
     }
     val slidePaletteB = remember(toSlide.palette, doc.palettes, colorResolverB) {
         resolveSlidePalette(toSlide, doc, colorResolverB)
@@ -125,7 +130,7 @@ internal fun DocumentMagicMoveOverlayLayer(
     val overlaySceneIdxA = nonSkipped.indexOfFirst { it.id == fromSlide.id }.coerceAtLeast(0)
     val overlaySceneIdxB = nonSkipped.indexOfFirst { it.id == toSlide.id }.coerceAtLeast(0)
 
-    val pairsById = remember(matchedPairs) { matchedPairs.associateBy { it.nodeId } }
+    val pairsById = remember(coloredPairs) { coloredPairs.associateBy { it.nodeId } }
     val matchedPairIds = pairsById.keys
     val toIdByFromId = remember(matchedPairs) { matchedPairs.associate { it.fromNodeId to it.nodeId } }
     val renamedPairIds = remember(toIdByFromId) { toIdByFromId.filter { (from, to) -> from != to } }
@@ -264,7 +269,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                 if (currentOwner == CrossSlideOwner.Overlay) {
                     val overlayCurve = transitionSpec.curve ?: Curve.EaseInOut
 
-                    val skeleton = remember(fromSlide, toSlide, matchedPairs, renderCache, solidBgA, solidBgB, transitionSpec) {
+                    val skeleton = remember(fromSlide, toSlide, coloredPairs, renderCache, solidBgA, solidBgB, transitionSpec) {
                         val presentFrom = fromSlide.nodes
                             .filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
                             .map { it to renderCache.resolveNodeAtBeat(fromSlide.id, it, fromLastBeat) }
@@ -280,7 +285,7 @@ internal fun DocumentMagicMoveOverlayLayer(
 
                         val nestedPairsByToRootId = HashMap<String, MutableList<MatchedPair>>()
                         val unanchoredPairs = ArrayList<MatchedPair>()
-                        for (pair in matchedPairs) {
+                        for (pair in coloredPairs) {
                             if (pair.nodeId !in toRootIds) {
                                 val hostRoot = presentTo.firstOrNull { containsNodeId(it.second, pair.nodeId) }?.second
                                 if (hostRoot != null) {
