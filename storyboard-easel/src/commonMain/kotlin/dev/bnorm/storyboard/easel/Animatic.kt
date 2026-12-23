@@ -169,6 +169,7 @@ class Animatic internal constructor(
      */
     var navigationEpoch: Int by mutableIntStateOf(0)
         private set
+    internal var lastMoveWasAdvance = false // false after a seek, which has no press that heads for [targetIndex]
 
     /**
      * `true` while a rebuilt scene subtree settles on its segment's `from` state. [Easel] keeps
@@ -305,6 +306,7 @@ class Animatic internal constructor(
      * frame (see [scrubEpoch]). Passing `false` performs a plain in-place seek.
      */
     suspend fun seekToSegment(fromStateIndex: Int, fraction: Float, rebuildScene: Boolean = true) {
+        lastMoveWasAdvance = false
         exclusive { seekToSegmentLocked(fromStateIndex, fraction, rebuildScene) }
     }
 
@@ -765,12 +767,10 @@ class Animatic internal constructor(
      */
     suspend fun advance(direction: AdvanceDirection): Boolean {
         navigationEpoch += 1
+        lastMoveWasAdvance = true
         return exclusive(undispatched = true) { superseded ->
-            if (direction == AdvanceDirection.Backward && backwardNavigation == BackwardNavigation.Instant) {
-                stepBackwardInstantly(registerOnly = superseded())
-            } else {
-                advanceLocked(direction, registerOnly = superseded())
-            }
+            val instant = direction == AdvanceDirection.Backward && backwardNavigation == BackwardNavigation.Instant
+            if (instant) stepBackwardInstantly(superseded()) else advanceLocked(direction, registerOnly = superseded())
         } ?: true
     }
 

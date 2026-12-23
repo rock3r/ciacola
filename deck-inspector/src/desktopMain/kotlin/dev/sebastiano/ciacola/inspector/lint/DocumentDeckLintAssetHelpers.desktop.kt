@@ -310,8 +310,7 @@ internal object DocumentDeckLintAssets {
         defaultSlideIndex: Int,
         source: DocumentLintSource = DocumentLintSource.StaticValidation,
     ): DocumentLintIssue {
-        val matchedSlideIndex = document.slides.indexOfFirst { s -> issue.address.contains(s.id) }
-            .takeIf { it >= 0 } ?: defaultSlideIndex
+        val matchedSlideIndex = issue.slideIndexIn(document) ?: defaultSlideIndex
         val slideId = document.slides.getOrNull(matchedSlideIndex)?.id ?: "<deck>"
         val severity = when (issue.severity) {
             IssueSeverity.LoadError, IssueSeverity.LintError -> LintSeverity.Error
@@ -350,6 +349,25 @@ internal object DocumentDeckLintAssets {
         slide = slide,
     )
 }
+
+/**
+ * The position of the slide this issue is on, or null when its address names no slide of [document].
+ *
+ * An address starts with the slide id: `hub`, `hub/title#fade`, `hub@beat1`, or `hub->next/title` for a
+ * pair of slides. The whole id must match: `hub-2/title` is not on the slide `hub`.
+ */
+internal fun DocumentIssue.slideIndexIn(document: DeckDocument): Int? {
+    var match = -1
+    document.slides.forEachIndexed { index, slide ->
+        val id = slide.id
+        val longer = match < 0 || id.length > document.slides[match].id.length
+        if (id.isNotEmpty() && longer && address.startsWith(id) && endsSlideId(address, id.length)) match = index
+    }
+    return match.takeIf { it >= 0 }
+}
+
+private fun endsSlideId(address: String, end: Int): Boolean =
+    end == address.length || address[end] in "/@#[." || address.startsWith("->", end)
 
 /**
  * Whether this issue is about the deck as a whole, not one slide: its address is `<root>` or under it

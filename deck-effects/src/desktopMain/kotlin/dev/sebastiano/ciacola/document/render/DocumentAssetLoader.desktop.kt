@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asSkiaColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -492,12 +493,3 @@ private class SkiaSvgPainter(
         }
     }
 }
-
-private fun ColorFilter.asSkiaColorFilter(): org.jetbrains.skia.ColorFilter? = runCatching {
-    // Compose Desktop ColorFilter exposes nativeColorFilter via Skiko bridge.
-    val field = this::class.java.declaredFields.firstOrNull {
-        org.jetbrains.skia.ColorFilter::class.java.isAssignableFrom(it.type)
-    } ?: return null
-    field.isAccessible = true
-    field.get(this) as? org.jetbrains.skia.ColorFilter
-}.getOrNull()

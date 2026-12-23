@@ -11,6 +11,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -31,9 +32,14 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreUpdateResult
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.io.File
+import java.nio.file.Files
 import javax.imageio.ImageIO
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -93,6 +99,54 @@ class IssuesFilterWithoutIssuesTest {
         waitForIdle()
         assertTrue(controller.issues.isNotEmpty())
         for (tag in filterTags) onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    /** The filter is gone when every finding is hidden, so the choice it had must not keep them out of reach. */
+    @OptIn(ExperimentalPathApi::class)
+    @Test
+    fun `a hidden insight shows again when the last visible issue is fixed under another filter`() = runComposeUiTest {
+        val dir = Files.createTempDirectory("issues-hidden-filter-")
+        val store = DeckDocumentStore(deck(withProblem = true), initialLoad = DeckLoadState.Loaded)
+        val ignoreStore = InsightsIgnoreStore(dir.resolve("issues-filter.insights-ignores.json"))
+        val controller = DocumentDeckLintController(store = store, deckDir = dir, ignoreStore = ignoreStore)
+        try {
+            setContent {
+                CiacolaJewelTheme(isDark = true) {
+                    Box(Modifier.size(1_100.dp, 320.dp)) {
+                        DocumentDeckLintPanel(controller = controller, autoAuditCurrentSlide = false)
+                    }
+                }
+            }
+            runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+            val insight = DocumentLintIssue(
+                id = "playback:s1",
+                code = PlaybackInsightRules.FRAME_BUDGET_DROP,
+                severity = LintSeverity.Insight,
+                source = DocumentLintSource.PlaybackPerformance,
+                slideIndex = 0,
+                slideId = "s1",
+                title = "Slow playback",
+                detail = "The slide dropped frames.",
+            )
+            runOnIdle {
+                controller.mergePlaybackPerformanceInsights(listOf(insight))
+                assertTrue(controller.hideInsight(insight) is InsightsIgnoreUpdateResult.Updated)
+                controller.severityFilter = LintSeverityFilter.ErrorsOnly
+                store.edit("Remove the dim text") { deck(withProblem = false) }
+            }
+            runBlocking { controller.lintSlideNow(slideIndex = 0, themeNames = listOf("dark")) }
+            waitForIdle()
+            assertTrue(controller.issues.isEmpty(), "only the hidden insight is left: ${controller.issues.map { it.code }}")
+            assertEquals(listOf(insight.id), controller.hiddenIssues.map { it.id })
+            for (tag in filterTags) onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
+
+            onNodeWithTag("ciacola-doc-lint-show-hidden", useUnmergedTree = true).performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-doc-lint-issue-${insight.id}", useUnmergedTree = true).assertIsDisplayed()
+        } finally {
+            controller.close()
+            dir.deleteRecursively()
+        }
     }
 
     /** The severity filter is a Jewel segmented control (#152): one stop, arrows pick, the choice reads as selected. */
