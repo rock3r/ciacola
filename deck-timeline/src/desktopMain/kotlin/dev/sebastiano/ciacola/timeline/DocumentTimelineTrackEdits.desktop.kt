@@ -1,10 +1,23 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Curve
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.LoopConfigSpec
 import dev.sebastiano.ciacola.document.SlotPhase
 import dev.sebastiano.ciacola.document.Stagger
 import dev.sebastiano.ciacola.document.TrackKind
+import dev.sebastiano.ciacola.document.TrackPlan
+
+/** The bar of [ref] as the open gesture found it, or as it is now when no gesture is open. */
+private fun DocumentTimelineController.editBasePlan(ref: DocumentTimelineTrackRef): TrackPlan? =
+    editBaseSnapshot.trackRefsByTrackId[ref.trackId]?.barPlan
+
+/**
+ * Puts the document back as the open gesture found it and keeps the gesture open: the drag is back
+ * where it began. Ending the gesture there records no undo step and pins no value.
+ */
+internal fun DocumentTimelineController.restoreGestureStart(): Boolean =
+    applyDocumentMutation("Restore", useActiveGesture = true) { it }
 
 /**
  * Track-bar direct manipulation (move start, resize duration, curve) for
@@ -26,6 +39,7 @@ internal object DocumentTimelineTrackEdits {
         useActiveGesture: Boolean,
     ): Boolean {
         val clamped = newRelativeStartMs.coerceAtLeast(0)
+        if (useActiveGesture && c.hasActiveGesture && clamped == c.editBasePlan(ref)?.startMs) return c.restoreGestureStart()
         // Every move of a drag is written onto the document as it was when the drag began (the open
         // gesture's start), never onto the previous move's preview. So the delays this move keeps or
         // replaces are read from that same document. Read from the preview, a bar with its own delay
@@ -99,7 +113,10 @@ internal object DocumentTimelineTrackEdits {
         }
     }
 
-    /** Resizes a track bar's right edge to [newDurationMs]. */
+    /**
+     * Resizes a track bar's right edge to [newDurationMs]. Like a move, each step of a drag is written
+     * onto the document as the drag began, so it is planned from that document and its snapshot.
+     */
     fun resizeTrackBarDuration(
         c: DocumentTimelineController,
         ref: DocumentTimelineTrackRef,
@@ -107,17 +124,25 @@ internal object DocumentTimelineTrackEdits {
         useActiveGesture: Boolean,
     ): Boolean {
         val clamped = newDurationMs.coerceAtLeast(0)
-        val doc = c.store.document
+        val inGesture = useActiveGesture && c.hasActiveGesture
+        if (inGesture && clamped == c.editBasePlan(ref)?.durationMs) return c.restoreGestureStart()
+        val doc = c.store.committedDocument
+        val snapshot = c.editBaseSnapshot
+        // A length no phase can reach leaves the bar as it was, not as an earlier step of the drag left it.
+        fun refuse(): Boolean {
+            if (inGesture) c.restoreGestureStart()
+            return false
+        }
         return when (ref) {
             is DocumentTimelineTrackRef.SlideBuildTrack -> {
                 if (ref.isTextMorph) {
                     val plan = DocumentTimelineMutationSupport.planSlideTextMorphResize(
                         doc = doc,
                         themeName = c.activeThemeName,
-                        snapshot = c.snapshot,
+                        snapshot = snapshot,
                         ref = ref,
                         requestedSpanMs = clamped,
-                    ) ?: return false
+                    ) ?: return refuse()
                     when {
                         plan.morphPhaseDurations.isNotEmpty() -> c.applyDocumentMutation(
                             label = "Resize text morph duration",
@@ -135,11 +160,7 @@ internal object DocumentTimelineTrackEdits {
                         else -> true
                     }
                 } else {
-                    val buildDurationMs = DocumentTimelineMutationSupport.buildDurationForTotalSpan(
-                        snapshot = c.snapshot,
-                        ref = ref,
-                        requestedSpanMs = clamped,
-                    )
+                    val buildDurationMs = buildDurationForSpan(doc, snapshot, ref, clamped)
                     c.updateBuildTiming(
                         slideId = ref.slideId,
                         nodeId = ref.nodeId,
@@ -162,10 +183,10 @@ internal object DocumentTimelineTrackEdits {
                     val plan = DocumentTimelineMutationSupport.planTransitionTextMorphResize(
                         doc = doc,
                         themeName = c.activeThemeName,
-                        snapshot = c.snapshot,
+                        snapshot = snapshot,
                         ref = ref,
                         requestedSpanMs = clamped,
-                    ) ?: return false
+                    ) ?: return refuse()
                     when {
                         plan.morphPhaseDurations.isNotEmpty() -> c.applyDocumentMutation(
                             label = "Resize transition text morph duration",
@@ -221,6 +242,33 @@ internal object DocumentTimelineTrackEdits {
                 useActiveGesture = useActiveGesture,
             )
         }
+    }
+
+    /**
+     * The duration that makes the bar of the non-morph build [ref] span [spanMs]. It adds to
+     * [DocumentTimelineMutationSupport.buildDurationForTotalSpan] the builds whose piece starts
+     * follow the duration: whole-text typing, and a chart or table delivered piece after piece.
+     */
+    fun buildDurationForSpan(
+        doc: DeckDocument,
+        snapshot: DocumentTimelineSnapshot,
+        ref: DocumentTimelineTrackRef.SlideBuildTrack,
+        spanMs: Int,
+    ): Int {
+        // Typing fits its keystrokes into the duration, whatever the repeat count.
+        if (TimelineGroupBarEdit.typesWholeText(doc, snapshot, ref)) return spanMs
+        val planned = TimelineGroupBarEdit.plannedTrack(snapshot, ref) ?: ref.trackPlan
+        val slots = planned.pieces?.slots.orEmpty()
+        if (slots.isEmpty() || !TimelineGroupBarEdit.chartPiecesSpacedByDuration(doc, ref)) {
+            return DocumentTimelineMutationSupport.buildDurationForTotalSpan(snapshot, ref, spanMs)
+        }
+        // A piece starts after the pieces before it, or at its manual start; the last to end sets the span.
+        val manual = DocumentTimelineMutationSupport.currentFragmentManualDelays(doc, ref)
+        val pieceMs = slots.withIndex().minOf { (rank, slot) ->
+            val before = if (slot.durationMs > 0) slot.startMs / slot.durationMs else rank
+            manual[slot.address]?.let { spanMs - it } ?: (spanMs / (before + 1))
+        }
+        return pieceMs.coerceAtLeast(0) / (planned.repeat?.passes?.coerceAtLeast(1) ?: 1)
     }
 
     fun updateTrackCurve(

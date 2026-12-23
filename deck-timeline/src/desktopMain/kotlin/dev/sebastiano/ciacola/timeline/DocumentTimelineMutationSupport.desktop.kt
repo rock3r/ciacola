@@ -239,7 +239,9 @@ internal object DocumentTimelineMutationSupport {
             TrackKind.Enter -> slide?.beats?.getOrNull(beatIndex)?.phases?.enter?.delayMs ?: 0
             else -> slide?.beats?.getOrNull(beatIndex)?.phases?.move?.delayMs ?: 0
         }
-        return (track.startMs - phaseDelay).coerceAtLeast(0)
+        // The build's own delay comes on top of the stagger offset, so it is not part of it.
+        val build = track.buildIndex?.takeUnless { track.isSequenced }?.let { findNodeOnSlide(doc, slideId, nodeId)?.builds?.getOrNull(it) }
+        return (track.startMs - phaseDelay - (build?.delayMs ?: 0)).coerceAtLeast(0)
     }
 
     fun plannedTransitionNodeDelayMs(
@@ -256,9 +258,11 @@ internal object DocumentTimelineMutationSupport {
         val plan = snapshot.transitionPlans[fromSlideId to toSlideId]
         val track = plan?.tracks?.firstOrNull { it.nodeId == nodeId && it.kind != TrackKind.TransitionSlide }
             ?: return 0
+        // An unmatched element's own `magicMove` delay replaces its phase's. Only a top-level one plays its own.
+        fun ownMotion(slideId: String) = doc.slides.firstOrNull { it.id == slideId }?.nodes?.firstOrNull { it.id == nodeId }?.magicMove
         val baseDelay = (tr.delayMs ?: 0) + when (track.kind) {
-            TrackKind.TransitionExit -> tr.phases?.exit?.delayMs ?: 0
-            TrackKind.TransitionEnter -> tr.phases?.enter?.delayMs ?: 0
+            TrackKind.TransitionExit -> ownMotion(fromSlideId)?.exit?.delayMs?.coerceAtLeast(0) ?: tr.phases?.exit?.delayMs ?: 0
+            TrackKind.TransitionEnter -> ownMotion(toSlideId)?.enter?.delayMs?.coerceAtLeast(0) ?: tr.phases?.enter?.delayMs ?: 0
             else -> tr.phases?.move?.delayMs ?: 0
         }
         return (track.startMs - baseDelay).coerceAtLeast(0)

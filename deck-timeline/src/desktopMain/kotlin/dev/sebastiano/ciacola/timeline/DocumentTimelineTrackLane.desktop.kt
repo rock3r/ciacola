@@ -639,6 +639,10 @@ internal fun TextFragmentSubRows(
                                         val targetAbsMs = controller.viewport.timeForX(targetLeftPx, surface).roundToInt()
                                         val nextMs = (targetAbsMs - baseOriginMs).coerceAtLeast(0)
                                         val ref = controller.snapshot.trackRefsByTrackId[trackId] ?: return
+                                        if (nextMs == s.startMs) {
+                                            controller.restoreGestureStart()
+                                            return
+                                        }
                                         controller.setFragmentManualDelay(
                                             ref = ref,
                                             fragmentAddress = latestSlot.address,

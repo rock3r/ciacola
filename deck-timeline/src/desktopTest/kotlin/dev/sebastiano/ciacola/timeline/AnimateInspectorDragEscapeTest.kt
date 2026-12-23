@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -194,8 +195,7 @@ class AnimateInspectorDragEscapeTest {
         dragWithEscape(f, "ciacola-loop-period-slider-${loopId(f)}", start = Offset(0.3f, 0.5f), step = Offset(15f, 0f))
     }
 
-    @Test
-    fun escCancelsATextMorphPhaseBarDrag() = runComposeUiTest {
+    private fun ComposeUiTest.mountMorphPhases(): Fixture {
         val f = fixture()
         val ref = f.controller.snapshot.trackRefsByTrackId.values
             .filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
@@ -206,6 +206,31 @@ class AnimateInspectorDragEscapeTest {
             }
         }
         waitForIdle()
+        return f
+    }
+
+    @Test
+    fun escCancelsATextMorphPhaseBarDrag() = runComposeUiTest {
+        val f = mountMorphPhases()
         dragWithEscape(f, "ciacola-text-morph-phase-move-bar", start = Offset(0.5f, 0.5f), step = Offset(10f, 0f))
+    }
+
+    @Test
+    fun aPhaseBarDraggedBackToItsStartChangesNothing() = runComposeUiTest {
+        val f = mountMorphPhases()
+        for (part in listOf("bar", "resize")) {
+            // A mouse, as the drag threshold of a touch would leave the bar short of its start.
+            onNodeWithTag("ciacola-text-morph-phase-move-$part", useUnmergedTree = true).performMouseInput {
+                moveTo(center)
+                press()
+                repeat(4) { moveBy(Offset(10f, 0f)) }
+                repeat(4) { moveBy(Offset(-10f, 0f)) }
+                release()
+            }
+            waitForIdle()
+            assertFalse(f.store.hasOpenTransaction, "$part: no transaction stays open")
+            assertEquals(f.initial, f.store.document, "$part: a drag that ends where it began changes nothing")
+            assertEquals(emptyList(), f.store.undoHistoryLabels(), "$part: it adds no undo step")
+        }
     }
 }
