@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.DecomposedTransform
 import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.MagicMoveUnmatchedTiming
 import dev.sebastiano.ciacola.document.MatchedPair
 import dev.sebastiano.ciacola.document.MorphBy
 import dev.sebastiano.ciacola.document.MotionChannelSpec
@@ -26,6 +27,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.TextMorphSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.ThemeMotionDefaults
 import dev.sebastiano.ciacola.document.TrackHandle
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
@@ -338,6 +340,7 @@ object DocumentMotionEvaluator {
         }
 
         // 3. Evaluate Enter / Exit / Emphasis builds active on this beat (or Beat-0 pre-entrance state).
+        val onStage = isNodeOnStage(rawNode, isRestingOnSlide, isInitiallyHidden, activeBuildBeat, activeBuildsWithIndex, segmentPlan, clock.t)
         val nodeBoundsEstimate = estimateNodeBounds(resolvedNode, stageSize)
         val evalContext = EffectEvalContext(
             nodeBounds = nodeBoundsEstimate,
@@ -374,6 +377,7 @@ object DocumentMotionEvaluator {
             for ((bIdx, build) in activeBuildsWithIndex + heldBuilds) {
                 when (build) {
                     is Build.Enter -> {
+                        if (enterWaitsForEarlierExit(rawNode, bIdx, buildPlan, buildClock.t, onStage)) continue
                         val track = findTrackPlan(buildPlan, rawNode.id, TrackKind.Enter, build.id, bIdx)
                         applyBuildEffect(
                             rawNode = rawNode,
@@ -460,6 +464,12 @@ object DocumentMotionEvaluator {
             baseLayer = combineLayerStates(baseLayer, LayerState.Hidden)
         }
 
+        // Builds by pieces hide text through its text state, which a morph replaces: a text that changes
+        // while it is off stage must stay hidden.
+        if (textMorphState != null && !onStage) {
+            baseLayer = combineLayerStates(baseLayer, LayerState.Hidden)
+        }
+
         // Apply unmatched Magic Move slide-transition alpha when applicable.
         if (magicMoveUnmatchedAlpha < 0.9999f) {
             baseLayer = baseLayer.copy(alpha = (baseLayer.alpha * magicMoveUnmatchedAlpha).coerceIn(0f, 1f))
@@ -507,7 +517,7 @@ object DocumentMotionEvaluator {
             specimenParamProgress = specimenParamProgress,
             specimenTrackProgress = specimenTrackProgress,
             shapeReferenceSize = shapeRefSize,
-            isOnStage = isNodeOnStage(rawNode, isRestingOnSlide, isInitiallyHidden, activeBuildBeat, activeBuildsWithIndex, segmentPlan, clock.t),
+            isOnStage = onStage,
         )
     }
 
@@ -525,13 +535,11 @@ object DocumentMotionEvaluator {
         resolveFromNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
         resolveToNodeAfterBuild: (NodeSpec, Int) -> NodeSpec = JsonMergePatch::resolveNodeAfterBuild,
         unmatchedCutInMs: Int? = null,
+        /** The theme's motion defaults the plan was made with. */
+        themeMotion: ThemeMotionDefaults? = null,
     ): EvaluatedTravellingNode {
         val moveCurve = moveTrack?.curve ?: transitionSpec.phases?.move?.curve ?: transitionSpec.curve ?: Curve.EaseInOut
         val moveP = moveTrack?.progressAt(clock.t) ?: 0f
-
-        val defaultDurMs = (transitionSpec.durationMs ?: clock.effMs.toInt()).coerceAtLeast(1)
-        val baseDelayMs = transitionSpec.delayMs ?: 0
-        val defaultCurve = transitionSpec.curve ?: Curve.EaseInOut
 
         // Without fadeUnmatched, children on one slide only cut like top-level objects: out as the
         // transition starts, in once every matched object has finished moving (zero-length tracks).
@@ -540,11 +548,7 @@ object DocumentMotionEvaluator {
         val exitAlpha = if (cut) {
             1f - CurveEvaluator.evaluateAtMs(Curve.Linear, clock.t - (transitionSpec.delayMs ?: 0), 0).coerceIn(0f, 1f)
         } else if (exitPhase != null) {
-            val start = baseDelayMs + (exitPhase.delayMs ?: 0)
-            val dur = exitPhase.durationMs ?: defaultDurMs
-            val raw = rawProgress(clock.t, start, dur)
-            val eased = CurveEvaluator.evaluateFraction(exitPhase.curve ?: defaultCurve, raw)
-            (1f - eased).coerceIn(0f, 1f)
+            1f - unmatchedPhaseProgress(MagicMoveUnmatchedTiming.phaseOf(transitionSpec, themeMotion, exiting = true), clock)
         } else {
             (1f - moveP).coerceIn(0f, 1f)
         }
@@ -554,10 +558,7 @@ object DocumentMotionEvaluator {
             val cutIn = unmatchedCutInMs ?: ((moveTrack?.endMs ?: 0).coerceAtLeast(transitionSpec.delayMs ?: 0))
             CurveEvaluator.evaluateAtMs(Curve.Linear, clock.t - cutIn, 0).coerceIn(0f, 1f)
         } else if (enterPhase != null) {
-            val start = baseDelayMs + (enterPhase.delayMs ?: 0)
-            val dur = enterPhase.durationMs ?: defaultDurMs
-            val raw = rawProgress(clock.t, start, dur)
-            CurveEvaluator.evaluateFraction(enterPhase.curve ?: defaultCurve, raw).coerceIn(0f, 1f)
+            unmatchedPhaseProgress(MagicMoveUnmatchedTiming.phaseOf(transitionSpec, themeMotion, exiting = false), clock)
         } else {
             moveP.coerceIn(0f, 1f)
         }
@@ -616,6 +617,10 @@ object DocumentMotionEvaluator {
             pathOffset = magicMovePathOffset(transitionSpec.elements[pair.nodeId]?.path, moveP),
         )
     }
+
+    /** Eased progress of a one-sided child on [phase], timed as the planner times top-level objects. */
+    private fun unmatchedPhaseProgress(phase: MagicMoveUnmatchedTiming.Phase, clock: DeckClock): Float =
+        CurveEvaluator.evaluateFraction(phase.curve, rawProgress(clock.t, phase.baseDelayMs, phase.durationMs)).coerceIn(0f, 1f)
 
     /**
      * Evaluates a matched descendant `(fromNode, toNode)` inside a matched cross-slide travelling

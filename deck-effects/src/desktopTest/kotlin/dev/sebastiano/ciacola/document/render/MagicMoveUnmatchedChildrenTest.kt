@@ -7,10 +7,12 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DocSegment
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SegmentPlanner
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.Timing
 import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
@@ -23,8 +25,10 @@ class MagicMoveUnmatchedChildrenTest {
 
     private fun text(id: String) = NodeSpec(id = id, text = TextPayload(RichTextValue.Plain(id)))
 
-    private fun deck(fadeUnmatched: Boolean): DeckDocument {
-        val transition = TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, fadeUnmatched = fadeUnmatched)
+    private fun deck(fadeUnmatched: Boolean): DeckDocument =
+        deck(TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, fadeUnmatched = fadeUnmatched))
+
+    private fun deck(transition: TransitionSpec): DeckDocument {
         return DeckDocument(
             id = "unmatched-children",
             stage = compactStage(400, 240),
@@ -80,5 +84,22 @@ class MagicMoveUnmatchedChildrenTest {
     fun `with fadeUnmatched one-sided children still fade across the move`() {
         val (exit, enter) = alphasAt(deck(fadeUnmatched = true), 300f)
         assertTrue(exit in 0.01f..0.99f && enter in 0.01f..0.99f, "exit=$exit enter=$enter")
+    }
+
+    @Test
+    fun `the transition waits for one-sided children that enter after the move`() {
+        val doc = deck(TransitionSpec(type = TransitionType.MagicMove, durationMs = 600, phases = Phases(enter = Timing(delayMs = 300))))
+        val plan = SegmentPlanner.planTransition(doc, "a", "b")
+        assertEquals(900, plan.segmentMs)
+        assertEquals(1f, alphasAt(doc, plan.segmentMs.toFloat()).second, "fully in when the transition ends")
+    }
+
+    @Test
+    fun `one-sided children use the default duration, not the length of the whole transition`() {
+        val phases = Phases(move = Timing(durationMs = 1000), exit = Timing(delayMs = 0), enter = Timing(delayMs = 0))
+        val doc = deck(TransitionSpec(type = TransitionType.MagicMove, phases = phases))
+        assertEquals(1000, SegmentPlanner.planTransition(doc, "a", "b").segmentMs)
+        // A top-level object with the same phases takes the default 500 ms.
+        assertEquals(0f to 1f, alphasAt(doc, 500f))
     }
 }

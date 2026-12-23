@@ -33,6 +33,38 @@ object MagicMoveUnmatchedTiming {
         val defaultDurationMs: Int,
     )
 
+    /** The exit or enter [Phase] of [transition], with the defaults of the theme's [themeMotion]. */
+    fun phaseOf(transition: TransitionSpec, themeMotion: ThemeMotionDefaults?, exiting: Boolean): Phase {
+        val timing = if (exiting) transition.phases?.exit else transition.phases?.enter
+        val delay = transition.delayMs ?: 0
+        val defaultDuration = transition.durationMs ?: themeMotion?.durationMs ?: SegmentPlanner.DEFAULT_DURATION_MS
+        val curve = timing?.curve ?: transition.curve ?: themeMotion?.curve ?: Curve.EaseInOut
+        val duration = when (curve) {
+            is Curve.Spring -> CurveEvaluator.springSettleDurationMs(curve.damping, curve.stiffness)
+            else -> (timing?.durationMs ?: defaultDuration).coerceAtLeast(0)
+        }
+        return Phase(delay, timing, delay + (timing?.delayMs ?: 0), curve, duration, defaultDuration)
+    }
+
+    /**
+     * When the last child of a matched container in [pairs] that exists on one slide only has left or
+     * arrived, or 0 when there is none. Such a child has no track of its own: the container draws it
+     * on [exit] or [enter]. A side without its own phase timing follows the container's move instead.
+     */
+    internal fun oneSidedChildrenEndMs(pairs: List<MatchedPair>, fromLastBeat: Int, exit: Phase, enter: Phase): Int {
+        var end = 0
+        fun visit(from: NodeSpec, to: NodeSpec) {
+            val before = from.children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, fromLastBeat) }
+            val after = to.children.filter { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtStart(it) }
+            fun same(a: NodeSpec, b: NodeSpec) = a.id == b.id && a.kind == b.kind && a.specimen?.ref == b.specimen?.ref
+            if (exit.timing != null && before.any { a -> after.none { same(a, it) } }) end = maxOf(end, exit.baseDelayMs + exit.durationMs)
+            if (enter.timing != null && after.any { b -> before.none { same(it, b) } }) end = maxOf(end, enter.baseDelayMs + enter.durationMs)
+            for (a in before) after.firstOrNull { same(a, it) }?.let { visit(a, it) }
+        }
+        for (pair in pairs) visit(pair.fromNode, pair.toNode)
+        return end
+    }
+
     /** The resolved delay (before stagger), curve and duration of one node on [phase]. */
     data class Resolved(val baseDelayMs: Int, val curve: Curve, val durationMs: Int)
 

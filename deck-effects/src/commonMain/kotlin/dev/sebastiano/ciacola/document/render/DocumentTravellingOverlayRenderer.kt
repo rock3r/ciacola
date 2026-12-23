@@ -391,7 +391,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                 val moveTrack = moveTracksById[entry.pair.nodeId]
                                 val evalHolder = remember(
                                     entry.pair, moveTrack, transitionSpec, colorResolverB, toSlideTransition,
-                                    fromLastBeat, resolveFromAfterBuild, resolveToAfterBuild, unmatchedCutInMs, clockProvider,
+                                    fromLastBeat, resolveFromAfterBuild, resolveToAfterBuild, unmatchedCutInMs, clockProvider, activeThemeSpec,
                                 ) {
                                     object {
                                         var lastClock: DeckClock? = null
@@ -413,6 +413,7 @@ internal fun DocumentMagicMoveOverlayLayer(
                                                     resolveFromNodeAfterBuild = resolveFromAfterBuild,
                                                     resolveToNodeAfterBuild = resolveToAfterBuild,
                                                     unmatchedCutInMs = unmatchedCutInMs,
+                                                    themeMotion = activeThemeSpec?.motion,
                                                 ).also {
                                                     lastClock = clk
                                                     lastEval = it

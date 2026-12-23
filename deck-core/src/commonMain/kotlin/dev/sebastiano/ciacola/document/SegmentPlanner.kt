@@ -10,7 +10,7 @@ import kotlinx.serialization.json.JsonObject
  */
 object SegmentPlanner {
 
-    private const val DEFAULT_DURATION_MS: Int = 500
+    internal const val DEFAULT_DURATION_MS: Int = 500
 
     /**
      * Plans a single beat segment on [slideId] (`beat = 0` is the slide's Entrance `Start -> Value(0)`;
@@ -267,14 +267,10 @@ object SegmentPlanner {
         val tracks = mutableListOf<TrackPlan>()
 
         // Exit tracks
-        val exitPhaseTiming = phases?.exit
-        val exitBaseDelay = (transition.delayMs ?: 0) + (exitPhaseTiming?.delayMs ?: 0)
-        val exitCurve = exitPhaseTiming?.curve ?: defaultCurve
-        val exitDur = resolveCurveDurationMs(exitCurve, exitPhaseTiming?.durationMs, defaultDuration)
         // Without fade, unmatched objects cut: out as the transition starts, in once the moves end.
         val cut = !transition.fadeUnmatched
         // A top-level node's own `magicMove` timing replaces the phase's; its descendants share its track (MagicMoveUnmatchedTiming).
-        val exitPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, exitPhaseTiming, exitBaseDelay, exitCurve, exitDur, defaultDuration)
+        val exitPhase = MagicMoveUnmatchedTiming.phaseOf(transition, themeMotion, exiting = true)
         tracks += MagicMoveUnmatchedTiming.sideTracks(exitNodes, exiting = true, exitPhase, if (cut) transition.delayMs ?: 0 else null) {
             staggerDelayFor(it, exitRanks, stagger)
         }
@@ -341,12 +337,8 @@ object SegmentPlanner {
         }
 
         // Enter tracks
-        val enterPhaseTiming = phases?.enter
-        val enterBaseDelay = (transition.delayMs ?: 0) + (enterPhaseTiming?.delayMs ?: 0)
-        val enterCurve = enterPhaseTiming?.curve ?: defaultCurve
-        val enterDur = resolveCurveDurationMs(enterCurve, enterPhaseTiming?.durationMs, defaultDuration)
         val cutInMs = unmatchedCutInMs(tracks, transition)
-        val enterPhase = MagicMoveUnmatchedTiming.Phase(transition.delayMs ?: 0, enterPhaseTiming, enterBaseDelay, enterCurve, enterDur, defaultDuration)
+        val enterPhase = MagicMoveUnmatchedTiming.phaseOf(transition, themeMotion, exiting = false)
         tracks += MagicMoveUnmatchedTiming.sideTracks(enterNodes, exiting = false, enterPhase, if (cut) cutInMs else null) {
             staggerDelayFor(it, enterRanks, stagger)
         }
@@ -366,9 +358,11 @@ object SegmentPlanner {
             )
         }
 
+        // Children of a moving container that exist on one slide only have no track, but the segment waits for them.
+        val childrenEndMs = if (cut) 0 else MagicMoveUnmatchedTiming.oneSidedChildrenEndMs(matchResult.pairs, fromLastBeat, exitPhase, enterPhase)
         return SegmentPlan(
             tracks = tracks,
-            segmentMs = tracks.maxOfOrNull { it.endMs } ?: 0,
+            segmentMs = maxOf(tracks.maxOfOrNull { it.endMs } ?: 0, childrenEndMs),
         )
     }
 
@@ -526,10 +520,11 @@ object SegmentPlanner {
                         repeat = repeat,
                     )
                 } else {
-                    val resolvedNode = dataNode ?: JsonMergePatch.resolveNodeAtBeat(
-                        node,
-                        if (build is Build.Exit && build.beat > 0) build.beat - 1 else build.beat,
-                    )
+                    // Text pieces too are those of the text when the build starts: changes before it on this
+                    // beat count, later ones do not. Step 0's changes are the resting state of the slide.
+                    val resolvedNode = dataNode
+                        ?: (if (build.beat > 0) ChartDelivery.nodeAtBuild(node, task.buildIndex) else null)
+                        ?: JsonMergePatch.resolveNodeAtBeat(node, if (build is Build.Exit && build.beat > 0) build.beat - 1 else build.beat)
                     val schedule = if (DataDelivery.isDataUnit(by)) {
                         DataDelivery.schedule(resolvedNode, by, stagger, spanMs, curve, task.phase, build is Build.Exit, task.step)
                     } else buildDeliveryPieceSchedule(

@@ -38,8 +38,10 @@ internal fun interpolateDocumentNodeProperties(
     colorResolver: DocumentColorResolver,
     interpolateFramePosition: Boolean = true,
 ): NodeSpec {
-    if (t <= 0f) return from
-    if (t >= 1f) return to
+    if (t <= 0f || t >= 1f) {
+        val end = if (t <= 0f) from else to
+        return if (t == 0f || t == 1f) end else pastEnd(end, from, to, t.toDouble(), interpolateFramePosition)
+    }
     val td = t.toDouble()
     val clampedT = t.coerceIn(0f, 1f)
 
@@ -204,6 +206,40 @@ internal fun interpolateDocumentNodeProperties(
         // A table has no in-between state: it shows the target cells as soon as the change starts.
         table = to.table,
     )
+}
+
+/**
+ * [end] (one of [from] and [to]) while a curve such as a spring is past it: [t] is below 0 or above 1.
+ * Position, size, rotation and scale keep following the curve, so the motion bounces instead of
+ * stopping. Everything else stays at [end]. Without [interpolatePosition] a motion path moves the
+ * node, so the position stays the one of [from], as it does before the curve reaches the end.
+ */
+private fun pastEnd(end: NodeSpec, from: NodeSpec, to: NodeSpec, t: Double, interpolatePosition: Boolean): NodeSpec {
+    fun beyond(a: Double?, b: Double?, atEnd: Double?): Double? = if (a != null && b != null) lerpDouble(a, b, t) else atEnd
+    // A size or scale that ends at 0 must not turn negative.
+    fun length(a: Double?, b: Double?, atEnd: Double?): Double? =
+        beyond(a, b, atEnd).let { if (it != null && a != null && b != null && a >= 0.0 && b >= 0.0) it.coerceAtLeast(0.0) else it }
+    val a = from.frame
+    val b = to.frame
+    val frame = end.frame?.let { f ->
+        FrameSpec(
+            x = if (interpolatePosition) beyond(a?.x, b?.x, f.x) else a?.x ?: b?.x,
+            y = if (interpolatePosition) beyond(a?.y, b?.y, f.y) else a?.y ?: b?.y,
+            w = length(a?.w, b?.w, f.w),
+            h = length(a?.h, b?.h, f.h),
+        )
+    }
+    val scaleA = from.scale ?: ScaleValue.Identity
+    val scaleB = to.scale ?: ScaleValue.Identity
+    val scale = if (scaleA == scaleB) {
+        end.scale
+    } else {
+        val x = length(scaleA.scaleX, scaleB.scaleX, null)!!
+        val y = length(scaleA.scaleY, scaleB.scaleY, null)!!
+        if (x == y) ScaleValue.Uniform(x) else ScaleValue.NonUniform(x, y)
+    }
+    val offset = if (from.offset == to.offset) end.offset else interpolateVec2(from.offset ?: Vec2(0.0, 0.0), to.offset ?: Vec2(0.0, 0.0), t)
+    return end.copy(frame = frame, offset = offset, rotation = lerpDouble(from.rotation, to.rotation, t), scale = scale)
 }
 
 /**
