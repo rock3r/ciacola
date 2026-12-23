@@ -1,7 +1,16 @@
 package dev.sebastiano.ciacola.document.render
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.bnorm.storyboard.AdvanceDirection
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ContainerPayload
@@ -22,6 +31,9 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import kotlin.concurrent.thread
@@ -29,6 +41,9 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -219,6 +234,53 @@ class DocumentAssetReloadTest {
         loads.forEach { it.join() }
 
         assertEquals("64.0 wide, 2 frames", "${painterWidth()} wide, ${frames()} frames")
+    }
+
+    @Test
+    fun `an image reloaded while a slide is laid out offscreen does not disturb that layout`() {
+        file("a.png").writeBytes(png(Color.RED))
+        loadDocumentImagePainter("reload", "a.png", folder.absolutePath)
+        val document = deck(slide(image("a.png")))
+        val reloader = DocumentAssetReloader({ document }, folder.absolutePath) { true }
+        val failures = CopyOnWriteArrayList<Throwable>()
+        val layoutStarted = CountDownLatch(1)
+        val reloaded = CountDownLatch(1)
+        val holdLayout = mutableStateOf(false)
+        // Like the scenes that check and warm up slides: unconfined, and used on the UI thread only.
+        val scene = OffscreenSceneThread.invokeAndWait {
+            ImageComposeScene(64, 48, coroutineContext = Dispatchers.Unconfined + CoroutineExceptionHandler { _, e -> failures += e }) {
+                val version = DocumentAssetLoader.version("reload", "a.png", folder.absolutePath)
+                Box(
+                    Modifier.semantics { contentDescription = "version ${version.intValue}" }.layout { measurable, constraints ->
+                        if (holdLayout.value) {
+                            layoutStarted.countDown()
+                            reloaded.await(500, TimeUnit.MILLISECONDS)
+                        }
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    },
+                )
+            }
+        }
+        try {
+            OffscreenSceneThread.invokeAndWait { scene.render() }
+            file("a.png").writeBytes(png(GREEN))
+            reloader.check()
+            val render = thread {
+                OffscreenSceneThread.invokeAndWait {
+                    holdLayout.value = true
+                    Snapshot.sendApplyNotifications()
+                    scene.render(1_000_000L)
+                }
+            }
+            assertTrue(layoutStarted.await(5, TimeUnit.SECONDS), "the layout runs")
+            reloader.check()
+            reloaded.countDown()
+            render.join()
+            assertEquals(emptyList(), failures.map { it.message })
+        } finally {
+            OffscreenSceneThread.invokeAndWait { scene.close() }
+        }
     }
 
     @Test

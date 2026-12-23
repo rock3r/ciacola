@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.animation.AnimationBudget
 import dev.sebastiano.ciacola.animation.AnimationFrame
 import dev.sebastiano.ciacola.animation.AnimationInfo
@@ -225,9 +226,12 @@ internal object DocumentAssetLoader {
             for ((budget, frames) in clips) animationCache[budget] = Optional.ofNullable(frames)
             asset.onReload(stamp)
         }
-        Snapshot.withMutableSnapshot {
-            asset.version.intValue++
-            reloadCount.intValue++
+        // Offscreen scenes handle a state change on the thread that applies it, and must not be disturbed mid-layout.
+        OffscreenSceneThread.invokeAndWait {
+            Snapshot.withMutableSnapshot {
+                asset.version.intValue++
+                reloadCount.intValue++
+            }
         }
     }
 

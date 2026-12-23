@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.runtime.snapshots.Snapshot
+import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
@@ -71,11 +72,14 @@ class AutoSlideCheckTest {
 
     private fun DocumentDeckLintController.flagged(nodeId: String): Boolean = allIssues.any { it.nodeId == nodeId }
 
+    /** On the UI thread, as in Studio: a check may be drawing a slide there. */
+    private fun sendStateChanges() = OffscreenSceneThread.invokeAndWait { Snapshot.sendApplyNotifications() }
+
     private suspend fun awaitThat(what: String, timeoutMs: Long = 5_000, condition: () -> Boolean) {
         try {
             withTimeout(timeoutMs) {
                 while (!condition()) {
-                    Snapshot.sendApplyNotifications()
+                    sendStateChanges()
                     delay(5)
                 }
             }
@@ -85,8 +89,8 @@ class AutoSlideCheckTest {
     }
 
     private fun edit(store: DeckDocumentStore, label: String, transform: (DeckDocument) -> DeckDocument) {
-        assertTrue(store.edit(label, transform), "edit '$label' applies")
-        Snapshot.sendApplyNotifications()
+        assertTrue(OffscreenSceneThread.invokeAndWait { store.edit(label, transform) }, "edit '$label' applies")
+        sendStateChanges()
     }
 
     private fun withFollowedSlide(
@@ -163,7 +167,7 @@ class AutoSlideCheckTest {
         val tx = store.begin("Recolor")!!
         repeat(10) { i ->
             tx.update { it.withColor("s0-dim", if (i % 2 == 0) "#FFFFFF" else "#FAFAFA") }
-            Snapshot.sendApplyNotifications()
+            sendStateChanges()
             delay(30)
         }
         delay(300)
@@ -172,7 +176,7 @@ class AutoSlideCheckTest {
 
         val endedAt = System.nanoTime()
         assertTrue(tx.commit())
-        Snapshot.sendApplyNotifications()
+        sendStateChanges()
         awaitThat("the fix is checked") { !controller.flagged("s0-dim") }
         val latencyMs = (System.nanoTime() - endedAt) / 1_000_000
         assertEquals(before + 1, checks.get(), "one check after the gesture")
@@ -198,11 +202,11 @@ class AutoSlideCheckTest {
         awaitThat("the fix is checked") { !controller.flagged("s0-dim") }
 
         store.undo()
-        Snapshot.sendApplyNotifications()
+        sendStateChanges()
         awaitThat("Undo brings the finding back") { controller.flagged("s0-dim") }
 
         store.redo()
-        Snapshot.sendApplyNotifications()
+        sendStateChanges()
         awaitThat("Redo removes it again") { !controller.flagged("s0-dim") }
     }
 
