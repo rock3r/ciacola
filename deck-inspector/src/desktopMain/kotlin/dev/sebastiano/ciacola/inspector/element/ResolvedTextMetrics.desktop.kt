@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.isSpecified
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextRoleBase
 import dev.sebastiano.ciacola.document.TextStyleOverride
-import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
+import dev.sebastiano.ciacola.inspector.document.SP_TO_DOCUMENT_UNITS
 import dev.sebastiano.ciacola.theme.DeckTheme
 
 /**
@@ -21,9 +21,6 @@ internal data class ResolvedTextMetrics(
     val weight: Int,
     val font: String?,
 )
-
-/** Preset `sp` to document units: the stage renders the 1920x1080 document at this density. */
-internal val SP_TO_DOCUMENT_UNITS = DocumentRenderConfig().baseDensity.toDouble()
 
 internal fun resolveTextMetrics(
     payload: TextPayload,

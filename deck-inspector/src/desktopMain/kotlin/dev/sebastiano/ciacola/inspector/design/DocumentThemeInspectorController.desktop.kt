@@ -29,7 +29,6 @@ import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.inspector.document.THEME_COLOR_ALIASES
-import dev.sebastiano.ciacola.inspector.element.SP_TO_DOCUMENT_UNITS
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorSchemes
 import dev.sebastiano.ciacola.syntax.theme.SyntaxSchemeImporters
@@ -82,7 +81,7 @@ internal fun modifiedThemeColorKeys(theme: DeckThemeSpec): Set<String> {
 
 /** The style of [role] in document units, the unit of a theme's own sizes, so an inherited size reads as the stage draws it. */
 internal fun themeRoleStyle(role: String, theme: DeckThemeSpec): ResolvedTypographyStyle =
-    DocumentThemeResolver.resolveTypographyRole(role, theme, unitsPerSp = SP_TO_DOCUMENT_UNITS)
+    DocumentThemeResolver.resolveTypographyRole(role, theme)
 
 /**
  * The typography roles whose style differs from the base preset's style for that role.

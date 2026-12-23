@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.TextRangeEdit
 import dev.sebastiano.ciacola.document.TextStyleOverride
 import dev.sebastiano.ciacola.document.ThemeColorTokens
 import dev.sebastiano.ciacola.document.isLightThemePreset
+import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.resolveDeckCodeScheme
 import dev.sebastiano.ciacola.inspector.design.parseHexColorOrNull
 import dev.sebastiano.ciacola.syntax.theme.SyntaxColorScheme
@@ -18,6 +19,9 @@ import dev.sebastiano.ciacola.theme.DeckCodePalette
 import dev.sebastiano.ciacola.theme.DeckColors
 import dev.sebastiano.ciacola.theme.DeckThemes
 import kotlin.math.roundToInt
+
+/** Preset `sp` to document units: the stage renders the 1920x1080 document at this density. */
+internal val SP_TO_DOCUMENT_UNITS = DocumentRenderConfig().baseDensity.toDouble()
 
 /**
  * Standard semantic color keys editable in `DeckThemeSpec.colors`.
@@ -213,11 +217,8 @@ object DocumentThemeResolver {
         return resolveThemeColorMap(themeSpec)["foreground"] ?: Color(0xFFF4F1EA)
     }
 
-    /**
-     * The style of [role] in [themeSpec]. The preset's sizes are in `sp`, and an override's are in
-     * document units: [unitsPerSp] converts the first into the second.
-     */
-    fun resolveTypographyRole(role: String?, themeSpec: DeckThemeSpec, unitsPerSp: Double = 1.0): ResolvedTypographyStyle {
+    /** The style of [role] in [themeSpec], with every size in document units. */
+    fun resolveTypographyRole(role: String?, themeSpec: DeckThemeSpec): ResolvedTypographyStyle {
         val baseTypo = DeckThemes.buildTypography()
         val key = role ?: "body"
         val composeStyle = when (key) {
@@ -247,12 +248,12 @@ object DocumentThemeResolver {
 
         return ResolvedTypographyStyle(
             font = override?.font ?: defaultFont,
-            size = override?.size ?: (defaultSize * unitsPerSp),
+            size = override?.size ?: (defaultSize * SP_TO_DOCUMENT_UNITS),
             weight = override?.weight ?: defaultWeight,
             italic = override?.italic ?: false,
             color = override?.color,
-            lineHeight = override?.lineHeight ?: (defaultLineHeight * unitsPerSp),
-            tracking = override?.tracking ?: (defaultTracking * unitsPerSp),
+            lineHeight = override?.lineHeight ?: (defaultLineHeight * SP_TO_DOCUMENT_UNITS),
+            tracking = override?.tracking ?: (defaultTracking * SP_TO_DOCUMENT_UNITS),
             align = override?.align ?: "start",
         )
     }
