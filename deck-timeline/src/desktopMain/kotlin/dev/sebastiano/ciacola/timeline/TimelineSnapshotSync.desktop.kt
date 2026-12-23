@@ -98,9 +98,13 @@ internal class TimelineSnapshotSync(private val controller: DocumentTimelineCont
     }
 
     private fun apply(inputs: Inputs, built: DocumentTimelineSnapshot, planNanos: Long): DocumentTimelineSnapshot {
+        val planned = applied?.document
+        val before = controller.snapshot
         applied = inputs
         appliedGeneration++
-        return controller.applyPlannedSnapshot(inputs.document, built, planNanos)
+        val shown = controller.applyPlannedSnapshot(inputs.document, built, planNanos)
+        if (planned != null) controller.keepSelectionOnSameBuilds(before, planned, inputs.document)
+        return shown
     }
 
     /**

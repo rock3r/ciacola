@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.DeckDocument
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -99,5 +100,157 @@ class TimelineSelectionPruningTest {
 
         assertFalse(controller.pruneMissingSelection())
         assertEquals(before, controller.selection)
+    }
+
+    // Three animations of one element on one Build Step, told apart by their effect.
+    private val enter = Build.Enter(beat = 1, effect = "fadeMove", durationMs = 300)
+    private val pulse = Build.Emphasis(beat = 1, effect = "pulse", durationMs = 250)
+    private val exit = Build.Exit(beat = 1, effect = "dissolve", durationMs = 200)
+
+    private fun deckWith(vararg builds: Build): DeckDocument {
+        val deck = TimelineFixtures.deck()
+        return deck.copy(
+            slides = deck.slides.map { slide ->
+                slide.copy(nodes = slide.nodes.map { if (it.id == "s1:prose") it.copy(builds = builds.toList()) else it })
+            },
+        )
+    }
+
+    private fun controllerWith(vararg builds: Build): DocumentTimelineController =
+        TimelineFixtures.controller(deckWith(*builds)).apply {
+            refreshSnapshot()
+            updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        }
+
+    private fun DocumentTimelineController.proseBuilds(): List<Build> =
+        store.document.slides.first().nodes.first { it.id == "s1:prose" }.builds
+
+    private fun DocumentTimelineController.proseRow(index: Int): String =
+        snapshot.trackRefsByTrackId.values.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+            .single { it.nodeId == "s1:prose" && it.buildIndex == index }.trackId
+
+    /** The effects of the selected animations, read from the document as Delete does. */
+    private fun DocumentTimelineController.selectedEffects(): List<String> =
+        selectedTrackIds.map { id ->
+            val ref = assertIs<DocumentTimelineTrackRef.SlideBuildTrack>(snapshot.trackRefsByTrackId[id])
+            when (val build = proseBuilds()[ref.buildIndex]) {
+                is Build.Enter -> build.effect
+                is Build.Emphasis -> build.effect
+                is Build.Exit -> build.effect
+                else -> error("unexpected build")
+            }
+        }
+
+    @Test
+    fun `undoing a deletion keeps the selection on the animation the author picked`() {
+        val controller = controllerWith(enter, pulse, exit)
+        assertTrue(controller.deleteBuild("s001", "s1:prose", 0))
+        controller.selectRow(controller.proseRow(1))
+        assertEquals(listOf("dissolve"), controller.selectedEffects())
+        var stageNotified = false
+        controller.onSelectedNodeChanged = { stageNotified = true }
+
+        controller.performUndo()
+
+        assertEquals(listOf("dissolve"), controller.selectedEffects())
+        assertFalse(stageNotified, "following the animation leaves the stage selection alone")
+        assertTrue(controller.deleteSelectedBuilds())
+        assertEquals(listOf(enter, pulse), controller.proseBuilds(), "Delete removes the selected animation")
+    }
+
+    @Test
+    fun `redoing a deletion keeps the selection on the same animation`() {
+        val controller = controllerWith(enter, pulse, exit)
+        assertTrue(controller.deleteBuild("s001", "s1:prose", 0))
+        controller.performUndo()
+        controller.selectRow(controller.proseRow(1))
+        assertEquals(listOf("pulse"), controller.selectedEffects())
+
+        controller.performRedo()
+
+        assertEquals(listOf(pulse, exit), controller.proseBuilds())
+        assertEquals(listOf("pulse"), controller.selectedEffects())
+    }
+
+    @Test
+    fun `undoing a reorder keeps the selection on the moved animation`() {
+        val spin = pulse.copy(effect = "spin")
+        val shake = pulse.copy(effect = "shake")
+        val controller = controllerWith(pulse, spin, shake)
+        assertTrue(controller.moveBuild("s001", "s1:prose", fromIndex = 2, toIndex = 0))
+        assertEquals(listOf("shake"), controller.selectedEffects(), "the reorder selects the animation it moved")
+
+        controller.performUndo()
+
+        assertEquals(listOf(pulse, spin, shake), controller.proseBuilds())
+        assertEquals(listOf("shake"), controller.selectedEffects())
+    }
+
+    @Test
+    fun `a reload that adds an animation in front keeps the selection on the same ones`() {
+        val controller = controllerWith(pulse, exit)
+        controller.selectRow(controller.proseRow(1))
+
+        controller.store.applyExternalChange(deckWith(enter, pulse, exit))
+        controller.refreshSnapshot()
+
+        assertEquals(listOf("dissolve"), controller.selectedEffects())
+    }
+
+    @Test
+    fun `a reload moves every row of a multi-row selection`() {
+        val controller = controllerWith(pulse, exit)
+        assertTrue(controller.selectAllTracks(listOf(controller.proseRow(0), controller.proseRow(1))))
+
+        controller.store.applyExternalChange(deckWith(enter, pulse, exit))
+        controller.refreshSnapshot()
+
+        assertEquals(setOf("pulse", "dissolve"), controller.selectedEffects().toSet())
+    }
+
+    @Test
+    fun `a reload that removes the selected animation does not select the next one`() {
+        val controller = controllerWith(enter, pulse, exit)
+        controller.selectRow(controller.proseRow(0))
+
+        controller.store.applyExternalChange(deckWith(pulse, exit))
+        controller.refreshSnapshot()
+
+        assertEquals(DocumentTimelineSelection.None, controller.selection)
+    }
+
+    @Test
+    fun `an edit that makes two animations equal keeps each one in its place`() {
+        val slow = pulse.copy(durationMs = 900)
+        assertEquals(listOf(0, 1), matchBuilds(listOf(slow, pulse), listOf(pulse, pulse)).toList())
+        assertEquals(listOf(1, 2), matchBuilds(listOf(pulse, exit), listOf(enter, pulse, exit)).toList())
+        assertEquals(listOf(-1, 0), matchBuilds(listOf(enter, pulse), listOf(pulse)).toList())
+    }
+
+    @Test
+    fun `a reload that edits several animations in place keeps the selection in its place`() {
+        val controller = controllerWith(pulse.copy(durationMs = 100), pulse.copy(durationMs = 200))
+        controller.selectRow(controller.proseRow(1))
+        val row = controller.selectedTrackIds
+
+        controller.store.applyExternalChange(deckWith(pulse.copy(durationMs = 200), pulse.copy(durationMs = 300)))
+        controller.refreshSnapshot()
+
+        assertEquals(row, controller.selectedTrackIds)
+        assertEquals(controller.proseRow(1), controller.selectedTrackIds.single())
+    }
+
+    @Test
+    fun `builds on every step stay matched when a Build Step is inserted before them`() {
+        val each = listOf(pulse, pulse.copy(beat = 2), pulse.copy(beat = 3))
+        assertEquals(listOf(0, 1, 2), matchBuilds(each, each.map { it.copy(beat = it.beat + 1) }).toList())
+        val moves = listOf(100, 200).map { pulse.copy(durationMs = it) }
+        assertEquals(listOf(1, 0), matchBuilds(moves, moves.reversed()).toList(), "a reorder is still followed")
+        assertEquals(
+            listOf(1, 0),
+            matchBuilds(moves, moves.reversed().map { it.copy(beat = 2) }).toList(),
+            "also when it moved to another step",
+        )
+        assertEquals(listOf(-1, 0, 1), matchBuilds(listOf(enter, pulse, exit), listOf(pulse, exit, enter.copy(effect = "rise"))).toList())
     }
 }

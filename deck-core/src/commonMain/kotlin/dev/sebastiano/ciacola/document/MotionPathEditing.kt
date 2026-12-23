@@ -35,6 +35,9 @@ object MotionPathEditing {
     /** A corner's estimated split fraction stays in this range, so its join never stretches a control wildly. */
     private const val MIN_SPLIT_FRACTION = 0.1
 
+    /** A smooth point's split fraction may stretch an outer control this many times more than the chord share does. */
+    private const val MAX_EXTRA_STRETCH = 3.0
+
     /** Below this, a recovered split fraction is degenerate (a control sits on its anchor). */
     private const val SPLIT_FRACTION_EPSILON = 1e-9
 
@@ -247,7 +250,7 @@ object MotionPathEditing {
         } else {
             val inCubic = asCubic(p0, a) ?: return null
             val outCubic = asCubic(a.end, b) ?: return null
-            val u = splitFraction(p0, inCubic.c2, a.end, outCubic.c1, b.end)
+            val u = splitFraction(p0, inCubic, outCubic)
             val c1 = p0 + (inCubic.c1 - p0) * (1.0 / u)
             val c2 = b.end + (outCubic.c2 - b.end) * (1.0 / (1.0 - u))
             // Two quadratic halves join into the quadratic they came from; a cubic stays a cubic.
@@ -260,23 +263,44 @@ object MotionPathEditing {
     }
 
     /**
-     * Where along a joined curve the anchor [m] sat, as a de Casteljau split fraction. A split point
-     * lies on the line between its two controls [d] and [e], at the split fraction of the way. For a
-     * corner, the share of the chord length before the point stands in.
+     * Where along a joined curve the anchor between [incoming] and [outgoing] sat, as a de Casteljau
+     * split fraction. A split point lies on the line between its two controls, at the split fraction
+     * of the way. For a corner, the share of the chord length before the point stands in. It also does
+     * for a smooth point whose controls were pulled so far that their fraction says nothing about
+     * where the point sits: the join would stretch an outer control many times over.
      */
-    private fun splitFraction(p0: Point, d: Point, m: Point, e: Point, end: Point): Double {
+    private fun splitFraction(p0: Point, incoming: Segment.Cubic, outgoing: Segment.Cubic): Double {
+        val d = incoming.c2
+        val m = incoming.end
+        val e = outgoing.c1
+        val before = (m - p0).length()
+        val total = before + (outgoing.end - m).length()
+        val estimate = (if (total > 1e-9) before / total else 0.5).coerceIn(MIN_SPLIT_FRACTION, 1.0 - MIN_SPLIT_FRACTION)
         val span = (e - d).length()
         if (span > 1e-9 && isSmoothAt(m, d, e)) {
             // The exact fraction of a split: kept as it is, so a join undoes any split, however
             // close to an end. Only a degenerate value (a control on its anchor) is refused.
             val exact = (m - d).length() / span
-            if (exact > SPLIT_FRACTION_EPSILON && exact < 1.0 - SPLIT_FRACTION_EPSILON) return exact
+            val usable = exact > SPLIT_FRACTION_EPSILON && exact < 1.0 - SPLIT_FRACTION_EPSILON
+            val nearPoint = exact * MAX_EXTRA_STRETCH >= estimate && (1.0 - exact) * MAX_EXTRA_STRETCH >= 1.0 - estimate
+            if (usable && (nearPoint || isSplitAt(exact, p0, incoming, outgoing))) return exact
         }
         // A corner has no split to undo: the chord share is an estimate, so it stays in a safe range.
-        val before = (m - p0).length()
-        val total = before + (end - m).length()
-        val estimate = if (total > 1e-9) before / total else 0.5
-        return estimate.coerceIn(MIN_SPLIT_FRACTION, 1.0 - MIN_SPLIT_FRACTION)
+        return estimate
+    }
+
+    /**
+     * Whether [incoming] and [outgoing] are the two halves of one cubic split at [u]. Both halves
+     * then give the same middle control line. The tolerance covers the two decimals of a stored path.
+     */
+    private fun isSplitAt(u: Double, p0: Point, incoming: Segment.Cubic, outgoing: Segment.Cubic): Boolean {
+        val fromIncoming = incoming.c2 - incoming.c1 * (1.0 - u)
+        val fromOutgoing = outgoing.c1 - outgoing.c2 * u
+        val gap = (fromIncoming * (1.0 - u) - fromOutgoing * u).length()
+        val span = (outgoing.c1 - incoming.c2).length()
+        val outline = (incoming.c1 - p0).length() + (incoming.c2 - incoming.c1).length() + span +
+            (outgoing.c2 - outgoing.c1).length() + (outgoing.end - outgoing.c2).length()
+        return gap <= 0.05 + 0.02 * outline / span
     }
 
     /** The cubic from [p0], or the quadratic it is exactly when its controls come from one. */

@@ -353,6 +353,48 @@ class MotionPathEditingTest {
     }
 
     @Test
+    fun `removing a point whose control was dragged close to it keeps the path near the author's curve`() {
+        val original = parse("M 0 0 C 100 -100 300 -100 400 0")
+        val split = assertNotNull(MotionPathEditing.insertPoint(original, 1, 0.5))
+        val incoming = split.handles().first { !it.isAnchor && it.point == Point(125.0, -75.0) }
+        // Along the tangent, almost onto the point at (200, -75). The other control keeps its length.
+        val dragged = assertNotNull(MotionPathEditing.moveControl(split, incoming.index, Point(195.0, -75.0)))
+        val anchor = MotionPathEditing.anchorIndexOf(dragged, 1)
+        assertTrue(MotionPathEditing.isSmooth(dragged, anchor))
+
+        val joined = assertNotNull(MotionPathEditing.removePoint(dragged, anchor))
+
+        val c = assertIs<Segment.Cubic>(joined.segments[1])
+        assertNear(Point(100.0, -100.0), c.c1)
+        assertNear(Point(300.0, -100.0), c.c2)
+    }
+
+    @Test
+    fun `a point that was added and then moved still joins back into the original segment`() {
+        val original = parse("M 0 0 C 100 -100 300 -100 400 0")
+        for (t in listOf(0.3, 0.5, 0.7)) {
+            val split = assertNotNull(MotionPathEditing.insertPoint(original, 1, t))
+            val anchor = MotionPathEditing.anchorIndexOf(split, 1)
+            val moved = assertNotNull(MotionPathEditing.nudge(split, anchor, Point(30.0, -60.0)))
+            val c = assertIs<Segment.Cubic>(assertNotNull(MotionPathEditing.removePoint(moved, anchor)).segments[1])
+            assertNear(Point(100.0, -100.0), c.c1)
+            assertNear(Point(300.0, -100.0), c.c2)
+        }
+    }
+
+    @Test
+    fun `a split stored with two decimals and close to an end still joins back near the original`() {
+        val original = parse("M 0 0 C 300 -900 100 900 400 0")
+        for (t in listOf(0.05, 0.95)) {
+            val stored = parse(assertNotNull(MotionPathEditing.insertPoint(original, 1, t)).toSvg())
+            val joined = assertNotNull(MotionPathEditing.removePoint(stored, MotionPathEditing.anchorIndexOf(stored, 1)))
+            val c = assertIs<Segment.Cubic>(joined.segments[1])
+            assertNear(Point(300.0, -900.0), c.c1, 2.0)
+            assertNear(Point(100.0, 900.0), c.c2, 2.0)
+        }
+    }
+
+    @Test
     fun `a split keeps the shape within a millionth at every sample`() {
         val path = parse("M 0 0 C 500 0 620 -400 1120 -400")
         for (t in listOf(0.1, 0.25, 0.5, 0.75, 0.9)) {
