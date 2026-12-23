@@ -101,6 +101,9 @@ private val StageResizeHandle.verticalSign: Int
  *
  * With [widthOnly] (a text box, whose height hugs its text) only the width changes and the result
  * has no height, so a text box never stores one.
+ *
+ * A side that starts below its minimum (a divider or a horizontal line, 4 units tall) stays as it is
+ * until the drag takes it past the minimum, so a drag along the line does not make it thicker.
  */
 internal fun computeResizedFrame(
     handle: StageResizeHandle,
@@ -115,8 +118,8 @@ internal fun computeResizedFrame(
 ): FrameSpec {
     val origX = startFrame.x ?: 0.0
     val origY = startFrame.y ?: 0.0
-    val origW = (startFrame.w ?: 240.0).coerceAtLeast(minWidth)
-    val origH = (startFrame.h ?: 64.0).coerceAtLeast(minHeight)
+    val origW = startFrame.w ?: 240.0
+    val origH = startFrame.h ?: 64.0
     val origRight = origX + origW
     val origBottom = origY + origH
 
@@ -125,9 +128,11 @@ internal fun computeResizedFrame(
     var nextW = origW
     var nextH = origH
 
+    val growth = if (symmetric) 2.0 else 1.0
     val sx = handle.horizontalSign
+    val keepsThinW = origW < minWidth && origW + growth * sx * deltaStageX < minWidth
     when {
-        sx == 0 -> Unit
+        sx == 0 || keepsThinW -> Unit
         symmetric -> {
             nextW = snapHalfUnit((origW + 2.0 * sx * deltaStageX).coerceAtLeast(minWidth))
             nextX = origX + (origW - nextW) / 2.0
@@ -142,14 +147,18 @@ internal fun computeResizedFrame(
     }
 
     if (widthOnly) {
-        return FrameSpec(x = snapHalfUnit(nextX), y = startFrame.y, w = snapHalfUnit(nextW).coerceAtLeast(minWidth), h = null)
+        val width = if (keepsThinW) origW else snapHalfUnit(nextW).coerceAtLeast(minWidth)
+        return FrameSpec(x = snapHalfUnit(nextX), y = startFrame.y, w = width, h = null)
     }
 
+    val textHeight = minHeightForWidth?.invoke(nextW) ?: 0.0
     // Rounded up to the half-unit grid so the snapped frame still holds the text.
-    val textFloor = minHeightForWidth?.invoke(nextW)?.let { ceil(it * 2.0) / 2.0 } ?: 0.0
+    val textFloor = ceil(textHeight * 2.0) / 2.0
     val floorH = maxOf(minHeight, textFloor)
     val sy = handle.verticalSign
+    val keepsThinH = origH < minHeight && origH + growth * sy * deltaStageY < minHeight && textHeight <= origH + SAME_SIZE_SLACK
     when {
+        keepsThinH -> Unit
         sy == 0 -> nextH = nextH.coerceAtLeast(floorH)
         symmetric -> {
             nextH = snapHalfUnit((origH + 2.0 * sy * deltaStageY).coerceAtLeast(floorH))
@@ -167,8 +176,27 @@ internal fun computeResizedFrame(
     return FrameSpec(
         x = snapHalfUnit(nextX),
         y = snapHalfUnit(nextY),
-        w = snapHalfUnit(nextW).coerceAtLeast(minWidth),
-        h = snapHalfUnit(nextH).coerceAtLeast(floorH),
+        w = if (keepsThinW) origW else snapHalfUnit(nextW).coerceAtLeast(minWidth),
+        h = if (keepsThinH) origH else snapHalfUnit(nextH).coerceAtLeast(floorH),
+    )
+}
+
+/** Two sizes this close are the same: mapping a frame to the stage and back rounds it a little. */
+private const val SAME_SIZE_SLACK = 0.01
+
+/** The least width and height that [DocumentElementInspectorController.updateResizeGesture] writes. */
+private const val LEAST_WRITTEN_SIZE = 16.0
+
+/**
+ * [next] without each size that is below [LEAST_WRITTEN_SIZE] at the [start] of the drag and has not
+ * changed. The resize then leaves that size as the deck has it, and does not raise it to the least size.
+ */
+internal fun withoutUnchangedThinSizes(next: FrameSpec, start: FrameSpec): FrameSpec {
+    fun keptThin(size: Double?, startSize: Double?) =
+        size != null && startSize != null && startSize < LEAST_WRITTEN_SIZE && abs(size - startSize) < SAME_SIZE_SLACK
+    return next.copy(
+        w = next.w.takeUnless { keptThin(it, start.w) },
+        h = next.h.takeUnless { keptThin(it, start.h) },
     )
 }
 
@@ -271,6 +299,9 @@ internal fun computeDimensionPillPlacement(
  * sweeps around the frame's centre, and Shift snaps to 45° steps. While the modifier is held over a
  * handle, the handle shows the rotate cursor. [rotateState] carries the angle readout to the stage.
  *
+ * The frame is at least 16 px on each side, so a thin node stays easy to grab. [drawnFrame] is where
+ * that node really draws, and a drag starts from it.
+ *
  * With [turnedFrame] (a single node that draws turned), the handles sit on the turned frame, as in
  * Keynote, and a drag resizes the node along its own axes with the opposite handle held in place.
  */
@@ -287,6 +318,7 @@ internal fun StageSelectionHandlesOverlay(
     drawnToLayout: ((Rect) -> Rect)? = null,
     rotateState: StageRotateState? = null,
     turnedFrame: StageTurnedFrame? = null,
+    drawnFrame: Rect? = null,
 ) {
     val density = LocalDensity.current
     val handlePx = with(density) { STAGE_HANDLE_SIZE.toPx() }
@@ -300,7 +332,7 @@ internal fun StageSelectionHandlesOverlay(
         right = ((frameX + frameW) * stageScale).toFloat(),
         bottom = ((frameY + frameH) * stageScale).toFloat(),
     )
-    val latestFrame by rememberUpdatedState(FrameSpec(x = frameX, y = frameY, w = frameW, h = frameH))
+    val latestFrame by rememberUpdatedState(drawnFrame?.toFrameSpec() ?: FrameSpec(x = frameX, y = frameY, w = frameW, h = frameH))
     val latestScale by rememberUpdatedState(stageScale.coerceAtLeast(0.05f))
     val latestGroup by rememberUpdatedState(groupStartRects)
     val latestDrawnToLayout by rememberUpdatedState(drawnToLayout)
@@ -487,7 +519,7 @@ internal fun StageSelectionHandlesOverlay(
                                             minHeightForWidth = latestTextFloor,
                                             symmetric = symmetric,
                                             widthOnly = latestIsTextBox,
-                                        )?.let { controller.updateResizeGesture(nodeId, it) }
+                                        )?.let { controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(it, turned.layout.toFrameSpec())) }
                                     }
                                     continue
                                 }
@@ -523,7 +555,7 @@ internal fun StageSelectionHandlesOverlay(
                                         val nextUnion = Rect(nx, ny, nx + (next.w ?: 0.0).toFloat(), ny + (next.h ?: 0.0).toFloat())
                                         controller.updateGroupResizeGesture(startUnion, nextUnion, group)
                                     } else {
-                                        controller.updateResizeGesture(nodeId, layoutFrameOf(next))
+                                        controller.updateResizeGesture(nodeId, withoutUnchangedThinSizes(layoutFrameOf(next), startLayout))
                                     }
                                 }
                             }

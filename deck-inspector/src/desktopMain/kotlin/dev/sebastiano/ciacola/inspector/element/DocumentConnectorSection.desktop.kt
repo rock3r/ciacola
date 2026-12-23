@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.HeadStyle
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorMenuComboBox
 import dev.sebastiano.ciacola.ui.InspectorRowDefaults
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -222,6 +223,40 @@ private fun <T> ConnectorPicker(label: String, tag: String, current: PickerValue
     }
 }
 
+/**
+ * Sets the stroke width of each connector in [widths], by its id, in one undo step: on this build,
+ * or on every build with **All builds**. A build without a stroke of its own keeps the default line.
+ * [at] replaces the active slide, build and **All builds** choice.
+ */
+internal fun DocumentElementInspectorController.setConnectorWidths(
+    label: String,
+    widths: Map<String, Double>,
+    useActiveGesture: Boolean = false,
+    at: NodeEditTarget? = null,
+): Boolean {
+    if (widths.isEmpty()) return false
+    val target = at ?: nodeEditTarget(widths.keys.toList()) ?: return false
+    return applyMutation(label, useActiveGesture) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == target.slideId }
+        widths.entries.fold(doc) { acc, (id, width) ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
+                val beats = if (target.allBuilds) buildBeats(node) else listOf(target.beat)
+                withConnectorWidth(node, width.coerceAtLeast(0.0), beats, anchorBeats)
+            }
+        }
+    }
+}
+
+private fun withConnectorWidth(node: NodeSpec, width: Double, beats: List<Int>, anchorBeats: Set<Int>): NodeSpec {
+    val patch = JsonMergePatch.nestedPatch(listOf("connector", "stroke", "width"), JsonPrimitive(width))
+    // Beats in order: a width written on one build reaches the later builds, which are checked next.
+    return beats.fold(node) { result, beat ->
+        val stroke = JsonMergePatch.resolveNodeAtBeat(result, beat).connector?.stroke
+        if (stroke == null || stroke.width == width) result else JsonMergePatch.applyEditAtBeat(result, beat, patch, anchorBeats)
+    }
+}
+
 /** The line's colour, and its width once it has a stroke (a stroke needs a colour). */
 @Composable
 private fun ConnectorStroke(controller: DocumentElementInspectorController, connector: ConnectorPayload) {
@@ -254,6 +289,8 @@ private fun ConnectorStroke(controller: DocumentElementInspectorController, conn
                     put("connector", buildJsonObject { put("stroke", buildJsonObject { put("width", v.coerceAtLeast(0.0)) }) })
                 }
             },
+            // Only on the builds that have a stroke: a width alone, without a colour, is no stroke.
+            apply = { c, label, values, inGesture, at -> c.setConnectorWidths(label, values, inGesture, at) },
         )
     }
     if (stroke != null) GridPropertyField(controller, width, controller.editTargets().filter { it.resolved.connector?.stroke != null })

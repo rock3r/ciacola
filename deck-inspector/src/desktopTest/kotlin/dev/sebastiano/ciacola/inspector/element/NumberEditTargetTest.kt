@@ -33,6 +33,7 @@ import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.TablePayload
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.deckSpecimens
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
@@ -363,5 +364,23 @@ class NumberEditTargetTest {
         // The parent is at 200 on build 1, so stage X 250 is local X 50 there.
         assertEquals(50.0, store.childX(beat = 1), "Build 1 puts the child at stage X 250")
         assertEquals(20.0, store.childX(beat = 0), "Build 0 is unchanged")
+    }
+
+    private val table = TablePayload(rows = listOf(listOf("Tool", "Cold"), listOf("Gradle", "41 s"), listOf("Maven", "63 s")))
+
+    @Test
+    fun `a table header count goes to the table it was typed for`() = runComposeUiTest {
+        val (store, c) = setup(node("a") { copy(table = this@NumberEditTargetTest.table) }, node("b") { copy(table = this@NumberEditTargetTest.table) })
+        typeThenSelectOther(c, "ciacola-table-headerRows", "2")
+        assertEquals(2, store.node("a").table?.headerRows)
+        assertEquals(1, store.node("b").table?.headerRows, "The newly selected table is unchanged")
+    }
+
+    @Test
+    fun `a table header count goes to the build it was typed on`() = runComposeUiTest {
+        val (store, c) = setup(node("a") { copy(table = this@NumberEditTargetTest.table) }, beats = 2)
+        typeOnBuildOneThenLeave(c, "ciacola-table-headerRows", "2")
+        assertEquals(2, JsonMergePatch.resolveNodeAtBeat(store.node("a"), 1).table?.headerRows)
+        assertEquals(1, store.node("a").table?.headerRows, "Build 0 is unchanged")
     }
 }

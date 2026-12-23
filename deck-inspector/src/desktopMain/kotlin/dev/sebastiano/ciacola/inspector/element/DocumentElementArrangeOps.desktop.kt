@@ -805,11 +805,12 @@ object DocumentElementArrangeOps {
             val drawn = drawnOf?.invoke(id, layout) ?: layout
             val nl = nextUnion.left + (drawn.left - startUnion.left) * sx
             val nt = nextUnion.top + (drawn.top - startUnion.top) * sy
+            // A node never gets smaller than 16 units, or than it is when it starts thinner (a divider).
             val nextDrawn = Rect(
                 nl.toFloat(),
                 nt.toFloat(),
-                (nl + (drawn.width * sx).coerceAtLeast(16.0)).toFloat(),
-                (nt + (drawn.height * sy).coerceAtLeast(16.0)).toFloat(),
+                (nl + (drawn.width * sx).coerceAtLeast(minOf(16.0, drawn.width.toDouble()))).toFloat(),
+                (nt + (drawn.height * sy).coerceAtLeast(minOf(16.0, drawn.height.toDouble()))).toFloat(),
             )
             val next = if (drawn == layout || drawnOf == null) {
                 nextDrawn

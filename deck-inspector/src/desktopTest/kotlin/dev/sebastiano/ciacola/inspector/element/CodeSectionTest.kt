@@ -18,14 +18,17 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -34,13 +37,14 @@ import kotlin.test.assertNull
 @OptIn(ExperimentalTestApi::class)
 class CodeSectionTest {
 
-    private fun setup(withSecond: Boolean = false): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+    private fun setup(withSecond: Boolean = false, beats: Int = 1): Pair<DeckDocumentStore, DocumentElementInspectorController> {
         val doc = DeckDocument(
             id = "code-doc",
             title = "Code",
             slides = listOf(
                 SlideSpec(
                     id = "s1",
+                    beats = List(beats) { BeatSpec() },
                     nodes = listOf(
                         NodeSpec(
                             id = "snippet",
@@ -87,6 +91,7 @@ class CodeSectionTest {
         assertNull(parseHighlightLines("1, x"))
         assertNull(parseHighlightLines("5-3"))
         assertNull(parseHighlightLines("0"))
+        assertNull(parseHighlightLines("1-100001"), "a huge range would fill the memory with line numbers")
         assertEquals("1, 3-5", formatHighlightLines(listOf(5, 1, 4, 3)))
         assertEquals("", formatHighlightLines(emptyList()))
     }
@@ -238,5 +243,89 @@ class CodeSectionTest {
         lines.performKeyInput { pressKey(Key.Enter) }
         waitForIdle()
         assertEquals(listOf(1), store.code().highlightLines, "and the same for highlighted lines")
+    }
+
+    private fun DeckDocumentStore.codeAt(beat: Int) =
+        checkNotNull(JsonMergePatch.resolveNodeAtBeat(document.slides.single().nodes.first(), beat).code)
+
+    @Test
+    fun codeAndLinesTypedOnOneBuildStayOnThatBuildWhenTheBuildChanges() = runComposeUiTest {
+        val (store, c) = setup(beats = 2)
+        val original = store.code().value
+        c.selectLocation("s1", 1)
+        c.editAllBuilds = false
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("fun later() = 1")
+        // The build changes (a timeline click, playback) while the field still holds the edit.
+        runOnIdle { c.selectLocation("s1", 0) }
+        waitForIdle()
+        assertEquals("fun later() = 1", store.codeAt(1).value)
+        assertEquals(original, store.codeAt(0).value, "the build shown after keeps its code")
+
+        runOnIdle {
+            c.selectLocation("s1", 1)
+            c.editAllBuilds = false
+        }
+        waitForIdle()
+        val lines = onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true)
+        lines.performClick()
+        lines.performTextReplacement("1")
+        runOnIdle { c.selectLocation("s1", 0) }
+        waitForIdle()
+        assertEquals(listOf(0), store.codeAt(1).highlightLines)
+        assertEquals(emptyList(), store.codeAt(0).highlightLines, "and its highlighted lines")
+    }
+
+    @Test
+    fun leavingTheFieldAfterAnUndoDoesNotWriteTheUndoneCodeAgain() = runComposeUiTest {
+        val (store, c) = setup()
+        val original = store.code().value
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("fun x() = 0")
+        source.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals("fun x() = 0", store.code().value)
+        // Undo from the app bar or the menu: the field keeps the focus.
+        runOnIdle { store.undo() }
+        waitForIdle()
+        source.assertTextEquals(original)
+        onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(original, store.code().value)
+    }
+
+    @Test
+    fun aFieldWithNothingTypedDoesNotUndoAChangeMadeElsewhere() = runComposeUiTest {
+        val (store, c) = setup()
+        show(c)
+        onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true).performClick()
+        waitForIdle()
+        runOnIdle { c.setCodeField("value", JsonPrimitive("fun reloaded() = 1"), "Edit code", "snippet") }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-code-highlight", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals("fun reloaded() = 1", store.code().value)
+    }
+
+    @Test
+    fun highlightedLinesFollowTheirCodeInTheSameUndoStep() = runComposeUiTest {
+        val (store, c) = setup()
+        val original = store.code().value
+        c.setCodeField("highlightLines", highlightLinesJson(listOf(2)), "Edit highlighted lines", "snippet")
+        show(c)
+        val source = onNodeWithTag("ciacola-doc-code-source", useUnmergedTree = true)
+        source.performClick()
+        source.performTextReplacement("import x\n$original")
+        source.performKeyInput { withKeyDown(PrimaryModifierKey) { pressKey(Key.Enter) } }
+        waitForIdle()
+        assertEquals(listOf(3), store.code().highlightLines, "a line added above moves the highlight down")
+        runOnIdle { store.undo() }
+        waitForIdle()
+        assertEquals(original, store.code().value)
+        assertEquals(listOf(2), store.code().highlightLines, "one undo step")
     }
 }
