@@ -183,7 +183,11 @@ class GoogleFontPreviews(
         val shared: GoogleFontPreviews by lazy {
             GoogleFontPreviews(
                 GoogleFontPreviewSubsetSource(
-                    HttpGoogleFontsTransport(connectTimeout = Duration.ofSeconds(5), requestTimeout = Duration.ofSeconds(15)),
+                    HttpGoogleFontsTransport(
+                        connectTimeout = Duration.ofSeconds(5),
+                        requestTimeout = Duration.ofSeconds(15),
+                        stallTimeout = Duration.ofSeconds(15),
+                    ),
                 ),
             )
         }

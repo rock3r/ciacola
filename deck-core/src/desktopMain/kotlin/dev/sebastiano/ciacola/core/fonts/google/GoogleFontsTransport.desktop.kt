@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.core.fonts.google
 
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -10,6 +11,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import org.slf4j.LoggerFactory
 
@@ -55,10 +57,14 @@ class GoogleFontsHttpStatusException(val url: String, val status: Int) : IOExcep
  * runs the TLS code, so they compete for the CPU, and all but one connection is then dropped. On a
  * busy computer the handshakes can then run past the connect timeout, fail, and start again.
  * [preconnect] opens the connection to a host before its first request needs it.
+ *
+ * [requestTimeout] ends when the response headers arrive: the JDK client never times out the body.
+ * So a download that receives no bytes for [stallTimeout] fails. A slow one that still moves goes on.
  */
 class HttpGoogleFontsTransport(
     private val connectTimeout: Duration = Duration.ofSeconds(20),
     private val requestTimeout: Duration = Duration.ofMinutes(3),
+    private val stallTimeout: Duration = Duration.ofSeconds(30),
     private val clients: (connectTimeout: Duration) -> HttpClient = GoogleFontsHttpClients::forConnectTimeout,
 ) : GoogleFontsTransport {
     private val client: HttpClient by lazy { clients(connectTimeout) }
@@ -95,12 +101,75 @@ class HttpGoogleFontsTransport(
             if (response.statusCode() != 200) throw GoogleFontsHttpStatusException(url, response.statusCode())
             val declared = response.headers().firstValueAsLong("Content-Length").orElse(-1L)
             if (declared > maxBytes) throw IOException("$url is $declared bytes, more than the limit of $maxBytes.")
-            val bytes = body.readNBytes((maxBytes + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            val bytes = readUnlessStalled(url, body, maxBytes + 1)
             if (bytes.size > maxBytes) throw IOException("$url is more than the limit of $maxBytes bytes.")
             if (declared >= 0 && bytes.size.toLong() != declared) {
                 throw IOException("The download of $url stopped after ${bytes.size} of $declared bytes.")
             }
             return bytes
+        }
+    }
+
+    /** Reads [body] to its end or to [limit] bytes. Throws when no bytes arrive for [stallTimeout]. */
+    private fun readUnlessStalled(url: String, body: InputStream, limit: Long): ByteArray {
+        val watch = StallWatch(body, stallTimeout.toNanos())
+        try {
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(READ_BUFFER_BYTES)
+            while (bytes.size() < limit) {
+                val count = body.read(buffer, 0, minOf(buffer.size.toLong(), limit - bytes.size()).toInt())
+                if (count < 0) break
+                watch.onBytes()
+                bytes.write(buffer, 0, count)
+            }
+            if (!watch.stalled) return bytes.toByteArray()
+        } catch (error: IOException) {
+            if (!watch.stalled) throw error
+        } finally {
+            watch.stop()
+        }
+        throw IOException("The download of $url received no data for ${stallTimeout.toMillis()} ms.")
+    }
+
+    /**
+     * Closes [body] when [onBytes] is not called for [timeoutNanos]. That wakes a blocked read of
+     * the JDK client's body stream, which then throws.
+     */
+    private class StallWatch(private val body: InputStream, private val timeoutNanos: Long) {
+        @Volatile
+        var stalled = false
+            private set
+
+        @Volatile
+        private var stopped = false
+
+        @Volatile
+        private var lastBytesAt = System.nanoTime()
+
+        init {
+            checkIn(timeoutNanos)
+        }
+
+        fun onBytes() {
+            lastBytesAt = System.nanoTime()
+        }
+
+        fun stop() {
+            stopped = true
+        }
+
+        private fun checkIn(nanos: Long) =
+            CompletableFuture.delayedExecutor(nanos, TimeUnit.NANOSECONDS).execute(::check)
+
+        private fun check() {
+            if (stopped) return
+            val left = timeoutNanos - (System.nanoTime() - lastBytesAt)
+            if (left > 0) {
+                checkIn(left)
+            } else {
+                stalled = true
+                runCatching { body.close() }
+            }
         }
     }
 
@@ -155,6 +224,7 @@ class HttpGoogleFontsTransport(
 
     private companion object {
         const val USER_AGENT = "Ciacola-font-embedder"
+        const val READ_BUFFER_BYTES = 16 * 1024
 
         /** The scheme, host and port of [uri]: requests with the same origin can share a connection. */
         fun originOf(uri: URI): String = "${uri.scheme}://${uri.host}:${uri.port}"

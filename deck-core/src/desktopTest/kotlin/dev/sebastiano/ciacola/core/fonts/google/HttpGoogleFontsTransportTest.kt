@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.core.fonts.google
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.Authenticator
 import java.net.CookieHandler
 import java.net.ProxySelector
@@ -15,6 +16,7 @@ import java.util.Optional
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -45,11 +47,13 @@ class HttpGoogleFontsTransportTest {
 
     /**
      * An [HttpClient] with no network. A request to a URL in [held] waits until that latch opens;
-     * a URL in [failing] throws a connection error. Every other request answers 200 with its URL.
+     * a URL in [failing] throws a connection error. Every other request answers 200, with the
+     * stream in [bodies] or else its URL.
      */
     private class FakeHttpClient : HttpClient() {
         val held = ConcurrentHashMap<String, CountDownLatch>()
         val failing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val bodies = ConcurrentHashMap<String, InputStream>()
         val sent: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 
         @Suppress("UNCHECKED_CAST")
@@ -58,7 +62,8 @@ class HttpGoogleFontsTransportTest {
             sent += url
             held[url]?.await(10, TimeUnit.SECONDS)
             if (url in failing) throw IOException("Connection refused")
-            return FakeResponse(request, url.toByteArray()) as HttpResponse<T>
+            val body = bodies[url] ?: return FakeResponse(request, url.toByteArray()) as HttpResponse<T>
+            return FakeResponse(request, ByteArray(BODY_BYTES), body) as HttpResponse<T>
         }
 
         /** Records a `HEAD` request as `HEAD <url>` and answers it on another thread, after its latch in [held]. */
@@ -90,15 +95,45 @@ class HttpGoogleFontsTransportTest {
         override fun executor(): Optional<Executor> = Optional.empty()
     }
 
-    private class FakeResponse(private val request: HttpRequest, private val bytes: ByteArray) : HttpResponse<java.io.InputStream> {
+    /** Declares the size of [bytes] and sends [body]. */
+    private class FakeResponse(
+        private val request: HttpRequest,
+        private val bytes: ByteArray,
+        private val body: InputStream = ByteArrayInputStream(bytes),
+    ) : HttpResponse<InputStream> {
         override fun statusCode() = 200
         override fun request() = request
-        override fun previousResponse(): Optional<HttpResponse<java.io.InputStream>> = Optional.empty()
+        override fun previousResponse(): Optional<HttpResponse<InputStream>> = Optional.empty()
         override fun headers(): HttpHeaders = HttpHeaders.of(mapOf("Content-Length" to listOf(bytes.size.toString()))) { _, _ -> true }
-        override fun body(): java.io.InputStream = ByteArrayInputStream(bytes)
+        override fun body(): InputStream = body
         override fun sslSession(): Optional<SSLSession> = Optional.empty()
         override fun uri(): URI = request.uri()
         override fun version(): HttpClient.Version = HttpClient.Version.HTTP_2
+    }
+
+    /**
+     * Sends [BODY_BYTES] zeros, one for each read, and waits [pauseMillis] before each. After
+     * [stallAfter] bytes a read blocks until [close] and then throws, as the JDK client's stream does.
+     */
+    private class SlowBody(private val pauseMillis: Long = 0, private val stallAfter: Int = BODY_BYTES) : InputStream() {
+        private val closed = CountDownLatch(1)
+        private var sent = 0
+
+        override fun read(): Int = throw UnsupportedOperationException()
+
+        override fun read(target: ByteArray, offset: Int, length: Int): Int {
+            if (closed.await(pauseMillis, TimeUnit.MILLISECONDS)) throw IOException("closed")
+            if (sent == BODY_BYTES) return -1
+            if (sent == stallAfter) {
+                closed.await()
+                throw IOException("closed")
+            }
+            target[offset] = 0
+            sent++
+            return 1
+        }
+
+        override fun close() = closed.countDown()
     }
 
     private fun HttpGoogleFontsTransport.getAsync(url: String): Future<ByteArray> = pool.submit<ByteArray> { get(url, 1024) }
@@ -169,6 +204,29 @@ class HttpGoogleFontsTransportTest {
         waiting.forEachIndexed { index, future ->
             assertContentEquals("https://fonts.googleapis.com/css2?family=W${index + 1}".toByteArray(), future.get(5, TimeUnit.SECONDS))
         }
+    }
+
+    @Test
+    fun `a download that stops receiving data fails instead of waiting for ever`() {
+        val fake = FakeHttpClient()
+        val transport = HttpGoogleFontsTransport(stallTimeout = Duration.ofMillis(200), clients = { fake })
+        val url = "https://cdn.jsdelivr.net/a.ttf"
+        fake.bodies[url] = SlowBody(stallAfter = 2)
+
+        val error = assertFailsWith<ExecutionException> { transport.getAsync(url).get(10, TimeUnit.SECONDS) }
+
+        assertTrue(error.cause is IOException, "The embedder tries the second host after an IOException: ${error.cause}")
+        assertTrue("received no data" in error.cause?.message.orEmpty(), error.cause?.message)
+    }
+
+    @Test
+    fun `a slow download that still moves can take longer than the stall timeout`() {
+        val fake = FakeHttpClient()
+        val transport = HttpGoogleFontsTransport(stallTimeout = Duration.ofSeconds(2), clients = { fake })
+        val url = "https://cdn.jsdelivr.net/a.ttf"
+        fake.bodies[url] = SlowBody(pauseMillis = 500)
+
+        assertContentEquals(ByteArray(BODY_BYTES), transport.getAsync(url).get(20, TimeUnit.SECONDS))
     }
 
     @Test
@@ -254,5 +312,10 @@ class HttpGoogleFontsTransportTest {
         transport.preconnect("not a url")
 
         assertContentEquals("https://fonts.gstatic.com/l/font?kit=a".toByteArray(), transport.get("https://fonts.gstatic.com/l/font?kit=a", 1024))
+    }
+
+    private companion object {
+        /** The size of a [SlowBody]. */
+        const val BODY_BYTES = 5
     }
 }
