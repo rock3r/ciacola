@@ -46,7 +46,6 @@ import java.util.Locale
 import kotlin.system.exitProcess
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -736,7 +735,7 @@ object DeckAgentCli {
                 width = options.size.width,
                 height = options.size.height,
                 density = storyboard.format.density,
-                coroutineContext = Dispatchers.Unconfined,
+                coroutineContext = OffscreenSceneThread.dispatcher,
             ) {
                 scopeRef = rememberCoroutineScope()
                 val animatic = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })

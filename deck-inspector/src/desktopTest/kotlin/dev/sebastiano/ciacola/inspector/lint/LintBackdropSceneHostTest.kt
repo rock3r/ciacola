@@ -1,5 +1,14 @@
 package dev.sebastiano.ciacola.inspector.lint
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.observeReads
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
@@ -10,6 +19,8 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import java.awt.EventQueue
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -77,5 +88,49 @@ class LintBackdropSceneHostTest {
         OffscreenSceneThread.invokeAndWait { LintBackdropSceneHost.withScene(spec, content = {}) { } }
         assertEquals(created + 2, LintBackdropSceneHost.scenesCreated)
         closeSharedDeckCheckScenes()
+    }
+
+    /** Observes [state] like a modifier of a slide does, and records whether it hears of a change on the event thread. */
+    private class ReadProbe(var state: State<Int>, var heardOnEventThread: MutableList<Boolean>) :
+        Modifier.Node(), ObserverModifierNode {
+        override fun onAttach() {
+            observeReads { state.value }
+        }
+
+        override fun onObservedReadsChanged() {
+            heardOnEventThread += EventQueue.isDispatchThread()
+        }
+    }
+
+    private data class ReadProbeElement(val state: State<Int>, val heardOnEventThread: MutableList<Boolean>) :
+        ModifierNodeElement<ReadProbe>() {
+        override fun create() = ReadProbe(state, heardOnEventThread)
+
+        override fun update(node: ReadProbe) {
+            node.state = state
+            node.heardOnEventThread = heardOnEventThread
+        }
+    }
+
+    @Test
+    fun `a state that a background thread changes invalidates a shared scene on the event thread`() {
+        closeSharedDeckCheckScenes()
+        val state = mutableIntStateOf(0)
+        val heard = CopyOnWriteArrayList<Boolean>()
+        try {
+            OffscreenSceneThread.invokeAndWait {
+                LintBackdropSceneHost.withScene(
+                    LintBackdropSceneHost.SceneSpec(8, 8, 1f),
+                    content = { Box(Modifier.fillMaxSize().then(ReadProbeElement(state, heard))) },
+                ) { it.render(0L).close() }
+            }
+            // This test thread is not the event thread, like the threads that save and reload a deck.
+            Snapshot.withMutableSnapshot { state.intValue++ }
+            // Work that was posted to the event thread before this call has run when it returns.
+            OffscreenSceneThread.invokeAndWait { }
+            assertEquals(listOf(true), heard.toList())
+        } finally {
+            closeSharedDeckCheckScenes()
+        }
     }
 }

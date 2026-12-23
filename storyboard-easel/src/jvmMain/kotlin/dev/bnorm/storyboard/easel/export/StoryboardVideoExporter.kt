@@ -208,7 +208,7 @@ class StoryboardVideoExporter(
             width = width,
             height = height,
             density = storyboard.format.density,
-            coroutineContext = Dispatchers.Unconfined,
+            coroutineContext = OffscreenSceneThread.dispatcher,
         ) {
             sceneScope = rememberCoroutineScope()
             val a = rememberAnimatic(
@@ -405,7 +405,7 @@ class StoryboardVideoExporter(
             width = 64,
             height = 36,
             density = storyboard.format.density,
-            coroutineContext = Dispatchers.Unconfined,
+            coroutineContext = OffscreenSceneThread.dispatcher,
         ) {
             sceneScope = rememberCoroutineScope()
             val a = rememberAnimatic(storyboard = { storyboard })
