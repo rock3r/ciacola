@@ -185,6 +185,9 @@ class DeckCliTest {
         assertFailsWith<IllegalArgumentException> { resolve("nonsense") }
         assertTrue(DeckCli.isCommand(arrayOf("lint", "--deck=d")))
         assertTrue(DeckCli.isCommand(arrayOf("agent", "--lint")))
+        for (help in listOf("help", "--help", "-h")) {
+            assertTrue(DeckCli.isCommand(arrayOf(help)), "$help prints the usage instead of opening a window")
+        }
         assertTrue(!DeckCli.isCommand(arrayOf("-psn_0_12345")))
         assertTrue(!DeckCli.isCommand(emptyArray()))
     }

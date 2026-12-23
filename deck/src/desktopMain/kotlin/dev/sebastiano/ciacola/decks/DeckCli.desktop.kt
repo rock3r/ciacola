@@ -39,14 +39,16 @@ object DeckCli {
         exitProcess(code)
     }
 
-    /** True when [args] start with a deck command, so the app should run it instead of opening a window. */
+    private val helpWords = setOf("help", "--help", "-h")
+
+    /** True when [args] start with a deck command or ask for help, so the app should not open a window. */
     fun isCommand(args: Array<String>): Boolean {
         val first = args.firstOrNull() ?: return false
-        return first == "agent" || DeckCliCommands.find(first) != null
+        return first == "agent" || first in helpWords || DeckCliCommands.find(first) != null
     }
 
     fun run(args: Array<String>): Int {
-        if (args.isEmpty() || args.first() in setOf("help", "--help", "-h")) {
+        if (args.isEmpty() || args.first() in helpWords) {
             printUsage(if (args.isEmpty()) System.err else System.out)
             return if (args.isEmpty()) 1 else 0
         }

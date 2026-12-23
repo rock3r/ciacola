@@ -5,11 +5,13 @@ internal enum class DeckCliTool { Canonicalizer, Agent }
 
 /** How one `-Pciacola.<name>=<value>` property turns into a CLI argument. */
 internal sealed interface DeckCliProperty {
+    val flag: String
+
     /** `-Pciacola.<name>=v` becomes `--<flag>=v`. */
-    data class Value(val flag: String) : DeckCliProperty
+    data class Value(override val flag: String) : DeckCliProperty
 
     /** `-Pciacola.<name>=true` becomes `--<flag>`; any other value adds nothing. */
-    data class Switch(val flag: String) : DeckCliProperty
+    data class Switch(override val flag: String) : DeckCliProperty
 }
 
 /**
@@ -27,7 +29,20 @@ internal data class DeckCliCommand(
     val modeArgs: List<String>,
     val addsDir: Boolean,
     val properties: Map<String, DeckCliProperty>,
-)
+    /** Options the command reads that no property in [properties] becomes. */
+    val otherFlags: Set<String> = emptySet(),
+) {
+    /** The error for the options in [args] that this command does not read, or null when it reads them all. */
+    fun unusedOptionsError(args: List<String>): String? {
+        val read = properties.values.map { it.flag } + otherFlags + if (addsDir) listOf("dir") else emptyList()
+        val known = read.map { "--$it" }
+        // Every agent command is selected by the flag with its own name.
+        val unused = args.map { it.substringBefore('=') }.distinct() - known.toSet() - "--$name"
+        if (unused.isEmpty()) return null
+        val verb = if (unused.size == 1) "does" else "do"
+        return "${unused.joinToString(" and ")} $verb not work with $name. It takes ${known.joinToString(", ")}."
+    }
+}
 
 internal object DeckCliCommands {
     private fun value(flag: String) = DeckCliProperty.Value(flag)
@@ -51,7 +66,8 @@ internal object DeckCliCommands {
         gradleTask: String,
         addsDir: Boolean,
         vararg properties: Pair<String, DeckCliProperty>,
-    ) = DeckCliCommand(name, gradleTask, DeckCliTool.Agent, listOf("--$name"), addsDir, properties.toMap())
+        otherFlags: Set<String> = emptySet(),
+    ) = DeckCliCommand(name, gradleTask, DeckCliTool.Agent, listOf("--$name"), addsDir, properties.toMap(), otherFlags)
 
     val all: List<DeckCliCommand> = listOf(
         DeckCliCommand("format", "formatDecks", DeckCliTool.Canonicalizer, listOf("--format"), true, emptyMap()),
@@ -117,12 +133,15 @@ internal object DeckCliCommands {
             "render-slides", "renderSlides", addsDir = true,
             deck, "slides" to value("slides"), "beats" to value("beats"), "out" to value("out"),
             "size" to value("size"), "theme" to value("theme"),
+            // Another spelling of --beats.
+            otherFlags = setOf("beat"),
         ),
         agent(
             "export-video", "exportVideo", addsDir = true,
             deck, "slides" to value("slides"), "out" to value("out"), "fps" to value("fps"),
             "size" to value("size"), "theme" to value("theme"),
             // "direction" is handled on its own: forward adds nothing, backward adds --backward.
+            otherFlags = setOf("backward"),
         ),
         DeckCliCommand(
             "capture-frames", "captureFrames", DeckCliTool.Agent, listOf("--capture-frames"), true,

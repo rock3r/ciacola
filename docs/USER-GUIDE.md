@@ -327,6 +327,8 @@ second. A Gradle call takes about four seconds even when the Gradle daemon is al
 - The script runs from the repository root, like the Gradle tasks, so relative paths mean the same.
 - In options that take a path, a leading `~` is your home folder, also as `--out=~/stills`, which
   the shell may not expand.
+- An option that the command does not use is an error, for example `--fps` with `render-slides`.
+  The message names the option and lists the ones the command takes.
 - `./gradlew :deck:<task>` still works. It is the same code.
 - When Ciacola runs with the same deck open, was built from the same code and has the same
   settings, three commands run inside the app:
