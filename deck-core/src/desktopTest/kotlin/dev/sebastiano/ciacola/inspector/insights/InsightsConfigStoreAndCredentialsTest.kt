@@ -206,6 +206,23 @@ class InsightsConfigStoreAndCredentialsTest {
     }
 
     @Test
+    fun `a key of more than one line is refused without quoting it`() {
+        val twoLines = "placeholder-secret\nsecond line"
+        val resolver = InsightsCredentialResolver(
+            env = { twoLines },
+            commandRunner = InsightsCommandRunner { _, _ -> InsightsCommandOutput(0, twoLines, "") },
+            isRegularFile = { true },
+            readFile = { twoLines },
+            osName = "Linux",
+        )
+        for (reference in listOf(null, "env:MY_KEY", "op://Vault/Item/field", "!print-key", "/keys/key", twoLines)) {
+            val result = resolver.resolve(InsightsConfig(provider = InsightsProviderKind.TypeSafeJev, apiKey = reference))
+            val refused = assertIs<CredentialResolution.MissingOrInvalid>(result, "source: ${reference?.take(4)}")
+            assertFalse("placeholder-secret" in refused.message, "The message must not quote the key")
+        }
+    }
+
+    @Test
     fun `credential resolver supports file URI env syntax and windows paths`() {
         val tempDir = Files.createTempDirectory("ciacola-cred-uri-")
         try {

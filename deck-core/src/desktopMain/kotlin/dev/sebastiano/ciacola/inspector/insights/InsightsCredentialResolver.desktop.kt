@@ -219,7 +219,7 @@ class InsightsCredentialResolver(
         for (varName in candidates) {
             val value = env(varName)?.trim()?.takeIf { it.isNotEmpty() }
             if (value != null) {
-                return CredentialResolution.BearerToken(
+                return bearerToken(
                     token = value,
                     sourceDescription = "env:$varName",
                 )
@@ -239,11 +239,24 @@ class InsightsCredentialResolver(
         spec.startsWith("$") && spec.length > 1 && ENV_VAR_NAME_REGEX.matches(spec.substring(1)) ->
             resolveExplicitEnvVar(spec.substring(1))
         looksLikeFilePath(spec) -> resolveKeyFile(spec)
-        else -> CredentialResolution.BearerToken(
+        else -> bearerToken(
             token = spec,
             sourceDescription = "configured key",
         )
     }
+
+    /**
+     * A key with a line break or another control character cannot go in the request header. The HTTP
+     * client would refuse it with an error that quotes the whole key, and that error is logged.
+     */
+    private fun bearerToken(token: String, sourceDescription: String): CredentialResolution =
+        if (token.any { it.isISOControl() }) {
+            CredentialResolution.MissingOrInvalid(
+                "The API key from $sourceDescription must be one line of text, with no line breaks or tabs.",
+            )
+        } else {
+            CredentialResolution.BearerToken(token, sourceDescription)
+        }
 
     private fun resolveOnePassword(reference: String): CredentialResolution {
         if (reference.length <= "op://".length) {
@@ -264,7 +277,7 @@ class InsightsCredentialResolver(
         if (secret.isEmpty()) {
             return CredentialResolution.MissingOrInvalid("1Password CLI returned an empty credential.")
         }
-        return CredentialResolution.BearerToken(
+        return bearerToken(
             token = secret,
             sourceDescription = "1Password (op://)",
         )
@@ -294,7 +307,7 @@ class InsightsCredentialResolver(
         if (secret.isEmpty()) {
             return CredentialResolution.MissingOrInvalid("Credential command returned empty output.")
         }
-        return CredentialResolution.BearerToken(
+        return bearerToken(
             token = secret,
             sourceDescription = "command",
         )
@@ -308,7 +321,7 @@ class InsightsCredentialResolver(
             ?: return CredentialResolution.MissingOrInvalid(
                 "Environment variable '$varName' is unset or blank.",
             )
-        return CredentialResolution.BearerToken(
+        return bearerToken(
             token = value,
             sourceDescription = "env:$varName",
         )
@@ -335,7 +348,7 @@ class InsightsCredentialResolver(
         if (content.isEmpty()) {
             return CredentialResolution.MissingOrInvalid("Key file is empty: $resolved")
         }
-        return CredentialResolution.BearerToken(
+        return bearerToken(
             token = content,
             sourceDescription = "file:${resolved.fileName}",
         )

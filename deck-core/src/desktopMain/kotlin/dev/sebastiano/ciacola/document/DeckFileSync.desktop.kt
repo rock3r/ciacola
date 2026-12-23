@@ -8,8 +8,6 @@ import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.attribute.BasicFileAttributes
-import java.nio.file.attribute.FileTime
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
@@ -74,6 +72,13 @@ class DeckFileSync(
     private val syncLog = DeckSyncLog(this.targetFile, store)
     private var inFlightTxId: String? = null
     private var inFlightRevision: Long? = null
+
+    /** Hash of the disk version the author last chose to replace. While [diskHash] equals it, that save is still to do. */
+    private var chosenToReplaceHash: String? = null
+
+    /** Whether the deck is read-only only because the open file changed to a newer format. */
+    private var readOnlyForNewerFormat = false
+
     private val dismissedNames: MutableSet<String> = LinkedHashSet()
     private val resolvedConflictNames: MutableSet<String> = LinkedHashSet()
     private val firstObservedMonoMs: MutableMap<String, Long> = LinkedHashMap()
@@ -170,7 +175,6 @@ class DeckFileSync(
                 return@withLock store.load
             }
 
-            recordStatSnapshot()
             val initialHash = SyncFilesHelper.sha256Hex(initialBytes)
 
             val decoded = decodeBytes(initialBytes)
@@ -327,6 +331,10 @@ class DeckFileSync(
             } else {
                 store.reconcileSyncState()
             }
+            // With no unsaved edits, nothing else would write the version the author chose to keep.
+            if (store.sync == SyncState.Saved && chosenToReplaceHash != null && chosenToReplaceHash == diskHash) {
+                writeIfDirtyInternal(forceWrite = true)
+            }
             store.sync
         }
     }
@@ -385,6 +393,7 @@ class DeckFileSync(
                     // a newer unseen external replacement is caught as a fresh Unwritten conflict
                     // instead of being silently filed as .base.
                     diskHash = st.info.observedTheirsHash
+                    chosenToReplaceHash = diskHash
                     store.setSyncState(SyncState.Dirty)
                     writeIfDirtyInternal(forceWrite = true)
                 }
@@ -440,7 +449,7 @@ class DeckFileSync(
                     )
                     externalEditLintWarnings = FragmentProvenance.lintExternalDocumentEdit(committedDoc, decoded.document)
                     diskHash = SyncFilesHelper.sha256Hex(targetBytes)
-                    recordStatSnapshot()
+                    forgetObservedStat()
                     store.setSyncState(SyncState.Saved)
                     Result.success(recoveryCopy)
                 }
@@ -498,6 +507,7 @@ class DeckFileSync(
                 fileOps = fileOps,
             ).getOrElse { return@withLock Result.failure(it) }
             diskHash = SyncFilesHelper.sha256Hex(invalidBytes)
+            chosenToReplaceHash = diskHash
             store.setSyncState(SyncState.Dirty)
             writeIfDirtyInternal(forceWrite = true)
             Result.success(recoveryCopy)
@@ -515,6 +525,36 @@ class DeckFileSync(
                 clock = clock,
                 fileOps = fileOps,
             )
+        }
+    }
+
+    /**
+     * Opens the recovery copy [file] while the deck file itself cannot be used. It never writes the
+     * deck file: over a damaged one the deck opens as [SyncState.ExternalInvalid], so the author
+     * chooses when to overwrite it; over one in a newer format it opens read-only. Returns `false`
+     * when a deck is already open, or [file] is not a valid deck.
+     */
+    suspend fun openRecoveryCopy(file: Path): Boolean = withContext(ioDispatcher) {
+        ioMutex.withLock {
+            val bytes = runCatching { Files.readAllBytes(file) }.getOrNull() ?: return@withLock false
+            val copy = decodeBytes(bytes) as? DeckDecodeResult.Success ?: return@withLock false
+            when (val load = store.load) {
+                is DeckLoadState.Invalid -> {
+                    initializeWritableOrReadOnlyLocked(copy, SyncFilesHelper.readTargetHashOrNull(targetFile).orEmpty())
+                    if (!store.isReadOnly) {
+                        diskHash = null // The open deck is not the file's version, so the next valid one is loaded.
+                        store.setSyncState(SyncState.ExternalInvalid(load.errors, targetFile.toString()))
+                    }
+                    true
+                }
+
+                is DeckLoadState.ReadOnlyNewerFormat -> {
+                    store.loadInitial(copy.document, readOnlyReason = load.message, issues = copy.lintIssues)
+                    true
+                }
+
+                DeckLoadState.Loading, DeckLoadState.Loaded -> false
+            }
         }
     }
 
@@ -797,7 +837,7 @@ class DeckFileSync(
         inFlightRevision = null
         diskHash = newHash
         store.markSaved(capturedRev)
-        recordStatSnapshot()
+        forgetObservedStat()
 
         stepHook(SyncStep.WriteAfterDeleteJournal)
 
@@ -870,13 +910,12 @@ class DeckFileSync(
 
         if (isOnOpen) {
             diskHash = targetHash
-            recordStatSnapshot()
             store.reconcileSyncState(clearWriteFailed = true)
         } else {
             val targetMatchesRecoveredNew = recoveredMeta != null && targetHash == recoveredMeta.newHash
             if (targetMatchesRecoveredNew) {
                 diskHash = targetHash
-                recordStatSnapshot()
+                forgetObservedStat()
                 store.reconcileSyncState(clearWriteFailed = true)
             } else {
                 // In-session recovery MUST NOT adopt an unseen external target as diskHash or
@@ -885,7 +924,7 @@ class DeckFileSync(
                     val bytes = runCatching { Files.readAllBytes(targetFile) }.getOrNull()
                     if (bytes != null) {
                         applyDecodedExternalTargetLocked(bytes, SyncFilesHelper.sha256Hex(bytes))
-                        recordStatSnapshot()
+                        forgetObservedStat()
                     } else if (store.isDirty || store.hasOpenTransaction) {
                         store.setSyncState(
                             SyncState.Conflict(
@@ -948,9 +987,8 @@ class DeckFileSync(
         if (!Files.exists(targetFile)) return
         val stat = TargetStat.readOrNull(targetFile) ?: return
 
-        val statChanged = stat != lastObservedStat
-        val shouldHash = statChanged || store.sync is SyncState.ExternalInvalid || store.load is DeckLoadState.Invalid
-        if (!shouldHash) return
+        val isUnusable = store.sync is SyncState.ExternalInvalid || store.load is DeckLoadState.Invalid
+        if (stat == lastObservedStat && !isUnusable) return
 
         val bytes = try {
             Files.readAllBytes(targetFile)
@@ -960,9 +998,7 @@ class DeckFileSync(
         lastObservedStat = stat
         val currentHash = SyncFilesHelper.sha256Hex(bytes)
 
-        if (currentHash == diskHash && store.sync !is SyncState.ExternalInvalid && store.load !is DeckLoadState.Invalid) {
-            return
-        }
+        if (currentHash == diskHash && !isUnusable && !readOnlyForNewerFormat) return
         applyDecodedExternalTargetLocked(bytes, currentHash)
     }
 
@@ -993,10 +1029,15 @@ class DeckFileSync(
             }
 
             is DeckDecodeResult.ReadOnlyNewerFormat -> {
+                if (!store.isReadOnly) readOnlyForNewerFormat = true
                 store.setSyncState(SyncState.ReadOnly(decoded.message))
             }
 
             is DeckDecodeResult.Success -> {
+                if (readOnlyForNewerFormat) {
+                    readOnlyForNewerFormat = false
+                    store.setSyncState(SyncState.Dirty) // Writable again; the code below settles the state.
+                }
                 if (currentHash == diskHash) {
                     store.reconcileSyncState(clearWriteFailed = true, clearExternalInvalid = true)
                     return decoded
@@ -1027,8 +1068,6 @@ class DeckFileSync(
     private fun decodeBytes(bytes: ByteArray): DeckDecodeResult =
         decodeDeckBytes(bytes, specimenRegistry, effectsRegistry, migrations, assetExists)
 
-    private fun ensureSyncDirectoriesAndLock(): Boolean = dirLock.ensureDirectoriesAndAcquire()
-
     private fun releaseLock() = dirLock.release()
 
     private fun addNotice(notice: RecoveryNotice) {
@@ -1039,8 +1078,12 @@ class DeckFileSync(
         synchronized(noticesLock) { notices.clear() }
     }
 
-    private fun recordStatSnapshot() {
-        TargetStat.readOrNull(targetFile)?.let { lastObservedStat = it }
+    /**
+     * Makes the next poll read the file again. A stat taken here could belong to an outside edit made
+     * since the bytes were read or written, and the poll would then never look at that edit.
+     */
+    private fun forgetObservedStat() {
+        lastObservedStat = null
     }
 
     companion object {
@@ -1050,25 +1093,5 @@ class DeckFileSync(
         const val DEFAULT_RETENTION_MS: Long = 10L * 60L * 1_000L
 
         fun sha256Hex(bytes: ByteArray): String = SyncFilesHelper.sha256Hex(bytes)
-    }
-}
-
-/**
- * Cheap change fingerprint for the watched deck file. Size and modification time alone miss a
- * same-size rewrite within one timestamp tick (coarse filesystem clocks make that likely), so the
- * file key is included too: an editor's atomic save replaces the file and changes its key.
- */
-private data class TargetStat(
-    val size: Long,
-    val modified: FileTime,
-    val fileKey: Any?,
-) {
-    companion object {
-        fun readOrNull(file: Path): TargetStat? = try {
-            val attrs = Files.readAttributes(file, BasicFileAttributes::class.java)
-            TargetStat(attrs.size(), attrs.lastModifiedTime(), attrs.fileKey())
-        } catch (_: IOException) {
-            null
-        }
     }
 }
