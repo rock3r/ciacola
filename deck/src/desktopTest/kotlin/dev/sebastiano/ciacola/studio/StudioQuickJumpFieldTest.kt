@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -80,5 +81,47 @@ class StudioQuickJumpFieldTest {
         mainClock.advanceTimeBy(600)
         waitForIdle()
         assertEquals(13, animatic.currentIndex.sceneIndex, "Enter in the Jewel field jumps to the match")
+    }
+
+    @Test
+    fun arrowsMoveThroughTheResultsAndTypingStartsAgainFromTheFirst() = runComposeUiTest {
+        val deck = deckOf(60)
+        lateinit var animatic: dev.bnorm.storyboard.easel.Animatic
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck })
+            val visibility = rememberOverviewVisibility(initiallyVisible = true)
+            CiacolaJewelTheme(isDark = true) {
+                CompositionLocalProvider(LocalOverviewQuickJumpField provides StudioQuickJumpFieldSlot) {
+                    Box(Modifier.size(1_100.dp, 720.dp)) {
+                        EaselOverview(animatic, visibility = visibility, slideTitle = { "Topic ${it + 1}" }) { Easel(animatic) }
+                    }
+                }
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        val input = onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true)
+        input.performTextInput("topic")
+        waitForIdle()
+        onNodeWithTag("easel-overview-grid-card-45", useUnmergedTree = true).assertDoesNotExist()
+
+        input.performKeyInput { repeat(45) { pressKey(Key.DirectionDown) } }
+        waitForIdle()
+        onNodeWithTag("easel-overview-grid-card-45", useUnmergedTree = true).assertIsDisplayed()
+
+        // "topic 1" finds slides 1, 10, 11 and so on.
+        input.performTextInput(" 1")
+        waitForIdle()
+        input.performKeyInput {
+            repeat(2) { pressKey(Key.DirectionDown) }
+            pressKey(Key.DirectionUp)
+        }
+        waitForIdle()
+        input.performKeyInput { pressKey(Key.Enter) }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        assertEquals(9, animatic.currentIndex.sceneIndex, "Enter jumps to the second result, slide 10")
     }
 }

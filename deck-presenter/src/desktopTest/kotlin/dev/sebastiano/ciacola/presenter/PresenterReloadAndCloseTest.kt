@@ -275,6 +275,14 @@ class PresenterReloadAndCloseTest {
     }
 
     @Test
+    fun jumpToSlideIgnoresAccentsInTheQueryAndTheTitle() {
+        val entries = listOf(1 to "Perché Compose", 2 to "Perche\u0301 no", 3 to "Perche si", 4 to "Altro")
+        for (query in listOf("perche", "perché", "perche\u0301", "PERCHÉ")) {
+            assertEquals(listOf(1, 2, 3), filterJumpEntries(query, entries).map { it.first }, "query '$query'")
+        }
+    }
+
+    @Test
     fun savingNotesThatWereNotEditedKeepsANewerNote() = runComposeUiTest {
         showStageAndPresenter(slide("a", notes = "Old"))
         runOnIdle { assertTrue(controller.beginEditingNotes()) }

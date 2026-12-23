@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import dev.bnorm.storyboard.easel.isEnterKey
+import dev.bnorm.storyboard.easel.toMainKeyboardKey
 import dev.bnorm.storyboard.text.Text
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -56,6 +57,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -85,10 +90,12 @@ internal fun OverviewChromeBar(
     onQueryChange: (String) -> Unit,
     onCloseQuickJump: () -> Unit,
     onSubmitQuickJump: () -> Unit,
+    onMoveQuickJumpHighlight: (by: Int) -> Unit,
     matchCount: Int,
     totalSlides: Int,
     quickJumpFocusRequester: FocusRequester,
     stripMatches: List<OverviewState.SceneColumn<*>>,
+    highlightedMatch: OverviewState.SceneColumn<*>?,
     slideTitle: ((Int) -> String?)?,
     matchSnippet: (OverviewState.SceneColumn<*>) -> OverviewMatchSnippet?,
     onPickMatch: (OverviewState.SceneColumn<*>) -> Unit,
@@ -158,6 +165,7 @@ internal fun OverviewChromeBar(
                         query = quickJumpQuery,
                         onQueryChange = onQueryChange,
                         onSubmit = onSubmitQuickJump,
+                        onMoveHighlight = onMoveQuickJumpHighlight,
                         onClose = onCloseQuickJump,
                         matchCount = matchCount,
                         totalSlides = totalSlides,
@@ -191,11 +199,13 @@ internal fun OverviewChromeBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 for (col in stripMatches) {
+                    // Softer than the focus ring of the search field, like the highlighted card in the grid.
+                    val borderColor = if (col == highlightedMatch) style.onSurface.copy(alpha = 0.55f) else style.border
                     Box(
                         modifier = Modifier
                             .widthIn(max = 220.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .border(1.dp, style.border, RoundedCornerShape(4.dp))
+                            .border(1.dp, borderColor, RoundedCornerShape(4.dp))
                             .pointerHoverIcon(PointerIcon.Hand)
                             .clickable { onPickMatch(col) }
                             .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -232,6 +242,7 @@ private fun QuickJumpField(
     query: String,
     onQueryChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onMoveHighlight: (by: Int) -> Unit,
     onClose: () -> Unit,
     matchCount: Int,
     totalSlides: Int,
@@ -243,6 +254,16 @@ private fun QuickJumpField(
         modifier = Modifier
             .height(if (customField == null) 26.dp else 30.dp)
             .widthIn(min = 240.dp, max = 340.dp)
+            .onPreviewKeyEvent { ev ->
+                if (ev.isShiftPressed || ev.isAltPressed || ev.isCtrlPressed || ev.isMetaPressed) return@onPreviewKeyEvent false
+                val by = when (ev.key.toMainKeyboardKey()) {
+                    Key.DirectionDown -> 1
+                    Key.DirectionUp -> -1
+                    else -> return@onPreviewKeyEvent false
+                }
+                if (ev.type == KeyEventType.KeyDown) onMoveHighlight(by)
+                true
+            }
             .then(
                 if (customField == null) {
                     Modifier
@@ -379,7 +400,7 @@ internal fun BoxScope.OverviewGridView(
 
     // Keep the whole keyboard-selected slide in view instantaneously without slow long-distance crawl.
     LaunchedEffect(selectedPositionInGrid) {
-        if (selectedPositionInGrid < 0 || quickJumpQuery.isNotBlank()) return@LaunchedEffect
+        if (selectedPositionInGrid < 0) return@LaunchedEffect
         val overhang = gridState.overhangOf(selectedPositionInGrid)
         when (overhang) {
             null -> gridState.scrollToItem(selectedPositionInGrid)
