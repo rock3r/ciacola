@@ -14,10 +14,10 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.SceneMode
+import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
@@ -51,6 +51,7 @@ internal class CaptureRenderer(
     private var deckClockMs by mutableLongStateOf(0L)
     private lateinit var animatic: Animatic
     private lateinit var scope: CoroutineScope
+    private val sceneFailure = OffscreenSceneFailure()
     private val scene: ImageComposeScene
     private val info = ImageInfo(width, height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)
     private val bitmap = Bitmap().apply { allocPixels(info) }
@@ -63,7 +64,7 @@ internal class CaptureRenderer(
                 width = width,
                 height = height,
                 density = storyboard.format.density,
-                coroutineContext = Dispatchers.Unconfined,
+                coroutineContext = OffscreenSceneThread.dispatcher + sceneFailure,
             ) {
                 scope = rememberCoroutineScope()
                 val a = rememberAnimatic(storyboard = { storyboard })
@@ -114,6 +115,7 @@ internal class CaptureRenderer(
         settle()
         val image = scene.render(nextNanos())
         try {
+            sceneFailure.throwIfFailed()
             check(image.readPixels(bitmap, 0, 0)) { "Could not read the rendered frame" }
             bitmap.readPixels(info, width * 4, 0, 0) ?: error("Could not read the rendered frame's pixels")
         } finally {

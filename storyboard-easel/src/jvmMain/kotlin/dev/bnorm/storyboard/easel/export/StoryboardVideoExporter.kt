@@ -14,6 +14,7 @@ import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.BackwardNavigation
 import dev.bnorm.storyboard.easel.Easel
+import dev.bnorm.storyboard.easel.EaselLog
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.bnorm.storyboard.easel.LocalExportFps
 import dev.bnorm.storyboard.easel.SceneMode
@@ -24,7 +25,6 @@ import java.io.BufferedOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
 import kotlin.io.path.exists
 import kotlin.io.path.fileSize
@@ -54,6 +54,15 @@ private const val DEFAULT_BEAT_HOLD_MILLIS = 400L
 private const val MAX_LAYOUT_SETTLE_PASSES = 3
 private const val MAX_MEASUREMENT_FRAMES = 50_000
 private const val MAX_SEGMENT_FRAMES = 3_600
+private const val ENCODER_EXIT_WAIT_SECONDS = 2L
+
+/**
+ * Converts the sRGB frames with the BT.709 matrix and labels the video with it. By default ffmpeg uses
+ * the BT.601 matrix and writes no label, and players then read an HD video as BT.709, which shifts every
+ * saturated color. The transfer is labelled as what the frames are, sRGB.
+ */
+private const val BT709_FILTERS = "scale=out_color_matrix=bt709:out_range=tv," +
+    "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=iec61966-2-1"
 
 /**
  * Consumer of deterministic RGBA video frames produced by [StoryboardVideoExporter].
@@ -160,9 +169,9 @@ class StoryboardVideoExporter(
         }
     }
 
-    private fun failureMessage(e: Exception): String = when (e) {
+    private fun failureMessage(e: Throwable): String = when (e) {
         is MissingFfmpegException -> FFMPEG_MISSING_MESSAGE
-        else -> "MP4 export failed: ${e.message ?: e::class.simpleName}"
+        else -> "MP4 export failed: ${exportErrorDetail(e)}"
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
@@ -202,13 +211,14 @@ class StoryboardVideoExporter(
         var emittedFrameIndex by mutableLongStateOf(0L)
         var animatic: Animatic? = null
         var sceneScope: CoroutineScope? = null
+        val sceneFailure = OffscreenSceneFailure()
         // Offscreen composition stays on the caller (UI) thread to avoid SnapshotStateObserver
         // deadlocks while a live Compose window may be active.
         val scene = ImageComposeScene(
             width = width,
             height = height,
             density = storyboard.format.density,
-            coroutineContext = OffscreenSceneThread.dispatcher,
+            coroutineContext = OffscreenSceneThread.dispatcher + sceneFailure,
         ) {
             sceneScope = rememberCoroutineScope()
             val a = rememberAnimatic(
@@ -243,6 +253,7 @@ class StoryboardVideoExporter(
             var renderedFrames = 0
             suspend fun writeRenderedImage(image: Image) {
                 val bytes = try {
+                    sceneFailure.throwIfFailed()
                     if (!image.readPixels(bitmap)) {
                         throw IOException("Failed to read pixels from rendered frame")
                     }
@@ -325,6 +336,7 @@ class StoryboardVideoExporter(
                         }
                         yield()
                     }
+                    sceneFailure.throwIfFailed()
                     if (!advanceJob.isCompleted) {
                         throw IOException("Animation segment before beat $beatIdx did not settle within $MAX_SEGMENT_FRAMES frames")
                     }
@@ -401,11 +413,13 @@ class StoryboardVideoExporter(
         var sceneScope: CoroutineScope? = null
         // Measurement pass intentionally leaves LocalExportEmittedFrameIndex / LocalExportFps null
         // so non-emitted measurement renders never advance emitted-frame time.
+        // Its failures only make the estimate wrong: the export scene finds and reports its own.
+        val measurementFailure = OffscreenSceneFailure()
         val scene = ImageComposeScene(
             width = 64,
             height = 36,
             density = storyboard.format.density,
-            coroutineContext = OffscreenSceneThread.dispatcher,
+            coroutineContext = OffscreenSceneThread.dispatcher + measurementFailure,
         ) {
             sceneScope = rememberCoroutineScope()
             val a = rememberAnimatic(storyboard = { storyboard })
@@ -436,6 +450,7 @@ class StoryboardVideoExporter(
         } finally {
             scene.close()
         }
+        measurementFailure.cause?.let { EaselLog.warn("Could not measure the whole MP4 export: {}", it::class.simpleName) }
         return holdTotal + transitionFrames
     }
 }
@@ -501,11 +516,12 @@ internal suspend fun defaultCheckFfmpegAvailable(): Boolean =
 
 /** [VideoFrameSink] that pipes RGBA frames into `ffmpeg` and writes an H.264 MP4 to [outputPath]. */
 class FfmpegVideoFrameSink(
-    private val outputPath: Path,
+    outputPath: Path,
     width: Int,
     height: Int,
     fps: Int,
 ) : VideoFrameSink {
+    private val destination = exportDestination(outputPath)
     private val tempOutput: Path
     private val logFile: Path
     private val process: Process
@@ -518,15 +534,19 @@ class FfmpegVideoFrameSink(
     private var aborted = false
 
     init {
-        val absoluteOutput = outputPath.toAbsolutePath()
-        val parent = absoluteOutput.parent
+        val parent = destination.parent
             ?: throw IOException("Invalid output path: $outputPath")
         if (!Files.isDirectory(parent)) {
             throw IOException("Output directory does not exist: $parent")
         }
 
-        tempOutput = Files.createTempFile(parent, ".storyboard-export-", ".mp4")
-        logFile = Files.createTempFile(parent, ".storyboard-ffmpeg-", ".log")
+        tempOutput = createExportTempFile(destination, extension = "mp4")
+        logFile = try {
+            Files.createTempFile(parent, ".storyboard-ffmpeg-", ".log")
+        } catch (e: IOException) {
+            runCatching { Files.deleteIfExists(tempOutput) }
+            throw e
+        }
 
         var spawned: Process? = null
         try {
@@ -538,11 +558,15 @@ class FfmpegVideoFrameSink(
                 "-s", "${width}x${height}",
                 "-r", fps.toString(),
                 "-i", "-",
-                "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+                "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2,$BT709_FILTERS",
                 "-c:v", "libx264",
                 "-preset", "fast",
                 "-crf", "18",
                 "-pix_fmt", "yuv420p",
+                "-color_range", "tv",
+                "-colorspace", "bt709",
+                "-color_primaries", "bt709",
+                "-color_trc", "iec61966-2-1",
                 "-movflags", "+faststart",
                 tempOutput.toString(),
             )
@@ -565,25 +589,29 @@ class FfmpegVideoFrameSink(
 
     override suspend fun writeFrame(rgbaBytes: ByteArray) {
         runInterruptible(Dispatchers.IO) {
-            stdin.write(rgbaBytes)
+            try {
+                stdin.write(rgbaBytes)
+            } catch (e: IOException) {
+                throw encoderFailure(e)
+            }
         }
     }
 
     override suspend fun finish() {
         runInterruptible(Dispatchers.IO) {
             try {
-                stdin.flush()
-                stdin.close()
-                val exitCode = process.waitFor()
-                if (exitCode != 0) {
-                    val logTail = readLogTail()
-                    val detail = if (logTail.isNotBlank()) ": $logTail" else ""
-                    throw IOException("ffmpeg exited with code $exitCode$detail")
+                try {
+                    stdin.flush()
+                    stdin.close()
+                } catch (e: IOException) {
+                    throw encoderFailure(e)
                 }
+                val exitCode = process.waitFor()
+                if (exitCode != 0) throw exitFailure(exitCode)
                 if (!tempOutput.exists() || tempOutput.fileSize() <= 0L) {
                     throw IOException("ffmpeg produced an empty output file")
                 }
-                Files.move(tempOutput, outputPath, StandardCopyOption.REPLACE_EXISTING)
+                moveExportIntoPlace(tempOutput, destination)
                 finished = true
             } finally {
                 runCatching { Files.deleteIfExists(logFile) }
@@ -604,6 +632,23 @@ class FfmpegVideoFrameSink(
         }
         runCatching { Files.deleteIfExists(tempOutput) }
         runCatching { Files.deleteIfExists(logFile) }
+    }
+
+    /**
+     * Why the pipe to ffmpeg broke with [e]. ffmpeg closes it when it stops early, for example on a full
+     * disk, and only its exit code and log say why ("Broken pipe" does not).
+     */
+    private fun encoderFailure(e: IOException): IOException =
+        if (process.waitFor(ENCODER_EXIT_WAIT_SECONDS, TimeUnit.SECONDS)) {
+            exitFailure(process.exitValue()).apply { initCause(e) }
+        } else {
+            e
+        }
+
+    private fun exitFailure(exitCode: Int): IOException {
+        val logTail = readLogTail()
+        val detail = if (logTail.isNotBlank()) ": $logTail" else ""
+        return IOException("ffmpeg exited with code $exitCode$detail")
     }
 
     private fun readLogTail(): String =

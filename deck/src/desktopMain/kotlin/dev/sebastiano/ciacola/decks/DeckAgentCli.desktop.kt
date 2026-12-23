@@ -11,6 +11,7 @@ import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.SceneMode
 import dev.bnorm.storyboard.easel.export.BeatExportSpan
 import dev.bnorm.storyboard.easel.export.ExportStatus
+import dev.bnorm.storyboard.easel.export.OffscreenSceneFailure
 import dev.bnorm.storyboard.easel.export.OffscreenSceneThread
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
 import dev.bnorm.storyboard.easel.rememberAnimatic
@@ -731,11 +732,12 @@ object DeckAgentCli {
         OffscreenSceneThread.invokeAndWait {
             lateinit var animaticRef: Animatic
             lateinit var scopeRef: CoroutineScope
+            val sceneFailure = OffscreenSceneFailure()
             val scene = ImageComposeScene(
                 width = options.size.width,
                 height = options.size.height,
                 density = storyboard.format.density,
-                coroutineContext = OffscreenSceneThread.dispatcher,
+                coroutineContext = OffscreenSceneThread.dispatcher + sceneFailure,
             ) {
                 scopeRef = rememberCoroutineScope()
                 val animatic = rememberAnimatic(initialIndex = initialIndex, storyboard = { storyboard })
@@ -782,6 +784,7 @@ object DeckAgentCli {
                         scene.render(nextNanos()).close()
                         val skiaImage = scene.render(nextNanos())
                         val pngBytes = try {
+                            sceneFailure.throwIfFailed()
                             check(skiaImage.readPixels(bitmap, 0, 0)) {
                                 "Failed to read pixels for slide ${slide.id} beat $beatIdx"
                             }
