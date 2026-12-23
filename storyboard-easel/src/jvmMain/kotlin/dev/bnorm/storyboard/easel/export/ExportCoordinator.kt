@@ -3,7 +3,6 @@ package dev.bnorm.storyboard.easel.export
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.io.IOException
 import java.nio.file.Path
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -58,11 +57,12 @@ class ExportCoordinator {
     /**
      * Runs [block] unless an export is already running. Callers live on the UI thread, so the
      * check-and-set cannot race. Cancellation clears [status] and rethrows [CancellationException];
-     * I/O and runtime errors are surfaced via [ExportStatus.Failed].
+     * everything else is surfaced via [ExportStatus.Failed]. That includes an [Error], such as running
+     * out of memory: rethrown, it would leave the progress popup up for good and cancel the caller's scope.
      */
     internal suspend fun runExclusive(
         kind: String,
-        failureMessage: (Exception) -> String,
+        failureMessage: (Throwable) -> String,
         block: suspend (updateStatus: (ExportStatus?) -> Unit) -> Unit,
     ) {
         if (running) return
@@ -88,15 +88,9 @@ class ExportCoordinator {
             outcome = ExportOutcome.Cancelled
             status = null
             throw e
-        } catch (e: IOException) {
-            error = e
-            status = ExportStatus.Failed(failureMessage(e))
-        } catch (e: RuntimeException) {
-            error = e
-            status = ExportStatus.Failed(failureMessage(e))
         } catch (e: Throwable) {
             error = e
-            throw e
+            status = ExportStatus.Failed(failureMessage(e))
         } finally {
             running = false
             val durationMs = (System.nanoTime() - startNanos) / 1_000_000L

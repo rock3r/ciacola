@@ -5,9 +5,7 @@ import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.openFileSaver
 import java.io.IOException
 import java.nio.file.Path
-import java.nio.file.StandardOpenOption
 import kotlin.io.path.extension
-import kotlin.io.path.writeBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.yield
@@ -77,8 +75,8 @@ class StoryboardImageExporter(
         }
     }
 
-    private fun failureMessage(e: Exception): String =
-        "Image export failed: ${e.message ?: e::class.simpleName}"
+    private fun failureMessage(e: Throwable): String =
+        "Image export failed: ${exportErrorDetail(e)}"
 
     private suspend fun exportLocked(
         storyboard: Storyboard,
@@ -100,14 +98,7 @@ class StoryboardImageExporter(
         try {
             updateStatus(ExportStatus.Exporting(0.5f, "Saving ${format.label}…"))
             val bytes = runInterruptible(Dispatchers.Default) { encodeExportImage(image, format) }
-            runInterruptible(Dispatchers.IO) {
-                path.writeBytes(
-                    bytes,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.WRITE,
-                    StandardOpenOption.TRUNCATE_EXISTING,
-                )
-            }
+            runInterruptible(Dispatchers.IO) { writeExportFile(path, bytes) }
         } finally {
             image.close()
         }

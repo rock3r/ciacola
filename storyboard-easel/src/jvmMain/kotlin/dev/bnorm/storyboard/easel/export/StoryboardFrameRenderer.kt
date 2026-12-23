@@ -26,11 +26,12 @@ internal fun renderStoryboardFrame(
     frame: Storyboard.Index,
     inspect: (ImageComposeScene) -> Unit = {},
 ): Image {
+    val failure = OffscreenSceneFailure()
     val scene = ImageComposeScene(
         width = storyboard.format.size.width,
         height = storyboard.format.size.height,
         density = storyboard.format.density,
-        coroutineContext = OffscreenSceneThread.dispatcher,
+        coroutineContext = OffscreenSceneThread.dispatcher + failure,
     ) {
         ScenePreview(storyboard, frame)
     }
@@ -43,6 +44,7 @@ internal fun renderStoryboardFrame(
                 image = scene.render(0L)
                 settlePass++
             }
+            failure.throwIfFailed()
             inspect(scene)
         } catch (e: Throwable) {
             image.close()
