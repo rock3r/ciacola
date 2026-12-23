@@ -270,6 +270,30 @@ class LayersTreeSelectionAndRenameTest {
     }
 
     @Test
+    fun `a right-clicked row takes the ring, so the tree's keys then act on it`() = runComposeUiTest {
+        val controller = show()
+        row("title").performClick()
+        waitForIdle()
+        assertTrue(highlighted().startsWith("Title"), highlighted())
+        row("footer").performMouseInput {
+            moveTo(center)
+            press(MouseButton.Secondary)
+            release(MouseButton.Secondary)
+        }
+        waitForIdle()
+        assertEquals("footer", controller.selectedNodeId)
+        assertTrue(highlighted().startsWith("Footer"), "the ring goes with the click: ${highlighted()}")
+        list().performKeyInput { pressKey(Key.Escape) }
+        waitForIdle()
+        onNodeWithText("Duplicate", useUnmergedTree = true).assertDoesNotExist()
+
+        list().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F6) } }
+        waitForIdle()
+        assertEquals("Footer", field().fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
+        assertEquals("footer", controller.selectedNodeId, "the selection stays on the clicked row")
+    }
+
+    @Test
     fun `a multi-selection menu has no Rename`() = runComposeUiTest {
         val controller = show()
         runOnIdle { controller.selectNodes(setOf("title", "footer"), primaryId = "footer") }

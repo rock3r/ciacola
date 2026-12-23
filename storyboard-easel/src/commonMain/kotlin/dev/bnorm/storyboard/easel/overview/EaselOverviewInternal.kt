@@ -252,6 +252,7 @@ internal fun EaselOverviewInternal(
     var quickJumpHighlightColumnIndex by remember(deckTitle) { mutableStateOf<Int?>(null) }
     val overviewFocusRequester = remember { FocusRequester() }
     val quickJumpFocusRequester = remember { FocusRequester() }
+    val cardDrag = remember(visibility) { visibility?.cardDrag ?: OverviewCardDrag() }
 
     fun openQuickJump() {
         quickJumpOpen = true
@@ -342,6 +343,12 @@ internal fun EaselOverviewInternal(
                     (event.isMetaPressed || event.isCtrlPressed)
                 ) {
                     openQuickJump()
+                    return@onPreviewKeyEvent true
+                }
+                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown && cardDrag.from != null) {
+                    // Esc cancels the drag of a card first. Its repeats must not go on to close the overview.
+                    visibility?.escapePressHeld = true
+                    cardDrag.reset()
                     return@onPreviewKeyEvent true
                 }
                 if (quickJumpOpen && event.key == Key.Escape) {
@@ -455,6 +462,7 @@ internal fun EaselOverviewInternal(
                         slideTitle = slideTitle,
                         matchSnippet = matchSnippet,
                         thumbnailFrameIndex = thumbnailFrameIndex,
+                        drag = cardDrag,
                         onSelectOrExit = { column ->
                             if (quickJumpOpen && quickJumpQuery.isNotBlank()) {
                                 confirmColumnJump(column)

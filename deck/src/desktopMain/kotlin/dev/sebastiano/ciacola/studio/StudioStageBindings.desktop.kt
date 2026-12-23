@@ -162,6 +162,8 @@ private val EscapeChain: List<ObservedShortcut<StageKeys>> = listOf(
     ) { workspace ->
         val overview = workspace.overview
         when {
+            // The drag of a card is a gesture: Esc cancels it before it closes the Overview.
+            overview.isVisible && overview.cancelCardDrag() -> Unit
             overview.isVisible -> {
                 // Give the keyboard back to the stage first: the Overview holds focus, and if it
                 // were removed while focused, focus would leave the window's shortcut root. Moving
