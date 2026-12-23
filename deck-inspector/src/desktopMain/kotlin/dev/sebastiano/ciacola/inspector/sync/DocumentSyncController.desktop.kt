@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.CloseFlushResult
 import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckFileSync
+import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.QuarantineEntry
 import dev.sebastiano.ciacola.document.QuarantineKind
 import dev.sebastiano.ciacola.document.RecoveryNotice
@@ -249,6 +250,8 @@ class DocumentSyncController(
         return try {
             val result = fileSync.overwriteExternalInvalid()
             result.onSuccess { recoveryPath ->
+                // The write itself can still fail: then the banner says so, and nothing was overwritten.
+                if (store.sync is SyncState.WriteFailed) return@onSuccess
                 setStatusNotice(
                     "Overwrote invalid disk file. Invalid bytes saved to ${recoveryPath.fileName}.",
                     SyncStatusSeverity.Success,
@@ -347,8 +350,15 @@ class DocumentSyncController(
         recoveryPickerOpen = false
     }
 
-    fun openRecoveryEntry(entry: RecoveryCopyEntry) {
+    /**
+     * Opens [entry] as the deck. With a deck open, the copy becomes an undoable edit of it. When the
+     * deck file could not be opened there is no deck to edit, so the copy opens in its place
+     * ([DeckFileSync.openRecoveryCopy]) in this controller's own scope; the returned job ends then.
+     */
+    fun openRecoveryEntry(entry: RecoveryCopyEntry): Job? {
+        if (store.load != DeckLoadState.Loaded) return ownScope.launch { fileSync.openRecoveryCopy(entry.path) }
         onOpenRecoveryFile(entry.path)
+        return null
     }
 
     suspend fun dismissQuarantineEntry(entry: RecoveryCopyEntry): Boolean {

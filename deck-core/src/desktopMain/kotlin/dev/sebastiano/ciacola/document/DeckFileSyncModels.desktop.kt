@@ -8,6 +8,8 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -641,6 +643,26 @@ internal class SyncDirectoryLock(
             fileLock = null
             runCatching { lockChannel?.close() }
             lockChannel = null
+        }
+    }
+}
+
+/**
+ * Cheap change fingerprint for the watched deck file. Size and modification time alone miss a
+ * same-size rewrite within one timestamp tick (coarse filesystem clocks make that likely), so the
+ * file key is included too: an editor's atomic save replaces the file and changes its key.
+ */
+internal data class TargetStat(
+    val size: Long,
+    val modified: FileTime,
+    val fileKey: Any?,
+) {
+    companion object {
+        fun readOrNull(file: Path): TargetStat? = try {
+            val attrs = Files.readAttributes(file, BasicFileAttributes::class.java)
+            TargetStat(attrs.size(), attrs.lastModifiedTime(), attrs.fileKey())
+        } catch (_: IOException) {
+            null
         }
     }
 }
