@@ -117,6 +117,41 @@ internal fun clampWindowPositionToScreens(
     return WindowPosition(clampedX.dp, clampedY.dp)
 }
 
+/**
+ * The bounds a saved window opens with: on a connected screen ([clampWindowPositionToScreens]) and no
+ * larger than what is connected. A window saved on a display that is now unplugged can be larger than
+ * the screens that are left, with its right and bottom panels out of reach. It then takes the size of
+ * the screen that shows most of it. A window that fits the screens together keeps its size.
+ */
+internal fun fitWindowToScreens(
+    position: WindowPosition,
+    size: DpSize,
+    screenBounds: List<Rect>,
+): Pair<WindowPosition, DpSize> {
+    val onScreen = clampWindowPositionToScreens(position, size, screenBounds)
+    if (onScreen !is WindowPosition.Absolute || screenBounds.isEmpty()) return onScreen to size
+    val width = size.width.value
+    val height = size.height.value
+    val allWidth = screenBounds.maxOf { it.right } - screenBounds.minOf { it.left }
+    val allHeight = screenBounds.maxOf { it.bottom } - screenBounds.minOf { it.top }
+    if (width <= allWidth && height <= allHeight) return onScreen to size
+
+    val x = onScreen.x.value
+    val y = onScreen.y.value
+    val screen = screenBounds.maxBy { screen ->
+        val overlapWidth = minOf(x + width, screen.right) - maxOf(x, screen.left)
+        val overlapHeight = minOf(y + height, screen.bottom) - maxOf(y, screen.top)
+        overlapWidth.coerceAtLeast(0f) * overlapHeight.coerceAtLeast(0f)
+    }
+    val fittedWidth = width.coerceAtMost(screen.width)
+    val fittedHeight = height.coerceAtMost(screen.height)
+    val fittedPosition = WindowPosition(
+        x.coerceIn(screen.left, screen.right - fittedWidth).dp,
+        y.coerceIn(screen.top, screen.bottom - fittedHeight).dp,
+    )
+    return fittedPosition to DpSize(fittedWidth.dp, fittedHeight.dp)
+}
+
 private fun connectedScreenBounds(): List<Rect> {
     if (GraphicsEnvironment.isHeadless()) return emptyList()
     return runCatching {
@@ -170,8 +205,8 @@ internal object WindowStateSerializer : KSerializer<WindowState> {
                 else -> error("Unexpected index: $index")
             }
         }
-        val safePosition = clampWindowPositionToScreens(position, size, connectedScreenBounds())
-        WindowState(launchPlacement(placement), isMinimized = false, safePosition, size)
+        val (safePosition, safeSize) = fitWindowToScreens(position, size, connectedScreenBounds())
+        WindowState(launchPlacement(placement), isMinimized = false, safePosition, safeSize)
     }
 }
 

@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.timeline
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -18,9 +19,12 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.unit.dp
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -60,6 +64,40 @@ class DetachedTimelineFocusTest {
         onRoot().performKeyInput { pressKey(Key.MoveEnd) }
         waitForIdle()
         assertEquals(controller.snapshot.snapshot.totalDurationMs, controller.playheadMs, "End moves the playhead to the end")
+    }
+
+    @Test
+    fun `a text field focused in another window leaves the timeline keys on`() = runComposeUiTest {
+        // The tracker all windows share, held by a field that keeps its focus in the Story window.
+        val shared = AuthoringTextInputFocusTracker().apply { onFocusAcquired() }
+        val controller = TimelineFixtures.controller()
+        controller.updatePresentedLocation("s001", sceneIndex = 0, beatIndex = 1)
+        val window = DocumentTimelineWindow(
+            controller = controller,
+            suppressShortcutsProvider = { shared.hasFocusedTextInput },
+            initialDetachedVisible = true,
+        )
+        setKeymapContent {
+            CompositionLocalProvider(LocalAuthoringTextInputTracker provides shared) {
+                Box(Modifier.size(1_100.dp, 360.dp)) { window.Content() }
+            }
+        }
+        waitForIdle()
+        val end = controller.snapshot.snapshot.totalDurationMs
+        assertNotEquals(end, controller.playheadMs)
+
+        focusTimelinePanel()
+        waitForIdle()
+        onRoot().performKeyInput { pressKey(Key.MoveEnd) }
+        waitForIdle()
+        assertEquals(end, controller.playheadMs, "End moves the playhead to the end")
+
+        mainClock.autoAdvance = false
+        onRoot().performKeyInput { pressKey(Key.Spacebar) }
+        assertTrue(controller.isPlaying, "Space plays")
+        onRoot().performKeyInput { pressKey(Key.K) }
+        assertFalse(controller.isPlaying)
+        mainClock.autoAdvance = true
     }
 
     @Test

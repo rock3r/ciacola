@@ -70,6 +70,22 @@ class FocusTrackingNodesTest {
     }
 
     @Test
+    fun aWindowsOwnTrackerCountsItsFieldsInTheSharedOneButNotTheOtherWayRound() {
+        val shared = AuthoringTextInputFocusTracker()
+        val window = AuthoringTextInputFocusTracker(parent = shared)
+
+        shared.onFocusAcquired()
+        assertFalse(window.hasFocusedTextInput, "a field elsewhere is not this window's")
+        shared.onFocusReleased()
+
+        window.onFocusAcquired()
+        assertTrue(window.hasFocusedTextInput)
+        assertTrue(shared.hasFocusedTextInput, "the menu and the other windows still see this window's field")
+        window.onFocusReleased()
+        assertFalse(shared.hasFocusedTextInput)
+    }
+
+    @Test
     fun aTrackedFieldWithoutATrackerDoesNothing() = runComposeUiTest {
         val field = FocusRequester()
         setContent { Box(Modifier.size(10.dp).trackAuthoringTextInputFocus().focusRequester(field).focusable()) }
