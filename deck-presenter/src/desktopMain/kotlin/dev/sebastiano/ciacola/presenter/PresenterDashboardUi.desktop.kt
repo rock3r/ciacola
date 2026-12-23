@@ -28,6 +28,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -143,6 +144,12 @@ fun PresenterDashboard(
             dashboardFocus.requestFocus()
         }
         wasPresenterJumpOpen = isOpen
+    }
+    // The dialog belongs to this window. Left open, it would keep the stage keys off with no dialog to see.
+    DisposableEffect(controller) {
+        onDispose {
+            if (controller.jumpDialogHost == JumpDialogHost.Presenter) controller.closeJumpDialog()
+        }
     }
 
     Box(

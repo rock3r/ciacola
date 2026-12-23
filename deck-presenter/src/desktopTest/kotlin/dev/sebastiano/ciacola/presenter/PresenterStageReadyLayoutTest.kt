@@ -70,6 +70,17 @@ class PresenterStageReadyLayoutTest {
     }
 
     @Test
+    fun aSlideTitleThatOnlyStartsWithTheSlideNumberIsShownInFull() {
+        assertEquals("Slide 10", PresenterController.humanizePresenterSlideTitle("Slide 10", 0))
+        assertEquals("Slide 2024 recap", PresenterController.humanizePresenterSlideTitle("Slide 2024 recap", 1))
+        assertEquals("Slide 3D models", PresenterController.humanizePresenterSlideTitle("Slide 3D models", 2))
+        // The slide's own number is still dropped, with or without a separator.
+        assertEquals("Intro", PresenterController.humanizePresenterSlideTitle("Slide 01: Intro", 0))
+        assertEquals("Intro", PresenterController.humanizePresenterSlideTitle("Slide 1 Intro", 0))
+        assertEquals("Slide 1", PresenterController.humanizePresenterSlideTitle("Slide 1", 0))
+    }
+
+    @Test
     fun stageStatusCollapsesToTheDotBelow720dp() {
         assertTrue(presenterStageStatusCompact(640.dp))
         assertTrue(presenterStageStatusCompact(719.dp))

@@ -154,16 +154,28 @@ internal fun PresenterStageDecorator(
     DisposableEffect(controller) {
         onDispose { controller.isOverviewOpen = false }
     }
+    DisposableEffect(controller, scope) {
+        controller.stageScope = scope
+        onDispose { if (controller.stageScope === scope) controller.stageScope = null }
+    }
     var lastObservedIndex by remember { mutableStateOf(controller.animatic.targetIndex) }
+    var lastObservedAnimatic by remember { mutableStateOf(controller.animatic) }
+    var lastObservedDeckId by remember { mutableStateOf<String?>(null) }
 
     // Advancing, jumping, and opening authoring tools or the Overview clear any active curtain.
-    val currentTarget = controller.animatic.targetIndex
-    LaunchedEffect(currentTarget) {
-        if (currentTarget != lastObservedIndex) {
-            lastObservedIndex = currentTarget
-            if (controller.curtain != StageCurtain.None) {
-                controller.clearCurtain()
-            }
+    // A reload of the deck file does not: it makes a new animatic, where the same slide can have
+    // another number.
+    val currentAnimatic = controller.animatic
+    val currentTarget = currentAnimatic.targetIndex
+    LaunchedEffect(currentAnimatic, currentTarget) {
+        val deckId = controller.documentProvider?.invoke()?.id
+        val reloaded = currentAnimatic !== lastObservedAnimatic && deckId == lastObservedDeckId
+        val moved = currentTarget != lastObservedIndex && !reloaded
+        lastObservedIndex = currentTarget
+        lastObservedAnimatic = currentAnimatic
+        lastObservedDeckId = deckId
+        if (moved && controller.curtain != StageCurtain.None) {
+            controller.clearCurtain()
         }
     }
     val stageClean = controller.isStageClean()
