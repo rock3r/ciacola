@@ -96,7 +96,14 @@ class AutoAdvanceArrivalTrackerTest {
         ),
     )
 
-    private fun seeOnTwoSlides(cur: Pair<Int, Int>, tgt: Pair<Int, Int>, from: Int, to: Int, settling: Boolean = false) =
+    private fun seeOnTwoSlides(
+        cur: Pair<Int, Int>,
+        tgt: Pair<Int, Int>,
+        from: Int,
+        to: Int,
+        settling: Boolean = false,
+        fraction: Float = 0f,
+    ) =
         tracker.observe(
             AutoAdvanceObservation(
                 cur = Storyboard.Index(cur.first, cur.second),
@@ -105,7 +112,7 @@ class AutoAdvanceArrivalTrackerTest {
                 toIdx = to,
                 settling = settling,
                 scrubEpoch = 0,
-                activeFraction = 0f,
+                activeFraction = fraction,
                 scrubbing = false,
             ),
             twoSlides,
@@ -128,6 +135,60 @@ class AutoAdvanceArrivalTrackerTest {
         seeOnTwoSlides(cur = 1 to 0, tgt = 1 to 0, from = 11, to = 11)
 
         assertTrue(controller.hasPendingAdvance, "Slide 2 beat 0, reached by forward presses only, must schedule its 300 ms")
+    }
+
+    @Test
+    fun aTransitionFollowedByABuildInTheSameStepArmsTheTimer() {
+        seeOnTwoSlides(cur = 0 to 2, tgt = 0 to 2, from = 8, to = 8)
+        seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 8, to = 9, settling = true)
+        // Slide 2's transition plays, then its first build plays from 0 again.
+        for (fraction in listOf(0f, 0.5f, 0.98f)) seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 9, to = 10, fraction = fraction)
+        seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 10, to = 11, settling = true)
+        for (fraction in listOf(0f, 0.5f, 0.98f)) seeOnTwoSlides(cur = 0 to 2, tgt = 1 to 0, from = 10, to = 11, fraction = fraction)
+        seeOnTwoSlides(cur = 1 to 0, tgt = 1 to 0, from = 11, to = 11)
+
+        assertTrue(controller.hasPendingAdvance, "Slide 2 beat 0 must schedule its 300 ms after a transition and a build")
+    }
+
+    @Test
+    fun aSecondPressHalfwayThroughABuildArmsTheNextBeatsTimer() {
+        see(cur = 0, tgt = 0, from = 0, to = 0)
+        see(cur = 0, tgt = 1, from = 0, to = 1, fraction = 0.6f)
+        controller.cancelPending()
+        // The second press snaps to beat 1 and plays the segment to beat 2 from 0.
+        tracker.observe(observationOfTheThirdBeat(from = 1, to = 1), threeBeats, controller)
+        tracker.observe(observationOfTheThirdBeat(from = 1, to = 2, settling = true), threeBeats, controller)
+        tracker.observe(observationOfTheThirdBeat(from = 1, to = 2, fraction = 0.1f), threeBeats, controller)
+        tracker.observe(observationOfTheThirdBeat(from = 2, to = 2, cur = 2), threeBeats, controller)
+
+        assertTrue(controller.hasPendingAdvance, "Beat 2, reached by two forward presses, must schedule its 300 ms")
+    }
+
+    private val threeBeats = DeckDocument(
+        id = "tracker-three-beats",
+        slides = listOf(SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec(), BeatSpec(autoAdvanceMs = 300)))),
+    )
+
+    private fun observationOfTheThirdBeat(from: Int, to: Int, cur: Int = 1, settling: Boolean = false, fraction: Float = 0f) =
+        AutoAdvanceObservation(
+            cur = Storyboard.Index(0, cur),
+            tgt = Storyboard.Index(0, 2),
+            fromIdx = from,
+            toIdx = to,
+            settling = settling,
+            scrubEpoch = 0,
+            activeFraction = fraction,
+            scrubbing = false,
+        )
+
+    @Test
+    fun aReversalWithinOneSegmentNeverArmsTheTimer() {
+        see(cur = 0, tgt = 0, from = 0, to = 0)
+        see(cur = 0, tgt = 1, from = 0, to = 1, fraction = 0.6f)
+        see(cur = 0, tgt = 1, from = 0, to = 1, fraction = 0.3f)
+        see(cur = 1, tgt = 1, from = 1, to = 1)
+
+        assertFalse(controller.hasPendingAdvance, "Going back within a segment must not schedule an auto-advance")
     }
 
     @Test

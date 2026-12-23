@@ -156,7 +156,7 @@ internal fun PresenterStageDecorator(
     }
     var lastObservedIndex by remember { mutableStateOf(controller.animatic.targetIndex) }
 
-    // Advancing/jumping or leaving Show Mode clears any active blackout/whiteout curtain cleanly.
+    // Advancing, jumping, and opening authoring tools or the Overview clear any active curtain.
     val currentTarget = controller.animatic.targetIndex
     LaunchedEffect(currentTarget) {
         if (currentTarget != lastObservedIndex) {
@@ -166,9 +166,9 @@ internal fun PresenterStageDecorator(
             }
         }
     }
-    val showModeActive = controller.isShowModeActive()
-    LaunchedEffect(showModeActive) {
-        if (!showModeActive && controller.curtain != StageCurtain.None) {
+    val stageClean = controller.isStageClean()
+    LaunchedEffect(stageClean) {
+        if (!stageClean && controller.curtain != StageCurtain.None) {
             controller.clearCurtain()
         }
     }
@@ -196,7 +196,7 @@ internal fun PresenterStageDecorator(
         content()
 
         val activeCurtain = controller.curtain
-        if (activeCurtain != StageCurtain.None && showModeActive) {
+        if (activeCurtain != StageCurtain.None && stageClean) {
             val curtainColor = when (activeCurtain) {
                 StageCurtain.Blackout -> Color.Black
                 StageCurtain.Whiteout -> Color.White

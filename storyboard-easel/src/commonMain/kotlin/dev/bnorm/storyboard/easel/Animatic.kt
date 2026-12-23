@@ -940,9 +940,10 @@ class Animatic internal constructor(
         return true
     }
 
+    /** Rests on [index] at once. A press that arrives while the jump lands waits, then steps from [index]. */
     suspend fun jumpTo(index: Storyboard.Index): Boolean {
         navigationEpoch += 1
-        return exclusive {
+        return exclusive(undispatched = true) { superseded ->
             restingMidSegment = false
             restedAtBoundaryBySeek = false
         retainedScrubSegment = -1
@@ -960,17 +961,15 @@ class Animatic internal constructor(
 
         val target = states[jumpIndex]
         val changed = transitionState.currentState != target || transitionState.targetState != target
-        // Note: setting targetState before the suspending snapTransitionCleanly call is intentional;
-        // if a newer navigation cancels jumpTo mid-snap via exclusive {}, advanceLocked sees
-        // currentState != targetState and cleanly snaps to targetState (or reverses) before proceeding.
+        // Set before the snap suspends: observers tell a jump by currentState != targetState meanwhile.
         targetState = target
-        if (changed && renderFrameClock != null) {
-            withPresentedFrameFrozen { snapTransitionCleanly(target) }
-        } else {
-            transitionState.snapTo(target)
+        withContext(NonCancellable) {
+            // A newer navigation that already waits moves on from here: then just land.
+            val presents = changed && renderFrameClock != null && !superseded()
+            if (presents) withPresentedFrameFrozen { snapTransitionCleanly(target) } else transitionState.snapTo(target)
+            currentState = target
+            if (changed) needsRestFrame = true
         }
-        currentState = target
-        if (changed) needsRestFrame = true
         true
         } ?: true
     }

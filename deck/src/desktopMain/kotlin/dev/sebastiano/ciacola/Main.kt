@@ -33,7 +33,6 @@ import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.HotReloadCompositionRecovery
 import dev.sebastiano.ciacola.document.SpecimenCodeReloads
 import dev.sebastiano.ciacola.document.rememberDocumentAnimatic
-import dev.sebastiano.ciacola.document.render.AutoAdvanceEffect
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.document.render.resolveActiveThemeSpec
@@ -60,6 +59,7 @@ import dev.sebastiano.ciacola.studio.DebugFrameTimeRecorderEffect
 import dev.sebastiano.ciacola.studio.DeckSessionNavigationEffect
 import dev.sebastiano.ciacola.studio.DeckSwitchProbeEffect
 import dev.sebastiano.ciacola.studio.showDeckOpenFailed
+import dev.sebastiano.ciacola.studio.StageAutoAdvanceEffect
 import dev.sebastiano.ciacola.studio.studioCommandBindings
 import dev.sebastiano.ciacola.studio.DeckSwitchTimer
 import dev.sebastiano.ciacola.studio.DeckSwitcherDropdown
@@ -535,9 +535,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         presentScreenMemory = presentScreenMemory,
     )
 
-    AutoAdvanceEffect(
-        animatic = animatic,
-        session = renderPipelines.liveSession,
+    StageAutoAdvanceEffect(
+        animatic, renderPipelines.liveSession,
+        presenter = { presenterWindowHolder?.controller },
         enabled = !studioWorkspace.isStudioOpen,
         isScrubbing = timelineController.hasActiveGesture || timelineController.isScrubbingRuler,
     )

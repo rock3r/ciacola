@@ -549,13 +549,18 @@ class PresenterController(
         onEnterCleanShowModeAction()
     }
 
-    fun isShowModeActive(): Boolean =
+    /**
+     * `true` while the stage shows only the slides: no authoring tools and no Overview. A curtain stays
+     * down for that long. Typing in the Presenter window or in the quick slide jump must not lift it.
+     */
+    fun isStageClean(): Boolean =
         !(isStageAuthoringChromeOpenProvider?.invoke() ?: isStudioOpenProvider()) &&
             !isInspectOpenProvider() &&
             openAuthoringToolsProvider().isEmpty() &&
-            !isOverviewOpen &&
-            !isExternalTextInputActive &&
-            !jumpDialogOpen
+            !isOverviewOpen
+
+    /** `true` while the single-key show commands work: the stage is clean and no text field takes the keys. */
+    fun isShowModeActive(): Boolean = isStageClean() && !isExternalTextInputActive && !jumpDialogOpen
 
     fun refreshDisplays(): List<DisplayScreenInfo> {
         val screens = displayRouter.screens()
@@ -563,10 +568,20 @@ class PresenterController(
         return screens
     }
 
+    /**
+     * Moves the slides to [screen]. The menu that lists the screens can be older than the last change
+     * to them, so this reads them again: a screen that is gone is refused, and one that moved or
+     * changed size is used as it is now.
+     */
     fun presentOnDisplay(screen: DisplayScreenInfo): Boolean {
-        val moved = displayRouter.presentStoryOn(screen)
-        CiacolaLoggers.Present.info("Moving the slides to {} (moved: {})", screen.logDescription(), moved)
-        if (moved) rememberSlidesScreen(screen.id)
+        val connected = refreshDisplays().firstOrNull { it.id == screen.id }
+        if (connected == null) {
+            CiacolaLoggers.Present.warn("Not moving the slides: {} is not connected any more", screen.logDescription())
+            return false
+        }
+        val moved = displayRouter.presentStoryOn(connected)
+        CiacolaLoggers.Present.info("Moving the slides to {} (moved: {})", connected.logDescription(), moved)
+        if (moved) rememberSlidesScreen(connected.id)
         return moved
     }
 

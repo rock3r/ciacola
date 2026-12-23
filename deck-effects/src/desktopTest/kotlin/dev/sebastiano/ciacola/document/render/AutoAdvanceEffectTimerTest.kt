@@ -16,8 +16,11 @@ import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.TransitionSpec
+import dev.sebastiano.ciacola.document.TransitionType
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -107,6 +110,35 @@ class AutoAdvanceEffectTimerTest {
             h.clickForward()
             h.waitMs(1_000)
             assertEquals(Storyboard.Index(0, 3), h.animatic.currentIndex)
+        }
+    }
+
+    @Test
+    fun aSlideWithATransitionAndAFirstBuildStillRunsItsTimer() {
+        fun slide(id: String, vararg autoAdvanceMs: Int?) = SlideSpec(
+            id = id,
+            beats = autoAdvanceMs.map { BeatSpec(autoAdvanceMs = it) },
+            transition = TransitionSpec(type = TransitionType.Push, durationMs = 200),
+            nodes = listOf(
+                NodeSpec(
+                    id = "$id-dot",
+                    frame = FrameSpec(x = 20.0, y = 20.0, w = 40.0, h = 40.0),
+                    shape = ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("#22C55E")),
+                    builds = listOf(Build.Enter(beat = 0, effect = "dissolve", durationMs = 200)),
+                ),
+            ),
+        )
+        val doc = DeckDocument(
+            id = "auto-advance-transition",
+            stage = compactStage(200, 120),
+            slides = listOf(slide("s1", null), slide("s2", 100, null)),
+        )
+        harness(doc).use { h ->
+            h.settle(8, stepNanos = 20_000_000L)
+            val playedMs = h.advanceToRest(AdvanceDirection.Forward, stepMs = 10L)
+            assertTrue(playedMs.size >= 2, "The step must play the transition and then the build: $playedMs")
+            h.waitMs(900)
+            assertEquals(Storyboard.Index(1, 1), h.animatic.currentIndex, "Slide 2's first beat must run its timer")
         }
     }
 
