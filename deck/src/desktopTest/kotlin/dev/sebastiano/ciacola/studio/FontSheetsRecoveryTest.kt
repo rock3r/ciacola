@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
@@ -125,6 +127,16 @@ class FontSheetsRecoveryTest {
         waitUntil(timeoutMillis = 5_000) { source.prepared.size == 2 }
 
         assertEquals(listOf(failing.family.family, failing.family.family), source.prepared.toList())
+    }
+
+    @Test
+    fun `clearing the Browse search with a click gives the keyboard back to the field`() = runComposeUiTest {
+        show(FailingGoogleFonts()) { browseGoogleFonts(FontSheetTarget(pairRole = null)) }
+        onNodeWithTag(FontSheetTags.BROWSE_SEARCH, useUnmergedTree = true).performTextInput("zzzz")
+        waitForIdle()
+        onNodeWithTag("Jewel.Search.Clear", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag(FontSheetTags.BROWSE_SEARCH, useUnmergedTree = true).assertIsFocused()
     }
 
     @Test

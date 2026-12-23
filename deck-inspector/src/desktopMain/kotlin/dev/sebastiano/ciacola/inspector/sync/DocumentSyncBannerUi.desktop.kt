@@ -78,11 +78,7 @@ fun DocumentSyncStatusBanner(
     val sync = controller.syncState
     val statusNotice = controller.statusNotice
     val hideForAudience = isAudiencePresenting || LocalPresentingFullscreen.current
-    val dismissNotice: BannerIconActionScope.() -> Unit = {
-        iconAction(AllIconsKeys.Actions.Close, SyncBannerLabels.DISMISS_MESSAGE, SyncBannerLabels.DISMISS) {
-            latestController.clearStatusMessage()
-        }
-    }
+    val dismissNotice = dismissNoticeAction { latestController.clearStatusMessage() }
 
     if (!controller.shouldShowStickyBanner) {
         if (hideForAudience) return
@@ -186,6 +182,22 @@ fun DocumentSyncStatusBanner(
             SyncStatusNoticeBanner(statusNotice, Modifier, dismissNotice)
         }
     }
+}
+
+/**
+ * Only the feedback notice of [controller], for a window that shows no deck: the deck file cannot be
+ * opened, and [DocumentSyncStatusBanner] is not on screen.
+ */
+@Composable
+internal fun DocumentStatusNoticeBanner(controller: DocumentSyncController, isAudiencePresenting: Boolean) {
+    val latestController by rememberUpdatedState(controller)
+    if (isAudiencePresenting || LocalPresentingFullscreen.current) return
+    val notice = controller.statusNotice ?: return
+    SyncStatusNoticeBanner(notice, Modifier, dismissNoticeAction { latestController.clearStatusMessage() })
+}
+
+private fun dismissNoticeAction(onDismiss: () -> Unit): BannerIconActionScope.() -> Unit = {
+    iconAction(AllIconsKeys.Actions.Close, SyncBannerLabels.DISMISS_MESSAGE, SyncBannerLabels.DISMISS) { onDismiss() }
 }
 
 @Composable

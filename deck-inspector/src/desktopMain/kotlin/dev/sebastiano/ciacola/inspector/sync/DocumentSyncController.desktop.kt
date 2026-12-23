@@ -80,7 +80,8 @@ sealed interface CloseGuardState {
 class DocumentSyncController(
     val store: DeckDocumentStore,
     val fileSync: DeckFileSync,
-    private val onOpenRecoveryFile: (Path) -> Unit = {},
+    /** Opens a recovery copy over the open deck. Returns `false` when the copy is not a deck Studio can open. */
+    private val onOpenRecoveryFile: (Path) -> Boolean = { true },
     ownerContext: CoroutineContext = Dispatchers.Main,
 ) : AutoCloseable {
 
@@ -354,11 +355,30 @@ class DocumentSyncController(
      * Opens [entry] as the deck. With a deck open, the copy becomes an undoable edit of it. When the
      * deck file could not be opened there is no deck to edit, so the copy opens in its place
      * ([DeckFileSync.openRecoveryCopy]) in this controller's own scope; the returned job ends then.
+     * When the copy cannot be opened, the status notice says so.
      */
     fun openRecoveryEntry(entry: RecoveryCopyEntry): Job? {
-        if (store.load != DeckLoadState.Loaded) return ownScope.launch { fileSync.openRecoveryCopy(entry.path) }
-        onOpenRecoveryFile(entry.path)
+        if (store.load != DeckLoadState.Loaded) {
+            return ownScope.launch { reportRecoveryOpened(entry, fileSync.openRecoveryCopy(entry.path)) }
+        }
+        reportRecoveryOpened(entry, onOpenRecoveryFile(entry.path))
         return null
+    }
+
+    // The notice of the last copy that did not open. Opening another copy clears it, and no other notice.
+    private var recoveryOpenFailure: SyncStatusNotice? = null
+
+    private fun reportRecoveryOpened(entry: RecoveryCopyEntry, opened: Boolean) {
+        if (opened) {
+            if (statusNotice === recoveryOpenFailure) clearStatusMessage()
+            recoveryOpenFailure = null
+            return
+        }
+        setStatusNotice(
+            "Could not open the recovery copy “${entry.path.fileName}”. It may be damaged, or made by a newer Studio.",
+            SyncStatusSeverity.Error,
+        )
+        recoveryOpenFailure = statusNotice
     }
 
     suspend fun dismissQuarantineEntry(entry: RecoveryCopyEntry): Boolean {

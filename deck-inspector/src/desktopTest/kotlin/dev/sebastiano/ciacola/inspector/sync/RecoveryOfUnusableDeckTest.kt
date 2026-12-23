@@ -1,5 +1,13 @@
 package dev.sebastiano.ciacola.inspector.sync
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.v2.runComposeUiTest
 import dev.sebastiano.ciacola.document.AtomicExchangeResult
 import dev.sebastiano.ciacola.document.AtomicFileOps
 import dev.sebastiano.ciacola.document.CanonicalJson
@@ -10,6 +18,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.NativeAtomicFileOps
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SyncState
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -66,6 +75,62 @@ class RecoveryOfUnusableDeckTest {
             assertEquals("Copy", store.document.title)
             assertIs<SyncState.ExternalInvalid>(store.sync)
             assertEquals("{ damaged", Files.readString(deckFile))
+        } finally {
+            controller.close()
+            sync.close()
+        }
+    }
+
+    @Test
+    fun theAuthorIsToldWhenTheCopyIsDamagedToo() = runBlocking {
+        Files.writeString(deckFile, "{ damaged")
+        val copies = Files.createDirectories(recovery.resolve("talk"))
+        val damaged = copies.resolve("1-manual.deck.json").also { Files.writeString(it, "{ damaged too") }
+        val good = copies.resolve("2-manual.deck.json").also { Files.writeString(it, deckText("Copy")) }
+        val sync = DeckFileSync(deckFile, recovery, store)
+        val controller = DocumentSyncController(store, sync, ownerContext = Dispatchers.Unconfined)
+        try {
+            assertIs<DeckLoadState.Invalid>(sync.open())
+            controller.openRecoveryPicker()
+
+            controller.openRecoveryEntry(controller.recoveryEntries.single { it.path == damaged })?.join()
+            assertIs<DeckLoadState.Invalid>(store.load)
+            assertEquals(SyncStatusSeverity.Error, controller.statusNotice?.severity)
+            assertTrue("1-manual.deck.json" in controller.statusMessage.orEmpty(), controller.statusMessage)
+
+            controller.openRecoveryEntry(controller.recoveryEntries.single { it.path == good })?.join()
+            assertEquals(DeckLoadState.Loaded, store.load)
+            assertNull(controller.statusNotice, "a copy that opens clears the notice of the one that did not")
+        } finally {
+            controller.close()
+            sync.close()
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun theNoticeShowsWhileNoDeckIsOnScreen() = runComposeUiTest {
+        Files.writeString(deckFile, "{ damaged")
+        val copy = root.resolve("copy.deck.json").also { Files.writeString(it, "{ damaged too") }
+        val sync = DeckFileSync(deckFile, recovery, store)
+        val controller = DocumentSyncController(store, sync, ownerContext = Dispatchers.Unconfined)
+        try {
+            runBlocking { assertIs<DeckLoadState.Invalid>(sync.open()) }
+            setContent {
+                CiacolaJewelTheme(isDark = true) {
+                    DocumentLoadStateGate(store, controller, onAllowClose = {}, unusableFileInContent = true) {
+                        Box(Modifier.fillMaxSize().testTag("no-deck"))
+                    }
+                }
+            }
+            onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertDoesNotExist()
+
+            val entry = RecoveryCopyEntry("copy", "copy", copy, RecoverySource.AppDataRecovery, modifiedMillis = 0L)
+            runBlocking { controller.openRecoveryEntry(entry)?.join() }
+            waitForIdle()
+
+            onNodeWithTag(SyncUiTestTags.STATUS_NOTICE_BANNER).assertIsDisplayed()
+            onNodeWithTag("no-deck").assertIsDisplayed()
         } finally {
             controller.close()
             sync.close()

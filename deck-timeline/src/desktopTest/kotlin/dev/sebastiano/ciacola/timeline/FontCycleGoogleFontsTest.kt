@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -286,6 +287,17 @@ class FontCycleGoogleFontsTest {
         tag("ciacola-track-font-cycle-0-google-family-lobster").performClick()
         waitUntil(timeoutMillis = 5_000) { controller.fonts() == "Lobster, Inter" }
         assertEquals("Change font family to “Lobster”", controller.store.undoLabel)
+    }
+
+    @Test
+    fun `clearing the search with a click gives the keyboard back to the field`() = runComposeUiTest {
+        show("Inter", FakeGoogleFonts())
+        openAddSearch()
+        tag("ciacola-track-font-cycle-add-google-search").performTextInput("zzzz")
+        waitForIdle()
+        tag("Jewel.Search.Clear").performClick()
+        waitForIdle()
+        tag("ciacola-track-font-cycle-add-google-search").assertIsFocused()
     }
 
     @Test

@@ -202,30 +202,33 @@ fun openInitialDeckSession(
     )
 }
 
-/** Applies a chosen recovery `.deck.json` file into [store] as an external change. */
+/**
+ * Applies a chosen recovery `.deck.json` file into [store] as an external change. Returns `false`,
+ * and changes nothing, when the file cannot be read or is not a valid deck.
+ */
 fun openRecoveryCopyIntoStore(
     recoveryPath: Path,
     entry: DeckEntry,
     store: DeckDocumentStore,
     specimens: DeckSpecimenRegistry = AllDocumentDecks.resolveSpecimensForDeck(entry.id),
-) {
-    val raw = runCatching { Files.readString(recoveryPath, StandardCharsets.UTF_8) }.getOrNull() ?: return
+): Boolean {
+    val raw = runCatching { Files.readString(recoveryPath, StandardCharsets.UTF_8) }.getOrNull() ?: return false
     val decoded = DeckDocumentCodec.decode(
         rawText = raw,
         specimens = specimens,
         migrations = DeckMigrations.Default,
     )
-    if (decoded is DeckDecodeResult.Success) {
-        store.applyExternalChange(
-            newDocument = decoded.document,
-            label = "Open recovery copy",
-            markAsSaved = false,
-            issues = decoded.lintIssues,
-        )
-        if (!store.isReadOnly) {
-            store.setSyncState(SyncState.Dirty)
-        }
+    if (decoded !is DeckDecodeResult.Success) return false
+    store.applyExternalChange(
+        newDocument = decoded.document,
+        label = "Open recovery copy",
+        markAsSaved = false,
+        issues = decoded.lintIssues,
+    )
+    if (!store.isReadOnly) {
+        store.setSyncState(SyncState.Dirty)
     }
+    return true
 }
 
 /** Sync banner + recovery picker + guarded-close decorator mounted inside the Story window. */

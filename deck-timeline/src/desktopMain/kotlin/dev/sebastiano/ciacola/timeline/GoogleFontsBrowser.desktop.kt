@@ -62,6 +62,7 @@ import dev.sebastiano.ciacola.ui.FocusPopupWindowOnOpen
 import dev.sebastiano.ciacola.ui.GoogleFontPreviewRow
 import dev.sebastiano.ciacola.ui.LocalGoogleFontPreviews
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
+import dev.sebastiano.ciacola.ui.RefocusClearedSearch
 import dev.sebastiano.ciacola.ui.rememberGoogleFontsOffline
 import dev.sebastiano.ciacola.ui.shortcut.EscapeHoldLatch
 import kotlinx.coroutines.CancellationException
@@ -167,6 +168,8 @@ internal fun GoogleFontsBrowserPopup(
         listState.scrollToItem(0)
         downloaded = withContext(Dispatchers.IO) { found.filter { source.isDownloaded(it) }.map { it.slug }.toSet() }
     }
+
+    RefocusClearedSearch(query, searchFocus)
 
     val families = results.orEmpty()
     val adding = status is GoogleFontsBrowserStatus.Adding
