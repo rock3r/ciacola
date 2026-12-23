@@ -37,10 +37,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.Stable
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -340,6 +343,7 @@ internal fun BoxScope.OverviewGridView(
     slideTitle: ((Int) -> String?)?,
     matchSnippet: (OverviewState.SceneColumn<*>) -> OverviewMatchSnippet? = { null },
     thumbnailFrameIndex: ((sceneIndex: Int, currentFrameIndex: Int) -> Int)? = null,
+    drag: OverviewCardDrag,
     onSelectOrExit: (OverviewState.SceneColumn<*>) -> Unit,
 ) {
     val style = currentOverviewChromeStyle()
@@ -347,7 +351,9 @@ internal fun BoxScope.OverviewGridView(
     val slideKey = LocalOverviewSlideKeyProvider.current
     val cardDecorator = LocalOverviewCardDecorator.current
     val reorder = LocalOverviewCardReorder.current.takeIf { quickJumpQuery.isBlank() }
-    val drag = remember { OverviewCardDrag() }
+    // The host can pass a new handler at any recomposition, which must not end a drag in progress.
+    val currentReorder by rememberUpdatedState(reorder)
+    val onMoveCard = remember<(Int, Int) -> Unit> { { from, to -> currentReorder?.invoke(from, to) } }
     val selectedPositionInGrid = columns.indexOfFirst {
         it.index == (highlightedColumnIndex ?: overviewState.currentColumnIndex)
     }
@@ -371,14 +377,20 @@ internal fun BoxScope.OverviewGridView(
         gridState.scrollToItem(targetPos)
     }
 
-    // Keep keyboard-selected slide in view instantaneously without slow long-distance crawl.
+    // Keep the whole keyboard-selected slide in view instantaneously without slow long-distance crawl.
     LaunchedEffect(selectedPositionInGrid) {
         if (selectedPositionInGrid < 0 || quickJumpQuery.isNotBlank()) return@LaunchedEffect
-        val visible = gridState.layoutInfo.visibleItemsInfo
-        val alreadyVisible = visible.any { it.index == selectedPositionInGrid }
-        if (!alreadyVisible) {
-            gridState.scrollToItem(selectedPositionInGrid)
+        val overhang = gridState.overhangOf(selectedPositionInGrid)
+        when (overhang) {
+            null -> gridState.scrollToItem(selectedPositionInGrid)
+            0 -> Unit
+            else -> gridState.scrollBy(overhang.toFloat())
         }
+    }
+
+    // Scrolling during a drag moves other cards under the pointer.
+    LaunchedEffect(gridState, drag) {
+        snapshotFlow { gridState.layoutInfo }.collect { drag.retarget(gridState) }
     }
 
     if (columns.isEmpty()) {
@@ -435,7 +447,7 @@ internal fun BoxScope.OverviewGridView(
                         if (isDropTarget) style.accent else borderColor,
                         RoundedCornerShape(6.dp),
                     )
-                    .then(if (reorder != null) Modifier.overviewCardDrag(column.index, gridState, drag, reorder) else Modifier)
+                    .then(if (reorder != null) Modifier.overviewCardDrag(column.index, gridState, drag, onMoveCard) else Modifier)
                     .background(style.surface, RoundedCornerShape(6.dp))
                     .pointerHoverIcon(PointerIcon.Hand)
                     .clickable(
@@ -547,42 +559,76 @@ internal class OverviewCardDrag {
         from = null
         to = null
     }
+
+    /** Points [to] at the card that is under the [pointer] now, or leaves it when there is none. */
+    fun retarget(gridState: LazyGridState) {
+        if (from != null) to = gridState.cardAt(pointer) ?: to
+    }
+}
+
+/** The position in the grid of the visible card at [point], in the grid's coordinates. */
+private fun LazyGridState.cardAt(point: Offset): Int? = layoutInfo.visibleItemsInfo.firstOrNull { item ->
+    point.x >= item.offset.x && point.x < item.offset.x + item.size.width &&
+        point.y >= item.offset.y && point.y < item.offset.y + item.size.height
+}?.index
+
+/**
+ * How far to scroll to show the whole card at [position]: negative when its top is cut off, positive
+ * when its bottom is, 0 when it shows completely, and `null` when no part of it is on screen.
+ */
+private fun LazyGridState.overhangOf(position: Int): Int? {
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == position } ?: return null
+    val top = item.offset.y
+    val bottom = top + item.size.height
+    return when {
+        top < info.viewportStartOffset -> top
+        // A card taller than the grid shows its top.
+        bottom > info.viewportEndOffset -> minOf(bottom - (info.viewportEndOffset - info.afterContentPadding), top)
+        else -> 0
+    }
 }
 
 /**
  * Lets the card for [sceneIndex] be dragged onto another visible card; dropping it there calls
  * [onMove] with both scene indices. A click without a drag still selects the card. The grid shows
- * every slide while cards can be dragged, so a card's position in it is its scene index.
+ * every slide while cards can be dragged, so a card's position in it is its scene index. Once [drag]
+ * is reset, by Esc for example, the rest of the gesture does nothing.
  */
 private fun Modifier.overviewCardDrag(
     sceneIndex: Int,
     gridState: LazyGridState,
     drag: OverviewCardDrag,
     onMove: (fromSceneIndex: Int, toSceneIndex: Int) -> Unit,
-): Modifier = pointerInput(sceneIndex, gridState, onMove) {
-    fun cardAt(point: Offset): Int? = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-        point.x >= item.offset.x && point.x < item.offset.x + item.size.width &&
-            point.y >= item.offset.y && point.y < item.offset.y + item.size.height
-    }?.index
-    detectDragGestures(
-        onDragStart = { start ->
-            val origin = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == sceneIndex }?.offset ?: return@detectDragGestures
-            drag.from = sceneIndex
-            drag.pointer = Offset(origin.x + start.x, origin.y + start.y)
-            drag.to = sceneIndex
-        },
-        onDrag = { change, amount ->
-            if (drag.from != sceneIndex) return@detectDragGestures
-            change.consume()
-            drag.pointer += amount
-            drag.to = cardAt(drag.pointer) ?: drag.to
-        },
-        onDragEnd = {
-            val from = drag.from
-            val to = drag.to
-            drag.reset()
-            if (from != null && to != null && from != to) onMove(from, to)
-        },
-        onDragCancel = { drag.reset() },
-    )
+): Modifier = pointerInput(sceneIndex, gridState, drag, onMove) {
+    // The start position already includes the first drag amount.
+    var countsAmount = false
+    try {
+        detectDragGestures(
+            onDragStart = { start ->
+                val origin = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == sceneIndex }?.offset ?: return@detectDragGestures
+                countsAmount = false
+                drag.from = sceneIndex
+                drag.pointer = Offset(origin.x + start.x, origin.y + start.y)
+                drag.to = sceneIndex
+            },
+            onDrag = { change, amount ->
+                if (drag.from != sceneIndex) return@detectDragGestures
+                change.consume()
+                if (countsAmount) drag.pointer += amount
+                countsAmount = true
+                drag.retarget(gridState)
+            },
+            onDragEnd = {
+                val to = drag.to
+                if (drag.from != sceneIndex) return@detectDragGestures
+                drag.reset()
+                if (to != null && to != sceneIndex) onMove(sceneIndex, to)
+            },
+            onDragCancel = { if (drag.from == sceneIndex) drag.reset() },
+        )
+    } finally {
+        // The card left the grid, or stands for another slide now: no release will end this drag.
+        if (drag.from == sceneIndex) drag.reset()
+    }
 }

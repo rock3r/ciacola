@@ -606,12 +606,10 @@ private fun LayerTreeRow(
                         awaitPointerEventScope {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Initial)
-                                if (event.type == PointerEventType.Press &&
-                                    event.buttons.isSecondaryPressed &&
-                                    row.id !in controller.selectedNodeIds
-                                ) {
-                                    controller.selectNode(row.id)
-                                }
+                                if (event.type != PointerEventType.Press || !event.buttons.isSecondaryPressed) continue
+                                // The ring goes with the click, so the tree's keys then act on this row.
+                                roving.current = currentIndex
+                                if (row.id !in controller.selectedNodeIds) actions.anchor.select(row.id, controller)
                             }
                         }
                     }

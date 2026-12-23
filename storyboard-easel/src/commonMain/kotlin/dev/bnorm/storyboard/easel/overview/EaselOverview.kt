@@ -137,6 +137,19 @@ class OverviewVisibility(initiallyVisible: Boolean = false) {
     var escapePressHeld: Boolean by mutableStateOf(false)
         internal set
 
+    /** The drag that moves a card of the grid to another place. */
+    internal val cardDrag = OverviewCardDrag()
+
+    /**
+     * Cancels the drag of a grid card, whose release then moves nothing. Returns whether there was one.
+     * A host that binds Esc calls this first, and closes the overview only when it returns `false`.
+     */
+    fun cancelCardDrag(): Boolean {
+        if (cardDrag.from == null) return false
+        cardDrag.reset()
+        return true
+    }
+
     /** Set by the overview while it is on screen. */
     internal var quickJumpOpener: (() -> Unit)? = null
 

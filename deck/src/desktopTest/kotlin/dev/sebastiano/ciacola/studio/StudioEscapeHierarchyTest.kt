@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import dev.bnorm.storyboard.text.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -19,6 +21,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -32,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Easel
 import dev.bnorm.storyboard.easel.overview.EaselOverview
+import dev.bnorm.storyboard.easel.overview.LocalOverviewCardReorder
 import dev.bnorm.storyboard.easel.rememberAnimatic
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
@@ -53,6 +57,9 @@ class StudioEscapeHierarchyTest {
         scene(frames = listOf("a", "b")) { Text("Scene 0") }
         scene(frames = listOf("c")) { Text("Scene 1") }
     }
+
+    /** The slides that a drag in the Overview moved. */
+    private val overviewMoves = mutableListOf<Pair<Int, Int>>()
 
     /**
      * The Story window's key chain: Studio's bindings around a focusable stage that wraps the Easel
@@ -80,7 +87,9 @@ class StudioEscapeHierarchyTest {
             val animatic = rememberAnimatic(storyboard = { deck })
             Box(Modifier.size(800.dp, 500.dp).studioKeyTestHost(workspace)) {
                 Box(Modifier.fillMaxSize().focusRequester(stageFocus).focusable().testTag("stage")) {
-                    EaselOverview(animatic, visibility = workspace.overview) { Easel(animatic) }
+                    CompositionLocalProvider(LocalOverviewCardReorder provides { from, to -> overviewMoves += from to to }) {
+                        EaselOverview(animatic, visibility = workspace.overview) { Easel(animatic) }
+                    }
                 }
             }
         }
@@ -193,6 +202,33 @@ class StudioEscapeHierarchyTest {
         press(Key.Escape)
         assertEquals(false, workspace.overview.isVisible, "Esc closes the overview")
         assertEquals(StudioMode.Edit, workspace.mode)
+    }
+
+    @Test
+    fun `Esc cancels the drag of an overview card before it closes the overview`() = runComposeUiTest {
+        val workspace = showStudio()
+        runOnIdle { workspace.overview.open() }
+        mainClock.advanceTimeBy(1_000)
+        waitForIdle()
+        onNodeWithTag("easel-overview-grid-toggle", useUnmergedTree = true).performClick()
+        waitForIdle()
+        val first = onNodeWithTag("easel-overview-grid-card-0", useUnmergedTree = true).getBoundsInRoot()
+        val second = onNodeWithTag("easel-overview-grid-card-1", useUnmergedTree = true).getBoundsInRoot()
+        onNodeWithTag("easel-overview-grid-card-0", useUnmergedTree = true).performMouseInput {
+            moveTo(center)
+            press()
+            moveBy(Offset((second.left - first.left).toPx(), 0f))
+        }
+        waitForIdle()
+
+        press(Key.Escape)
+        assertEquals(true, workspace.overview.isVisible, "Esc cancels the drag and leaves the overview open")
+        onNodeWithTag("easel-overview-grid", useUnmergedTree = true).performMouseInput { release() }
+        waitForIdle()
+        assertEquals(emptyList(), overviewMoves, "the release moves nothing")
+
+        press(Key.Escape)
+        assertEquals(false, workspace.overview.isVisible, "the next Esc closes the overview")
     }
 
     @Test

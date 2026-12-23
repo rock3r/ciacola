@@ -27,8 +27,10 @@ import dev.bnorm.storyboard.SceneContent
 import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -89,7 +91,7 @@ internal fun buildRepresentativeOverviewBeatIndices(nonSkippedSlides: List<Slide
 
 /**
  * What Quick Jump searches on each slide in [nonSkippedSlides]: the plain text of its text nodes,
- * nested ones included, and its speaker notes. Code, chart and specimen text is not indexed.
+ * nested ones included, with what builds change it to, and its speaker notes. Code, chart and specimen text is not indexed.
  */
 internal fun buildOverviewSlideSearchTexts(nonSkippedSlides: List<SlideSpec>): List<OverviewSlideSearchText> =
     nonSkippedSlides.map { slide ->
@@ -99,8 +101,20 @@ internal fun buildOverviewSlideSearchTexts(nonSkippedSlides: List<SlideSpec>): L
         )
     }
 
-private fun textNodePlainTexts(node: NodeSpec): List<String> =
-    listOfNotNull(node.text?.value?.plainText?.takeIf(String::isNotBlank)) + node.children.flatMap(::textNodePlainTexts)
+private fun textNodePlainTexts(node: NodeSpec): List<String> {
+    val texts = listOfNotNull(node.text?.value?.plainText?.takeIf(String::isNotBlank)) + node.children.flatMap(::textNodePlainTexts)
+    val changedTexts = node.builds
+        .filter { build -> build is Build.Change && build.set.keys.any(TextBearingPayloadKeys::contains) }
+        .map { it.beat }
+        .distinct()
+        .flatMap { beat -> textNodePlainTexts(JsonMergePatch.resolveNodeAtBeat(node, beat).copy(builds = emptyList())) }
+        .distinct()
+    return texts + (changedTexts - texts.toSet())
+}
+
+/** The payloads that hold a node's own text or its children ([NodeSpec.children]). */
+private val TextBearingPayloadKeys: Set<String> =
+    setOf(NodeKind.Text, NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe).mapTo(HashSet()) { it.payloadKey }
 
 @Stable
 internal class OverviewSlideProviders(
