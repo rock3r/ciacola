@@ -59,7 +59,7 @@ class StoryboardImageExporter(
      * Asks for a target file and writes [frame] of [storyboard] to it, as PNG or JPEG by the file's
      * extension. Ignored while an export is running.
      */
-    suspend fun export(storyboard: Storyboard, frame: Storyboard.Index, suggestedName: String = storyboard.title) {
+    suspend fun export(storyboard: Storyboard, frame: Storyboard.Index, suggestedName: String = exportFileName(storyboard.title)) {
         coordinator.runExclusive(kind = KIND, failureMessage = ::failureMessage) { updateStatus ->
             val path = chooseTarget(suggestedName)
             if (path != null) {

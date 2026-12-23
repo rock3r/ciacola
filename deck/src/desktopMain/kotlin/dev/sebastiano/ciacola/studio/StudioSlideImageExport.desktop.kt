@@ -3,6 +3,7 @@ package dev.sebastiano.ciacola.studio
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.Animatic
 import dev.bnorm.storyboard.easel.DesktopExportActions
+import dev.bnorm.storyboard.easel.export.exportFileName
 import dev.sebastiano.ciacola.document.DeckDocument
 
 /**
@@ -37,14 +38,12 @@ internal fun Animatic.currentSlideImageFrame(): Storyboard.Index {
 /**
  * The file name the save dialog suggests, without an extension: the deck name, the slide number and,
  * on a slide with more than one build step, the build step. For example `Ciacola - Slide 3 - Build 2`.
- * Characters that file systems reject are replaced with `-`.
+ * [exportFileName] makes the deck name safe for a file.
  */
 internal fun slideImageFileName(deckName: String, slideNumber: Int, buildNumber: Int, buildCount: Int): String {
-    val deck = deckName.replace(UnsafeFileNameChars, "-").trim().trim('.').ifBlank { "Slide" }
+    val deck = exportFileName(deckName, fallback = "Slide")
     return buildString {
         append(deck).append(" - Slide ").append(slideNumber)
         if (buildCount > 1) append(" - Build ").append(buildNumber)
     }
 }
-
-private val UnsafeFileNameChars = Regex("""[\\/:*?"<>|\p{Cntrl}]""")
