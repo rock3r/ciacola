@@ -431,7 +431,7 @@ internal fun RenderStaticOverlaySubtree(
                 ctx = ctx,
                 modifier = effectiveMod.fillMaxSize(),
             ) {
-                val childCtx = ctx.copy(loupeDecorationScope = this, loupeTargetId = loupe.target)
+                val childCtx = ctx.copy(loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target))
                 CompositionLocalProvider(LocalStageParentElementId provides node.id) {
                     StaticOverlayStackChildren(
                         children = visibleChildren,
@@ -594,10 +594,6 @@ private fun staticOverlayNodeModifier(
     val fh = node.layoutFrameHeight
     if (fw != null) mod = mod.requiredWidth(fw.toStageDp(density))
     if (fh != null) mod = mod.requiredHeight(fh.toStageDp(density))
-    val scope = ctx.loupeDecorationScope
-    if (scope != null && ctx.loupeTargetId == node.id) {
-        mod = with(scope) { mod.decorate(node.id) }
-    }
     val tx = (node.offset?.x ?: 0.0).toFloat()
     val ty = (node.offset?.y ?: 0.0).toFloat()
     val rot = node.rotation.toFloat()
@@ -620,6 +616,8 @@ private fun staticOverlayNodeModifier(
             overflow.applyTo(this)
         }.unboundedFade(holdsParticles) { alpha }
     }
+    // Inside the node's own transform, as on its slide, so a loupe stays on the node where it is drawn.
+    mod = mod.decorateLoupeTarget(ctx.loupeTargets, node.id)
     // The node keeps the copies of the beat it rests on. A travelling node's own overlay draws its
     // copies, and only an empty box is left here.
     if (node.kind != NodeKind.Loupe && node.repeat != null && node.id !in ctx.suppressedNodeIds) {

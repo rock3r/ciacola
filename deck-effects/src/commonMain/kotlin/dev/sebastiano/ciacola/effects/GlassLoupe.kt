@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
+import dev.bnorm.storyboard.layout.decorated.DecoratedContainer
 import dev.bnorm.storyboard.layout.decorated.Decoration
 import dev.bnorm.storyboard.layout.decorated.DecorationLayout
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
@@ -454,6 +455,8 @@ internal fun DrawScope.drawBitmapLikeImage(
  * @param optics glass parameters, read at draw time like [zoom]; see [GlassLensOptics].
  * @param emergence how far the glass has risen out of the slide (`emerge`) or sunk back into it
  *   (`melt`), read at draw time; see [glassEmergenceFrame].
+ * @param targetMotion reads the state that moves the target by its graphics layers alone, at draw
+ *   time. Such a move places nothing again, so without it the lens would stay where it was.
  */
 @Composable
 fun GlassLoupeStage(
@@ -477,6 +480,7 @@ fun GlassLoupeStage(
     cornerRadiusProvider: (() -> Dp)? = null,
     maxZoomProvider: (() -> Float)? = null,
     lensBackgroundColorProvider: (() -> Color)? = null,
+    targetMotion: () -> Unit = {},
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val effectiveBg = effectiveBackgroundColor()
@@ -487,15 +491,11 @@ fun GlassLoupeStage(
     val lensEffects = remember { GlassLensEffectCache() }
     DisposableEffect(lensEffects) { onDispose { lensEffects.close() } }
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var targetRect by remember { mutableStateOf<Rect?>(null) }
+    var decorated by remember { mutableStateOf<DecoratedContainer?>(null) }
     val bitmapRegistry = remember(bitmapSampling) {
         if (bitmapSampling == GlassLoupeBitmapSampling.Nearest) LoupeBitmapRegistry() else null
     }
-    val targetCaptureDecoration = remember(targetKey) {
-        Decoration { container ->
-            targetRect = container.getBoundingBox(targetKey)
-        }
-    }
+    val targetCaptureDecoration = remember { Decoration { container -> decorated = container } }
 
     Box(modifier = modifier.onPlaced { stageCoords = it }) {
         // Record only the slide content (inside DecorationLayout) so overlays and the lens itself
@@ -542,7 +542,9 @@ fun GlassLoupeStage(
             val anchor = if (anchorOnStage != null) {
                 stageToLocal(anchorOnStage, stageCoords, rootHolder)
             } else {
-                targetRect?.center ?: return@Canvas
+                targetMotion()
+                // Zero when the target's clipping parents show nothing of it: there is nothing to magnify.
+                decorated?.getBoundingBox(targetKey)?.takeIf { it != Rect.Zero }?.center ?: return@Canvas
             }
             val frame = glassEmergenceFrame(emergence())
             val restingZoom = zoom()

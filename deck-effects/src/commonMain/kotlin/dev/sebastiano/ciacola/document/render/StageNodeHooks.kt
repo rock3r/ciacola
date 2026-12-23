@@ -4,7 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -33,6 +36,7 @@ import dev.sebastiano.ciacola.effects.resolveStageBounds
 import dev.sebastiano.ciacola.inspector.LocalStageInspectionRegistry
 import dev.sebastiano.ciacola.inspector.LocalStageParentElementId
 import dev.sebastiano.ciacola.inspector.LocalStageRootCoordinates
+import dev.sebastiano.ciacola.inspector.StageDragPreview
 import dev.sebastiano.ciacola.inspector.StageElementMetadata
 import dev.sebastiano.ciacola.inspector.StageNodeSnapshot
 
@@ -93,6 +97,8 @@ internal fun rememberStageNodeHooksModifier(
     contentExtent: NodeContentExtent? = null,
     /** Re-records the node when its slide changes segment, and gives the beat it records. */
     recordRefresher: StageNodeRecordRefresher? = null,
+    /** False when the node records its anchor elsewhere in its chain, with [rememberStageAnchorModifier]. */
+    recordsAnchor: Boolean = true,
 ): Modifier {
     if (!enabled) return Modifier
     val ownerToken = remember(nodeId) { Any() }
@@ -107,7 +113,7 @@ internal fun rememberStageNodeHooksModifier(
     }
     val contentSizeProvider: (() -> Size?)? = contentExtent?.let { extent -> { extent.size } }
 
-    val isAnchorCandidate = node.kind != NodeKind.Connector
+    val isAnchorCandidate = recordsAnchor && node.kind != NodeKind.Connector
     if (anchorRegistry != null && isAnchorCandidate) {
         DisposableEffect(anchorRegistry, nodeId) {
             onDispose { anchorRegistry.remove(nodeId, ownerToken) }
@@ -216,6 +222,51 @@ internal fun rememberStageNodeHooksModifier(
             }
         }
     }
+}
+
+/**
+ * The state that moves a node on the stage without placing it again: its own transform, and the
+ * transforms and build effects of its containers. Connectors and loupes read it while they draw.
+ * At rest it reads no clock.
+ */
+internal class NodeMotion(
+    private val nodeId: String,
+    private val evalProvider: () -> EvaluatedNodeFrame,
+    private val dragPreview: StageDragPreview?,
+    private val container: NodeMotion?,
+) {
+    /**
+     * False while the node plays only builds that leave its own transform alone: they move its ink,
+     * not the place that connectors and loupes point at.
+     */
+    var ownTransformCanMove: Boolean by mutableStateOf(true)
+
+    val read: () -> Unit = {
+        if (ownTransformCanMove) evalProvider()
+        dragPreview?.offsetFor(nodeId)
+        container?.readWithEffects()
+    }
+
+    private fun readWithEffects() {
+        evalProvider()
+        dragPreview?.offsetFor(nodeId)
+        container?.readWithEffects()
+    }
+}
+
+/**
+ * Records the node for connectors and loupes in [LocalStageAnchorRegistry]. Put it after the node's
+ * own graphics layer, so they point at the node where it is drawn.
+ */
+@Composable
+internal fun rememberStageAnchorModifier(nodeId: String, kind: NodeKind?, motion: NodeMotion, enabled: Boolean): Modifier {
+    val registry = LocalStageAnchorRegistry.current
+    if (!enabled || registry == null || kind == NodeKind.Connector) return Modifier
+    val owner = remember(nodeId) { Any() }
+    DisposableEffect(registry, nodeId) {
+        onDispose { registry.remove(nodeId, owner) }
+    }
+    return Modifier.onPlaced { registry.record(nodeId, it, owner, motion.read) }
 }
 
 /**

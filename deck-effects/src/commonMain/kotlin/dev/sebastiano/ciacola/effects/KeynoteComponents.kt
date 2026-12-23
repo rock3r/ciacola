@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.bnorm.storyboard.layout.decorated.DecoratedContainer
 import dev.bnorm.storyboard.layout.decorated.Decoration
 import dev.bnorm.storyboard.layout.decorated.DecorationLayout
 import dev.bnorm.storyboard.layout.decorated.DecorationScope
@@ -412,6 +413,8 @@ fun MagnifierLoupeStage(
     loupeDiameterProvider: (() -> Dp)? = null,
     loupeAlignmentProvider: (() -> Alignment)? = null,
     lensBackgroundColorProvider: (() -> Color)? = null,
+    /** Reads, at draw time, the state that moves the target by its graphics layers alone. */
+    targetMotion: () -> Unit = {},
     content: @Composable DecorationScope.() -> Unit,
 ) {
     val theme = LocalDeckTheme.current
@@ -421,13 +424,14 @@ fun MagnifierLoupeStage(
     val loupeStyle = theme.styles.loupe
     val specimenLayer = rememberGraphicsLayer()
     var stageCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    var targetRect by remember { mutableStateOf<Rect?>(null) }
+    var decorated by remember { mutableStateOf<DecoratedContainer?>(null) }
     var loupeRect by remember { mutableStateOf<Rect?>(null) }
 
-    val targetCaptureDecoration = remember(targetKey) {
-        Decoration { container ->
-            targetRect = container.getBoundingBox(targetKey)
-        }
+    val targetCaptureDecoration = remember { Decoration { container -> decorated = container } }
+    // The target as it is drawn now, or null when its clipping parents show nothing of it.
+    val targetRect: () -> Rect? = {
+        targetMotion()
+        decorated?.getBoundingBox(targetKey)?.takeIf { it != Rect.Zero }
     }
 
     Box(
@@ -458,9 +462,10 @@ fun MagnifierLoupeStage(
         }
 
         // Dotted connector tangents + tight pill source frame + iris-clipped live magnified loupe
-        Canvas(Modifier.fillMaxSize()) {
+        // In its own layer, so following a moving target does not record the slide content again.
+        Canvas(Modifier.fillMaxSize().graphicsLayer {}) {
             val p = progress().coerceIn(0f, 1f)
-            val src = targetRect ?: return@Canvas
+            val src = targetRect() ?: return@Canvas
             val dst = loupeRect ?: return@Canvas
             if (p <= 0f) return@Canvas
 
@@ -561,7 +566,7 @@ fun MagnifierLoupeStage(
                     }
                     .drawWithContent {
                         val p = progress().coerceIn(0f, 1f)
-                        val src = targetRect ?: return@drawWithContent
+                        val src = targetRect() ?: return@drawWithContent
                         if (p <= 0f) return@drawWithContent
 
                         val edgeAlpha = (p / 0.18f).coerceIn(0f, 1f)

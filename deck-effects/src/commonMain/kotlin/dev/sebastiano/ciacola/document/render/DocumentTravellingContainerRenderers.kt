@@ -133,8 +133,7 @@ internal fun TravellingLoupeContainer(
             loupeProvider = { resolvedNodeProvider().loupe ?: loupe },
         ) {
             val childCtx = ctx.copy(
-                loupeDecorationScope = this,
-                loupeTargetId = loupe.target,
+                loupeTargets = ctx.loupeTargets + LoupeTarget(this, loupe.target),
             )
             TravellingStackChildrenLayout(
                 fromChildren = fromNode.children,
