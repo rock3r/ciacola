@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -72,5 +74,27 @@ class KeyboardShortcutsListKeyboardTest {
         list.performKeyInput { pressKey(Key.Tab) }
         waitForIdle()
         assertEquals(false, list.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Focused), "Tab leaves the list in one press")
+    }
+
+    @Test
+    fun aNewSearchShowsItsFirstMatchAfterTheListWasScrolled() = runComposeUiTest {
+        // The search leaves out only the first row, so its matches do not fit in the list.
+        val rows = listOf(ShortcutReferenceRow("Editing", "Undo", listOf("A"))) +
+            List(60) { ShortcutReferenceRow("Slides", "Slide command ${it + 1}", listOf("B")) }
+        setContent {
+            CiacolaJewelTheme(isDark = true) {
+                StudioPopupShortcutRoot {
+                    Box(Modifier.size(560.dp, 360.dp)) { KeyboardShortcutsPanel(rows) }
+                }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-shortcuts-list").performScrollToIndex(60)
+        waitForIdle()
+        onNodeWithText("Slide command 60", useUnmergedTree = true).assertIsDisplayed()
+
+        onNodeWithTag("ciacola-shortcuts-search", useUnmergedTree = true).performTextInput("slide")
+        waitForIdle()
+        onNodeWithText("Slide command 1", useUnmergedTree = true).assertIsDisplayed()
     }
 }

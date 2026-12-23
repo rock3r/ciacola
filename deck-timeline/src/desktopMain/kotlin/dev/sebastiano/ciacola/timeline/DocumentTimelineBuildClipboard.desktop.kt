@@ -195,10 +195,13 @@ internal fun DocumentTimelineController.pasteBuildsOntoInspectedNode(): BuildPas
  */
 @Composable
 internal fun BuildClipboardRow(controller: DocumentTimelineController) {
-    var report by remember { mutableStateOf<String?>(null) }
+    var report by remember { mutableStateOf<BuildClipboardReport?>(null) }
     // One derived read: a bar drag changes neither answer, so it recomposes nothing here.
     val facts by remember(controller) { derivedStateOf { buildClipboardFacts(controller) } }
     val (hasCopyableBuilds, canPaste, holding) = facts
+    fun showReport(text: String) {
+        report = BuildClipboardReport(text, controller.copiedBuilds, controller.inspectedNode())
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -206,7 +209,7 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
     ) {
         CompactTextButton(
             label = "Copy Animations",
-            onClick = { report = if (controller.copyBuildsOfInspectedNode()) "Copied ${controller.copiedBuilds?.builds?.size} animations." else "Nothing to copy." },
+            onClick = { showReport(if (controller.copyBuildsOfInspectedNode()) "Copied ${controller.copiedBuilds?.builds?.size} animations." else "Nothing to copy.") },
             tag = "ciacola-builds-copy",
             enabled = hasCopyableBuilds,
         )
@@ -214,26 +217,38 @@ internal fun BuildClipboardRow(controller: DocumentTimelineController) {
             label = "Paste Animations",
             onClick = {
                 val result = controller.pasteBuildsOntoInspectedNode()
-                report = when {
+                val text = when {
                     result == null -> "Nothing pasted."
                     result.pasted == 0 && result.skipped.isNotEmpty() -> "Nothing pasted: ${result.skipped.joinToString("; ")}."
                     result.pasted == 0 -> "Nothing pasted."
                     result.skipped.isEmpty() -> "Pasted ${result.pasted} animations."
                     else -> "Pasted ${result.pasted}; left out ${result.skipped.size}: ${result.skipped.joinToString("; ")}."
                 }
+                showReport(text)
             },
             tag = "ciacola-builds-paste",
             enabled = canPaste,
         )
     }
-    val caption = report ?: holding
+    // A report stands only for the element and the copy it was about: the keys copy without a report.
+    val caption = report?.takeIf { it.copied == facts.copied && it.inspected == facts.inspected }?.text ?: holding
     if (caption != null) {
         Text(caption, style = studioCaptionStyle(), color = JewelTheme.globalColors.text.normal.copy(alpha = 0.78f))
     }
 }
 
+/** What the row's last Copy or Paste did, with the clipboard and the inspected node it left behind. */
+@Immutable
+private data class BuildClipboardReport(val text: String, val copied: CopiedBuilds?, val inspected: Pair<String, String>?)
+
 /** What the clipboard row shows: whether Copy and Paste are enabled, and what it holds. */
-private data class BuildClipboardFacts(val canCopy: Boolean, val canPaste: Boolean, val holding: String?)
+private data class BuildClipboardFacts(
+    val canCopy: Boolean,
+    val canPaste: Boolean,
+    val holding: String?,
+    val copied: CopiedBuilds?,
+    val inspected: Pair<String, String>?,
+)
 
 private fun buildClipboardFacts(controller: DocumentTimelineController): BuildClipboardFacts {
     val copied = controller.copiedBuilds
@@ -249,5 +264,5 @@ private fun buildClipboardFacts(controller: DocumentTimelineController): BuildCl
         "Holding ${it.builds.size} animations from ${stageNodeName(controller, it.sourceSlideId, it.sourceNodeId)} " +
             "(${StudioKeymap.Default.shortcutText(StudioActions.TimelinePasteBuilds)} pastes, replacing enter, exit and emphasis animations)."
     }
-    return BuildClipboardFacts(canCopy, canPaste, holding)
+    return BuildClipboardFacts(canCopy, canPaste, holding, copied, inspected)
 }

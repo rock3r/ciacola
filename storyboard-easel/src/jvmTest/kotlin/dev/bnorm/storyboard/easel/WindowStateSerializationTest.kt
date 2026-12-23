@@ -8,6 +8,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowState
 import dev.bnorm.storyboard.easel.internal.WindowStateSerializer
 import dev.bnorm.storyboard.easel.internal.clampWindowPositionToScreens
+import dev.bnorm.storyboard.easel.internal.fitWindowToScreens
 import dev.bnorm.storyboard.easel.internal.launchPlacement
 import java.nio.file.Files
 import kotlin.io.path.writeText
@@ -65,6 +66,36 @@ class WindowStateSerializationTest {
         val unpluggedPos = WindowPosition((-3400).dp, (-1200).dp)
         val clamped = clampWindowPositionToScreens(unpluggedPos, DpSize(1440.dp, 920.dp), primaryOnly)
         assertEquals(WindowPosition(0.dp, 0.dp), clamped)
+    }
+
+    @Test
+    fun aWindowSavedOnALargerUnpluggedDisplayFitsTheScreenThatIsLeft() {
+        val laptop = listOf(Rect(0f, 0f, 1512f, 982f))
+        val saved = DpSize(2300.dp, 1300.dp)
+        val fitted = WindowPosition(0.dp, 0.dp) to DpSize(1512.dp, 982.dp)
+
+        assertEquals(fitted, fitWindowToScreens(WindowPosition(1700.dp, 60.dp), saved, laptop), "saved out of sight")
+        assertEquals(fitted, fitWindowToScreens(WindowPosition(100.dp, 60.dp), saved, laptop), "saved partly in sight")
+        assertEquals(
+            WindowPosition(0.dp, 60.dp) to DpSize(1512.dp, 800.dp),
+            fitWindowToScreens(WindowPosition(100.dp, 60.dp), DpSize(2300.dp, 800.dp), laptop),
+            "a side that fits keeps its size",
+        )
+    }
+
+    @Test
+    fun aWindowThatFitsTheConnectedScreensKeepsItsSizeAndPlace() {
+        val laptop = Rect(0f, 0f, 1512f, 982f)
+        val external = Rect(1512f, 0f, 4072f, 1440f)
+        val halfOff = WindowPosition((-180).dp, 64.dp) to DpSize(1440.dp, 920.dp)
+        assertEquals(halfOff, fitWindowToScreens(halfOff.first, halfOff.second, listOf(laptop)))
+
+        val spanning = WindowPosition(200.dp, 40.dp) to DpSize(3000.dp, 900.dp)
+        assertEquals(spanning, fitWindowToScreens(spanning.first, spanning.second, listOf(laptop, external)))
+        assertEquals(
+            WindowPosition.PlatformDefault to DpSize(2300.dp, 1300.dp),
+            fitWindowToScreens(WindowPosition.PlatformDefault, DpSize(2300.dp, 1300.dp), listOf(laptop)),
+        )
     }
 
     @Test

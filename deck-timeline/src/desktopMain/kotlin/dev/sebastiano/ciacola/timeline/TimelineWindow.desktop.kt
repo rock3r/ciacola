@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.ui.AuthoringTextInputFocusTracker
+import dev.sebastiano.ciacola.ui.LocalAuthoringTextInputTracker
 import dev.sebastiano.ciacola.ui.StudioPointerIcons
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
@@ -687,18 +689,22 @@ class DocumentTimelineWindow(
         var rootIsFocused by remember { mutableStateOf(false) }
         val previewPlaysOnce by rememberPlayOncePreviewPlaying(controller)
         val hoistedPane = trailingPane
+        // This window's own text fields. A field in another window keeps its focus while this one is
+        // active (notes being typed in the Story window), and must not turn the timeline keys off here.
+        val sharedTextInputs = LocalAuthoringTextInputTracker.current
+        val textInputs = remember(sharedTextInputs) { AuthoringTextInputFocusTracker(parent = sharedTextInputs) }
         LaunchedEffect(Unit) {
-            if (!suppressShortcutsProvider()) {
+            if (!textInputs.hasFocusedTextInput) {
                 rootFocus.requestFocus()
             }
         }
-        LaunchedEffect(controller) {
+        LaunchedEffect(controller, textInputs) {
             // Only focus wakes this; an edit or undo must not.
             snapshotFlow { rootHasFocus }
                 .collect { hasFocus ->
-                    if (rootHadFocus && !hasFocus && !suppressShortcutsProvider()) {
+                    if (rootHadFocus && !hasFocus && !textInputs.hasFocusedTextInput) {
                         withFrameNanos { }
-                        if (rootHadFocus && !rootHasFocus && !suppressShortcutsProvider()) {
+                        if (rootHadFocus && !rootHasFocus && !textInputs.hasFocusedTextInput) {
                             rootFocus.requestFocus()
                         }
                     }
@@ -709,6 +715,7 @@ class DocumentTimelineWindow(
         CompositionLocalProvider(
             LocalStudioA11yFocusState provides studioFocusState,
             LocalStudioFocusRegionTracker provides focusRegions,
+            LocalAuthoringTextInputTracker provides textInputs,
         ) {
             Box(
                 Modifier
@@ -724,12 +731,13 @@ class DocumentTimelineWindow(
                         controller = controller,
                         focus = PlayheadKeyFocus(
                             regions = focusRegions.focusedRegions,
-                            textInputFocused = suppressShortcutsProvider() || studioFocusState.textInputHasFocus,
+                            textInputFocused = textInputs.hasFocusedTextInput || studioFocusState.textInputHasFocus,
                         ),
                         enabled = true,
                     )
                     // Undo and redo for a window without Studio's command bindings; the window's own
-                    // bindings come after these, so they are nearer and win when present.
+                    // bindings come after these, so they are nearer and win when present. They wait for a
+                    // field in any window: an undo must not change the deck under an edit still being typed.
                     .timelineUndoBindings(
                         controller,
                         keysEnabled = !suppressShortcutsProvider() && !studioFocusState.textInputHasFocus,
@@ -737,7 +745,7 @@ class DocumentTimelineWindow(
                     .then(commandBindings)
                     .timelineRootCommandBindings(
                         controller = controller,
-                        keysEnabled = !suppressShortcutsProvider() && !studioFocusState.textInputHasFocus,
+                        keysEnabled = !textInputs.hasFocusedTextInput && !studioFocusState.textInputHasFocus,
                         rootIsFocused = rootIsFocused,
                         surface = TimelineSurface.Detached,
                         previewPlaysOnce = previewPlaysOnce,

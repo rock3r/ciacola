@@ -314,9 +314,12 @@ fun Modifier.accessibleFocusRing(
  * Tracks whether any authoring `TextField` or `TextArea` across Studio, Design System, Element
  * Inspector, Inline Stage Editor, or Curve Editor currently holds focus so global single-key and
  * Studio shortcuts (`B`, `W`, `Space`, `Arrows`, `Cmd+Z`) yield cleanly to text entry.
+ *
+ * A field keeps its focus while another window is active. A window whose keys must not wait for a
+ * field in another window has a tracker of its own, which also counts its fields in [parent].
  */
 @Stable
-class AuthoringTextInputFocusTracker {
+class AuthoringTextInputFocusTracker(private val parent: AuthoringTextInputFocusTracker? = null) {
     private var focusedCount by mutableIntStateOf(0)
 
     val hasFocusedTextInput: Boolean
@@ -324,10 +327,12 @@ class AuthoringTextInputFocusTracker {
 
     fun onFocusAcquired() {
         focusedCount++
+        parent?.onFocusAcquired()
     }
 
     fun onFocusReleased() {
         focusedCount = (focusedCount - 1).coerceAtLeast(0)
+        parent?.onFocusReleased()
     }
 }
 

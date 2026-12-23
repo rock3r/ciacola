@@ -91,7 +91,7 @@ fun KeyboardShortcutsPanel(
                 )
             }
         } else {
-            ShortcutList(groups)
+            ShortcutList(groups, query)
         }
     }
 }
@@ -101,11 +101,15 @@ fun KeyboardShortcutsPanel(
  * `Page Down` move a highlighted row and scroll it into view.
  */
 @Composable
-private fun ShortcutList(groups: Map<String, List<ShortcutReferenceRow>>) {
+private fun ShortcutList(groups: Map<String, List<ShortcutReferenceRow>>, query: String) {
     val listState = rememberLazyListState()
     val roving = rememberRovingFocusState()
     val ringColor = rememberAccessibleFocusRingColor()
     val layout = remember(groups) { ShortcutListLayout(groups) }
+    // A new search shows its first match, not the place the list was scrolled to before.
+    LaunchedEffect(query) {
+        if (!roving.hasFocus) listState.scrollToItem(0)
+    }
     LaunchedEffect(layout, roving) {
         snapshotFlow { roving.current to roving.hasFocus }.collect { (row, focused) ->
             if (focused) listState.revealRow(layout, row)
