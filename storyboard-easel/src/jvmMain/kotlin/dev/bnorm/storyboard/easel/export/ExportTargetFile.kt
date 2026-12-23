@@ -8,32 +8,52 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
 import kotlin.io.path.writeBytes
 
+/** More links in a row than this are a loop. */
+private const val MAX_LINKS = 40
+
 /**
  * The file an export to [target] writes: [target] itself, or the file it points to when it is a
- * symbolic link, so that the link stays a link.
+ * symbolic link, so that the link stays a link. That file does not need to exist yet.
  */
 internal fun exportDestination(target: Path): Path {
-    val absolute = target.toAbsolutePath()
-    return if (Files.isSymbolicLink(absolute)) runCatching { absolute.toRealPath() }.getOrDefault(absolute) else absolute
+    var file = target.toAbsolutePath()
+    repeat(MAX_LINKS) {
+        if (!Files.isSymbolicLink(file)) return file
+        file = file.resolveSibling(Files.readSymbolicLink(file))
+    }
+    throw IOException("Too many symbolic links: $target")
 }
 
 /**
  * Creates an empty, hidden file next to [destination] for an export to write before it takes the final
- * name. It gets the permissions of any new file: `Files.createTempFile` would make the finished export
- * readable by its owner only. A [destination] that may not be overwritten fails here.
+ * name. It gets the permissions of the older export at [destination], or those of any new file:
+ * `Files.createTempFile` would make the finished export readable by its owner only. A [destination]
+ * that may not be overwritten fails here.
  */
 internal fun createExportTempFile(destination: Path, extension: String): Path {
     if (Files.exists(destination) && !Files.isWritable(destination)) throw AccessDeniedException(destination.toString())
     val parent = destination.parent ?: throw IOException("Invalid output path: $destination")
-    return try {
-        Files.createFile(parent.resolve(".storyboard-export-${UUID.randomUUID()}.$extension"))
+    val temp = parent.resolve(".storyboard-export-${UUID.randomUUID()}.$extension")
+    val permissions = posixPermissions(destination)
+    try {
+        // Created with them, so that a private export is never readable by others, not even for a moment.
+        if (permissions == null) Files.createFile(temp) else Files.createFile(temp, PosixFilePermissions.asFileAttribute(permissions))
     } catch (_: AccessDeniedException) {
         throw AccessDeniedException(parent.toString())
     }
+    // The process's default mask can take some away from a new file.
+    if (permissions != null) Files.setPosixFilePermissions(temp, permissions)
+    return temp
 }
+
+/** The permissions of [file], or `null` when it does not exist or its file system has none. */
+private fun posixPermissions(file: Path): Set<PosixFilePermission>? =
+    if (Files.exists(file) && "posix" in file.fileSystem.supportedFileAttributeViews()) Files.getPosixFilePermissions(file) else null
 
 /** Gives the finished [temp] the name [destination], replacing an older export in one step. */
 internal fun moveExportIntoPlace(temp: Path, destination: Path) {

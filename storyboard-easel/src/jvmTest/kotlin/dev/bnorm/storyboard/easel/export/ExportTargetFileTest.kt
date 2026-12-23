@@ -115,6 +115,40 @@ class ExportTargetFileTest {
     }
 
     @Test
+    fun aSymbolicLinkToAFileThatDoesNotExistYetStaysALink() = withDirectory { dir ->
+        if (!isPosix(dir)) return@withDirectory
+        val folder = Files.createDirectory(dir.resolve("exports"))
+        Files.createSymbolicLink(folder.resolve("latest.pdf"), Path.of("today.pdf"))
+        val link = Files.createSymbolicLink(dir.resolve("link.pdf"), Path.of("exports/latest.pdf"))
+        val bytes = ByteArray(100) { it.toByte() }
+        writeExportFile(link, bytes)
+        assertTrue(Files.isSymbolicLink(link))
+        assertTrue(Files.isSymbolicLink(folder.resolve("latest.pdf")))
+        assertContentEquals(bytes, folder.resolve("today.pdf").readBytes())
+    }
+
+    @Test
+    fun linksThatPointAtEachOtherFailTheExport() = withDirectory { dir ->
+        if (!isPosix(dir)) return@withDirectory
+        val link = Files.createSymbolicLink(dir.resolve("a.pdf"), Path.of("b.pdf"))
+        Files.createSymbolicLink(dir.resolve("b.pdf"), Path.of("a.pdf"))
+        assertFailsWith<IOException> { writeExportFile(link, ByteArray(100)) }
+        assertTrue(Files.isSymbolicLink(link))
+    }
+
+    @Test
+    fun replacingAnExportKeepsItsPermissions() = withDirectory { dir ->
+        if (!isPosix(dir)) return@withDirectory
+        for (mode in listOf("rw-------", "rw-rw-rw-")) {
+            val target = dir.resolve("deck.pdf").apply { writeText("older export") }
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString(mode))
+            writeExportFile(target, ByteArray(100))
+            assertEquals(100, target.fileSize())
+            assertEquals(mode, PosixFilePermissions.toString(Files.getPosixFilePermissions(target)))
+        }
+    }
+
+    @Test
     fun aWriteProtectedFileIsNotReplaced() = withDirectory { dir ->
         val target = dir.resolve("deck.pdf").apply { writeText("protected") }
         target.toFile().setWritable(false)
