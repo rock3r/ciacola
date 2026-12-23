@@ -576,6 +576,34 @@ class DeckStructureEditsAuthoringTest {
     }
 
     @Test
+    fun deletingAnElementAConnectorMovesToOnALaterStepLeavesTheConnectorWhereItWas() {
+        fun changeOn(beat: Int, vararg fields: Pair<String, String>) = Build.Change(
+            beat = beat,
+            set = buildJsonObject { put("connector", buildJsonObject { fields.forEach { (key, value) -> put(key, value) } }) },
+        )
+        val doc = twoSlides(
+            nodes = listOf(
+                shapeNode("a"),
+                shapeNode("b"),
+                shapeNode("goes"),
+                NodeSpec(
+                    id = "link",
+                    connector = ConnectorPayload(from = "a", to = "b"),
+                    builds = listOf(changeOn(1, "to" to "goes"), changeOn(2, "from" to "goes", "style" to "line"), changeOn(3, "from" to "b", "to" to "a")),
+                ),
+            ),
+            beats = 4,
+        )
+        assertTrue(errorsOf(doc).isEmpty(), "${errorsOf(doc)}")
+        val after = DeckStructureEdits.deleteNode(doc, "s0", "goes", removeReferences = true)
+        val link = after.slides[0].nodes.single { it.id == "link" }
+        val ends = (0..3).map { beat -> JsonMergePatch.resolveNodeAtBeat(link, beat).connector!!.let { it.from to it.to } }
+        assertEquals(listOf("a" to "b", "a" to "b", "a" to "b", "b" to "a"), ends, "from and to on each step")
+        assertEquals("line", JsonMergePatch.resolveNodeAtBeat(link, 2).connector!!.style, "the rest of the change stays")
+        assertTrue(errorsOf(after).isEmpty(), "${errorsOf(after)}")
+    }
+
+    @Test
     fun deletingATextRemovesItsMarksUnlessAChangeMovesThemToAnotherText() {
         val moved = buildJsonObject { put("mark", buildJsonObject { put("anchor", "stays") }) }
         val doc = twoSlides(

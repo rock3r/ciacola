@@ -2,6 +2,9 @@ package dev.bnorm.storyboard.easel.export
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -21,6 +24,8 @@ import kotlin.io.path.exists
 import kotlin.io.path.inputStream
 import kotlin.io.path.isRegularFile
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.yield
@@ -40,6 +45,14 @@ import org.jetbrains.skia.Image
 
 private const val MIN_VISIBLE_ALPHA = 0.01f
 
+/** How far, in degrees, a turn can be from a quarter turn and still count as one. */
+private const val QUARTER_TURN_TOLERANCE = 0.5f
+
+/**
+ * One line of text for the invisible text layer, in page pixels. With [quarterTurns] (clockwise),
+ * [left] and [baseline] are where the baseline starts on the page, and [right] is [left] plus the
+ * length of the line.
+ */
 internal data class PdfTextRun(
     val text: String,
     val left: Float,
@@ -48,6 +61,7 @@ internal data class PdfTextRun(
     val bottom: Float,
     val baseline: Float,
     val fontSizePx: Float,
+    val quarterTurns: Int = 0,
 )
 
 class StoryboardPdfExporter(
@@ -202,7 +216,14 @@ class StoryboardPdfExporter(
             contentStream.beginText()
             contentStream.setFont(font, fontSizePt)
             contentStream.setHorizontalScaling(hScale)
-            contentStream.setTextMatrix(Matrix.getTranslateInstance(pdfX, pdfBaselineY))
+            contentStream.setTextMatrix(
+                if (run.quarterTurns == 0) {
+                    Matrix.getTranslateInstance(pdfX, pdfBaselineY)
+                } else {
+                    // PDF angles are counterclockwise.
+                    Matrix.getRotateInstance(Math.toRadians(-90.0 * run.quarterTurns), pdfX, pdfBaselineY)
+                },
+            )
             contentStream.showText(sanitized)
             contentStream.endText()
         }
@@ -216,6 +237,7 @@ internal fun extractPdfTextRuns(
     pageHeight: Float,
 ): List<PdfTextRun> {
     val rawRuns = mutableListOf<PdfTextRun>()
+    val turnedRuns = mutableListOf<PdfTextRun>()
     val textLayouts = mutableListOf<TextLayoutResult>()
 
     for (owner in scene.semanticsOwners) {
@@ -227,7 +249,7 @@ internal fun extractPdfTextRuns(
             action.action?.invoke(textLayouts)
             if (textLayouts.isEmpty()) continue
 
-            val origin = node.positionInRoot
+            val placement = TextPlacement.of(node.layoutInfo.coordinates) ?: continue
             val clipBounds = node.boundsInRoot
             for (layout in textLayouts) {
                 val rawSource = layout.layoutInput.text.text
@@ -241,34 +263,83 @@ internal fun extractPdfTextRuns(
                         .replace("\n", "")
                     if (lineText.isEmpty()) continue
 
-                    val left = origin.x + layout.getLineLeft(lineIdx)
-                    val right = origin.x + layout.getLineRight(lineIdx)
-                    val top = origin.y + layout.getLineTop(lineIdx)
-                    val bottom = origin.y + layout.getLineBottom(lineIdx)
-                    val baseline = origin.y + layout.getLineBaseline(lineIdx)
-                    if (right <= 0f || left >= pageWidth || bottom <= 0f || top >= pageHeight) continue
-                    if (right <= clipBounds.left || left >= clipBounds.right ||
-                        bottom <= clipBounds.top || top >= clipBounds.bottom
+                    val run = placement.place(layout, lineIdx, lineText, fontSizePx)
+                    val (drawnLeft, drawnTop, drawnRight, drawnBottom) = placement.drawnBounds(layout, lineIdx)
+                    if (drawnRight <= 0f || drawnLeft >= pageWidth || drawnBottom <= 0f || drawnTop >= pageHeight) continue
+                    if (drawnRight <= clipBounds.left || drawnLeft >= clipBounds.right ||
+                        drawnBottom <= clipBounds.top || drawnTop >= clipBounds.bottom
                     ) {
                         continue
                     }
-
-                    val lineFontSize = if (fontSizePx > 0f) fontSizePx else ((bottom - top) * 0.78f).coerceAtLeast(1f)
-                    rawRuns += PdfTextRun(
-                        text = lineText,
-                        left = left,
-                        right = right,
-                        top = top,
-                        bottom = bottom,
-                        baseline = baseline,
-                        fontSizePx = lineFontSize,
-                    )
+                    if (run.quarterTurns == 0) rawRuns += run else turnedRuns += run
                 }
             }
         }
     }
 
-    return orderAndCoalesceRuns(rawRuns)
+    // Rows are found by a shared horizontal baseline, which a turned line does not have.
+    return orderAndCoalesceRuns(rawRuns) + turnedRuns.filter { it.text.isNotBlank() }.distinct()
+}
+
+/**
+ * Where a text layout is on the page: its top-left corner at [origin], and the page vectors [x] and
+ * [y] of one layout pixel to the right and down. They hold the scale and rotation of every layer
+ * the text is drawn through.
+ */
+private class TextPlacement(private val origin: Offset, private val x: Offset, private val y: Offset) {
+    private val quarterTurns: Int = run {
+        val turns = atan2(x.y, x.x) * 180f / Math.PI.toFloat() / 90f
+        val nearest = turns.roundToInt()
+        // Readers split a line at any other angle into single letters, so it stays level.
+        if (abs(turns - nearest) * 90f <= QUARTER_TURN_TOLERANCE) nearest.mod(4) else 0
+    }
+
+    private fun toPage(px: Float, py: Float): Offset = origin + x * px + y * py
+
+    fun place(layout: TextLayoutResult, line: Int, text: String, fontSizePx: Float): PdfTextRun {
+        val scaleX = x.getDistance()
+        val scaleY = y.getDistance()
+        val lineLeft = layout.getLineLeft(line)
+        val lineBaseline = layout.getLineBaseline(line)
+        val start = toPage(lineLeft, lineBaseline)
+        val top = start.y - (lineBaseline - layout.getLineTop(line)) * scaleY
+        val bottom = start.y + (layout.getLineBottom(line) - lineBaseline) * scaleY
+        return PdfTextRun(
+            text = text,
+            left = start.x,
+            right = start.x + (layout.getLineRight(line) - lineLeft) * scaleX,
+            top = top,
+            bottom = bottom,
+            baseline = start.y,
+            fontSizePx = if (fontSizePx > 0f) fontSizePx * scaleY else ((bottom - top) * 0.78f).coerceAtLeast(1f),
+            quarterTurns = quarterTurns,
+        )
+    }
+
+    /** The page box around a line as it is drawn. */
+    fun drawnBounds(layout: TextLayoutResult, line: Int): Rect {
+        val left = layout.getLineLeft(line)
+        val right = layout.getLineRight(line)
+        val top = layout.getLineTop(line)
+        val bottom = layout.getLineBottom(line)
+        val corners = listOf(toPage(left, top), toPage(right, top), toPage(left, bottom), toPage(right, bottom))
+        return Rect(corners.minOf { it.x }, corners.minOf { it.y }, corners.maxOf { it.x }, corners.maxOf { it.y })
+    }
+
+    companion object {
+        /** Long enough that rounding in the layer matrices does not show in one layout pixel. */
+        private const val PROBE = 1000f
+
+        fun of(coordinates: LayoutCoordinates): TextPlacement? {
+            if (!coordinates.isAttached) return null
+            val origin = coordinates.localToRoot(Offset.Zero)
+            return TextPlacement(
+                origin = origin,
+                x = (coordinates.localToRoot(Offset(PROBE, 0f)) - origin) / PROBE,
+                y = (coordinates.localToRoot(Offset(0f, PROBE)) - origin) / PROBE,
+            )
+        }
+    }
 }
 
 @Suppress("DEPRECATION")
