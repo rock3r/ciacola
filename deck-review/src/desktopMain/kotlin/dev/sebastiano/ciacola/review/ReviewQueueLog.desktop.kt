@@ -58,6 +58,11 @@ internal object ReviewQueueLog {
         log.info("Review request {} handed back to the queue by the author", commentId)
     }
 
+    /** The queue was saved, but the claims file was not, so an agent still seems to hold [ids]. */
+    fun claimsNotReleased(ids: Collection<String>, cause: Throwable) {
+        log.warn("Could not release the claims on review requests {} ({})", ids, cause::class.qualifiedName)
+    }
+
     /** Logs requests that changed status on disk, for example after an agent resolved them. */
     fun queueChanged(before: List<SlideReviewComment>, after: List<SlideReviewComment>) {
         if (before.isEmpty()) {

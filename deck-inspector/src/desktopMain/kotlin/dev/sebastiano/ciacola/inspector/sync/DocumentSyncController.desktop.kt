@@ -176,12 +176,22 @@ class DocumentSyncController(
 
     /**
      * Resolves an active conflict with **Keep Studio Version**.
+     *
+     * When the other version is still in the deck file, [DeckFileSync.keepMine] writes a recovery
+     * copy of it first and refuses the action (keeping the conflict open) if that write fails.
      */
     suspend fun keepMine(): SyncState {
         isBusy = true
         statusNotice = null
         return try {
-            val result = fileSync.keepMine()
+            var recoveryPath: Path? = null
+            val result = fileSync.keepMine(onRecoveryCopy = { recoveryPath = it })
+            recoveryPath?.takeIf { result == SyncState.Saved }?.let { path ->
+                setStatusNotice(
+                    "Kept the Studio version. External version saved to ${path.fileName}.",
+                    SyncStatusSeverity.Success,
+                )
+            }
             refreshRecoveryEntries()
             result
         } catch (t: Throwable) {

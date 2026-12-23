@@ -270,22 +270,23 @@ internal fun ReviewCommentStore.reloadFromDiskInternal(): Boolean {
 }
 
 /**
- * Commits [updated] to disk, merged against whatever is there now, and publishes [comments],
- * optional [updatedClaimedIds], and optional [trashedUpdate] in one atomic snapshot.
+ * Commits [updated] to disk, merged against whatever is there now, releases the claims on
+ * [releasedClaimIds], and publishes the comments, the claims and the optional [trashedUpdate] in
+ * one atomic snapshot.
  *
  * Must be called inside an active queue transaction: it does not take the locks itself, so that
  * the caller can decide what else belongs in the same transaction — reading claims, say, which
  * has to be atomic with marking a comment `Applying` or two agents get the same note.
  *
- * Returns whether the write reached disk. When it did not, [updated] is still published unless
- * [publishOnFailure] is false; a caller that reports the outcome to someone should pass false, so
- * the window does not show a change that was never saved.
+ * Returns whether the write reached disk. When it did not, nothing changes: not the comments, not
+ * the claims and not the trash. The author sees [failureNotice], which every caller has to give so
+ * that a failed write is never silent.
  */
 internal fun ReviewCommentStore.persistCommentsInternal(
     updated: List<SlideReviewComment>,
-    updatedClaimedIds: List<String>? = null,
+    failureNotice: Pair<String, String>,
+    releasedClaimIds: Collection<String> = emptyList(),
     trashedUpdate: (() -> Unit)? = null,
-    publishOnFailure: Boolean = true,
 ): Boolean {
     val believed = comments.toList()
     var committed = updated
@@ -316,7 +317,19 @@ internal fun ReviewCommentStore.persistCommentsInternal(
         // as already seen, and the watcher/reconciler would never come back for it.
         lastObservedStat = TargetFileStat.readOrNull(commentsFile)
     }.isSuccess
-    if (!written && !publishOnFailure) return false
+    if (!written) {
+        postNotice(kind = ReviewNoticeKind.Failed, text = failureNotice, autoDismissMillis = STICKY_NOTICE_MILLIS)
+        return false
+    }
+    // Only after the queue is on disk: a claim dropped for a comment that is still waiting in the
+    // file would make it look unclaimed to the next wait. The comments are saved by now, so a
+    // claims file that cannot be written must not undo them.
+    val updatedClaimedIds = try {
+        releaseClaimsInternal(releasedClaimIds)
+    } catch (e: IOException) {
+        ReviewQueueLog.claimsNotReleased(releasedClaimIds, e)
+        null
+    }
     warmAgentMessagePathCacheInternal(committed)
     // Publish what was committed, not what was asked for, and publish claims/trash in the same
     // snapshot so Compose readers never observe a torn comments vs claimedIds state.
@@ -331,7 +344,7 @@ internal fun ReviewCommentStore.persistCommentsInternal(
             trashedUpdate?.invoke()
         }
     }
-    return written
+    return true
 }
 
 internal fun ReviewCommentStore.readConfigUpdateIfChangedInternal(force: Boolean = false): ReviewConfig? {

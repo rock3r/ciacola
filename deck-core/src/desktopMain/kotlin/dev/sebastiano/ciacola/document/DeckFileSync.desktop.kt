@@ -355,12 +355,32 @@ class DeckFileSync(
         }
     }
 
-    /** Conflict action **Keep mine**. */
-    suspend fun keepMine(): SyncState = withContext(ioDispatcher) {
+    /**
+     * Conflict action **Keep mine**.
+     *
+     * For `Unwritten`, first writes a recovery copy of the version on disk and passes its path to
+     * [onRecoveryCopy]: the save files that version as `.base`, which the sweep deletes. Throws and
+     * keeps the conflict open if that copy cannot be written. For `Overwrote`, the other version is
+     * already a `.theirs` file, which stays until the author dismisses it.
+     */
+    suspend fun keepMine(onRecoveryCopy: (Path) -> Unit = {}): SyncState = withContext(ioDispatcher) {
         ioMutex.withLock {
             val st = store.sync as? SyncState.Conflict ?: return@withLock store.sync
             when (st.info.kind) {
                 ConflictKind.Unwritten -> {
+                    // An unreadable or newer file is not copied: the save below reports it.
+                    val theirs = runCatching { Files.readAllBytes(targetFile) }.getOrNull()
+                    if (theirs != null && SyncFilesHelper.sha256Hex(theirs) == st.info.observedTheirsHash) {
+                        val copy = SyncFilesHelper.writeRecoveryCopy(
+                            recoveryRootDir = recoveryRootDir,
+                            targetFile = targetFile,
+                            bytes = theirs,
+                            label = "theirs-before-keep-mine",
+                            clock = clock,
+                            fileOps = fileOps,
+                        ).getOrThrow()
+                        onRecoveryCopy(copy)
+                    }
                     // Anchor Step 2 on the observed external hash that opened this banner so
                     // a newer unseen external replacement is caught as a fresh Unwritten conflict
                     // instead of being silently filed as .base.
