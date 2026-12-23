@@ -627,7 +627,11 @@ class ReviewCommentStore(
                     targetFile.toString()
                 }
             } catch (_: IOException) {
-                postCommentNotSaved()
+                postNotice(
+                    kind = ReviewNoticeKind.Failed,
+                    text = commentNotSavedNotice(),
+                    autoDismissMillis = STICKY_NOTICE_MILLIS,
+                )
                 return null
             }
         } else {
@@ -654,12 +658,7 @@ class ReviewCommentStore(
         // the click handler's scope with the note already discarded.
         val snapshot = inQueueTransactionOrNotify {
             val next = comments.toList() + prepared
-            if (persistCommentsInternal(next, publishOnFailure = false)) {
-                prepared
-            } else {
-                postCommentNotSaved()
-                null
-            }
+            prepared.takeIf { persistCommentsInternal(next, failureNotice = commentNotSavedNotice()) }
         } ?: return null
         ReviewQueueLog.requestSaved(snapshot, sendNow = dispatchImmediate)
 
@@ -678,18 +677,15 @@ class ReviewCommentStore(
         return dispatchItemsToAgent(listOf(snapshot)).singleOrNull()
     }
 
-    private fun postCommentNotSaved() = postNotice(
-        kind = ReviewNoticeKind.Failed,
-        text = commentNotSavedNotice(),
-        autoDismissMillis = STICKY_NOTICE_MILLIS,
-    )
-
     /**
      * Pushes everything still waiting, except what an agent has already taken.
      *
      * Status alone is not enough to decide. A comment collected by `:deck:reviewWait` stays
      * `Queued` until the agent resolves it, so selecting on status would hand a note somebody is
      * already acting on to a second agent, and two of them would edit the same slide.
+     *
+     * Returns how many comments it tried to send. When they cannot be marked as sent on disk, it
+     * sends nothing: a waiting agent could take the same comments from the file.
      */
     suspend fun flushQueued(): Int {
         // Reading the claims and writing `Applying` have to be one transaction: a reviewWait
@@ -713,9 +709,9 @@ class ReviewCommentStore(
                         c
                     }
                 }
-                persistCommentsInternal(updated)
+                val saved = persistCommentsInternal(updated, failureNotice = sendNotStartedNotice(pending.size))
                 FlushOutcome(
-                    dispatched = updated.filter { it.id in pendingIds },
+                    dispatched = if (saved) updated.filter { it.id in pendingIds } else emptyList(),
                     allClaimed = emptyList(),
                 )
             }
@@ -745,10 +741,10 @@ class ReviewCommentStore(
     suspend fun deleteCommentAsync(commentId: String) {
         inQueueTransactionOrNotify {
             val target = comments.firstOrNull { it.id == commentId }
-            val updatedClaims = releaseClaimsInternal(listOf(commentId))
             persistCommentsInternal(
                 updated = comments.filterNot { it.id == commentId },
-                updatedClaimedIds = updatedClaims,
+                failureNotice = discardFailedNotice(),
+                releasedClaimIds = listOf(commentId),
                 trashedUpdate = {
                     if (target != null && trashedComments.none { it.id == target.id }) {
                         trashedComments.add(target)
@@ -777,12 +773,12 @@ class ReviewCommentStore(
                 }
                 persistCommentsInternal(
                     updated = nextComments,
+                    failureNotice = restoreFailedNotice(),
                     trashedUpdate = {
                         val currentIdx = trashedComments.indexOfFirst { it.id == item.id }
                         if (currentIdx >= 0) trashedComments.removeAt(currentIdx)
                     },
                 )
-                true
             }
         }
     } ?: false
@@ -803,14 +799,15 @@ class ReviewCommentStore(
             } else {
                 comments.toList()
             }
-            persistCommentsInternal(
+            val saved = persistCommentsInternal(
                 updated = nextComments,
+                failureNotice = restoreFailedNotice(),
                 trashedUpdate = {
                     val idx = trashedComments.indexOfLast { it.id == last.id }
                     if (idx >= 0) trashedComments.removeAt(idx)
                 },
             )
-            last
+            last.takeIf { saved }
         }
     }
 
@@ -852,8 +849,11 @@ class ReviewCommentStore(
                 }
             }
             if (changed) {
-                val updatedClaims = releaseClaimsInternal(listOf(commentId))
-                persistCommentsInternal(updated = updated, updatedClaimedIds = updatedClaims)
+                persistCommentsInternal(
+                    updated = updated,
+                    failureNotice = markAppliedFailedNotice(),
+                    releasedClaimIds = listOf(commentId),
+                )
             }
         }
     }
@@ -877,25 +877,10 @@ class ReviewCommentStore(
             if (cleared.isEmpty()) return@inQueueTransactionOrNotify ClearAppliedOutcome.Cleared(0)
             val written = persistCommentsInternal(
                 updated = comments.filterNot { it.status == ReviewCommentStatus.Applied },
-                publishOnFailure = false,
+                failureNotice = clearAppliedFailedNotice(),
+                releasedClaimIds = cleared.map { it.id },
             )
-            if (!written) {
-                postNotice(
-                    kind = ReviewNoticeKind.Failed,
-                    text = clearAppliedFailedNotice(),
-                    autoDismissMillis = STICKY_NOTICE_MILLIS,
-                )
-                return@inQueueTransactionOrNotify ClearAppliedOutcome.WriteFailed
-            }
-            // Only once the comments are gone from disk: a claim dropped for a comment that is
-            // still in the file would make it look unclaimed to the next wait.
-            releaseClaimsInternal(cleared.map { it.id })?.let { remaining ->
-                Snapshot.withMutableSnapshot {
-                    claimedIds.clear()
-                    claimedIds.addAll(remaining)
-                }
-            }
-            ClearAppliedOutcome.Cleared(cleared.size)
+            if (written) ClearAppliedOutcome.Cleared(cleared.size) else ClearAppliedOutcome.WriteFailed
         } ?: ClearAppliedOutcome.QueueBusy
 
     suspend fun retryComment(commentId: String) {
@@ -910,10 +895,12 @@ class ReviewCommentStore(
                 else -> {
                     val retrying =
                         target.copy(status = ReviewCommentStatus.Applying, deliveryError = null)
-                    persistCommentsInternal(
-                        comments.map { if (it.id == commentId) retrying else it },
+                    val saved = persistCommentsInternal(
+                        updated = comments.map { if (it.id == commentId) retrying else it },
+                        failureNotice = sendNotStartedNotice(count = 1),
                     )
-                    RetryOutcome(retrying, claimedAlready = false)
+                    // Not marked as sent on disk, so not sent: a waiting agent could take it too.
+                    RetryOutcome(retrying.takeIf { saved }, claimedAlready = false)
                 }
             }
         } ?: return

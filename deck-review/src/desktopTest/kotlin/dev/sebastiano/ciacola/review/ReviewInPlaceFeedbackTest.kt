@@ -154,6 +154,15 @@ class ReviewInPlaceFeedbackTest {
             alreadyWithAnAgentNotice(listOf(1, 2)),
             queueBusyNotice(Path.of("/tmp/review-comments.json")),
             deliveryFailedNotice(listOf(3), ""),
+            commentNotSavedNotice(),
+            clearAppliedFailedNotice(),
+            discardFailedNotice(),
+            restoreFailedNotice(),
+            markAppliedFailedNotice(),
+            sendNotStartedNotice(count = 1),
+            sendNotStartedNotice(count = 2),
+            sendFailureNotSavedNotice(count = 1),
+            sendFailureNotSavedNotice(count = 2),
         )
         for ((title, detail) in texts) {
             val copy = "$title $detail".lowercase()

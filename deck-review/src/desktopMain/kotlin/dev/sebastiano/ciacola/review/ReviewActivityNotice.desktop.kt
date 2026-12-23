@@ -99,15 +99,38 @@ internal fun queueBusyNotice(file: java.nio.file.Path): Pair<String, String> =
     "Could not save the comment" to
         "Another program is using the review file. Nothing changed. Try again in a moment."
 
-/** Shown: plain words, for a comment that is not on disk. The composer gets its text back. */
-internal fun commentNotSavedNotice(): Pair<String, String> =
-    "Could not save the comment" to
-        "The review file could not be saved. Nothing changed. Check that the disk has space and try again."
+/** Shown: plain words. A disk error means nothing to the author, so it stays out. */
+private const val REVIEW_FILE_NOT_SAVED =
+    "The review file could not be saved. Nothing changed. Check that the disk has space and try again."
 
-/** Shown: plain words. The cause stays in the log; a disk error means nothing to the author. */
+/** Shown: for a comment that is not on disk. The composer gets its text back. */
+internal fun commentNotSavedNotice(): Pair<String, String> = "Could not save the comment" to REVIEW_FILE_NOT_SAVED
+
+/** Shown: the applied comments are all still there. */
 internal fun clearAppliedFailedNotice(): Pair<String, String> =
-    "Could not clear applied comments" to
-        "The review file could not be saved. Nothing changed. Check that the disk has space and try again."
+    "Could not clear applied comments" to REVIEW_FILE_NOT_SAVED
+
+/** Shown: the comment is still in the list. */
+internal fun discardFailedNotice(): Pair<String, String> = "Could not discard the comment" to REVIEW_FILE_NOT_SAVED
+
+/** Shown: the comment is still in the discarded list, so Undo works again later. */
+internal fun restoreFailedNotice(): Pair<String, String> = "Could not restore the comment" to REVIEW_FILE_NOT_SAVED
+
+/** Shown: the comment keeps the status it had. */
+internal fun markAppliedFailedNotice(): Pair<String, String> =
+    "Could not mark the comment as applied" to REVIEW_FILE_NOT_SAVED
+
+/** Shown: nothing was sent, because the comments could not be marked as sent first. */
+internal fun sendNotStartedNotice(count: Int): Pair<String, String> =
+    "Could not send ${if (count == 1) "the comment" else "the comments"} to the agent" to REVIEW_FILE_NOT_SAVED
+
+/** Shown: the agent did not get the comments, and the file still says that it did. */
+internal fun sendFailureNotSavedNotice(count: Int): Pair<String, String> {
+    val one = count == 1
+    return "Could not send ${if (one) "the comment" else "the comments"} to the agent" to
+        "The review file could not be saved, so ${if (one) "the comment still looks" else "the comments still look"} " +
+        "sent. Check that the disk has space, then send ${if (one) "it" else "them"} again."
+}
 
 internal fun deliveredNotice(numbers: List<Int>): Pair<String, String> =
     "The agent has ${formatCommentNumbers(numbers)}" to

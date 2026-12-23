@@ -182,19 +182,23 @@ internal suspend fun ReviewCommentStore.markDeliveryFailure(
     reason: String,
 ): List<SlideReviewComment> = inQueueTransactionOrNotify {
     val ids = items.map { it.id }.toSet()
+    val before = comments.toList()
     // The transaction has already synced `comments` from disk, so this reads the live status.
     // A push can time out after 15 seconds, by which time the agent may already have written
     // Applied through :deck:reviewResolve; transitioning on a stale copy would merge that
     // verdict away. Only a comment still being pushed is a delivery failure.
-    val updated = comments.map { existing ->
+    val updated = before.map { existing ->
         if (existing.id in ids && existing.status == ReviewCommentStatus.Applying) {
             existing.copy(status = fallbackStatus, deliveryError = reason)
         } else {
             existing
         }
     }
-    persistCommentsInternal(updated)
-    updated.filter { it.id in ids }
+    // When the write fails, the comments stay "Applying" in the file and in the list. The notice
+    // replaces the one about the push, because it is the one that tells the author what to do.
+    val saved = updated == before ||
+        persistCommentsInternal(updated, failureNotice = sendFailureNotSavedNotice(items.size))
+    (if (saved) updated else before).filter { it.id in ids }
 } ?: items
 
 internal fun ReviewCommentStore.warmAgentMessagePathCacheInternal(items: List<SlideReviewComment>) {
