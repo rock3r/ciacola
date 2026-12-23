@@ -1,7 +1,9 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
+import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -36,19 +38,30 @@ fun DocumentElementInspectorController.setSpecimenColorParam(
     colorTokenOrHex: String,
     useActiveGesture: Boolean = false,
     allBeats: Boolean = false,
-): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(colorTokenOrHex), useActiveGesture, allBeats)
+): Boolean {
+    val at = choiceTarget(colorTokenOrHex, specimenPeerIds()) { it.specimen?.let { s -> shownSpecimenColor(spec, s.params[spec.name]) } }
+    return setSpecimenParamRaw(spec.name, JsonPrimitive(colorTokenOrHex), useActiveGesture, allBeats, at.takeUnless { allBeats })
+}
+
+/** What the colour row of [spec] shows for the stored value [raw]: a token or a hex colour. */
+internal fun shownSpecimenColor(spec: ParamSpec.ColorParam, raw: JsonElement?): String =
+    (raw as? JsonPrimitive)?.content ?: ParamResolver.resolve(spec, raw).value.toHexString()
 
 fun DocumentElementInspectorController.setSpecimenChoiceParam(
     spec: ParamSpec.ChoiceParam,
     choice: String,
     allBeats: Boolean = false,
-): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(choice), useActiveGesture = false, allBeats = allBeats)
+): Boolean {
+    val at = choiceTarget(choice, specimenPeerIds()) { it.specimen?.let { s -> ParamResolver.resolve(spec, s.params[spec.name]).value } }
+    return setSpecimenParamRaw(spec.name, JsonPrimitive(choice), allBeats = allBeats, at = at.takeUnless { allBeats })
+}
 
 fun DocumentElementInspectorController.setSpecimenStringParam(
     spec: ParamSpec.StringParam,
     value: String,
     allBeats: Boolean = false,
-): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(value), useActiveGesture = false, allBeats = allBeats)
+    at: NodeEditTarget? = null,
+): Boolean = setSpecimenParamRaw(spec.name, JsonPrimitive(value), useActiveGesture = false, allBeats = allBeats, at = at)
 
 fun DocumentElementInspectorController.setSpecimenParamRaw(
     paramName: String,

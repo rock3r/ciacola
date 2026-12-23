@@ -1,5 +1,18 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -10,11 +23,13 @@ import dev.sebastiano.ciacola.document.ParticleEmitterSpec
 import dev.sebastiano.ciacola.document.ParticleFieldSpec
 import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** The particles inspector edits the whole slide's simulation settings, never a beat's change build. */
+@OptIn(ExperimentalTestApi::class)
 class ParticlesInspectorTest {
 
     private fun controller(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
@@ -58,13 +73,52 @@ class ParticlesInspectorTest {
     @Test
     fun `emitter and field edits touch only the picked entry`() {
         val (store, c) = controller()
-        c.editParticles("Rate") { p -> p.withEmitter(1) { it.copy(rate = 99.0) } }
-        c.editParticles("Strength") { p -> p.withField(0) { it.copy(strength = 0.5) } }
+        c.editParticles("Rate") { p -> p.withEmitter("b") { it.copy(rate = 99.0) } }
+        c.editParticles("Strength") { p -> p.withField("swirl") { it.copy(strength = 0.5) } }
         val p = sparks(store).particles!!
         assertEquals(listOf(10.0, 99.0), p.emitters.map { it.rate })
         assertEquals(0.5, p.fields.single().strength)
-        // Out-of-range picks change nothing.
-        c.editParticles("Rate") { q -> q.withEmitter(5) { it.copy(rate = 1.0) } }
+        // An emitter that is gone changes nothing.
+        c.editParticles("Rate") { q -> q.withEmitter("gone") { it.copy(rate = 1.0) } }
         assertEquals(listOf(10.0, 99.0), sparks(store).particles!!.emitters.map { it.rate })
+    }
+
+    /** Types a rate for emitter `a` without saving it, then runs [change]. */
+    private fun ComposeUiTest.typeRateThen(c: DocumentElementInspectorController, change: ComposeUiTest.() -> Unit) {
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        val rate = onNodeWithTag("ciacola-scrub-input-ciacola-particles-emitter-rate", useUnmergedTree = true)
+        rate.performClick()
+        rate.performTextReplacement("55")
+        waitForIdle()
+        change()
+        waitForIdle()
+    }
+
+    @Test
+    fun `a typed rate stays with its emitter when another one takes its place`() = runComposeUiTest {
+        val (store, c) = controller()
+        typeRateThen(c) {
+            runOnIdle {
+                // As a reload of the deck file does when somebody added an emitter in front.
+                c.editParticles("Add emitter") { it.copy(emitters = listOf(ParticleEmitterSpec(id = "new", rate = 5.0)) + it.emitters) }
+            }
+        }
+        assertEquals(mapOf("new" to 5.0, "a" to 55.0, "b" to 20.0), sparks(store).particles!!.emitters.associate { it.id to it.rate })
+    }
+
+    @Test
+    fun `a typed rate stays with its emitter when another one is picked`() = runComposeUiTest {
+        val (store, c) = controller()
+        typeRateThen(c) {
+            onNodeWithTag("ciacola-particles-emitter", useUnmergedTree = true).performMouseInput { click() }
+            waitForIdle()
+            onAllNodesWithText("B").let { it[it.fetchSemanticsNodes().lastIndex] }.performClick()
+        }
+        assertEquals(listOf(55.0, 20.0), sparks(store).particles!!.emitters.map { it.rate })
     }
 }

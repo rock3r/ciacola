@@ -53,6 +53,13 @@ private val StyleChoices = listOf(
 
 private val ShapeChoices = listOf(MarkStyles.SHAPE_MARKER to "Marker", MarkStyles.SHAPE_RECT to "Rectangle")
 
+// What the rows show for a mark, with the default of a value the deck leaves out.
+private fun shownStyle(mark: MarkPayload): String = MarkStyles.styleOf(mark) ?: MarkStyles.HIGHLIGHTER
+
+private fun shownShape(mark: MarkPayload): String = MarkStyles.shapeOf(mark) ?: MarkStyles.SHAPE_MARKER
+
+private fun shownColor(mark: MarkPayload): String = mark.color ?: MarkStyles.defaultColor(shownStyle(mark))
+
 /**
  * The plain text of [anchor] on [slide] as shown on [beat], or `null` when it is not a text node
  * there. A mark's range counts characters of this text, which a later step can change.
@@ -72,7 +79,7 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
     val mark = node.mark ?: return
     val anchorText = markAnchorTextAt(controller.activeSlide(), mark.anchor, controller.activeBeat)
     val length = anchorText?.length ?: 0
-    val style = MarkStyles.styleOf(mark) ?: MarkStyles.HIGHLIGHTER
+    val style = shownStyle(mark)
     // The number fields write to the marks selected now, on this build, not to whatever is
     // selected when a typed edit is saved.
     val target = controller.nodeEditTarget(controller.targetsFor(null))
@@ -85,19 +92,23 @@ internal fun DocumentMarkSection(controller: DocumentElementInspectorController,
                 modifier = Modifier.padding(start = InspectorRowDefaults.LabelInset).testTag("ciacola-mark-missing-anchor"),
             )
         }
-        MarkChoiceRow("Style", "style", StyleChoices, style) { controller.setMarkField("style", JsonPrimitive(it)) }
+        MarkChoiceRow("Style", "style", StyleChoices, style) { picked ->
+            controller.setMarkField("style", JsonPrimitive(picked), at = controller.choiceTarget(picked) { it.mark?.let(::shownStyle) })
+        }
         if (style == MarkStyles.HIGHLIGHTER) {
-            MarkChoiceRow("Shape", "shape", ShapeChoices, MarkStyles.shapeOf(mark) ?: MarkStyles.SHAPE_MARKER) {
-                controller.setMarkField("shape", JsonPrimitive(it))
+            MarkChoiceRow("Shape", "shape", ShapeChoices, shownShape(mark)) { picked ->
+                controller.setMarkField("shape", JsonPrimitive(picked), at = controller.choiceTarget(picked) { it.mark?.let(::shownShape) })
             }
         }
         InspectorColorRow(
             label = "Color",
-            currentValue = mark.color ?: MarkStyles.defaultColor(style),
+            currentValue = shownColor(mark),
             controller = controller,
             tagPrefix = "doc-mark-color",
             modified = mark.color != null,
-            onChanged = { color, inGesture -> controller.setMarkField("color", color?.let(::JsonPrimitive), inGesture) },
+            onChanged = { color, inGesture ->
+                controller.setMarkField("color", color?.let(::JsonPrimitive), inGesture, controller.choiceTarget(color) { it.mark?.let(::shownColor) })
+            },
             onReset = { controller.setMarkField("color", null) },
         )
         // An opacity, so a percentage like the Layout section's (#504); stored as a 0..1 factor.

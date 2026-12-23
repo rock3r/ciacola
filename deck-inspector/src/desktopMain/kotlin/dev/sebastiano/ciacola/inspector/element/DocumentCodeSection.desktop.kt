@@ -151,7 +151,11 @@ internal fun DocumentCodeSection(controller: DocumentElementInspectorController,
                     for (language in SyntaxLanguage.entries) {
                         selectableItem(
                             selected = current == language,
-                            onClick = { controller.setCodeField("language", JsonPrimitive(language.id), "Edit code language") },
+                            onClick = {
+                                // A deck can hold an alias (`kt`), which shows as its language.
+                                val at = controller.choiceTarget(language) { it.code?.language?.let(SyntaxLanguage::fromNameOrAlias) }
+                                controller.setCodeField("language", JsonPrimitive(language.id), "Edit code language", at = at)
+                            },
                         ) { Text(language.label(), style = inspectorBodyStyle()) }
                     }
                 },

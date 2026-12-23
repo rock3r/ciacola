@@ -14,6 +14,10 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
+import dev.sebastiano.ciacola.document.NodeSpec
+import dev.sebastiano.ciacola.document.ParticleEmitterSpec
+import dev.sebastiano.ciacola.document.ParticlePhysics
+import dev.sebastiano.ciacola.document.ParticlesPayload
 import dev.sebastiano.ciacola.document.SyncState
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
@@ -29,9 +33,22 @@ class ReadOnlyElementInspectorTest {
     @Test
     fun `a shape node's controls are all disabled on a read-only deck`() = assertNoEnabledEdits("b")
 
-    private fun assertNoEnabledEdits(nodeId: String) = runComposeUiTest {
+    @Test
+    fun `a particles node's controls are all disabled on a read-only deck`() = assertNoEnabledEdits(
+        "sparks",
+        NodeSpec(
+            id = "sparks",
+            particles = ParticlesPayload(
+                // A rate of its own also shows the dot that resets it.
+                emitters = listOf(ParticleEmitterSpec(id = "fountain", rate = 40.0)),
+                physics = ParticlePhysics(particlesCollide = true),
+            ),
+        ),
+    )
+
+    private fun assertNoEnabledEdits(nodeId: String, vararg extra: NodeSpec) = runComposeUiTest {
         val store = DeckDocumentStore(
-            arrangeTestDocument(),
+            arrangeTestDocument().let { doc -> doc.copy(slides = doc.slides.map { it.copy(nodes = it.nodes + extra) }) },
             initialLoad = DeckLoadState.Loaded,
             initialSync = SyncState.ReadOnly("Read-only fixture"),
         )

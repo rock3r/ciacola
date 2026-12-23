@@ -149,9 +149,13 @@ private fun Fill?.kind(): BackgroundKind = when (this) {
     is Fill.Image -> BackgroundKind.Image
 }
 
-/** The background [kind] starts from: the current colour, or the theme's background and accent. */
+/** The background [kind] starts from: the current colour (a gradient's first), or the theme's background and accent. */
 private fun defaultBackground(kind: BackgroundKind, current: Fill?): Fill? {
-    val base = (current as? Fill.Solid)?.color ?: "background"
+    val base = when (current) {
+        is Fill.Solid -> current.color
+        is Fill.Gradient -> current.gradient.stops.minByOrNull { it.at }?.color
+        else -> null
+    } ?: "background"
     return when (kind) {
         BackgroundKind.Theme -> null
         BackgroundKind.Color -> Fill.Solid(base)
@@ -187,7 +191,13 @@ private fun SlideBackgroundRows(controller: DocumentElementInspectorController, 
             onChanged = { value, inGesture -> set(value?.let(Fill::Solid), inGesture) },
             onReset = { set(null) },
         )
-        is Fill.Gradient -> GradientRows(controller, background.gradient) { spec, inGesture -> set(Fill.Gradient(spec), inGesture) }
+        is Fill.Gradient -> GradientRows(controller, background.gradient) { inGesture, edit ->
+            // Reads the gradient when it writes: a number typed before another change must not undo that change.
+            controller.editSlide(slideId, "Edit slide background", inGesture) { d, id ->
+                val current = d.slides.firstOrNull { it.id == id }?.background as? Fill.Gradient
+                if (current == null) d else DeckSlideEdits.setBackground(d, id, Fill.Gradient(edit(current.gradient)))
+            }
+        }
         is Fill.Image -> ImageRows(controller, slideId, background.image) { spec -> set(Fill.Image(spec)) }
     }
 }
@@ -196,18 +206,19 @@ private fun SlideBackgroundRows(controller: DocumentElementInspectorController, 
 private fun GradientRows(
     controller: DocumentElementInspectorController,
     gradient: GradientSpec,
-    onChange: (GradientSpec, inGesture: Boolean) -> Unit,
+    onChange: (inGesture: Boolean, edit: (GradientSpec) -> GradientSpec) -> Unit,
 ) {
     SlideChoiceRow(
         label = "Type",
         tag = "gradient-type",
         choices = listOf(GradientType.Linear to "Linear", GradientType.Radial to "Radial"),
         current = gradient.type,
-    ) { onChange(gradient.copy(type = it), false) }
+    ) { type -> onChange(false) { it.copy(type = type) } }
     if (gradient.type == GradientType.Linear) {
         InspectorNumberField(
-            value = gradient.angle ?: 0.0,
-            onValueChange = { v, inGesture -> onChange(gradient.copy(angle = v), inGesture) },
+            // Without an angle the stage draws the gradient from top to bottom.
+            value = gradient.angle ?: 180.0,
+            onValueChange = { v, inGesture -> onChange(inGesture) { it.copy(angle = v) } },
             tag = "ciacola-doc-slide-gradient-angle",
             label = "Angle",
             step = 1.0,
@@ -219,20 +230,21 @@ private fun GradientRows(
         )
     }
     gradient.stops.forEachIndexed { index, stop ->
-        fun withStop(next: GradientStop) = gradient.copy(stops = gradient.stops.toMutableList().apply { this[index] = next })
+        fun editStop(inGesture: Boolean, edit: (GradientStop) -> GradientStop) =
+            onChange(inGesture) { g -> g.copy(stops = g.stops.mapIndexed { i, s -> if (i == index) edit(s) else s }) }
         InspectorColorRow(
             label = "Stop ${index + 1}",
             currentValue = stop.color,
             controller = controller,
             tagPrefix = "slide-gradient-stop-$index",
             modified = false,
-            onChanged = { value, inGesture -> if (value != null) onChange(withStop(stop.copy(color = value)), inGesture) },
+            onChanged = { value, inGesture -> if (value != null) editStop(inGesture) { it.copy(color = value) } },
             onReset = null,
             allowClear = false,
         )
         InspectorNumberField(
             value = stop.at * 100.0,
-            onValueChange = { v, inGesture -> onChange(withStop(stop.copy(at = v / 100.0)), inGesture) },
+            onValueChange = { v, inGesture -> editStop(inGesture) { it.copy(at = v / 100.0) } },
             tag = "ciacola-doc-slide-gradient-at-$index",
             label = "At",
             // Every stop has an `At` row, so the name says which stop it moves.

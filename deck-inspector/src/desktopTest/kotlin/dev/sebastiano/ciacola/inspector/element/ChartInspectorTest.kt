@@ -13,6 +13,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The chart inspector writes the chart type on the base at beat 0 and as a change on later beats. */
@@ -42,5 +43,34 @@ class ChartInspectorTest {
         assertEquals(ChartType.Line, node().chart?.type, "beat 1 must not rewrite the base")
         assertTrue(node().builds.filterIsInstance<Build.Change>().single { it.beat == 1 }.set.containsKey("chart"))
         assertEquals(ChartType.StackedBar, JsonMergePatch.resolveNodeAtBeat(node(), 1).chart?.type)
+    }
+
+    @Test
+    fun `picking the type a chart already shows adds nothing to a later build`() {
+        fun chart(id: String, type: ChartType) =
+            NodeSpec(id = id, chart = ChartPayload(type = type, categories = listOf("A"), series = listOf(ChartSeries("s", listOf(1.0)))))
+        val doc = DeckDocument(
+            id = "charts",
+            slides = listOf(
+                SlideSpec(id = "s1", beats = listOf(BeatSpec(), BeatSpec()), nodes = listOf(chart("c", ChartType.Line), chart("d", ChartType.Bar))),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 1)
+        c.selectNode("c")
+        c.editAllBuilds = false
+        assertFalse(c.setChartType(ChartType.Line))
+        assertEquals(doc, store.document)
+        assertFalse(store.canUndo)
+
+        // With another type selected too, the pick still reaches the chart that differs, and only that one.
+        c.selectNodes(setOf("c", "d"), primaryId = "c")
+        c.editAllBuilds = false
+        assertTrue(c.setChartType(ChartType.Line))
+        val (first, second) = store.document.slides.single().nodes
+        assertEquals(emptyList(), first.builds)
+        assertEquals(ChartType.Line, JsonMergePatch.resolveNodeAtBeat(second, 1).chart?.type)
+        assertEquals(ChartType.Bar, second.chart?.type)
     }
 }

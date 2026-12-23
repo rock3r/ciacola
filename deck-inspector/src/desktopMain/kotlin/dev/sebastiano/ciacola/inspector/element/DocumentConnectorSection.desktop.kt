@@ -81,7 +81,7 @@ private fun styleValue(raw: String?): PickerValue = when (connectorStyleOf(raw))
 
 /**
  * Writes one field of the `connector` payload at the current build, in one undo step: to [nodeId]
- * only, or to every selected connector when it is `null`.
+ * only, or to every selected connector when it is `null`. [at] replaces the connectors, slide and build.
  */
 internal fun DocumentElementInspectorController.setConnectorField(
     field: List<String>,
@@ -89,7 +89,8 @@ internal fun DocumentElementInspectorController.setConnectorField(
     label: String,
     nodeId: String? = null,
     useActiveGesture: Boolean = false,
-): Boolean = applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("connector") + field, value), nodeId = nodeId, useActiveGesture = useActiveGesture)
+    at: NodeEditTarget? = null,
+): Boolean = applyPatchAtCurrentBeat(label, JsonMergePatch.nestedPatch(listOf("connector") + field, value), nodeId, useActiveGesture, at)
 
 private fun flatten(nodes: List<NodeSpec>): List<NodeSpec> = nodes.flatMap { listOf(it) + flatten(it.children) }
 
@@ -144,12 +145,16 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
                     },
                 )
             }
+            fun anchor(connector: ConnectorPayload) = anchorValue(if (from) connector.fromAnchor else connector.toAnchor)
             ConnectorPicker(
                 label = if (from) "From side" else "To side",
                 tag = "ciacola-doc-connector-$end-anchor",
-                current = anchorValue(if (from) connector.fromAnchor else connector.toAnchor),
+                current = anchor(connector),
                 options = ConnectorAnchors,
-                onPick = { value -> controller.setConnectorField(listOf("${end}Anchor"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector side") },
+                onPick = { value ->
+                    val at = controller.choiceTarget(anchorValue(value).label) { node -> node.connector?.let { anchor(it).label } }
+                    controller.setConnectorField(listOf("${end}Anchor"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector side", at = at)
+                },
             )
         }
         ConnectorPicker(
@@ -157,18 +162,24 @@ internal fun DocumentConnectorSection(controller: DocumentElementInspectorContro
             tag = "ciacola-doc-connector-style",
             current = styleValue(connector.style),
             options = ConnectorStyles,
-            onPick = { value -> controller.setConnectorField(listOf("style"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector style") },
+            onPick = { value ->
+                val at = controller.choiceTarget(styleValue(value).label) { node -> node.connector?.let { styleValue(it.style).label } }
+                controller.setConnectorField(listOf("style"), value?.let(::JsonPrimitive) ?: JsonNull, "Edit connector style", at = at)
+            },
         )
         ConnectorStroke(controller, connector)
         for (start in listOf(true, false)) {
-            val current = (if (start) connector.heads?.start else connector.heads?.end) ?: HeadStyle.None
+            fun head(connector: ConnectorPayload) = (if (start) connector.heads?.start else connector.heads?.end) ?: HeadStyle.None
             ConnectorPicker(
                 label = if (start) "Start" else "End",
                 tag = "ciacola-doc-connector-head-${if (start) "start" else "end"}",
-                current = PickerValue(current.name),
-                options = HeadStyle.entries.map { it.name.lowercase() to it.name },
+                current = PickerValue(head(connector).name),
+                options = HeadStyle.entries.map { it to it.name },
                 onPick = { value ->
-                    controller.setConnectorField(listOf("heads", if (start) "start" else "end"), JsonPrimitive(value), "Edit connector head")
+                    val at = controller.choiceTarget(value) { node -> node.connector?.let(::head) }
+                    controller.setConnectorField(
+                        listOf("heads", if (start) "start" else "end"), JsonPrimitive(value.name.lowercase()), "Edit connector head", at = at,
+                    )
                 },
             )
         }

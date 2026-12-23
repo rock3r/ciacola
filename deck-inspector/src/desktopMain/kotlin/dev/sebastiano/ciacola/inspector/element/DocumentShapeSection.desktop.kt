@@ -136,11 +136,15 @@ private fun strokePatch(stroke: StrokeSpec): JsonObject = buildJsonObject {
 /** The stroke caps, by their deck-file name. The renderer draws a missing cap as `round`. */
 private val StrokeCaps = listOf("butt", "round", "square")
 
+private fun shownCap(stroke: StrokeSpec): String = stroke.cap?.lowercase()?.takeIf { it in StrokeCaps } ?: "round"
+
 /** Sets the stroke cap of every selected shape that draws a stroke. One undo step. */
 internal fun DocumentElementInspectorController.setShapeStrokeCap(cap: String): Boolean {
     val present = DocumentElementArrangeOps.presentTargetIds(this).toSet()
     val ids = editTargets()
         .filter { (present.isEmpty() || it.id in present) && it.resolved.shape?.effectiveStroke != null }
+        // With `This build`, a stroke that already shows this cap gets no change on the build.
+        .filter { editAllBuilds || activeBeat == 0 || it.resolved.shape?.effectiveStroke?.let(::shownCap) != cap }
         .map { it.id }
     return editShapeStrokes("Edit stroke cap", ids.associateWith { { stroke: StrokeSpec -> stroke.copy(cap = cap) } })
 }
@@ -224,7 +228,7 @@ internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, s
     InspectorLabeledRow("Cap") {
         InspectorChoiceControl(
             options = StrokeCaps,
-            selected = stroke.cap?.lowercase()?.takeIf { it in StrokeCaps } ?: "round",
+            selected = shownCap(stroke),
             label = { it.replaceFirstChar(Char::uppercaseChar) },
             onSelect = { controller.setShapeStrokeCap(it) },
             modifier = Modifier.weight(1f).testTag("ciacola-doc-shape-stroke-cap"),
@@ -239,7 +243,11 @@ internal fun ShapeStrokeCapRow(controller: DocumentElementInspectorController, s
 /** Sets the head at the [start] or the end of a line or path. */
 internal fun DocumentElementInspectorController.setShapeHead(start: Boolean, style: HeadStyle): Boolean {
     val key = if (start) "start" else "end"
-    return applyPatchAtCurrentBeat("Edit line head", JsonMergePatch.nestedPatch(listOf("shape", "heads", key), JsonPrimitive(style.name.lowercase())))
+    val patch = JsonMergePatch.nestedPatch(listOf("shape", "heads", key), JsonPrimitive(style.name.lowercase()))
+    val at = choiceTarget(style) { node ->
+        node.shape?.let { (if (start) it.heads?.start else it.heads?.end) ?: HeadStyle.None }
+    }
+    return applyPatchAtCurrentBeat("Edit line head", patch, at = at)
 }
 
 /**

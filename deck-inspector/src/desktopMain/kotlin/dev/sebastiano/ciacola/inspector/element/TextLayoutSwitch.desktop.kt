@@ -156,7 +156,7 @@ internal fun TextLayoutControls(controller: DocumentElementInspectorController, 
             onSelect = { align ->
                 // Top is the default, so it is stored as no value.
                 val value = if (align == TextVerticalAligns.TOP) JsonNull else JsonPrimitive(align)
-                controller.setTextProperty("verticalAlign", value)
+                controller.setTextChoice("verticalAlign", value, align) { it.verticalAlign ?: TextVerticalAligns.TOP }
             },
             modifier = Modifier.weight(1f),
             enabled = enabled,

@@ -43,18 +43,19 @@ import dev.sebastiano.ciacola.core.fonts.FontFamilySource
 import dev.sebastiano.ciacola.inspector.design.BROWSE_GOOGLE_FONTS_LABEL
 import dev.sebastiano.ciacola.core.fonts.FontAxes
 import dev.sebastiano.ciacola.document.Fill
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
-import dev.sebastiano.ciacola.document.ParamResolver
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.PaddingSpec
 import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.SpecimenDeclaration
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
+import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.effectiveStroke
 import dev.sebastiano.ciacola.document.render.resolveDeckTheme
 import dev.sebastiano.ciacola.inspector.design.humanizeTokenKey
-import dev.sebastiano.ciacola.inspector.design.toHexString
 import dev.sebastiano.ciacola.inspector.document.DOCUMENT_TYPOGRAPHY_ROLES
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.ui.InspectorSection
@@ -74,6 +75,7 @@ import dev.sebastiano.ciacola.ui.trackAuthoringTextInputFocus
 import dev.sebastiano.ciacola.theme.DeckThemes
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -91,6 +93,13 @@ internal enum class TextAlignOption(val value: String, val label: String, val ic
     Center("center", "Align center", InspectorIcons.TextAlignCenter),
     Right("end", "Align right", InspectorIcons.TextAlignRight),
 }
+
+private fun shownAlign(text: TextPayload): TextAlignOption =
+    TextAlignOption.entries.firstOrNull { it.value == (text.align ?: "start") } ?: TextAlignOption.Left
+
+/** The surface of a text, code or container element. */
+private fun surfaceOf(node: NodeSpec): SurfaceSpec? =
+    node.text?.surface ?: node.code?.surface ?: node.stack?.surface ?: node.row?.surface ?: node.column?.surface
 
 /**
  * The Design pane's labelled 24dp row: [InspectorRow] with the modified dot before the label, so its
@@ -280,7 +289,7 @@ internal fun DocumentTextSection(
                     for (role in DOCUMENT_TYPOGRAPHY_ROLES) {
                         selectableItem(
                             selected = textPayload.style == role,
-                            onClick = { controller.setTextProperty("style", JsonPrimitive(role)) },
+                            onClick = { controller.setTextChoice("style", JsonPrimitive(role), role) { it.style ?: "body" } },
                         ) { Text(humanizeTokenKey(role), style = inspectorBodyStyle()) }
                     }
                 },
@@ -342,7 +351,9 @@ internal fun DocumentTextSection(
                         for (w in weights) {
                             selectableItem(
                                 selected = metrics.weight == w,
-                                onClick = { controller.setTextProperty("weight", JsonPrimitive(w)) },
+                                onClick = {
+                                    controller.setTextChoice("weight", JsonPrimitive(w), w) { resolveTextMetrics(it, deckTheme, themeSpec.typography).weight }
+                                },
                             ) { Text("$w", style = inspectorBodyStyle()) }
                         }
                     },
@@ -380,9 +391,9 @@ internal fun DocumentTextSection(
             modified = modified("color") || (beat == 0 && textPayload.color != null),
             onChanged = { value, inGesture ->
                 if (value == null) {
-                    controller.resetPropertyAtCurrentBeat("Reset text color", listOf("text", "color"))
+                    controller.applyPatchAtCurrentBeat("Reset text color", JsonMergePatch.nestedPatch(listOf("text", "color"), JsonNull))
                 } else {
-                    controller.setTextProperty("color", JsonPrimitive(value), useActiveGesture = inGesture)
+                    controller.setTextChoice("color", JsonPrimitive(value), value, inGesture) { it.color ?: "foreground" }
                 }
             },
             onReset = { controller.resetPropertyAtCurrentBeat("Reset text color", listOf("text", "color")) },
@@ -394,9 +405,9 @@ internal fun DocumentTextSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TextAlignButtons(
-                current = TextAlignOption.entries.firstOrNull { it.value == (textPayload.align ?: "start") } ?: TextAlignOption.Left,
+                current = shownAlign(textPayload),
                 enabled = !controller.store.isReadOnly,
-                onSelect = { option -> controller.setTextProperty("align", JsonPrimitive(option.value)) },
+                onSelect = { option -> controller.setTextChoice("align", JsonPrimitive(option.value), option, shown = ::shownAlign) },
             )
             Row(
                 modifier = Modifier.testTag("ciacola-doc-text-italic"),
@@ -459,7 +470,7 @@ internal fun DocumentFillStrokeSurfaceSection(
 ) {
     val kind = node.kind ?: return
     val shape = node.shape
-    val surface = node.text?.surface ?: node.code?.surface ?: node.stack?.surface ?: node.row?.surface ?: node.column?.surface
+    val surface = surfaceOf(node)
     val supportsSurface = kind in setOf(NodeKind.Text, NodeKind.Code, NodeKind.Stack, NodeKind.Row, NodeKind.Column)
     if (shape == null && !supportsSurface) return
     val beat = controller.activeBeat
@@ -493,7 +504,14 @@ internal fun DocumentFillStrokeSurfaceSection(
                 tagPrefix = "doc-shape-stroke",
                 modified = patched("shape", "stroke"),
                 onChanged = { c, inGesture ->
-                    controller.setShapeStroke(c?.let { StrokeSpec(color = it, width = stroke?.width ?: 2.0) }, useActiveGesture = inGesture)
+                    // A line without a stroke shows the default one: picking its colour adds no change.
+                    val value = c?.let { buildJsonObject { put("color", it); put("width", (stroke?.width ?: 2.0).coerceAtLeast(0.0)) } } ?: JsonNull
+                    controller.applyPatchAtCurrentBeat(
+                        "Edit stroke",
+                        JsonMergePatch.nestedPatch(listOf("shape", "stroke"), value),
+                        useActiveGesture = inGesture,
+                        at = controller.choiceTarget(c) { it.shape?.effectiveStroke?.color },
+                    )
                 },
                 onReset = { controller.resetPropertyAtCurrentBeat("Reset stroke", listOf("shape", "stroke")) },
                 allowClear = !isLine,
@@ -534,7 +552,15 @@ internal fun DocumentFillStrokeSurfaceSection(
                 controller = controller,
                 tagPrefix = "doc-surface-fill",
                 modified = patched(kind.payloadKey, "surface", "fill"),
-                onChanged = { v, inGesture -> controller.setSurfaceFill(kind, v, useActiveGesture = inGesture) },
+                onChanged = { v, inGesture ->
+                    controller.applyPatchAtCurrentBeat(
+                        "Edit surface fill",
+                        JsonMergePatch.nestedPatch(listOf(kind.payloadKey, "surface", "fill"), v?.let(::JsonPrimitive) ?: JsonNull),
+                        useActiveGesture = inGesture,
+                        // Clear on an element without a surface must not add an empty one to this build.
+                        at = controller.choiceTarget<Any?>(v) { target -> surfaceOf(target)?.fill.let { (it as? Fill.Solid)?.color ?: it } },
+                    )
+                },
                 onReset = { controller.resetPropertyAtCurrentBeat("Reset surface fill", listOf(kind.payloadKey, "surface", "fill")) },
             )
             // A length like Padding below it, so a number field with a unit, not a slider (#504).
@@ -630,7 +656,7 @@ internal fun DocumentSpecimenParamsSection(
                 controller.setSpecimenChoiceParam(spec, value)
             }
             override fun setString(spec: ParamSpec.StringParam, value: String) {
-                controller.setSpecimenStringParam(spec, value)
+                controller.setSpecimenStringParam(spec, value, at = target)
             }
             override fun reset(name: String) {
                 controller.resetSpecimenParam(name)
@@ -654,14 +680,13 @@ internal fun DocumentSpecimenParamsSection(
             values = paramsMap,
             editor = editor,
             tagPrefix = "specimen-param",
-            resetKey = node.id to beat,
+            resetKey = target,
             numericFields = true,
             textInputModifier = Modifier.trackAuthoringTextInputFocus(),
             colorRow = { spec, raw, modified ->
-                val resolvedColor = ParamResolver.resolve(spec, raw).value
                 InspectorColorRow(
                     label = spec.label,
-                    currentValue = (raw as? JsonPrimitive)?.content ?: resolvedColor.toHexString(),
+                    currentValue = shownSpecimenColor(spec, raw),
                     controller = controller,
                     tagPrefix = "specimen-param-${spec.name}",
                     modified = modified,

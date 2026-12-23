@@ -97,7 +97,8 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
             if (target != null) key(target) { ImageSourceField(controller, target, image, enabled = single, modifier = Modifier.weight(1f)) }
         }
         InspectorLabeledRow("Fit") {
-            val current = image.fit ?: "contain"
+            fun shownFit(image: ImagePayload) = image.fit ?: "contain"
+            val current = shownFit(image)
             InspectorMenuComboBox(
                 labelContent = { Text(ImageFits.firstOrNull { it.first == current }?.second ?: current, style = inspectorBodyStyle()) },
                 enabled = LocalInspectorEnabled.current,
@@ -106,7 +107,9 @@ internal fun DocumentImageSection(controller: DocumentElementInspectorController
                     for ((value, text) in ImageFits) {
                         selectableItem(
                             selected = current == value,
-                            onClick = { controller.setImageField("fit", JsonPrimitive(value), "Edit image fit") },
+                            onClick = {
+                                controller.setImageField("fit", JsonPrimitive(value), "Edit image fit", at = controller.choiceTarget(value) { it.image?.let(::shownFit) })
+                            },
                         ) { Text(text, style = inspectorBodyStyle()) }
                     }
                 },

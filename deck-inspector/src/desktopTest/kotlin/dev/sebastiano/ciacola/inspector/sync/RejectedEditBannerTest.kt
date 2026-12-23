@@ -79,4 +79,9 @@ class RejectedEditBannerTest {
         waitForIdle()
         onNodeWithTag(RejectedEditBannerLabels.TEST_TAG).assertDoesNotExist()
     }
+
+    @Test
+    fun `the refused edit is named in words, as in Edit Undo`() {
+        assertEquals("“Edit text vertical align” was not applied.", rejectedEditMessage("Edit text.verticalAlign", emptyList(), null))
+    }
 }

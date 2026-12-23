@@ -31,12 +31,14 @@ private val chartTypeLabels = listOf(
     Triple(ChartType.Pie, "Pie", "pie"),
 )
 
-/** Writes `chart.type` at the active beat. */
-internal fun DocumentElementInspectorController.setChartType(type: ChartType): Boolean = applyPatchAtCurrentBeat(
-    label = "Edit chart.type",
-    patch = JsonMergePatch.nestedPatch(listOf("chart", "type"), JsonPrimitive(chartTypeLabels.first { it.first == type }.third)),
-    useActiveGesture = false,
-)
+/**
+ * Writes `chart.type` of the selected charts at the active beat. With `This build`, a chart that
+ * already shows [type] is left out: picking its own type again must not add a change to the build.
+ */
+internal fun DocumentElementInspectorController.setChartType(type: ChartType): Boolean {
+    val patch = JsonMergePatch.nestedPatch(listOf("chart", "type"), JsonPrimitive(chartTypeLabels.first { it.first == type }.third))
+    return applyPatchAtCurrentBeat("Edit chart type", patch, at = choiceTarget(type) { it.chart?.type })
+}
 
 /**
  * `Chart` section of the Design inspector for a chart node: the chart type, and a summary of its
