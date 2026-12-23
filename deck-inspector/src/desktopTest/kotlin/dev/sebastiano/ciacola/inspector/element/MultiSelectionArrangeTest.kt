@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ConnectorPayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -12,6 +13,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.MarkPayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -437,5 +439,37 @@ class MultiSelectionArrangeTest {
         c.applyPatchesToNodes("Uniform", c.editTargets().associate { it.id to scaleModePatch(it, separate = false) })
         assertEquals(dev.sebastiano.ciacola.document.ScaleValue.Uniform(1.5), scaleOf("a"))
         assertEquals(dev.sebastiano.ciacola.document.ScaleValue.Uniform(1.5), scaleOf("b"))
+    }
+
+    @Test
+    fun alignAndDistributeIgnoreASelectedConnectorAndMark() {
+        val base = arrangeTestDocument()
+        val slide = base.slides.single()
+        val doc = base.copy(
+            slides = listOf(
+                slide.copy(
+                    nodes = slide.nodes +
+                        NodeSpec(id = "link", connector = ConnectorPayload(from = "a", to = "b")) +
+                        NodeSpec(id = "mark", mark = MarkPayload(anchor = "a")),
+                ),
+            ),
+        )
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val c = DocumentElementInspectorController(store)
+        c.selectLocation("s1", 0)
+        // As the stage reports them: a connector covers its whole container, a mark covers its words.
+        val measured = mapOf("link" to Rect(0f, 0f, 1920f, 1080f), "mark" to Rect(110f, 110f, 180f, 150f))
+        c.stageBoundsProvider = { measured[it] }
+        fun node(id: String) = store.document.slides.single().nodes.first { it.id == id }
+
+        assertTrue(c.selectAllOnCurrentSlide())
+        assertTrue(c.alignSelectedNodes(NodeAlignment.Left))
+        assertEquals(listOf(100.0, 100.0, 100.0), listOf("a", "b", "c").map { frameOf(store, it).x }, "aligned to the elements, not to the slide")
+        assertNull(node("link").frame)
+        assertNull(node("mark").frame)
+
+        // Two elements and a connector are not three elements to distribute.
+        c.selectNodes(setOf("a", "b", "link"), primaryId = "a")
+        assertFalse(c.distributeSelectedNodes(DistributeAxis.Vertical))
     }
 }

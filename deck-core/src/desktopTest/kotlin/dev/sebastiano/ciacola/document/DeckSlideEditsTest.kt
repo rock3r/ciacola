@@ -357,4 +357,42 @@ class DeckSlideEditsTest {
         val (afterC, cCopy) = DeckSlideEdits.duplicateSlide(source, "c")
         assertEquals("toB", afterC.slides.single { it.id == cCopy }.transition?.via, "a zoom out's via names a node on the next slide")
     }
+
+    @Test
+    fun duplicateKeepsTheTransitionsTextMorphsAndCopiesManualDelays() {
+        val morphs = mapOf("title" to TextMorphSpec(by = MorphBy.Character))
+        val source = deck().let { doc ->
+            doc.copy(
+                slides = doc.slides.map { slide ->
+                    if (slide.id != "b") slide else slide.copy(
+                        beats = listOf(BeatSpec(), BeatSpec(stagger = Stagger(ms = 100, manual = mapOf("caption" to 400)))),
+                        nodes = slide.nodes + NodeSpec(
+                            id = "group",
+                            frame = FrameSpec(0.0, 0.0, 400.0, 400.0),
+                            stack = ContainerPayload(children = listOf(text("child", "Child"))),
+                            builds = listOf(
+                                Build.Enter(beat = 1, effect = "dissolve", by = DeliveryBy.Child, stagger = Stagger(manual = mapOf("child" to 700))),
+                            ),
+                        ),
+                        transition = TransitionSpec(
+                            type = TransitionType.MagicMove,
+                            text = morphs,
+                            stagger = Stagger(manual = mapOf("title" to 250, "caption" to 300)),
+                        ),
+                    )
+                },
+            )
+        }
+        val (after, newId) = DeckSlideEdits.duplicateSlide(source, "b")
+        val copy = after.slides.single { it.id == newId }
+        // The keys name elements on the next slide, `c`, whose `title` pairs by its match key.
+        val transition = assertNotNull(copy.transition)
+        assertEquals(morphs, transition.text)
+        val delays = transition.stagger!!.manual
+        assertEquals(250, delays["title"], "the next slide's title keeps its delay")
+        assertEquals(300, delays["caption-copy"], "the copy's caption leaves with the same delay")
+        assertEquals(mapOf("caption-copy" to 400), copy.beats[1].stagger!!.manual)
+        assertEquals(mapOf("child-copy" to 700), (copy.nodes.last().builds.single() as Build.Enter).stagger!!.manual)
+        assertEquals(source.slides.single { it.id == "b" }, after.slides.single { it.id == "b" }, "the original does not change")
+    }
 }

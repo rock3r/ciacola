@@ -237,13 +237,14 @@ object DeckSlideEdits {
      * `<id>-copy-2`, …). Every node id the slide names follows them: build `after`, connector ends,
      * loupe targets, particle goal targets and physics body `text` / `node`, the same references
      * inside `change` patches (also on nodes a patch adds as container children), a zoom in's
-     * `via`, and the transition's text morph keys. The slide's loop settings are copied under the
-     * new ids.
+     * `via`, and the manual stagger delays of the build steps, the transition and the builds
+     * delivered `by: child`. The slide's loop settings are copied under the new ids.
      *
      * Some references are kept on purpose. Slide ids (zoom targets, `reprise`) still name the same
-     * slides. A zoom out's `via` names a node on the next slide, not on this one. A reprise copy's
-     * `overrides` patch the hub's nodes by the hub's ids. Magic Move `match` keys are kept, so keyed
-     * nodes still morph with the neighbouring slides; nodes that paired by `id` alone no longer do.
+     * slides. A zoom out's `via` and the keys of the transition's `text` and `elements` name nodes on
+     * the next slide, not on this one. A reprise copy's `overrides` patch the hub's nodes by the
+     * hub's ids. Magic Move `match` keys are kept, so keyed nodes still morph with the neighbouring
+     * slides; nodes that paired by `id` alone no longer do.
      */
     fun duplicateSlide(document: DeckDocument, slideId: String): Pair<DeckDocument, String> {
         val index = document.slides.indexOfFirst { it.id == slideId }
@@ -281,25 +282,17 @@ object DeckSlideEdits {
             return (idMap[node] ?: node) + suffix
         }
         fun copyBuild(build: Build): Build {
-            val moved = build.withAfter(remapAfter(build.after))
+            val moved = build.withAfter(remapAfter(build.after)).remapChildStaggerIds(idMap)
             return if (moved is Build.Change) moved.copy(set = remapIdReferences(moved.set, node = { idMap[it] })) else moved
         }
         fun copyNode(node: NodeSpec): NodeSpec {
-            val particles = node.particles?.let { p ->
-                p.copy(
-                    fields = p.fields.map { f -> f.copy(target = remap(f.target)) },
-                    physics = p.physics?.let { ph ->
-                        ph.copy(bodies = ph.bodies.map { b -> b.copy(text = remap(b.text), node = remap(b.node)) })
-                    },
-                )
-            }
             val copied = node.copy(
                 id = idMap.getValue(node.id),
                 builds = node.builds.map(::copyBuild),
                 connector = node.connector?.let { c -> c.copy(from = remap(c.from)!!, to = remap(c.to)!!) },
                 loupe = node.loupe?.let { l -> l.copy(target = remap(l.target)!!) },
                 mark = node.mark?.let { m -> m.copy(anchor = remap(m.anchor)!!) },
-                particles = particles,
+                particles = node.particles?.remapNodeIds(idMap),
             )
             return copied.withChildren(node.children.map(::copyNode))
         }
@@ -307,9 +300,15 @@ object DeckSlideEdits {
         val copy = source.copy(
             id = newSlideId,
             nodes = source.nodes.map(::copyNode),
+            beats = source.beats.map { beat -> beat.copy(stagger = beat.stagger?.remapNodeIds(idMap)) },
             transition = source.transition?.let { t ->
                 val zoomOut = t.type == TransitionType.Zoom && t.direction == "out"
-                t.copy(via = if (zoomOut) t.via else remap(t.via), text = t.text.mapKeys { (key, _) -> idMap[key] ?: key })
+                // A manual delay names an element that leaves this slide, or one on the next slide. Both
+                // can have the same id, so the copy's element gets the delay and the old key stays.
+                val stagger = t.stagger?.let { s ->
+                    s.copy(manual = s.manual + s.manual.mapNotNull { (key, delay) -> idMap[key]?.let { it to delay } })
+                }
+                t.copy(via = if (zoomOut) t.via else remap(t.via), stagger = stagger)
             },
         )
 

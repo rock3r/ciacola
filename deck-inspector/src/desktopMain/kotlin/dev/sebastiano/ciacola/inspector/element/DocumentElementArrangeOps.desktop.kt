@@ -771,8 +771,12 @@ object DocumentElementArrangeOps {
 
     private fun selectedBounds(controller: DocumentElementInspectorController): Map<String, Rect> {
         val out = LinkedHashMap<String, Rect>()
+        val nodes = controller.activeSlide()?.nodes.orEmpty()
         for (id in presentTargetIds(controller)) {
             if (isFlowChild(controller, id)) continue
+            // A connector's ends place it, and its box is its whole container. A mark sits on its text.
+            val node = DocumentThemeResolver.findNode(nodes, id)
+            if (node?.connector != null || node?.mark != null) continue
             nodeStageBounds(controller, id)?.let { out[id] = it }
         }
         return out

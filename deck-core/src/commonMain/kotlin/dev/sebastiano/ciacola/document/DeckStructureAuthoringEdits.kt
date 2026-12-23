@@ -35,23 +35,51 @@ internal object DeckStructureAuthoringEdits {
         return NodeReferenceReport(nodeId, connectors, loupes, afterOwners)
     }
 
+    /**
+     * Everything that goes when [nodeId] is deleted: its subtree, and the elements that cannot stay
+     * without it. Those are connectors that end on a removed element, loupes that target one and marks
+     * on a removed text. A removed connector or loupe can take others with it, so this repeats until
+     * nothing more goes.
+     */
+    private fun idsRemovedWith(slide: SlideSpec, nodeId: String): Set<String> {
+        val removed = hashSetOf(nodeId)
+        fun isOrphan(n: NodeSpec): Boolean {
+            if (n.connector != null && (n.connector.from in removed || n.connector.to in removed)) return true
+            if (n.loupe != null && n.loupe.target in removed) return true
+            if (n.mark == null || n.mark.anchor !in removed) return false
+            // A change build can move the mark to a text that stays: then the mark stays too.
+            return n.builds.none { b -> b is Build.Change && changedMarkAnchor(b)?.let { it !in removed } == true }
+        }
+        fun visit(nodes: List<NodeSpec>, parentRemoved: Boolean) {
+            for (n in nodes) {
+                val gone = parentRemoved || n.id in removed || isOrphan(n)
+                if (gone) removed += n.id
+                visit(n.children, gone)
+            }
+        }
+        do {
+            val before = removed.size
+            visit(slide.nodes, parentRemoved = false)
+        } while (removed.size != before)
+        return removed
+    }
+
+    /** The text a change build moves a mark to, or `null` when it leaves the anchor alone. */
+    private fun changedMarkAnchor(change: Build.Change): String? =
+        ((change.set["mark"] as? JsonObject)?.get("anchor") as? JsonPrimitive)?.takeIf { it.isString }?.content
+
     fun deleteNode(
         document: DeckDocument,
         slideId: String,
         nodeId: String,
         removeReferences: Boolean,
     ): DeckDocument = DeckStructureEdits.updateSlide(document, slideId) { slide ->
+        val removed = if (removeReferences) idsRemovedWith(slide, nodeId) else setOf(nodeId)
         fun filterTree(nodes: List<NodeSpec>): List<NodeSpec> = nodes.mapNotNull { n ->
-            if (n.id == nodeId) return@mapNotNull null
-            if (removeReferences && n.connector != null && (n.connector.from == nodeId || n.connector.to == nodeId)) {
-                return@mapNotNull null
-            }
-            if (removeReferences && n.loupe != null && n.loupe.target == nodeId) {
-                return@mapNotNull null
-            }
+            if (n.id in removed) return@mapNotNull null
             val cleanedBuilds = if (removeReferences) {
                 n.builds.map { b ->
-                    if (b.after == nodeId || b.after?.startsWith("$nodeId#") == true) b.withAfter(null) else b
+                    if (b.after?.substringBefore('#') in removed) b.withAfter(null) else b
                 }
             } else {
                 n.builds
@@ -393,18 +421,27 @@ internal object DeckStructureAuthoringEdits {
         return node.copy(frame = nextFrame, builds = nextBuilds)
     }
 
+    /**
+     * Fits a pasted [node] to a slide whose last build step is [maxBeat]. Builds on a step the slide
+     * has stay as they are. Later ones move to the last step, but on a slide with one step only
+     * build-ins, clip playback and simulation builds move: the others would change how it starts.
+     */
     private fun clampBuildsToBeatRange(node: NodeSpec, maxBeat: Int): NodeSpec {
         val clampedBuilds = node.builds.mapNotNull { b ->
             val clampedBeat = b.beat.coerceIn(0, maxBeat)
-            if (clampedBeat == 0 && b !is Build.Enter && b !is Build.Playback && b !is Build.Sim) {
-                if (maxBeat > 0) b.withBeat(1).withAfter(null) else null
-            } else if (clampedBeat != b.beat) {
-                b.withBeat(clampedBeat).withAfter(null)
-            } else {
+            if (clampedBeat == b.beat) {
                 b
+            } else if (clampedBeat == 0 && b !is Build.Enter && b !is Build.Playback && b !is Build.Sim) {
+                null
+            } else {
+                b.withBeat(clampedBeat).withAfter(null)
             }
         }
-        return node.copy(builds = clampedBuilds).withChildren(
+        // A track on a step the slide does not have is a load error, which would refuse the whole paste.
+        val specimen = node.specimen?.let { s ->
+            s.copy(tracks = s.tracks.mapValues { (_, track) -> track.copy(beat = track.beat?.coerceIn(0, maxBeat)) })
+        }
+        return node.copy(builds = clampedBuilds, specimen = specimen).withChildren(
             node.children.map { clampBuildsToBeatRange(it, maxBeat) },
         )
     }
@@ -425,15 +462,11 @@ internal object DeckStructureAuthoringEdits {
         }
 
         val cleanedChildren = node.children.mapNotNull { sanitizeClonedBuilds(it, idMap, validExternalIds) }
-        // A change build can move a mark to another text; a copied text takes the copied mark with it.
-        fun remapMarkAnchor(b: Build): Build {
-            if (b !is Build.Change) return b
-            val mark = b.set["mark"] as? JsonObject ?: return b
-            val anchor = (mark["anchor"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return b
-            val mapped = idMap[anchor] ?: return b
-            return b.copy(set = JsonObject(b.set + ("mark" to JsonObject(mark + ("anchor" to JsonPrimitive(mapped))))))
+        val cleanedBuilds = node.builds.map { b ->
+            val linked = b.withAfter(remapAfter(b.after)).remapChildStaggerIds(idMap)
+            // A change build can set a connector end, a mark's text or a particle target on a later step.
+            if (linked is Build.Change) linked.copy(set = DeckSlideEdits.remapIdReferences(linked.set, node = { idMap[it] })) else linked
         }
-        val cleanedBuilds = node.builds.map { b -> remapMarkAnchor(b).withAfter(remapAfter(b.after)) }
         val cleanedLoupe = node.loupe?.let { l ->
             val resolvedTarget = idMap[l.target] ?: l.target
             val childIds = collectAllNodeIds(cleanedChildren)
@@ -456,6 +489,7 @@ internal object DeckStructureAuthoringEdits {
             loupe = cleanedLoupe,
             connector = cleanedConn,
             mark = cleanedMark,
+            particles = node.particles?.remapNodeIds(idMap),
         ).withChildren(cleanedChildren)
     }
 
