@@ -4,6 +4,7 @@ import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.ImagePayload
+import dev.sebastiano.ciacola.document.LoupeGlass
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -68,6 +69,33 @@ class LoupeBitmapLintTest {
         val withBuild = slide(LoupePayload(target = "big.png", mode = "glass", zoom = 2.0), listOf(zoomTo5))
         assertEquals(5.0, DocumentLoupeLint.highestZoom(withBuild.nodes.single()))
         assertEquals(1, lint(withBuild).size)
+    }
+
+    private fun maxZoomTo(beat: Int, value: Double) =
+        Build.Change(beat = beat, set = buildJsonObject { putJsonObject("loupe") { put("maxZoom", value) } })
+
+    @Test
+    fun `a build that raises maxZoom past the image's pixels is flagged`() {
+        // big.png holds up to 4x here.
+        val lens = LoupePayload(target = "big.png", mode = "glass", maxZoom = 3.0)
+        val issue = lint(slide(lens, listOf(maxZoomTo(1, 5.0)))).single()
+        assertTrue("up to 5×" in issue.detail, issue.detail)
+        assertEquals(emptyList(), lint(slide(lens, listOf(maxZoomTo(1, 3.5)))))
+    }
+
+    @Test
+    fun `a zoom that the lens has only while it is hidden is not flagged`() {
+        val lens = LoupePayload(target = "big.png", mode = "glass", maxZoom = 5.0)
+        assertEquals(emptyList(), lint(slide(lens, listOf(maxZoomTo(1, 3.0), Build.Enter(beat = 1, effect = LoupeGlass.EMERGE)))))
+    }
+
+    @Test
+    fun `a zoom that the lens has for only part of a beat is flagged`() {
+        val raisedThenGone = listOf(maxZoomTo(1, 5.0), Build.Exit(beat = 1, effect = LoupeGlass.MELT))
+        assertEquals(1, lint(slide(LoupePayload(target = "big.png", mode = "glass", maxZoom = 3.0), raisedThenGone)).size)
+
+        val shownThenLowered = listOf(Build.Enter(beat = 1, effect = LoupeGlass.EMERGE), maxZoomTo(1, 3.0))
+        assertEquals(1, lint(slide(LoupePayload(target = "big.png", mode = "glass", maxZoom = 5.0), shownThenLowered)).size)
     }
 
     @Test
