@@ -328,7 +328,9 @@ second. A Gradle call takes about four seconds even when the Gradle daemon is al
 - In options that take a path, a leading `~` is your home folder, also as `--out=~/stills`, which
   the shell may not expand.
 - An option that the command does not use is an error, for example `--fps` with `render-slides`.
-  The message names the option and lists the ones the command takes.
+  The message names the option and lists the ones the command takes. A `lint` option without the
+  one it needs is an error too: `--fps`, `--size`, `--frame-budget-ms` and `--playback-backend` need
+  `--playback-check`, and `--style-guide` needs `--visual-critique`.
 - `./gradlew :deck:<task>` still works. It is the same code.
 - When Ciacola runs with the same deck open, was built from the same code and has the same
   settings, three commands run inside the app:
