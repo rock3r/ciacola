@@ -145,7 +145,7 @@ object DeckSlideEdits {
      * - a zoom node's `target`, in the node's own payload, inside a `change` build's `set` patch
      *   (also on nested nodes and on nodes a patch adds as container children), and inside a
      *   reprise's `overrides` patches: each shows the slide that took its place;
-     * - the `slideId/…` keys of `loopPeriodsMs` and `loopConfigs`: removed.
+     * - the slide's own keys in `loopPeriodsMs` and `loopConfigs` (see [isLoopKeyOf]): removed.
      *
      * Two references depend on slide order rather than naming the slide, and are reported, not
      * changed: a Magic Move from the previous slide, and a zoom out from the previous slide (its
@@ -208,8 +208,7 @@ object DeckSlideEdits {
             base.copy(nodes = base.nodes.map(::retarget), overrides = overrides)
         }
 
-        val prefix = "$slideId/"
-        val removedKeys = (document.loopPeriodsMs.keys + document.loopConfigs.keys).filter { it.startsWith(prefix) }.distinct()
+        val removedKeys = (document.loopPeriodsMs.keys + document.loopConfigs.keys).filter { isLoopKeyOf(slideId, it) }
 
         val relinked = if (!deleted.skipped) {
             val previous = document.slides.take(index).lastOrNull { !it.skipped }
@@ -230,8 +229,8 @@ object DeckSlideEdits {
 
         val updated = document.copy(
             slides = remaining,
-            loopPeriodsMs = document.loopPeriodsMs.filterKeys { !it.startsWith(prefix) },
-            loopConfigs = document.loopConfigs.filterKeys { !it.startsWith(prefix) },
+            loopPeriodsMs = document.loopPeriodsMs - removedKeys,
+            loopConfigs = document.loopConfigs - removedKeys,
         )
         return updated to SlideDeleteReport(
             slideId = slideId,
@@ -327,7 +326,7 @@ object DeckSlideEdits {
         )
 
         fun copiedLoopKey(key: String): String? {
-            if (!key.startsWith("$slideId/")) return null
+            if (!isLoopKeyOf(slideId, key)) return null
             val rest = key.removePrefix("$slideId/")
             val nodeId = rest.substringBefore('/')
             val tail = rest.substring(nodeId.length)
@@ -339,6 +338,13 @@ object DeckSlideEdits {
         val slides = document.slides.toMutableList().apply { add(index + 1, copy) }
         return document.copy(slides = slides, loopPeriodsMs = loopPeriods, loopConfigs = loopConfigs) to newSlideId
     }
+
+    /**
+     * Whether [key] is a loop of an element on [slideId], `slide/element/name`. A key with two parts,
+     * `specimen/name`, is a loop that all slides share, and a slide can have the name of a specimen.
+     */
+    private fun isLoopKeyOf(slideId: String, key: String): Boolean =
+        key.startsWith("$slideId/") && '/' in key.removePrefix("$slideId/")
 
     /**
      * [json] (a node, or a `change` build's or a reprise override's merge patch on one) with the ids
