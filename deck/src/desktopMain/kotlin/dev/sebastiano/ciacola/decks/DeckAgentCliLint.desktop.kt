@@ -197,7 +197,8 @@ internal object DeckAgentCliLint {
 
         val playbackProfile: PlaybackProfileResult? = if (request.playbackCheck) {
             runCatching {
-                val activeThemeForPlayback = themeNames.firstOrNull() ?: DocumentThemeResolver.resolveActiveThemeName(doc)
+                // Without --theme, `themeNames` holds every theme in file order: measure the one the deck opens in.
+                val activeThemeForPlayback = request.theme?.let { themeNames.first() } ?: DocumentThemeResolver.resolveActiveThemeName(doc)
                 DeckPlaybackPerformanceCli.profileDeckPlayback(
                     entry = resolved.entry,
                     source = resolved.source,
