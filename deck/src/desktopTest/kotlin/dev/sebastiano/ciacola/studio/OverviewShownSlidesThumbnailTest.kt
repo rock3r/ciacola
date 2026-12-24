@@ -12,6 +12,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.ScenePreview
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
@@ -21,6 +22,7 @@ import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** An Overview thumbnail draws the other slides its slide shows: zoom targets and a reprise's hub. */
@@ -76,5 +78,13 @@ class OverviewShownSlidesThumbnailTest {
     fun `a reprise's thumbnail shows its hub`() {
         val share = redShareOfFirstThumbnail(listOf(SlideSpec(id = "back", title = "Back", reprise = "red"), red))
         assertTrue(share > 0.9f, "expected the hub's red background over the thumbnail, got $share")
+    }
+
+    @Test
+    fun `a reprise has one step in the Overview, as on stage`() {
+        val steps = listOf(BeatSpec(), BeatSpec())
+        val slides = listOf(red.copy(beats = steps), SlideSpec(id = "back", reprise = "red", beats = steps))
+        val overview = buildPerThumbnailOverviewStoryboard(DeckDocument(id = "steps", slides = slides), DocumentRenderConfig())
+        assertEquals(listOf(Storyboard.Index(0, 0), Storyboard.Index(0, 1), Storyboard.Index(1, 0)), overview.indices.toList())
     }
 }

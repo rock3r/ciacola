@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.window.MenuBarScope
 import androidx.compose.ui.window.MenuScope
 import dev.sebastiano.ciacola.core.logging.CiacolaLogging
+import dev.sebastiano.ciacola.timeline.canAddBuildStep
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioCommandGate
@@ -179,7 +180,8 @@ private fun MenuScope.EditItems(workspace: StudioWorkspaceController) {
     CommandItem(
         workspace,
         StudioActions.AddBuildStep,
-        enabled = workspace.mode == StudioMode.Edit && !workspace.store.isReadOnly,
+        enabled = workspace.mode == StudioMode.Edit &&
+            workspace.timelineController.run { currentPresentedSlideId?.let(::canAddBuildStep) == true },
         withShortcut = withShortcut,
         onClick = { workspace.addBuildStep() },
     )

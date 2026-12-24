@@ -17,6 +17,7 @@ import javax.swing.JMenu
 import javax.swing.JMenuBar
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
@@ -97,6 +98,16 @@ class StudioMenuBarTest {
         assertEquals(listOf("show"), labels("Show"))
         assertEquals(listOf("timeline", "tabs"), labels("Window"))
         assertEquals(listOf("Keyboard Shortcuts…", "Show Log File"), labels("Help"))
+
+        fun addBuildStep() = menus.single { it.text == "Edit" }.let { edit -> (0 until edit.itemCount).mapNotNull { edit.getItem(it) } }
+            .single { it.text == "Add Build Step" }
+        assertTrue(addBuildStep().isEnabled)
+        val toReturnSlide = store.edit { doc ->
+            doc.copy(slides = listOf(doc.slides[0].copy(nodes = emptyList(), reprise = doc.slides[1].id)) + doc.slides.drop(1))
+        }
+        assertTrue(toReturnSlide)
+        waitForIdle()
+        assertFalse(addBuildStep().isEnabled, "The stage always shows one step of a return slide")
     }
 
     private fun JMenu.allLabels(): List<String> = (0 until itemCount).mapNotNull { getItem(it) }.flatMap { item ->

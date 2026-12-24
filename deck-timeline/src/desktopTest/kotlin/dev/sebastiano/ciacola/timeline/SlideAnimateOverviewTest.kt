@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -55,6 +56,7 @@ class SlideAnimateOverviewTest {
                     text("c", Build.Enter(beat = 1, effect = "dissolve")),
                 ),
             ),
+            SlideSpec(id = "return", reprise = "built", beats = listOf(BeatSpec(), BeatSpec())),
         ),
     )
 
@@ -86,13 +88,20 @@ class SlideAnimateOverviewTest {
     }
 
     @Test
-    fun `build steps list their animations and select the step, and the last slide has no transition`() = runComposeUiTest {
+    fun `build steps list their animations and select the step`() = runComposeUiTest {
         val controller = show("built", 1)
         onNodeWithTag("ciacola-animate-slide-step-1", useUnmergedTree = true).assertIsDisplayed()
-        onNodeWithTag("ciacola-animate-slide-no-transition", useUnmergedTree = true).assertIsDisplayed()
         onNodeWithTag("ciacola-animate-slide-step-2", useUnmergedTree = true).performClick()
         waitForIdle()
         assertEquals(DocumentTimelineSelection.BeatHeader("built", 2), controller.selection)
+    }
+
+    @Test
+    fun `a return slide has no build steps and takes none, and the last slide has no transition`() = runComposeUiTest {
+        show("return", 2)
+        onNodeWithTag("ciacola-animate-slide-no-steps", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("ciacola-animate-slide-add-step").assertIsNotEnabled()
+        onNodeWithTag("ciacola-animate-slide-no-transition", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

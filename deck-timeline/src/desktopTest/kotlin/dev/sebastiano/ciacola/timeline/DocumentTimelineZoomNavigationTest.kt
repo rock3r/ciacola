@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.timeline
 
+import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
 import dev.sebastiano.ciacola.document.DeckDocumentStore
@@ -11,6 +12,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.ZoomPayload
+import dev.sebastiano.ciacola.ui.CiacolaContextMenuEntry
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -137,5 +139,24 @@ class DocumentTimelineZoomNavigationTest {
         assertFalse(ZoomNavigationEdits.returnsToHub(repriseSkipped, "hub"))
         val back = ZoomNavigationEdits.setReturnToHub(repriseSkipped, "hub", on = true)
         assertEquals(on.slides, back.slides, "the skipped reprise plays again rather than being doubled")
+    }
+
+    @Test
+    fun `a return slide has the one step the stage shows, takes no more, and keeps the ones in the file`() {
+        val written = listOf(BeatSpec(notes = "First"), BeatSpec(notes = "Never on stage"))
+        val on = ZoomNavigationEdits.setReturnToHub(deck(), "hub", on = true)
+        val doc = on.copy(slides = on.slides.map { if (it.id == "hub-return") it.copy(beats = written) else it })
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentTimelineController(store = store)
+
+        val steps = controller.snapshot.snapshot.stateSpans.filter { it.isHold }.groupBy({ it.sceneIndex }, { it.frameIndex })
+        assertEquals(List(5) { listOf(0) }, steps.toSortedMap().values.toList())
+
+        fun addAfter(slideId: String) = beatTickMenuEntries(controller, slideId, beatIndex = 0)
+            .filterIsInstance<CiacolaContextMenuEntry.Action>().single { it.label == "Add Build Step After" }
+        assertTrue(addAfter("hub").enabled)
+        assertFalse(addAfter("hub-return").enabled)
+        assertFalse(controller.insertBeat("hub-return", 1))
+        assertEquals(written, store.document.slides.first { it.id == "hub-return" }.beats)
     }
 }

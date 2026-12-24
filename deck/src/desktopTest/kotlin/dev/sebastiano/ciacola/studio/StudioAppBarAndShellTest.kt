@@ -41,7 +41,11 @@ import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.bnorm.storyboard.easel.LocalPresentingFullscreen
 import dev.sebastiano.ciacola.createLoadedTestDeckStore
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
+import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorUi
@@ -87,6 +91,22 @@ class StudioAppBarAndShellTest {
         assertEquals("Slide 4 of 9", formatStudioBreadcrumb(3, 9, "  ", 0, 1))
         assertEquals("Slide 1 of 1 · Build 2 of 3", formatStudioBreadcrumb(0, 1, null, 1, 3))
         assertEquals("52 · 270", formatIssuesBadge(52, 270))
+    }
+
+    @Test
+    fun `the breadcrumb shows no build step on a return slide, which has one on stage`() {
+        val steps = listOf(BeatSpec(), BeatSpec())
+        val doc = DeckDocument(
+            id = "return",
+            slides = listOf(
+                SlideSpec(id = "hub", title = "Agenda", beats = steps),
+                SlideSpec(id = "return", title = "Agenda again", reprise = "hub", beats = steps),
+            ),
+        )
+        assertEquals(
+            listOf("Slide 1 of 2 · \u201CAgenda\u201D · Build 1 of 2", "Slide 2 of 2 · \u201CAgenda again\u201D"),
+            listOf(0, 1).map { formatStudioBreadcrumb(doc, it, 0, DeckSpecimenRegistry.Empty) },
+        )
     }
 
     @Test
