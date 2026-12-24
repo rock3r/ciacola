@@ -187,6 +187,8 @@ internal fun AnchoredCommentComposerPopup(
     val convIdState = rememberTextFieldState(initialText = store.effectiveConversationId())
     var submitting by remember(pending) { mutableStateOf(false) }
     var validationError by remember(pending) { mutableStateOf<String?>(null) }
+    // The message is about the text at the last send, so it goes away when the author edits it.
+    LaunchedEffect(noteState.text.toString(), convIdState.text.toString()) { validationError = null }
     val noteFocusRequester = remember(pending) { FocusRequester() }
     // Tab from the note goes to the next control in the popup (#513). The popup is its own window, so
     // the composer names that control: the focus manager it gets belongs to the window under it.

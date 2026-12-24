@@ -11,6 +11,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -66,10 +68,10 @@ class ReviewCommentPlacementTest {
     )
 
     @Composable
-    private fun ReviewedDeck(store: ReviewCommentStore, slideIds: List<String>) {
+    private fun ReviewedDeck(store: ReviewCommentStore, slideIds: List<String>, steps: Int = 1) {
         scope = rememberCoroutineScope()
-        val board = remember(store, slideIds) {
-            Storyboard.build(title = "Placement") { slideIds.forEach { _ -> scene(frames = listOf(0)) {} } }
+        val board = remember(store, slideIds, steps) {
+            Storyboard.build(title = "Placement") { slideIds.forEach { _ -> scene(frames = List(steps) { it }) {} } }
         }
         animatic = rememberAnimatic(storyboard = { board })
         window = rememberSlideReviewWindow(
@@ -140,6 +142,50 @@ class ReviewCommentPlacementTest {
         waitUntil(timeoutMillis = 5_000) { animatic.targetIndex == Storyboard.Index(1, 0) }
         waitForIdle()
         assertEquals(listOf("rc-1"), commentsOnStage())
+    }
+
+    @Test
+    fun aCommentOnARemovedStepBelongsToTheLastStepOfItsSlide() = runComposeUiTest {
+        val store = openStore("talk")
+        runBlocking {
+            // Written on the third step, before the slide was cut down to two.
+            store.submitComment(comment("rc-1", slideId = "end").copy(frameIndex = 2, frameCount = 3), dispatchImmediate = false)
+        }
+        setContent { ReviewedDeck(store, listOf("intro", "end"), steps = 2) }
+        waitForIdle()
+
+        assertEquals(Storyboard.Index(1, 1), window.stageIndexOf(store.comments.single()))
+        onNodeWithTag("ciacola-review-card-rc-1").performClick()
+        waitUntil(timeoutMillis = 5_000) { animatic.targetIndex == Storyboard.Index(1, 1) }
+        waitForIdle()
+        assertEquals(listOf("rc-1"), commentsOnStage())
+    }
+
+    @Test
+    fun theComposerErrorGoesAwayWhenTheAuthorTypesWhatWasMissing() = runComposeUiTest {
+        // A push command, so that the composer shows Send. The test never sends anything to it.
+        val command = root.resolve("fake-agentapi.sh").toFile().apply {
+            writeText("#!/bin/sh\nexit 0\n")
+            setExecutable(true)
+        }
+        val store = openStore("talk", env = mapOf("CIACOLA_AGENTAPI_BIN" to command.absolutePath))
+        setContent { ReviewedDeck(store, listOf("intro")) }
+        waitForIdle()
+        runOnIdle { openComposer() }
+        waitUntil(timeoutMillis = 10_000) {
+            onAllNodesWithTag("ciacola-review-send-button").fetchSemanticsNodes().isNotEmpty()
+        }
+        onNodeWithTag("ciacola-review-note-input").performTextInput("placeholder")
+        waitForIdle()
+        onNodeWithTag("ciacola-review-send-button").performClick()
+        waitForIdle()
+        val error = hasText("Enter the agent's conversation ID", substring = true)
+        assertEquals(1, onAllNodes(error).fetchSemanticsNodes().size, "Send asks for the missing ID")
+
+        onNodeWithTag("ciacola-review-conv-id-input").performTextInput("conv-1")
+        waitForIdle()
+
+        assertEquals(0, onAllNodes(error).fetchSemanticsNodes().size, "the ID is there now")
     }
 
     @Test
