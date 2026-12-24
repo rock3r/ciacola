@@ -321,8 +321,11 @@ internal fun RenderStaticOverlaySubtree(
             val containerMod = effectiveMod
                 .let { if (container.clip) it.loupeClipBoundary().clipToBounds() else it }
                 .applyDocumentSurfaceChrome(container.surface, ctx.colorResolver, density)
-            val visibleChildren = node.children.filter {
-                it.kind == NodeKind.Loupe || if (isFromSide) JsonMergePatch.isNodePresentAtBeat(it, restingBeat) else JsonMergePatch.isNodePresentAtStart(it)
+            val absentIds = remember(node, restingBeat, isFromSide) {
+                node.children.filterNot {
+                    it.kind == NodeKind.Loupe ||
+                        if (isFromSide) JsonMergePatch.isNodePresentAtBeat(it, restingBeat) else JsonMergePatch.isNodePresentAtStart(it)
+                }.mapTo(HashSet()) { it.id }
             }
             val rawChildrenById = remember(rawNode) { rawNode.children.associateBy { it.id } }
             Box(modifier = containerMod, propagateMinConstraints = true) {
@@ -346,12 +349,14 @@ internal fun RenderStaticOverlaySubtree(
                             horizontalArrangement = parseHorizontalArrangement(container.justify, gapDp),
                             verticalAlignment = parseVerticalAlignment(container.alignItems),
                         ) {
-                            for (child in visibleChildren) {
+                            for (child in node.children) {
                                 key(child.id) {
                                     val w = child.weight
                                     val hasWeight = w != null && w > 0.0
                                     val wMod = if (hasWeight) Modifier.weight(w!!.toFloat()) else Modifier
-                                    RenderStaticOverlaySubtree(
+                                    if (child.id in absentIds) {
+                                        AbsentFlowChildSlot(child, slide, ctx, wMod, weightedWidth = hasWeight)
+                                    } else RenderStaticOverlaySubtree(
                                         node = child,
                                         rawNode = rawChildrenById[child.id] ?: child,
                                         slide = slide,
@@ -381,12 +386,14 @@ internal fun RenderStaticOverlaySubtree(
                             verticalArrangement = parseVerticalArrangement(container.justify, gapDp),
                             horizontalAlignment = parseHorizontalAlignment(container.alignItems),
                         ) {
-                            for (child in visibleChildren) {
+                            for (child in node.children) {
                                 key(child.id) {
                                     val w = child.weight
                                     val hasWeight = w != null && w > 0.0
                                     val wMod = if (hasWeight) Modifier.weight(w!!.toFloat()) else Modifier
-                                    RenderStaticOverlaySubtree(
+                                    if (child.id in absentIds) {
+                                        AbsentFlowChildSlot(child, slide, ctx, wMod, weightedHeight = hasWeight)
+                                    } else RenderStaticOverlaySubtree(
                                         node = child,
                                         rawNode = rawChildrenById[child.id] ?: child,
                                         slide = slide,
@@ -581,6 +588,30 @@ private fun StaticOverlayStackChildren(
             }
         }
     }
+}
+
+/**
+ * The empty place of a row or column child that is not on its slide at this step. The slide keeps that
+ * place, so the overlay keeps it too, and the other children stay where the slide draws them.
+ */
+@Composable
+private fun AbsentFlowChildSlot(
+    node: NodeSpec,
+    slide: SlideSpec,
+    ctx: DocumentNodeRenderContext,
+    modifier: Modifier,
+    weightedWidth: Boolean = false,
+    weightedHeight: Boolean = false,
+) {
+    val density = LocalDensity.current
+    val measured = ctx.lookaheadStore?.get(slide.id, node.id)
+    val width = if (weightedWidth) null else node.frame?.w ?: measured?.widthPx?.toDouble()
+    val height = if (weightedHeight) null else node.layoutFrameHeight ?: measured?.heightPx?.toDouble()
+    Box(
+        modifier
+            .let { if (width != null) it.requiredWidth(width.toStageDp(density)) else it }
+            .let { if (height != null) it.requiredHeight(height.toStageDp(density)) else it },
+    )
 }
 
 private fun staticOverlayNodeModifier(
