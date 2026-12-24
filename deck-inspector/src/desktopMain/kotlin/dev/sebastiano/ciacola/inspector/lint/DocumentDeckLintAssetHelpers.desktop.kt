@@ -55,7 +55,7 @@ internal object DocumentDeckLintAssets {
                 ?: (other.node.stack?.surface?.fill as? Fill.Image)?.image?.src
                 ?: (other.node.row?.surface?.fill as? Fill.Image)?.image?.src
                 ?: (other.node.column?.surface?.fill as? Fill.Image)?.image?.src
-            if (imgSrc != null && rectsIntersectStrictly(other.bounds.drawnBounds(other.node), entry.bounds.drawnBounds(entry.node)) && assetMissing(imgSrc)) {
+            if (imgSrc != null && rectsIntersectStrictly(other.drawnBounds(), entry.drawnBounds()) && assetMissing(imgSrc)) {
                 return "Missing overlapping image asset '$imgSrc' on '${other.node.id}'"
             }
         }

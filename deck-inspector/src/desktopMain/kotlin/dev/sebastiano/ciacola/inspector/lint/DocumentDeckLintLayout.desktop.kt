@@ -43,6 +43,8 @@ internal data class LaidOutNode(
     val surfaceOpaqueFill: Color?,
     val hasNonSolidSurfaceOrFill: Boolean,
     val hasApproximateFlowLayout: Boolean = false,
+    /** The containers around this node that scale or turn it, outermost first. */
+    val containers: List<TransformedContainer> = emptyList(),
 )
 
 /** A color of drawn text, the highlight behind it if it has one, and the indices of the runs that use both. */
@@ -111,6 +113,7 @@ internal object DocumentDeckLintLayout {
             inheritedSolidChain: Boolean,
             inheritedApproxFlow: Boolean = false,
             assignedRect: Rect? = null,
+            containers: List<TransformedContainer> = emptyList(),
         ) {
             if (!isNodePresentAtBeat(rawNode, beat)) return
             val resolved = JsonMergePatch.resolveNodeAtBeat(rawNode, beat)
@@ -142,9 +145,11 @@ internal object DocumentDeckLintLayout {
                 surfaceOpaqueFill = surfaceColor,
                 hasNonSolidSurfaceOrFill = surfaceNonSolid,
                 hasApproximateFlowLayout = inheritedApproxFlow,
+                containers = containers,
             )
 
             val childAncestors = ancestorIds + resolved.id
+            val childContainers = containers.plusTransformOf(resolved, bounds)
             when {
                 resolved.stack != null -> {
                     val contentRect = insetRect(bounds, resolved.stack!!.padding, resolved.stack!!.surface?.padding)
@@ -158,6 +163,7 @@ internal object DocumentDeckLintLayout {
                             inheritedBg = effectiveBgForChildren,
                             inheritedSolidChain = thisSolidChain,
                             inheritedApproxFlow = inheritedApproxFlow,
+                            containers = childContainers,
                         )
                     }
                 }
@@ -181,6 +187,7 @@ internal object DocumentDeckLintLayout {
                             inheritedSolidChain = thisSolidChain,
                             inheritedApproxFlow = inheritedApproxFlow || hasApproxCodeChild,
                             assignedRect = childRect,
+                            containers = childContainers,
                         )
                     }
                 }
@@ -204,6 +211,7 @@ internal object DocumentDeckLintLayout {
                             inheritedSolidChain = thisSolidChain,
                             inheritedApproxFlow = inheritedApproxFlow || hasApproxCodeChild,
                             assignedRect = childRect,
+                            containers = childContainers,
                         )
                     }
                 }
@@ -220,6 +228,7 @@ internal object DocumentDeckLintLayout {
                             inheritedBg = null,
                             inheritedSolidChain = false,
                             inheritedApproxFlow = inheritedApproxFlow,
+                            containers = childContainers,
                         )
                     }
                 }
@@ -347,13 +356,13 @@ internal object DocumentDeckLintLayout {
         // earlier non-ancestor node (or any earlier unframed code node with estimated bounds)
         // disqualifies the fast path.
         if (entry.surfaceOpaqueFill == null) {
-            val drawnBounds = entry.bounds.drawnBounds(entry.node)
+            val drawnBounds = entry.drawnBounds()
             for (other in allNodes) {
                 if (other.paintOrder >= entry.paintOrder) break
                 if (other.node.id in entry.ancestorIds) continue
                 val otherIsUnframedCode = other.node.kind == NodeKind.Code &&
                     (other.node.frame?.w == null || other.node.frame?.h == null)
-                if (otherIsUnframedCode || rectsIntersectStrictly(other.bounds.drawnBounds(other.node), drawnBounds)) {
+                if (otherIsUnframedCode || rectsIntersectStrictly(other.drawnBounds(), drawnBounds)) {
                     return StaticContrastDecision.RequiresPixelRender(
                         reason = if (otherIsUnframedCode) {
                             "Preceded by unframed code node '${other.node.id}' with estimated bounds"
@@ -536,6 +545,7 @@ internal object DocumentDeckLintLayout {
                     n.stack?.surface?.let { sb.append(",stSurf=").append(resolveSurfaceCanonical(it, palette, themeSpec)) }
                     n.row?.surface?.let { sb.append(",rSurf=").append(resolveSurfaceCanonical(it, palette, themeSpec)) }
                     n.column?.surface?.let { sb.append(",cSurf=").append(resolveSurfaceCanonical(it, palette, themeSpec)) }
+                    if (drawsOtherThemeValues(n)) sb.append(",theme=").append(themeSpec)
                     sb.append(';')
                     if (n.children.isNotEmpty()) appendNodes(n.children)
                 }
@@ -547,6 +557,17 @@ internal object DocumentDeckLintLayout {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(sb.toString().toByteArray(StandardCharsets.UTF_8))
         return digest.joinToString(separator = "") { b -> "%02x".format(b) }
+    }
+
+    /**
+     * Whether [node] can draw theme colors or fonts that [computeResolvedSlideStyleHash] does not resolve one
+     * by one, such as the series colors of a chart or the default fills of a table. Such a slide counts as the
+     * same in two themes only when the themes themselves are the same.
+     */
+    private fun drawsOtherThemeValues(node: NodeSpec): Boolean = when (node.kind) {
+        null, NodeKind.Text, NodeKind.Shape, NodeKind.Stack, NodeKind.Row, NodeKind.Column -> false
+        NodeKind.Image -> node.image?.tint != null
+        else -> true
     }
 
     /** The stage's own rule, so a node that leaves and enters again is checked again. */
