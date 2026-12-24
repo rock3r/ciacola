@@ -173,6 +173,17 @@ data class MatchedPair(
 data class CrossSlideMatchResult(
     val pairs: List<MatchedPair>,
     val lintIssues: List<DocumentIssue>,
+    /** One entry for each of [lintIssues], in the same order: the nodes it is about. */
+    val lintNodes: List<CrossSlideIssueNodes> = emptyList(),
+)
+
+/** The two nodes that a cross-slide lint issue is about. At least one of them causes it. */
+@Immutable
+data class CrossSlideIssueNodes(
+    val fromNodeId: String,
+    val toNodeId: String,
+    /** True when the node on the first slide causes the issue; the one on the second slide can cause it too. */
+    val causedByFrom: Boolean,
 )
 
 /**
@@ -320,6 +331,7 @@ object CrossSlideGeometry {
 
         val pairs = mutableListOf<MatchedPair>()
         val lintIssues = mutableListOf<DocumentIssue>()
+        val lintNodes = mutableListOf<CrossSlideIssueNodes>()
         val matchedIds = hashSetOf<String>()
         // Source nodes by pairing key; the first in document order wins a duplicated key.
         val fromIdByKey = LinkedHashMap<String, String>()
@@ -351,13 +363,14 @@ object CrossSlideGeometry {
 
                     if (canPair(fromNode, toNode) && !crossesLoupeBoundary) {
                         val addr = "${fromSlide.id}->${toSlide.id}/$id"
+                        val fromSizeOk = satisfiesSpecimenSizeRule(fromNode, fromEntry.parentNode, beat = fromBeat, isStartEndpoint = false)
                         when {
                             // Code and connector nodes stay on the scene cross-fade path;
                             // connectors resolve live moving endpoint anchors from the shared anchor registry.
                             fromKind == NodeKind.Code || fromKind == NodeKind.Connector -> Unit
 
                             // Specimens and containers holding specimens require deterministic sizes at each endpoint.
-                            !satisfiesSpecimenSizeRule(fromNode, fromEntry.parentNode, beat = fromBeat, isStartEndpoint = false) ||
+                            !fromSizeOk ||
                                 !satisfiesSpecimenSizeRule(toNode, toEntry.parentNode, beat = 0, isStartEndpoint = true) -> {
                                 lintIssues += DocumentIssue(
                                     severity = IssueSeverity.LintWarning,
@@ -365,6 +378,7 @@ object CrossSlideGeometry {
                                     address = addr,
                                     message = "Matched specimen (or container holding a specimen) '$id' lacks deterministic size (explicit w/h, or weight+cross-size in row/column) at one or both endpoints; it will cross-fade instead of travelling.",
                                 )
+                                lintNodes += CrossSlideIssueNodes(fromId!!, id, causedByFrom = !fromSizeOk)
                             }
 
                             else -> {
@@ -409,6 +423,7 @@ object CrossSlideGeometry {
                                         address = addr,
                                         message = "Node '$id' has a sheared endpoint transform (e.g. rotated child of a non-uniformly scaled parent); it will cross-fade instead of travelling.",
                                     )
+                                    lintNodes += CrossSlideIssueNodes(fromId!!, id, causedByFrom = dFrom == null)
                                 } else {
                                     pairs += MatchedPair(
                                         nodeId = id,
@@ -447,7 +462,7 @@ object CrossSlideGeometry {
         }
 
         walkTarget(toSlide.nodes, ancestorMatched = false, underUnmatchedLoupe = false)
-        return CrossSlideMatchResult(pairs = pairs, lintIssues = lintIssues)
+        return CrossSlideMatchResult(pairs = pairs, lintIssues = lintIssues, lintNodes = lintNodes)
     }
 
     /**
