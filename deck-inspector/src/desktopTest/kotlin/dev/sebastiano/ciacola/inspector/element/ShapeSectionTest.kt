@@ -374,6 +374,36 @@ class ShapeSectionTest {
     }
 
     @Test
+    fun clearingAStrokeWhoseWidthALaterBuildChangesIsAccepted() = runComposeUiTest {
+        val widthOnBuild1 = Build.Change(
+            beat = 1,
+            set = buildJsonObject { put("shape", buildJsonObject { put("stroke", buildJsonObject { put("width", 9.0) }) }) },
+        )
+        val (store, c) = lineWithBuilds(
+            ShapePayload(geometry = ShapeGeometry.Rect, fill = Fill.Solid("accent"), stroke = StrokeSpec(color = "#FF0000", width = 3.0)),
+            listOf(widthOnBuild1, strokeChange(2, "#0000FF", 8.0)),
+        )
+        c.selectLocation("s1", 0)
+        c.selectNode("line")
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-shape-stroke-token-dropdown", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-shape-stroke-clear", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(emptyList(), store.lastRejectedEditErrors, "the edit is accepted")
+        assertEquals(null, store.strokeAt("line", 0))
+        assertEquals(null, store.strokeAt("line", 1), "a width alone is no stroke")
+        assertEquals(StrokeSpec(color = "#0000FF", width = 8.0), store.strokeAt("line", 2), "build 2 has its own colour")
+        store.undo()
+        assertEquals(StrokeSpec(color = "#FF0000", width = 9.0), store.strokeAt("line", 1), "one undo step")
+    }
+
+    @Test
     fun aStrokeEditOnAllBuildsAddsNoStrokeToALaterBuildThatDrawsNone() {
         // A filled rectangle without a stroke is a line on build 1 and a rectangle again on build 2.
         fun geometryChange(beat: Int, key: String) = Build.Change(
