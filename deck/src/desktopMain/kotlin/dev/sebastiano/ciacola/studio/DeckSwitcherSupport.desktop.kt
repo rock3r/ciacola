@@ -42,12 +42,15 @@ import dev.bnorm.storyboard.easel.EaselWindow
 import dev.bnorm.storyboard.easel.LocalOverviewOpen
 import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
+import dev.sebastiano.ciacola.cachedEntries
 import dev.sebastiano.ciacola.core.paths.CiacolaAppPaths
 import dev.sebastiano.ciacola.core.paths.storyboardStateDir
+import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.StudioSessionStore
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
 import dev.sebastiano.ciacola.isSameDeckTarget
+import dev.sebastiano.ciacola.listChosenDeck
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.sanitizeDeckId
@@ -116,25 +119,44 @@ fun storyboardDirForDeck(rootStoryboardDir: Path, deckId: String): Path {
 }
 
 /**
- * Resolves the initial active deck id: `-Dciacola.deck=<id>` takes precedence over
- * [StudioSessionStore]'s `activeDeckId`, falling back to the first entry in [entries].
+ * Resolves the initial active deck: `-Dciacola.deck=<id>` takes precedence over the deck that
+ * [StudioSessionStore] remembers, falling back to the first entry in [entries].
+ *
+ * A remembered file outside the catalog is the answer also when it is gone or damaged. Studio then
+ * says that it could not open the file. It never opens a catalog deck with the same id in its place.
+ * The file is added to [opened], the decks that the deck list shows after [entries].
  */
-fun resolveInitialDeckId(
+fun resolveInitialDeck(
     rootStoryboardDir: Path,
     systemPropertyOverride: String? = System.getProperty(ACTIVE_DECK_SYSTEM_PROPERTY),
     entries: List<DeckEntry> = DeckCatalog.entries,
-): String {
+    opened: MutableList<DeckEntry> = mutableListOf(),
+    decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
+): DeckEntry {
     val overrideEntry = systemPropertyOverride?.trim()?.takeIf { it.isNotEmpty() }
         ?.let { DeckCatalog.byIdOrNull(it, entries) }
-    if (overrideEntry != null) return overrideEntry.id
-    val persisted = studioSessionStore(rootStoryboardDir).load().activeDeckId
-    return DeckCatalog.byId(persisted, entries).id
+    if (overrideEntry != null) return overrideEntry
+    val session = studioSessionStore(rootStoryboardDir).load()
+    val file = session.activeDeckFile?.takeIf { it.isNotBlank() }?.let { runCatching { Path.of(it) }.getOrNull() }
+    val external = file?.let { externalDeckEntryFor(it, entries, rememberedId = session.activeDeckId) }
+        ?: return DeckCatalog.byId(session.activeDeckId, entries)
+    // No deck is open yet. With the file itself as the open one, a file that is in the catalog by now
+    // opens as the catalog deck, and any other file as itself.
+    return listChosenDeck(external, open = external, entries, opened, decksDirProperty)
 }
 
-/** Persists the active deck id to `session.json` via [StudioSessionStore]. */
-fun persistActiveDeckId(rootStoryboardDir: Path, deckId: String) {
+/**
+ * Persists [deck] as the active deck to `session.json` via [StudioSessionStore]: its id, and its file
+ * when the deck is not in [catalog].
+ */
+fun persistActiveDeck(
+    rootStoryboardDir: Path,
+    deck: DeckEntry,
+    catalog: List<DeckEntry> = DeckCatalog.cachedEntries(),
+) {
+    val file = deck.externalFilePath.takeUnless { catalog.any { isSameDeckTarget(it, deck) } }
     runCatching {
-        studioSessionStore(rootStoryboardDir).update { it.copy(activeDeckId = deckId) }
+        studioSessionStore(rootStoryboardDir).update { it.copy(activeDeckId = deck.id, activeDeckFile = file) }
     }
 }
 

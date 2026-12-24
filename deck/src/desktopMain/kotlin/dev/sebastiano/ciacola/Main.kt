@@ -6,7 +6,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -91,7 +90,7 @@ import dev.sebastiano.ciacola.studio.loadPersistedInspectorWidthDp
 import dev.sebastiano.ciacola.studio.loadPersistedSpeakerNotesSplitFraction
 import dev.sebastiano.ciacola.studio.loadPersistedPresenterNotesFontSizeSp
 import dev.sebastiano.ciacola.studio.mergeDiscoveredAndExternalDecks
-import dev.sebastiano.ciacola.studio.persistActiveDeckId
+import dev.sebastiano.ciacola.studio.persistActiveDeck
 import dev.sebastiano.ciacola.studio.BindNoUsableDeck
 import dev.sebastiano.ciacola.studio.persistSelectedThemeForDeck
 import dev.sebastiano.ciacola.studio.requestCurrentSlideImageExport
@@ -319,7 +318,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
             },
         )
     }
-    val sessionOpenedExternalDecks = remember { mutableStateListOf<DeckEntry>() }
+    val sessionOpenedExternalDecks = launch.openedExternalDecks
     val currentAvailableDecks: () -> List<DeckEntry> = {
         mergeDiscoveredAndExternalDecks(
             discovered = discoveredCatalogEntries,
@@ -658,7 +657,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         requestSwitchToDeck(listChosenDeck(entry, activeSession.entry, discoveredCatalogEntries, sessionOpenedExternalDecks))
     }
     BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, { requestSwitchToDeck(it) }) {
-        if (deckSwitchCount > 0) persistActiveDeckId(rootStoryboardDir, it.id)
+        if (deckSwitchCount > 0) persistActiveDeck(rootStoryboardDir, it, discoveredCatalogEntries)
     }
 
     val latestReviewStore by rememberUpdatedState(reviewStore)

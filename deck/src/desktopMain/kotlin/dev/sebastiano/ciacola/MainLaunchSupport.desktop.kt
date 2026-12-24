@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola
 
+import androidx.compose.runtime.mutableStateListOf
 import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveAppDataRecoveryRoot
@@ -16,7 +17,7 @@ import dev.sebastiano.ciacola.studio.StudioSafeExit
 import dev.sebastiano.ciacola.studio.buildDualPassVideoStoryboard
 import dev.sebastiano.ciacola.studio.openInitialDeckSession
 import dev.sebastiano.ciacola.studio.resolveDeckFontsDir
-import dev.sebastiano.ciacola.studio.resolveInitialDeckId
+import dev.sebastiano.ciacola.studio.resolveInitialDeck
 import dev.sebastiano.ciacola.studio.studioSessionStore
 import java.nio.file.Files
 import java.nio.file.Path
@@ -62,6 +63,8 @@ internal class StudioLaunch(
     val rootStoryboardDir: Path,
     val recoveryRootDir: Path,
     val initialSession: ActiveDeckSession,
+    /** The decks outside the catalog that were opened in this run. The deck list shows them too. */
+    val openedExternalDecks: MutableList<DeckEntry>,
 ) {
     /** The active deck session. It outlives any one composition of the Studio window. */
     val sessions = StudioDeckSessionHolder(initialSession)
@@ -96,12 +99,14 @@ internal class StudioLaunch(
     companion object {
         fun resolve(workspaceRoot: Path, rootStoryboardDir: Path): StudioLaunch {
             val recoveryRootDir = resolveAppDataRecoveryRoot()
-            val initialEntry = DeckCatalog.byId(resolveInitialDeckId(rootStoryboardDir))
+            val openedExternalDecks = mutableStateListOf<DeckEntry>()
+            val initialEntry = resolveInitialDeck(rootStoryboardDir, opened = openedExternalDecks)
             return StudioLaunch(
                 workspaceRoot = workspaceRoot,
                 rootStoryboardDir = rootStoryboardDir,
                 recoveryRootDir = recoveryRootDir,
                 initialSession = openInitialDeckSession(initialEntry, recoveryRootDir),
+                openedExternalDecks = openedExternalDecks,
             )
         }
     }

@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import dev.bnorm.storyboard.easel.Animatic
-import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.inspector.StageInspectionRegistry
@@ -20,7 +19,7 @@ import dev.sebastiano.ciacola.review.ReviewStageCoordinator
 import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.studio.StudioMode
 import dev.sebastiano.ciacola.studio.StudioWorkspaceController
-import dev.sebastiano.ciacola.studio.resolveInitialDeckId
+import dev.sebastiano.ciacola.studio.resolveInitialDeck
 import dev.sebastiano.ciacola.studio.warmup.PresentationWarmUpController
 import dev.sebastiano.ciacola.theme.DeckThemePreset
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
@@ -81,13 +80,13 @@ fun launchStudio(
     val tempRoot = Files.createTempDirectory("ciacola-qa-studio-")
     val storyboardDir = tempRoot.resolve(".storyboard").also { Files.createDirectories(it) }
 
-    val initialDeckId = resolveInitialDeckId(
+    val initialDeck = resolveInitialDeck(
         rootStoryboardDir = storyboardDir,
         systemPropertyOverride = deckId ?: System.getProperty("ciacola.deck"),
     )
     val refs = QaStudioHostRefs(
         preset = preset,
-        initialDeck = DeckCatalog.byId(initialDeckId),
+        initialDeck = initialDeck,
         timelineDetached = timelineDetached,
     )
     val options = QaStudioLaunchOptions(
@@ -115,7 +114,7 @@ fun launchStudio(
         insightsSheet = insightsSheet,
         tempRoot = tempRoot,
         storyboardDir = storyboardDir,
-        initialDeckId = initialDeckId,
+        initialDeckId = initialDeck.id,
     )
 
     val hostThread = thread(name = "ciacola-qa-studio-host", isDaemon = true) {

@@ -180,12 +180,17 @@ fun pickDeckJsonFile(title: String = "Open .deck.json"): Path? {
  * Builds a [DeckEntry] for an external `<id>.deck.json` file via [DeckEntry.Companion.forExternalFile],
  * preserving curated catalog titles when the stem matches a built-in deck while binding
  * [DeckEntry.externalFilePath] to [file] so `resolveDeckSource` opens the chosen file directly.
+ * [rememberedId] is the id to use when the file gives none.
  */
-fun externalDeckEntryFor(file: Path, catalog: List<DeckEntry> = DeckCatalog.entries): DeckEntry? {
+fun externalDeckEntryFor(
+    file: Path,
+    catalog: List<DeckEntry> = DeckCatalog.entries,
+    rememberedId: String? = null,
+): DeckEntry? {
     val name = file.fileName?.toString() ?: return null
     if (!name.endsWith(DECK_FILE_SUFFIX)) return null
     if (name.removeSuffix(DECK_FILE_SUFFIX).isBlank()) return null
-    val external = DeckEntry.forExternalFile(file)
+    val external = DeckEntry.forExternalFile(file, rememberedId)
     val catalogMatch = catalog.firstOrNull { it.id == external.id }
     return if (catalogMatch != null && Files.isRegularFile(file)) {
         external.copy(title = catalogMatch.title, specimens = catalogMatch.specimens)

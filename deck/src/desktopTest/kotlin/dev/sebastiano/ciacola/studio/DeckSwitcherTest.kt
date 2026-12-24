@@ -78,31 +78,31 @@ class DeckSwitcherTest {
 
             assertEquals(
                 DeckCatalog.FOUNDATION_ID,
-                resolveInitialDeckId(rootDir, systemPropertyOverride = null),
+                resolveInitialDeck(rootDir, systemPropertyOverride = null).id,
             )
 
-            persistActiveDeckId(rootDir, DeckCatalog.SHADERS_QUICKIE_ID)
+            persistActiveDeck(rootDir, DeckCatalog.shadersQuickie2025)
             assertTrue(Files.isRegularFile(studioSessionStore(rootDir).sessionFile))
             assertFalse(Files.exists(rootDir.resolve(SESSION_FILE_NAME)), "session.json now lives in the app config folder")
             assertEquals(
                 DeckCatalog.SHADERS_QUICKIE_ID,
-                resolveInitialDeckId(rootDir, systemPropertyOverride = null),
+                resolveInitialDeck(rootDir, systemPropertyOverride = null).id,
             )
 
             assertEquals(
                 DeckCatalog.JEWEL_TALK_ID,
-                resolveInitialDeckId(
+                resolveInitialDeck(
                     rootDir,
                     systemPropertyOverride = DeckCatalog.JEWEL_TALK_ID,
-                ),
+                ).id,
             )
 
             assertEquals(
                 DeckCatalog.SHADERS_QUICKIE_ID,
-                resolveInitialDeckId(
+                resolveInitialDeck(
                     rootDir,
                     systemPropertyOverride = "unknown-deck",
-                ),
+                ).id,
             )
         } finally {
             rootDir.toFile().deleteRecursively()
@@ -125,11 +125,11 @@ class DeckSwitcherTest {
                 scope = rememberCoroutineScope()
                 var activeDeckId by remember {
                     mutableStateOf(
-                        resolveInitialDeckId(
+                        resolveInitialDeck(
                             rootDir,
                             systemPropertyOverride = null,
                             entries = twoDeckSubset,
-                        ),
+                        ).id,
                     )
                 }
                 val activeDeck = remember(activeDeckId) { DeckCatalog.byId(activeDeckId, twoDeckSubset) }
@@ -157,7 +157,7 @@ class DeckSwitcherTest {
 
                 val selectDeck: (DeckEntry) -> Unit = { next ->
                     if (next.id != activeDeck.id) {
-                        persistActiveDeckId(rootDir, next.id)
+                        persistActiveDeck(rootDir, next)
                         activeDeckId = next.id
                     }
                 }
