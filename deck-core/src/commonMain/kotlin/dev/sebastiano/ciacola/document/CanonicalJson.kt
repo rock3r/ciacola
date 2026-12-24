@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
@@ -23,6 +24,8 @@ import kotlinx.serialization.json.longOrNull
  * - Objects inside `Build.Change.set` print keys in the order of the patched type ([NodeSpec]).
  * - Name-keyed maps (`palettes`, `themes`, `params`, `args`, `loopPeriodsMs`, `tracks`, `manual`,
  *   `colors`, `typography`, `tokens`, `axes`, `channels`, `transition.text`) sort lexicographically by key.
+ *   The exception is `themes` in a deck without a valid `defaultTheme`: its first theme is the default,
+ *   so the themes keep their order.
  * - Primitive-only objects and arrays whose inline form fits within [MAX_INLINE_COLUMNS] (100)
  *   columns print on one line; everything else prints one child per line.
  * - `encodeDefaults = false`. `null` is printed only inside `set`.
@@ -96,6 +99,7 @@ object CanonicalJson {
         insideSet: Boolean,
         forceSortedMap: Boolean,
         parentKey: String?,
+        keepMapOrder: Boolean = false,
     ) {
         when (element) {
             is JsonNull -> sb.append("null")
@@ -109,6 +113,7 @@ object CanonicalJson {
                 insideSet = insideSet,
                 forceSortedMap = forceSortedMap,
                 parentKey = parentKey,
+                keepMapOrder = keepMapOrder,
             )
             is JsonArray -> writeArray(
                 sb = sb,
@@ -132,6 +137,7 @@ object CanonicalJson {
         insideSet: Boolean,
         forceSortedMap: Boolean,
         parentKey: String?,
+        keepMapOrder: Boolean,
     ) {
         val resolvedDescriptor = resolveEffectiveObjectDescriptor(obj, descriptor, parentKey)
         val isMap = forceSortedMap ||
@@ -139,7 +145,7 @@ object CanonicalJson {
             (parentKey != null && parentKey in SORTED_MAP_KEYS) ||
             (parentKey == "text" && descriptor?.serialName?.endsWith("TransitionSpec") == true)
 
-        val entries = orderedObjectEntries(obj, resolvedDescriptor, insideSet, isMap)
+        val entries = orderedObjectEntries(obj, resolvedDescriptor, insideSet, isMap, keepMapOrder)
         if (entries.isEmpty()) {
             sb.append("{}")
             return
@@ -178,6 +184,7 @@ object CanonicalJson {
                 insideSet = childInsideSet,
                 forceSortedMap = childForceSortedMap,
                 parentKey = key,
+                keepMapOrder = depth == 0 && key == "themes" && firstThemeIsDefault(obj),
             )
             if (index < entries.lastIndex) {
                 sb.append(',')
@@ -314,13 +321,14 @@ object CanonicalJson {
         descriptor: SerialDescriptor?,
         insideSet: Boolean,
         isMap: Boolean,
+        keepMapOrder: Boolean,
     ): List<Map.Entry<String, JsonElement>> {
         val filtered = if (insideSet) {
             obj.entries.toList()
         } else {
             obj.entries.filter { it.value !is JsonNull }
         }
-        if (filtered.size <= 1) return filtered
+        if (filtered.size <= 1 || keepMapOrder) return filtered
 
         if (isMap || descriptor == null || descriptor.kind == StructureKind.MAP) {
             return filtered.sortedBy { it.key }
@@ -341,6 +349,12 @@ object CanonicalJson {
             compareBy<Map.Entry<String, JsonElement>> { order[it.key] ?: Int.MAX_VALUE }
                 .thenBy { it.key },
         )
+    }
+
+    /** Whether the deck [root] names no theme of its own as `defaultTheme`, so its first theme is the default. */
+    private fun firstThemeIsDefault(root: JsonObject): Boolean {
+        val named = (root["defaultTheme"] as? JsonPrimitive)?.contentOrNull ?: return true
+        return (root["themes"] as? JsonObject)?.containsKey(named) != true
     }
 
     private fun buildInlineObject(entries: List<Map.Entry<String, JsonElement>>): String {
