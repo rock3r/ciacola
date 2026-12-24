@@ -650,6 +650,7 @@ class DeckAgentCliIntegrationTest {
             }
             assertEquals(1, sinkExit)
             assertTrue(sinkErr.contains("simulated encoder failure"), "Expected encoder error on stderr, got: $sinkErr")
+            assertEquals(1, sinkErr.split("export failed").size - 1, "The error must say once that the export failed: $sinkErr")
             assertFalse(Files.exists(sinkFailSpans), "Must not write spans.tsv after mid-export failure")
         } finally {
             DeckAgentCli.videoExporterFactory = prevFactory
