@@ -68,14 +68,14 @@ object ParticlesPhysicsMapping {
             }
             ranges[spec.id] = start until bodies.size
         }
+        val (attachedTo, attachOffsets) = attach(physics, bodies, ranges, specOf)
         val joints = ArrayList<JointDef>()
         val jointIds = LinkedHashMap<String, Int>()
         for (spec in physics.constraints) {
-            val joint = joint(spec, ranges, bodies) ?: continue
+            val joint = joint(spec, ranges)?.onParents(attachedTo, attachOffsets) ?: continue
             spec.id?.let { jointIds[it] = joints.size }
             joints += joint
         }
-        val (attachedTo, attachOffsets) = attach(physics, bodies, ranges, specOf)
         val world = RigidWorldConfig(
             bodies = bodies,
             joints = joints,
@@ -225,7 +225,35 @@ object ParticlesPhysicsMapping {
         }
     }
 
-    private fun joint(spec: PhysicsConstraintSpec, ranges: Map<String, IntRange>, bodies: List<BodyDef>): JointDef? {
+    /**
+     * This joint with each attached body replaced by the body it is fixed to, at the same point. An
+     * attached body is a placeholder that never moves in the world (see [attach]), so a joint on it
+     * would hold a point left behind in the air. `null` when both ends are fixed to the same body.
+     */
+    private fun JointDef.onParents(attachedTo: IntArray, offsets: FloatArray): JointDef? {
+        fun bodyOf(body: Int): Int = if (body >= 0 && attachedTo[body] >= 0) attachedTo[body] else body
+        fun anchorOf(body: Int, x: Float, y: Float): Pair<Float, Float> {
+            if (body < 0 || attachedTo[body] < 0) return x to y
+            val angle = offsets[body * 3 + 2]
+            val cos = cos(angle)
+            val sin = sin(angle)
+            return (offsets[body * 3] + cos * x - sin * y) to (offsets[body * 3 + 1] + sin * x + cos * y)
+        }
+        return when (this) {
+            is JointDef.Pin -> {
+                val (x, y) = anchorOf(body, localX, localY)
+                JointDef.Pin(bodyOf(body), x, y)
+            }
+            is JointDef.Distance -> {
+                if (bodyOf(a) == bodyOf(b)) return null
+                val (newAx, newAy) = anchorOf(a, ax, ay)
+                val (newBx, newBy) = anchorOf(b, bx, by)
+                JointDef.Distance(bodyOf(a), bodyOf(b), newAx, newAy, newBx, newBy)
+            }
+        }
+    }
+
+    private fun joint(spec: PhysicsConstraintSpec, ranges: Map<String, IntRange>): JointDef? {
         val a = ranges[spec.body]?.takeIf { !it.isEmpty() }?.first ?: return null
         val ax = (spec.anchor?.x ?: 0.0).toFloat()
         val ay = (spec.anchor?.y ?: 0.0).toFloat()
@@ -238,7 +266,7 @@ object ParticlesPhysicsMapping {
                     JointDef.Distance(a, -1, ax, ay, p.x.toFloat(), p.y.toFloat())
                 } else {
                     val b = ranges[to]?.takeIf { !it.isEmpty() }?.first ?: return null
-                    if (b == a || bodies.isEmpty()) return null
+                    if (b == a) return null
                     JointDef.Distance(a, b, ax, ay, (spec.toAnchor?.x ?: 0.0).toFloat(), (spec.toAnchor?.y ?: 0.0).toFloat())
                 }
             }
