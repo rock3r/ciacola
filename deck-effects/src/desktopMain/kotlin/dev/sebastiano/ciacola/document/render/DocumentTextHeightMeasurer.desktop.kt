@@ -16,6 +16,26 @@ import kotlin.math.roundToInt
 fun interface DocumentTextHeightMeasurer {
     /** The height of [payload] in a frame [frameWidth] document units wide, its surface padding included. */
     fun heightAt(payload: TextPayload, frameWidth: Double): Double
+
+    /**
+     * The measurer for [edited], a change of the document this one was made for. An edit can add the
+     * font that its text uses, and this one does not know that font yet.
+     */
+    fun forDocument(edited: DeckDocument): DocumentTextHeightMeasurer = this
+}
+
+/** Measures with the fonts of [document], which are in [fontsDir], and follows an edit that changes them. */
+private class DocumentFontsTextHeightMeasurer(
+    private val document: DeckDocument,
+    private val fontsDir: String?,
+    fontResolverHandle: Any?,
+) : DocumentTextHeightMeasurer {
+    private val measurer = documentTextHeightMeasurer(document, fontResolverHandle)
+
+    override fun heightAt(payload: TextPayload, frameWidth: Double): Double = measurer.heightAt(payload, frameWidth)
+
+    override fun forDocument(edited: DeckDocument): DocumentTextHeightMeasurer =
+        if (edited.fonts == document.fonts) this else DocumentFontsTextHeightMeasurer(edited, fontsDir, createDocumentFontResolver(edited, fontsDir))
 }
 
 /**
@@ -27,7 +47,7 @@ fun interface DocumentTextHeightMeasurer {
 fun rememberDocumentTextHeightMeasurer(document: DeckDocument, fontsDir: String? = null): DocumentTextHeightMeasurer {
     val fontResolverHandle = rememberDocumentFontResolverHandle(document, fontsDir)
     return remember(document.themes, document.defaultTheme, fontResolverHandle) {
-        documentTextHeightMeasurer(document, fontResolverHandle)
+        DocumentFontsTextHeightMeasurer(document, fontsDir, fontResolverHandle)
     }
 }
 

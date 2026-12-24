@@ -461,7 +461,7 @@ class DocumentElementInspectorController(
                 val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
                 DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
                     if (isPatchCompatible(node, patch.keys)) JsonMergePatch.applyToAllBeats(node, patch, anchorBeats) else node
-                }
+                }.let { growFrameAfterTextEdit(acc, it, slideId, id, 0, true, (patch["text"] as? JsonObject)?.keys.orEmpty()) }
             }
         }
     }
@@ -488,7 +488,7 @@ class DocumentElementInspectorController(
                         allBuilds -> JsonMergePatch.applyToAllBeats(node, JsonMergePatch.nestedPatch(keyPath, JsonNull), anchorBeats)
                         else -> JsonMergePatch.resetAtBeat(node, beat, keyPath, anchorBeats)
                     }
-                }
+                }.let { growFrameAfterTextEdit(acc, it, slideId, id, beat, allBuilds, keyPath.takeIf { it.first() == "text" }.orEmpty()) }
             }
         }
     }

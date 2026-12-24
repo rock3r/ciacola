@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonObject
  * The document change that [DocumentElementInspectorController.applyPatchesToNodes] makes, without
  * making it: [prepare], then each patch on its node at the active build (or [at]). `null` when there
  * is nothing to patch, so a caller can fold the change into an edit of its own, in one undo step.
+ *
+ * A patch that makes the text need more room also grows the frame, as typing does.
  */
 fun DocumentElementInspectorController.patchNodesTransform(
     patches: Map<String, JsonObject>,
@@ -21,11 +23,12 @@ fun DocumentElementInspectorController.patchNodesTransform(
     val slideId = at?.slideId ?: activeSlide()?.id ?: return null
     val beat = at?.beat ?: activeBeat
     val allBuilds = at?.allBuilds ?: (editAllBuilds && beat > 0)
+    fun textFields(patch: JsonObject): Set<String> = (patch["text"] as? JsonObject)?.keys.orEmpty()
     return { doc ->
         val slide = doc.slides.firstOrNull { it.id == slideId }
         patches.entries.fold(prepare(doc)) { acc, (id, patch) ->
             val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
-            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
+            val patched = DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
                 when {
                     !isPatchCompatible(node, patch.keys) -> node
                     allBuilds -> JsonMergePatch.applyToAllBeats(node, patch, anchorBeats)
@@ -33,6 +36,7 @@ fun DocumentElementInspectorController.patchNodesTransform(
                     else -> JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats).takeUnless { showsTheSame(node, it, beat) } ?: node
                 }
             }
+            growFrameAfterTextEdit(acc, patched, slideId, id, beat, allBuilds, textFields(patch))
         }
     }
 }
