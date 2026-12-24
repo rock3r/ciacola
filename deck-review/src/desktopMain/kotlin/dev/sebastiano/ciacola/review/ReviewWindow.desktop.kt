@@ -154,13 +154,15 @@ class SlideReviewWindow(
         Separator()
         val agentConfigured = store.effectiveConversationId().isNotBlank()
         val pushAvailable = store.agentPushAvailable()
+        // Without an agent the item opens this window: never over the slide while an audience sees it.
+        val mayConfigureAgent = visible || !stageCoordinator.isAudiencePresentingProvider()
         Item(
             text = when {
                 !pushAvailable -> "Waiting for an Agent ($queuedCount)"
                 agentConfigured || queuedCount == 0 -> "Send Queued Comments ($queuedCount)"
                 else -> "Configure Agent to Send ($queuedCount)…"
             },
-            enabled = reviewAllowed && queuedCount > 0 && pushAvailable,
+            enabled = reviewAllowed && queuedCount > 0 && pushAvailable && (agentConfigured || mayConfigureAgent),
             onClick = {
                 if (store.effectiveConversationId().isBlank()) {
                     openForAgentConfiguration()

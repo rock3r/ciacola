@@ -25,6 +25,9 @@ import dev.sebastiano.ciacola.presenter.DisplayScreenInfo
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresenterWindow
 import dev.sebastiano.ciacola.review.ReviewCommentStore
+import dev.sebastiano.ciacola.review.ReviewTargetHit
+import dev.sebastiano.ciacola.review.SlideReviewComment
+import dev.sebastiano.ciacola.review.SlideReviewWindow
 import dev.sebastiano.ciacola.review.rememberReviewStageCoordinator
 import dev.sebastiano.ciacola.review.rememberSlideReviewWindow
 import dev.sebastiano.ciacola.timeline.DocumentTimelineController
@@ -38,6 +41,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /**
  * The side windows put their own items into Studio's menu bar (Show, Window, and Deck ▸ Theme, Linter
@@ -160,6 +164,87 @@ class StudioSideWindowMenusTest {
             dir.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun configureAgentDoesNotOpenReviewOverTheSlideForAnAudience() = runComposeUiTest {
+        val ws = workspace(createLoadedTestDeckStore())
+        val dir = Files.createTempDirectory("ciacola-review-menu-presenting-")
+        val agent = Files.createFile(dir.resolve("agentapi")).toFile().apply { setExecutable(true) }
+        val reviewStore = ReviewCommentStore(
+            storyboardDir = Files.createDirectories(dir.resolve(".storyboard")),
+            workspaceRoot = dir,
+            defaultDeckId = "test-deck",
+            envProvider = { key -> agent.path.takeIf { key == "CIACOLA_AGENTAPI_BIN" } },
+            systemPropertyProvider = { null },
+        )
+        val bar = JMenuBar()
+        lateinit var review: SlideReviewWindow
+        try {
+            runBlocking { reviewStore.submitComment(waitingComment, dispatchImmediate = false) }
+            setContent {
+                val deck = remember { buildFoundationTestStoryboard() }
+                val coordinator = rememberReviewStageCoordinator()
+                coordinator.isAudiencePresentingProvider = ws.stageShownToAudienceProvider
+                review = rememberSlideReviewWindow(
+                    animatic = rememberAnimatic(storyboard = { deck }),
+                    store = reviewStore,
+                    stageCoordinator = coordinator,
+                )
+                val parent = rememberCompositionContext()
+                DisposableEffect(Unit) {
+                    val composition = bar.setContent(parent) { Menu("Review") { with(review) { Menu() } } }
+                    onDispose { composition.dispose() }
+                }
+            }
+            waitForIdle()
+            fun configureAgent() = items(bar.getMenu(0)).single { (path, _) -> "Configure Agent to Send" in path }.second
+            fun press() {
+                runOnIdle { configureAgent().doClick() }
+                waitForIdle()
+            }
+
+            ws.switchMode(StudioMode.Present)
+            waitForIdle()
+            press()
+            assertEquals(false, review.visible, "Review stays closed in Present")
+            assertEquals(false, configureAgent().isEnabled, "the item is off in Present")
+
+            ws.switchMode(StudioMode.Edit)
+            ws.syncFullscreenPresenting(true)
+            waitForIdle()
+            press()
+            assertEquals(false, review.visible, "Review stays closed in full screen")
+
+            ws.syncFullscreenPresenting(false)
+            waitForIdle()
+            press()
+            assertEquals(true, review.visible, "the item opens Review again in Edit")
+
+            ws.switchMode(StudioMode.Present)
+            waitForIdle()
+            press()
+            assertEquals(true, review.visible, "an open Review window stays open")
+        } finally {
+            reviewStore.close()
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    private val waitingComment = SlideReviewComment(
+        id = "rc-waiting",
+        sceneIndex = 0,
+        frameIndex = 0,
+        sceneCount = 1,
+        frameCount = 1,
+        sceneTitle = "Slide",
+        sceneHeader = "",
+        themePreset = "KeynoteLight",
+        stageX = 0f,
+        stageY = 0f,
+        target = ReviewTargetHit(kind = "text", label = "Title"),
+        note = "Make it shorter",
+        createdAt = "2026-12-24T00:00:00Z",
+    )
 
     /** Whether each item of the menu bar is enabled, by its path (`Show ▸ Jump to Slide…`). */
     private fun enabled(bar: JMenuBar): Map<String, Boolean> =
