@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -231,5 +232,24 @@ class ZoomNavigationTest {
         val withoutLens = hubWith(listOf(Build.Exit(beat = 1, effect = "melt")))
         assertEquals(NodeKind.Stack, withoutLens.kind, "no lens")
         assertEquals(withLens.children, withoutLens.children)
+    }
+
+    @Test
+    fun `a property removed by a reprise override stays removed after a save`() {
+        // The hub's title rests at 0.6; the reprise removes its opacity, so it goes back to 1.
+        val d = hubDeck().let { d ->
+            d.copy(
+                slides = d.slides.map {
+                    if (it.id == "hub-2") it.copy(overrides = mapOf("title" to buildJsonObject { put("opacity", JsonNull) })) else it
+                },
+            )
+        }
+        fun titleOpacity(doc: DeckDocument) =
+            ZoomNavigation.resolveReprises(doc).slides.single { it.id == "hub-2" }.nodes.single { it.id == "title" }.opacity
+        assertEquals(1.0, titleOpacity(d), 1e-9)
+
+        val reopened = assertIs<DeckDecodeResult.Success>(DeckDocumentCodec.decode(CanonicalJson.print(d))).document
+        assertEquals(1.0, titleOpacity(reopened), 1e-9)
+        assertEquals(d.slides.map { it.overrides }, reopened.slides.map { it.overrides })
     }
 }
