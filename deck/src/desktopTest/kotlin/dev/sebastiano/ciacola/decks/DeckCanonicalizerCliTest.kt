@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.decks
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.listDirectoryEntries
@@ -69,5 +70,19 @@ class DeckCanonicalizerCliTest {
 
         assertTrue(Files.isSymbolicLink(deckFile), "the link was replaced with a regular file")
         assertContentEquals(canonicalBytes, Files.readAllBytes(real))
+    }
+
+    @Test
+    fun keepsThePermissionsOfTheDeck() {
+        if ("posix" !in deckFile.fileSystem.supportedFileAttributeViews()) return
+        for (permissions in listOf("rw-r--r--", "rw-rw-r--", "rw-------")) {
+            Files.write(deckFile, unformatted())
+            Files.setPosixFilePermissions(deckFile, PosixFilePermissions.fromString(permissions))
+
+            assertEquals(0, format())
+
+            assertContentEquals(canonicalBytes, Files.readAllBytes(deckFile))
+            assertEquals(permissions, PosixFilePermissions.toString(Files.getPosixFilePermissions(deckFile)))
+        }
     }
 }

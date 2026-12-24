@@ -38,12 +38,16 @@ internal object DeckFileWrites {
     /**
      * Writes [text] to a temporary file next to [target], then moves it over [target] atomically.
      * When [target] is a symbolic link, this writes the file it points to and keeps the link.
+     * A file that exists keeps its permissions: a temporary file is readable by its owner only.
      */
     fun writeAtomically(target: Path, text: String) {
         val file = followDeckLink(target)
         val temp = Files.createTempFile(file.toAbsolutePath().parent, ".${file.fileName}.", ".tmp")
         try {
             Files.writeString(temp, text, StandardCharsets.UTF_8)
+            if (Files.exists(file) && "posix" in file.fileSystem.supportedFileAttributeViews()) {
+                Files.setPosixFilePermissions(temp, Files.getPosixFilePermissions(file))
+            }
             Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         } finally {
             Files.deleteIfExists(temp)
