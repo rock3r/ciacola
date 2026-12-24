@@ -140,6 +140,9 @@ class StoryboardVideoExporter(
     /** Checks `ffmpeg` availability, asks for a save path, and exports [storyboard] to MP4. */
     suspend fun export(storyboard: Storyboard) {
         coordinator.runExclusive(kind = "MP4", failureMessage = ::failureMessage) { updateStatus ->
+            // The app can show another deck by the time the save dialog closes. The hold times must be
+            // those of the requested deck, so they are read before anything here waits.
+            val holdFramesPerBeat = holdFramesPerBeat(storyboard)
             if (!ffmpegChecker()) {
                 throw MissingFfmpegException()
             }
@@ -148,6 +151,7 @@ class StoryboardVideoExporter(
                 exportAsMp4Locked(
                     storyboard = storyboard,
                     path = path,
+                    holdFramesPerBeat = holdFramesPerBeat,
                     updateStatus = updateStatus,
                 )
             }
@@ -165,10 +169,11 @@ class StoryboardVideoExporter(
         path: Path,
     ) {
         coordinator.runExclusive(kind = "MP4", failureMessage = ::failureMessage) { updateStatus ->
+            val holdFramesPerBeat = holdFramesPerBeat(storyboard)
             if (!ffmpegChecker()) {
                 throw MissingFfmpegException()
             }
-            OffscreenSceneThread.run { exportAsMp4Locked(storyboard, path, updateStatus) }
+            OffscreenSceneThread.run { exportAsMp4Locked(storyboard, path, holdFramesPerBeat, updateStatus) }
         }
     }
 
@@ -177,10 +182,24 @@ class StoryboardVideoExporter(
         else -> "MP4 export failed: ${exportErrorDetail(e)}"
     }
 
+    /** How many frames the video stays on each step of [storyboard], by the hold times of this moment. */
+    private fun holdFramesPerBeat(storyboard: Storyboard): IntArray {
+        val indices = storyboard.indices
+        return IntArray(indices.size) { beatIdx ->
+            computeHoldFrames(
+                index = indices[beatIdx],
+                fps = fps,
+                beatHoldMillis = beatHoldMillis,
+                holdDurationForState = holdDurationForState,
+            )
+        }
+    }
+
     @OptIn(ExperimentalComposeUiApi::class)
     private suspend fun exportAsMp4Locked(
         storyboard: Storyboard,
         path: Path,
+        holdFramesPerBeat: IntArray,
         updateStatus: (ExportStatus?) -> Unit,
     ) {
         val indices = storyboard.indices
@@ -191,14 +210,6 @@ class StoryboardVideoExporter(
         val targetSize = outputSize ?: storyboard.format.size
         val width = targetSize.width
         val height = targetSize.height
-        val holdFramesPerBeat = IntArray(indices.size) { beatIdx ->
-            computeHoldFrames(
-                index = indices[beatIdx],
-                fps = fps,
-                beatHoldMillis = beatHoldMillis,
-                holdDurationForState = holdDurationForState,
-            )
-        }
         val holdTotal = holdFramesPerBeat.sum()
 
         updateStatus(ExportStatus.Exporting(0f, "Preparing MP4 export\u2026"))
@@ -389,16 +400,8 @@ class StoryboardVideoExporter(
     }
 
     internal suspend fun estimateTotalFrames(storyboard: Storyboard): Int {
-        val indices = storyboard.indices
-        if (indices.isEmpty()) return 0
-        val holdFramesPerBeat = IntArray(indices.size) { beatIdx ->
-            computeHoldFrames(
-                index = indices[beatIdx],
-                fps = fps,
-                beatHoldMillis = beatHoldMillis,
-                holdDurationForState = holdDurationForState,
-            )
-        }
+        if (storyboard.indices.isEmpty()) return 0
+        val holdFramesPerBeat = holdFramesPerBeat(storyboard)
         // Like the export itself, the measurement scene runs on the AWT event thread.
         return OffscreenSceneThread.run { estimateTotalFrames(storyboard, fps, holdFramesPerBeat) }
     }
