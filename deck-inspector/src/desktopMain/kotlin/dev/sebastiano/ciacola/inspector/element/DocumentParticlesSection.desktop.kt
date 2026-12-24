@@ -42,22 +42,21 @@ import org.jetbrains.jewel.ui.component.OutlinedButton
 import org.jetbrains.jewel.ui.component.Text
 
 /**
- * Rewrites the payload of the particles node [target] (the selected one by default) with [transform], as one undo step (or as part of
- * the active slider gesture). Simulation settings belong to the whole slide, not to a beat: a beat
+ * Rewrites the payload of the particles node [target] with [transform], as one undo step (or as part
+ * of the active slider gesture). [target] is the node the section shows, which is not always the
+ * primary selection: that one can be absent on this build. Simulation settings belong to the whole slide, not to a beat: a beat
  * changes what the system does through `sim` builds, so these edits always write the base node.
  */
 internal fun DocumentElementInspectorController.editParticles(
     label: String,
     useActiveGesture: Boolean = false,
-    target: NodeEditTarget? = null,
+    target: NodeEditTarget?,
     transform: (ParticlesPayload) -> ParticlesPayload,
 ): Boolean {
-    val slideId = target?.slideId ?: activeSlide()?.id ?: return false
-    val nodeIds = target?.nodeIds ?: listOfNotNull(selectedNodeId)
-    if (nodeIds.isEmpty()) return false
+    if (target == null || target.nodeIds.isEmpty()) return false
     return applyMutation(label, useActiveGesture) { doc ->
-        nodeIds.fold(doc) { acc, id ->
-            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node ->
+        target.nodeIds.fold(doc) { acc, id ->
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node ->
                 val particles = node.particles ?: return@updateNodeInSlide node
                 node.copy(particles = transform(particles))
             }
@@ -127,7 +126,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             Text("Seed ${particles.seed}", style = inspectorBodyStyle(), modifier = Modifier.weight(1f).padding(start = InspectorRowDefaults.LabelInset))
             OutlinedButton(
                 enabled = LocalInspectorEnabled.current,
-                onClick = { controller.editParticles("Reseed particles") { it.copy(seed = it.seed + 1) } },
+                onClick = { controller.editParticles("Reseed particles", target = target) { it.copy(seed = it.seed + 1) } },
                 modifier = Modifier.testTag("ciacola-particles-reseed"),
             ) { Text("Reseed", style = inspectorBodyStyle()) }
         }
@@ -177,7 +176,7 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
             number("emitter-spread", "Spread", emitter.spread, 0f..360f, 1f, 0.0, InspectorNumberFormat.Angle, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(spread = v) } }
             number("emitter-size", "Size", emitter.size, 1f..120f, 0.5f, format = InspectorNumberFormat.Length, part = emitter.id) { v, p -> p.withEmitter(emitter.id) { it.copy(size = v) } }
             CheckRow("On at start", "emitter-active", emitter.active) { on ->
-                controller.editParticles("Toggle emitter ${InspectorDisplayNames.humanizeIdentifier(emitter.id)}") { p -> p.withEmitter(emitter.id) { it.copy(active = on) } }
+                controller.editParticles("Toggle emitter ${InspectorDisplayNames.humanizeIdentifier(emitter.id)}", target = target) { p -> p.withEmitter(emitter.id) { it.copy(active = on) } }
             }
         }
 
@@ -197,13 +196,13 @@ internal fun DocumentParticlesSection(controller: DocumentElementInspectorContro
         val physics = particles.physics
         if (physics != null) {
             ChoiceRow("Ground", "ground", PhysicsGroundModes.ALL.toList(), physics.ground) { mode ->
-                controller.editParticles("Set physics ground") { p -> p.copy(physics = p.physics?.copy(ground = mode)) }
+                controller.editParticles("Set physics ground", target = target) { p -> p.copy(physics = p.physics?.copy(ground = mode)) }
             }
             number("iterations", "Iterations", physics.iterations.toDouble(), 1f..50f, 1f, ParticlePhysics().iterations.toDouble(), InspectorNumberFormat.Count) { v, p ->
                 p.copy(physics = p.physics?.copy(iterations = v.toInt()))
             }
             CheckRow("Particles collide", "particlesCollide", physics.particlesCollide) { on ->
-                controller.editParticles("Toggle particle collisions") { p -> p.copy(physics = p.physics?.copy(particlesCollide = on)) }
+                controller.editParticles("Toggle particle collisions", target = target) { p -> p.copy(physics = p.physics?.copy(particlesCollide = on)) }
             }
             if (physics.particlesCollide) {
                 number("particleBounce", "Particle bounce", physics.particleBounce, 0f..1f, 0.01f, 0.3) { v, p ->

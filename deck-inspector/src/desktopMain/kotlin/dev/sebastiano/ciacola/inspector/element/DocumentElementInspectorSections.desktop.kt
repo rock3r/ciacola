@@ -654,7 +654,7 @@ internal fun DocumentSpecimenParamsSection(
 ) {
     if (declaration.params.isEmpty()) return
     val paramsMap = node.specimen?.params.orEmpty()
-    val base = controller.selectedBaseNode()
+    val base = controller.activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, node.id) }
     val beat = controller.activeBeat
     fun modifiedAt(name: String): Boolean = when {
         base == null -> false

@@ -186,7 +186,7 @@ internal fun LoupePayload.overridesLift(field: String): Boolean = isGlass && lif
 @Composable
 internal fun DocumentLoupeSection(controller: DocumentElementInspectorController, node: NodeSpec) {
     val loupe = node.loupe ?: return
-    val base = controller.selectedBaseNode()
+    val base = controller.activeSlide()?.let { DocumentThemeResolver.findNode(it.nodes, node.id) }
     // The number fields write to the loupes selected now (the same nodes the choice rows and reset
     // edit), on this build, not to whatever is selected when a typed edit is saved.
     val target = controller.nodeEditTarget(controller.targetsFor(null))

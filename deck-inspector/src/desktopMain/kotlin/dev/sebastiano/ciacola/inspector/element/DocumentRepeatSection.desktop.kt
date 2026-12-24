@@ -39,22 +39,21 @@ internal val DefaultRepeat: RepeatSpec = RepeatSpec(
 )
 
 /**
- * Rewrites the selected node's `repeat` with [transform] (`null` removes it), as one undo step or
- * as part of the active slider gesture. The repeat belongs to the node, not to a beat: builds
+ * Rewrites the `repeat` of [target] with [transform] (`null` removes it), as one undo step or as part
+ * of the active slider gesture. [target] is the node the section shows, which is not always the
+ * primary selection: that one can be absent on this build. The repeat belongs to the node, not to a beat: builds
  * animate it through the repeater presets, so these edits always write the base node.
  */
 internal fun DocumentElementInspectorController.editRepeat(
     label: String,
     useActiveGesture: Boolean = false,
-    target: NodeEditTarget? = null,
+    target: NodeEditTarget?,
     transform: (RepeatSpec?) -> RepeatSpec?,
 ): Boolean {
-    val slideId = target?.slideId ?: activeSlide()?.id ?: return false
-    val nodeIds = target?.nodeIds ?: listOfNotNull(selectedNodeId)
-    if (nodeIds.isEmpty()) return false
+    if (target == null || target.nodeIds.isEmpty()) return false
     return applyMutation(label, useActiveGesture) { doc ->
-        nodeIds.fold(doc) { acc, id ->
-            DocumentThemeResolver.updateNodeInSlide(acc, slideId, id) { node -> node.copy(repeat = transform(node.repeat)) }
+        target.nodeIds.fold(doc) { acc, id ->
+            DocumentThemeResolver.updateNodeInSlide(acc, target.slideId, id) { node -> node.copy(repeat = transform(node.repeat)) }
         }
     }
 }
@@ -114,7 +113,7 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
 
     InspectorSection(title = "Repeat", testTag = "ciacola-doc-repeat-section") {
         RepeatCheckRow("Repeat copies", "enabled", repeat != null) { on ->
-            controller.editRepeat(if (on) "Add repeat" else "Remove repeat") { if (on) it ?: DefaultRepeat else null }
+            controller.editRepeat(if (on) "Add repeat" else "Remove repeat", target = target) { if (on) it ?: DefaultRepeat else null }
         }
         if (repeat == null) return@InspectorSection
         val isGrid = repeat.layout == RepeatLayouts.GRID
@@ -125,10 +124,10 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
                 modifier = Modifier.weight(1f).height(InspectorTokens.RowHeight).testTag("ciacola-repeat-layout"),
                 content = {
                     selectableItem(selected = !isGrid, onClick = {
-                        controller.editRepeat("Set repeat layout") { it?.copy(layout = RepeatLayouts.LINE, columns = null, rows = null, spacing = null) }
+                        controller.editRepeat("Set repeat layout", target = target) { it?.copy(layout = RepeatLayouts.LINE, columns = null, rows = null, spacing = null) }
                     }) { Text("Line", style = inspectorBodyStyle()) }
                     selectableItem(selected = isGrid, onClick = {
-                        controller.editRepeat("Set repeat layout") { it?.copy(layout = RepeatLayouts.GRID, count = null, step = null) }
+                        controller.editRepeat("Set repeat layout", target = target) { it?.copy(layout = RepeatLayouts.GRID, count = null, step = null) }
                     }) { Text("Grid", style = inspectorBodyStyle()) }
                 },
             )
@@ -172,7 +171,7 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
             r.copy(opacity = RepeatRamp(from = r.opacity?.from, to = v))
         }
         RepeatCheckRow("Color ramp", "colors", repeat.colors != null) { on ->
-            controller.editRepeat("Toggle repeat colours") { it?.copy(colors = if (on) DefaultRepeat.colors else null) }
+            controller.editRepeat("Toggle repeat colours", target = target) { it?.copy(colors = if (on) DefaultRepeat.colors else null) }
         }
         repeat.colors?.let { colors ->
             Text(
@@ -183,7 +182,7 @@ internal fun DocumentRepeatSection(controller: DocumentElementInspectorControlle
             )
         }
         RepeatCheckRow("Draw original", "original", repeat.original) { on ->
-            controller.editRepeat("Toggle repeat original") { it?.copy(original = on) }
+            controller.editRepeat("Toggle repeat original", target = target) { it?.copy(original = on) }
         }
         val copies = RepeaterMath.copyCount(repeat)
         Text(
