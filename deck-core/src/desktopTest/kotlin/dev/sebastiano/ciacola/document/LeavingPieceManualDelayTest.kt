@@ -247,6 +247,28 @@ class LeavingPieceManualDelayTest {
         assertEquals(mapOf("->#00" to 40, "->#1" to 350), edited.ownManual(slide = 1))
     }
 
+    /** [move]'s two slides with a return slide in place of one of them, which shows that slide's text. */
+    private fun withReturnSlide(move: DeckDocument, returnsTo: Int): DeckDocument {
+        val (from, to) = move.slides
+        val hub = move.slides[returnsTo].copy(id = "hub", transition = TransitionSpec(type = TransitionType.Push))
+        fun back(slide: SlideSpec) = slide.copy(nodes = emptyList(), reprise = "hub")
+        return move.copy(slides = if (returnsTo == 0) listOf(hub, back(from), to) else listOf(hub, from, back(to)))
+    }
+
+    @Test
+    fun anEditOfTheTargetSlideMovesTheArrivingDelayAfterAReturnSlide() {
+        val doc = withReturnSlide(ownMorphMoveDoc("x > y", "x -> y", arriving = mapOf("->#00" to 40, "->#0" to 350)), returnsTo = 0)
+        val edited = doc.edit(beat = 0, start = 0, removed = 0, inserted = "-> ", slideId = "s1")
+        assertEquals(mapOf("->#00" to 40, "->#1" to 350), edited.ownManual(slide = 2))
+    }
+
+    @Test
+    fun anEditOfTheSourceSlideKeepsBothDelaysOfAMagicMoveToAReturnSlide() {
+        val doc = withReturnSlide(moveDoc("x > y", "x -> y", mapOf("->#00" to 40, "->#0" to 350)), returnsTo = 1)
+        val edited = doc.edit(beat = 0, start = 0, removed = 0, inserted = "> ")
+        assertEquals(mapOf("->#01" to 40, "->#0" to 350), edited.slides[1].transition?.text?.get("t")?.stagger?.manual)
+    }
+
     // ── Lookup ───────────────────────────────────────────────────────────────────────────────────
 
     @Test

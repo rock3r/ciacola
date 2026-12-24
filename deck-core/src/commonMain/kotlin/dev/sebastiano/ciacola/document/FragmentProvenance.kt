@@ -664,6 +664,12 @@ object FragmentProvenance {
         return nodeAfter.copy(text = updatedText, builds = updatedBuilds)
     }
 
+    /** The nodes that [slide] draws, by id. A return slide stores none: it draws those of its hub. */
+    private fun drawnNodesById(document: DeckDocument, slide: SlideSpec): Map<String, NodeSpec> {
+        val drawn = if (slide.reprise == null) slide else ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
+        return collectNodesById(drawn.nodes)
+    }
+
     /** Whether a Magic Move ends on the first text of [nodeId] on [slideId] and uses that node's own morph. */
     internal fun arrivesWithOwnMorph(document: DeckDocument, slideId: String, nodeId: String): Boolean {
         val index = document.slides.indexOfFirst { it.id == slideId }
@@ -671,7 +677,7 @@ object FragmentProvenance {
         val previous = document.slides.take(index).lastOrNull { !it.skipped } ?: return false
         val transition = previous.transition?.takeIf { it.type == TransitionType.MagicMove } ?: return false
         if (nodeId in transition.text) return false
-        val leaving = pairedNode(collectNodesById(document.slides[index].nodes), nodeId, collectNodesById(previous.nodes))
+        val leaving = pairedNode(collectNodesById(document.slides[index].nodes), nodeId, drawnNodesById(document, previous))
         return leaving?.kind == NodeKind.Text
     }
 
@@ -699,7 +705,7 @@ object FragmentProvenance {
         val nodeAfter = nodesAfter[nodeId] ?: return documentAfter
         if (nodeBefore.kind != NodeKind.Text || nodeAfter.kind != NodeKind.Text) return documentAfter
 
-        val nextNodes = documentAfter.slides.drop(slideIdx + 1).firstOrNull { !it.skipped }?.let { collectNodesById(it.nodes) }.orEmpty()
+        val nextNodes = documentAfter.slides.drop(slideIdx + 1).firstOrNull { !it.skipped }?.let { drawnNodesById(documentAfter, it) }.orEmpty()
         val nextNode = pairedNode(nodesAfter, nodeId, nextNodes)
         // `transition.text` has the arriving node's id, which differs from [nodeId] when a `match` key pairs them.
         val outgoingId = nextNode?.id ?: nodeId.takeIf { it !in nextNodes }
@@ -843,7 +849,7 @@ object FragmentProvenance {
                 val beforeToText = JsonMergePatch.resolveNodeAtBeat(nodeBefore, 0).text?.value?.plainText.orEmpty()
                 val afterToText = JsonMergePatch.resolveNodeAtBeat(nodeAfter, 0).text?.value?.plainText.orEmpty()
                 if (beforeToText != afterToText) {
-                    val prevNode = pairedNode(nodesAfter, nodeId, collectNodesById(updatedSlides[prevIdx].nodes))
+                    val prevNode = pairedNode(nodesAfter, nodeId, drawnNodesById(documentAfter, updatedSlides[prevIdx]))
                     val remappedPrev = updateTransitionMorph(updatedSlides[prevIdx], nodeId, beforeToText, afterToText, isExit = false)
                     if (remappedPrev !== updatedSlides[prevIdx]) {
                         updatedSlides[prevIdx] = remappedPrev
