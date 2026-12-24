@@ -290,7 +290,12 @@ private fun DocumentTimelineController.mutateTextTrackStaggerImpl(
     }
 }
 
+/** Whether [slideId] can take another Build Step: the deck is writable, and it is not a return slide, which always has one. */
+fun DocumentTimelineController.canAddBuildStep(slideId: String): Boolean =
+    !store.isReadOnly && store.document.slides.any { it.id == slideId && it.reprise == null }
+
 internal fun DocumentTimelineController.insertBeatImpl(slideId: String, atBeat: Int): Boolean {
+    if (!canAddBuildStep(slideId)) return false
     val ok = applyDocumentMutation("Insert beat", useActiveGesture = false) { doc ->
         DeckStructureEdits.insertBeat(doc, slideId, atBeat)
     }

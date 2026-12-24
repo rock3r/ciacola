@@ -203,7 +203,7 @@ internal fun buildPerThumbnailOverviewStoryboard(
     thumbnails: MutableMap<Any?, SceneContent<Int>> = HashMap(),
     sessionFactory: (DeckDocument) -> RenderSession = { RenderSession.forStill(documentSnapshot = it) },
 ): Storyboard {
-    val nonSkipped = frozenDoc.slides.filterNot { it.skipped }
+    val nonSkipped = ZoomNavigation.playedSlides(frozenDoc)
     val shownSlides = ShownSlides(frozenDoc)
     val lookOf = presentationWarmUpSceneKey(frozenDoc.withoutNotes(), config.themeName)
     val looks = nonSkipped.indices.map(lookOf)

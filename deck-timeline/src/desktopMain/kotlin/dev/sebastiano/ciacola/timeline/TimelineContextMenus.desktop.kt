@@ -108,7 +108,11 @@ internal fun beatTickMenuEntries(
     return joinContextMenuSections(
         listOf(
             listOf(
-                CiacolaContextMenuEntry.Action(label = "Add Build Step After", testTag = "ciacola-beat-menu-add-after") {
+                CiacolaContextMenuEntry.Action(
+                    label = "Add Build Step After",
+                    enabled = controller.canAddBuildStep(slideId),
+                    testTag = "ciacola-beat-menu-add-after",
+                ) {
                     controller.insertBeat(slideId, beatIndex + 1)
                 },
             ),

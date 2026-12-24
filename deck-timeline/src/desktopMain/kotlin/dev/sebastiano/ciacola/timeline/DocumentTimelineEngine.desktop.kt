@@ -19,6 +19,7 @@ import dev.sebastiano.ciacola.document.TrackKind
 import dev.sebastiano.ciacola.document.TrackPlan
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.ZoomNavigation
 
 /**
  * Incremental analytical planner cache for Timeline Studio.
@@ -154,7 +155,7 @@ class DocumentTimelinePlannerCache {
     ): DocumentTimelineSnapshot {
         val startNanos = System.nanoTime()
         val activeTheme = resolveActiveTheme(document, themeName)
-        val activeSlides = document.slides.filter { !it.skipped }
+        val activeSlides = ZoomNavigation.playedSlides(document)
 
         val replannedSlides = LinkedHashSet<String>()
         val replannedTransitions = LinkedHashSet<Pair<String, String>>()

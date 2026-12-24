@@ -1054,8 +1054,6 @@ class DocumentTimelineController(
     fun setLoopIterations(loopId: String, iterations: Int?, useActiveGesture: Boolean = false): Boolean =
         DocumentTimelineTrackEdits.setLoopIterations(this, loopId, iterations, useActiveGesture)
 
-    fun resetLoopPeriodMs(loopId: String): Boolean = DocumentTimelineTrackEdits.resetLoopPeriodMs(this, loopId)
-
     fun resetLoopConfig(loopId: String): Boolean = DocumentTimelineTrackEdits.resetLoopConfig(this, loopId)
 
     fun insertBeat(slideId: String, atBeat: Int): Boolean = insertBeatImpl(slideId, atBeat)

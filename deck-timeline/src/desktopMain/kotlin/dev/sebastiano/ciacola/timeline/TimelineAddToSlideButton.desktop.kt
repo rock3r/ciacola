@@ -71,6 +71,7 @@ internal fun AddToSlideButton(
     ) {
         selectableItem(
             selected = false,
+            enabled = controller.canAddBuildStep(slideId),
             onClick = {
                 onOpenChange(false)
                 controller.insertBeat(slideId, beatCount)

@@ -29,7 +29,6 @@ import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.DECKS_DIR_SYSTEM_PROPERTY
 import dev.sebastiano.ciacola.decks.DeckSource
 import dev.sebastiano.ciacola.decks.resolveInsightsIgnoreStore
-import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.HotReloadCompositionRecovery
 import dev.sebastiano.ciacola.document.SpecimenCodeReloads
 import dev.sebastiano.ciacola.document.rememberDocumentAnimatic
@@ -898,16 +897,9 @@ private fun ApplicationScope.CiacolaStudioApplication(
         workspace = studioWorkspace,
         appBar = {
             PresentedLocationScope(animatic) { sceneIndex, beatIndex ->
-                val activeSlide = activeNonSkipped.getOrNull(sceneIndex)
                 StudioAppBarHost(
                     workspace = studioWorkspace,
-                    breadcrumb = formatStudioBreadcrumb(
-                        sceneIndex = sceneIndex,
-                        sceneCount = activeNonSkipped.size,
-                        title = activeSlide?.let { DeckDisplayNames.slideName(it, activeSpecimens) },
-                        beatIndex = beatIndex,
-                        beatCount = activeSlide?.beats?.size ?: 1,
-                    ),
+                    breadcrumb = formatStudioBreadcrumb(currentDoc, sceneIndex, beatIndex, activeSpecimens),
                     presenterOpen = presenterWindow.visible,
                     onTogglePresenter = { presenterWindow.visible = !presenterWindow.visible },
                     commands = studioCommands,

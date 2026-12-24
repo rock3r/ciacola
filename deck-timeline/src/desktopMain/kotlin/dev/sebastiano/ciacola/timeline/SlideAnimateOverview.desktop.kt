@@ -14,6 +14,7 @@ import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.ui.InspectorInset
 import dev.sebastiano.ciacola.ui.InspectorSection
 import dev.sebastiano.ciacola.ui.InspectorEmptyState
@@ -29,7 +30,7 @@ import org.jetbrains.jewel.ui.component.Text
 @Composable
 internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
     val slideId = controller.currentPresentedSlideId
-    val slide = controller.store.document.slides.firstOrNull { it.id == slideId }
+    val slide = ZoomNavigation.playedSlides(controller.store.document).firstOrNull { it.id == slideId }
     val hint = "Select an element on stage, or a build, transition or track in the timeline, to edit its motion."
     if (slide == null) {
         InspectorInset { InspectorEmptyState(message = hint, testTag = "ciacola-animate-empty") }
@@ -54,6 +55,7 @@ internal fun SlideAnimateOverview(controller: DocumentTimelineController) {
                         {
                             DefaultButton(
                                 onClick = { controller.insertBeat(slide.id, 1) },
+                                enabled = controller.canAddBuildStep(slide.id),
                                 modifier = Modifier.testTag("ciacola-animate-slide-add-step"),
                             ) { Text("Add Build Step") }
                         }

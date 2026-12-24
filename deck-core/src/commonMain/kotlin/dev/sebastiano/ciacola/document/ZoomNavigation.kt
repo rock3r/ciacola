@@ -53,6 +53,15 @@ object ZoomNavigation {
     }
 
     /**
+     * The slides of [doc] that play, in order, each with the steps the stage shows: a reprise has one,
+     * whatever its `beats` list. Its nodes stay as written; [resolveReprises] fills them in.
+     */
+    fun playedSlides(doc: DeckDocument): List<SlideSpec> {
+        val byId = doc.slides.associateBy { it.id }
+        return doc.slides.filterNot { it.skipped }.map { if (it.reprise == null) it else it.copy(beats = resolveReprise(it, byId).beats) }
+    }
+
+    /**
      * A reprise shows its hub's nodes as they rest on the hub's last beat (without builds, so it
      * has a single settled beat), with [SlideSpec.overrides] merged onto them by id, under its own
      * id, notes and transition. Background and palette come from the hub unless the reprise sets
