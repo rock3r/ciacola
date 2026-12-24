@@ -1,12 +1,16 @@
 package dev.sebastiano.ciacola.inspector.lint
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.geometry.Offset
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeDrawTransform
 import dev.sebastiano.ciacola.document.NodeKind
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.explicitPosition
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
-import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
+import dev.sebastiano.ciacola.inspector.element.ContainerSpace
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.InspectorDisplayNames
 import java.nio.file.Path
@@ -105,12 +109,13 @@ fun lintGroupModels(
         LintGroupModel(
             group = group,
             rows = group.issues.map { issue ->
+                val fixes = lintFixOptions(issue).filter { fixChangesDocument(it, issue, document) }
                 LintIssueRowModel(
                     issue = issue,
                     sentence = plainLintSentence(issue, document),
-                    fixDescription = lintFixDescription(issue),
+                    fixDescription = lintFixDescription(fixes),
                     hidden = isHidden(issue),
-                    fixes = lintFixOptions(issue),
+                    fixes = fixes,
                 )
             },
         )
@@ -235,14 +240,20 @@ fun lintFixOptions(issue: DocumentLintIssue): List<LintFixOption> {
 }
 
 /** Short tooltip describing what `Fix` will do, or `null` when the issue has no automatic fix. */
-fun lintFixDescription(issue: DocumentLintIssue): String? {
-    val options = lintFixOptions(issue)
-    return when (options.size) {
-        0 -> null
-        1 -> options.single().description
-        else -> "Choose how to fix it"
-    }
+fun lintFixDescription(issue: DocumentLintIssue): String? = lintFixDescription(lintFixOptions(issue))
+
+private fun lintFixDescription(options: List<LintFixOption>): String? = when (options.size) {
+    0 -> null
+    1 -> options.single().description
+    else -> "Choose how to fix it"
 }
+
+/**
+ * Whether [option] has something to change for [issue], so its button does not do nothing. The text
+ * overflow fixes are checked when the issue is found, and measuring the text again here is slow.
+ */
+private fun fixChangesDocument(option: LintFixOption, issue: DocumentLintIssue, document: DeckDocument?): Boolean =
+    document == null || option.id != DEFAULT_LINT_FIX || lintFixPatch(issue, document) != null
 
 private fun lintStandardFixDescription(issue: DocumentLintIssue): String? = when (issue.code) {
     "STAGE_OUT_OF_BOUNDS" -> "Move it back inside the slide"
@@ -286,45 +297,85 @@ internal fun lintFixPatch(
     }
     if (fixId != DEFAULT_LINT_FIX) return null
     return when (issue.code) {
-        "STAGE_OUT_OF_BOUNDS", "SAFE_AREA_BLEED" -> {
-            if (DocumentElementArrangeOps.isFlowChild(slide, nodeId)) return null
-            val margin = if (issue.code == "SAFE_AREA_BLEED") SAFE_AREA_MARGIN_PX.toDouble() + 1.0 else 0.0
-            val f = node.frame ?: return null
-            val parentOrigin = DocumentElementArrangeOps.parentContentStageOrigin(slide, issue.beatIndex, nodeId)
-            val hasMeasuredStageBounds = issue.stageBounds.width > 0f || issue.stageBounds.height > 0f
-            // The measured box is the drawn one: a scaled or turned node has another size than its frame.
-            val w = f.w?.takeUnless { hasMeasuredStageBounds } ?: issue.stageBounds.width.toDouble()
-            val h = f.h?.takeUnless { hasMeasuredStageBounds } ?: issue.stageBounds.height.toDouble()
-            val stageX = when {
-                hasMeasuredStageBounds -> issue.stageBounds.left.toDouble()
-                f.x != null -> parentOrigin.x + f.x!!
-                else -> issue.stageBounds.left.toDouble()
-            }
-            val stageY = when {
-                hasMeasuredStageBounds -> issue.stageBounds.top.toDouble()
-                f.y != null -> parentOrigin.y + f.y!!
-                else -> issue.stageBounds.top.toDouble()
-            }
-            val maxX = (document.stage.width - margin - w).coerceAtLeast(margin)
-            val maxY = (document.stage.height - margin - h).coerceAtLeast(margin)
-            val targetStageX = stageX.coerceIn(margin, maxX)
-            val targetStageY = stageY.coerceIn(margin, maxY)
-            val localX = (f.x ?: (stageX - parentOrigin.x)) + (targetStageX - stageX)
-            val localY = (f.y ?: (stageY - parentOrigin.y)) + (targetStageY - stageY)
-            buildJsonObject {
-                put("frame", buildJsonObject {
-                    put("x", snapHalfUnit(localX))
-                    put("y", snapHalfUnit(localY))
-                })
-            }
-        }
-        "LOW_CONTRAST" -> if (node.kind == NodeKind.Text) {
+        "STAGE_OUT_OF_BOUNDS", "SAFE_AREA_BLEED" -> moveInsidePatch(issue, document, slide, node)
+        "LOW_CONTRAST" -> if (node.kind == NodeKind.Text && !drawsInForeground(node, slide, document, issue.themeName)) {
             buildJsonObject { put("text", buildJsonObject { put("color", JsonPrimitive("foreground")) }) }
         } else {
             null
         }
         else -> null
     }
+}
+
+/**
+ * Moves [node] the shortest way that puts its drawn box inside the slide, or inside the safe margin.
+ * `null` when no move of its frame does that: its row or column places it, a container is scaled to 0,
+ * its box is larger than the space, or its position in its container is not known.
+ */
+private fun moveInsidePatch(issue: DocumentLintIssue, document: DeckDocument, slide: SlideSpec, node: NodeSpec): JsonObject? {
+    if (DocumentElementArrangeOps.isFlowChild(slide, node.id)) return null
+    val f = node.frame ?: return null
+    val position = f.explicitPosition
+    val parentOrigin = DocumentElementArrangeOps.parentContentStageOrigin(slide, issue.beatIndex, node.id)
+    val measured = issue.stageBounds.width > 0f || issue.stageBounds.height > 0f
+    // The measured box is the drawn one: a scaled or turned node has another size than its frame.
+    val w = f.w?.takeUnless { measured } ?: issue.stageBounds.width.toDouble()
+    val h = f.h?.takeUnless { measured } ?: issue.stageBounds.height.toDouble()
+    val stageX = if (measured || position == null) issue.stageBounds.left.toDouble() else parentOrigin.x + position.x
+    val stageY = if (measured || position == null) issue.stageBounds.top.toDouble() else parentOrigin.y + position.y
+
+    val limit = if (issue.code == "SAFE_AREA_BLEED") SAFE_AREA_MARGIN_PX.toDouble() else 0.0
+    val dx = moveInside(stageX, w, document.stage.width.toDouble(), limit) ?: return null
+    val dy = moveInside(stageY, h, document.stage.height.toDouble(), limit) ?: return null
+    // The frame moves in the space of its containers, which can be scaled and turned.
+    val space = ContainerSpace.of(slide, issue.beatIndex, node.id)
+    val drawn = Offset(dx.toFloat(), dy.toFloat())
+    val move = space.toFrame(drawn)
+    if (move == Offset.Zero && drawn != Offset.Zero) return null
+    // A node placed by its `align` has only its drawn box, which is its position when nothing transforms it.
+    if (position == null && !drawnWhereLaidOut(slide, issue.beatIndex, node)) return null
+    val localX = position?.x ?: (stageX - parentOrigin.x)
+    val localY = position?.y ?: (stageY - parentOrigin.y)
+    return buildJsonObject {
+        put("frame", buildJsonObject {
+            put("x", space.snap(localX + move.x))
+            put("y", space.snap(localY + move.y))
+        })
+    }
+}
+
+/**
+ * How far a box of [size] at [start] moves to lie at least [limit] inside a side of [stage] units, or
+ * `null` when it is too large for that. With a [limit] the box goes one unit further in, if it can.
+ */
+private fun moveInside(start: Double, size: Double, stage: Double, limit: Double): Double? {
+    val free = stage - 2 * limit - size
+    if (free < 0.0) return null
+    val inset = limit + if (limit > 0.0) minOf(1.0, free / 2) else 0.0
+    return start.coerceIn(inset, maxOf(inset, stage - inset - size)) - start
+}
+
+/** Whether [node] and its containers draw without a transform, in containers whose position the document gives. */
+private fun drawnWhereLaidOut(slide: SlideSpec, beat: Int, node: NodeSpec): Boolean {
+    if (NodeDrawTransform.hasTransform(node)) return false
+    val containers = DocumentElementArrangeOps.findAncestorChain(slide.nodes, node.id).orEmpty().dropLast(1)
+    return containers.all { raw ->
+        val container = JsonMergePatch.resolveNodeAtBeat(raw, beat)
+        !NodeDrawTransform.hasTransform(container) &&
+            !DocumentElementArrangeOps.isFlowChild(slide, container.id) &&
+            (container.frame.explicitPosition != null || container.align == null)
+    }
+}
+
+/** Whether text [node] already draws in the foreground colour of the theme that its finding is about. */
+private fun drawsInForeground(node: NodeSpec, slide: SlideSpec, document: DeckDocument, themeName: String?): Boolean {
+    val text = node.text ?: return false
+    val theme = DocumentThemeResolver.resolveThemeSpec(document, themeName)
+    val palette = slide.palette?.let { document.palettes[it] }
+    fun colorOf(raw: String?) = DocumentThemeResolver.resolveColor(raw, palette, theme)
+        ?: DocumentThemeResolver.resolveDefaultInkColor(slide, document, theme)
+    val current = text.color ?: DocumentThemeResolver.resolveTypographyRole(text.style, theme).color
+    return colorOf(current) == colorOf("foreground")
 }
 
 /**
