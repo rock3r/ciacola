@@ -67,6 +67,16 @@ class ReviewQueueMergeTest {
         )
         assertEquals(listOf("A", "B"), merged.map { it.id })
     }
+
+    @Test
+    fun aRestoredCommentKeepsItsPlaceAndANewOneGoesBehindAnotherWritersComment() {
+        val merged = mergeOntoDisk(
+            onDisk = listOf(comment("C"), comment("from the agent")),
+            believed = listOf(comment("C")),
+            updated = listOf(comment("A"), comment("B"), comment("C"), comment("new")),
+        )
+        assertEquals(listOf("A", "B", "C", "from the agent", "new"), merged.map { it.id })
+    }
 }
 
 class ReviewQueueLockTest {
