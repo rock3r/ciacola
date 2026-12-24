@@ -47,7 +47,8 @@ import java.util.concurrent.atomic.AtomicLong
  * layer, so content outside the node frame (particles) is not cut off (see [unboundedFade]).
  *
  * [overflow] grows the graphics layer by what the node draws past its frame (a centred stroke, a
- * line head), so the offscreen buffer that an alpha or a filter needs does not cut it off.
+ * line head), so the offscreen buffer that an alpha or a filter needs does not cut it off. The clip
+ * of a wipe, an iris or a mask grows by the same amount.
  */
 fun Modifier.applyLayerState(
     state: LayerState,
@@ -133,22 +134,8 @@ fun Modifier.applyLayerState(
             val drawClipped: () -> Unit = {
                 when (val clip = state.clip) {
                     EffectClip.None, is EffectClip.RestBounds -> drawContent()
-                    is EffectClip.Wipe -> {
-                        val path = LayerEffects.buildWipeClipPath(size, clip)
-                        clipPath(path) {
-                            this@drawWithContent.drawContent()
-                        }
-                    }
-                    is EffectClip.Iris -> {
-                        val path = LayerEffects.buildIrisClipPath(size, clip)
-                        clipPath(path) {
-                            this@drawWithContent.drawContent()
-                        }
-                    }
-                    is EffectClip.Mask -> {
-                        clipPath(LayerEffects.buildMaskClipPath(size, clip)) {
-                            this@drawWithContent.drawContent()
-                        }
+                    else -> clipPath(LayerEffects.buildClipPath(size, clip, overflow.px)) {
+                        this@drawWithContent.drawContent()
                     }
                 }
             }

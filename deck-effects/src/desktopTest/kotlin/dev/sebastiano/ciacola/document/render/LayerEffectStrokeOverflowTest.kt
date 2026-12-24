@@ -151,6 +151,27 @@ class LayerEffectStrokeOverflowTest {
     }
 
     @Test
+    fun `line heads that reach past a thin frame draw through a wipe and an iris`() {
+        val rest = checkNotNull(
+            capture(buildDoc(arrow, Build.Exit(beat = 1, effect = "wipe", durationMs = 400, curve = Curve.Linear)), emptyList(), "arrow-rest")[0].inkBox(),
+        ) { "the arrow draws at rest" }
+
+        // Halfway through a left-to-right wipe, the left head shows and the right one does not yet.
+        val wipe = Build.Enter(beat = 1, effect = "wipe", direction = "leftToRight", durationMs = 400, curve = Curve.Linear)
+        val wiped = checkNotNull(capture(buildDoc(arrow, wipe), listOf(0.5f), "arrow-wipe")[1].inkBox()) { "the arrow draws mid-wipe" }
+        assertEquals(rest.take(2), wiped.take(2), "left and top of the arrow mid-wipe")
+        assertEquals(rest[3], wiped[3], "bottom of the arrow mid-wipe")
+        assertTrue(wiped[2] in 480..520, "the wipe is halfway along the arrow (${wiped.toList()})")
+
+        // The hole opens in the middle, so both heads still show early in the exit.
+        val iris = Build.Exit(beat = 1, effect = "iris", durationMs = 400, curve = Curve.Linear)
+        val frame = capture(buildDoc(arrow, iris), listOf(0.1f), "arrow-iris")[1]
+        val irised = checkNotNull(frame.inkBox()) { "the arrow draws early in the iris exit" }
+        assertEquals(rest.toList(), irised.toList(), "both heads early in the iris")
+        assertTrue(frame.pixelRgba(500, 62)[0] < 24, "the iris hides the middle of the arrow")
+    }
+
+    @Test
     fun `a dashed outline that a magic move fades out keeps its outer stroke`() {
         val doc = DeckDocument(
             id = "stroke-overflow-magic-move",
