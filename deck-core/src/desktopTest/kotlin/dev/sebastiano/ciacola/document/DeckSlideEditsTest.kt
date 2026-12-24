@@ -64,6 +64,15 @@ class DeckSlideEditsTest {
         ),
     )
 
+    /** The first slide has the name of the specimen `shaders.x`, whose loop every slide shares, and a loop of its own. */
+    private fun deckWithASlideNamedLikeASpecimen() = deck().let { d ->
+        d.copy(
+            slides = d.slides.map { if (it.id == "a") it.copy(id = "shaders.x") else it },
+            loopPeriodsMs = d.loopPeriodsMs + ("shaders.x/title/time" to 5000L),
+            loopConfigs = d.loopConfigs + ("shaders.x/time" to LoopConfigSpec(iterations = 3)),
+        )
+    }
+
     private fun loadedStore(doc: DeckDocument = deck()) = DeckDocumentStore().apply { loadInitial(doc) }
 
     private fun DeckDocument.ids() = slides.map { it.id }
@@ -98,6 +107,15 @@ class DeckSlideEditsTest {
         // The hub zooms into the slide that took b's place, so the zoom navigation still lints clean.
         val zoomIssues = mutableListOf<DocumentIssue>().also { ZoomNavigationValidation.validate(after, it) }
         assertTrue(zoomIssues.none { it.code == "ZOOM_TARGET_UNKNOWN" || it.code == "ZOOM_TARGET_MISMATCH" }, "$zoomIssues")
+    }
+
+    @Test
+    fun deletingASlideNamedLikeASpecimenKeepsTheSharedLoopOfThatSpecimen() {
+        val source = deckWithASlideNamedLikeASpecimen()
+        val (after, report) = DeckSlideEdits.deleteSlide(source, "shaders.x")
+        assertEquals(source.loopPeriodsMs - "shaders.x/title/time", after.loopPeriodsMs)
+        assertEquals(source.loopConfigs, after.loopConfigs)
+        assertEquals(listOf("shaders.x/title/time"), report.removedLoopKeys)
     }
 
     @Test
@@ -159,6 +177,14 @@ class DeckSlideEditsTest {
         val (twice, secondId) = DeckSlideEdits.duplicateSlide(after, "b")
         assertEquals("b-copy-2", secondId)
         assertEquals(listOf("title-copy-2", "caption-copy-2", "arrow-copy-2"), twice.slides.single { it.id == secondId }.nodes.map { it.id })
+    }
+
+    @Test
+    fun duplicatingASlideNamedLikeASpecimenCopiesOnlyTheSlidesOwnLoops() {
+        val source = deckWithASlideNamedLikeASpecimen()
+        val (after, newId) = DeckSlideEdits.duplicateSlide(source, "shaders.x")
+        assertEquals(source.loopPeriodsMs + ("$newId/title-copy/time" to 5000L), after.loopPeriodsMs)
+        assertEquals(source.loopConfigs, after.loopConfigs)
     }
 
     @Test
