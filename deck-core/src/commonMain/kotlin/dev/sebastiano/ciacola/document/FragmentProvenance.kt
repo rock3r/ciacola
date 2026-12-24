@@ -786,11 +786,16 @@ object FragmentProvenance {
             isExit: Boolean,
             onlyWhenNoChangeBuilds: Boolean = false,
         ): SlideSpec {
+            fun keysOfSide(manual: Map<String, Int>?) = manual.orEmpty().filterKeys { (parseAddress(it)?.isExit == true) == isExit }
+            // The edited node's own delays can be next to a return slide too. They follow one edit only once.
+            val original = documentBefore.slides.firstOrNull { it.id == slide.id }
+                ?.let { collectNodesById(it.nodes)[targetNodeId] }?.text?.morph?.stagger?.manual
+
             fun rewrite(nodes: List<NodeSpec>): List<NodeSpec> = nodes.map { n ->
                 val updatedNode = if (n.id == targetNodeId && n.text != null && (!onlyWhenNoChangeBuilds || n.builds.none { it is Build.Change })) {
                     val morph = n.text.morph
                     val stagger = morph?.stagger
-                    if (morph != null && stagger != null && stagger.manual.isNotEmpty()) {
+                    if (morph != null && stagger != null && stagger.manual.isNotEmpty() && keysOfSide(stagger.manual) == keysOfSide(original)) {
                         val updatedManual = remapManual(stagger.manual, morph.by, before, after, isExit)
                         if (updatedManual == stagger.manual) {
                             n

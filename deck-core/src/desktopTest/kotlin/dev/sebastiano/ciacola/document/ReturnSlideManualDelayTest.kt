@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -86,6 +87,26 @@ class ReturnSlideManualDelayTest {
         // The leaving `>` is `->#0` until an arriving `->` takes that key.
         val edited = afterTyping("-> > y ", hub(text("> y"), move(morph("y#0" to 80, "->#0" to 120))), back(move(null)), slide("after", text("last")))
         assertEquals(mapOf("y#1" to 80, "->#01" to 120), edited["hub"].moveManual())
+    }
+
+    private fun Map<String, SlideSpec>.manualOfHubText() = this["hub"]!!.nodes.single().text?.morph?.stagger?.manual
+
+    @Test
+    fun theHubsOwnDelaysMoveOnceBeforeItsReturnSlide() {
+        val withoutMorph = mapOf("t" to buildJsonObject { put("text", buildJsonObject { put("morph", JsonNull) }) })
+        val arriving = hub(text("big title", morph("big#0" to 80)), move(null))
+        assertEquals(mapOf("big#1" to 80), afterTyping("big ", arriving, back(move(null), withoutMorph)).manualOfHubText())
+    }
+
+    @Test
+    fun theHubsOwnDelaysMoveOnceAfterItsReturnSlide() {
+        val fade = Build.Change(beat = 1, set = buildJsonObject { put("opacity", 0.5) }, durationMs = 500)
+        val push = TransitionSpec(type = TransitionType.Push)
+        for ((out, builds) in listOf(push to emptyList(), move(null) to emptyList(), push to listOf(fade))) {
+            val leaving = hub(text("big title", morph("-big#0" to 120), builds), out)
+            val edited = afterTyping("big ", slide("first", text("first")), back(move(null)), leaving, slide("after", text("last")))
+            assertEquals(mapOf("-big#1" to 120), edited.manualOfHubText(), "leaves with ${out.type}, ${builds.size} changes")
+        }
     }
 
     @Test
