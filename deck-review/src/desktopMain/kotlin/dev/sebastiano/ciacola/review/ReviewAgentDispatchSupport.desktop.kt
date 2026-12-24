@@ -235,12 +235,16 @@ internal suspend fun ReviewCommentStore.markDeliveryFailure(
     // A push can time out after 15 seconds, by which time the agent may already have written
     // Applied through :deck:reviewResolve; transitioning on a stale copy would merge that
     // verdict away. Only a comment still being pushed is a delivery failure.
-    val updated = before.map { existing ->
+    fun failed(existing: SlideReviewComment): SlideReviewComment =
         if (existing.id in ids && existing.status == ReviewCommentStatus.Applying) {
             existing.copy(status = fallbackStatus, deliveryError = reason)
         } else {
             existing
         }
+    val updated = before.map(::failed)
+    // A comment discarded during the push failed too: Undo must not bring it back as "Applying".
+    synchronized(trashLock) {
+        for (i in trashedComments.indices) trashedComments[i] = failed(trashedComments[i])
     }
     // When the write fails, the comments stay "Applying" in the file and in the list. The notice
     // replaces the one about the push, because it is the one that tells the author what to do.

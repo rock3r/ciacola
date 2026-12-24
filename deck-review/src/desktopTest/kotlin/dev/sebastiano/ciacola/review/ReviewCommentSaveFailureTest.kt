@@ -317,6 +317,28 @@ class ReviewCommentSaveFailureTest {
     }
 
     @Test
+    fun aCommentDiscardedDuringASendThatFailsComesBackAsFailed() = runBlocking {
+        val started = root.resolve("started")
+        val discarded = root.resolve("discarded")
+        val store = openStoreWithAgent("touch '$started'\nwhile [ ! -e '$discarded' ]; do sleep 0.05; done\nexit 1")
+        val send = launch(Dispatchers.Default) {
+            store.submitComment(comment("rc-1"), dispatchImmediate = true)
+        }
+        withTimeout(10_000) { while (!Files.exists(started)) delay(10) }
+
+        store.deleteCommentAsync("rc-1")
+        assertEquals(emptyList(), store.onDisk())
+        Files.createFile(discarded)
+        send.join()
+
+        val restored = assertNotNull(store.restoreLastDeletedAsync())
+        assertEquals(ReviewCommentStatus.Failed, restored.status, "the agent never got the comment")
+        assertNotNull(restored.deliveryError)
+        assertEquals(listOf(restored), store.onDisk())
+        assertEquals(listOf(restored), store.comments.toList())
+    }
+
+    @Test
     fun aSendWhoseScopeEndsWhileTheQueueIsBusyStillReachesTheAgent() = runBlocking {
         val sent = root.resolve("sent")
         val store = openStoreWithAgent("touch '$sent'")
