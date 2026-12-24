@@ -388,9 +388,10 @@ object FragmentProvenance {
                 val manual = morph.stagger?.manual.orEmpty()
                 if (manual.isEmpty()) continue
                 val addr = "${newFrom.id}/transition/text/$nodeId"
-                val oldFromNode = oldFromNodes[nodeId]
-                val newFromNode = newFromNodes[nodeId]
                 val newToNode = newToNodes[nodeId]
+                // The entry has the arriving node's id. The leaving node can have another one.
+                val oldFromNode = if (nodeId in oldToNodes) pairedNode(oldToNodes, nodeId, oldFromNodes) else oldFromNodes[nodeId]
+                val newFromNode = if (newToNode != null) pairedNode(newToNodes, nodeId, newFromNodes) else newFromNodes[nodeId]
                 val newDst = newToNode?.takeIf { it.kind == NodeKind.Text }
                     ?.let { JsonMergePatch.resolveNodeAtBeat(it, 0).text?.value?.plainText }.orEmpty()
                 if (oldFromNode?.kind == NodeKind.Text && newFromNode?.kind == NodeKind.Text) {
@@ -418,6 +419,16 @@ object FragmentProvenance {
         }
         visit(nodes)
         return map
+    }
+
+    /**
+     * The node of [toNodes] that a Magic Move pairs with [nodeId] of [fromNodes], in either direction: by
+     * `match` key, or by id without one. The first node of a slide with a key is the one that pairs.
+     */
+    private fun pairedNode(fromNodes: Map<String, NodeSpec>, nodeId: String, toNodes: Map<String, NodeSpec>): NodeSpec? {
+        val node = fromNodes[nodeId] ?: return null
+        if (fromNodes.values.first { CrossSlideGeometry.pairsWith(it, node) } !== node) return null
+        return toNodes.values.firstOrNull { CrossSlideGeometry.pairsWith(it, node) }
     }
 
     /** The delivery unit of a text build, or `null` when [by] does not split text. */
@@ -659,7 +670,9 @@ object FragmentProvenance {
         if (index < 0 || document.slides[index].skipped) return false
         val previous = document.slides.take(index).lastOrNull { !it.skipped } ?: return false
         val transition = previous.transition?.takeIf { it.type == TransitionType.MagicMove } ?: return false
-        return nodeId !in transition.text && collectNodesById(previous.nodes)[nodeId]?.kind == NodeKind.Text
+        if (nodeId in transition.text) return false
+        val leaving = pairedNode(collectNodesById(document.slides[index].nodes), nodeId, collectNodesById(previous.nodes))
+        return leaving?.kind == NodeKind.Text
     }
 
     /**
@@ -682,12 +695,17 @@ object FragmentProvenance {
         val slideBefore = documentBefore.slides.firstOrNull { it.id == slideId } ?: return documentAfter
         val slideAfter = documentAfter.slides[slideIdx]
         val nodeBefore = collectNodesById(slideBefore.nodes)[nodeId] ?: return documentAfter
-        val nodeAfter = collectNodesById(slideAfter.nodes)[nodeId] ?: return documentAfter
+        val nodesAfter = collectNodesById(slideAfter.nodes)
+        val nodeAfter = nodesAfter[nodeId] ?: return documentAfter
         if (nodeBefore.kind != NodeKind.Text || nodeAfter.kind != NodeKind.Text) return documentAfter
 
+        val nextNodes = documentAfter.slides.drop(slideIdx + 1).firstOrNull { !it.skipped }?.let { collectNodesById(it.nodes) }.orEmpty()
+        val nextNode = pairedNode(nodesAfter, nodeId, nextNodes)
+        // `transition.text` has the arriving node's id, which differs from [nodeId] when a `match` key pairs them.
+        val outgoingId = nextNode?.id ?: nodeId.takeIf { it !in nextNodes }
+
         // The text the outgoing transition ends on. An edit of [nodeId] on [slideId] does not change it.
-        val arrivingText = documentAfter.slides.drop(slideIdx + 1).firstOrNull { !it.skipped }
-            ?.let { collectNodesById(it.nodes)[nodeId] }
+        val arrivingText = nextNode
             ?.takeIf { it.kind == NodeKind.Text }
             ?.let { JsonMergePatch.resolveNodeAtBeat(it, 0).text?.value?.plainText }.orEmpty()
 
@@ -717,17 +735,19 @@ object FragmentProvenance {
 
         fun updateTransitionMorph(
             slide: SlideSpec,
+            arrivingId: String?,
             before: String,
             after: String,
             isExit: Boolean,
         ): SlideSpec {
             val tr = slide.transition ?: return slide
-            val morph = tr.text[nodeId] ?: return slide
+            if (arrivingId == null) return slide
+            val morph = tr.text[arrivingId] ?: return slide
             val stagger = morph.stagger ?: return slide
             val updatedManual = remapManual(stagger.manual, morph.by, before, after, isExit)
             if (updatedManual == stagger.manual) return slide
             val updatedTextMap = LinkedHashMap(tr.text).apply {
-                put(nodeId, morph.copy(stagger = stagger.copy(manual = updatedManual)))
+                put(arrivingId, morph.copy(stagger = stagger.copy(manual = updatedManual)))
             }
             return slide.copy(transition = tr.copy(text = updatedTextMap))
         }
@@ -777,19 +797,18 @@ object FragmentProvenance {
         val beforeFromText = JsonMergePatch.resolveNodeAtBeat(nodeBefore, lastBeatBefore).text?.value?.plainText.orEmpty()
         val afterFromText = JsonMergePatch.resolveNodeAtBeat(nodeAfter, lastBeatAfter).text?.value?.plainText.orEmpty()
         if (beforeFromText != afterFromText) {
-            val remappedOut = updateTransitionMorph(updatedSlides[slideIdx], beforeFromText, afterFromText, isExit = true)
+            val remappedOut = updateTransitionMorph(updatedSlides[slideIdx], outgoingId, beforeFromText, afterFromText, isExit = true)
             if (remappedOut !== updatedSlides[slideIdx]) {
                 updatedSlides[slideIdx] = remappedOut
                 changed = true
-            } else if (!slideAfter.skipped && slideAfter.transition?.text?.containsKey(nodeId) != true) {
+            } else if (!slideAfter.skipped && nextNode != null && nextNode.id !in slideAfter.transition?.text.orEmpty()) {
                 val nextIdx = ((slideIdx + 1) until updatedSlides.size).firstOrNull { !updatedSlides[it].skipped }
                 if (nextIdx != null) {
-                    val nextNode = collectNodesById(updatedSlides[nextIdx].nodes)[nodeId]
-                    if (nextNode?.kind == NodeKind.Text) {
+                    if (nextNode.kind == NodeKind.Text) {
                         if (nextNode.text?.morph != null) {
                             val remappedNext = updateNodeInheritedMorph(
                                 slide = updatedSlides[nextIdx],
-                                targetNodeId = nodeId,
+                                targetNodeId = nextNode.id,
                                 before = beforeFromText,
                                 after = afterFromText,
                                 isExit = true,
@@ -824,14 +843,17 @@ object FragmentProvenance {
                 val beforeToText = JsonMergePatch.resolveNodeAtBeat(nodeBefore, 0).text?.value?.plainText.orEmpty()
                 val afterToText = JsonMergePatch.resolveNodeAtBeat(nodeAfter, 0).text?.value?.plainText.orEmpty()
                 if (beforeToText != afterToText) {
-                    val remappedPrev = updateTransitionMorph(updatedSlides[prevIdx], beforeToText, afterToText, isExit = false)
+                    val prevNode = pairedNode(nodesAfter, nodeId, collectNodesById(updatedSlides[prevIdx].nodes))
+                    val remappedPrev = updateTransitionMorph(updatedSlides[prevIdx], nodeId, beforeToText, afterToText, isExit = false)
                     if (remappedPrev !== updatedSlides[prevIdx]) {
                         updatedSlides[prevIdx] = remappedPrev
                         changed = true
-                    } else if (updatedSlides[prevIdx].transition?.text?.containsKey(nodeId) != true && nodeAfter.text?.morph == null) {
+                    } else if (
+                        prevNode != null && updatedSlides[prevIdx].transition?.text?.containsKey(nodeId) != true && nodeAfter.text?.morph == null
+                    ) {
                         val remappedPrevNode = updateNodeInheritedMorph(
                             slide = updatedSlides[prevIdx],
-                            targetNodeId = nodeId,
+                            targetNodeId = prevNode.id,
                             before = beforeToText,
                             after = afterToText,
                             isExit = false,
