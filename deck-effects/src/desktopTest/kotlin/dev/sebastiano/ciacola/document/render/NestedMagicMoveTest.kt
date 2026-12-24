@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document.render
 
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.Curve
 import dev.sebastiano.ciacola.document.DeckDocument
@@ -11,6 +12,7 @@ import dev.sebastiano.ciacola.document.ShapeGeometry
 import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
 import dev.sebastiano.ciacola.document.Vec2
@@ -122,5 +124,30 @@ class NestedMagicMoveTest {
         )
         assertTrue(mid.redAt(100) in 40..220, "the leaving square is fading (red ${mid.redAt(100)})")
         assertTrue(mid.redAt(600) > 200, "the keyed square is halfway (red ${mid.redAt(600)})")
+    }
+
+    /** A code card at x 100..400, y 100..300, on a surface of [color]. */
+    private fun codeCard(value: String, color: String) = NodeSpec(
+        id = "code",
+        frame = FrameSpec(100.0, 100.0, 300.0, 200.0),
+        code = CodePayload(value = value, language = "kotlin", fit = "fillWidth", surface = SurfaceSpec(fill = Fill.Solid(color))),
+    )
+
+    @Test
+    fun `code that changes inside a container fades from the old code to the new one`() {
+        val from = listOf(group("g", codeCard("a", "#FF0000")))
+        val to = listOf(group("g", codeCard("b", "#0000FF")))
+        // The lower right of the card, away from its one short line.
+        val early = frameAt(0.02f, from, to).pixelRgba(385, 285)
+        assertTrue(early[0] > 180 && early[2] < 60, "the old card still draws at the start (${early.toList()})")
+        val late = frameAt(0.98f, from, to).pixelRgba(385, 285)
+        assertTrue(late[2] > 180 && late[0] < 60, "the new card draws at the end (${late.toList()})")
+    }
+
+    @Test
+    fun `code that stays the same inside a container does not fade`() {
+        val nodes = listOf(group("g", codeCard("a", "#FF0000")))
+        val mid = frameAt(0.5f, nodes, nodes).pixelRgba(385, 285)
+        assertTrue(mid[0] > 240, "the card draws in full (${mid.toList()})")
     }
 }
