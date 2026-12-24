@@ -814,6 +814,11 @@ object FragmentProvenance {
             return slide.copy(nodes = rewrite(slide.nodes))
         }
 
+        // Only a Magic Move plays a node's own morph between two slides. After another transition those
+        // delays belong to the changes on the node's own slide, whose text is not edited here.
+        fun leavesByMagicMove(slide: SlideSpec) =
+            (slide.transition ?: documentAfter.themeTransition(themeName = null))?.type == TransitionType.MagicMove
+
         val updatedSlides = documentAfter.slides.toMutableList()
         var changed = false
 
@@ -827,7 +832,9 @@ object FragmentProvenance {
             if (remappedOut !== updatedSlides[slideIdx]) {
                 updatedSlides[slideIdx] = remappedOut
                 changed = true
-            } else if (!slideAfter.skipped && nextNode != null && nextNode.id !in slideAfter.transition?.text.orEmpty()) {
+            } else if (
+                !slideAfter.skipped && nextNode != null && nextNode.id !in slideAfter.transition?.text.orEmpty() && leavesByMagicMove(slideAfter)
+            ) {
                 val nextIdx = ((slideIdx + 1) until updatedSlides.size).firstOrNull { !updatedSlides[it].skipped }
                 if (nextIdx != null) {
                     if (nextNode.kind == NodeKind.Text) {
@@ -875,7 +882,8 @@ object FragmentProvenance {
                         updatedSlides[prevIdx] = remappedPrev
                         changed = true
                     } else if (
-                        prevNode != null && updatedSlides[prevIdx].transition?.text?.containsKey(nodeId) != true && nodeAfter.text?.morph == null
+                        prevNode != null && updatedSlides[prevIdx].transition?.text?.containsKey(nodeId) != true &&
+                        nodeAfter.text?.morph == null && leavesByMagicMove(updatedSlides[prevIdx])
                     ) {
                         val remappedPrevNode = updateNodeInheritedMorph(
                             slide = updatedSlides[prevIdx],

@@ -34,9 +34,13 @@ class ReturnSlideManualDelayTest {
         SlideSpec(id = id, nodes = listOf(node), transition = transition)
 
     /** The deck of [slides] after [inserted] is typed at the start of the hub's text on its first step. */
-    private fun afterTyping(inserted: String, vararg slides: SlideSpec): Map<String, SlideSpec> =
+    private fun afterTyping(
+        inserted: String,
+        vararg slides: SlideSpec,
+        themes: Map<String, DeckThemeSpec> = emptyMap(),
+    ): Map<String, SlideSpec> =
         DeckStructureEdits.applyTextRangeEdit(
-            DeckDocument(id = "return", slides = slides.toList()), "hub", "t", 0, TextRangeEdit(0, 0, inserted),
+            DeckDocument(id = "return", themes = themes, slides = slides.toList()), "hub", "t", 0, TextRangeEdit(0, 0, inserted),
         ).first.slides.associateBy { it.id }
 
     private fun SlideSpec?.moveManual() = this?.transition?.text?.get("t")?.stagger?.manual
@@ -48,10 +52,33 @@ class ReturnSlideManualDelayTest {
         val edited = afterTyping("big ", hub, before, back(move(morph("-big#0" to 120, "last#0" to 60))), slide("after", text("last")))
         assertEquals(mapOf("big#1" to 80, "-other#0" to 40), edited["before"].moveManual())
         assertEquals(mapOf("-big#1" to 120, "last#0" to 60), edited["back"].moveManual())
+    }
 
-        // Without delays of its own the transition uses those of the arriving text.
-        val inherited = afterTyping("big ", hub, before, back(move(null)), slide("after", text("last", morph("-big#0" to 120))))
-        assertEquals(mapOf("-big#1" to 120), inherited["after"]!!.nodes.single().text?.morph?.stagger?.manual)
+    @Test
+    fun onlyAMagicMoveMovesTheDelaysOfTheTextOnTheNextOrPreviousSlide() {
+        val push = TransitionSpec(type = TransitionType.Push)
+        val movesByDefault = mapOf("dark" to DeckThemeSpec(preset = "stageDark", motion = ThemeMotionDefaults(transition = move(null))))
+        // The text's own delays also play its later change, which an edit of the hub does not touch.
+        val laterText = Build.Change(beat = 1, set = textPatch("last"), durationMs = 500)
+        val after = slide("after", text("big middle", morph("-big#0" to 120), listOf(laterText))).copy(beats = listOf(BeatSpec(), BeatSpec()))
+        for ((transition, themes, occurrence) in listOf(
+            Triple(push, emptyMap(), 0),
+            Triple(push, movesByDefault, 0),
+            Triple(move(null), emptyMap(), 1),
+            Triple(null, movesByDefault, 1),
+        )) {
+            val before = slide("before", text("other", morph("big#0" to 80)), transition)
+            val hub = hub(text("big title"))
+            val throughReturn = arrayOf(hub, before, SlideSpec(id = "back", reprise = "hub", transition = transition), after)
+            val throughHub = arrayOf(before, hub.copy(transition = transition), after)
+            for (slides in listOf(throughReturn, throughHub)) {
+                val edited = afterTyping("big ", *slides, themes = themes)
+                fun ownManual(id: String) = edited[id]!!.nodes.single().text?.morph?.stagger?.manual
+                val case = "$transition, ${themes.keys}, ${slides.map { it.id }}"
+                assertEquals(mapOf("big#$occurrence" to 80), ownManual("before"), case)
+                assertEquals(mapOf("-big#$occurrence" to 120), ownManual("after"), case)
+            }
+        }
     }
 
     @Test
