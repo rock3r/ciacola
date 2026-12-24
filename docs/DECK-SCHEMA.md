@@ -28,7 +28,7 @@ This document is the authoritative schema reference for `<deckId>.deck.json` fil
 | `title` | `String` | `""` | Human-readable deck title shown in Studio App Bar & Presenter View. |
 | `stage` | `StageSize` | `{"width":1920,"height":1080}` | Logical stage coordinate space in pixels. |
 | `themes` | `Map<String, DeckThemeSpec>` | `{}` | Named themes (typically `"dark"` and `"light"`). |
-| `defaultTheme` | `String?` | `null` | Key in `themes` used by default when opening/rendering. |
+| `defaultTheme` | `String?` | `null` | Key in `themes` used by default when opening/rendering. Without it, the first theme is the default. |
 | `fonts` | `List<DeckFontDeclaration>` | `[]` | Bundled or system font declarations with fallback families. |
 | `palettes` | `Map<String, SlidePaletteSpec>` | `{}` | Optional per-slide palette presets referenced by `slide.palette`. |
 | `loopPeriodsMs` | `Map<String, Long>` | `{}` | Loop clock periods in ms (`"<specimenRef>/time"` or `"<slideId>/<nodeId>/<name>"`). |
