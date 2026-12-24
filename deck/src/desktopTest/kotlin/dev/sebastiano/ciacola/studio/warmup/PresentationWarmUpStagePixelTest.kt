@@ -31,6 +31,8 @@ import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
 import dev.sebastiano.ciacola.ui.CiacolaJewelTheme
+import java.security.MessageDigest
+import java.util.HexFormat
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -70,34 +72,37 @@ class PresentationWarmUpStagePixelTest {
         assertSameFrames(plain, warmed)
     }
 
-    private fun renderRests(doc: DeckDocument, specimens: DeckSpecimenRegistry, underlay: Boolean): List<Pair<String, ByteArray>> =
+    private fun renderRests(doc: DeckDocument, specimens: DeckSpecimenRegistry, underlay: Boolean): List<Pair<String, String>> =
         Harness(doc, specimens, underlay).use { h ->
             doc.slides.indices.map { index ->
                 h.jumpTo(Storyboard.Index(index, 0))
-                "rest of ${doc.slides[index].id}" to h.settle(frames = 3)
+                "rest of ${doc.slides[index].id}" to checksum(h.settle(frames = 3))
             }
         }
 
-    private fun renderTransition(doc: DeckDocument, specimens: DeckSpecimenRegistry, underlay: Boolean): List<Pair<String, ByteArray>> =
+    private fun renderTransition(doc: DeckDocument, specimens: DeckSpecimenRegistry, underlay: Boolean): List<Pair<String, String>> =
         Harness(doc, specimens, underlay).use { h ->
             // Every segment from the last beat of the first slide to the end of the second one.
             val from = h.animatic.stateDescriptors.first { it.sceneIndex == 0 && it.isBoundaryEnd }.stateIndex
             val last = h.animatic.stateDescriptors.last().stateIndex
             (from until last).flatMap { segment ->
                 listOf(0.1f, 0.25f, 0.5f, 0.75f, 0.9f).map { progress ->
-                    "segment $segment at $progress" to h.seek(segment, progress)
+                    "segment $segment at $progress" to checksum(h.seek(segment, progress))
                 }
             }
         }
 
-    private fun assertSameFrames(plain: List<Pair<String, ByteArray>>, warmed: List<Pair<String, ByteArray>>) {
+    private fun assertSameFrames(plain: List<Pair<String, String>>, warmed: List<Pair<String, String>>) {
         assertTrue(plain.isNotEmpty(), "Nothing was rendered")
         assertTrue(plain.map { it.first } == warmed.map { it.first }, "Both runs render the same frames")
         for ((a, b) in plain.zip(warmed)) {
-            val different = a.second.indices.count { a.second[it] != b.second[it] }
-            assertTrue(different == 0, "${a.first}: $different bytes differ with the warm-up stage under the slide")
+            assertTrue(a.second == b.second, "${a.first}: the pixels differ with the warm-up stage under the slide")
         }
     }
+
+    /** Stands for all the pixels of a frame. Keeping the frames themselves took hundreds of megabytes. */
+    private fun checksum(pixels: ByteArray): String =
+        HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(pixels))
 
     /**
      * Renders [doc] the way the Studio shell does: an opaque shell background, then the slide on top
@@ -166,7 +171,13 @@ class PresentationWarmUpStagePixelTest {
             settle()
         }
 
-        private fun step(stepNanos: Long = 16_000_000L): ByteArray = OffscreenSceneThread.invokeAndWait {
+        /** Draws a frame that no assertion reads, so its pixels are not copied. */
+        private fun step() = OffscreenSceneThread.invokeAndWait {
+            clockNanos += 16_000_000L
+            scene.render(clockNanos).close()
+        }
+
+        private fun capture(stepNanos: Long = 16_000_000L): ByteArray = OffscreenSceneThread.invokeAndWait {
             clockNanos += stepNanos
             val image = scene.render(clockNanos)
             try {
@@ -183,9 +194,8 @@ class PresentationWarmUpStagePixelTest {
         }
 
         fun settle(frames: Int = 6): ByteArray {
-            var last = step()
-            repeat(frames - 1) { last = step() }
-            return last
+            repeat(frames - 1) { step() }
+            return capture()
         }
 
         private fun drain(job: kotlinx.coroutines.Job) {
@@ -200,7 +210,7 @@ class PresentationWarmUpStagePixelTest {
 
         fun seek(segment: Int, progress: Float): ByteArray = OffscreenSceneThread.invokeAndWait {
             drain(scope.launch { animatic.seekToSegment(segment, progress, rebuildScene = true) })
-            step(1_000_000L)
+            capture(1_000_000L)
         }
 
         override fun close() = OffscreenSceneThread.invokeAndWait { scene.close() }
