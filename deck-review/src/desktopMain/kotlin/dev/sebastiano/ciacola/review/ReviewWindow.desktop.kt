@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.LocalStudioCommandAvailability
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
+import java.awt.Frame
 
 /**
  * Storyboard [EaselWindow] providing Ciacola's interactive `Ctrl+Click` slide review overlay,
@@ -105,12 +106,22 @@ class SlideReviewWindow(
     /** Goes up with every "Set agent…": each press asks for the keyboard, also while the settings are open. */
     internal var agentConfigRequests: Int by mutableIntStateOf(0)
         private set
+    /** The native window of the panel while it is open. */
+    internal var panelWindow: Frame? = null
     internal var pollingWasPausedForPresenting: Boolean = false
 
     fun openForAgentConfiguration() {
         highlightAgentConfigBanner = true
         agentConfigRequests++
         visible = true
+        // Never over the slide while an audience sees it.
+        if (!stageCoordinator.isAudiencePresentingProvider()) panelWindow?.takeKeyboard()
+    }
+
+    private fun Frame.takeKeyboard() {
+        extendedState = extendedState and Frame.ICONIFIED.inv()
+        toFront()
+        requestFocus()
     }
 
     override val decorator: ContentDecorator = ContentDecorator { content ->
