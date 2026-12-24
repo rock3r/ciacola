@@ -133,7 +133,7 @@ internal object DeckStructureAuthoringEdits {
             } else {
                 n.builds
             }
-            val cleaned = n.copy(builds = cleanedBuilds)
+            val cleaned = n.copy(builds = cleanedBuilds.map { it.withoutChildDelays(removed) })
             cleaned.withChildren(filterTree(cleaned.children))
         }
         val nodes = filterTree(slide.nodes)

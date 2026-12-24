@@ -38,3 +38,14 @@ internal fun Build.remapChildStaggerIds(idMap: Map<String, String>): Build = whe
     is Build.Emphasis -> if (by == DeliveryBy.Child) copy(stagger = stagger?.remapNodeIds(idMap)) else this
     else -> this
 }
+
+/** This build without the `manual` delays of the children [nodeIds], when it is delivered `by: child`. */
+internal fun Build.withoutChildDelays(nodeIds: Set<String>): Build = when (this) {
+    is Build.Enter -> if (by.isChildDelayOf(nodeIds, stagger)) copy(stagger = stagger?.without(nodeIds)) else this
+    is Build.Exit -> if (by.isChildDelayOf(nodeIds, stagger)) copy(stagger = stagger?.without(nodeIds)) else this
+    is Build.Emphasis -> if (by.isChildDelayOf(nodeIds, stagger)) copy(stagger = stagger?.without(nodeIds)) else this
+    else -> this
+}
+
+private fun DeliveryBy?.isChildDelayOf(nodeIds: Set<String>, stagger: Stagger?): Boolean =
+    this == DeliveryBy.Child && stagger != null && stagger.manual.keys.any { it in nodeIds }
