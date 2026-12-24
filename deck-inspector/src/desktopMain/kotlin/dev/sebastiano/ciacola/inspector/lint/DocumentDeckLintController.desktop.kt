@@ -189,6 +189,8 @@ class DocumentDeckLintController(
         val report: DocumentLintReport,
         val hadDeckSummaries: Boolean,
         val hideRules: InsightsIgnoreDocument,
+        /** The issues of the return slides of the checked slide; empty before a deck check. */
+        val returnSlides: Map<String, List<DocumentLintIssue>>,
     )
 
     /** Test hook: runs in a single-slide check off the caller's thread, before the engine, with the check's ticket. */
@@ -505,7 +507,15 @@ class DocumentDeckLintController(
                         reevaluateDeckWideContext = isFullDeckRefresh,
                         includeStructuralInsights = effectiveIncludeStructural,
                     )
-                    SingleSlideOutcome(report, hadSummaries, loadHideRulesDocument())
+                    // The return slides of this slide draw its elements, so an edit of it changes their issues.
+                    val returnSlides = if (isFullDeckRefresh) {
+                        targetEngine.lintReturnSlidesOf(
+                            document, slideIndex, themeNames, checkDeckDir, checkAssetsDir, effectiveIncludeStructural,
+                        )
+                    } else {
+                        emptyMap()
+                    }
+                    SingleSlideOutcome(report, hadSummaries, loadHideRulesDocument(), returnSlides)
                 }.also { afterSingleSlideCheck?.invoke(ticket) }
             }
             val report = outcome.report
@@ -538,7 +548,8 @@ class DocumentDeckLintController(
                         .deckWideNeighborhoodSlideIndices(document, slideIndex)
                         .toHashSet()
                 }
-                val merged = allIssues.withoutOutdated(document).atCurrentPositions(document).filterNot { existing ->
+                val listed = allIssues.withoutOutdated(document).withReturnSlideIssues(outcome.returnSlides)
+                val merged = listed.atCurrentPositions(document).filterNot { existing ->
                     (!currentIncludeStructural && existing.severity == LintSeverity.Insight) ||
                         (existing.isModelInsight() && !isModelInsightStillValid(store.document, existing)) ||
                         (

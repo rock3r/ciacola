@@ -49,6 +49,7 @@ import dev.bnorm.storyboard.easel.Animatic
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintController
 import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintPanel
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
+import dev.sebastiano.ciacola.inspector.lint.selectableNodeId
 import dev.sebastiano.ciacola.timeline.DocumentTransportIconButton
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.jewel.foundation.theme.JewelTheme
@@ -194,7 +195,7 @@ fun StudioBottomIssuesDockBody(
             currentSlideIndex = rawSlideIndexForPresented(workspace, animatic),
             onJumpToIssue = { issue: DocumentLintIssue ->
                 workspace.openNodeInElementInspector(
-                    nodeId = issue.nodeId,
+                    nodeId = issue.selectableNodeId(workspace.store.document),
                     animatic = animatic,
                     scope = scope,
                     sceneIndex = nonSkippedSceneIndexForIssue(workspace, issue),
@@ -278,7 +279,7 @@ fun StudioIssuesDock(
                 currentSlideIndex = rawSlideIndexForPresented(workspace, animatic),
                 onJumpToIssue = { issue: DocumentLintIssue ->
                     workspace.openNodeInElementInspector(
-                        nodeId = issue.nodeId,
+                        nodeId = issue.selectableNodeId(workspace.store.document),
                         animatic = animatic,
                         scope = scope,
                         sceneIndex = nonSkippedSceneIndexForIssue(workspace, issue),

@@ -1,6 +1,5 @@
 package dev.sebastiano.ciacola.inspector.lint
 
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Rect
@@ -17,6 +16,15 @@ import dev.sebastiano.ciacola.document.render.DocumentImageReloads
 import dev.sebastiano.ciacola.document.zoomedSlides
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.insights.InsightsIgnoreStore
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.buildAssetExistsFn
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.checkBounds
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.checkTinyText
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.collectTodoVideoIssues
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.contrastUnknownIssue
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.lowContrastIssue
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.mapDocumentIssue
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.resolveAssetPathOnDisk
+import dev.sebastiano.ciacola.inspector.lint.DocumentDeckLintAssets.sortIssues
 import java.awt.EventQueue
 import java.nio.file.Files
 import java.nio.file.Path
@@ -32,72 +40,6 @@ import kotlinx.coroutines.yield
 const val LINT_AUDIT_WIDTH: Int = 480
 const val LINT_AUDIT_HEIGHT: Int = 270
 const val DEFAULT_LINT_SLICE_BUDGET_MS: Double = 8.0
-
-enum class DocumentLintSource {
-    StaticValidation,
-    StaticContrast,
-    PixelContrast480x270,
-    Layout,
-    CrossSlide,
-    Provenance,
-    TodoVideo,
-    StructuralInsight,
-    CopyInsight,
-    PlaybackPerformance,
-    VisualInsight,
-}
-
-@Immutable
-data class DocumentLintIssue(
-    val id: String,
-    val code: String,
-    val severity: LintSeverity,
-    val source: DocumentLintSource,
-    val slideIndex: Int,
-    val slideId: String,
-    val beatIndex: Int = 0,
-    val nodeId: String? = null,
-    val themeName: String? = null,
-    val title: String,
-    val detail: String,
-    val stageBounds: Rect = Rect.Zero,
-    val evaluatedContentFingerprint: String? = null,
-    /** Ids of the quick fixes this issue offers beyond its code's own (see [lintFixOptions]), best first. */
-    val fixes: List<String> = emptyList(),
-)
-
-@Immutable
-data class DocumentDeckLintStats(
-    val slidesAudited: Int = 0,
-    val beatsAudited: Int = 0,
-    val cacheHits: Int = 0,
-    val cacheMisses: Int = 0,
-    val staticContrastChecks: Int = 0,
-    val pixelContrastRenders: Int = 0,
-    val unknownContrastCount: Int = 0,
-    val themeDeduplicatedSlides: Int = 0,
-    val sliceDurationsMs: List<Double> = emptyList(),
-    val totalDurationMs: Double = 0.0,
-    val estimatedCacheMemoryBytes: Long = 0L,
-    /** CPU time of each slice in [sliceDurationsMs]; see [LintSliceRecorder]. Empty if unmeasured. */
-    val sliceCpuDurationsMs: List<Double> = emptyList(),
-) {
-    val p95UiSliceMs: Double get() = p95Of(sliceDurationsMs)
-
-    /** The p95 of [sliceCpuDurationsMs]; 0 when CPU time is not measured. */
-    val p95UiSliceCpuMs: Double get() = p95Of(sliceCpuDurationsMs)
-
-    val maxUiSliceMs: Double
-        get() = sliceDurationsMs.maxOrNull() ?: 0.0
-}
-
-@Immutable
-data class DocumentLintReport(
-    val issues: List<DocumentLintIssue>,
-    val stats: DocumentDeckLintStats,
-    /** From a check of one slide: the static findings on every slide (see [staticIssuesOnSlides]). */
-    val staticIssuesOnSlides: List<DocumentLintIssue> = emptyList(),
-)
 
 /**
  * Fast, cached, time-sliced, cancellable DeckLint engine.
@@ -239,46 +181,23 @@ class DocumentDeckLintEngine(
 
         val deckBgTag = DocumentDeckStructuralInsights.deckBackgroundColorStats(document).cacheTag
         val lintCacheTag = "$fontResolverTag|$deckBgTag"
-        val fingerprints = drawnAssetFingerprints(deckDir, document, slideIndex, assetsDir)
-        val seenResolvedHashes = HashSet<String>()
+        val inputs = slideInputs(document, slideIndex, deckDir, assetsDir)
+        val seenResolvedHashes = HashSet<List<String>>()
         var targetSlideSummary: CachedDeckWideSummary? = null
 
         for (themeName in resolvedThemes) {
             currentCoroutineContext().ensureActive()
-            val styleHash = DocumentDeckLintLayout.computeResolvedSlideStyleHash(slide, document, themeName)
+            val styleHash = inputs.lookIn(document, themeName)
             if (!seenResolvedHashes.add(styleHash)) {
                 dedupCount++
                 if (includeStructuralInsights) {
-                    DocumentDeckStructuralInsights.evaluateThemeTokenBypassForSlide(document, slide, slideIndex, themeName)
-                        .forEach { allIssues.putIfAbsent(it.id, it) }
+                    themeTokenBypassIssues(document, inputs, themeName).forEach { allIssues.putIfAbsent(it.id, it) }
                 }
                 continue
             }
-            val cacheKey = SegmentPlanner.slideLintCacheKey(
-                document = document,
-                slideIndex = slideIndex,
-                themeName = themeName,
-                specimens = specimens,
-                assetFingerprints = fingerprints,
-                fontResolverTag = lintCacheTag,
-            )
-            val cached = slideCache[cacheKey]
-            val result = if (cached != null) {
-                cacheHits++
-                cached
-            } else {
-                cacheMisses++
-                val computed = computeSlideVisualAndLayoutLint(
-                    document = document,
-                    slide = slide,
-                    slideIndex = slideIndex,
-                    themeName = themeName,
-                    deckDir = deckDir,
-                    assetsDir = assetsDir,
-                )
-                putCachedSlide(cacheKey, computed)
-                computed
-            }
+            val checked = checkSlide(document, inputs, themeName, lintCacheTag, deckDir, assetsDir)
+            val result = checked.result
+            if (checked.cached) cacheHits++ else cacheMisses++
             if (targetSlideSummary == null && result.deckWideSummary != null) {
                 val activeTheme = DocumentThemeResolver.resolveActiveThemeName(document)
                 if (themeName == activeTheme || activeTheme !in resolvedThemes) {
@@ -448,49 +367,33 @@ class DocumentDeckLintEngine(
             DocumentClipLint.collect(slide, slideIndex, allIssues, clipAssetReader(document.id, deckDir, assetsDir))
             DocumentLoupeLint.collect(slide, slideIndex, allIssues, loupeImageProbe(document.id, deckDir, assetsDir))
             DocumentConnectorLint.collect(slide, slideIndex, allIssues)
-            val fingerprints = drawnAssetFingerprints(deckDir, document, slideIndex, assetsDir)
-            val seenStyleHashes = HashSet<String>()
+            val inputs = slideInputs(document, slideIndex, deckDir, assetsDir)
+            val seenStyleHashes = HashSet<List<String>>()
             var recordedSlideSummary: CachedDeckWideSummary? = null
 
             for (themeName in resolvedThemes) {
                 currentCoroutineContext().ensureActive()
-                val styleHash = DocumentDeckLintLayout.computeResolvedSlideStyleHash(slide, document, themeName)
+                val styleHash = inputs.lookIn(document, themeName)
                 if (!seenStyleHashes.add(styleHash)) {
                     dedupCount++
                     if (includeStructuralInsights) {
-                        DocumentDeckStructuralInsights.evaluateThemeTokenBypassForSlide(document, slide, slideIndex, themeName)
-                            .forEach { allIssues.putIfAbsent(it.id, it) }
+                        themeTokenBypassIssues(document, inputs, themeName).forEach { allIssues.putIfAbsent(it.id, it) }
                     }
                     continue
                 }
 
-                val cacheKey = SegmentPlanner.slideLintCacheKey(
+                val checked = checkSlide(
                     document = document,
-                    slideIndex = slideIndex,
+                    inputs = inputs,
                     themeName = themeName,
-                    specimens = specimens,
-                    assetFingerprints = fingerprints,
-                    fontResolverTag = lintCacheTag,
+                    cacheTag = lintCacheTag,
+                    deckDir = deckDir,
+                    assetsDir = assetsDir,
+                    onBeforePixelRender = { maybeYieldSlice(force = true); renderPacer.beforeRender() },
+                    onAfterPixelRender = { renderPacer.afterRender(); maybeYieldSlice(force = true) },
                 )
-                val cached = slideCache[cacheKey]
-                val result = if (cached != null) {
-                    cacheHits++
-                    cached
-                } else {
-                    cacheMisses++
-                    val computed = computeSlideVisualAndLayoutLint(
-                        document = document,
-                        slide = slide,
-                        slideIndex = slideIndex,
-                        themeName = themeName,
-                        deckDir = deckDir,
-                        assetsDir = assetsDir,
-                        onBeforePixelRender = { maybeYieldSlice(force = true); renderPacer.beforeRender() },
-                        onAfterPixelRender = { renderPacer.afterRender(); maybeYieldSlice(force = true) },
-                    )
-                    putCachedSlide(cacheKey, computed)
-                    computed
-                }
+                val result = checked.result
+                if (checked.cached) cacheHits++ else cacheMisses++
                 if (result.deckWideSummary != null && (themeName == primarySummaryTheme || recordedSlideSummary == null)) {
                     val summaryKey = DocumentDeckLintAssets.slideDeckWideSummaryKey(
                         document = document,
@@ -568,6 +471,42 @@ class DocumentDeckLintEngine(
                 sliceCpuDurationsMs = slices.cpuDurationsMs,
             ),
         )
+    }
+
+    /**
+     * The issues of what each return slide of slide [hubIndex] draws, by slide id. An edit of the hub can
+     * change them, and a check of the hub alone does not list them. Skipped slides are left out.
+     */
+    suspend fun lintReturnSlidesOf(
+        document: DeckDocument,
+        hubIndex: Int,
+        themeNames: List<String>,
+        deckDir: Path?,
+        assetsDir: Path?,
+        includeStructuralInsights: Boolean,
+    ): Map<String, List<DocumentLintIssue>> {
+        val hub = document.slides.getOrNull(hubIndex) ?: return emptyMap()
+        val themes = themeNames.ifEmpty { listOf(DocumentThemeResolver.resolveActiveThemeName(document)) }.distinct()
+        val cacheTag = "$fontResolverTag|${DocumentDeckStructuralInsights.deckBackgroundColorStats(document).cacheTag}"
+        val checked = LinkedHashMap<String, List<DocumentLintIssue>>()
+        for ((index, slide) in document.slides.withIndex()) {
+            if (slide.reprise != hub.id || slide.skipped) continue
+            val inputs = slideInputs(document, index, deckDir, assetsDir)
+            val seenStyleHashes = HashSet<List<String>>()
+            val issues = themes.flatMap { themeName ->
+                currentCoroutineContext().ensureActive()
+                if (seenStyleHashes.add(inputs.lookIn(document, themeName))) {
+                    checkSlide(document, inputs, themeName, cacheTag, deckDir, assetsDir).result.issues
+                } else {
+                    themeTokenBypassIssues(document, inputs, themeName)
+                }
+            }
+            checked[slide.id] = issues
+                .filter { includeStructuralInsights || it.source != DocumentLintSource.StructuralInsight }
+                .map { if (it.slideIndex == index) it else it.copy(slideIndex = index) }
+                .distinctBy { it.id }
+        }
+        return checked
     }
 
     private fun buildDeckSummariesFromCache(
@@ -674,6 +613,97 @@ class DocumentDeckLintEngine(
     }
 
     // ── Per-slide visual + layout lint ──────────────────────────────────────────────────────────
+
+    /** [slide] and what its cache key is made of: it is slide [slideIndex] of [document]. */
+    private class SlideInput(val document: DeckDocument, val slideIndex: Int, val slide: SlideSpec, val fingerprints: Map<String, String>)
+
+    /** A slide as it is stored and, for a return slide, what [ReturnSlideContent] says to check. */
+    private class SlideInputs(val stored: SlideInput, val drawn: SlideInput?, val ofHub: SlideInput?) {
+        /**
+         * Equal for two themes in which the check finds the same. The hub counts too: an issue that the hub has in
+         * one theme only is left out in that theme only.
+         */
+        fun lookIn(document: DeckDocument, themeName: String): List<String> = listOfNotNull(drawn ?: stored, ofHub)
+            .map { DocumentDeckLintLayout.computeResolvedSlideStyleHash(it.slide, document, themeName) }
+    }
+
+    private class CheckedSlide(val result: CachedSlideResult, val cached: Boolean)
+
+    private fun slideInputs(document: DeckDocument, slideIndex: Int, deckDir: Path?, assetsDir: Path?): SlideInputs {
+        fun input(doc: DeckDocument, index: Int) =
+            SlideInput(doc, index, doc.slides[index], drawnAssetFingerprints(deckDir, doc, index, assetsDir))
+        fun replacing(index: Int, slide: SlideSpec) =
+            input(document.copy(slides = document.slides.mapIndexed { i, stored -> if (i == index) slide else stored }), index)
+        val content = returnSlideContent(document, document.slides[slideIndex])
+        return SlideInputs(
+            stored = input(document, slideIndex),
+            drawn = content?.let { replacing(slideIndex, it.drawn) },
+            ofHub = content?.ofHub?.let { hub -> replacing(document.slides.indexOfFirst { it.id == hub.id }, hub) },
+        )
+    }
+
+    /**
+     * The kept result for a slide in [themeName], or a new one. For a return slide, the issues are those of
+     * what it draws, without those of its hub. Its deck-wide summary stays that of the stored slide: a return
+     * slide has the layout of its hub on purpose, so it does not count as a repeated layout.
+     */
+    private suspend fun checkSlide(
+        document: DeckDocument,
+        inputs: SlideInputs,
+        themeName: String,
+        cacheTag: String,
+        deckDir: Path?,
+        assetsDir: Path?,
+        onBeforePixelRender: suspend () -> Unit = {},
+        onAfterPixelRender: suspend () -> Unit = {},
+    ): CheckedSlide {
+        suspend fun checkInput(input: SlideInput): CheckedSlide {
+            val cacheKey = SegmentPlanner.slideLintCacheKey(
+                document = input.document,
+                slideIndex = input.slideIndex,
+                themeName = themeName,
+                specimens = specimens,
+                assetFingerprints = input.fingerprints,
+                // The serialized slide in the key does not have this field.
+                fontResolverTag = "$cacheTag|settled:${input.slide.settledFromBeat}",
+            )
+            slideCache[cacheKey]?.let { return CheckedSlide(it, cached = true) }
+            val computed = computeSlideVisualAndLayoutLint(
+                document = document,
+                slide = input.slide,
+                slideIndex = input.slideIndex,
+                themeName = themeName,
+                deckDir = deckDir,
+                assetsDir = assetsDir,
+                onBeforePixelRender = onBeforePixelRender,
+                onAfterPixelRender = onAfterPixelRender,
+            )
+            putCachedSlide(cacheKey, computed)
+            return CheckedSlide(computed, cached = false)
+        }
+        val stored = checkInput(inputs.stored)
+        val drawn = checkInput(inputs.drawn ?: return stored)
+        val ofHub = inputs.ofHub?.let { checkInput(it) }
+        val parts = listOfNotNull(stored, drawn, ofHub)
+        return CheckedSlide(
+            result = CachedSlideResult(
+                issues = issuesOfReturnSlide(drawn.result.issues, ofHub?.result?.issues.orEmpty()),
+                staticContrastChecks = parts.sumOf { it.result.staticContrastChecks },
+                pixelContrastRenders = parts.sumOf { it.result.pixelContrastRenders },
+                unknownContrastCount = parts.sumOf { it.result.unknownContrastCount },
+                deckWideSummary = stored.result.deckWideSummary,
+            ),
+            cached = parts.all { it.cached },
+        )
+    }
+
+    /** The colors that bypass [themeName], for a theme in which the slide looks as in one that was checked. */
+    private fun themeTokenBypassIssues(document: DeckDocument, inputs: SlideInputs, themeName: String): List<DocumentLintIssue> {
+        fun issuesOf(input: SlideInput) =
+            DocumentDeckStructuralInsights.evaluateThemeTokenBypassForSlide(document, input.slide, input.slideIndex, themeName)
+        val drawn = inputs.drawn ?: return issuesOf(inputs.stored)
+        return issuesOfReturnSlide(issuesOf(drawn), inputs.ofHub?.let { issuesOf(it) }.orEmpty())
+    }
 
     private suspend fun computeSlideVisualAndLayoutLint(
         document: DeckDocument,
@@ -997,72 +1027,6 @@ class DocumentDeckLintEngine(
         )
     }
 
-    private fun buildAssetExistsFn(deckId: String, deckDir: Path?, assetsDir: Path?): ((String) -> Boolean)? =
-        DocumentDeckLintAssets.buildAssetExistsFn(deckId, deckDir, assetsDir)
-
-    private fun resolveAssetPathOnDisk(deckId: String, src: String, deckDir: Path?, assetsDir: Path?): Path? =
-        DocumentDeckLintAssets.resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir)
-
-    private fun checkBounds(
-        slide: SlideSpec,
-        slideIndex: Int,
-        beat: Int,
-        entry: LaidOutNode,
-        stageW: Float,
-        stageH: Float,
-        out: MutableList<DocumentLintIssue>,
-    ) = DocumentDeckLintAssets.checkBounds(slide, slideIndex, beat, entry, stageW, stageH, out)
-
-    private fun checkTinyText(
-        slide: SlideSpec,
-        slideIndex: Int,
-        beat: Int,
-        entry: LaidOutNode,
-        fontSizeUnits: Double,
-        out: MutableList<DocumentLintIssue>,
-    ) = DocumentDeckLintAssets.checkTinyText(slide, slideIndex, beat, entry, fontSizeUnits, out)
-
-    private fun lowContrastIssue(
-        slide: SlideSpec,
-        slideIndex: Int,
-        beat: Int,
-        entry: LaidOutNode,
-        themeName: String,
-        source: DocumentLintSource,
-        ratio: Float,
-        requiredRatio: Float,
-        note: String,
-    ): DocumentLintIssue = DocumentDeckLintAssets.lowContrastIssue(
-        slide = slide,
-        slideIndex = slideIndex,
-        beat = beat,
-        entry = entry,
-        themeName = themeName,
-        source = source,
-        ratio = ratio,
-        requiredRatio = requiredRatio,
-        note = note,
-    )
-
-    private fun contrastUnknownIssue(
-        slide: SlideSpec,
-        slideIndex: Int,
-        beat: Int,
-        entry: LaidOutNode,
-        themeName: String,
-        reason: String,
-    ): DocumentLintIssue = DocumentDeckLintAssets.contrastUnknownIssue(
-        slide = slide,
-        slideIndex = slideIndex,
-        beat = beat,
-        entry = entry,
-        themeName = themeName,
-        reason = reason,
-    )
-
-    private fun collectTodoVideoIssues(slide: SlideSpec, slideIndex: Int, out: MutableMap<String, DocumentLintIssue>) =
-        DocumentDeckLintAssets.collectTodoVideoIssues(slide, slideIndex, out)
-
     private fun loupeImageProbe(deckId: String, deckDir: Path?, assetsDir: Path?): DocumentLoupeLint.SizeProbe =
         DocumentLoupeLint.assetProbe(deckId) { src -> resolveAssetPathOnDisk(deckId, src, deckDir, assetsDir) }
 
@@ -1072,13 +1036,8 @@ class DocumentDeckLintEngine(
     internal fun crossSlideRefreshedBoundaryPrefixes(document: DeckDocument, slideIndex: Int): Set<String> =
         DocumentCrossSlideLint(document).prefixesAround(slideIndex)
 
-    private fun mapDocumentIssue(issue: DocumentIssue, document: DeckDocument, defaultSlideIndex: Int, source: DocumentLintSource = DocumentLintSource.StaticValidation) =
-        DocumentDeckLintAssets.mapDocumentIssue(issue, document, defaultSlideIndex, source)
-
     private fun putCachedSlide(key: String, value: CachedSlideResult) {
         slideCache[key] = value
         while (slideCache.size > maxCacheEntries) slideCache.remove(slideCache.keys.first())
     }
-
-    private fun sortIssues(issues: Collection<DocumentLintIssue>) = DocumentDeckLintAssets.sortIssues(issues)
 }

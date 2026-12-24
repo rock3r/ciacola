@@ -130,7 +130,7 @@ private fun quoted(name: String) = "\u201C$name\u201D"
 /** Plain display name for a lint issue's node (text excerpt / readable type), else the humanized ID. */
 fun lintNodeName(document: DeckDocument?, slideId: String, nodeId: String?): String {
     if (nodeId == null) return "This element"
-    val slide = document?.slides?.firstOrNull { it.id == slideId }
+    val slide = document?.drawnSlide(slideId)
     val node = slide?.let { DocumentThemeResolver.findNode(it.nodes, nodeId) }
     return node?.let { InspectorDisplayNames.nodeDisplayName(it) }
         ?: InspectorDisplayNames.humanizeIdentifier(nodeId.substringAfterLast(':'))
@@ -205,7 +205,7 @@ fun plainLintSentence(issue: DocumentLintIssue, document: DeckDocument? = null):
  * text that names no element on the slide stays as it is.
  */
 internal fun namesForQuotedNodeIds(detail: String, document: DeckDocument?, slideId: String): String {
-    val slide = document?.slides?.firstOrNull { it.id == slideId } ?: return detail
+    val slide = document?.drawnSlide(slideId) ?: return detail
     return QUOTED_IDS.replace(detail) { match ->
         val node = DocumentThemeResolver.findNode(slide.nodes, match.groupValues[1].substringAfterLast('/'))
         if (node != null) quoted(InspectorDisplayNames.nodeDisplayName(node)) else match.value
@@ -287,6 +287,8 @@ internal fun lintFixPatch(
 ): JsonObject? {
     val nodeId = issue.nodeId ?: return null
     val slide = document.slides.firstOrNull { it.id == issue.slideId } ?: return null
+    // A return slide stores no elements: the element is on its hub, where a fix would change other slides.
+    if (slide.reprise != null) return null
     val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return null
     val node = JsonMergePatch.resolveNodeAtBeat(base, issue.beatIndex)
     if (issue.code == DocumentTextOverflowLint.CODE) {
