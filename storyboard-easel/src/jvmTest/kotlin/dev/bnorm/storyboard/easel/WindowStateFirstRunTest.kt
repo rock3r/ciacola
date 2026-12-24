@@ -16,7 +16,9 @@ import java.nio.file.Files
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readText
+import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -111,6 +113,35 @@ class WindowStateFirstRunTest {
                 assertEquals(WindowPlacement.Floating, relaunched.placement)
                 assertEquals(DpSize(1280.dp, 720.dp), relaunched.size)
             }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aSaveReplacesTheStateFileAndNeverEmptiesIt() {
+        val dir = Files.createTempDirectory("window-atomic-persist")
+        try {
+            val file = dir.resolve("story.json")
+            file.writeText(Json.encodeToString(WindowStateSerializer, WindowState(size = DpSize(900.dp, 500.dp))))
+            val before = file.readText()
+            // A second name for the same file: it shows whether a save writes into the file or replaces it.
+            val older = Files.createLink(dir.resolve("older"), file)
+            runComposeUiTest {
+                var state: WindowState? = null
+                setContent {
+                    CompositionLocalProvider(LocalStoryboardDir provides dir) {
+                        state = rememberWindowState(fileName = "Story", defaultSize = DefaultStoryWindowSize)
+                    }
+                }
+                settle()
+                state!!.size = DpSize(1000.dp, 600.dp)
+                settle()
+            }
+            val saved = Json.decodeFromString(WindowStateSerializer, file.readText())
+            assertEquals(DpSize(1000.dp, 600.dp), saved.size)
+            assertEquals(before, older.readText(), "The save wrote into the old file, so a quit could leave it empty")
+            assertEquals(setOf("older", "story.json"), dir.listDirectoryEntries().map { it.fileName.toString() }.toSet())
         } finally {
             dir.deleteRecursively()
         }
