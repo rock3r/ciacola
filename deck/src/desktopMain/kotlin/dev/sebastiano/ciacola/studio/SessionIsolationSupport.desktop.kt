@@ -28,12 +28,15 @@ import dev.bnorm.storyboard.SceneFormat
 import dev.bnorm.storyboard.Storyboard
 import dev.bnorm.storyboard.easel.LocalExportEmittedFrameIndex
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ColorLiterals
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
 import dev.sebastiano.ciacola.document.render.buildDocumentStoryboard
@@ -46,7 +49,8 @@ import javax.swing.SwingUtilities
 /**
  * Picks the earliest beat on [slide] that maximizes visible populated content so multi-beat
  * slides whose hero content enters on Beat 2+ render populated thumbnails in Grid Overview
- * instead of blank Beat-0 canvases.
+ * instead of blank Beat-0 canvases. A container counts by its children, and by itself only when its
+ * surface paints something.
  */
 internal fun representativeOverviewBeatIndex(slide: SlideSpec): Int {
     val beatCount = slide.beats.size
@@ -58,7 +62,8 @@ internal fun representativeOverviewBeatIndex(slide: SlideSpec): Int {
             if (!JsonMergePatch.isNodePresentAtBeat(node, beat)) continue
             val resolved = JsonMergePatch.resolveNodeAtBeat(node, beat)
             if (resolved.opacity <= 0.01) continue
-            count += 1
+            val container = resolved.stack ?: resolved.row ?: resolved.column
+            if (container == null || container.surface.isPainted()) count += 1
             if (resolved.children.isNotEmpty()) {
                 count += countVisibleNodes(resolved.children, beat)
             }
@@ -71,6 +76,18 @@ internal fun representativeOverviewBeatIndex(slide: SlideSpec): Int {
         if (countVisibleNodes(slide.nodes, beat) > 0) return beat
     }
     return 0
+}
+
+/** Whether this surface draws anything: a fill or a stroke that is not written as fully transparent. */
+private fun SurfaceSpec?.isPainted(): Boolean {
+    fun paints(color: String) = color.trim() != "transparent" && ColorLiterals.parse(color)?.alpha != 0f
+    val fillPaints = when (val fill = this?.fill) {
+        null -> false
+        is Fill.Solid -> paints(fill.color)
+        is Fill.Gradient -> fill.gradient.stops.any { paints(it.color) }
+        is Fill.Image -> true
+    }
+    return fillPaints || this?.stroke?.let { it.width > 0.0 && paints(it.color) } == true
 }
 
 /**

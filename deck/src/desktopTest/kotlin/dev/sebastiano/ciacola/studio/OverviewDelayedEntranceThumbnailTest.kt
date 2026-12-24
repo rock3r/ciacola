@@ -29,12 +29,16 @@ import dev.sebastiano.ciacola.decks.AllDocumentDecks
 import dev.sebastiano.ciacola.decks.loadClasspathDeckDocument
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RenderSession
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.StrokeSpec
+import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.render.DefaultMagicTextV2Renderer
 import dev.sebastiano.ciacola.document.render.DocumentRenderConfig
@@ -83,6 +87,49 @@ class OverviewDelayedEntranceThumbnailTest {
             representativeOverviewBeatIndex(beat0Populated),
             "Bullet-reveal slides that already have visible Beat-0 content must keep Beat 0 in Overview",
         )
+    }
+
+    private val label = TextPayload(value = RichTextValue.Plain("Label"))
+
+    private fun entersOn(beat: Int) = listOf(Build.Enter(beat = beat, id = "enter-$beat", effect = "dissolve"))
+
+    /** The thumbnail's beat for a slide with four beats and only [node] on it. */
+    private fun thumbnailBeat(node: NodeSpec) =
+        representativeOverviewBeatIndex(SlideSpec(id = "s", beats = List(4) { BeatSpec() }, nodes = listOf(node)))
+
+    @Test
+    fun aContainerThatPaintsNothingWaitsForItsChildren() {
+        val lateChild = NodeSpec(id = "child", text = label, builds = entersOn(2))
+        val children = ContainerPayload(children = listOf(lateChild))
+        assertEquals(2, thumbnailBeat(NodeSpec(id = "stack", stack = children)))
+        assertEquals(2, thumbnailBeat(NodeSpec(id = "row", row = children)))
+        assertEquals(2, thumbnailBeat(NodeSpec(id = "column", column = children)))
+        assertEquals(2, thumbnailBeat(NodeSpec(id = "outer", stack = ContainerPayload(children = listOf(NodeSpec(id = "inner", row = children))))))
+        assertEquals(3, thumbnailBeat(NodeSpec(id = "late", stack = children, builds = entersOn(3))), "The container itself enters last")
+
+        val invisible = listOf(
+            SurfaceSpec(cornerRadius = 12.0),
+            SurfaceSpec(fill = Fill.Solid("transparent")),
+            SurfaceSpec(fill = Fill.Solid("#00FFFFFF")),
+            SurfaceSpec(stroke = StrokeSpec(color = "accent", width = 0.0)),
+        )
+        for (surface in invisible) {
+            assertEquals(2, thumbnailBeat(NodeSpec(id = "stack", stack = children.copy(surface = surface))), "$surface draws nothing")
+        }
+    }
+
+    @Test
+    fun aContainerWithVisibleContentKeepsItsFirstBeat() {
+        val lateChild = NodeSpec(id = "child", text = label, builds = entersOn(2))
+        val lateOnly = ContainerPayload(children = listOf(lateChild))
+        val filled = SurfaceSpec(fill = Fill.Solid("accent"))
+        val outlined = SurfaceSpec(stroke = StrokeSpec(color = "#FF0000", width = 2.0))
+        assertEquals(0, thumbnailBeat(NodeSpec(id = "filled", stack = lateOnly.copy(surface = filled))))
+        assertEquals(0, thumbnailBeat(NodeSpec(id = "outlined", stack = lateOnly.copy(surface = outlined))))
+        assertEquals(1, thumbnailBeat(NodeSpec(id = "late", stack = lateOnly.copy(surface = filled), builds = entersOn(1))))
+        val present = ContainerPayload(children = listOf(lateChild, NodeSpec(id = "now", text = label)))
+        assertEquals(0, thumbnailBeat(NodeSpec(id = "present", stack = present)))
+        assertEquals(0, thumbnailBeat(NodeSpec(id = "empty", stack = ContainerPayload())), "Nothing is ever visible: keep the first beat")
     }
 
     @Test
