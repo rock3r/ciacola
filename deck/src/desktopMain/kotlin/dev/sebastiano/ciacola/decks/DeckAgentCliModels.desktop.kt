@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.inspector.insights.InsightsTrendDelta
 import java.io.PrintStream
 import java.nio.charset.StandardCharsets
@@ -25,6 +26,9 @@ internal data class ExportedBeatSpan(
     val span: BeatExportSpan,
 )
 
+/** The slides that play, in order. A return slide has the one step that the stage shows, whatever its `beats` list. */
+internal fun DeckDocument.playedSlides(): List<SlideSpec> = ZoomNavigation.resolveReprises(this).slides.filterNot { it.skipped }
+
 /**
  * The deck to export and the slides that play, in order. Slides that do not play stay in the document,
  * marked as skipped: a reprise or a zoom node can draw a slide that is skipped or outside the range.
@@ -33,7 +37,7 @@ internal fun prepareExportDocumentInternal(
     source: DeckDocument,
     slideRanges1Based: List<IntRange>?,
 ): DeckAgentCli.PreparedExport {
-    val nonSkipped = source.slides.filterNot { it.skipped }
+    val nonSkipped = source.playedSlides()
     if (slideRanges1Based == null) {
         return DeckAgentCli.PreparedExport(
             document = source,
@@ -92,7 +96,7 @@ internal fun exportHoldDurationInternal(
     intraSlideHoldMs: Long = 1_000L,
     slideChangeHoldMs: Long = 2_000L,
 ): Duration {
-    val slide = document.slides.filterNot { it.skipped }.getOrNull(index.sceneIndex) ?: return slideChangeHoldMs.milliseconds
+    val slide = document.playedSlides().getOrNull(index.sceneIndex) ?: return slideChangeHoldMs.milliseconds
     val beat = slide.beats.getOrNull(index.frameIndex)
     beat?.autoAdvanceMs?.let { return it.toLong().coerceAtLeast(0L).milliseconds }
     val lastBeatIdx = slide.beats.lastIndex.coerceAtLeast(0)

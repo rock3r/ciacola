@@ -686,7 +686,7 @@ object DeckAgentCli {
             }
         }
 
-        val nonSkipped = doc.slides.filterNot { it.skipped }
+        val nonSkipped = doc.playedSlides()
         if (nonSkipped.isEmpty()) {
             System.err.println("Deck '${doc.id}' has no non-skipped slides to render.")
             return 1
