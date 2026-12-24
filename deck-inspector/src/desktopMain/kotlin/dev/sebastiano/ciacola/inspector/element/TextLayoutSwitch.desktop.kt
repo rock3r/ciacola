@@ -2,12 +2,16 @@ package dev.sebastiano.ciacola.inspector.element
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.TextLayouts
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.TextVerticalAligns
+import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
+import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.snapHalfUnit
 import dev.sebastiano.ciacola.ui.InspectorChoiceControl
 import dev.sebastiano.ciacola.ui.LocalInspectorEnabled
@@ -64,31 +68,55 @@ internal fun NodeSpec.switchedToTextBox(textHeight: Double?): NodeSpec {
 }
 
 /**
- * Switches every selected text node to a text box ([toBox]) or a text area, as one undo step. The
- * conversion starts from each node as it resolves at the active build, and the result goes through
- * the beat-aware patch path, so it honours the active build and the `All builds` toggle like every
- * other edit.
+ * Switches every selected text node to a text box ([toBox]) or a text area, as one undo step: on this
+ * build, or on every build with **All builds**. Each build is converted from what it shows, so an
+ * element that moves or grows between builds still does, and its text stays in place on each of them.
  */
 internal fun DocumentElementInspectorController.switchTextLayout(toBox: Boolean): Boolean {
+    val at = nodeEditTarget(targetsFor(null)) ?: return false
+    val shown = activeSlide() ?: return false
+    val switches = at.nodeIds.any { id ->
+        val node = DocumentThemeResolver.findNode(shown.nodes, id) ?: return@any false
+        JsonMergePatch.resolveNodeAtBeat(node, at.beat).text?.let { it.isTextBox != toBox } == true
+    }
+    if (!switches) return false
     val measurer = textHeightMeasurer
     val bounds = stageBoundsProvider
-    val patches = editTargets().mapNotNull { target ->
-        val node = target.resolved
-        val text = node.text ?: return@mapNotNull null
-        val switched = if (toBox) {
-            val width = node.frame?.w
-            val textHeight = width?.let { w -> measurer?.heightAt(text.copy(layout = TextLayouts.BOX), w) }
-            node.switchedToTextBox(textHeight)
-        } else {
-            val rendered = bounds?.invoke(target.id)
-            val width = node.frame?.w ?: rendered?.width?.toDouble()
-            val height = width?.let { w -> measurer?.heightAt(text, w) } ?: rendered?.height?.toDouble()
-            height?.let { node.switchedToTextArea(width, it) } ?: node
+    return applyMutation(if (toBox) "Make text box" else "Make text area", useActiveGesture = false) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                withTextLayout(node, at, anchorBeats) { it.switchedLayout(toBox, measurer, bounds?.invoke(id)) }
+            }
         }
-        textLayoutSwitchPatch(node, switched)?.let { target.id to it }
-    }.toMap()
-    if (patches.isEmpty()) return false
-    return applyPatchesToNodes(if (toBox) "Make text box" else "Make text area", patches)
+    }
+}
+
+/** This node as one build shows it, switched. [rendered] is its measured box on the active build. */
+private fun NodeSpec.switchedLayout(toBox: Boolean, measurer: DocumentTextHeightMeasurer?, rendered: Rect?): NodeSpec {
+    val text = text ?: return this
+    if (toBox) {
+        val textHeight = frame?.w?.let { w -> measurer?.heightAt(text.copy(layout = TextLayouts.BOX), w) }
+        return switchedToTextBox(textHeight)
+    }
+    val width = frame?.w ?: rendered?.width?.toDouble()
+    val height = width?.let { w -> measurer?.heightAt(text, w) } ?: rendered?.height?.toDouble()
+    return height?.let { switchedToTextArea(width, it) } ?: this
+}
+
+private fun withTextLayout(
+    node: NodeSpec,
+    at: NodeEditTarget,
+    anchorBeats: Set<Int>,
+    switched: (NodeSpec) -> NodeSpec,
+): NodeSpec {
+    if (node.text == null) return node
+    return editEachBuild(node, anchorBeats, firstBeat = if (at.allBuilds) 0 else at.beat) { was, now, isFirst ->
+        // With `This build`, a later build follows the switch only if it takes its layout from this one.
+        val follows = at.allBuilds || isFirst || now.text?.layout != was.text?.layout
+        if (follows) textLayoutSwitchPatch(now, switched(was)) else null
+    }
 }
 
 /**
