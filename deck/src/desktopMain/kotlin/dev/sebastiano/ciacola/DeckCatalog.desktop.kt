@@ -269,7 +269,7 @@ internal fun discoverDocumentDeckEntries(
 
     val builtInEntries = builtInCatalogEntries()
 
-    val seenIds = builtInEntries.mapTo(LinkedHashSet()) { it.id }
+    val builtInIds = builtInEntries.mapTo(HashSet()) { it.id }
     val discovered = mutableListOf<DeckEntry>()
     val files = runCatching {
         Files.list(absDir).use { stream ->
@@ -281,28 +281,31 @@ internal fun discoverDocumentDeckEntries(
         }
     }.getOrDefault(emptyList())
 
-    for (file in files) {
+    val found = files.mapNotNull { file ->
         val rawStem = deckStemFromFileName(file.name)
-        if (rawStem.isBlank() || AllDocumentDecks.byId(rawStem) != null) continue
+        if (rawStem.isBlank() || AllDocumentDecks.byId(rawStem) != null) return@mapNotNull null
         val stem = sanitizeDeckId(rawStem, fallback = "deck")
-        if (AllDocumentDecks.byId(stem) != null) continue
+        if (AllDocumentDecks.byId(stem) != null) return@mapNotNull null
         val (parsedId, parsedTitle) = readDeckIdAndTitle(file)
-        val entryId = parsedId ?: stem
-        if (!seenIds.add(entryId)) {
+        FoundDeckFile(file, stem, id = parsedId ?: stem, title = parsedTitle)
+    }
+    val listedFiles = found.groupBy { it.id }.mapValues { (_, sameId) -> sameId.minWith(OriginalDeckFileFirst) }
+
+    for (deck in found) {
+        if (deck.id in builtInIds || listedFiles[deck.id] !== deck) {
             CiacolaLoggers.Deck.warn(
                 "Skipping duplicate deck id '{}' at {}",
-                entryId,
-                file.toAbsolutePath().normalize(),
+                deck.id,
+                deck.file.toAbsolutePath().normalize(),
             )
             continue
         }
-        val entryTitle = parsedTitle ?: humanizeDeckTitle(stem)
         discovered += DeckEntry(
-            id = entryId,
-            title = entryTitle,
-            resourcePath = "decks/${file.name}",
-            specimens = AllDocumentDecks.resolveSpecimensForDeck(entryId),
-            externalFilePath = file.toAbsolutePath().normalize().toString(),
+            id = deck.id,
+            title = deck.title ?: humanizeDeckTitle(deck.stem),
+            resourcePath = "decks/${deck.file.name}",
+            specimens = AllDocumentDecks.resolveSpecimensForDeck(deck.id),
+            externalFilePath = deck.file.toAbsolutePath().normalize().toString(),
         )
     }
 
@@ -312,6 +315,17 @@ internal fun discoverDocumentDeckEntries(
     }
     return result
 }
+
+/** A deck file in the decks folder. [stem] comes from the file name, [id] and [title] from inside the file. */
+private class FoundDeckFile(val file: Path, val stem: String, val id: String, val title: String?)
+
+/**
+ * Puts the original first among files with the same deck id. A copy made in the file manager keeps the
+ * id, and its name is usually the original's name with something added ("talk copy", "talk-old"). So the
+ * file named after the id comes first, then the shortest name.
+ */
+private val OriginalDeckFileFirst: Comparator<FoundDeckFile> =
+    compareBy<FoundDeckFile> { it.file.name != "${it.id}.deck.json" }.thenBy { it.file.name.length }.thenBy { it.file.name }
 
 private fun deckStemFromFileName(fileName: String): String =
     if (fileName.endsWith(".deck.json")) {
