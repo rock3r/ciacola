@@ -90,6 +90,7 @@ object DeckStructureEdits {
      * any dependent build on the same beat whose `after` pointed at the deleted build takes over
      * the deleted build's own `after`. The node's manual delay goes from each beat on which it no
      * longer animates, unless [keepBeatDelay] (another build is about to replace it).
+     * Later builds keep the place where they end, so their motion paths follow ([MotionPathEnds]).
      */
     fun deleteBuild(
         document: DeckDocument,
@@ -174,7 +175,12 @@ object DeckStructureEdits {
                         }
                     }
                 }
-                n.copy(builds = rewired)
+                val edited = n.copy(builds = rewired)
+                if (n.id != nodeId) {
+                    edited
+                } else {
+                    MotionPathEnds.follow(n, edited) { if (it >= buildIndex) it + 1 else it }
+                }
             }
         }
         // A `perBeat` chart or table animates on later beats too, so every beat is checked. A
@@ -245,6 +251,7 @@ object DeckStructureEdits {
      * Moves build [fromIndex] to [toIndex] on node [nodeId] in slide [slideId], optionally updating
      * its `beat` to [targetBeat]. Reordering without [targetBeat] stays within the same beat; moves
      * across beats keep `node.builds` ordered by `beat` and clear invalid `after` references.
+     * Each build keeps the place where it ends, so its motion path follows ([MotionPathEnds]).
      */
     fun moveBuild(
         document: DeckDocument,
@@ -304,6 +311,8 @@ object DeckStructureEdits {
             }
             reordered.add(insertAt, moved)
             finalIndex = insertAt
+            val originalIndices = targetNode.builds.indices.toMutableList()
+            originalIndices.add(insertAt, originalIndices.removeAt(fromIndex))
 
             // Clear any same-node `after` pointing to self or a later build on the same node/beat.
             val idToIndex = HashMap<String, Int>()
@@ -327,7 +336,7 @@ object DeckStructureEdits {
             val newNodes = slide.nodes.map { root ->
                 rewriteNodeTree(root) { n ->
                     if (n.id == nodeId) {
-                        n.copy(builds = sanitizedSelf)
+                        MotionPathEnds.follow(n, n.copy(builds = sanitizedSelf)) { originalIndices[it] }
                     } else if (beatChanged) {
                         val cleanedOthers = n.builds.map { b ->
                             val matchesOldBeat = b.beat == orig.beat &&

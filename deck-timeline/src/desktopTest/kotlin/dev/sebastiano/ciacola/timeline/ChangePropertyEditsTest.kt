@@ -165,4 +165,15 @@ class ChangePropertyEditsTest {
         val noX = ChangePropertyEdits.withRemoved(partial, partial.lastIndex, Property.X)
         assertEquals(buildJsonObject { put("y", JsonNull) }, noX.change.set["frame"])
     }
+
+    @Test
+    fun editingThePositionOfABuildWithAPathMovesTheEndOfItsPath() {
+        val n = node(buildJsonObject { put("frame", buildJsonObject { put("x", 300); put("y", 50) }) }).let {
+            it.copy(builds = listOf(it.change.copy(path = "M 0 0 L 200 0")))
+        }
+        val moved = ChangePropertyEdits.withValue(n, n.lastIndex, Property.X, 0, 400.0)
+        assertEquals("M 0 0 L 300 0", moved.change.path)
+        val without = ChangePropertyEdits.withRemoved(moved, moved.lastIndex, Property.X)
+        assertEquals("M 0 0 L 0 0", without.change.path)
+    }
 }
