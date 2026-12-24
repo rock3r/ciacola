@@ -525,13 +525,7 @@ internal fun DocumentFillStrokeSurfaceSection(
                     if (c == null) {
                         controller.clearShapeStroke("Edit stroke", at, useActiveGesture = inGesture)
                     } else {
-                        val value = buildJsonObject { put("color", c); put("width", (stroke?.width ?: 2.0).coerceAtLeast(0.0)) }
-                        controller.applyPatchAtCurrentBeat(
-                            "Edit stroke",
-                            JsonMergePatch.nestedPatch(listOf("shape", "stroke"), value),
-                            useActiveGesture = inGesture,
-                            at = at,
-                        )
+                        controller.setShapeStrokeColor(c, at, useActiveGesture = inGesture)
                     }
                 },
                 onReset = { controller.clearShapeStroke("Reset stroke", controller.nodeEditTarget(controller.targetsFor(null))) },

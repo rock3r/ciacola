@@ -38,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -420,5 +421,47 @@ class ShapeSectionTest {
         assertEquals(null, store.strokeAt("line", 0))
         assertEquals(LineShapeDefaults.STROKE.copy(cap = "butt"), store.strokeAt("line", 1), "the line keeps its default stroke")
         assertEquals(null, store.strokeAt("line", 2), "the rectangle on build 2 gets no outline")
+    }
+
+    @Test
+    fun aStrokeColourOnAllBuildsKeepsEachBuildsOwnWidth() = runComposeUiTest {
+        val (store, c) = lineWithBuilds(
+            ShapePayload(geometry = ShapeGeometry.Rect, stroke = StrokeSpec(color = "#FF0000", width = 3.0)),
+            listOf(strokeChange(1, "#0000FF", 8.0)),
+        )
+        setKeymapContent {
+            CiacolaJewelTheme(isDark = true) {
+                Box(Modifier.size(380.dp, 2000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
+            }
+        }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-shape-stroke-token-dropdown", useUnmergedTree = true).performClick()
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-shape-stroke-token-foreground", useUnmergedTree = true).performClick()
+        waitForIdle()
+        assertEquals(StrokeSpec(color = "foreground", width = 3.0), store.strokeAt("line", 0), "the base keeps its width")
+        assertEquals(StrokeSpec(color = "foreground", width = 8.0), store.strokeAt("line", 1))
+        store.undo()
+        assertEquals(StrokeSpec(color = "#FF0000", width = 3.0), store.strokeAt("line", 0), "one undo step")
+        assertEquals(StrokeSpec(color = "#0000FF", width = 8.0), store.strokeAt("line", 1))
+    }
+
+    @Test
+    fun aStrokeColourOnSeveralShapesKeepsEachShapesOwnWidth() {
+        val (store, c) = setup("thick")
+        assertTrue(c.setShapeStrokeColor("#00FF00", c.nodeEditTarget(listOf("thick", "arrow", "card"))))
+        assertEquals(StrokeSpec(color = "#00FF00", width = 8.0), store.shape("thick").stroke)
+        assertEquals(StrokeSpec(color = "#00FF00", width = 4.0), store.shape("arrow").stroke)
+        assertEquals(StrokeSpec(color = "#00FF00", width = 2.0), store.shape("card").stroke, "a shape without a stroke gets one")
+    }
+
+    @Test
+    fun aStrokeColourOnAllBuildsRemovesABuildThatOnlyChangedTheColour() {
+        val (store, c) = lineWithBuilds(
+            ShapePayload(geometry = ShapeGeometry.Rect, stroke = StrokeSpec(color = "#FF0000", width = 3.0)),
+            listOf(Build.Change(beat = 1, set = JsonMergePatch.nestedPatch(listOf("shape", "stroke", "color"), JsonPrimitive("#0000FF")))),
+        )
+        assertTrue(c.setShapeStrokeColor("#00FF00", c.nodeEditTarget(listOf("line"))))
+        assertEquals(emptyList(), store.document.slides.single().nodes.single().builds)
     }
 }
