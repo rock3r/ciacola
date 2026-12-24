@@ -203,12 +203,36 @@ class DeckCliMistakesTest {
     }
 
     @Test
-    fun `an output folder that is a file is an error message, not a crash`() {
-        val taken = Files.writeString(root.resolve("taken"), "keep me")
-        val result = cli("render-slides", "--deck=foundation", "--slides=1", "--beats=0", "--out=$taken")
-        assertEquals(1, result.code)
-        assertTrue("Error: FileAlreadyExistsException: $taken" in result.err, result.err)
-        assertEquals("keep me", Files.readString(taken))
+    fun `an output folder that cannot be written is one clear message in every command that draws`() {
+        val taken = Files.writeString(root.resolve("taken.txt"), "keep")
+        val locked = Files.createDirectories(root.resolve("locked"))
+        locked.toFile().setWritable(false)
+        val commands = listOf(
+            listOf("render-slides", "--slides=1", "--beats=0"),
+            listOf("capture-frames", "--slide=1", "--time-ms=0"),
+            listOf("capture-video", "--from-ms=0", "--to-ms=100"),
+        )
+        val problems = mutableMapOf(
+            taken to "$taken is a file, not a folder.",
+            taken.resolve("sub") to "$taken is a file, not a folder.",
+        )
+        // An administrator can write to a read-only folder too.
+        if (!Files.isWritable(locked)) {
+            problems[locked] = "$locked is not writable."
+            problems[locked.resolve("sub")] = "$locked is not writable."
+        }
+        try {
+            for (command in commands) {
+                for ((out, problem) in problems) {
+                    val result = cli(*command.toTypedArray(), "--deck=foundation", "--size=320x180", "--out=$out")
+                    assertEquals(listOf("Error: Cannot write to the output folder: $problem"), result.err.trim().lines(), "$command $out")
+                    assertEquals(1, result.code, "$command $out")
+                }
+            }
+        } finally {
+            locked.toFile().setWritable(true)
+        }
+        assertEquals("keep", Files.readString(taken))
     }
 
     private companion object {

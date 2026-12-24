@@ -25,6 +25,16 @@ internal object DeckFileWrites {
         null
     }
 
+    /** Why files cannot be written in [folder], or null. It does not need to exist yet. */
+    fun folderProblem(folder: Path): String? {
+        val existing = generateSequence(folder.toAbsolutePath()) { it.parent }.first { Files.exists(it) }
+        return when {
+            !Files.isDirectory(existing) -> "$existing is a file, not a folder."
+            !Files.isWritable(existing) -> "$existing is not writable."
+            else -> null
+        }
+    }
+
     /**
      * Writes [text] to a temporary file next to [target], then moves it over [target] atomically.
      * When [target] is a symbolic link, this writes the file it points to and keeps the link.
