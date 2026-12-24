@@ -2,8 +2,11 @@ package dev.sebastiano.ciacola.studio
 
 import androidx.compose.runtime.Composable
 import dev.bnorm.storyboard.easel.Animatic
+import dev.sebastiano.ciacola.document.DeckDisplayNames
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.document.SlideSpec
+import dev.sebastiano.ciacola.document.ZoomNavigation
 
 /**
  * Reads the stage's presented slide and build step ([presentedLocation]) in its own scope and passes
@@ -27,4 +30,17 @@ internal fun PresentedLocationScope(
 internal fun Animatic.presentedDocumentSlideIndex(document: DeckDocument, activeSlides: List<SlideSpec>): Int? {
     val slideId = activeSlides.getOrNull(presentedLocation().first)?.id ?: return null
     return document.slides.indexOfFirst { it.id == slideId }.takeIf { it >= 0 }
+}
+
+/** The breadcrumb for [document] with the slide that plays at [sceneIndex] on stage, at step [beatIndex]. */
+fun formatStudioBreadcrumb(document: DeckDocument, sceneIndex: Int, beatIndex: Int, specimens: DeckSpecimenRegistry): String {
+    val slides = ZoomNavigation.playedSlides(document)
+    val slide = slides.getOrNull(sceneIndex)
+    return formatStudioBreadcrumb(
+        sceneIndex = sceneIndex,
+        sceneCount = slides.size,
+        title = slide?.let { DeckDisplayNames.slideName(it, specimens) },
+        beatIndex = beatIndex,
+        beatCount = slide?.beats?.size ?: 1,
+    )
 }

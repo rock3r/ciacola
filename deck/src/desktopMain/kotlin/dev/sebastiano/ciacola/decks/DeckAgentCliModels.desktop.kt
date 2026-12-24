@@ -27,7 +27,7 @@ internal data class ExportedBeatSpan(
 )
 
 /** The slides that play, in order. A return slide has the one step that the stage shows, whatever its `beats` list. */
-internal fun DeckDocument.playedSlides(): List<SlideSpec> = ZoomNavigation.resolveReprises(this).slides.filterNot { it.skipped }
+internal fun DeckDocument.playedSlides(): List<SlideSpec> = ZoomNavigation.playedSlides(this)
 
 /**
  * The deck to export and the slides that play, in order. Slides that do not play stay in the document,

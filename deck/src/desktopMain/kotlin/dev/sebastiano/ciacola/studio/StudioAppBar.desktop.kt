@@ -1,8 +1,5 @@
 package dev.sebastiano.ciacola.studio
 
-import dev.sebastiano.ciacola.document.DeckDisplayNames
-import dev.sebastiano.ciacola.document.DeckDocument
-import dev.sebastiano.ciacola.document.DeckSpecimenRegistry
 import dev.sebastiano.ciacola.ui.automationHandle
 import dev.bnorm.storyboard.easel.isEnterKey
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
@@ -62,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import dev.sebastiano.ciacola.document.HistoryActionNames
 import dev.sebastiano.ciacola.document.InsertElementKind
-import dev.sebastiano.ciacola.document.ZoomNavigation
 import dev.sebastiano.ciacola.inspector.insights.InsightsLevel
 import dev.sebastiano.ciacola.inspector.insights.VisualCritiqueRunState
 import dev.sebastiano.ciacola.review.ReviewAgentSnapshot
@@ -214,19 +210,6 @@ fun formatStudioBreadcrumb(
         if (cleanTitle != null) append(" · \u201C").append(cleanTitle).append('\u201D')
         if (builds > 1) append(" · Build ${(beatIndex + 1).coerceIn(1, builds)} of $builds")
     }
-}
-
-/** The breadcrumb for [document] with the slide that plays at [sceneIndex] on stage, at step [beatIndex]. */
-fun formatStudioBreadcrumb(document: DeckDocument, sceneIndex: Int, beatIndex: Int, specimens: DeckSpecimenRegistry): String {
-    val slides = ZoomNavigation.playedSlides(document)
-    val slide = slides.getOrNull(sceneIndex)
-    return formatStudioBreadcrumb(
-        sceneIndex = sceneIndex,
-        sceneCount = slides.size,
-        title = slide?.let { DeckDisplayNames.slideName(it, specimens) },
-        beatIndex = beatIndex,
-        beatCount = slide?.beats?.size ?: 1,
-    )
 }
 
 /** Quote characters stripped from slide titles before the breadcrumb wraps them in its own quotes. */
