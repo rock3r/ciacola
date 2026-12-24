@@ -2,6 +2,9 @@
 
 package dev.sebastiano.ciacola.review
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.awt.LocalAwtWindow
+import androidx.compose.ui.ExperimentalComposeUiApi
 import dev.sebastiano.ciacola.ui.StudioVerticalScrollbar
 import dev.sebastiano.ciacola.ui.NoTouchSelectionHandles
 import dev.sebastiano.ciacola.ui.clipDisabledFilter
@@ -97,6 +100,7 @@ import org.jetbrains.jewel.ui.icons.AllIconsKeys
 import org.jetbrains.jewel.foundation.shortcut.shortcut
 import dev.sebastiano.ciacola.ui.shortcut.StudioActions
 import dev.sebastiano.ciacola.ui.shortcut.StudioKeymap
+import java.awt.Frame
 
 /** Plain-language instruction for leaving a review comment (Review mode needs no modifier). */
 internal fun reviewCommentHint(reviewModeActive: Boolean): String {
@@ -113,7 +117,7 @@ internal fun reviewCommentHint(reviewModeActive: Boolean): String {
  * agent connection behind a toolbar toggle, the comment list, and a hint footer. Laid out like the
  * Linter's Issues list so both windows read as the same app.
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
     val store = windowController.store
@@ -130,6 +134,11 @@ internal fun ReviewSidecarPanel(windowController: SlideReviewWindow) {
         if (current != convIdState.text.toString()) {
             convIdState.setTextAndPlaceCursorAtEnd(current)
         }
+    }
+    val panelWindow = LocalAwtWindow.current as? Frame
+    DisposableEffect(windowController, panelWindow) {
+        windowController.panelWindow = panelWindow
+        onDispose { windowController.panelWindow = null }
     }
     LaunchedEffect(windowController.agentConfigRequests) {
         if (windowController.highlightAgentConfigBanner) {
