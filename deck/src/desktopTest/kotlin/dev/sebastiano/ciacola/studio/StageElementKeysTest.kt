@@ -247,7 +247,7 @@ class StageElementKeysTest {
     }
 
     @Test
-    fun arrowsNudgeByOneTenOrTwentyFiveAndEachPressIsOneUndoStep() = runComposeUiTest {
+    fun arrowsNudgeByOneTenOrTwentyFiveAndUndoTakesTheNudgesBack() = runComposeUiTest {
         val scene = showStudio()
         select(scene, "headline", "card")
 
@@ -264,9 +264,13 @@ class StageElementKeysTest {
         assertEquals(386.0, scene.frame("card").x)
         assertTrue(scene.playheadSteps.isEmpty(), "a nudge never moves the playhead: ${scene.playheadSteps}")
 
-        pressOn("stage") { ctrl(Key.Z) }
-        assertEquals(111.0, scene.frame("headline").x)
-        assertEquals(411.0, scene.frame("card").x, "one undo takes back the last nudge of both elements")
+        // Quick presses are one undo step (NudgeBurstUndoTest). On a slow machine these can be more.
+        while (scene.store.canUndo) {
+            pressOn("stage") { ctrl(Key.Z) }
+            assertEquals(300.0, scene.frame("card").x!! - scene.frame("headline").x!!, "undo moves both elements together")
+        }
+        assertEquals(100.0, scene.frame("headline").x)
+        assertEquals(400.0, scene.frame("card").x)
     }
 
     @Test

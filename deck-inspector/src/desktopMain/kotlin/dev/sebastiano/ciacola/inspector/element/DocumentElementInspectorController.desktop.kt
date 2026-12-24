@@ -130,10 +130,13 @@ class DocumentElementInspectorController(
      * (`This build | All builds` toggle) instead of the current build's change patch.
      *
      * `All builds` is the default: moving an element never creates a per-build change unless the
-     * author picks `This build`. That choice lasts only for the current selection on the current
-     * build: a new selection, another build or another slide puts it back to `All builds`.
+     * author picks `This build`. A new selection, another build or another slide puts it back to
+     * `All builds`, so each of them passes here and ends a [nudgeBurst].
      */
-    var editAllBuilds: Boolean by mutableStateOf(true)
+    var editAllBuilds: Boolean
+        get() = editAllBuildsState
+        set(value) = nudgeBurst.end().also { editAllBuildsState = value }
+    private var editAllBuildsState by mutableStateOf(true)
 
     /** Fallback stage bounds for nodes without an explicit frame (fed by the stage overlay). */
     var stageBoundsProvider: ((String) -> Rect?)? = null
@@ -186,6 +189,7 @@ class DocumentElementInspectorController(
     /** Who owns the open live text edit. The stage editor's own preview writes are the only Stage writes. */
     val liveTextOwner: LiveTextOwner? get() = liveTextEdit?.owner
     private var writingStagePreview = false
+    internal val nudgeBurst = NudgeBurst()
 
     // Any other writer of the store (lint fix, slide operations, speaker notes, timeline, theme) saves
     // the open stage session first, instead of being refused by its open transaction.
@@ -388,6 +392,7 @@ class DocumentElementInspectorController(
     internal fun applyMutation(
         label: String,
         useActiveGesture: Boolean,
+        mergeKey: Any? = null,
         transform: (DeckDocument) -> DeckDocument,
     ): Boolean {
         yieldStageSession()
@@ -403,7 +408,7 @@ class DocumentElementInspectorController(
             }
         }
         commitLiveTextEdit() // A one-off edit (delete, paste) would be rejected inside the open text edit.
-        return store.edit(label, transform)
+        return store.edit(label, mergeKey, transform)
     }
 
     // ── Beat-Aware Patching ──────────────────────────────────────────────────────────────────────
@@ -439,10 +444,8 @@ class DocumentElementInspectorController(
         useActiveGesture: Boolean = false,
         at: NodeEditTarget? = null,
         prepare: (DeckDocument) -> DeckDocument = { it },
-    ): Boolean {
-        val transform = patchNodesTransform(patches, at, prepare) ?: return false
-        return applyMutation(label, useActiveGesture, transform)
-    }
+    ): Boolean =
+        patchNodesTransform(patches, at, prepare)?.let { applyMutation(label, useActiveGesture, transform = it) } ?: false
 
     fun applyPatchToAllBeats(
         label: String,
@@ -777,9 +780,9 @@ class DocumentElementInspectorController(
 
     // ── Multi-Node Nudge, Align & Distribute (one undo step each) ────────────────────────────────
 
-    /** Nudges every selected node by `(dx, dy)` stage units at the active beat (one undo step). */
-    fun nudgeSelectedNodes(dx: Double, dy: Double): Boolean =
-        DocumentElementArrangeOps.nudgeSelected(this, dx, dy)
+    /** Nudges every selected node by `(dx, dy)` stage units at the active beat. Quick presses in a row are one undo step. */
+    fun nudgeSelectedNodes(dx: Double, dy: Double, nowMs: Long = System.currentTimeMillis()): Boolean =
+        DocumentElementArrangeOps.nudgeSelected(this, dx, dy, nowMs)
 
     /** Aligns the selection to its bounding box (2+ nodes) or to the stage (1 node). */
     fun alignSelectedNodes(alignment: NodeAlignment): Boolean =
