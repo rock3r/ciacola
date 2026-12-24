@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.DeliveryBy
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MagicMoveElementSpec
 import dev.sebastiano.ciacola.document.MagicMoveElementTiming
+import dev.sebastiano.ciacola.document.ManualDelayKeys
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.Phases
 import dev.sebastiano.ciacola.document.PieceSchedule
@@ -96,12 +97,14 @@ internal object DocumentTimelineMutationSupport {
 
     fun Stagger.pruneIfDefault(): Stagger? = takeIf { it != Stagger() }
 
+    private fun piecesOf(ref: DocumentTimelineTrackRef?): PieceSchedule? = when (ref) {
+        is DocumentTimelineTrackRef.SlideBuildTrack -> ref.trackPlan.pieces
+        is DocumentTimelineTrackRef.TransitionTrackBar -> ref.trackPlan.pieces
+        else -> null
+    }
+
     fun fragmentSlotsFor(ref: DocumentTimelineTrackRef?): List<Slot> {
-        val pieces = when (ref) {
-            is DocumentTimelineTrackRef.SlideBuildTrack -> ref.trackPlan.pieces
-            is DocumentTimelineTrackRef.TransitionTrackBar -> ref.trackPlan.pieces
-            else -> null
-        } ?: return emptyList()
+        val pieces = piecesOf(ref) ?: return emptyList()
         return pieces.slots.filter { it.address != Slot.SIZE_ADDRESS }
     }
 
@@ -201,7 +204,7 @@ internal object DocumentTimelineMutationSupport {
         val slots = pieces?.slots.orEmpty()
 
         // A word placed by hand keeps its own start, so it says nothing about the phase's delay.
-        val manualAddresses = morph?.stagger?.manual?.keys.orEmpty()
+        val manualAddresses = handPlacedAddresses(morph, pieces)
 
         fun resolvePhase(phase: SlotPhase, morphT: Timing?, parentT: Timing?, defaultDelayMs: () -> Int): Timing {
             val phaseSlots = slots.filter { it.phase == phase }
@@ -275,7 +278,22 @@ internal object DocumentTimelineMutationSupport {
         return (track.startMs - baseDelay).coerceAtLeast(0)
     }
 
-    fun currentFragmentManualDelays(doc: DeckDocument, ref: DocumentTimelineTrackRef): Map<String, Int> = when (ref) {
+    /** The addresses of the pieces of [morph] placed by hand, as [pieces] names them. */
+    private fun handPlacedAddresses(morph: TextMorphSpec?, pieces: PieceSchedule?): Set<String> =
+        ManualDelayKeys.byPieceAddress(morph?.stagger?.manual.orEmpty(), ManualDelayKeys.leavingAddresses(pieces)).keys
+
+    /**
+     * [manual] with the delay of the piece at [address] under that address only. A leaving piece can
+     * have its delay under an older form of its key; without this, that form would stay behind.
+     */
+    fun withCurrentKey(manual: Map<String, Int>, ref: DocumentTimelineTrackRef, address: String): Map<String, Int> =
+        ManualDelayKeys.byPieceAddress(manual, ManualDelayKeys.leavingAddresses(piecesOf(ref)).filter { it == address })
+
+    /** The hand-set delays of [ref]'s pieces, by the address each piece has in the plan. */
+    fun currentFragmentManualDelays(doc: DeckDocument, ref: DocumentTimelineTrackRef): Map<String, Int> =
+        ManualDelayKeys.byPieceAddress(savedFragmentManualDelays(doc, ref), ManualDelayKeys.leavingAddresses(piecesOf(ref)))
+
+    private fun savedFragmentManualDelays(doc: DeckDocument, ref: DocumentTimelineTrackRef): Map<String, Int> = when (ref) {
         is DocumentTimelineTrackRef.SlideBuildTrack -> {
             val node = findNodeOnSlide(doc, ref.slideId, ref.nodeId)
             val build = node?.builds?.getOrNull(ref.buildIndex)
@@ -652,7 +670,7 @@ internal object DocumentTimelineMutationSupport {
             fallbackCurve = fallbackCurve,
             phasesForBase = { effectivePhases },
             baseIsEditable = fallbackCurve !is Curve.Spring,
-            manualAddresses = resolvedMorph?.stagger?.manual?.keys.orEmpty(),
+            manualAddresses = handPlacedAddresses(resolvedMorph, pieces),
         )
     }
 
@@ -724,7 +742,7 @@ internal object DocumentTimelineMutationSupport {
                 }
             },
             baseIsEditable = moveCurve !is Curve.Spring,
-            manualAddresses = resolvedMorph?.stagger?.manual?.keys.orEmpty(),
+            manualAddresses = handPlacedAddresses(resolvedMorph, pieces),
         )?.let { plan ->
             // Without an explicit move duration, `D` is the transition's own duration. Writing it
             // there, not as a new move phase, keeps the defaults proportional on the next plan.

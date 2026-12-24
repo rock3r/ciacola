@@ -202,7 +202,7 @@ internal fun DocumentTimelineController.setFragmentManualDelayImpl(
         label = "Set fragment delay",
         useActiveGesture = useActiveGesture,
     ) { prev ->
-        val nextManual = LinkedHashMap(prev.manual)
+        val nextManual = LinkedHashMap(DocumentTimelineMutationSupport.withCurrentKey(prev.manual, ref, fragmentAddress))
         nextManual[fragmentAddress] = clamped
         prev.copy(manual = nextManual)
     }
@@ -216,8 +216,9 @@ internal fun DocumentTimelineController.resetFragmentManualDelayImpl(
     label = "Reset fragment delay",
     useActiveGesture = false,
 ) { prev ->
-    if (fragmentAddress !in prev.manual) return@mutateTextTrackStaggerImpl prev
-    val nextManual = LinkedHashMap(prev.manual).apply { remove(fragmentAddress) }
+    val manual = DocumentTimelineMutationSupport.withCurrentKey(prev.manual, ref, fragmentAddress)
+    if (fragmentAddress !in manual) return@mutateTextTrackStaggerImpl prev
+    val nextManual = LinkedHashMap(manual).apply { remove(fragmentAddress) }
     prev.copy(manual = nextManual).pruneIfDefault()
 }
 

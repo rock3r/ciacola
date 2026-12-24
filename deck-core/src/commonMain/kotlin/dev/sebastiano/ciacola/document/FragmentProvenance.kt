@@ -76,9 +76,14 @@ data class ParsedFragmentAddress(
     val isExit: Boolean,
     val tokenText: String,
     val occurrence: Int,
+    /** Whether the key had a leading zero (`->#00`), which marks a leaving piece. See [ManualDelayKeys]. */
+    val isPadded: Boolean = false,
 ) {
-    fun formatWithOccurrence(newOccurrence: Int): String =
-        if (isExit) "-$tokenText#$newOccurrence" else "$tokenText#$newOccurrence"
+    /** The key with [newOccurrence], in the form it was parsed from. */
+    fun formatWithOccurrence(newOccurrence: Int): String {
+        val zero = if (isPadded) "0" else ""
+        return if (isExit) "-$tokenText#$zero$newOccurrence" else "$tokenText#$newOccurrence"
+    }
 }
 
 /**
@@ -95,6 +100,9 @@ object FragmentProvenance {
      *
      * Only Magic Move keys carry the `-` exit prefix. A delivery word such as `-a` keeps its
      * hyphen, so pass [allowExitPrefix] `false` for delivery keys.
+     *
+     * A leading zero in the occurrence (`->#00`) marks a leaving piece, so a Magic Move key with the
+     * zero but without the prefix addresses nothing.
      */
     fun parseAddress(address: String, allowExitPrefix: Boolean = true): ParsedFragmentAddress? {
         val hashIdx = address.lastIndexOf('#')
@@ -105,7 +113,9 @@ object FragmentProvenance {
         val isExit = allowExitPrefix && rawPrefix.startsWith('-') && rawPrefix.length > 1
         val tokenText = if (isExit) rawPrefix.substring(1) else rawPrefix
         if (tokenText.isEmpty()) return null
-        return ParsedFragmentAddress(isExit = isExit, tokenText = tokenText, occurrence = occ)
+        val isPadded = allowExitPrefix && ManualDelayKeys.isPadded(address)
+        if (isPadded && !isExit) return null
+        return ParsedFragmentAddress(isExit = isExit, tokenText = tokenText, occurrence = occ, isPadded = isPadded)
     }
 
     /**
@@ -122,6 +132,9 @@ object FragmentProvenance {
      *
      * Entries belonging to the other side (e.g. exit `-...` addresses when editing the target text,
      * or non-exit addresses when [editingExitSource] is `true`) are preserved untouched.
+     *
+     * When the target text is edited, a key such as `->#0` is the arriving `->` if [oldText] has that
+     * piece. If only the new text has it, the key is a leaving piece's and gets its leading zero.
      */
     fun remapForRangeEdit(
         oldText: String,
@@ -136,13 +149,16 @@ object FragmentProvenance {
         val newTokens = TextTokenizer.tokenizeFragments(newText, by)
 
         val oldByKey = oldTokens.associateBy { it.address }
+        val oldTargets = if (editingExitSource) emptySet<String>() else oldByKey.keys
+        val newTargets = if (editingExitSource || by !is MorphBy) emptySet<String>() else newTokens.mapTo(HashSet()) { it.address }
         val newByRange = newTokens.associateBy { it.start to it.endExclusive }
 
         val updated = LinkedHashMap<String, Int>()
         val notices = mutableListOf<ManualDelayRemapNotice>()
 
-        for ((rawKey, delayMs) in manual) {
-            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy)
+        for ((rawKey, delayMs) in ManualDelayKeys.padClashingExits(manual, newTargets, ownedByTarget = oldTargets)) {
+            val allowExitPrefix = by is MorphBy && rawKey !in oldTargets
+            val parsed = parseAddress(rawKey, allowExitPrefix)
             if (parsed == null || parsed.isExit != editingExitSource) {
                 updated[rawKey] = delayMs
                 continue
@@ -153,7 +169,7 @@ object FragmentProvenance {
             if (oldToken == null) {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
-                    allowExitPrefix = by is MorphBy,
+                    allowExitPrefix = allowExitPrefix,
                     reason = "Fragment '$rawKey' was not present in the previous text and was removed.",
                 )
                 continue
@@ -163,7 +179,7 @@ object FragmentProvenance {
             if (mappedRange == null) {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
-                    allowExitPrefix = by is MorphBy,
+                    allowExitPrefix = allowExitPrefix,
                     reason = "Edit overlapped fragment '$rawKey'; manual delay removed.",
                 )
                 continue
@@ -176,7 +192,7 @@ object FragmentProvenance {
             } else {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
-                    allowExitPrefix = by is MorphBy,
+                    allowExitPrefix = allowExitPrefix,
                     reason = "Re-tokenization changed fragment boundaries or text for '$rawKey'; manual delay removed.",
                 )
             }
@@ -201,12 +217,16 @@ object FragmentProvenance {
         if (manual.isEmpty()) return ManualDelayRemapResult(emptyMap(), emptyList())
         val oldCounts = TextTokenizer.tokenizeFragments(oldText, by).groupingBy { it.text }.eachCount()
         val newCounts = TextTokenizer.tokenizeFragments(newText, by).groupingBy { it.text }.eachCount()
+        // As in [remapForRangeEdit]: which keys with a leading `-` are target pieces.
+        val oldTargets = if (editingExitSource) emptySet<String>() else ManualDelayKeys.targetAddresses(oldText, by)
+        val newTargets = if (editingExitSource || by !is MorphBy) emptySet<String>() else ManualDelayKeys.targetAddresses(newText, by)
 
         val updated = LinkedHashMap<String, Int>()
         val notices = mutableListOf<ManualDelayRemapNotice>()
 
-        for ((rawKey, delayMs) in manual) {
-            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy)
+        for ((rawKey, delayMs) in ManualDelayKeys.padClashingExits(manual, newTargets, ownedByTarget = oldTargets)) {
+            val allowExitPrefix = by is MorphBy && rawKey !in oldTargets
+            val parsed = parseAddress(rawKey, allowExitPrefix)
             if (parsed == null || parsed.isExit != editingExitSource) {
                 updated[rawKey] = delayMs
                 continue
@@ -219,7 +239,7 @@ object FragmentProvenance {
             } else {
                 notices += ManualDelayRemapNotice(
                     oldAddress = rawKey,
-                    allowExitPrefix = by is MorphBy,
+                    allowExitPrefix = allowExitPrefix,
                     reason = "Whole-text replacement cannot preserve provenance for '$rawKey' " +
                         "(occurrences: old=$oldCount, new=$newCount); manual delay removed.",
                 )
@@ -233,6 +253,9 @@ object FragmentProvenance {
      * Evaluates an **external** edit to a file (which Studio does not rewrite automatically) and
      * produces lint warnings for any manual-delay entry whose token text is not unique in both
      * [oldText] and [newText].
+     *
+     * With [editingExitSource], [targetText] is the text the morph ends on. A key such as `->#0`
+     * that addresses a piece of it is the arriving `->`, so an edit of the source text is fine.
      */
     fun lintExternalEdit(
         oldText: String,
@@ -241,14 +264,20 @@ object FragmentProvenance {
         by: FragmentUnit,
         addressPrefix: String,
         editingExitSource: Boolean = false,
+        targetText: String? = null,
     ): List<DocumentIssue> {
         if (manual.isEmpty() || oldText == newText) return emptyList()
         val oldCounts = TextTokenizer.tokenizeFragments(oldText, by).groupingBy { it.text }.eachCount()
         val newCounts = TextTokenizer.tokenizeFragments(newText, by).groupingBy { it.text }.eachCount()
+        val targets = if (editingExitSource) {
+            ManualDelayKeys.targetAddresses(targetText.orEmpty(), by)
+        } else {
+            ManualDelayKeys.targetAddresses(oldText, by) + ManualDelayKeys.targetAddresses(newText, by)
+        }
 
         val issues = mutableListOf<DocumentIssue>()
         for (rawKey in manual.keys) {
-            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy) ?: continue
+            val parsed = parseAddress(rawKey, allowExitPrefix = by is MorphBy && rawKey !in targets) ?: continue
             if (parsed.isExit != editingExitSource) continue
             val oldCount = oldCounts[parsed.tokenText] ?: 0
             val newCount = newCounts[parsed.tokenText] ?: 0
@@ -325,7 +354,7 @@ object FragmentProvenance {
                             if (build.beat > 0) {
                                 val oldSrc = JsonMergePatch.resolveNodeAtBeat(oldNode, build.beat - 1).text?.value?.plainText.orEmpty()
                                 val newSrc = JsonMergePatch.resolveNodeAtBeat(newNode, build.beat - 1).text?.value?.plainText.orEmpty()
-                                issues += lintExternalEdit(oldSrc, newSrc, manual, morph.by, buildAddr, editingExitSource = true)
+                                issues += lintExternalEdit(oldSrc, newSrc, manual, morph.by, buildAddr, editingExitSource = true, targetText = newTarget)
                             }
                         }
                         is Build.Playback, is Build.Sim -> Unit
@@ -361,16 +390,17 @@ object FragmentProvenance {
                 val addr = "${newFrom.id}/transition/text/$nodeId"
                 val oldFromNode = oldFromNodes[nodeId]
                 val newFromNode = newFromNodes[nodeId]
+                val newToNode = newToNodes[nodeId]
+                val newDst = newToNode?.takeIf { it.kind == NodeKind.Text }
+                    ?.let { JsonMergePatch.resolveNodeAtBeat(it, 0).text?.value?.plainText }.orEmpty()
                 if (oldFromNode?.kind == NodeKind.Text && newFromNode?.kind == NodeKind.Text) {
                     val oldSrc = JsonMergePatch.resolveNodeAtBeat(oldFromNode, oldFromLastBeat).text?.value?.plainText.orEmpty()
                     val newSrc = JsonMergePatch.resolveNodeAtBeat(newFromNode, newFromLastBeat).text?.value?.plainText.orEmpty()
-                    issues += lintExternalEdit(oldSrc, newSrc, manual, morph.by, addr, editingExitSource = true)
+                    issues += lintExternalEdit(oldSrc, newSrc, manual, morph.by, addr, editingExitSource = true, targetText = newDst)
                 }
                 val oldToNode = oldToNodes[nodeId]
-                val newToNode = newToNodes[nodeId]
                 if (oldToNode?.kind == NodeKind.Text && newToNode?.kind == NodeKind.Text) {
                     val oldDst = JsonMergePatch.resolveNodeAtBeat(oldToNode, 0).text?.value?.plainText.orEmpty()
-                    val newDst = JsonMergePatch.resolveNodeAtBeat(newToNode, 0).text?.value?.plainText.orEmpty()
                     issues += lintExternalEdit(oldDst, newDst, manual, morph.by, addr, editingExitSource = false)
                 }
             }
@@ -434,10 +464,14 @@ object FragmentProvenance {
      * Remaps `stagger.manual` entries across [nodeAfter]'s text morph and builds, comparing each
      * build's actual before/after text states against [nodeBefore] so unaffected beats and builds
      * keep their fragment delays untouched.
+     *
+     * [arrivesWithOwnMorph] says whether a Magic Move ends on the node's first text and uses the
+     * node's own morph.
      */
     internal fun remapTextNodeManualDelays(
         nodeBefore: NodeSpec,
         nodeAfter: NodeSpec,
+        arrivesWithOwnMorph: Boolean,
         editedBeat: Int,
         oldText: String,
         newText: String,
@@ -453,19 +487,30 @@ object FragmentProvenance {
         fun textAfterBuild(n: NodeSpec, idx: Int): String =
             JsonMergePatch.resolveNodeAfterBuild(n, idx).text?.value?.plainText.orEmpty()
 
+        fun usesNodeMorph(build: Build): Boolean = build is Build.Change && build.morph == null
+
+        /** The target pieces of the change builds that use the node's own morph. */
+        fun inheritedTargets(n: NodeSpec, by: FragmentUnit): Set<String> =
+            n.builds.indices.filter { usesNodeMorph(n.builds[it]) }
+                .flatMapTo(HashSet()) { ManualDelayKeys.targetAddresses(textAfterBuild(n, it), by) }
+
         fun remapSide(
             manual: Map<String, Int>,
             by: FragmentUnit,
             beforeText: String,
             afterText: String,
             isExit: Boolean,
+            targets: Set<String> = emptySet(),
         ): Map<String, Int> {
             if (manual.isEmpty() || beforeText == afterText) return manual
-            val res = if (beforeText == oldText && afterText == newText) {
-                remap(manual, by, isExit)
-            } else {
-                remapForWholeReplacement(beforeText, afterText, manual, by, isExit)
+            val remapKeys = { keys: Map<String, Int> ->
+                if (beforeText == oldText && afterText == newText) {
+                    remap(keys, by, isExit)
+                } else {
+                    remapForWholeReplacement(beforeText, afterText, keys, by, isExit)
+                }
             }
+            val res = if (isExit) ManualDelayKeys.remapExits(manual, targets, remapKeys) else remapKeys(manual)
             noticesOut += res.notices
             return res.updatedManual
         }
@@ -504,7 +549,8 @@ object FragmentProvenance {
                         val stagger = morph.stagger
                         if (stagger != null && stagger.manual.isNotEmpty()) {
                             var manual = remapSide(stagger.manual, morph.by, beforeDst, afterDst, isExit = false)
-                            manual = remapSide(manual, morph.by, beforeSrc, afterSrc, isExit = true)
+                            val targets = ManualDelayKeys.targetAddresses(afterDst, morph.by)
+                            manual = remapSide(manual, morph.by, beforeSrc, afterSrc, isExit = true, targets = targets)
                             if (manual == stagger.manual) {
                                 build
                             } else {
@@ -580,13 +626,23 @@ object FragmentProvenance {
                 val baseBefore = textAtBeat(nodeBefore, 0)
                 val baseAfter = textAtBeat(nodeAfter, 0)
                 var manual = stagger.manual
+                // A change build and a Magic Move to the next slide start from the first text. They do not
+                // end on it, so it does not say whether a key such as `->#0` is an arriving piece. Those
+                // keys skip this remap. The remap for the build or the next slide handles them.
+                val firstTextIsTarget = arrivesWithOwnMorph && nodeBefore.builds.none(::usesNodeMorph)
+                val undecided: Map<String, Int> = if (baseBefore != baseAfter && !firstTextIsTarget) {
+                    manual.filterKeys { parseAddress(it)?.isExit == true }
+                } else {
+                    emptyMap()
+                }
                 val targetPair = if (baseBefore != baseAfter) baseBefore to baseAfter else inheritedMorphTargetChange
                 if (targetPair != null) {
-                    manual = remapSide(manual, morph.by, targetPair.first, targetPair.second, isExit = false)
+                    manual = remapSide(manual - undecided.keys, morph.by, targetPair.first, targetPair.second, isExit = false) + undecided
                 }
                 val exitPair = inheritedMorphExitChange
                 if (exitPair != null) {
-                    manual = remapSide(manual, morph.by, exitPair.first, exitPair.second, isExit = true)
+                    val targets = inheritedTargets(nodeAfter, morph.by)
+                    manual = remapSide(manual, morph.by, exitPair.first, exitPair.second, isExit = true, targets = targets)
                 }
                 if (manual == stagger.manual) tp else tp.copy(morph = morph.copy(stagger = stagger.copy(manual = manual)))
             } else {
@@ -595,6 +651,15 @@ object FragmentProvenance {
         }
 
         return nodeAfter.copy(text = updatedText, builds = updatedBuilds)
+    }
+
+    /** Whether a Magic Move ends on the first text of [nodeId] on [slideId] and uses that node's own morph. */
+    internal fun arrivesWithOwnMorph(document: DeckDocument, slideId: String, nodeId: String): Boolean {
+        val index = document.slides.indexOfFirst { it.id == slideId }
+        if (index < 0 || document.slides[index].skipped) return false
+        val previous = document.slides.take(index).lastOrNull { !it.skipped } ?: return false
+        val transition = previous.transition?.takeIf { it.type == TransitionType.MagicMove } ?: return false
+        return nodeId !in transition.text && collectNodesById(previous.nodes)[nodeId]?.kind == NodeKind.Text
     }
 
     /**
@@ -620,6 +685,12 @@ object FragmentProvenance {
         val nodeAfter = collectNodesById(slideAfter.nodes)[nodeId] ?: return documentAfter
         if (nodeBefore.kind != NodeKind.Text || nodeAfter.kind != NodeKind.Text) return documentAfter
 
+        // The text the outgoing transition ends on. An edit of [nodeId] on [slideId] does not change it.
+        val arrivingText = documentAfter.slides.drop(slideIdx + 1).firstOrNull { !it.skipped }
+            ?.let { collectNodesById(it.nodes)[nodeId] }
+            ?.takeIf { it.kind == NodeKind.Text }
+            ?.let { JsonMergePatch.resolveNodeAtBeat(it, 0).text?.value?.plainText }.orEmpty()
+
         fun remapManual(
             manual: Map<String, Int>,
             by: FragmentUnit,
@@ -628,10 +699,17 @@ object FragmentProvenance {
             isExit: Boolean,
         ): Map<String, Int> {
             if (manual.isEmpty() || before == after) return manual
-            val res = if (before == oldText && after == newText) {
-                remap(manual, by, isExit)
+            val remapKeys = { keys: Map<String, Int> ->
+                if (before == oldText && after == newText) {
+                    remap(keys, by, isExit)
+                } else {
+                    remapForWholeReplacement(before, after, keys, by, isExit)
+                }
+            }
+            val res = if (isExit) {
+                ManualDelayKeys.remapExits(manual, ManualDelayKeys.targetAddresses(arrivingText, by), remapKeys)
             } else {
-                remapForWholeReplacement(before, after, manual, by, isExit)
+                remapKeys(manual)
             }
             noticesOut += res.notices
             return res.updatedManual

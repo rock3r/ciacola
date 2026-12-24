@@ -52,6 +52,16 @@ class TextMorphPhaseDefaultsTest {
     }
 
     @Test
+    fun aLeavingSignAndAnArrivingArrowHaveTheirOwnSlots() {
+        val plan = SegmentPlanner.planSegment(changeDoc("x > y", "x -> y"), "s0", beat = 1)
+        val slots = assertNotNull(plan.tracks.single().pieces).slots
+        val addresses = slots.map { it.address }
+        assertEquals(addresses.distinct(), addresses, "The renderer finds each piece's timing by its address")
+        assertEquals(200, slots.single { it.phase == SlotPhase.Exit }.endMs, "The leaving sign ends with the exit")
+        assertEquals(300, slots.single { it.phase == SlotPhase.Enter }.startMs, "The arrow starts with the enter")
+    }
+
+    @Test
     fun aPureAppendDoesNotWaitForAnEmptyExit() {
         val windows = phaseWindows(SegmentPlanner.planSegment(changeDoc("one two", "one two three"), "s0", beat = 1))
         assertEquals(null, windows[SlotPhase.Exit])
