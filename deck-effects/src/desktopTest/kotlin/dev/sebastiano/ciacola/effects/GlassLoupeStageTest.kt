@@ -286,6 +286,36 @@ class GlassLoupeStageTest {
     }
 
     @Test
+    fun `a fading lens keeps the part that reaches past the loupe's frame`() {
+        var pixels: PixelMap? = null
+        androidx.compose.ui.test.v2.runComposeUiTest {
+            setContent {
+                stageHost {
+                    // The target sits at the right edge of a 200 px loupe, so the lens covers x 140 to 240.
+                    GlassLoupeStage(
+                        targetKey = "target",
+                        progress = { 0.5f },
+                        modifier = Modifier.size(200.dp),
+                        lensWidth = { 100.dp },
+                        zoom = { 2f },
+                        optics = { FlatGlass },
+                        lensBackgroundColor = Color.Red,
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.offset(180.dp, 90.dp).size(20.dp).decorate("target"))
+                        }
+                    }
+                }
+            }
+            pixels = onNodeWithTag("stage").captureToImage().toPixelMap()
+        }
+        val image = pixels!!
+        val inside = image[170, 100]
+        assertTrue(channelDiff(inside, image[400, 100]) > 0.2f, "the lens is not drawn at all")
+        assertTrue(channelDiff(inside, image[225, 100]) <= 2f / 255f, "lens cut at the frame: ${image[225, 100]} instead of $inside")
+    }
+
+    @Test
     fun `nearest sampling leaves bitmaps untouched before emerging and after melting`() {
         val plain = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, progress = 0f)
         val emerging = captureCheckerboard(GlassLoupeBitmapSampling.Nearest, emergence = GlassLoupeEmergence(0f))

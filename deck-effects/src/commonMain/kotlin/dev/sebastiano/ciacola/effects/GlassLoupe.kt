@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
@@ -40,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
@@ -530,11 +530,8 @@ fun GlassLoupeStage(
             Modifier
                 .fillMaxSize()
                 .testTag("ciacola-glass-loupe")
-                .graphicsLayer {
-                    val a = progress().coerceIn(0f, 1f)
-                    alpha = a
-                    compositingStrategy = if (a < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
-                },
+                // A layer of its own, so a moving lens does not draw the slide again.
+                .graphicsLayer {},
         ) {
             val p = progress().coerceIn(0f, 1f)
             if (p <= 0f) return@Canvas
@@ -585,7 +582,10 @@ fun GlassLoupeStage(
             )
             // Offscreen even without a glass shader (flat glass), so the cut below clears this
             // layer only, never the slide beneath it.
-            lensLayer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+            lensLayer.compositingStrategy = CompositingStrategy.Offscreen
+            // The lens fades in its own layer, which holds all of it. A fade on the canvas would cut
+            // off the part of the lens that reaches past the loupe's frame.
+            lensLayer.alpha = p
             lensLayer.record(size = layerSize) {
                 translate(-origin.x, -origin.y) {
                     // The whole lens view is composed first and cut to the lens shape once, at the
