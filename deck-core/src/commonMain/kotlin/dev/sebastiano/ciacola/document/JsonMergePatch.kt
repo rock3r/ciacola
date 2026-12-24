@@ -29,6 +29,11 @@ object JsonMergePatch {
     private const val MAX_AUX_ENTRIES: Int = 1_024
     private const val MAX_STRUCTURAL_HASH_ENTRIES: Int = 4_096
 
+    private val PADDING_SHORTHANDS: Map<String, List<String>> = mapOf(
+        "horizontal" to listOf("left", "right"),
+        "vertical" to listOf("top", "bottom"),
+    )
+
     /** The [IdentityIntKey] index under which [structuralHashCache] stores a value's hash. */
     private const val STRUCTURAL_HASH_INDEX: Int = -1
 
@@ -127,13 +132,31 @@ object JsonMergePatch {
             } else {
                 val existing = result[key]
                 result[key] = if (existing is JsonObject && value is JsonObject) {
-                    apply(existing, value)
+                    apply(paddingAsSides(key, existing), paddingAsSides(key, value))
                 } else if (value is JsonObject) {
                     // Strip nulls inside a newly introduced sub-object per RFC 7386.
-                    apply(JsonObject(emptyMap()), value)
+                    apply(JsonObject(emptyMap()), paddingAsSides(key, value))
                 } else {
                     value
                 }
+            }
+        }
+        return JsonObject(result)
+    }
+
+    /**
+     * The [value] of a `padding` [key], a state or a patch, with `horizontal` and `vertical` replaced by
+     * the sides they stand for. A side wins over the shorthand when both are there, so a merge compares
+     * sides only: else a shorthand changes nothing over a side, and a removed side falls back to an older
+     * shorthand. The value of any other key stays as it is.
+     */
+    private fun paddingAsSides(key: String, value: JsonObject): JsonObject {
+        if (key != "padding" || PADDING_SHORTHANDS.keys.none { it in value }) return value
+        val result = LinkedHashMap<String, JsonElement>(value)
+        for ((shorthand, sides) in PADDING_SHORTHANDS) {
+            val both = result.remove(shorthand) ?: continue
+            for (side in sides) {
+                if (value[side] == null || value[side] is JsonNull) result[side] = both
             }
         }
         return JsonObject(result)
@@ -170,8 +193,8 @@ object JsonMergePatch {
             val childPath = path + key
             result[key] = when {
                 prev is JsonObject && value is JsonObject -> composeSetPatchRecursive(
-                    existingSet = prev,
-                    deltaPatch = value,
+                    existingSet = paddingAsSides(key, prev),
+                    deltaPatch = paddingAsSides(key, value),
                     priorState = priorState?.get(key) as? JsonObject,
                     rootPriorState = rootPriorState,
                     path = childPath,
@@ -236,8 +259,8 @@ object JsonMergePatch {
                 stripValue == null -> result[key] = existingValue
                 stripValue is JsonObject && existingValue is JsonObject -> {
                     val pruned = stripKeysFromSetRecursive(
-                        setPatch = existingValue,
-                        keysToStrip = stripValue,
+                        setPatch = paddingAsSides(key, existingValue),
+                        keysToStrip = paddingAsSides(key, stripValue),
                         priorState = priorState?.get(key) as? JsonObject,
                         rootPriorState = rootPriorState,
                         path = childPath,
@@ -252,7 +275,7 @@ object JsonMergePatch {
                     } else {
                         val priorObj = priorState?.get(key) as? JsonObject
                         if (priorObj != null) {
-                            val expanded = expandNullResetExcluding(priorObj, stripValue)
+                            val expanded = expandNullResetExcluding(paddingAsSides(key, priorObj), paddingAsSides(key, stripValue))
                             if (expanded.isNotEmpty()) {
                                 val valid = rootPriorState == null ||
                                     canDecodeNodeJson(apply(rootPriorState, nestedPatch(childPath, expanded)).jsonObject)
