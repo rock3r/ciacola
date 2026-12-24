@@ -46,6 +46,7 @@ class StageAutoAdvanceBlackoutTest {
             ),
         )
         val deck = Storyboard.build(title = "Blackout") { scene(frames = listOf(0, 1, 2)) {} }
+        val workspace = testWorkspace(doc)
         lateinit var animatic: Animatic
         lateinit var window: PresenterWindow
         lateinit var scope: CoroutineScope
@@ -58,7 +59,7 @@ class StageAutoAdvanceBlackoutTest {
                 animatic = animatic,
                 session = session,
                 presenter = { window.controller },
-                enabled = true,
+                workspace = workspace,
                 isScrubbing = false,
             )
             CiacolaJewelTheme(isDark = true) {
