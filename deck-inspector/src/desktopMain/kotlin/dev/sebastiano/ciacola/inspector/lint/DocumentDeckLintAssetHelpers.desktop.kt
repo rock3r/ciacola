@@ -317,7 +317,7 @@ internal object DocumentDeckLintAssets {
             IssueSeverity.LintWarning -> LintSeverity.Warning
         }
         return DocumentLintIssue(
-            id = "doc:${issue.code}:${issue.address}:${issue.message.hashCode()}",
+            id = "$DOCUMENT_ISSUE_ID_PREFIX${issue.code}:${issue.address}:${issue.message.hashCode()}",
             code = issue.code,
             severity = severity,
             source = source,
@@ -394,3 +394,21 @@ internal fun List<DocumentLintIssue>.withoutOutdated(document: DeckDocument): Li
  * (`<root>/themes/…`, `<root>/fonts/…`, `<root>/loopConfigs/…`).
  */
 internal fun DocumentIssue.isDeckWide(): Boolean = address == "<root>" || address.startsWith("<root>/")
+
+/**
+ * [issues] without those about the deck as a whole, as a check of the full deck lists them. A slide check
+ * reads the whole document for these, so it also knows the current ones of the slides it does not check.
+ */
+internal fun staticIssuesOnSlides(issues: List<DocumentIssue>, document: DeckDocument): List<DocumentLintIssue> =
+    issues.filterNot { it.isDeckWide() }.map { DocumentDeckLintAssets.mapDocumentIssue(it, document, defaultSlideIndex = 0) }
+
+/**
+ * Whether each slide check lists this finding again when it still holds, on whichever slide it is (see
+ * [staticIssuesOnSlides]). The clip, loupe, connector and shader checks read only the slide that is
+ * checked, so their findings on other slides must stay.
+ */
+internal fun DocumentLintIssue.isStaticOnAnySlide(): Boolean =
+    source == DocumentLintSource.StaticValidation && id.startsWith(DOCUMENT_ISSUE_ID_PREFIX) && code != SKSL_GPU_DRAW_FAILED
+
+/** The start of the id of each finding made from a [DocumentIssue]. */
+private const val DOCUMENT_ISSUE_ID_PREFIX = "doc:"

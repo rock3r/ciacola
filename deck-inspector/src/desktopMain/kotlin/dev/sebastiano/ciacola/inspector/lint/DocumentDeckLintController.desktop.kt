@@ -525,7 +525,8 @@ class DocumentDeckLintController(
             } else {
                 report.issues.filterNot { it.severity == LintSeverity.Insight }
             }
-            // After a full-deck audit, re-checking one slide refreshes this slide's issues,
+            // After a full-deck audit, re-checking one slide refreshes this slide's issues, the static
+            // issues of every slide (a new last slide makes one on the slide before it out of date),
             // adjacent active transition boundaries, and reevaluated deck-wide Structural Insights.
             allIssues = if (isFullDeckRefresh && auditScope == LintAuditScope.Deck) {
                 val refreshedIds = publishedReportIssues.mapTo(HashSet()) { it.id }
@@ -545,6 +546,7 @@ class DocumentDeckLintController(
                                 existing.source != DocumentLintSource.PlaybackPerformance &&
                                 (
                                     existing.slideIndex == slideIndex ||
+                                        existing.isStaticOnAnySlide() ||
                                         existing.id in refreshedIds ||
                                         (
                                             existing.source == DocumentLintSource.CrossSlide &&
@@ -557,8 +559,8 @@ class DocumentDeckLintController(
                                             )
                                     )
                             )
-                } + publishedReportIssues
-                merged.sortedWith(
+                } + publishedReportIssues + report.staticIssuesOnSlides
+                merged.distinctBy { it.id }.sortedWith(
                     compareBy<DocumentLintIssue> { it.severity.ordinal }
                         .thenBy { it.slideIndex }
                         .thenBy { it.beatIndex }
