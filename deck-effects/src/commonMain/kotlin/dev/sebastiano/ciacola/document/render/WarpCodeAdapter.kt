@@ -631,7 +631,7 @@ internal data class CodeStateTimeline(
 
 /** The highlighted lines that the code has. Any other number would dim every line and highlight none. */
 private fun CodePayload.existingHighlightLines(): Set<Int> {
-    val lastLine = value.count { it == '\n' }
+    val lastLine = value.lineSequence().count() - 1
     return highlightLines.filterTo(mutableSetOf()) { it in 0..lastLine }
 }
 

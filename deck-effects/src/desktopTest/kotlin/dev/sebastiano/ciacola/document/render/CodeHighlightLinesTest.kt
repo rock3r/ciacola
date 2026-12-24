@@ -39,7 +39,7 @@ class CodeHighlightLinesTest {
     private val fiveLines = "val a = 1\nval b = 2\nval c = 3\nval d = 4\nval e = 5"
 
     /** One code block. [next] is its code and highlighted lines in the second step; null keeps what the first has. */
-    private fun deck(lines: List<Int>, next: Pair<String?, List<Int>?>? = null) = DeckDocument(
+    private fun deck(lines: List<Int>, next: Pair<String?, List<Int>?>? = null, code: String = fiveLines) = DeckDocument(
         id = "highlight",
         stage = compactStage(400, 240),
         slides = listOf(
@@ -51,7 +51,7 @@ class CodeHighlightLinesTest {
                     NodeSpec(
                         id = "code",
                         frame = FrameSpec(x = 0.0, y = 0.0, w = 400.0, h = 240.0),
-                        code = CodePayload(value = fiveLines, language = "kotlin", highlightLines = lines),
+                        code = CodePayload(value = code, language = "kotlin", highlightLines = lines),
                         builds = listOfNotNull(next).map { (code, nextLines) ->
                             Build.Change(
                                 beat = 1,
@@ -84,6 +84,7 @@ class CodeHighlightLinesTest {
         assertFramesEqual(plain, deck(listOf(20)).atRest(), "only a line that does not exist")
         assertFramesEqual(plain, deck(listOf(5, -1)).atRest(), "just outside the code")
         assertFramesEqual(second, deck(listOf(1, 20)).atRest(), "one line that exists")
+        assertFramesEqual(second, deck(listOf(1), code = fiveLines.replace('\n', '\r')).atRest(), "lines that end with a carriage return")
     }
 
     @Test
