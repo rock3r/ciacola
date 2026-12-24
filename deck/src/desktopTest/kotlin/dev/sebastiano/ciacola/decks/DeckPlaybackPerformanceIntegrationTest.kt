@@ -201,6 +201,32 @@ class DeckPlaybackPerformanceIntegrationTest {
     }
 
     @Test
+    fun cliPlaybackCheckMeasuresTheDefaultThemeEvenWhenItIsNotTheFirst() {
+        val tmpDir = Files.createTempDirectory("playback-cli-theme-test")
+        try {
+            val deckFile = tmpDir.resolve("perf-theme.deck.json")
+            val darkFirst = sampleDeckJson("perf-theme")
+                .replace("\"defaultTheme\": \"dark\"", "\"defaultTheme\": \"light\"")
+                .replace("\"themes\": {", "\"themes\": {\n    \"unused\": { \"preset\": \"stageDark\" },\n    \"light\": { \"preset\": \"keynoteLight\" },")
+            deckFile.writeText(darkFirst, StandardCharsets.UTF_8)
+            fun measuredThemes(vararg extra: String): Set<String?> {
+                val (_, out) = captureStdout {
+                    DeckAgentCli.runCli(
+                        arrayOf("--lint", "--deck=${deckFile.toAbsolutePath()}", "--playback-check", "--frame-budget-ms=0.01", "--json", *extra),
+                    )
+                }
+                return json.parseToJsonElement(out).jsonObject["issues"]!!.jsonArray.map { it.jsonObject }
+                    .filter { it["code"]?.jsonPrimitive?.content == PlaybackInsightRules.FRAME_BUDGET_DROP }
+                    .mapTo(HashSet()) { it["themeName"]?.jsonPrimitive?.content }
+            }
+            assertEquals(setOf<String?>("light"), measuredThemes())
+            assertEquals(setOf<String?>("dark"), measuredThemes("--theme=dark"))
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun cliPlaybackCheckReportsBackendAndMeasuresOnGpuWhenAvailable() {
         // Probe the host GPU first, so the test knows which backend the CLI should report.
         val gpuLabel = runCatching { OffscreenGpuContext.forHost().use { it.apiLabel } }.getOrNull()
