@@ -47,6 +47,7 @@ import dev.sebastiano.ciacola.core.paths.storyboardStateDir
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.StudioSessionStore
 import dev.sebastiano.ciacola.document.render.DocumentKeyboardCaptureController
+import dev.sebastiano.ciacola.isSameDeckTarget
 import dev.sebastiano.ciacola.presenter.PresenterController
 import dev.sebastiano.ciacola.presenter.PresentScreenMemory
 import dev.sebastiano.ciacola.sanitizeDeckId
@@ -433,6 +434,14 @@ fun Modifier.storyNavigationBindings(
 private val EnterStroke = JewelKeySequence(JewelKeyStroke(Key.Enter))
 
 /**
+ * Which of [entries] is the [open] deck, or -1. Two files can hold the same deck id, for example a deck
+ * and its copy, so the entry of the open file wins over one that only has the same id.
+ */
+internal fun openDeckIndex(entries: List<DeckEntry>, open: DeckEntry): Int =
+    entries.indexOfFirst { isSameDeckTarget(it, open) }.takeIf { it >= 0 }
+        ?: entries.indexOfFirst { it.id == open.id }
+
+/**
  * App Bar deck switcher (the title and a chevron) allowing instant switching across [entries] (defaulting to
  * [DeckCatalog.entries]) plus an `Open .deck.json…` item that loads an external deck file.
  *
@@ -530,8 +539,9 @@ fun DeckSwitcherDropdown(
                     .widthIn(min = 260.dp, max = 360.dp)
                     .testTag("ciacola-deck-switcher-popup"),
             ) {
-                listedEntries.forEach { entry ->
-                    val isSelected = entry.id == activeDeck.id
+                val openIndex = openDeckIndex(listedEntries, activeDeck)
+                listedEntries.forEachIndexed { index, entry ->
+                    val isSelected = index == openIndex
                     val boundIndex = liveEntries.indexOfFirst {
                         it.id == entry.id && it.externalFilePath == entry.externalFilePath
                     }.takeIf { it in 0 until 9 }
@@ -661,10 +671,11 @@ class DeckMenuWindow(
     override fun MenuScope.Menu() {
         val current = activeDeckProvider()
         val menuEntries = entriesProvider?.invoke() ?: entries
+        val openIndex = openDeckIndex(menuEntries, current)
         menuEntries.forEachIndexed { index, entry ->
             RadioButtonItem(
                 text = entry.title,
-                selected = current.id == entry.id,
+                selected = index == openIndex,
                 shortcut = StudioActions.SwitchToDeck.getOrNull(index)?.let(StudioKeymap.Default::keyShortcut),
                 onClick = { onSelectDeck(entry) },
             )
