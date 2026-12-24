@@ -664,11 +664,13 @@ object FragmentProvenance {
         return nodeAfter.copy(text = updatedText, builds = updatedBuilds)
     }
 
-    /** The nodes that [slide] draws, by id. A return slide stores none: it draws those of its hub. */
-    private fun drawnNodesById(document: DeckDocument, slide: SlideSpec): Map<String, NodeSpec> {
-        val drawn = if (slide.reprise == null) slide else ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
-        return collectNodesById(drawn.nodes)
-    }
+    /** [slide] as it is drawn. A return slide stores no nodes: it draws those of its hub's last step. */
+    private fun drawn(document: DeckDocument, slide: SlideSpec): SlideSpec =
+        if (slide.reprise == null) slide else ZoomNavigation.resolveReprise(slide, document.slides.associateBy { it.id })
+
+    /** The nodes that [slide] draws, by id. */
+    private fun drawnNodesById(document: DeckDocument, slide: SlideSpec): Map<String, NodeSpec> =
+        collectNodesById(drawn(document, slide).nodes)
 
     /** Whether a Magic Move ends on the first text of [nodeId] on [slideId] and uses that node's own morph. */
     internal fun arrivesWithOwnMorph(document: DeckDocument, slideId: String, nodeId: String): Boolean {
@@ -684,9 +686,27 @@ object FragmentProvenance {
     /**
      * Remaps cross-slide `transition.text[nodeId].stagger.manual` (and inherited cross-slide
      * `text.morph` delays when no transition override is present) whenever editing [nodeId] on
-     * [slideId] changes the slide's outgoing last-beat text or incoming beat-0 text.
+     * [slideId] changes the slide's outgoing last-beat text or incoming beat-0 text. The return slides
+     * of [slideId] show the same node, so the transitions next to them follow the text they show.
      */
     internal fun remapCrossSlideTransitionManualDelays(
+        documentBefore: DeckDocument,
+        documentAfter: DeckDocument,
+        slideId: String,
+        nodeId: String,
+        oldText: String,
+        newText: String,
+        remap: (manual: Map<String, Int>, by: FragmentUnit, isExit: Boolean) -> ManualDelayRemapResult,
+        noticesOut: MutableList<ManualDelayRemapNotice>,
+    ): DeckDocument =
+        // Last slide first: when a transition joins two of them, the pieces that arrive are remapped before
+        // those that leave, which need the new arriving text to tell the two apart.
+        documentAfter.slides.filter { it.id == slideId || it.reprise == slideId }.asReversed().fold(documentAfter) { document, slide ->
+            remapTransitionsNextTo(documentBefore, document, slide.id, nodeId, oldText, newText, remap, noticesOut)
+        }
+
+    /** [remapCrossSlideTransitionManualDelays] for the transitions into and out of one slide that shows [nodeId]. */
+    private fun remapTransitionsNextTo(
         documentBefore: DeckDocument,
         documentAfter: DeckDocument,
         slideId: String,
@@ -698,8 +718,8 @@ object FragmentProvenance {
     ): DeckDocument {
         val slideIdx = documentAfter.slides.indexOfFirst { it.id == slideId }
         if (slideIdx < 0) return documentAfter
-        val slideBefore = documentBefore.slides.firstOrNull { it.id == slideId } ?: return documentAfter
-        val slideAfter = documentAfter.slides[slideIdx]
+        val slideBefore = documentBefore.slides.firstOrNull { it.id == slideId }?.let { drawn(documentBefore, it) } ?: return documentAfter
+        val slideAfter = drawn(documentAfter, documentAfter.slides[slideIdx])
         val nodeBefore = collectNodesById(slideBefore.nodes)[nodeId] ?: return documentAfter
         val nodesAfter = collectNodesById(slideAfter.nodes)
         val nodeAfter = nodesAfter[nodeId] ?: return documentAfter
@@ -710,7 +730,7 @@ object FragmentProvenance {
         // `transition.text` has the arriving node's id, which differs from [nodeId] when a `match` key pairs them.
         val outgoingId = nextNode?.id ?: nodeId.takeIf { it !in nextNodes }
 
-        // The text the outgoing transition ends on. An edit of [nodeId] on [slideId] does not change it.
+        // The text the outgoing transition ends on.
         val arrivingText = nextNode
             ?.takeIf { it.kind == NodeKind.Text }
             ?.let { JsonMergePatch.resolveNodeAtBeat(it, 0).text?.value?.plainText }.orEmpty()
@@ -766,11 +786,16 @@ object FragmentProvenance {
             isExit: Boolean,
             onlyWhenNoChangeBuilds: Boolean = false,
         ): SlideSpec {
+            fun keysOfSide(manual: Map<String, Int>?) = manual.orEmpty().filterKeys { (parseAddress(it)?.isExit == true) == isExit }
+            // The edited node's own delays can be next to a return slide too. They follow one edit only once.
+            val original = documentBefore.slides.firstOrNull { it.id == slide.id }
+                ?.let { collectNodesById(it.nodes)[targetNodeId] }?.text?.morph?.stagger?.manual
+
             fun rewrite(nodes: List<NodeSpec>): List<NodeSpec> = nodes.map { n ->
                 val updatedNode = if (n.id == targetNodeId && n.text != null && (!onlyWhenNoChangeBuilds || n.builds.none { it is Build.Change })) {
                     val morph = n.text.morph
                     val stagger = morph?.stagger
-                    if (morph != null && stagger != null && stagger.manual.isNotEmpty()) {
+                    if (morph != null && stagger != null && stagger.manual.isNotEmpty() && keysOfSide(stagger.manual) == keysOfSide(original)) {
                         val updatedManual = remapManual(stagger.manual, morph.by, before, after, isExit)
                         if (updatedManual == stagger.manual) {
                             n
@@ -794,6 +819,11 @@ object FragmentProvenance {
             return slide.copy(nodes = rewrite(slide.nodes))
         }
 
+        // Only a Magic Move plays a node's own morph between two slides. After another transition those
+        // delays belong to the changes on the node's own slide, whose text is not edited here.
+        fun leavesByMagicMove(slide: SlideSpec) =
+            (slide.transition ?: documentAfter.themeTransition(themeName = null))?.type == TransitionType.MagicMove
+
         val updatedSlides = documentAfter.slides.toMutableList()
         var changed = false
 
@@ -807,7 +837,9 @@ object FragmentProvenance {
             if (remappedOut !== updatedSlides[slideIdx]) {
                 updatedSlides[slideIdx] = remappedOut
                 changed = true
-            } else if (!slideAfter.skipped && nextNode != null && nextNode.id !in slideAfter.transition?.text.orEmpty()) {
+            } else if (
+                !slideAfter.skipped && nextNode != null && nextNode.id !in slideAfter.transition?.text.orEmpty() && leavesByMagicMove(slideAfter)
+            ) {
                 val nextIdx = ((slideIdx + 1) until updatedSlides.size).firstOrNull { !updatedSlides[it].skipped }
                 if (nextIdx != null) {
                     if (nextNode.kind == NodeKind.Text) {
@@ -855,7 +887,8 @@ object FragmentProvenance {
                         updatedSlides[prevIdx] = remappedPrev
                         changed = true
                     } else if (
-                        prevNode != null && updatedSlides[prevIdx].transition?.text?.containsKey(nodeId) != true && nodeAfter.text?.morph == null
+                        prevNode != null && updatedSlides[prevIdx].transition?.text?.containsKey(nodeId) != true &&
+                        nodeAfter.text?.morph == null && leavesByMagicMove(updatedSlides[prevIdx])
                     ) {
                         val remappedPrevNode = updateNodeInheritedMorph(
                             slide = updatedSlides[prevIdx],
