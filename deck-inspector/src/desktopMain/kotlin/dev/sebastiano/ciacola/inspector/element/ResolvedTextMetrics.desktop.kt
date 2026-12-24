@@ -10,16 +10,20 @@ import dev.sebastiano.ciacola.inspector.document.SP_TO_DOCUMENT_UNITS
 import dev.sebastiano.ciacola.theme.DeckTheme
 
 /**
- * The size, line height, weight and font a text node renders with, in document units, resolved the
- * way the renderer does: the preset's role style, then the deck theme's override for that role, then
- * the node's own values. [lineHeight] is `null` when the font's natural line height applies (a size
- * set without a line height).
+ * The style a text node renders with, in document units, resolved the way the renderer does: the
+ * preset's role style, then the deck theme's override for that role, then the node's own values.
+ * [lineHeight] is `null` when the font's natural line height applies (a size set without a line
+ * height). [align] and [color] are `null` when neither the node nor the deck theme sets them.
  */
 internal data class ResolvedTextMetrics(
     val size: Double,
     val lineHeight: Double?,
     val weight: Int,
     val font: String?,
+    val tracking: Double,
+    val italic: Boolean,
+    val align: String?,
+    val color: String?,
 )
 
 internal fun resolveTextMetrics(
@@ -42,6 +46,10 @@ internal fun resolveTextMetrics(
         lineHeight = lineHeightFor(payload.lineHeight, payload.size, size, roleLineHeight),
         weight = payload.weight ?: override?.weight ?: base.fontWeight?.weight ?: DEFAULT_TEXT_WEIGHT,
         font = payload.font ?: override?.font,
+        tracking = payload.tracking ?: override?.tracking ?: base.letterSpacing.toDocumentUnits() ?: 0.0,
+        italic = payload.italic ?: override?.italic ?: (base.fontStyle == FontStyle.Italic),
+        align = payload.align ?: override?.align,
+        color = payload.color ?: override?.color,
     )
 }
 

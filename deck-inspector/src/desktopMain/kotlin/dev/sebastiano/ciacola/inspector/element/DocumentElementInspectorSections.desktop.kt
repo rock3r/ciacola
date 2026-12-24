@@ -95,8 +95,13 @@ internal enum class TextAlignOption(val value: String, val label: String, val ic
     Right("end", "Align right", InspectorIcons.TextAlignRight),
 }
 
-private fun shownAlign(text: TextPayload): TextAlignOption =
-    TextAlignOption.entries.firstOrNull { it.value == (text.align ?: "start") } ?: TextAlignOption.Left
+/** The button for [align], read as the renderer reads it. `null` for justified text, which has no button. */
+private fun shownAlign(align: String?): TextAlignOption? = when (align?.lowercase()) {
+    "center" -> TextAlignOption.Center
+    "end", "right" -> TextAlignOption.Right
+    "justify" -> null
+    else -> TextAlignOption.Left
+}
 
 /** The surface of a text, code or container element. */
 private fun surfaceOf(node: NodeSpec): SurfaceSpec? =
@@ -381,16 +386,16 @@ internal fun DocumentTextSection(
             }
             GridPropertyField(controller, lineHeight, textTargets, Modifier.fillMaxWidth())
         }
-        val tracking = remember {
+        val tracking = remember(themeSpec, deckTheme) {
             textProperty("Tracking", "ciacola-doc-text-tracking", "tracking", step = 0.1) { t ->
-                t.resolved.text?.let { it.tracking ?: 0.0 }
+                t.resolved.text?.let { resolveTextMetrics(it, deckTheme, themeSpec.typography).tracking }
             }
         }
         GridPropertyField(controller, tracking, textTargets, Modifier.fillMaxWidth())
 
         InspectorColorRow(
             label = "Color",
-            currentValue = textPayload.color ?: "foreground",
+            currentValue = metrics.color ?: "foreground",
             controller = controller,
             tagPrefix = "doc-text-color",
             modified = modified("color") || (beat == 0 && textPayload.color != null),
@@ -398,7 +403,9 @@ internal fun DocumentTextSection(
                 if (value == null) {
                     controller.applyPatchAtCurrentBeat("Reset text color", JsonMergePatch.nestedPatch(listOf("text", "color"), JsonNull))
                 } else {
-                    controller.setTextChoice("color", JsonPrimitive(value), value, inGesture) { it.color ?: "foreground" }
+                    controller.setTextChoice("color", JsonPrimitive(value), value, inGesture) {
+                        resolveTextMetrics(it, deckTheme, themeSpec.typography).color ?: "foreground"
+                    }
                 }
             },
             onReset = { controller.resetPropertyAtCurrentBeat("Reset text color", listOf("text", "color")) },
@@ -410,9 +417,13 @@ internal fun DocumentTextSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             TextAlignButtons(
-                current = shownAlign(textPayload),
+                current = shownAlign(metrics.align),
                 enabled = !controller.store.isReadOnly,
-                onSelect = { option -> controller.setTextChoice("align", JsonPrimitive(option.value), option, shown = ::shownAlign) },
+                onSelect = { option ->
+                    controller.setTextChoice("align", JsonPrimitive(option.value), option) {
+                        shownAlign(resolveTextMetrics(it, deckTheme, themeSpec.typography).align)
+                    }
+                },
             )
             Row(
                 modifier = Modifier.testTag("ciacola-doc-text-italic"),
@@ -421,7 +432,7 @@ internal fun DocumentTextSection(
             ) {
                 CheckboxRow(
                     text = "Italic",
-                    checked = textPayload.italic == true,
+                    checked = metrics.italic,
                     onCheckedChange = { controller.setTextProperty("italic", JsonPrimitive(it)) },
                     enabled = LocalInspectorEnabled.current,
                     textStyle = inspectorBodyStyle(),
@@ -764,7 +775,7 @@ internal fun surfacePaddingFieldValue(padding: PaddingSpec?): Double? = when {
  */
 @Composable
 internal fun TextAlignButtons(
-    current: TextAlignOption,
+    current: TextAlignOption?,
     enabled: Boolean,
     onSelect: (TextAlignOption) -> Unit,
 ) {
@@ -778,7 +789,7 @@ internal fun TextAlignButtons(
                 count = options.size,
                 name = "Text alignment",
                 enabled = enabled,
-                startIndex = { current.ordinal },
+                startIndex = { current?.ordinal ?: 0 },
                 itemLabel = { options[it].label },
             ) { index, _ -> onSelect(options[index]) }
             .testTag("ciacola-doc-text-align"),
