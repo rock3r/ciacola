@@ -35,6 +35,16 @@ class MarkToggleEditsTest {
     }
 
     @Test
+    fun `a mark whose words were deleted does not count as on`() {
+        val marked = deck(mark("h", 5, 14))
+        val (deleted, _) = DeckStructureEdits.applyTextRangeEdit(marked, "s", "t", beat = 0, edit = TextRangeEdit(5, 10, ""))
+        assertEquals("Draw here", deleted.slides.single().nodes.first { it.id == "t" }.text!!.value.plainText)
+        assertEquals(emptyList(), MarkEdits.marksOver(deleted, "s", "t", MarkStyles.HIGHLIGHTER, 0, 9), "nothing is highlighted")
+        assertEquals(emptyList(), MarkEdits.marksOver(deleted, "s", "t", MarkStyles.HIGHLIGHTER, 3, 3), "nor in the whole text")
+        assertEquals(emptyList(), MarkEdits.marksOver(deck(mark("past", 30, null)), "s", "t", MarkStyles.HIGHLIGHTER, 0, 0))
+    }
+
+    @Test
     fun `turning a style on adds one mark over the selection, or over the whole text at a caret`() {
         val on = assertNotNull(MarkEdits.setMark(deck(), "s", "t", MarkStyles.STRIKE, 5, 14, on = true, beat = 1))
         val (id, added) = marks(on).single()

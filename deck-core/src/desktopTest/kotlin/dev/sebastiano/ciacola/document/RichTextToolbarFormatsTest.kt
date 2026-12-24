@@ -37,6 +37,19 @@ class RichTextToolbarFormatsTest {
     }
 
     @Test
+    fun `an emptied text shows the style that the next typed text gets`() {
+        fun edited(payload: TextPayload, edit: TextRangeEdit) = payload.copy(value = RichTextValueEdits.applyRangeEdit(payload.value, edit))
+        val text = TextPayload(value = RichTextValue.Runs(listOf(TextRun(text = "Hello", weight = 700, color = "accent"), TextRun(text = " world"))))
+        val emptied = edited(text, TextRangeEdit(0, 11, ""))
+        val retyped = edited(emptied, TextRangeEdit(0, 0, "New"))
+        for ((payload, length) in listOf(emptied to 0, retyped to 3)) {
+            assertTrue(RichTextFormatEdits.isApplied(payload, 0, 0, TextFormatToggle.Bold), "length $length")
+            assertEquals(listOf<String?>("accent"), RichTextFormatEdits.valuesOver(payload, 0, length) { it.color ?: payload.color })
+        }
+        assertEquals(TextFormat.Bold(false), RichTextFormatEdits.toggled(emptied, 0, 0, TextFormatToggle.Bold), "the first toggle turns it off")
+    }
+
+    @Test
     fun `a text style always changes the whole block and keeps the runs`() {
         val styled = RichTextFormatEdits.applyToRange(partlyBold, 2, 4, TextFormat.Style("title"))
         assertEquals("title", styled.style)

@@ -86,12 +86,13 @@ object RichTextFormatEdits {
 
     /**
      * Whether every character in `[start, end)` has [toggle]. An empty range asks about the
-     * character before [start] (the style that typing there continues), or the first character.
+     * character before [start] (the style that typing there continues), or the first character. An
+     * empty text answers for the text typed next, which takes the style of the text deleted there.
      */
     fun isApplied(payload: TextPayload, start: Int, end: Int, toggle: TextFormatToggle, role: TextRoleBase = TextRoleBase()): Boolean {
         val runs = runsOf(payload.value)
         val length = runs.sumOf { it.text.length }
-        if (length == 0) return blockHas(payload, toggle, role)
+        if (length == 0) return runs.firstOrNull()?.let { runHas(payload, it, toggle, role) } ?: blockHas(payload, toggle, role)
         val (from, to) = if (start == end) {
             val at = (start - 1).coerceIn(0, length - 1)
             at to at + 1
@@ -123,7 +124,8 @@ object RichTextFormatEdits {
     /**
      * The distinct values that [pick] reads from the runs over `[start, end)`, in text order. A run
      * that does not set the value gives what [pick] reads from a run with no attributes, so pass a
-     * lambda that falls back to the block's own value. An empty range reads the whole text.
+     * lambda that falls back to the block's own value. An empty range reads the whole text. An empty
+     * text gives the value of the text typed next, which takes the style of the text deleted there.
      */
     fun <T> valuesOver(payload: TextPayload, start: Int, end: Int, pick: (TextRun) -> T): List<T> {
         val runs = runsOf(payload.value)
@@ -139,7 +141,7 @@ object RichTextFormatEdits {
             if (run.text.isEmpty() || offset <= a || runStart >= b) continue
             out += pick(run)
         }
-        if (out.isEmpty()) out += pick(TextRun(text = ""))
+        if (out.isEmpty()) out += pick(runs.firstOrNull() ?: TextRun(text = ""))
         return out.toList()
     }
 
