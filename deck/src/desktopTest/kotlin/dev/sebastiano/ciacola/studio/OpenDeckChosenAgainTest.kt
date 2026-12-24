@@ -88,6 +88,10 @@ class OpenDeckChosenAgainTest {
 
         val sameFile = folderEntry("first").copy(externalFilePath = file.toString())
         assertFalse(opensActive(sameFile, readOnly))
+        val opened = mutableListOf<DeckEntry>()
+        val toOpen = listChosenDeck(sameFile, readOnly.entry, listOf(readOnly.entry), opened, decksDir.toString())
+        assertFalse(opensActive(toOpen, readOnly), "Open… on its file tries the deck again")
+        assertEquals(emptyList(), opened, "it is in the list already")
     }
 
     @Test
@@ -140,7 +144,8 @@ class OpenDeckChosenAgainTest {
         val discovered = DeckCatalog.discoverEntries(decksDir, forceRefresh = true)
         val opened = mutableListOf<DeckEntry>()
         for (file in files) {
-            val toOpen = listChosenDeck(assertNotNull(externalDeckEntryFor(file)), discovered, opened, decksDir.toString())
+            val chosen = assertNotNull(externalDeckEntryFor(file))
+            val toOpen = listChosenDeck(chosen, folderEntry("other"), discovered, opened, decksDir.toString())
             assertTrue(toOpen in mergeDiscoveredAndExternalDecks(discovered, opened), "the deck that opens is a row of the list")
         }
         return mergeDiscoveredAndExternalDecks(discovered, opened)

@@ -176,9 +176,13 @@ private fun isSameFile(a: Path, b: Path): Boolean = runCatching { Files.isSameFi
  * The entry to open for [chosen], a file from Open…: the one in [discovered] that opens the same file,
  * so that a deck is in the list once. Any other file gets one entry in [opened], the decks opened in
  * this session, also when it has the id or the title of a listed deck.
+ *
+ * When the listed one is the [open] deck, which did not load or is read-only (see [opensActiveDeck]),
+ * the answer is [chosen]: choosing the open entry again does nothing, and the user wants to try the file again.
  */
 internal fun listChosenDeck(
     chosen: DeckEntry,
+    open: DeckEntry,
     discovered: List<DeckEntry>,
     opened: MutableList<DeckEntry>,
     decksDirProperty: String? = System.getProperty(DECKS_DIR_SYSTEM_PROPERTY),
@@ -186,7 +190,7 @@ internal fun listChosenDeck(
     fun fileOf(entry: DeckEntry) = (resolveDeckSource(entry, decksDirProperty) as? DeckSource.File)?.file
     val file = fileOf(chosen)
     fun opensChosenFile(entry: DeckEntry) = file != null && fileOf(entry)?.let { isSameFile(it, file) } == true
-    discovered.firstOrNull(::opensChosenFile)?.let { return it }
+    discovered.firstOrNull(::opensChosenFile)?.let { return if (isSameDeckTarget(it, open)) chosen else it }
     opened.removeAll(::opensChosenFile)
     opened.add(chosen)
     return chosen
