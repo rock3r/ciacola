@@ -194,36 +194,38 @@ internal fun layerRowName(node: NodeSpec, beat: Int, specimens: DeckSpecimenRegi
 /** Flattens [nodes] into Layers rows, skipping the children of [collapsed] containers. */
 internal fun buildLayerRows(nodes: List<NodeSpec>, collapsed: Set<String>): List<LayerRow> {
     val out = ArrayList<LayerRow>()
-    fun visit(list: List<NodeSpec>, depth: Int) {
+    fun visit(list: List<NodeSpec>, containers: List<NodeSpec>) {
         for (node in list) {
             val children = node.children
+            val chain = containers + node
             out += LayerRow(
                 node = node,
-                depth = depth,
+                depth = containers.size,
                 hasChildren = children.isNotEmpty(),
-                firstBeat = InspectorDisplayNames.firstPresentBeat(node),
+                firstBeat = InspectorDisplayNames.firstBeatOnStage(chain),
                 typeLabel = InspectorDisplayNames.nodeTypeLabel(node),
             )
-            if (children.isNotEmpty() && node.id !in collapsed) visit(children, depth + 1)
+            if (children.isNotEmpty() && node.id !in collapsed) visit(children, chain)
         }
     }
-    visit(nodes, 0)
+    visit(nodes, emptyList())
     return out
 }
 
 /**
  * What each of [rows] shows on [beat], by node ID. A row is present when its node and every container
- * above it are. Each row's name is resolved here once (#235).
+ * above it are, except a loupe, which never hides its children. Each row's name is resolved here once (#235).
  */
 internal fun buildLayerBeatStates(rows: List<LayerRow>, beat: Int, specimens: DeckSpecimenRegistry): Map<String, LayerBeatState> {
     val out = LinkedHashMap<String, LayerBeatState>(rows.size * 2)
     // The rows are in tree order, so the last row seen one level up is the container of this one.
-    val presentAtDepth = ArrayList<Boolean>()
+    // Each entry says whether that row lets its children show.
+    val childrenShowAtDepth = ArrayList<Boolean>()
     for (row in rows) {
-        val parentPresent = row.depth == 0 || presentAtDepth.getOrElse(row.depth - 1) { true }
+        val parentPresent = row.depth == 0 || childrenShowAtDepth.getOrElse(row.depth - 1) { true }
         val present = parentPresent && JsonMergePatch.isNodePresentAtBeat(row.node, beat)
-        while (presentAtDepth.size <= row.depth) presentAtDepth += true
-        presentAtDepth[row.depth] = present
+        while (childrenShowAtDepth.size <= row.depth) childrenShowAtDepth += true
+        childrenShowAtDepth[row.depth] = if (InspectorDisplayNames.hidesChildrenWhenAbsent(row.node)) present else parentPresent
         out[row.node.id] = LayerBeatState(
             name = layerRowName(row.node, beat, specimens),
             presentOnBeat = present,
@@ -534,6 +536,9 @@ private fun LayerTreeRow(
 ) {
     // A keyed row can move (a container above it collapses): the click handler reads the current index.
     val currentIndex by rememberUpdatedState(index)
+    // A row stays composed when the next slide has a layer with its ID, so its click handler reads
+    // the current rows too, not those of the slide it started on.
+    val currentRows by rememberUpdatedState(actions.rows)
     StudioCompositionProbe.composed(StudioCompositionProbe.LayersTreeRow)
     // Derived per row: a selection change recomposes the rows it selects or leaves, not every row.
     val selection = remember(controller, row.id) {
@@ -663,7 +668,7 @@ private fun LayerTreeRow(
                             } else {
                                 Modifier.clickWithModifiers(row.id) { shift, toggle ->
                                     when {
-                                        shift -> actions.anchor.selectRange(actions.rows.value, currentIndex, controller)
+                                        shift -> actions.anchor.selectRange(currentRows.value, currentIndex, controller)
                                         toggle -> actions.anchor.toggle(row.id, controller)
                                         else -> actions.anchor.select(row.id, controller)
                                     }

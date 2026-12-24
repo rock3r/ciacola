@@ -2,6 +2,8 @@ package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDisplayNames
+import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 
 /**
@@ -34,6 +36,23 @@ object InspectorDisplayNames {
      */
     fun firstPresentBeat(node: NodeSpec): Int =
         node.builds.filterIsInstance<Build.Enter>().minOfOrNull { it.beat } ?: 0
+
+    /** Whether [container] hides its children while it is absent. A loupe's builds drive only its lens. */
+    fun hidesChildrenWhenAbsent(container: NodeSpec): Boolean = container.kind != NodeKind.Loupe
+
+    /**
+     * First beat on which the last node of [chain] is on stage: it is present, and so is every
+     * container around it. [chain] goes from the outermost container to the node itself. When there
+     * is no such beat, this is the node's own [firstPresentBeat].
+     */
+    fun firstBeatOnStage(chain: List<NodeSpec>): Int {
+        val node = chain.last()
+        val needed = chain.dropLast(1).filter(::hidesChildrenWhenAbsent) + node
+        val beats = needed.flatMap { it.builds }.filterIsInstance<Build.Enter>().map { it.beat } + 0
+        return beats.distinct().sorted()
+            .firstOrNull { beat -> needed.all { JsonMergePatch.isNodePresentAtBeat(it, beat) } }
+            ?: firstPresentBeat(node)
+    }
 
     /** Collapses whitespace and truncates to a short excerpt (shared with [DeckDisplayNames.excerpt]). */
     fun excerpt(raw: String?, max: Int = TEXT_EXCERPT_MAX): String = DeckDisplayNames.excerpt(raw, max)

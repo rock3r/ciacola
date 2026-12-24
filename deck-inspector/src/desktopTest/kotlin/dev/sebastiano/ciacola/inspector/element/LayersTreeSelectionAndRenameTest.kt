@@ -142,6 +142,29 @@ class LayersTreeSelectionAndRenameTest {
         assertTrue(highlighted().startsWith("Title"), "the toggled row takes the ring: ${highlighted()}")
     }
 
+    /** New elements get their IDs per slide, so two slides often hold a layer with the same ID. */
+    @Test
+    fun `Shift-click after a slide change follows the rows that slide shows`() = runComposeUiTest {
+        val withGroup = groupDoc().slides.single().copy(id = "s2")
+        val plain = SlideSpec(id = "s1", nodes = withGroup.nodes.filter { it.id != "grp" })
+        val controller = show(groupDoc().copy(slides = listOf(plain, withGroup)))
+        // The click starts the row's click handler on the first slide.
+        row("footer").performClick()
+        waitForIdle()
+        runOnIdle { controller.selectLocation("s2", 0) }
+        waitForIdle()
+        onNodeWithTag("ciacola-doc-node-toggle-grp", useUnmergedTree = true).performClick()
+        waitForIdle()
+        row("c1").assertDoesNotExist()
+
+        row("title").performClick()
+        waitForIdle()
+        clickWith("footer", Key.ShiftLeft)
+
+        assertEquals(setOf("title", "grp", "footer"), controller.selectedNodeIds)
+        assertEquals("footer", controller.selectedNodeId, "the Shift-clicked row is primary")
+    }
+
     @Test
     fun `Shift+Down and Shift+Up grow and shrink the range from the selected row`() = runComposeUiTest {
         val controller = show()
