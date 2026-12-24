@@ -198,6 +198,33 @@ class ElementDrawingRenderTest {
     }
 
     @Test
+    fun `an SVG keeps the size and shape its file declares`() {
+        val root = Files.createTempDirectory("svg-declared-size").toFile()
+        try {
+            val assets = File(root, "element-drawing.assets").apply { mkdirs() }
+            fun svg(name: String, attributes: String) = assets.resolve(name).writeText(
+                """<svg xmlns="http://www.w3.org/2000/svg" $attributes viewBox="0 0 24 24">""" +
+                    """<rect width="24" height="24" fill="#00FF00"/></svg>""",
+            )
+            svg("icon.svg", """width="80" height="80px"""")
+            svg("wide.svg", """width="80" height="40" preserveAspectRatio="none"""")
+
+            // 80 units wide in the middle of the square, from 110 to 190.
+            val original = renderImageFill(root, ImageFillSpec("icon.svg", fit = "none"))
+            assertEquals(
+                listOf("black", "green", "green", "black"),
+                listOf(105, 115, 185, 195).map { original.nameAt(it, 110) },
+                "original size",
+            )
+            // Twice as wide as it is high: the full width, from 85 to 135.
+            val contain = renderImageFill(root, ImageFillSpec("wide.svg", fit = "contain"))
+            assertEquals(listOf("black", "green", "black"), listOf(70, 110, 150).map { contain.nameAt(105, it) }, "contain")
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `an image fill on a shape follows its fit`() {
         val root = Files.createTempDirectory("shape-image-fit").toFile()
         try {
