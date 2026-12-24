@@ -9,6 +9,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -63,6 +64,24 @@ class StudioAgentStatusDotTest {
     fun theTooltipDetailNamesTheAskAgentKey() {
         val detail = agentTooltipDetail("Connected.", needsConnecting = false, askAgentShortcut = "⌥⌘M")
         assertTrue(detail.endsWith("Click for agent options. Press ⌥⌘M to ask the agent."), detail)
+    }
+
+    @Test
+    fun theMenuCannotOpenTheReviewPanelWhilePresenting() {
+        val snapshot = ReviewAgentSnapshot(status = ReviewAgentStatus.Listening(now), checkedAt = now, requests = ReviewRequestCounts())
+        for ((mode, expected) in listOf(StudioMode.Edit to 1, StudioMode.Present to 0)) runComposeUiTest {
+            var opened = 0
+            setContent {
+                CiacolaJewelTheme(isDark = true) {
+                    AgentStatusAppBarButton(snapshot, mode, "agent-dot", AgentStatusActions(onOpenReviewPanel = { opened++ }))
+                }
+            }
+            onNodeWithTag("agent-dot").performClick()
+            waitForIdle()
+            onNodeWithTag("ciacola-agent-status-open-panel", useUnmergedTree = true).performClick()
+            waitForIdle()
+            assertEquals(expected, opened, "Open Review Panel in $mode")
+        }
     }
 
     @Test

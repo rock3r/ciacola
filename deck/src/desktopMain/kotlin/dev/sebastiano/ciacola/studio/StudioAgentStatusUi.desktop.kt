@@ -119,7 +119,7 @@ internal fun AgentStatusAppBarButton(
             AgentStatusMenu(
                 explanation = explanation,
                 needsConnecting = needsConnecting,
-                canAsk = mode != StudioMode.Present,
+                presenting = mode == StudioMode.Present,
                 actions = actions,
                 onDismiss = { expanded = false },
             )
@@ -131,7 +131,7 @@ internal fun AgentStatusAppBarButton(
 private fun AgentStatusMenu(
     explanation: String,
     needsConnecting: Boolean,
-    canAsk: Boolean,
+    presenting: Boolean,
     actions: AgentStatusActions,
     onDismiss: () -> Unit,
 ) {
@@ -165,7 +165,7 @@ private fun AgentStatusMenu(
         actions.onAskAgent?.let { onAskAgent ->
             selectableItem(
                 selected = false,
-                enabled = canAsk,
+                enabled = !presenting,
                 keybinding = StudioKeymap.Default.shortcutText(StudioActions.AskAgent)?.let { setOf(it) },
                 onClick = {
                     onDismiss()
@@ -189,6 +189,7 @@ private fun AgentStatusMenu(
         actions.onOpenReviewPanel?.let { onOpen ->
             selectableItem(
                 selected = false,
+                enabled = !presenting, // The panel would open over the slide.
                 keybinding = StudioKeymap.Default.shortcutText(StudioActions.ReviewPanel)?.let { setOf(it) },
                 onClick = {
                     onDismiss()
