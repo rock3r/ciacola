@@ -319,9 +319,16 @@ internal fun GridProperty.isModified(controller: DocumentElementInspectorControl
     }
 }
 
-/** The value every one of [targets] has, or `null` when they differ (Mixed) or none has one. */
-internal fun GridProperty.sharedValue(controller: DocumentElementInspectorController, targets: List<EditTarget>): Double? =
-    sharedValueOrMixed(targets.mapNotNull { read(controller, it) })
+/**
+ * The value every one of [targets] has, or `null` when they differ (Mixed) or none has one. A property
+ * with an [GridProperty.emptyPlaceholder] shows that no value is a setting too (for example "Auto"), so
+ * a target without a value then differs from one that has a value.
+ */
+internal fun GridProperty.sharedValue(controller: DocumentElementInspectorController, targets: List<EditTarget>): Double? {
+    val values = targets.map { read(controller, it) }
+    if (emptyPlaceholder != null && null in values) return null
+    return sharedValueOrMixed(values.filterNotNull())
+}
 
 /** The placeholder when [sharedValue] is `null`: the property's own one when no target has a value. */
 internal fun GridProperty.placeholder(controller: DocumentElementInspectorController, targets: List<EditTarget>): String =
