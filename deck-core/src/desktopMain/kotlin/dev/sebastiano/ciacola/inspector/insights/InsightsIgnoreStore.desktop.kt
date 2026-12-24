@@ -6,6 +6,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
@@ -508,8 +509,12 @@ class InsightsIgnoreStore(
         val normalized = targetFile.toAbsolutePath().normalize()
         val parent = normalized.parent ?: Path.of(".")
         Files.createDirectories(parent)
-        val tmp = Files.createTempFile(parent, ".${normalized.fileName}.", ".tmp")
+        // Files.createTempFile would make the saved list readable by its owner only.
+        val tmp = Files.createFile(parent.resolve(".${normalized.fileName}.${UUID.randomUUID()}.tmp"))
         try {
+            if (Files.exists(normalized) && "posix" in normalized.fileSystem.supportedFileAttributeViews()) {
+                Files.setPosixFilePermissions(tmp, Files.getPosixFilePermissions(normalized))
+            }
             Files.writeString(tmp, content, StandardCharsets.UTF_8)
             try {
                 atomicMove(tmp, normalized)
