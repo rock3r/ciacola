@@ -160,6 +160,41 @@ class StageRotatedFrameTest {
     }
 
     @Test
+    fun `a turned text box that wraps keeps its fixed edge and its top edge`() {
+        val n = node(30.0)
+        val start = FrameSpec(x = 400.0, y = 200.0, w = 400.0, h = 200.0)
+        // Narrower than 400 the text takes one more line; wider than 450 it takes one less.
+        val heightAt = { width: Double -> if (width < 400.0) 260.0 else if (width > 450.0) 140.0 else 200.0 }
+        // The change along the node's x axis, and the corner on the fixed edge.
+        for ((handle, dx, fixed) in listOf(
+            Triple(StageResizeHandle.E, -50f, 0.0),
+            Triple(StageResizeHandle.W, 50f, 1.0),
+            Triple(StageResizeHandle.E, 100f, 0.0),
+            Triple(StageResizeHandle.W, -100f, 1.0),
+        )) {
+            val what = "${handle.name} by $dx"
+            val next = assertNotNull(
+                computeTurnedResizedFrame(
+                    handle,
+                    layout,
+                    forwardOf(n),
+                    deltaStage = turn(Offset(dx, 0f), Offset.Zero, 30.0),
+                    heightForWidth = heightAt,
+                    widthOnly = true,
+                ),
+            )
+            val width = if (dx * (if (handle == StageResizeHandle.E) 1 else -1) < 0) 350.0 else 500.0
+            assertEquals(width, next.w!!, 0.01, what)
+            assertNull(next.h, "$what: a text box stores no height")
+            val drawn = next.copy(h = heightAt(width))
+            assertNear(pointOf(start, 30.0, fixed, 0.0), pointOf(drawn, 30.0, fixed, 0.0), "$what: the fixed top corner stays", tolerance = 0.05f)
+            // 100 units down the fixed edge, which is where the opposite handle was.
+            val along = pointOf(drawn, 30.0, fixed, 100.0 / drawn.h!!)
+            assertNear(pointOf(start, 30.0, fixed, 0.5), along, "$what: the fixed edge stays on its line", tolerance = 0.05f)
+        }
+    }
+
+    @Test
     fun `option resizes a turned node about its centre`() {
         val n = node(30.0)
         val delta = turn(Offset(20f, 10f), Offset.Zero, 30.0)
