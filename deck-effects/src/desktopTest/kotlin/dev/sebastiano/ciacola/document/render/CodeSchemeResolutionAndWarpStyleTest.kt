@@ -14,6 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckThemeSpec
@@ -32,6 +34,8 @@ import dev.sebastiano.ciacola.syntax.theme.SyntaxTokenStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 @OptIn(ExperimentalTestApi::class)
 class CodeSchemeResolutionAndWarpStyleTest {
@@ -256,6 +260,46 @@ class CodeSchemeResolutionAndWarpStyleTest {
         val commentStyle = commentLayouts.single().layoutInput.style
         assertEquals(Color(0xFF778899), commentStyle.color)
         assertEquals(FontStyle.Italic, commentStyle.fontStyle)
+    }
+
+    @Test
+    fun codeAtRestOnItsFirstStepHasItsOwnColoursWhenTheNextStepCommentsItOut() = runComposeUiTest {
+        val slide = SlideSpec(
+            id = "s1",
+            beats = listOf(BeatSpec(), BeatSpec()),
+            nodes = listOf(
+                NodeSpec(
+                    id = "code-node",
+                    code = CodePayload(value = "val x = 1", language = "kotlin"),
+                    builds = listOf(
+                        Build.Change(beat = 1, set = buildJsonObject { put("code", buildJsonObject { put("value", "// val x = 1") }) }),
+                    ),
+                ),
+            ),
+        )
+        val doc = DeckDocument(id = "warp-first-step", slides = listOf(slide))
+        val theme = resolveDeckTheme(doc)
+
+        setContent {
+            Box(Modifier.size(800.dp, 400.dp)) {
+                WarpCodeAdapter(
+                    rawNode = slide.nodes.single(),
+                    resolvedNode = slide.nodes.single(),
+                    slide = slide,
+                    frameTransition = null,
+                    segmentPlan = dev.sebastiano.ciacola.document.SegmentPlan.Empty,
+                    theme = theme,
+                    colorResolver = DocumentColorResolver(null, theme),
+                    reducedMotion = false,
+                )
+            }
+        }
+        waitForIdle()
+
+        val layouts = mutableListOf<TextLayoutResult>()
+        onAllNodesWithText("val", useUnmergedTree = true).fetchSemanticsNodes().first()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertEquals(theme.colors.code.keyword, layouts.single().layoutInput.style.color)
     }
 
     @Test
