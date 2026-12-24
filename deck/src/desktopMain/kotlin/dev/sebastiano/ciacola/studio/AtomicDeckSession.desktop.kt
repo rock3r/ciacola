@@ -16,6 +16,7 @@ import dev.sebastiano.ciacola.decks.openReadOnlyFileDeckStore
 import dev.sebastiano.ciacola.decks.openReadOnlyResourceDeckStore
 import dev.sebastiano.ciacola.decks.resolveDeckSource
 import dev.sebastiano.ciacola.core.logging.CiacolaLoggers
+import dev.sebastiano.ciacola.document.ConflictKind
 import dev.sebastiano.ciacola.document.DeckDecodeResult
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckDocumentCodec
@@ -211,6 +212,9 @@ fun openInitialDeckSession(
 /**
  * Applies a chosen recovery `.deck.json` file into [store] as an external change. Returns `false`,
  * and changes nothing, when the file cannot be read or is not a valid deck.
+ *
+ * It does not settle a problem with the deck file itself: over a damaged file, or one with a change
+ * that Studio has not loaded, the banner stays, and the author still chooses which version to keep.
  */
 fun openRecoveryCopyIntoStore(
     recoveryPath: Path,
@@ -231,8 +235,10 @@ fun openRecoveryCopyIntoStore(
         markAsSaved = false,
         issues = decoded.lintIssues,
     )
-    if (!store.isReadOnly) {
-        store.setSyncState(SyncState.Dirty)
+    // A copy equal to the open deck leaves nothing to save, so the state stays as it is.
+    if (store.isDirty) {
+        val overwrote = (store.sync as? SyncState.Conflict)?.info?.kind == ConflictKind.Overwrote
+        store.reconcileSyncState(clearWriteFailed = true, clearConflict = overwrote)
     }
     return true
 }
