@@ -219,7 +219,7 @@ Common layout/transform properties on `NodeSpec`:
 2. **`code` (`CodePayload`)**:
    - `value`: source string
    - `language`: e.g. `"kotlin"`, `"glsl"`, `"sksl"`, `"json"`
-   - `highlightLines`: `List<Int>` (0-based line indices)
+   - `highlightLines`: `List<Int>` (0-based line indices). The other lines are dimmed. Numbers with no line in the code do not count.
    - `fit`: `"contain"` etc.
    - `surface`: `SurfaceSpec?`
    - The card fills the frame height when `frame.h` is set, with the code top-aligned, so the card matches the frame that Studio outlines. The card width follows `fit`: `"fillWidth"` and `"compact"` fill `frame.w`, or the width a `weight` gives the code in a `row`, and other values keep the card as wide as the code.

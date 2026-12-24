@@ -86,6 +86,7 @@ import dev.bnorm.storyboard.content
 import dev.bnorm.storyboard.easel.LocalStoryboardTransition
 import dev.bnorm.storyboard.easel.stableSegment
 import dev.sebastiano.ciacola.core.fonts.FontAxes
+import dev.sebastiano.ciacola.document.CodePayload
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeContentExtent
 import dev.sebastiano.ciacola.document.NodeSpec
@@ -198,7 +199,7 @@ fun WarpCodeAdapter(
     }
 
     val (rawFromIdx, rawToIdx) = stateTransition?.stableSegment() ?: run {
-        val stillHighlights = payload.highlightLines?.toSet().orEmpty()
+        val stillHighlights = payload.existingHighlightLines()
         val matchedStateIdx = codeTimeline.states.indices.firstOrNull { idx ->
             codeTimeline.states[idx] == payload.value && codeTimeline.highlightsByState[idx] == stillHighlights
         } ?: codeTimeline.states.indexOf(payload.value).takeIf { it >= 0 }
@@ -630,6 +631,12 @@ internal data class CodeStateTimeline(
     val beatToStateIndex: IntArray,
 )
 
+/** The highlighted lines that the code has. Any other number would dim every line and highlight none. */
+private fun CodePayload.existingHighlightLines(): Set<Int> {
+    val lastLine = value.lineSequence().count() - 1
+    return highlightLines.filterTo(mutableSetOf()) { it in 0..lastLine }
+}
+
 internal fun buildCodeStateTimeline(rawNode: NodeSpec, beatCount: Int): CodeStateTimeline {
     val states = ArrayList<String>(beatCount)
     val highlights = ArrayList<Set<Int>>(beatCount)
@@ -637,7 +644,7 @@ internal fun buildCodeStateTimeline(rawNode: NodeSpec, beatCount: Int): CodeStat
     for (b in 0 until beatCount) {
         val resolved = JsonMergePatch.resolveNodeAtBeat(rawNode, b).code
         val codeText = resolved?.value.orEmpty()
-        val hl = resolved?.highlightLines?.toSet().orEmpty()
+        val hl = resolved?.existingHighlightLines().orEmpty()
         val lastIdx = states.lastIndex
         if (lastIdx >= 0 && states[lastIdx] == codeText && highlights[lastIdx] == hl) {
             beatToIdx[b] = lastIdx
