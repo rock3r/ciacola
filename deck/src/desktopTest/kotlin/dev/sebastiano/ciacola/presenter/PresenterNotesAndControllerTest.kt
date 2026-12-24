@@ -346,6 +346,36 @@ class PresenterNotesAndControllerTest {
         DisplayScreenInfo("monitor", "Display 3", Rectangle(3432, 0, 1920, 1080), isPrimary = false, isBuiltIn = false)
 
     @Test
+    fun movingTheSlidesToThePresenterViewsScreenMovesThePresenterView() {
+        val router = RecordingRouter(listOf(laptopScreen, secondMonitor, projectorScreen))
+        withPresenterController(router) { controller ->
+            controller.presentOnDisplay(projectorScreen)
+            router.presenterOn = "laptop"
+            router.events.clear()
+
+            assertTrue(controller.presentOnDisplay(laptopScreen))
+            assertEquals(listOf("presenter:projector", "story:laptop"), router.events, "to the screen the slides leave")
+
+            router.events.clear()
+            assertTrue(controller.presentOnDisplay(secondMonitor))
+            assertEquals(listOf("story:monitor"), router.events, "a free screen moves only the slides")
+        }
+    }
+
+    @Test
+    fun thePresenterViewStaysWhenThereIsNoOtherScreenOrItIsNotOpen() {
+        val router = RecordingRouter(listOf(laptopScreen))
+        withPresenterController(router) { controller ->
+            router.presenterOn = "laptop"
+            controller.presentOnDisplay(laptopScreen)
+            router.fakeScreens = listOf(laptopScreen, projectorScreen)
+            router.presenterOn = null
+            controller.presentOnDisplay(laptopScreen)
+            assertEquals(listOf("story:laptop", "story:laptop"), router.events)
+        }
+    }
+
+    @Test
     fun aSwapAfterAScreenWasUnpluggedIsRememberedForTheScreensThatAreLeft() {
         val router = RecordingRouter(listOf(laptopScreen, projectorScreen, secondMonitor))
         withPresenterController(router) { controller ->
