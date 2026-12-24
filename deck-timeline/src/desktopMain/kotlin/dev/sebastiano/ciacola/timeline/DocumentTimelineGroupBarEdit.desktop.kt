@@ -109,8 +109,12 @@ internal class TimelineGroupBarEdit private constructor(
         return c.applyDocumentMutation(label(), useActiveGesture = inGesture) { doc -> transform(doc, deltaMs) }
     }
 
-    /** The undo label: "Move 3 animations", "Resize 2 animations". */
-    fun label(): String = "${if (edge == TimelineBarEdge.Move) "Move" else "Resize"} ${animationsLabel(members.size)}"
+    /** The undo label: "Move 3 animations", "Resize 2 animations". An animation with several bars counts once. */
+    fun label(): String {
+        val builds = members.map { it.ref }.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+        val count = members.size - builds.size + builds.oncePerBuild().size
+        return "${if (edge == TimelineBarEdge.Move) "Move" else "Resize"} ${animationsLabel(count)}"
+    }
 
     /** [DocumentTimelineTrackEdits.dragTrackBarStart] for one member, from the captured values. */
     private fun moveStart(doc: DeckDocument, m: Member, delta: Int): DeckDocument {

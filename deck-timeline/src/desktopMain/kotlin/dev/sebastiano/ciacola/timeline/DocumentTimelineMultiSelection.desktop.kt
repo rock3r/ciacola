@@ -77,9 +77,16 @@ internal fun Modifier.timelineRowMultiSelectClicks(
     }
 }
 
-/** The selected rows that are element animations (slide builds): the rows Delete removes. */
+/** The selected element animations (slide builds), each one once: the animations Delete removes. */
 internal fun DocumentTimelineController.selectedBuildTracks(): List<DocumentTimelineTrackRef.SlideBuildTrack> =
-    selectedTrackRefs().filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+    selectedTrackRefs().filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>().oncePerBuild()
+
+/**
+ * One track for each animation: its first one in this list. A chart or table that enters piece by
+ * piece over several steps (`perBeat`) has a bar on each step, but it is one animation.
+ */
+internal fun List<DocumentTimelineTrackRef.SlideBuildTrack>.oncePerBuild(): List<DocumentTimelineTrackRef.SlideBuildTrack> =
+    distinctBy { Triple(it.slideId, it.nodeId, it.buildIndex) }
 
 /** `"1 animation"`, `"3 animations"`. */
 internal fun animationsLabel(count: Int): String = if (count == 1) "1 animation" else "$count animations"
@@ -116,11 +123,12 @@ fun DocumentTimelineController.deleteSelectedBuilds(): Boolean {
  */
 @Composable
 internal fun MultiTrackAnimateInspector(controller: DocumentTimelineController, refs: List<DocumentTimelineTrackRef>) {
-    val builds = refs.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+    val buildBars = refs.filterIsInstance<DocumentTimelineTrackRef.SlideBuildTrack>()
+    val builds = buildBars.oncePerBuild()
     // The row and element names in one derived read: a drag on the selected bars leaves them equal.
     val names by remember(controller, refs) { derivedStateOf { multiTrackNames(controller, refs) } }
-    val allBuilds = builds.size == refs.size
-    val title = if (allBuilds) "${animationsLabel(refs.size)} selected" else "${refs.size} tracks selected"
+    val allBuilds = buildBars.size == refs.size
+    val title = if (allBuilds) "${animationsLabel(builds.size)} selected" else "${refs.size} tracks selected"
     val elementNames = names.elements
 
     Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.testTag("ciacola-animate-multi-track")) {
