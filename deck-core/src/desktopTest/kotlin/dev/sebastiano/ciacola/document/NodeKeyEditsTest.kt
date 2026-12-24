@@ -740,6 +740,28 @@ class NodeKeyEditsTest {
     }
 
     @Test
+    fun `renaming keeps the transition keys of a skipped slide right for when it plays again`() {
+        val (a, b) = sharedIdDeck(box("old", match = "x"), box("old", match = "y")).slides
+        fun deck(vararg slides: SlideSpec) = DeckDocument(format = CURRENT_DECK_FORMAT_VERSION, id = "skipped", slides = slides.toList())
+        fun DeckDocument.renamed(slideId: String) = NodeKeyEdits.renameNode(this, slideId, "old", "hero").slides[0].transition!!
+        val both = mapOf("old" to 120, "hero" to 120)
+
+        // The element on the slide that a skipped slide would lead to, past another skipped one.
+        val into = deck(a.copy(skipped = true), SlideSpec(id = "between", skipped = true), b).renamed("b")
+        assertEquals(both, into.stagger!!.manual)
+        assertEquals(setOf("hero"), into.text.keys)
+
+        // The element on the skipped slide itself: the delay also belongs to the arriving "old".
+        val leaving = deck(a.copy(skipped = true), b).renamed("a")
+        assertEquals(both, leaving.stagger!!.manual)
+        assertEquals(setOf("old"), leaving.text.keys)
+
+        // A slide that plays leads past a skipped one, so its keys name the elements of the slide after it.
+        val past = deck(a, b.copy(skipped = true), b.copy(id = "c"))
+        assertEquals(a.transition, past.renamed("b"))
+    }
+
+    @Test
     fun `a reprise override follows the rename and leaves no old key`() {
         val doc = DeckDocument(
             format = CURRENT_DECK_FORMAT_VERSION,
