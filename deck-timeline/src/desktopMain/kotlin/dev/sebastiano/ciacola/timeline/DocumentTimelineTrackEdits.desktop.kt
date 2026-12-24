@@ -384,12 +384,6 @@ internal object DocumentTimelineTrackEdits {
             doc.copy(loopConfigs = updated)
         }
 
-    fun resetLoopPeriodMs(c: DocumentTimelineController, loopId: String): Boolean =
-        c.applyDocumentMutation("Reset loop period", useActiveGesture = false) { doc ->
-            if (loopId !in doc.loopPeriodsMs) return@applyDocumentMutation doc
-            doc.copy(loopPeriodsMs = LinkedHashMap(doc.loopPeriodsMs).apply { remove(loopId) })
-        }
-
     fun resetLoopConfig(c: DocumentTimelineController, loopId: String): Boolean =
         c.applyDocumentMutation("Reset loop settings", useActiveGesture = false) { doc ->
             if (loopId !in doc.loopPeriodsMs && loopId !in doc.loopConfigs) return@applyDocumentMutation doc
