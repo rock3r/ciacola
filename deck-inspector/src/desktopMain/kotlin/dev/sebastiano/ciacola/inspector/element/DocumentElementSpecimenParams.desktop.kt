@@ -73,7 +73,7 @@ fun DocumentElementInspectorController.setSpecimenParamRaw(
     at: NodeEditTarget? = null,
 ): Boolean {
     val patch = JsonMergePatch.nestedPatch(listOf("specimen", "params", paramName), value)
-    // Only selected specimens of the SAME ref as the primary share a parameter edit; another
+    // Only selected specimens of the SAME ref as the shown one share a parameter edit; another
     // specimen type never gains a foreign `specimen.params.<name>`.
     val ids = at?.nodeIds ?: specimenPeerIds()
     if (ids.isEmpty()) return false
@@ -91,14 +91,19 @@ fun DocumentElementInspectorController.setSpecimenParamRaw(
     }
 }
 
-/** Selected node ids whose `specimen.ref` matches the primary selection's ref (primary first). */
+/**
+ * Selected node ids on this build whose `specimen.ref` is the one the Parameters section shows: that
+ * of the first present node, which is not the primary selection when that one is absent.
+ */
 internal fun DocumentElementInspectorController.specimenPeerIds(): List<String> {
     val slide = activeSlide() ?: return emptyList()
-    val primaryRef = selectedBaseNode()?.specimen?.ref ?: return emptyList()
-    return editTargetIds().filter { id -> DocumentThemeResolver.findNode(slide.nodes, id)?.specimen?.ref == primaryRef }
+    fun refOf(id: String) = DocumentThemeResolver.findNode(slide.nodes, id)?.specimen?.ref
+    val ids = targetsFor(null)
+    val shownRef = ids.firstOrNull()?.let(::refOf) ?: return emptyList()
+    return ids.filter { refOf(it) == shownRef }
 }
 
-/** Resets a declared parameter on the selected specimens sharing the primary's `ref` only. */
+/** Resets a declared parameter on the specimens in [specimenPeerIds] only. */
 fun DocumentElementInspectorController.resetSpecimenParam(paramName: String): Boolean {
     val ids = specimenPeerIds()
     if (ids.isEmpty()) return false
@@ -106,11 +111,12 @@ fun DocumentElementInspectorController.resetSpecimenParam(paramName: String): Bo
 }
 
 /**
- * The name of specimen parameter [paramName] for an undo label: its declared label on the selected
+ * The name of specimen parameter [paramName] for an undo label: its declared label on the shown
  * specimen, else the key as words. Never `specimen.<key>` (#180).
  */
 internal fun DocumentElementInspectorController.specimenParamWords(paramName: String): String {
-    val ref = selectedBaseNode()?.specimen?.ref
+    val shownId = targetsFor(null).firstOrNull()
+    val ref = activeSlide()?.let { slide -> shownId?.let { DocumentThemeResolver.findNode(slide.nodes, it) } }?.specimen?.ref
     val declared = ref?.let { specimens.find(it)?.param(paramName)?.label }?.trim()?.takeIf { it.isNotEmpty() && it != paramName }
     return declared?.replaceFirstChar { it.lowercaseChar() } ?: InspectorDisplayNames.fieldWords(paramName)
 }

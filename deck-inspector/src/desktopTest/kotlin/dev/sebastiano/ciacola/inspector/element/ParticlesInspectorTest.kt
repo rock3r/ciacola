@@ -63,10 +63,13 @@ class ParticlesInspectorTest {
 
     private fun sparks(store: DeckDocumentStore) = store.document.slides.first().nodes.first()
 
+    private fun DocumentElementInspectorController.editSparks(label: String, transform: (ParticlesPayload) -> ParticlesPayload) =
+        editParticles(label, target = nodeEditTarget(listOf("sparks")), transform = transform)
+
     @Test
     fun `edits on a later beat still change the base node and are undoable`() {
         val (store, c) = controller()
-        assertTrue(c.editParticles("Reseed") { it.copy(seed = it.seed + 1) })
+        assertTrue(c.editSparks("Reseed") { it.copy(seed = it.seed + 1) })
         assertEquals(2, sparks(store).particles?.seed)
         assertTrue(sparks(store).builds.none { it is Build.Change }, "no change build on beat 1")
         store.undo()
@@ -76,13 +79,13 @@ class ParticlesInspectorTest {
     @Test
     fun `emitter and field edits touch only the picked entry`() {
         val (store, c) = controller()
-        c.editParticles("Rate") { p -> p.withEmitter("b") { it.copy(rate = 99.0) } }
-        c.editParticles("Strength") { p -> p.withField("swirl") { it.copy(strength = 0.5) } }
+        c.editSparks("Rate") { p -> p.withEmitter("b") { it.copy(rate = 99.0) } }
+        c.editSparks("Strength") { p -> p.withField("swirl") { it.copy(strength = 0.5) } }
         val p = sparks(store).particles!!
         assertEquals(listOf(10.0, 99.0), p.emitters.map { it.rate })
         assertEquals(0.5, p.fields.single().strength)
         // An emitter that is gone changes nothing.
-        c.editParticles("Rate") { q -> q.withEmitter("gone") { it.copy(rate = 1.0) } }
+        c.editSparks("Rate") { q -> q.withEmitter("gone") { it.copy(rate = 1.0) } }
         assertEquals(listOf(10.0, 99.0), sparks(store).particles!!.emitters.map { it.rate })
     }
 
@@ -108,7 +111,7 @@ class ParticlesInspectorTest {
         typeRateThen(c) {
             runOnIdle {
                 // As a reload of the deck file does when somebody added an emitter in front.
-                c.editParticles("Add emitter") { it.copy(emitters = listOf(ParticleEmitterSpec(id = "new", rate = 5.0)) + it.emitters) }
+                c.editSparks("Add emitter") { it.copy(emitters = listOf(ParticleEmitterSpec(id = "new", rate = 5.0)) + it.emitters) }
             }
         }
         assertEquals(mapOf("new" to 5.0, "a" to 55.0, "b" to 20.0), sparks(store).particles!!.emitters.associate { it.id to it.rate })
@@ -128,7 +131,7 @@ class ParticlesInspectorTest {
     @Test
     fun `a repelling force can be typed and stepped`() = runComposeUiTest {
         val (store, c) = controller()
-        c.editParticles("Repel") { it.copy(fields = listOf(ParticleFieldSpec(id = "push", kind = "attractor", force = -5.0))) }
+        c.editSparks("Repel") { it.copy(fields = listOf(ParticleFieldSpec(id = "push", kind = "attractor", force = -5.0))) }
         setKeymapContent {
             CiacolaJewelTheme(isDark = true) {
                 Box(Modifier.size(380.dp, 3000.dp)) { DocumentElementInspectorUi(controller = c, onCopyText = { true }) }
