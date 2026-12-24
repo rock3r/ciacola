@@ -1,10 +1,13 @@
 package dev.sebastiano.ciacola.studio
 
+import dev.sebastiano.ciacola.DeckCatalog
 import dev.sebastiano.ciacola.DeckEntry
 import dev.sebastiano.ciacola.decks.AllDocumentDecks
+import dev.sebastiano.ciacola.discoverEntries
 import dev.sebastiano.ciacola.document.CanonicalJson
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.keepOpenDeck
+import dev.sebastiano.ciacola.listChosenDeck
 import dev.sebastiano.ciacola.loadFoundationTestDocument
 import dev.sebastiano.ciacola.opensActiveDeck
 import java.nio.file.Files
@@ -130,6 +133,39 @@ class OpenDeckChosenAgainTest {
         val again = open(folderEntry("first"))
         assertEquals(DeckLoadState.Loaded, again.store.load)
         assertFalse(again.store.isReadOnly, "the cancelled switch must not keep the lock")
+    }
+
+    /** The deck list as Studio shows it, after Open… on each of [files] in turn. */
+    private fun listAfterOpening(vararg files: Path): List<DeckEntry> {
+        val discovered = DeckCatalog.discoverEntries(decksDir, forceRefresh = true)
+        val opened = mutableListOf<DeckEntry>()
+        for (file in files) {
+            val toOpen = listChosenDeck(assertNotNull(externalDeckEntryFor(file)), discovered, opened, decksDir.toString())
+            assertTrue(toOpen in mergeDiscoveredAndExternalDecks(discovered, opened), "the deck that opens is a row of the list")
+        }
+        return mergeDiscoveredAndExternalDecks(discovered, opened)
+    }
+
+    @Test
+    fun openingTheFileOfAListedDeckAddsNoRow() {
+        val builtIn = writeDeck(DeckCatalog.FOUNDATION_ID)
+        val custom = writeDeck("custom")
+        val listed = DeckCatalog.discoverEntries(decksDir, forceRefresh = true).map { it.id }
+        assertTrue("custom" in listed)
+        assertEquals(listed, listAfterOpening(builtIn, custom).map { it.id })
+
+        val link = Files.createSymbolicLink(root.resolve("link"), decksDir)
+        assertEquals(listed, listAfterOpening(link.resolve(builtIn.fileName), link.resolve(custom.fileName)).map { it.id })
+    }
+
+    @Test
+    fun aCopyOfAListedDeckGetsOneRowOfItsOwn() {
+        val original = writeDeck(DeckCatalog.FOUNDATION_ID)
+        val listed = DeckCatalog.discoverEntries(decksDir, forceRefresh = true).map { it.id }
+        val elsewhere = Files.createDirectories(root.resolve("elsewhere"))
+        val copy = Files.copy(original, elsewhere.resolve(original.fileName))
+        val linkedCopy = Files.createSymbolicLink(root.resolve("link"), elsewhere).resolve(original.fileName)
+        assertEquals(listed + DeckCatalog.FOUNDATION_ID, listAfterOpening(copy, linkedCopy).map { it.id })
     }
 
     /** Runs nothing by itself: the test takes each task and decides when it runs. */

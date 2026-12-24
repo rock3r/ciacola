@@ -656,9 +656,7 @@ private fun ApplicationScope.CiacolaStudioApplication(
         val file = pickDeckJsonFile() ?: return
         val entry = externalDeckEntryFor(file) ?: return
         if (keepActiveDeck(entry, decksDirOverride = null)) return
-        sessionOpenedExternalDecks.removeAll { it.externalFilePath == entry.externalFilePath }
-        sessionOpenedExternalDecks.add(entry)
-        requestSwitchToDeck(entry)
+        requestSwitchToDeck(listChosenDeck(entry, discoveredCatalogEntries, sessionOpenedExternalDecks))
     }
     BindNoUsableDeck(studioWorkspace.deckFallback, activeSession, ::requestOpenDeckFile, { requestSwitchToDeck(it) }) {
         if (deckSwitchCount > 0) persistActiveDeckId(rootStoryboardDir, it.id)
