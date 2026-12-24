@@ -92,7 +92,7 @@ internal fun DocumentTimelineController.updateTransitionTypeImpl(
     type: TransitionType,
 ): Boolean = applyDocumentMutation("Change transition type", useActiveGesture = false) { doc ->
     DocumentTimelineMutationSupport.updateSlideTransition(doc, activeThemeName, fromSlideId) { tr ->
-        tr.copy(type = type)
+        tr.withType(type)
     }
 }
 
