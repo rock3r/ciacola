@@ -222,7 +222,7 @@ Common layout/transform properties on `NodeSpec`:
    - `highlightLines`: `List<Int>` (0-based line indices)
    - `fit`: `"contain"` etc.
    - `surface`: `SurfaceSpec?`
-   - The card fills the frame height when `frame.h` is set, with the code top-aligned, so the card matches the frame that Studio outlines. The card width follows `fit`: `"fillWidth"` and `"compact"` fill `frame.w`, and other values keep the card as wide as the code.
+   - The card fills the frame height when `frame.h` is set, with the code top-aligned, so the card matches the frame that Studio outlines. The card width follows `fit`: `"fillWidth"` and `"compact"` fill `frame.w`, or the width a `weight` gives the code in a `row`, and other values keep the card as wide as the code.
 3. **`shape` (`ShapePayload`)**:
    - `geometry`: `"rect"`, `"ellipse"`, `"line"`, or `{ "path": "M 0 0 L 100 0 ..." }` (SVG path data)
    - `fill`, `stroke`, `cornerRadius`, `heads` (`{ "start": "none"|"open"|"filled", "end": "none"|"open"|"filled" }`)
