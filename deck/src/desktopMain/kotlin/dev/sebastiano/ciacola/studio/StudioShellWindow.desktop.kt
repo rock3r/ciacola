@@ -574,7 +574,9 @@ fun StudioAppBarHost(
         agent = agent,
         noUsableDeck = workspace.noUsableDeck,
     )
+    val onReturnSlide = workspace.elementController.activeSlide()?.reprise != null
     val actions = remember(
+        onReturnSlide,
         workspace,
         insights,
         insightsScope,
@@ -651,7 +653,8 @@ fun StudioAppBarHost(
             onStartVisualCritique = { insights?.visualCritique?.start(insightsScope) },
             onCancelVisualCritique = { insights?.visualCritique?.cancel() },
             styleGuideActions = insights?.let { styleGuidePickerActions(it.styleGuides) },
-            onInsertElement = { workspace.insertElement(it) },
+            // A return slide draws its hub's elements and has none of its own.
+            onInsertElement = if (onReturnSlide) null else ({ workspace.insertElement(it) }),
             onInsertSlide = { workspace.insertSlide() },
             agentActions = AgentStatusActions(
                 onAskAgent = { workspace.askAgentAbout() },

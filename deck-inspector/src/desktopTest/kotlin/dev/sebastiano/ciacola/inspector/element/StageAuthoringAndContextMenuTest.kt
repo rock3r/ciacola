@@ -30,6 +30,7 @@ import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.ShapeGeometry
@@ -274,6 +275,27 @@ class StageAuthoringAndContextMenuTest {
         } finally {
             DocumentElementArrangeOps.unregisterHostCallbacks(controller)
         }
+    }
+
+    @Test
+    fun aReturnSlideTakesNoElementsOfItsOwn() {
+        val doc = twoSlideDoc().let { d -> d.copy(slides = d.slides + SlideSpec(id = "back", reprise = "s1")) }
+        val store = DeckDocumentStore(doc, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store)
+        controller.selectLocation("s1", 0)
+        controller.selectNode("card")
+        assertTrue(DocumentElementArrangeOps.copySelectedNodes(controller))
+
+        controller.selectLocation("back", 0)
+        assertFalse(DocumentElementArrangeOps.pasteNodes(controller))
+        assertNull(DocumentElementArrangeOps.insertNode(controller, InsertElementKind.Text))
+        assertEquals(doc, store.document, "nothing hidden is added to the slide")
+        assertFalse(DocumentElementArrangeOps.canPasteNodes(controller))
+        val labels = DocumentElementArrangeOps.buildCanvasContextMenuItems(controller, null).map { it.label }
+        assertTrue(labels.none { it == "Paste" || it.startsWith("Insert ") }, "$labels")
+
+        controller.selectLocation("s2", 0)
+        assertTrue(DocumentElementArrangeOps.canPasteNodes(controller))
     }
 
     @Test

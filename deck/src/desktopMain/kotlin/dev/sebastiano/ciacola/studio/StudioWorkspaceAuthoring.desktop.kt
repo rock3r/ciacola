@@ -68,6 +68,8 @@ internal fun StudioWorkspaceController.insertImageFromPickerImpl(
     imageSrc: String?,
 ): String? {
     if (store.isReadOnly || mode != StudioMode.Edit) return null
+    // A return slide draws its hub's elements, so do not ask for a file it cannot show.
+    if (elementController.activeSlide()?.reprise != null) return null
     commitOtherActiveGestures()
     imageImportError = null
 
