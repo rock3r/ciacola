@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.InsertElementKind
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.MarkStyles
+import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.ParamSpec
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -376,40 +377,49 @@ internal object DocumentElementAuthoringOps {
         return null
     }
 
-    fun canBringSelectedNodesForward(
+    /**
+     * Whether [node] is on the stage at the active build, with every container around it. A loupe always is:
+     * only its lens enters and exits.
+     */
+    private fun isShown(controller: DocumentElementInspectorController, node: NodeSpec): Boolean {
+        val chain = controller.activeSlide()?.let { DocumentElementArrangeOps.findAncestorChain(it.nodes, node.id) } ?: listOf(node)
+        return chain.all { it.kind == NodeKind.Loupe || JsonMergePatch.isNodePresentAtBeat(it, controller.activeBeat) }
+    }
+
+    private fun canStep(
         controller: DocumentElementInspectorController,
-        overrideTargetIds: Set<String>? = null,
+        overrideTargetIds: Set<String>?,
+        forward: Boolean,
+        isShown: (NodeSpec) -> Boolean,
     ): Boolean {
         if (controller.store.isReadOnly) return false
         val slide = controller.activeSlide() ?: return false
-        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
-        if (targetSet.isEmpty()) return false
-        fun canMove(nodes: List<NodeSpec>): Boolean {
-            for (i in 0 until nodes.lastIndex) {
-                if (nodes[i].id in targetSet && nodes[i + 1].id !in targetSet) return true
-            }
-            return nodes.any { canMove(it.children) }
-        }
-        return canMove(slide.nodes)
+        return DeckStructureEdits.canStepNodes(slide.nodes, resolveTargetIds(controller, overrideTargetIds).toSet(), forward, isShown)
     }
+
+    fun canBringSelectedNodesForward(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = canStep(controller, overrideTargetIds, forward = true) { isShown(controller, it) }
 
     fun canSendSelectedNodesBackward(
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
-    ): Boolean {
-        if (controller.store.isReadOnly) return false
-        val slide = controller.activeSlide() ?: return false
-        val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
-        if (targetSet.isEmpty()) return false
-        fun canMove(nodes: List<NodeSpec>): Boolean {
-            for (i in 1..nodes.lastIndex) {
-                if (nodes[i].id in targetSet && nodes[i - 1].id !in targetSet) return true
-            }
-            return nodes.any { canMove(it.children) }
-        }
-        return canMove(slide.nodes)
-    }
+    ): Boolean = canStep(controller, overrideTargetIds, forward = false) { isShown(controller, it) }
 
+    /** Bring to Front also passes the elements that this build does not show, so it counts them. */
+    fun canBringSelectedNodesToFront(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = canStep(controller, overrideTargetIds, forward = true) { true }
+
+    /** Send to Back also passes the elements that this build does not show, so it counts them. */
+    fun canSendSelectedNodesToBack(
+        controller: DocumentElementInspectorController,
+        overrideTargetIds: Set<String>? = null,
+    ): Boolean = canStep(controller, overrideTargetIds, forward = false) { true }
+
+    /** Moves the selection past the next sibling that this build shows, so each press changes what the stage shows. */
     fun bringSelectedNodesForward(
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
@@ -418,10 +428,11 @@ internal object DocumentElementAuthoringOps {
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Bring forward", useActiveGesture = false) { doc ->
-            DeckStructureEdits.bringNodesForward(doc, slide.id, targetSet)
+            DeckStructureEdits.bringNodesForward(doc, slide.id, targetSet) { isShown(controller, it) }
         }
     }
 
+    /** The opposite of [bringSelectedNodesForward]. */
     fun sendSelectedNodesBackward(
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
@@ -430,7 +441,7 @@ internal object DocumentElementAuthoringOps {
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Send backward", useActiveGesture = false) { doc ->
-            DeckStructureEdits.sendNodesBackward(doc, slide.id, targetSet)
+            DeckStructureEdits.sendNodesBackward(doc, slide.id, targetSet) { isShown(controller, it) }
         }
     }
 
@@ -439,8 +450,7 @@ internal object DocumentElementAuthoringOps {
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
-        // A node that can move one step forward can move to the front, and the other way round.
-        if (!canBringSelectedNodesForward(controller, overrideTargetIds)) return false
+        if (!canBringSelectedNodesToFront(controller, overrideTargetIds)) return false
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Bring to front", useActiveGesture = false) { doc ->
@@ -453,7 +463,7 @@ internal object DocumentElementAuthoringOps {
         controller: DocumentElementInspectorController,
         overrideTargetIds: Set<String>? = null,
     ): Boolean {
-        if (!canSendSelectedNodesBackward(controller, overrideTargetIds)) return false
+        if (!canSendSelectedNodesToBack(controller, overrideTargetIds)) return false
         val slide = controller.activeSlide() ?: return false
         val targetSet = resolveTargetIds(controller, overrideTargetIds).toSet()
         return controller.applyMutation("Send to back", useActiveGesture = false) { doc ->

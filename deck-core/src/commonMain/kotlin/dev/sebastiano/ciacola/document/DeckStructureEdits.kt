@@ -535,13 +535,28 @@ object DeckStructureEdits {
     fun sendNodeBackward(document: DeckDocument, slideId: String, nodeId: String): DeckDocument =
         sendNodesBackward(document, slideId, setOf(nodeId))
 
-    /** Brings every node in [nodeIds] one step forward in its parent node list. */
-    fun bringNodesForward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
-        DeckStructureAuthoringEdits.bringNodesForward(document, slideId, nodeIds)
+    /**
+     * Brings every node in [nodeIds] one step forward in its parent node list. A node that [isShown]
+     * moves past the next shown sibling, together with the hidden ones before it.
+     */
+    fun bringNodesForward(
+        document: DeckDocument,
+        slideId: String,
+        nodeIds: Set<String>,
+        isShown: (NodeSpec) -> Boolean = { true },
+    ): DeckDocument = DeckStructureAuthoringEdits.stepNodes(document, slideId, nodeIds, forward = true, isShown)
 
-    /** Sends every node in [nodeIds] one step backward in its parent node list. */
-    fun sendNodesBackward(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =
-        DeckStructureAuthoringEdits.sendNodesBackward(document, slideId, nodeIds)
+    /** Sends every node in [nodeIds] one step backward in its parent node list, like [bringNodesForward]. */
+    fun sendNodesBackward(
+        document: DeckDocument,
+        slideId: String,
+        nodeIds: Set<String>,
+        isShown: (NodeSpec) -> Boolean = { true },
+    ): DeckDocument = DeckStructureAuthoringEdits.stepNodes(document, slideId, nodeIds, forward = false, isShown)
+
+    /** Whether [bringNodesForward] ([forward]) or [sendNodesBackward] moves any of [nodeIds] in [nodes] or their children. */
+    fun canStepNodes(nodes: List<NodeSpec>, nodeIds: Set<String>, forward: Boolean, isShown: (NodeSpec) -> Boolean = { true }): Boolean =
+        DeckStructureAuthoringEdits.canStepNodes(nodes, nodeIds, forward, isShown)
 
     /** Brings every node in [nodeIds] to the front (end) of its parent node list. */
     fun bringNodesToFront(document: DeckDocument, slideId: String, nodeIds: Set<String>): DeckDocument =

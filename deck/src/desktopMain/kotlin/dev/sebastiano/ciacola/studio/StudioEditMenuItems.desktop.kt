@@ -62,7 +62,9 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
     Menu("Arrange", enabled = writable && hasSelection) {
         val forward = writable && DocumentElementArrangeOps.canBringSelectedNodesForward(element)
         val backward = writable && DocumentElementArrangeOps.canSendSelectedNodesBackward(element)
-        item(StudioActions.BringElementsToFront, "Bring to Front", forward) {
+        val toFront = writable && DocumentElementArrangeOps.canBringSelectedNodesToFront(element)
+        val toBack = writable && DocumentElementArrangeOps.canSendSelectedNodesToBack(element)
+        item(StudioActions.BringElementsToFront, "Bring to Front", toFront) {
             DocumentElementArrangeOps.bringSelectedNodesToFront(element)
         }
         item(StudioActions.BringElementsForward, "Bring Forward", forward) {
@@ -71,7 +73,7 @@ internal fun MenuScope.ClipboardItems(workspace: StudioWorkspaceController) {
         item(StudioActions.SendElementsBackward, "Send Backward", backward) {
             DocumentElementArrangeOps.sendSelectedNodesBackward(element)
         }
-        item(StudioActions.SendElementsToBack, "Send to Back", backward) {
+        item(StudioActions.SendElementsToBack, "Send to Back", toBack) {
             DocumentElementArrangeOps.sendSelectedNodesToBack(element)
         }
     }
