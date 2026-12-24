@@ -262,4 +262,30 @@ class MagicTextDiffTest {
         assertTrue("-shader#0" in exitingRev, "First 'shader' exiting must be '-shader#0', got $exitingRev")
         assertFalse("-shader#1" in exitingRev, "Second 'shader' stayed so '-shader#1' must not exist")
     }
+
+    @Test
+    fun anExitingPieceNeverSharesTheAddressOfATargetPiece() {
+        fun addressesOf(before: String, after: String, by: MorphBy): Pair<List<String>, List<String>> {
+            val from = AnnotatedString(before)
+            val to = AnnotatedString(after)
+            val plan = MagicTextDiff.plan(from, to, by, pruneStopwords = false)
+            assertValidPartition(from, to, by, plan)
+            val addresses = MagicTextDiff.fragmentAddresses(from, to, plan)
+            assertEquals(addresses.size, addresses.toSet().size, "Two pieces share an address: $addresses")
+            return addresses.filterIndexed { i, _ -> plan[i].after == null } to
+                addresses.filterIndexed { i, _ -> plan[i].after != null }
+        }
+
+        // The leaving ">" and the arriving "->" would both be "->#0".
+        val (exiting, target) = addressesOf("x > y", "x -> y", MorphBy.Word)
+        assertEquals(listOf("->#00"), exiting)
+        assertTrue("->#0" in target, "A target address keeps its normal form, got $target")
+
+        // The "->" stays, and only the ">" leaves.
+        assertEquals(listOf("->#00"), addressesOf("a > b -> c", "a b -> c", MorphBy.Word).first)
+        addressesOf("foo\nbar", "-foo\nbar", MorphBy.Line)
+
+        // Without a clash, the exit address keeps its normal form.
+        assertEquals(listOf("->#0"), addressesOf("x > y", "x y", MorphBy.Word).first)
+    }
 }

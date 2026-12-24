@@ -110,6 +110,10 @@ object MagicTextDiff {
      * Both target and exiting source occurrences are numbered across ALL tokens of their
      * respective string in text order so exit addresses never depend on match tie-breaking
      * and always align with tokenizer occurrence indices.
+     *
+     * An exiting `>` and a target `->` would both be `->#0`, and one piece would then take the timing
+     * of the other. The exiting one writes its occurrence with a leading zero there: `->#00`. It
+     * reads as the same number, and no target address is ever written that way.
      */
     fun fragmentAddresses(
         from: AnnotatedString,
@@ -138,14 +142,22 @@ object MagicTextDiff {
             targetAddressByRange[ar] = "$slice#$occ"
         }
 
+        val targetAddresses = targetAddressByRange.values.toHashSet()
         return matches.map { m ->
             val ar = m.after
             if (ar != null) {
                 targetAddressByRange.getValue(ar)
             } else {
-                beforeIndexByRange.getValue(checkNotNull(m.before))
+                val exitAddress = beforeIndexByRange.getValue(checkNotNull(m.before))
+                if (exitAddress in targetAddresses) withPaddedOccurrence(exitAddress) else exitAddress
             }
         }
+    }
+
+    /** [address] with a leading zero in its occurrence: `->#0` becomes `->#00`. */
+    fun withPaddedOccurrence(address: String): String {
+        val occurrenceStart = address.lastIndexOf('#') + 1
+        return address.substring(0, occurrenceStart) + "0" + address.substring(occurrenceStart)
     }
 
     /**

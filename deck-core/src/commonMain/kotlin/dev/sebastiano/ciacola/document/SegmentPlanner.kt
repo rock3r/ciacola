@@ -802,6 +802,7 @@ object SegmentPlanner {
         val diff = TextTokenizer.diff(fromText, toText, morph.by, morph.pruneStopwords)
         val effectivePhases = morph.phases ?: parentPhases
         val stagger = morph.stagger
+        val manual = ManualDelayKeys.byPieceAddress(stagger?.manual.orEmpty(), diff.exiting.map { it.address })
         // Unset phase fields take Keynote-like sequenced defaults; see TextMorphPhaseDefaults.
         val resolved = TextMorphPhaseDefaults.resolve(
             phases = effectivePhases,
@@ -847,11 +848,8 @@ object SegmentPlanner {
             val rankCount = (rankByAddr.values.maxOrNull() ?: 0) + 1
             for (frag in frags) {
                 val rank = rankByAddr[frag.address] ?: 0
-                val start = if (stagger != null && frag.address in stagger.manual) {
-                    stagger.manual.getValue(frag.address)
-                } else {
-                    phaseDelay + (stagger?.let { StaggerShaping.delayMs(it, rank, rankCount) } ?: 0)
-                }
+                val start = manual[frag.address]
+                    ?: (phaseDelay + (stagger?.let { StaggerShaping.delayMs(it, rank, rankCount) } ?: 0))
                 slots += Slot(
                     address = frag.address,
                     startMs = start,

@@ -602,6 +602,7 @@ object DeckStructureEdits {
                         FragmentProvenance.remapTextNodeManualDelays(
                             nodeBefore = node,
                             nodeAfter = textPatched,
+                            arrivesWithOwnMorph = FragmentProvenance.arrivesWithOwnMorph(document, slideId, nodeId),
                             editedBeat = if (allBeats) 0 else beat,
                             oldText = oldText,
                             newText = newText,

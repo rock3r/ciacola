@@ -930,7 +930,7 @@ object DeckDocumentCodec {
         if (effectiveMorph != null && fromText != null && toText != null && effectiveMorph.stagger?.manual?.isNotEmpty() == true) {
             val diff = TextTokenizer.diff(fromText, toText, effectiveMorph.by, effectiveMorph.pruneStopwords)
             val validAddresses = diff.fragments.mapTo(hashSetOf()) { it.address }
-            for (manualKey in effectiveMorph.stagger.manual.keys) {
+            for (manualKey in ManualDelayKeys.byPieceAddress(effectiveMorph.stagger.manual, diff.exiting.map { it.address }).keys) {
                 if (manualKey !in validAddresses) {
                     issues += lintWarning(
                         "MANUAL_DELAY_DANGLING_FRAGMENT",
