@@ -497,8 +497,10 @@ fun WarpCodeAdapter(
         val resolvedMaxW = liveWidthPx ?: constraints.maxWidth
         // The card fills a declared frame height (text stays top-aligned), so what is drawn matches
         // the node's frame and its Studio outline. Width still follows `fit`.
+        // Without a frame width, a weighted row cell still gives the card a fixed width to fill.
+        val fillsKnownWidth = fillBoxWidth && (liveWidthPx != null || constraints.hasFixedWidth)
         val innerConstraints = Constraints(
-            minWidth = if (fillBoxWidth && liveWidthPx != null) resolvedMaxW else 0,
+            minWidth = if (fillsKnownWidth) resolvedMaxW else 0,
             maxWidth = resolvedMaxW,
             minHeight = liveHeightPx ?: 0,
             maxHeight = liveHeightPx ?: constraints.maxHeight,

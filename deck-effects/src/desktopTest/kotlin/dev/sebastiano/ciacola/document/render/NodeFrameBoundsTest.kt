@@ -11,10 +11,13 @@ import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import dev.bnorm.storyboard.ContentDecorator
 import dev.sebastiano.ciacola.document.CodePayload
+import dev.sebastiano.ciacola.document.ContainerPayload
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.FrameSpec
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
+import dev.sebastiano.ciacola.document.ShapeGeometry
+import dev.sebastiano.ciacola.document.ShapePayload
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SpecimenPayload
 import dev.sebastiano.ciacola.document.TextPayload
@@ -52,7 +55,7 @@ class NodeFrameBoundsTest {
         assertTrue(close, "$what: expected $expected but was $actual")
     }
 
-    private fun renderAndCheck(node: NodeSpec, drawnTag: String) {
+    private fun renderAndCheck(node: NodeSpec, drawnTag: String, checkedId: String = node.id, frame: Rect = frameOf(node)) {
         val registry = StageInspectionRegistry()
         val doc = DeckDocument(
             id = "frame-bounds",
@@ -78,9 +81,8 @@ class NodeFrameBoundsTest {
                     .firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == drawnTag }
                     ?.boundsInRoot
             }
-            val frame = frameOf(node)
             assertRectNear(frame, drawn, "drawn box ($drawnTag)")
-            assertRectNear(frame, registry.nodes[node.id]?.stageBounds, "Studio outline bounds")
+            assertRectNear(frame, registry.nodes[checkedId]?.stageBounds, "Studio outline bounds")
         }
     }
 
@@ -92,6 +94,34 @@ class NodeFrameBoundsTest {
             code = CodePayload(value = "span.token { animation: fadeIn .22s; }", language = "css", fit = "fillWidth"),
         ),
         drawnTag = "doc-warp-surface-code",
+    )
+
+    @Test
+    fun `code card fills the width its weight gives it in a row`() = renderAndCheck(
+        node = NodeSpec(
+            id = "row",
+            frame = FrameSpec(x = 40.0, y = 50.0, w = 800.0, h = 200.0),
+            row = ContainerPayload(
+                gap = 20.0,
+                children = listOf(
+                    NodeSpec(
+                        id = "code",
+                        weight = 1.0,
+                        frame = FrameSpec(h = 120.0),
+                        code = CodePayload(value = "a = 1", language = "kotlin", fit = "fillWidth"),
+                    ),
+                    NodeSpec(
+                        id = "box",
+                        frame = FrameSpec(w = 200.0, h = 100.0),
+                        shape = ShapePayload(geometry = ShapeGeometry.Rect),
+                    ),
+                ),
+            ),
+        ),
+        drawnTag = "doc-warp-surface-code",
+        checkedId = "code",
+        // 800 px less the 200 px box and the 20 px gap.
+        frame = Rect(40f, 50f, 620f, 170f),
     )
 
     @Test
