@@ -1,10 +1,13 @@
 package dev.sebastiano.ciacola.inspector.element
 
+import dev.sebastiano.ciacola.document.BeatSpec
+import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.DeckDocumentStore
 import dev.sebastiano.ciacola.document.DeckLoadState
 import dev.sebastiano.ciacola.document.DeckThemeSpec
 import dev.sebastiano.ciacola.document.FrameSpec
+import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
@@ -12,6 +15,8 @@ import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** Editing text grows its frame so a new line never renders outside it, and never shrinks it (#191). */
 class TextFrameAutoGrowTest {
@@ -68,6 +73,25 @@ class TextFrameAutoGrowTest {
 
         controller.applyWholeTextReplacement("FOUNDATION /\nPROVISIONAL")
         assertEquals(44.0, frameHeight(store), "the text shrinks instead")
+    }
+
+    @Test
+    fun `a new line on every build keeps the taller frame of a later build`() {
+        val taller = Build.Change(beat = 2, set = buildJsonObject { put("frame", buildJsonObject { put("h", 300.0) }) })
+        val builds = doc.copy(
+            slides = doc.slides.map { s ->
+                s.copy(beats = List(3) { BeatSpec() }, nodes = s.nodes.map { it.copy(builds = listOf(taller)) })
+            },
+        )
+        val store = DeckDocumentStore(builds, initialLoad = DeckLoadState.Loaded)
+        val controller = DocumentElementInspectorController(store).apply { textHeightMeasurer = perLine }
+        controller.selectLocation("s1", 1)
+        controller.selectNode("eyebrow")
+        controller.editAllBuilds = true
+
+        controller.applyWholeTextReplacement("FOUNDATION /\nPROVISIONAL")
+        val node = store.document.slides.single().nodes.single()
+        assertEquals(listOf(88.0, 88.0, 300.0), (0..2).map { JsonMergePatch.resolveNodeAtBeat(node, it).frame?.h })
     }
 
     @Test

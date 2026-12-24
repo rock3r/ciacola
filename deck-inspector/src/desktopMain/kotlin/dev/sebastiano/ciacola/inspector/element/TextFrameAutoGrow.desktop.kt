@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.JsonMergePatch
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.render.DocumentTextHeightMeasurer
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import kotlin.math.ceil
@@ -24,17 +25,24 @@ internal fun growFrameToFitText(
     measurer ?: return doc
     val slide = doc.slides.firstOrNull { it.id == slideId } ?: return doc
     val base = DocumentThemeResolver.findNode(slide.nodes, nodeId) ?: return doc
-    val resolved = JsonMergePatch.resolveNodeAtBeat(base, beat)
-    val text = resolved.text ?: return doc
-    // A text box hugs its text and stores no height; a text area that shrinks to fit keeps its frame.
-    if (text.isTextBox || text.shrinksToFit) return doc
-    val width = resolved.frame?.w ?: return doc
-    val height = resolved.frame?.h ?: return doc
-    val needed = ceil(measurer.heightAt(text, width) * 2.0) / 2.0
-    if (needed <= height) return doc
-    val patch = buildJsonObject { put("frame", buildJsonObject { put("h", needed) }) }
     val anchorBeats = JsonMergePatch.referencedNodeAnchorBeats(slide, nodeId)
-    return DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { node ->
-        if (allBuilds) JsonMergePatch.applyToAllBeats(node, patch, anchorBeats) else JsonMergePatch.applyEditAtBeat(node, beat, patch, anchorBeats)
+    // Each build has its own size, so each one grows only when its text does not fit. In order: a
+    // height written on one build reaches the later builds, which are checked next.
+    val beats = if (allBuilds) buildBeats(base) else listOf(beat)
+    val grown = beats.fold(base) { node, at ->
+        val needed = neededHeight(JsonMergePatch.resolveNodeAtBeat(node, at), measurer) ?: return@fold node
+        val patch = buildJsonObject { put("frame", buildJsonObject { put("h", needed) }) }
+        JsonMergePatch.applyEditAtBeat(node, at, patch, anchorBeats)
     }
+    return if (grown === base) doc else DocumentThemeResolver.updateNodeInSlide(doc, slideId, nodeId) { grown }
+}
+
+/** The height [node] must grow to for its text to fit, or `null` when it fits or keeps its frame. */
+private fun neededHeight(node: NodeSpec, measurer: DocumentTextHeightMeasurer): Double? {
+    val text = node.text ?: return null
+    // A text box hugs its text and stores no height; a text area that shrinks to fit keeps its frame.
+    if (text.isTextBox || text.shrinksToFit) return null
+    val width = node.frame?.w ?: return null
+    val height = node.frame?.h ?: return null
+    return (ceil(measurer.heightAt(text, width) * 2.0) / 2.0).takeIf { it > height }
 }
