@@ -13,7 +13,7 @@ import dev.bnorm.storyboard.easel.assist.rememberAssistantWindow
 import dev.bnorm.storyboard.easel.export.ExportCoordinator
 import dev.bnorm.storyboard.easel.export.ExportMenu
 import dev.bnorm.storyboard.easel.export.ExportObserver
-import dev.bnorm.storyboard.easel.export.ExportProgressPopup
+import dev.bnorm.storyboard.easel.export.ExportStatusPopup
 import dev.bnorm.storyboard.easel.export.StoryboardImageExporter
 import dev.bnorm.storyboard.easel.export.StoryboardPdfExporter
 import dev.bnorm.storyboard.easel.export.StoryboardVideoExporter
@@ -83,6 +83,11 @@ fun ApplicationScope.DesktopEasel(
     onRegisterExportActions: ((DesktopExportActions) -> Unit)? = null,
     /** Told when each PDF or MP4 export starts and ends, for example to write an app log. */
     exportObserver: ExportObserver? = null,
+    /**
+     * Whether an audience sees the story window now. The export progress stays hidden then, and the
+     * keys keep driving the slides. A running export goes on, and its progress shows again afterwards.
+     */
+    isShownToAudience: () -> Boolean = { false },
     /** Application menus placed ahead of the Easel menu (e.g. File, Edit, View). */
     leadingMenus: @Composable MenuBarScope.() -> Unit = {},
     /**
@@ -247,13 +252,7 @@ fun ApplicationScope.DesktopEasel(
             }
         }
 
-        exportCoordinator.status?.let {
-            ExportProgressPopup(
-                status = it,
-                onDismiss = exportCoordinator::dismissFailure,
-                onCancel = exportCoordinator::cancel,
-            )
-        }
+        ExportStatusPopup(exportCoordinator, isShownToAudience)
     }
 
     for (easelWindow in windows) {

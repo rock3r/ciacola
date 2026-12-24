@@ -520,6 +520,7 @@ internal fun ApplicationScope.MainDesktopEaselHost(
             holdDurationForState = renderPipelines.videoHoldDurationForState,
             onRegisterExportActions = onRegisterExportActions,
             exportObserver = ExportLogObserver,
+            isShownToAudience = studioWorkspace.stageShownToAudienceProvider,
             menuBar = { easel ->
                 val sections = remember(menuWindows, easel) { menuWindows.sections(easel) }
                 StudioMenus(studioWorkspace, studioCommands, sections)

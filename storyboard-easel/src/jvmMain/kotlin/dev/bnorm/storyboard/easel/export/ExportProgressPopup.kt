@@ -47,6 +47,22 @@ import kotlinx.coroutines.delay
 
 private const val FAILURE_AUTO_DISMISS_MILLIS = 8_000L
 
+/**
+ * The progress or the error of [coordinator]'s export, if any. Hidden while [isShownToAudience]: the
+ * popup takes the keyboard focus, so it would cover the slides and also stop the keys that drive them.
+ * An error waits, and shows for its full time afterwards.
+ */
+@Composable
+internal fun ExportStatusPopup(coordinator: ExportCoordinator, isShownToAudience: () -> Boolean) {
+    val status = coordinator.status ?: return
+    if (isShownToAudience()) return
+    ExportProgressPopup(
+        status = status,
+        onDismiss = coordinator::dismissFailure,
+        onCancel = coordinator::cancel,
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExportProgressPopup(
