@@ -13,19 +13,27 @@ object PairingCandidates {
      * not fonts, or that cannot be read, are skipped.
      */
     fun fromFiles(files: Collection<File>, source: CandidateSource = CandidateSource.Bundled): List<PairingCandidate> =
-        fromFaces(
-            files.filter { it.isFile && it.extension.lowercase() in FONT_EXTENSIONS }
-                .sortedBy { it.name }
-                .mapNotNull { file -> runCatching { file.readBytes() }.getOrNull()?.let(FontMetricsExtractor::extract) },
-            source,
-        )
+        fromFaces(files.sortedBy { it.name }.mapNotNull(::readFace), source)
 
     /** Returns one candidate per family for every font file directly inside [directory]. */
     fun fromDirectory(directory: File, source: CandidateSource = CandidateSource.Bundled): List<PairingCandidate> =
         fromFiles(directory.listFiles()?.toList().orEmpty(), source)
 
-    /** Returns a candidate for a single local font file, for example one the author wants to lock. */
-    fun local(file: File): PairingCandidate? = fromFiles(listOf(file), CandidateSource.Local).firstOrNull()
+    /**
+     * Returns a candidate for a single local font file, for example one the author wants to lock.
+     * A file without a family name, such as a subset font, is named [fallbackName].
+     */
+    fun local(file: File, fallbackName: String = file.nameWithoutExtension): PairingCandidate? {
+        val face = readFace(file) ?: return null
+        val named = if (face.familyName.isNullOrBlank()) face.copy(familyName = fallbackName) else face
+        return fromFaces(listOf(named), CandidateSource.Local).firstOrNull()
+    }
+
+    /** The metrics of [file], or `null` when it is not a font file or cannot be read. */
+    private fun readFace(file: File): FontMetrics? {
+        if (!file.isFile || file.extension.lowercase() !in FONT_EXTENSIONS) return null
+        return runCatching { file.readBytes() }.getOrNull()?.let(FontMetricsExtractor::extract)
+    }
 
     /**
      * Groups [faces] by family name. The upright face closest to weight 400 supplies the metrics;

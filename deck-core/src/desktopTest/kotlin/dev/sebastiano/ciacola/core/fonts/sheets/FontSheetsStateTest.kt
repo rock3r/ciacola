@@ -1,6 +1,7 @@
 package dev.sebastiano.ciacola.core.fonts.sheets
 
 import dev.sebastiano.ciacola.core.fonts.DeckFontDeclaration
+import dev.sebastiano.ciacola.core.fonts.SyntheticTtfBuilder
 import dev.sebastiano.ciacola.core.fonts.catalog.GoogleFontCategory
 import dev.sebastiano.ciacola.core.fonts.pairing.FontPairing
 import dev.sebastiano.ciacola.core.fonts.pairing.FontRole
@@ -114,6 +115,29 @@ class FontSheetsStateTest {
     }
 
     @Test
+    fun `a font picked for the open role is the one Use pairing applies`() {
+        val locked = PairFontsState.initial(deckFamilies).toggleLock(FontRole.Body).select(2)
+        val kit = mapOf(FontRole.Display to "Inter", FontRole.Body to "Inter", FontRole.Code to "Spline Sans Mono")
+        val picked = locked.showingKit(kit).withFamily(FontRole.Code, "Fira Code")
+        // The pick replaces only the pairing's Code font; the selection stays, so the pairing stays too.
+        assertEquals(2, picked.selected)
+        assertEquals(kit + (FontRole.Code to "Fira Code"), picked.rolesFor(kit))
+        assertEquals("Fira Code", picked.showingKit(kit).families[FontRole.Code])
+
+        // Unlocking another role to lock the picked font keeps the pick.
+        val relocked = picked.toggleLock(FontRole.Body).showingKit(kit).toggleLock(FontRole.Code)
+        assertEquals("Fira Code", relocked.locks[FontRole.Code])
+
+        // A pairing the author selects, or a new Shuffle round, shows its own fonts again.
+        val reselected = picked.select(2)
+        assertEquals(kit, reselected.rolesFor(kit))
+        assertEquals("Spline Sans Mono", reselected.showingKit(kit).families[FontRole.Code])
+        val shown = PairFontsSuggester(pairing).suggest(locked).kits
+        assertTrue(shown.isNotEmpty())
+        assertEquals(kit, picked.shuffled(shown).rolesFor(kit))
+    }
+
+    @Test
     fun `the style range restarts the history but the details switch does not`() {
         val state = PairFontsState.initial(deckFamilies).copy(selected = 1)
         val distinct = state.withOptions(state.options.copy(register = PairingRegister.Distinct))
@@ -184,6 +208,34 @@ class FontSheetsStateTest {
         val plan = PairFontsApplyPlan.of(suggester.familiesOf(kits.first()), declaredFamilies = listOf("House Sans", "Inter", "JetBrains Mono"), catalog = catalog)
         assertEquals("House Sans", plan.roles[FontRole.Display])
         assertTrue(plan.download.none { it.family == "Inter" }, plan.download.toString())
+    }
+
+    @Test
+    fun `an embedded font whose file has no family name can be locked`() {
+        val inter = listOf(File("examples/shared/src/commonMain/composeResources/font/Inter-Bold.ttf"), File("../examples/shared/src/commonMain/composeResources/font/Inter-Bold.ttf"))
+            .first { it.exists() }
+        val file = File.createTempFile("nameless-font", ".ttf")
+        try {
+            file.writeBytes(SyntheticTtfBuilder.repackSfnt(inter.readBytes(), removals = setOf("name")))
+            val suggester = PairFontsSuggester(pairing) { family -> if (family == "House Sans") file else null }
+            val suggestions = suggester.suggest(PairFontsState.initial(deckFamilies + (FontRole.Display to "House Sans")))
+            assertNull(suggestions.message)
+            assertEquals(PairFontsState.KIT_COUNT, suggestions.kits.size)
+            assertTrue(suggestions.kits.all { suggester.familiesOf(it)[FontRole.Display] == "House Sans" })
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `a built-in font the deck spells without spaces can be locked`() {
+        // The font loads from the app, not from a file of the deck, so there is no local file to measure.
+        val suggester = PairFontsSuggester(pairing)
+        val families = deckFamilies + (FontRole.Code to "JetBrainsMono")
+        val suggestions = suggester.suggest(PairFontsState.initial(families, FontRole.Code))
+        assertNull(suggestions.message)
+        assertEquals(PairFontsState.KIT_COUNT, suggestions.kits.size)
+        assertTrue(suggestions.kits.all { suggester.familiesOf(it)[FontRole.Code] == "JetBrainsMono" })
     }
 
     @Test

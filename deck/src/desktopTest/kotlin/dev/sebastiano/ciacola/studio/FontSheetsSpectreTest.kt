@@ -265,8 +265,28 @@ class FontSheetsSpectreTest {
                 clickNode(sheet, FontSheetTags.PAIR_KIT + "1")
                 awaitPreviews()
                 captureDialog(sheet, "pair-fonts-$theme-3-audition")
+                val suggested = auditionFamilies()
+                assertEquals(body, suggested.getValue(FontRole.Body))
+
+                // Display and Body are locked, so a Code font picked by hand cannot be locked. The sheet still uses it.
+                val picked = "JetBrains Mono"
+                assertTrue(picked != suggested.getValue(FontRole.Code), "the pick must differ from the suggested font")
+                clickNode(sheet, FontSheetTags.PAIR_FAMILY + "code")
+                val dropdown = checkNotNull(automator.findOneByTestTag(FontSheetTags.PAIR_FAMILY + "code")?.boundsOnScreen)
+                // The Deck Theme dialog behind the sheet names the same font, so only the menu under the dropdown counts.
+                fun menuItem() = automator.allNodes().firstOrNull { node ->
+                    val box = node.boundsOnScreen
+                    node.testTag == null && node.text == picked && box.y > dropdown.y && box.centerX.toInt() in dropdown.x..(dropdown.x + dropdown.width)
+                }
+                automator.waitUntil(description = "the Code menu offers $picked", timeout = 5.seconds) { menuItem() != null }
+                clickNode(sheet, checkNotNull(menuItem()))
+                automator.waitUntil(description = "the audition names $picked", timeout = 5.seconds) {
+                    auditionFamilies()[FontRole.Code] == picked
+                }
+                settle()
                 val chosen = auditionFamilies()
-                assertEquals(body, chosen.getValue(FontRole.Body))
+                assertEquals(suggested + (FontRole.Code to picked), chosen, "only the Code font changes")
+                assertTrue(roleDropdownText(FontRole.Code)?.contains(picked) == true, "the Code dropdown keeps $picked")
                 clickNode(sheet, FontSheetTags.PAIR_USE)
                 automator.waitUntil(description = "the sheet closes", timeout = 20.seconds) { !sheet.isShowing }
                 val typography = onUi { themeController.currentThemeSpec().typography }
