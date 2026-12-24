@@ -173,6 +173,33 @@ class QuickJumpTextSearchTest {
     }
 
     @Test
+    fun enterInAnEmptyFieldOpensTheCurrentSlide() = runComposeUiTest {
+        val deck = Storyboard.build(title = "EmptyEnter") {
+            repeat(12) { scene(frames = listOf(0)) { Box(Modifier.fillMaxSize()) } }
+        }
+        lateinit var animatic: Animatic
+        setContent {
+            animatic = rememberAnimatic(storyboard = { deck }, initialIndex = Storyboard.Index(5, 0))
+            val visibility = rememberOverviewVisibility(initiallyVisible = true)
+            Box(Modifier.size(1_100.dp, 720.dp)) {
+                EaselOverview(animatic = animatic, visibility = visibility, slideTitle = { "Topic ${it + 1}" }) {
+                    Easel(animatic)
+                }
+            }
+        }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
+        waitForIdle()
+        val input = onNodeWithTag("easel-overview-quick-jump-input", useUnmergedTree = true)
+        input.performKeyInput { pressKey(Key.Enter) }
+        mainClock.advanceTimeBy(600)
+        waitForIdle()
+        input.assertDoesNotExist()
+        assertEquals(5, animatic.currentIndex.sceneIndex)
+    }
+
+    @Test
     fun noSnippetForTitleOrNumberMatchesOrBlankQueries() {
         assertNull(overviewMatchSnippet(state.columns[2], "vanishing", titles, searchText), "title matches need no snippet")
         assertNull(overviewMatchSnippet(state.columns[23], "24", titles, searchText), "number matches need no snippet")
