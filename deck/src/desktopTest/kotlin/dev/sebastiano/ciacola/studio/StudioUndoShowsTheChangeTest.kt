@@ -9,6 +9,7 @@ import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.RichTextValue
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TextPayload
+import dev.sebastiano.ciacola.document.ZoomPayload
 import dev.sebastiano.ciacola.inspector.design.DocumentThemeInspectorController
 import dev.sebastiano.ciacola.inspector.element.DocumentElementArrangeOps
 import dev.sebastiano.ciacola.inspector.element.DocumentElementInspectorController
@@ -101,6 +102,35 @@ class StudioUndoShowsTheChangeTest {
         assertEquals(BEATS, ws.elementController.activeSlideId)
         assertEquals(emptySet(), ws.elementController.selectedNodeIds, "the deleted element cannot be selected")
     }
+
+    @Test
+    fun `undoing the delete of another slide shows the slide that came back, not the zoom card that pointed to it`() {
+        val card = NodeSpec(id = "card", zoom = ZoomPayload(target = "deleted"))
+        val ws = workspace(slides(SlideSpec(id = "stage"), SlideSpec(id = "recap", nodes = listOf(card)), SlideSpec(id = "deleted"), SlideSpec(id = "last")))
+        ws.goTo("stage")
+        assertTrue(ws.deleteSlide("deleted"))
+        assertEquals("last", ws.store.document.slides[1].nodes.single().zoom?.target, "the delete changes the earlier slide too")
+        ws.goTo("stage")
+
+        assertTrue(ws.undo())
+
+        assertEquals("deleted", ws.elementController.activeSlideId)
+    }
+
+    @Test
+    fun `undo of a change to many slides shows the first one that came back and plays`() {
+        val all = slides(SlideSpec(id = "stage"), SlideSpec(id = "edited"), SlideSpec(id = "skipped", skipped = true), SlideSpec(id = "first"), SlideSpec(id = "second"))
+        val ws = workspace(all)
+        ws.goTo("stage")
+        assertTrue(ws.store.edit("Reload") { it.copy(slides = listOf(it.slides[0], it.slides[1].copy(title = "New"))) })
+
+        assertTrue(ws.undo())
+
+        assertEquals(all.slides, ws.store.document.slides)
+        assertEquals("first", ws.elementController.activeSlideId)
+    }
+
+    private fun slides(vararg slides: SlideSpec) = DeckDocument(id = "d", title = "d", slides = slides.toList())
 
     @Test
     fun `undo goes to the Build Step of the change and selects what it changed`() {
