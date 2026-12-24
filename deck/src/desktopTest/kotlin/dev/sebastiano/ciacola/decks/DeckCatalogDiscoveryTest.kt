@@ -10,6 +10,8 @@ import dev.sebastiano.ciacola.studio.externalDeckEntryFor
 import dev.sebastiano.ciacola.studio.storyboardDirForDeck
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -151,6 +153,34 @@ class DeckCatalogDiscoveryTest {
         } finally {
             tmpDir.toFile().deleteRecursively()
         }
+    }
+
+    /** The files that the list opens when the decks folder holds [names], all with the deck id [id]. */
+    private fun listedFiles(id: String, vararg names: String): List<String> {
+        val tmpDir = Files.createTempDirectory("ciacola-deck-copies-")
+        return try {
+            for (name in names) {
+                Files.writeString(tmpDir.resolve(name), """{"format":1,"id":"$id","title":"Talk","slides":[{"id":"s1"}]}""", StandardCharsets.UTF_8)
+            }
+            DeckCatalog.discoverEntries(tmpDir).filter { it.id == id }.map { Path.of(it.externalFilePath!!).name }
+        } finally {
+            tmpDir.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a copy in the decks folder does not take the place of the original`() {
+        // "my talk" gives the same id as the original when the file has none, and sorts before it.
+        assertEquals(listOf("my-talk.deck.json"), listedFiles("my-talk", "my-talk.deck.json", "my talk.deck.json"))
+        assertEquals(listOf("a.deck.json"), listedFiles("my-talk", "a.deck.json", "my talk.deck.json"), "neither has the id as its name")
+        for (copy in listOf("talk copy.deck.json", "talk-copy.deck.json", "a-backup.deck.json", "talk2.deck.json")) {
+            assertEquals(listOf("my-talk.deck.json"), listedFiles("my-talk", "my-talk.deck.json", "my-$copy", copy), copy)
+        }
+    }
+
+    @Test
+    fun `a copy does not take the place of an original whose name is not its id`() {
+        assertEquals(listOf("keynote.deck.json"), listedFiles("my-talk", "keynote.deck.json", "keynote copy.deck.json", "keynote-old.deck.json"))
     }
 
     @Test
