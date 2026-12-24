@@ -28,6 +28,7 @@ import dev.sebastiano.ciacola.inspector.element.InspectorDisplayNames
 import dev.sebastiano.ciacola.inspector.lint.DocumentLintIssue
 import dev.sebastiano.ciacola.inspector.lint.lintSlideTitle
 import dev.sebastiano.ciacola.inspector.lint.plainLintSentence
+import dev.sebastiano.ciacola.inspector.lint.selectableNodeId
 import dev.sebastiano.ciacola.review.PendingReviewSelection
 import dev.sebastiano.ciacola.review.ReviewCommentStatus
 import dev.sebastiano.ciacola.review.ReviewCommentStore
@@ -357,9 +358,7 @@ internal fun handleIssueSendToReview(
             if (animatic.targetIndex != targetIndex && targetIndex in animatic.storyboard.indices) {
                 animatic.jumpTo(targetIndex)
             }
-            if (issue.nodeId != null) {
-                workspace.elementController.selectNode(issue.nodeId)
-            }
+            issue.selectableNodeId(document)?.let { workspace.elementController.selectNode(it) }
             val capturedBitmap = (
                 if (canReuseLiveBitmap) {
                     coordinator.captureCleanStageBitmap()
@@ -461,7 +460,7 @@ internal fun selectLintIssueOnStage(
 ) {
     val activeAnimatic = animatic ?: return
     workspace.openNodeInElementInspector(
-        nodeId = issue.nodeId,
+        nodeId = issue.selectableNodeId(document),
         animatic = activeAnimatic,
         scope = scope,
         sceneIndex = document.slides
