@@ -131,14 +131,17 @@ class StrokeWidthResetTest {
     }
 
     /** The stroke is not in the shape itself: a change on the first step sets it. */
-    private fun strokeFromAChangeOnTheFirstStep(): Pair<DeckDocumentStore, DocumentElementInspectorController> {
+    private fun strokeFromAChangeOnTheFirstStep(
+        geometry: ShapeGeometry = ShapeGeometry.Rect,
+    ): Pair<DeckDocumentStore, DocumentElementInspectorController> {
         val first = Build.Change(
             beat = 0,
             set = buildJsonObject {
                 put("shape", buildJsonObject { put("stroke", buildJsonObject { put("color", "#0000FF"); put("width", 9.0) }) })
             },
         )
-        return setup(shape("a", 100.0, null, listOf(first))).also { (_, c) ->
+        val node = shape("a", 100.0, null, listOf(first)).copy(shape = ShapePayload(geometry = geometry))
+        return setup(node).also { (_, c) ->
             c.selectLocation("s1", 0)
             c.selectNode("a")
         }
@@ -156,7 +159,7 @@ class StrokeWidthResetTest {
 
     @Test
     fun theCapCanBeSetWhenAChangeOnTheFirstStepSetsTheStroke() {
-        val (store, c) = strokeFromAChangeOnTheFirstStep()
+        val (store, c) = strokeFromAChangeOnTheFirstStep(ShapeGeometry.Line) // Only a line or a path has a Cap row.
         c.setShapeStrokeCap("butt")
         assertEquals(StrokeSpec("#0000FF", 9.0, cap = "butt"), store.at("a").shape?.stroke)
     }

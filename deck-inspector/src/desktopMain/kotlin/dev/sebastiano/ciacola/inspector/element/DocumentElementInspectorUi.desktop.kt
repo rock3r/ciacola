@@ -176,11 +176,11 @@ private fun ElementInspectorContent(
                             controller = controller,
                             targets = presentTargets.filter { it.resolved.connector == null && it.resolved.mark == null },
                         )
-                        DocumentShapeSection(controller = controller, node = node)
+                        DocumentShapeSection(controller = controller, node = node, targets = presentTargets)
                         DocumentCodeSection(controller = controller, node = node)
                         DocumentImageSection(controller = controller, node = node)
                         DocumentConnectorSection(controller = controller, node = node)
-                        DocumentFillStrokeSurfaceSection(controller = controller, node = node)
+                        DocumentFillStrokeSurfaceSection(controller = controller, node = node, targets = presentTargets)
                         if (node.text != null) {
                             DocumentTextSection(controller = controller, node = node, targets = presentTargets)
                         }

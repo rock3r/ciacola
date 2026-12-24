@@ -118,6 +118,8 @@ internal class GridProperty(
     val accessibleName: String = label,
     val undoLabel: String,
     val keyPath: List<String>,
+    /** The key path on one target, for a property that each kind of element stores under its own key. */
+    val keyPathFor: ((EditTarget) -> List<String>)? = null,
     val labelWidth: Dp = 18.dp,
     /** Drawn in place of the [label] text when set (#201); the [label] still names the property. */
     val labelIcon: IconKey? = null,
@@ -345,7 +347,7 @@ internal fun GridProperty.isModified(controller: DocumentElementInspectorControl
     val beat = controller.activeBeat
     return targets.any { t ->
         if (beat > 0) {
-            isKeyPatchedAtBeat(t.base, beat, keyPath)
+            isKeyPatchedAtBeat(t.base, beat, keyPathFor?.invoke(t) ?: keyPath)
         } else {
             val default = defaultValue ?: return@any false
             val v = read(controller, t) ?: return@any false

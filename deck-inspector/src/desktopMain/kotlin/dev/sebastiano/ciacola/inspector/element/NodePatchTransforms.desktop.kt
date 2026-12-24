@@ -1,11 +1,14 @@
 package dev.sebastiano.ciacola.inspector.element
 
 import dev.sebastiano.ciacola.document.DeckDocument
+import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.JsonMergePatch
 import dev.sebastiano.ciacola.document.NodeKind
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The document change that [DocumentElementInspectorController.applyPatchesToNodes] makes, without
@@ -71,6 +74,47 @@ internal fun <T> DocumentElementInspectorController.choiceTarget(
             shown(JsonMergePatch.resolveNodeAtBeat(node, activeBeat)) != picked
         },
     )
+}
+
+private val SURFACE_KINDS = setOf(NodeKind.Text, NodeKind.Code, NodeKind.Stack, NodeKind.Row, NodeKind.Column)
+
+/** The kind of an element that can have a surface, or `null`. The surface is stored under this kind's payload key. */
+internal val NodeSpec.surfaceKind: NodeKind? get() = kind?.takeIf { it in SURFACE_KINDS }
+
+/** Sets the surface fill of every selected element that can have one, or clears it with `null`. One undo step. */
+internal fun DocumentElementInspectorController.setSurfaceFill(color: String?, useActiveGesture: Boolean = false): Boolean {
+    // Clear on an element without a surface must not add an empty one to this build.
+    val at = choiceTarget<Any?>(color) { node -> surfaceOf(node)?.fill.let { (it as? Fill.Solid)?.color ?: it } } ?: return false
+    val nodes = activeSlide()?.nodes ?: return false
+    val value = color?.let(::JsonPrimitive) ?: JsonNull
+    // Each kind stores its surface under its own key, so each element gets a patch of its own.
+    val patches = at.nodeIds.mapNotNull { id ->
+        DocumentThemeResolver.findNode(nodes, id)?.surfaceKind?.let { id to JsonMergePatch.nestedPatch(listOf(it.payloadKey, "surface", "fill"), value) }
+    }.toMap()
+    return applyPatchesToNodes("Edit surface fill", patches, useActiveGesture, at)
+}
+
+/**
+ * Resets the surface value [key] of every selected element that can have a surface, in one undo step:
+ * on this build, or on every build with **All builds**.
+ */
+internal fun DocumentElementInspectorController.resetSurfaceValue(label: String, key: String): Boolean {
+    val at = nodeEditTarget(targetsFor(null)) ?: return false
+    if (at.nodeIds.isEmpty()) return false
+    return applyMutation(label, useActiveGesture = false) { doc ->
+        val slide = doc.slides.firstOrNull { it.id == at.slideId }
+        at.nodeIds.fold(doc) { acc, id ->
+            val anchorBeats = slide?.let { JsonMergePatch.referencedNodeAnchorBeats(it, id) }.orEmpty()
+            DocumentThemeResolver.updateNodeInSlide(acc, at.slideId, id) { node ->
+                val path = node.surfaceKind?.let { listOf(it.payloadKey, "surface", key) }
+                when {
+                    path == null -> node
+                    at.allBuilds -> JsonMergePatch.applyToAllBeats(node, JsonMergePatch.nestedPatch(path, JsonNull), anchorBeats)
+                    else -> JsonMergePatch.resetAtBeat(node, at.beat, path, anchorBeats)
+                }
+            }
+        }
+    }
 }
 
 /**

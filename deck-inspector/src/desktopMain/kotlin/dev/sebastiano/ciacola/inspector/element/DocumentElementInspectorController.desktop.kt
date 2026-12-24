@@ -585,14 +585,11 @@ class DocumentElementInspectorController(
 
     // ── Fill, Stroke, Surface ────────────────────────────────────────────────────────────────────
 
-    fun setShapeFill(
-        colorTokenOrHex: String?,
-        useActiveGesture: Boolean = false,
-        allBeats: Boolean = false,
-    ): Boolean {
+    /** Sets the fill of every selected shape that draws one. A line does not, so it is left out. */
+    fun setShapeFill(colorTokenOrHex: String?, useActiveGesture: Boolean = false): Boolean {
         val value: JsonElement = if (colorTokenOrHex == null) JsonNull else JsonPrimitive(colorTokenOrHex)
         val patch = JsonMergePatch.nestedPatch(listOf("shape", "fill"), value)
-        return applyScoped("Edit fill", "Apply fill to all beats", patch, allBeats, useActiveGesture)
+        return applyPatchAtCurrentBeat("Edit fill", patch, useActiveGesture = useActiveGesture, at = nodeEditTarget(shapeTargetIds { it.drawsFill }))
     }
 
     fun setSurfaceStroke(
