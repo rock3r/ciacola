@@ -20,6 +20,7 @@ import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.SurfaceSpec
 import dev.sebastiano.ciacola.document.TextPayload
 import dev.sebastiano.ciacola.document.explicitPosition
+import dev.sebastiano.ciacola.document.layoutFrameHeight
 import dev.sebastiano.ciacola.inspector.document.DocumentThemeResolver
 import dev.sebastiano.ciacola.inspector.document.ResolvedTypographyStyle
 import dev.sebastiano.ciacola.theme.contrastRatio
@@ -123,7 +124,7 @@ internal object DocumentDeckLintLayout {
             if (effectiveOpacity <= INVISIBLE_ALPHA_THRESHOLD) return
 
             val nodeHasEffect = inheritedEffect || hasActiveVisualEffectAtBeat(rawNode, beat)
-            val bounds = assignedRect ?: computeRectInStack(resolved, parentContentRect, themeSpec, defaultAlign)
+            val bounds = assignedRect ?: computeRectInStack(resolved, parentContentRect, beat, themeSpec, defaultAlign)
             val (surfaceColor, surfaceNonSolid, surfaceTransparent) = inspectNodeSurfaceFill(resolved, palette, themeSpec)
 
             val thisSolidChain = inheritedSolidChain && !surfaceNonSolid &&
@@ -646,17 +647,29 @@ internal object DocumentDeckLintLayout {
     private fun computeRectInStack(
         node: NodeSpec,
         parentContentRect: Rect,
+        beat: Int,
         themeSpec: DeckThemeSpec,
         defaultAlign: String?,
     ): Rect {
         val f = node.frame
-        val estimated = estimateIntrinsicSize(node, parentContentRect, themeSpec)
+        val position = f.explicitPosition
+        // The room of a row or column ends at the edge of the stack, however far in it starts.
+        val room = if (node.row != null || node.column != null) {
+            Rect(
+                left = 0f,
+                top = 0f,
+                right = (parentContentRect.width - (position?.x?.toFloat() ?: 0f)).coerceAtLeast(0f),
+                bottom = (parentContentRect.height - (position?.y?.toFloat() ?: 0f)).coerceAtLeast(0f),
+            )
+        } else {
+            parentContentRect
+        }
+        val estimated = estimateIntrinsicSize(node, room, beat, themeSpec)
         val w = (f?.w?.toFloat() ?: estimated.first).coerceAtLeast(1f)
         val h = (f?.h?.toFloat() ?: estimated.second).coerceAtLeast(1f)
         val offX = node.offset?.x?.toFloat() ?: 0f
         val offY = node.offset?.y?.toFloat() ?: 0f
 
-        val position = f.explicitPosition
         val (alignX, alignY) = boxAlignFractions(node.align ?: defaultAlign)
         val left = parentContentRect.left + (position?.x?.toFloat() ?: ((parentContentRect.width - w) * alignX))
         val top = parentContentRect.top + (position?.y?.toFloat() ?: ((parentContentRect.height - h) * alignY))
@@ -679,6 +692,10 @@ internal object DocumentDeckLintLayout {
         else -> 0f to 0f
     }
 
+    /**
+     * Where the stage draws each child of a row or column. A child that is not on stage at [beat] is in the
+     * list too, because the stage keeps its place empty.
+     */
     private fun layoutLinearContainer(
         container: ContainerPayload,
         bounds: Rect,
@@ -687,60 +704,145 @@ internal object DocumentDeckLintLayout {
         themeSpec: DeckThemeSpec,
     ): Pair<List<Pair<NodeSpec, Rect>>, Boolean> {
         val content = insetRect(bounds, container.padding, container.surface?.padding)
-        val visibleChildren = container.children.filter { isNodePresentAtBeat(it, beat) }
-        if (visibleChildren.isEmpty()) return emptyList<Pair<NodeSpec, Rect>>() to false
-        val gap = (container.gap ?: 0.0).toFloat()
-        val totalGap = gap * (visibleChildren.size - 1).coerceAtLeast(0)
-
-        val resolvedPairs = visibleChildren.map { raw -> raw to JsonMergePatch.resolveNodeAtBeat(raw, beat) }
-        val hasApproxCodeChild = resolvedPairs.any { (_, r) ->
-            r.kind == NodeKind.Code && (r.frame?.w == null || r.frame?.h == null)
+        val children = measureFlow(container, content, horizontal, beat, themeSpec).children
+        if (children.isEmpty()) return emptyList<Pair<NodeSpec, Rect>>() to false
+        val hasApproxCodeChild = children.any { sizeFollowsCode(it.resolved, beat) }
+        val contentMain = if (horizontal) content.width else content.height
+        val contentCross = if (horizontal) content.height else content.width
+        val spacing = flowSpacing(container)
+        val free = (contentMain - children.sumOf { it.slotMain.toDouble() }.toFloat() - spacing * (children.size - 1)).coerceAtLeast(0f)
+        // The names are those that the renderer accepts (`parseHorizontalArrangement`, `parseVerticalArrangement`).
+        val endOfMain = if (horizontal) "right" else "bottom"
+        val endOfCross = if (horizontal) "bottom" else "right"
+        val (start, between) = when (container.justify?.lowercase()) {
+            "center" -> free / 2f to spacing
+            "end", endOfMain -> free to spacing
+            "spacebetween" -> 0f to free / (children.size - 1).coerceAtLeast(1)
+            "spacearound" -> free / children.size / 2f to free / children.size
+            "spaceevenly" -> free / (children.size + 1) to free / (children.size + 1)
+            else -> 0f to spacing
         }
-        val totalWeight = resolvedPairs.sumOf { (_, r) -> (r.weight ?: 0.0).coerceAtLeast(0.0) }
-        val intrinsic = resolvedPairs.map { (_, r) -> estimateIntrinsicSize(r, content, themeSpec) }
-        val fixedMain = resolvedPairs.indices.sumOf { i ->
-            val r = resolvedPairs[i].second
-            if ((r.weight ?: 0.0) > 0.0) {
-                0.0
-            } else {
-                if (horizontal) (r.frame?.w ?: intrinsic[i].first.toDouble()) else (r.frame?.h ?: intrinsic[i].second.toDouble())
-            }
-        }.toFloat()
-        val remainingMain = ((if (horizontal) content.width else content.height) - totalGap - fixedMain).coerceAtLeast(0f)
-
-        val out = mutableListOf<Pair<NodeSpec, Rect>>()
-        var cursor = if (horizontal) content.left else content.top
-        for (i in resolvedPairs.indices) {
-            val (raw, r) = resolvedPairs[i]
-            val weight = (r.weight ?: 0.0).coerceAtLeast(0.0)
-            val main = if (weight > 0.0 && totalWeight > 0.0) {
-                (remainingMain * (weight / totalWeight)).toFloat().coerceAtLeast(1f)
-            } else if (horizontal) {
-                (r.frame?.w?.toFloat() ?: intrinsic[i].first).coerceAtLeast(1f)
-            } else {
-                (r.frame?.h?.toFloat() ?: intrinsic[i].second).coerceAtLeast(1f)
-            }
-            val cross = if (horizontal) {
-                (r.frame?.h?.toFloat() ?: intrinsic[i].second.coerceAtMost(content.height)).coerceAtLeast(1f)
-            } else {
-                (r.frame?.w?.toFloat() ?: intrinsic[i].first.coerceAtMost(content.width)).coerceAtLeast(1f)
-            }
-            val offX = r.offset?.x?.toFloat() ?: 0f
-            val offY = r.offset?.y?.toFloat() ?: 0f
-            val rect = if (horizontal) {
-                Rect(cursor + offX, content.top + offY, cursor + offX + main, content.top + offY + cross)
-            } else {
-                Rect(content.left + offX, cursor + offY, content.left + offX + cross, cursor + offY + main)
-            }
-            out += raw to rect
-            cursor += main + gap
+        val crossFraction = when (container.alignItems?.lowercase()) {
+            "center" -> 0.5f
+            "end", endOfCross -> 1f
+            else -> 0f
         }
-        return out to hasApproxCodeChild
+
+        var cursor = start
+        // Only an estimate says that a child without a size is larger than its room, and the stage may well
+        // show it whole. So the next children move on by the difference and are not placed over it.
+        var pushed = 0f
+        val placed = children.map { child ->
+            val r = child.resolved
+            val slotStart = min(cursor, contentMain - child.slotMain)
+            val mainStart = slotStart + pushed
+            cursor = slotStart + child.slotMain + between
+            if (!r.hasOwnFlowSize(horizontal)) pushed += (child.drawnMain - child.slotMain).coerceAtLeast(0f)
+            val slotCross = min(child.drawnCross, contentCross)
+            val crossStart = (contentCross - slotCross) * crossFraction
+            // The stage centers a child with a size of its own on its place, also when that place is smaller.
+            val main = mainStart + if (r.hasOwnFlowSize(horizontal)) (child.slotMain - child.drawnMain) / 2f else 0f
+            val cross = crossStart + if (r.hasOwnFlowSize(!horizontal)) (slotCross - child.drawnCross) / 2f else 0f
+            val left = content.left + (if (horizontal) main else cross) + (r.offset?.x?.toFloat() ?: 0f)
+            val top = content.top + (if (horizontal) cross else main) + (r.offset?.y?.toFloat() ?: 0f)
+            val width = if (horizontal) child.drawnMain else child.drawnCross
+            val height = if (horizontal) child.drawnCross else child.drawnMain
+            child.raw to Rect(left, top, left + width, top + height)
+        }
+        return placed to hasApproxCodeChild
+    }
+
+    /** Whether the size of [node] comes from code, whose size is only estimated: its own, or that of code in a row or column without a size. */
+    private fun sizeFollowsCode(node: NodeSpec, beat: Int): Boolean = (node.frame?.w == null || node.frame?.h == null) && when (node.kind) {
+        NodeKind.Code -> true
+        NodeKind.Row, NodeKind.Column -> node.children.any { sizeFollowsCode(JsonMergePatch.resolveNodeAtBeat(it, beat), beat) }
+        else -> false
+    }
+
+    /** A child of a row or column: [slotMain] is the place it takes along the row or column, the others are its drawn size. */
+    private data class FlowChild(
+        val raw: NodeSpec,
+        val resolved: NodeSpec,
+        val slotMain: Float,
+        val drawnMain: Float,
+        val drawnCross: Float,
+    )
+
+    /** The children of a row or column, and the size of the area that they take together. */
+    private class FlowMeasure(val children: List<FlowChild>, val main: Float, val cross: Float)
+
+    /** The stage uses no `gap` with the three `justify` values that share out the free space. */
+    private fun flowSpacing(container: ContainerPayload): Float = when (container.justify?.lowercase()) {
+        "spacebetween", "spacearound", "spaceevenly" -> 0f
+        else -> (container.gap ?: 0.0).toFloat()
+    }
+
+    private fun NodeSpec.hasOwnFlowSize(width: Boolean): Boolean = (if (width) frame?.w else layoutFrameHeight) != null
+
+    /**
+     * Measures the children of a row or column in the stage's order: first those without a weight, each in
+     * the room that is left, and then the weighted ones, which share the rest.
+     */
+    private fun measureFlow(
+        container: ContainerPayload,
+        content: Rect,
+        horizontal: Boolean,
+        beat: Int,
+        themeSpec: DeckThemeSpec,
+    ): FlowMeasure {
+        val spacing = flowSpacing(container)
+        val maxMain = if (horizontal) content.width else content.height
+        val maxCross = if (horizontal) content.height else content.width
+        val nodes = container.children.map { it to JsonMergePatch.resolveNodeAtBeat(it, beat) }
+        val measured = arrayOfNulls<FlowChild>(nodes.size)
+
+        fun measure(index: Int, room: Float, isShare: Boolean): FlowChild {
+            val (raw, r) = nodes[index]
+            val space = if (horizontal) Rect(0f, 0f, room, maxCross) else Rect(0f, 0f, maxCross, room)
+            val (width, height) = estimateIntrinsicSize(r, space, beat, themeSpec)
+            val natural = (if (horizontal) width else height).coerceAtLeast(1f)
+            val ownCross = (if (horizontal) r.frame?.h else r.frame?.w)?.toFloat()
+            return FlowChild(
+                raw = raw,
+                resolved = r,
+                slotMain = if (isShare) room else min(natural, room),
+                drawnMain = if (isShare && !r.hasOwnFlowSize(horizontal)) room.coerceAtLeast(1f) else natural,
+                drawnCross = (ownCross ?: min(if (horizontal) height else width, maxCross)).coerceAtLeast(1f),
+            ).also { measured[index] = it }
+        }
+
+        var used = 0f
+        var lastSpace = 0f
+        val (weighted, fixed) = nodes.indices.partition { (nodes[it].second.weight ?: 0.0) > 0.0 }
+        for (index in fixed) {
+            val room = (maxMain - used).coerceAtLeast(0f)
+            val slot = measure(index, room, isShare = false).slotMain
+            lastSpace = min(spacing, room - slot)
+            used += slot + lastSpace
+        }
+        if (weighted.isEmpty()) {
+            used -= lastSpace
+        } else {
+            val totalWeight = weighted.sumOf { nodes[it].second.weight ?: 0.0 }
+            val spaces = spacing * (weighted.size - 1)
+            val rest = (maxMain - used - spaces).coerceAtLeast(0f)
+            for (index in weighted) {
+                measure(index, (rest * ((nodes[index].second.weight ?: 0.0) / totalWeight)).toFloat(), isShare = true)
+            }
+            used += rest + spaces
+        }
+        val children = measured.filterNotNull()
+        return FlowMeasure(
+            children = children,
+            main = used.coerceIn(0f, maxMain),
+            cross = (children.maxOfOrNull { it.drawnCross } ?: 0f).coerceAtMost(maxCross),
+        )
     }
 
     private fun estimateIntrinsicSize(
         node: NodeSpec,
         parentRect: Rect,
+        beat: Int,
         themeSpec: DeckThemeSpec,
     ): Pair<Float, Float> {
         val f = node.frame
@@ -774,7 +876,19 @@ internal object DocumentDeckLintLayout {
                 (f?.w?.toFloat() ?: nw.toFloat()) to (f?.h?.toFloat() ?: nh.toFloat())
             }
 
-            NodeKind.Stack, NodeKind.Row, NodeKind.Column, NodeKind.Loupe, NodeKind.Particles -> {
+            // A row or column without a size is as large as its children, unlike a stack, which fills its parent.
+            NodeKind.Row, NodeKind.Column -> {
+                val horizontal = node.kind == NodeKind.Row
+                val container = (if (horizontal) node.row else node.column)!!
+                val box = Rect(0f, 0f, f?.w?.toFloat() ?: parentRect.width, f?.h?.toFloat() ?: parentRect.height)
+                val content = insetRect(box, container.padding, container.surface?.padding)
+                val flow = measureFlow(container, content, horizontal, beat, themeSpec)
+                val w = (if (horizontal) flow.main else flow.cross) + box.width - content.width
+                val h = (if (horizontal) flow.cross else flow.main) + box.height - content.height
+                (f?.w?.toFloat() ?: w) to (f?.h?.toFloat() ?: h)
+            }
+
+            NodeKind.Stack, NodeKind.Loupe, NodeKind.Particles -> {
                 (f?.w?.toFloat() ?: parentRect.width) to (f?.h?.toFloat() ?: parentRect.height)
             }
 
