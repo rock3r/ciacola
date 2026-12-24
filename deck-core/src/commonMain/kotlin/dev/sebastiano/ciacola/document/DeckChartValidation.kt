@@ -1,5 +1,7 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * Lint for `chart` nodes, on the chart as authored and as each `change` build that sets `chart`
  * leaves it:
@@ -10,6 +12,7 @@ package dev.sebastiano.ciacola.document
  * - `CHART_PIE_SERIES`: a pie with more than one series draws only the first.
  * - `CHART_PIE_NEGATIVE`: negative pie values draw as empty slices.
  * - `CHART_VALUE_NOT_FINITE`: a value too large to represent (such as `1e999`) is drawn as a gap.
+ * - `CHART_LABEL_SIZE`: a `labelSize` of zero or less is ignored and the default is used.
  * - `CHART_BY_COARSENED`: a chart `by` unit the chart type cannot split as asked, and the unit it
  *   falls back to ([ChartDelivery.effectiveUnit]).
  *
@@ -24,11 +27,15 @@ internal object DeckChartValidation {
 
     fun validate(node: NodeSpec, chart: ChartPayload, address: String, issues: MutableList<DocumentIssue>) {
         check(chart, "$address/chart", issues)
+        checkLabelSize(chart, "$address/chart", issues)
         for ((index, build) in node.builds.withIndex()) {
             if (build !is Build.Change || !build.set.containsKey("chart")) continue
             // A patch that does not decode is reported as SET_INVALID_PATCH by the build checks.
             val after = runCatching { JsonMergePatch.resolveNodeAfterBuild(node, index) }.getOrNull()?.chart ?: continue
             if (after != chart) check(after, "$address/builds[$index]/set/chart", issues)
+            if ("labelSize" in (build.set["chart"] as? JsonObject).orEmpty()) {
+                checkLabelSize(after, "$address/builds[$index]/set/chart", issues)
+            }
         }
         for ((index, build) in node.builds.withIndex()) {
             val by = when (build) {
@@ -109,6 +116,18 @@ internal object DeckChartValidation {
                 issues += warning("CHART_PIE_NEGATIVE", "$address/series[$i]", "Negative values in a pie are drawn as empty slices.")
             }
         }
+    }
+
+    private fun checkLabelSize(chart: ChartPayload, address: String, issues: MutableList<DocumentIssue>) {
+        val size = chart.labelSize ?: return
+        if (size > 0.0) return
+        val shown = CanonicalJson.formatShortestDecimal(size)
+        val default = CanonicalJson.formatShortestDecimal(DEFAULT_CHART_LABEL_SIZE)
+        issues += warning(
+            "CHART_LABEL_SIZE",
+            "$address/labelSize",
+            "labelSize $shown is not greater than 0, so the default of $default is used. Set a size above 0, or leave labelSize out.",
+        )
     }
 
     private fun warning(code: String, address: String, message: String) = DocumentIssue(IssueSeverity.LintWarning, code, address, message)

@@ -20,9 +20,11 @@ data class ChartPayload(
     val series: List<ChartSeries> = emptyList(),
     /** Series colours (theme tokens or hex), in order; the theme's palette when empty. */
     val colors: List<String> = emptyList(),
-    /** Axis and slice label size in slide units; 24 when omitted. */
+    /** Axis label size in slide units; [DEFAULT_CHART_LABEL_SIZE] when omitted, zero or negative. */
     val labelSize: Double? = null,
 )
+
+const val DEFAULT_CHART_LABEL_SIZE: Double = 24.0
 
 @Immutable
 @Serializable
