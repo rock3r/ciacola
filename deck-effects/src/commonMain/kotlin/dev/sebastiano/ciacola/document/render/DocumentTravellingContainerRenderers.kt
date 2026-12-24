@@ -120,12 +120,12 @@ internal fun TravellingLoupeContainer(
         DocumentLoupeStage(
             loupe = loupe,
             progress = {
-                val mp = moveProgressProvider()
+                // The layer of the travelling node already draws the node's own opacity.
                 when {
                     !fromLensVisible && !toLensVisible -> 0f
-                    fromLensVisible && toLensVisible -> resolvedNodeProvider().opacity.toFloat().coerceIn(0f, 1f)
-                    toLensVisible -> (mp * toNode.opacity.toFloat()).coerceIn(0f, 1f)
-                    else -> ((1f - mp) * fromNode.opacity.toFloat()).coerceIn(0f, 1f)
+                    fromLensVisible && toLensVisible -> 1f
+                    toLensVisible -> moveProgressProvider().coerceIn(0f, 1f)
+                    else -> (1f - moveProgressProvider()).coerceIn(0f, 1f)
                 }
             },
             ctx = ctx,

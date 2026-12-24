@@ -11,6 +11,7 @@ import dev.sebastiano.ciacola.document.Fill
 import dev.sebastiano.ciacola.document.LoupeBitmapSampling
 import dev.sebastiano.ciacola.document.LoupePayload
 import dev.sebastiano.ciacola.document.LoupeShapes
+import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.effects.GlassLoupeBitmapSampling
 import dev.sebastiano.ciacola.effects.GlassLoupeEmergence
 import dev.sebastiano.ciacola.effects.GlassLoupeShape
@@ -31,6 +32,14 @@ internal fun Modifier.decorateLoupeTarget(targets: List<LoupeTarget>, nodeId: St
     }
     return modifier
 }
+
+/**
+ * True when [node] is a glass loupe or holds one at any depth. Its lens can reach past the node frame,
+ * so a fade on such a node must not use a translucent graphics layer, which would cut the lens to the
+ * frame (see [unboundedFade]).
+ */
+internal fun containsGlassLoupe(node: NodeSpec): Boolean =
+    node.loupe?.isGlass == true || node.children.any(::containsGlassLoupe)
 
 /**
  * Renders a `loupe` node in its [LoupePayload.mode]: the Keynote-style callout (default) or the

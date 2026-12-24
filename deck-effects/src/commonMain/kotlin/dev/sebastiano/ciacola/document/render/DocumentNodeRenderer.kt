@@ -735,9 +735,11 @@ internal fun DocumentNodeItem(
             nodeAlpha * layerAlpha.coerceIn(0f, 1f)
         }
 
-    // A node that is or holds a particles system or repeat copies fades without cutting what it
-    // draws outside its frame.
-    val holdsParticles = remember(settledNode, rawNode) { containsParticles(settledNode) || containsRepeater(rawNode) || containsRepeater(settledNode) }
+    // A node that is or holds a particles system, repeat copies or a glass loupe fades without cutting
+    // what it draws outside its frame.
+    val fadesUnbounded = remember(settledNode, rawNode) {
+        containsParticles(settledNode) || containsRepeater(rawNode) || containsRepeater(settledNode) || containsGlassLoupe(settledNode)
+    }
     // What the node draws past its frame (a centred stroke, a line head) stays in the offscreen
     // buffer that a translucent or filtered layer draws into.
     val overflow = remember(settledNode, rawNode) { NodeVisualOverflow.acrossBuilds(rawNode, settledNode) }
@@ -754,9 +756,9 @@ internal fun DocumentNodeItem(
             scaleX = (liveNode.scale?.scaleX ?: 1.0).toFloat()
             scaleY = (liveNode.scale?.scaleY ?: 1.0).toFloat()
             transformOrigin = liveNode.origin?.let { TransformOrigin(it.x.toFloat(), it.y.toFloat()) } ?: TransformOrigin.Center
-            alpha = if (holdsParticles) 1f else liveNode.opacity.toFloat().coerceIn(0f, 1f)
+            alpha = if (fadesUnbounded) 1f else liveNode.opacity.toFloat().coerceIn(0f, 1f)
             overflow.applyTo(this)
-        }.unboundedFade(holdsParticles) { evalProvider().resolvedNode.opacity.toFloat() }
+        }.unboundedFade(fadesUnbounded) { evalProvider().resolvedNode.opacity.toFloat() }
     }
 
     // Connectors and loupes point at the node inside its own transform, where it is drawn, and
@@ -773,12 +775,12 @@ internal fun DocumentNodeItem(
     // the magnifier lens (`loupeProgress`) rather than hiding the wrapped stage children.
     if (settledNode.kind != NodeKind.Loupe) {
         nodeModifier = if (desc.isAnimatedOnSegment) {
-            nodeModifier.applyDocumentLayerState(holdsParticles, overflow) { evalProvider().layerState }
+            nodeModifier.applyDocumentLayerState(fadesUnbounded, overflow) { evalProvider().layerState }
         } else {
             val layer = staticLayer
                 ?: evalCache?.peekStaticLayer(desc, ctx, density.density)
                 ?: Snapshot.withoutReadObservation { evalProvider().layerState }
-            if (layer.isIdentity) nodeModifier else nodeModifier.applyDocumentLayerState(layer, holdsParticles, overflow)
+            if (layer.isIdentity) nodeModifier else nodeModifier.applyDocumentLayerState(layer, fadesUnbounded, overflow)
         }
     } else if (desc.usesUnmatchedAlpha) {
         nodeModifier = nodeModifier.graphicsLayer {

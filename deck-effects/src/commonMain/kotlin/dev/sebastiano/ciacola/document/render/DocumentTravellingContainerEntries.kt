@@ -345,11 +345,12 @@ internal fun RenderTravellingChildEntry(
             }
         }
 
-    // A child that is or holds a particles system or repeat copies fades without cutting what it draws
-    // outside its frame.
+    // A child that is or holds a particles system, repeat copies or a glass loupe fades without cutting
+    // what it draws outside its frame.
     val fromChild = (entry as? TravellingChildEntry.Matched)?.fromNode
     val holdsParticles = remember(settledNode, fromChild) {
-        containsParticles(settledNode) || containsRepeater(settledNode) || (fromChild != null && containsRepeater(fromChild))
+        containsParticles(settledNode) || containsRepeater(settledNode) || containsGlassLoupe(settledNode) ||
+            (fromChild != null && (containsRepeater(fromChild) || containsGlassLoupe(fromChild)))
     }
     val overflow = remember(settledNode, fromChild) { NodeVisualOverflow.of(settledNode, fromChild) }
     if (entry is TravellingChildEntry.Matched) {
