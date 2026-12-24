@@ -182,7 +182,14 @@ internal fun interpolateDocumentNodeProperties(
             maxZoom = lerpWithDefault(fromLoupe.maxZoom, toLoupe.maxZoom, LOUPE_DEFAULT_MAX_ZOOM, td),
             cornerRadius = lerpWithDefault(fromLoupe.cornerRadius, toLoupe.cornerRadius, LOUPE_DEFAULT_CORNER_RADIUS, td),
             aspectRatio = lerpWithDefault(fromLoupe.aspectRatio, toLoupe.aspectRatio, LOUPE_DEFAULT_ASPECT_RATIO, td),
+            // Without an anchor the lens is on its target's centre, and only the stage knows where that
+            // is: it blends from there to the one anchor by this share.
             anchor = lerpNullableVec2(fromLoupe.anchor, toLoupe.anchor, td),
+            anchorShare = when {
+                fromLoupe.anchor == null && toLoupe.anchor != null -> td
+                fromLoupe.anchor != null && toLoupe.anchor == null -> 1.0 - td
+                else -> 1.0
+            },
             thickness = lerpWithDefault(fromLoupe.thickness, toLoupe.thickness, LOUPE_DEFAULT_THICKNESS, td),
             ior = lerpWithDefault(fromLoupe.ior, toLoupe.ior, LOUPE_DEFAULT_IOR, td),
             dispersion = lerpWithDefault(fromLoupe.dispersion, toLoupe.dispersion, LOUPE_DEFAULT_DISPERSION, td),

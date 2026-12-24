@@ -1,5 +1,6 @@
 package dev.sebastiano.ciacola.document
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -167,6 +168,14 @@ class GlassLoupeValidationTest {
         }
         // Callout loupes ignore lift.
         assertEquals(LoupeGlass.DEFAULT_ZOOM, LoupePayload(target = "target", lift = 1.0).resolvedZoom, 1e-9)
+    }
+
+    @Test
+    fun `the anchor share of an animation is not part of the document`() {
+        val encoded = Json { encodeDefaults = true }
+            .encodeToString(LoupePayload.serializer(), LoupePayload(target = "target", anchor = Vec2(1.0, 2.0), anchorShare = 0.25))
+        assertTrue("anchor" in encoded, encoded)
+        assertFalse("anchorShare" in encoded, encoded)
     }
 
     @Test

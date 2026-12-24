@@ -4,6 +4,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import dev.bnorm.storyboard.ContentDecorator
+import dev.bnorm.storyboard.Storyboard
 import dev.sebastiano.ciacola.document.BeatSpec
 import dev.sebastiano.ciacola.document.Build
 import dev.sebastiano.ciacola.document.ConnectorPayload
@@ -30,6 +31,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -167,6 +169,94 @@ class TargetTransformTest {
                 lenses.pill = null
                 h.seekSegment(h.crossFromStateIndex(0), 0.5f)
                 assertNear(Offset(240f, 170f), lenses.centre(mode), mode)
+            }
+        }
+    }
+
+    /** A glass lens on a target centred at (140, 120). */
+    private fun glass(anchor: Vec2?, builds: List<Build> = emptyList()): NodeSpec {
+        val lens = loupe(LoupeModes.GLASS, box("target", FrameSpec(100.0, 100.0, 80.0, 40.0)))
+        return lens.copy(loupe = lens.loupe!!.copy(anchor = anchor), builds = builds)
+    }
+
+    /** A build that sets the lens's anchor to [to], or takes it away. */
+    private fun anchorBuild(to: Vec2?, curve: Curve = Curve.Linear) = Build.Change(
+        beat = 1,
+        durationMs = 1000,
+        curve = curve,
+        set = buildJsonObject {
+            put("loupe", buildJsonObject { put("anchor", if (to == null) JsonNull else buildJsonObject { put("x", to.x); put("y", to.y) }) })
+        },
+    )
+
+    /** Plays a build from the anchor [from] to [to]; the lens must go from [start] to [end] in a straight line. */
+    private fun assertAnchorBuildMoves(from: Vec2?, to: Vec2?, start: Offset, end: Offset, what: String) {
+        val lenses = Lenses()
+        val slide = slide("s", listOf(glass(from, listOf(anchorBuild(to)))), beats = 2)
+        DocumentStageHarness(deck(slide), initialConfig = lenses.config()).use { h ->
+            h.settle(6)
+            assertNear(start, lenses.glassAnchor, "$what: before the build")
+            val state = h.valueStateIndex(0, 0)
+            h.seekSegment(state, 0.25f)
+            assertNear(start + (end - start) * 0.25f, lenses.glassAnchor, "$what: at a quarter")
+            h.seekSegment(state, 0.5f, rebuildScene = false)
+            assertNear(start + (end - start) * 0.5f, lenses.glassAnchor, "$what: at half")
+            h.jumpAndSettle(Storyboard.Index(0, 1), settleFrames = 6)
+            assertNear(end, lenses.glassAnchor, "$what: after the build")
+        }
+    }
+
+    @Test
+    fun `a glass lens moves from its target to the anchor a build adds`() =
+        assertAnchorBuildMoves(from = null, to = Vec2(400.0, 240.0), start = Offset(140f, 120f), end = Offset(400f, 240f), "added")
+
+    @Test
+    fun `a glass lens moves back to its target when a build removes the anchor`() =
+        assertAnchorBuildMoves(from = Vec2(400.0, 240.0), to = null, start = Offset(400f, 240f), end = Offset(140f, 120f), "removed")
+
+    @Test
+    fun `a glass lens moves from one anchor to another`() =
+        assertAnchorBuildMoves(from = Vec2(400.0, 240.0), to = Vec2(200.0, 80.0), start = Offset(400f, 240f), end = Offset(200f, 80f), "both")
+
+    @Test
+    fun `a glass lens stays at its end while the curve of an anchor build is past it`() {
+        // This curve is at 1.625 halfway.
+        val overshoot = Curve.Bezier(1.0 / 3.0, 2.0, 2.0 / 3.0, 2.0)
+        for ((from, to, end) in listOf(
+            Triple(null, Vec2(400.0, 240.0), Offset(400f, 240f)),
+            Triple(Vec2(400.0, 240.0), null, Offset(140f, 120f)),
+        )) {
+            val lenses = Lenses()
+            val slide = slide("s", listOf(glass(from, listOf(anchorBuild(to, overshoot)))), beats = 2)
+            DocumentStageHarness(deck(slide), initialConfig = lenses.config()).use { h ->
+                h.settle(6)
+                h.seekSegment(h.valueStateIndex(0, 0), 0.5f)
+                assertNear(end, lenses.glassAnchor, "from $from to $to")
+            }
+        }
+    }
+
+    @Test
+    fun `a Magic Move carries a glass lens between its target and an anchor`() {
+        val anchor = Vec2(400.0, 240.0)
+        val onTarget = Offset(140f, 120f)
+        val onAnchor = Offset(400f, 240f)
+        val magic = TransitionSpec(type = TransitionType.MagicMove, durationMs = 200, curve = Curve.Linear)
+        for ((before, after) in listOf(null to anchor, anchor to null)) {
+            val lenses = Lenses()
+            val (start, end) = if (before == null) onTarget to onAnchor else onAnchor to onTarget
+            val slides = arrayOf(slide("a", listOf(glass(before)), transition = magic), slide("b", listOf(glass(after))))
+            DocumentStageHarness(deck(*slides), initialConfig = lenses.config()).use { h ->
+                h.settle(6)
+                assertNear(start, lenses.glassAnchor, "$before to $after: before the move")
+                val state = h.crossFromStateIndex(0)
+                for (t in listOf(0.25f, 0.5f)) {
+                    lenses.glassAnchor = null
+                    h.seekSegment(state, t)
+                    assertNear(start + (end - start) * t, lenses.glassAnchor, "$before to $after: at $t")
+                }
+                h.jumpAndSettle(Storyboard.Index(1, 0), settleFrames = 6)
+                assertNear(end, lenses.glassAnchor, "$before to $after: after the move")
             }
         }
     }

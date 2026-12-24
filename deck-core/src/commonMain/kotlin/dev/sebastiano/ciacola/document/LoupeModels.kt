@@ -2,6 +2,7 @@ package dev.sebastiano.ciacola.document
 
 import androidx.compose.runtime.Immutable
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Immutable
 @Serializable
@@ -46,6 +47,11 @@ data class LoupePayload(
     val lift: Double? = null,
     /** Glass only: lens width on the slide before lift grows it. Default [LoupeGlass.DEFAULT_SIZE]. */
     val baseSize: Double? = null,
+    /**
+     * How far the lens is from the target's centre (0) to [anchor] (1). Below 1 only while an
+     * animation adds or removes the [anchor]. The renderer sets it; it is not part of the document.
+     */
+    @Transient val anchorShare: Double = 1.0,
 ) {
     val isGlass: Boolean get() = mode == LoupeModes.GLASS
 
