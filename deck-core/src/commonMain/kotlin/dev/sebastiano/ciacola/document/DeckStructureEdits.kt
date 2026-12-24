@@ -27,10 +27,10 @@ object DeckStructureEdits {
 
     /**
      * Inserts an empty beat at [atBeat] in slide [slideId]:
-     * every build and specimen track with `beat >= atBeat` shifts by `+1`.
+     * every build, specimen track and loop start with `beat >= atBeat` shifts by `+1`.
      */
     fun insertBeat(document: DeckDocument, slideId: String, atBeat: Int): DeckDocument =
-        updateSlide(document, slideId) { slide ->
+        updateSlide(shiftLoopStarts(document, slideId, fromBeat = atBeat, by = 1), slideId) { slide ->
             val clamped = atBeat.coerceIn(0, slide.beats.size)
             val newBeats = slide.beats.toMutableList().apply { add(clamped, BeatSpec()) }
             val newNodes = slide.nodes.map { shiftNodeBeatsOnInsert(it, clamped) }
@@ -40,14 +40,14 @@ object DeckStructureEdits {
     /**
      * Deletes beat [beatIndex] (`>= 1`) in slide [slideId]:
      * - Builds on [beatIndex] move to `beatIndex - 1`, preserving order after existing builds on `beatIndex - 1`.
-     * - Higher beats (`> beatIndex`) shift down by 1.
+     * - Higher beats (`> beatIndex`) shift down by 1, and so do loop starts on [beatIndex] or later.
      * - Deleted beat's notes are appended to beat `beatIndex - 1`.
      * - A deleted beat that animates something hands over its `autoAdvanceMs` (or its wait for a click),
      *   because the merged beat ends where the deleted one did. An empty beat just goes.
      * - Its manual delays go along with the elements that did not animate on `beatIndex - 1` yet.
      */
     fun deleteBeat(document: DeckDocument, slideId: String, beatIndex: Int): DeckDocument =
-        updateSlide(document, slideId) { slide ->
+        updateSlide(shiftLoopStarts(document, slideId, fromBeat = beatIndex, by = -1), slideId) { slide ->
             require(beatIndex in 1..slide.beats.lastIndex) {
                 "Cannot delete beat $beatIndex on slide '$slideId' (valid range 1..${slide.beats.lastIndex})."
             }
@@ -682,6 +682,34 @@ object DeckStructureEdits {
         val cleared = JsonMergePatch.applyToAllBeats(node, patch(base), anchorBeats + own.keys)
         return own.entries.fold(cleared) { edited, (beat, value) -> JsonMergePatch.applyEditAtBeat(edited, beat, patch(value), anchorBeats) }
     }
+
+    /**
+     * Moves the loops of slide [slideId] that start on step [fromBeat] or later [by] steps. A shared
+     * loop has one start for every slide that shows it, so it moves only when no other slide does.
+     */
+    private fun shiftLoopStarts(document: DeckDocument, slideId: String, fromBeat: Int, by: Int): DeckDocument {
+        if (document.loopConfigs.values.none { (it.start?.anchorBeat ?: -1) >= fromBeat }) return document
+        val (edited, others) = document.slides.partition { it.id == slideId }
+        val own = edited.flatMap(::shownSpecimens)
+        val elsewhere = others.flatMap(::shownSpecimens).mapTo(HashSet()) { it.second }
+        // A key is "slide/element/name", or "specimen/name" when shared. A slide can have the name of a specimen.
+        val owners = own.mapTo(HashSet()) { (nodeId, _) -> "$slideId/$nodeId" } + (own.map { it.second } - elsewhere)
+        return document.copy(
+            loopConfigs = document.loopConfigs.mapValues { (loopId, config) ->
+                val start = config.start
+                val beat = start?.anchorBeat
+                val onThisSlide = loopId.substringBeforeLast('/') in owners
+                if (beat != null && beat >= fromBeat && onThisSlide) config.copy(start = start.copy(beat = beat + by)) else config
+            },
+        )
+    }
+
+    /** The element id and the specimen of each specimen on [slide] on any of its steps, also inside containers. */
+    private fun shownSpecimens(slide: SlideSpec): Set<Pair<String, String>> =
+        (0..slide.beats.lastIndex.coerceAtLeast(0)).flatMapTo(LinkedHashSet()) { beat ->
+            SegmentStaggerOrdering.flattenSlideNodes(slide.nodes.map { JsonMergePatch.resolveNodeAtBeat(it, beat) })
+                .mapNotNull { (node) -> node.specimen?.let { node.id to it.ref } }
+        }
 
     private fun shiftNodeBeatsOnInsert(node: NodeSpec, atBeat: Int): NodeSpec {
         val shiftedBuilds = node.builds.map { b ->

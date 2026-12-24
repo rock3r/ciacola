@@ -2,6 +2,9 @@ package dev.sebastiano.ciacola.document
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** Deleting a step moves its animations to the step before: they keep their timing, and the deck leaves the step the same way. */
 class DeletedStepMergeTest {
@@ -69,5 +72,57 @@ class DeletedStepMergeTest {
         )
         val merged = DeckStructureEdits.deleteBeat(doc, "s", 2)
         assertEquals(0, SegmentPlanner.planSegment(merged, "s", beat = 1).tracks.first { it.nodeId == "a" }.startMs)
+    }
+
+    private fun loopDeck(vararg slides: SlideSpec, loops: Map<String, Int>) = DeckDocument(
+        id = "loops",
+        slides = slides.toList(),
+        loopConfigs = loops.mapValues { (_, beat) -> LoopConfigSpec(start = LoopStartSpec(after = LoopStartAnchor.Beat, beat = beat)) },
+    )
+
+    private fun loopSlide(id: String, ref: String) = SlideSpec(
+        id = id,
+        beats = List(4) { BeatSpec() },
+        nodes = listOf(NodeSpec(id = "spec", frame = FrameSpec(0.0, 0.0, 80.0, 40.0), specimen = SpecimenPayload(ref = ref))),
+    )
+
+    private fun DeckDocument.loopBeats() = loopConfigs.mapValues { (_, config) -> config.start?.beat }
+
+    @Test
+    fun `a loop that starts at a step follows it when a step is added or deleted before it`() {
+        val doc = loopDeck(
+            loopSlide("s", "spinner"),
+            loopSlide("t", "other"),
+            loops = mapOf("s/spec/own" to 2, "spinner/shared" to 2, "s/spec/early" to 1, "t/spec/own" to 2, "other/shared" to 2),
+        )
+        val added = DeckStructureEdits.insertBeat(doc, "s", 2)
+        assertEquals(
+            mapOf<String, Int?>("s/spec/own" to 3, "spinner/shared" to 3, "s/spec/early" to 1, "t/spec/own" to 2, "other/shared" to 2),
+            added.loopBeats(),
+        )
+        assertEquals(doc, DeckStructureEdits.deleteBeat(added, "s", 2))
+        assertEquals(1, DeckStructureEdits.deleteBeat(doc, "s", 1).loopBeats()["s/spec/own"])
+    }
+
+    @Test
+    fun `a shared loop that another slide shows too keeps its start step`() {
+        val doc = loopDeck(loopSlide("s", "spinner"), loopSlide("t", "spinner"), loops = mapOf("spinner/shared" to 2))
+        assertEquals(doc.loopConfigs, DeckStructureEdits.insertBeat(doc, "s", 1).loopConfigs)
+    }
+
+    @Test
+    fun `a shared loop that another slide shows only after a change keeps its start step`() {
+        val toSpinner = Build.Change(beat = 1, set = buildJsonObject { putJsonObject("specimen") { put("ref", "spinner") } })
+        val changes = loopSlide("t", "other").let { slide -> slide.copy(nodes = slide.nodes.map { it.copy(builds = listOf(toSpinner)) }) }
+        val doc = loopDeck(loopSlide("s", "spinner"), changes, loops = mapOf("spinner/shared" to 2, "other/shared" to 2))
+        assertEquals(doc.loopConfigs, DeckStructureEdits.insertBeat(doc, "s", 1).loopConfigs)
+        // The slide with the change is the only one that shows the other specimen.
+        assertEquals(mapOf<String, Int?>("spinner/shared" to 2, "other/shared" to 3), DeckStructureEdits.insertBeat(doc, "t", 1).loopBeats())
+    }
+
+    @Test
+    fun `a slide with the name of a specimen does not move the loops of that specimen on other slides`() {
+        val doc = loopDeck(loopSlide("spinner", "other"), loopSlide("t", "spinner"), loops = mapOf("spinner/shared" to 2, "spinner/spec/own" to 2))
+        assertEquals(mapOf<String, Int?>("spinner/shared" to 2, "spinner/spec/own" to 3), DeckStructureEdits.insertBeat(doc, "spinner", 1).loopBeats())
     }
 }
