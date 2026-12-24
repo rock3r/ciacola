@@ -249,6 +249,12 @@ internal fun TimelineAnimaticSyncEffects(
             cancelPlayback()
             clearPendingScrubState(forceClearInFlight = true)
             lastAppliedAnimaticPos = null
+            // The timeline can leave the stage in the middle of an animation. An audience must not see
+            // that frame, so the stage rests on the Build Step that Studio shows for it.
+            if (animatic.isParkedMidSegment) {
+                val (sceneIndex, beatIndex) = animatic.presentedLocation()
+                animatic.jumpTo(Storyboard.Index(sceneIndex, beatIndex))
+            }
         }
     }
     // A step with Next enters a segment without a seek from here, and an edit can stop it inside. This

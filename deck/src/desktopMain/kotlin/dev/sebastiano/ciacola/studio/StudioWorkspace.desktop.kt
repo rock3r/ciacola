@@ -481,6 +481,7 @@ class StudioWorkspaceController(
         if (isFullscreenPresenting == fullscreen) return
         isFullscreenPresenting = fullscreen
         if (fullscreen) {
+            keyboardController?.exitInteractive() // As in switchMode.
             lintController.pauseForPresenting()
             insightsController?.pauseForPresenting()
         }
@@ -719,6 +720,8 @@ class StudioWorkspaceController(
             }
 
             StudioMode.Present -> {
+                // The keys belong to the deck now, also when a specimen was entered in Edit.
+                keyboardController?.exitInteractive()
                 lintController.pauseForPresenting()
                 insightsController?.pauseForPresenting()
                 onCaptureReviewTargetNodeId?.invoke(null)
@@ -742,6 +745,7 @@ class StudioWorkspaceController(
     /** Records an externally entered Clean Show Mode (e.g. the Presenter readiness banner). */
     fun markPresentMode() {
         if (noUsableDeck != null) return
+        keyboardController?.exitInteractive() // As in switchMode.
         lintController.pauseForPresenting()
         insightsController?.pauseForPresenting()
         mode = StudioMode.Present

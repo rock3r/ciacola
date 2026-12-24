@@ -380,6 +380,10 @@ class Animatic internal constructor(
     internal val isRestingMidSegment: Boolean
         get() = restingMidSegment && activeFromStateIndex != activeToStateIndex && activeFraction > 0f
 
+    /** `true` when a seek, not a press, left the stage on a frame in the middle of a segment. Nothing plays then. */
+    val isParkedMidSegment: Boolean
+        get() = (restingMidSegment || !lastMoveWasAdvance) && activeFromStateIndex != activeToStateIndex && activeFraction > 0f
+
     private var retainedScrubSegment by mutableIntStateOf(-1)
     private var retainedScrubFraction by mutableFloatStateOf(0f)
 
