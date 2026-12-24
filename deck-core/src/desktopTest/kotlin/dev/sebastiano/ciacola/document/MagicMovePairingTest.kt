@@ -106,4 +106,63 @@ class MagicMovePairingTest {
         val codes = DeckDocumentCodec.validate(dissolve).map { it.code }
         assertTrue("TRANSITION_FADE_UNMATCHED_IGNORED" in codes && "MATCH_KEY_UNPAIRED" in codes, "$codes")
     }
+
+    /** `a` moves by Magic Move into `r`, which shows `hub` again. */
+    private fun repriseDeck(hubNode: NodeSpec, elements: Map<String, MagicMoveElementSpec> = emptyMap()) = DeckDocument(
+        format = CURRENT_DECK_FORMAT_VERSION,
+        id = "pairing",
+        slides = listOf(
+            SlideSpec(id = "hub", nodes = listOf(hubNode)),
+            SlideSpec(id = "a", nodes = listOf(box("card-a", 100.0, match = "k")), transition = TransitionSpec(type = TransitionType.MagicMove, elements = elements)),
+            SlideSpec(id = "r", reprise = "hub"),
+        ),
+    )
+
+    @Test
+    fun `a match key shared with a reprise is not reported as unpaired`() {
+        fun codes(d: DeckDocument) = DeckDocumentCodec.validate(d).map { "${it.code} ${it.address}" }.filter { it.startsWith("MATCH_KEY") }
+        assertEquals(emptyList(), codes(repriseDeck(box("card", 600.0, match = "k"))))
+        assertEquals(
+            listOf("MATCH_KEY_UNPAIRED a/card-a/match", "MATCH_KEY_UNPAIRED hub/card/match"),
+            codes(repriseDeck(box("card", 600.0, match = "other"))).sorted(),
+        )
+    }
+
+    @Test
+    fun `an element override for a reprise's node is not reported as unpaired`() {
+        fun codes(key: String) = DeckDocumentCodec.validate(
+            repriseDeck(box("card", 600.0, match = "k"), elements = mapOf(key to MagicMoveElementSpec(durationMs = 900))),
+        ).map { it.code }
+        assertTrue("TRANSITION_ELEMENT_UNPAIRED" !in codes("card"), "${codes("card")}")
+        assertTrue("TRANSITION_ELEMENT_UNPAIRED" in codes("ghost"), "${codes("ghost")}")
+    }
+
+    @Test
+    fun `a motion that plays only on a reprise is not reported as ignored`() {
+        val hubNode = box("card", 600.0).copy(magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(durationMs = 300)))
+        fun ignored(d: DeckDocument) = DeckDocumentCodec.validate(d).any { it.code == "NODE_MAGIC_MOVE_IGNORED" }
+        val d = repriseDeck(hubNode)
+        assertTrue(!ignored(d))
+        assertTrue(ignored(d.copy(slides = d.slides.filter { it.id != "r" })), "without the reprise it never plays")
+    }
+
+    @Test
+    fun `a node that leaves the hub before its last step does not play on the reprise`() {
+        val leaving = box("card", 600.0, match = "k").copy(
+            magicMove = MagicMoveNodeMotion(enter = UnmatchedMotion(durationMs = 300)),
+            builds = listOf(Build.Exit(beat = 1, effect = "fade")),
+        )
+        fun issues(hubNode: NodeSpec): List<String> {
+            val d = repriseDeck(hubNode)
+            val hub = d.slides.first().copy(beats = listOf(BeatSpec(), BeatSpec()))
+            return DeckDocumentCodec.validate(d.copy(slides = listOf(hub) + d.slides.drop(1)))
+                .filter { it.code == "NODE_MAGIC_MOVE_IGNORED" || it.code == "MATCH_KEY_UNPAIRED" }
+                .map { "${it.code} ${it.address}" }.sorted()
+        }
+        assertEquals(emptyList(), issues(leaving.copy(builds = emptyList())))
+        assertEquals(
+            listOf("MATCH_KEY_UNPAIRED a/card-a/match", "MATCH_KEY_UNPAIRED hub/card/match", "NODE_MAGIC_MOVE_IGNORED hub/card/magicMove/enter"),
+            issues(leaving),
+        )
+    }
 }

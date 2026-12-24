@@ -15,7 +15,8 @@ package dev.sebastiano.ciacola.document
 internal object MagicMoveElementValidation {
 
     fun validate(document: DeckDocument, issues: MutableList<DocumentIssue>) {
-        val slides = document.slides.filterNot { it.skipped }
+        // A reprise declares no nodes: it plays with its hub's, so pair those.
+        val slides = ZoomNavigation.resolveReprises(document).slides.filterNot { it.skipped }
         for ((i, slide) in slides.withIndex()) {
             val t = slide.transition ?: continue
             if (t.elements.isEmpty()) continue

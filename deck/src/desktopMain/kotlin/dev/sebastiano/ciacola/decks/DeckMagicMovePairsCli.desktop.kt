@@ -6,6 +6,7 @@ import dev.sebastiano.ciacola.document.DeckDocument
 import dev.sebastiano.ciacola.document.NodeSpec
 import dev.sebastiano.ciacola.document.SlideSpec
 import dev.sebastiano.ciacola.document.TransitionType
+import dev.sebastiano.ciacola.document.ZoomNavigation
 import java.io.PrintStream
 
 /**
@@ -56,7 +57,8 @@ internal object DeckMagicMovePairsCli {
     /** Writes the pair report for [doc] to [out]. */
     fun printPairs(doc: DeckDocument, out: PrintStream) {
         val theme = doc.defaultTheme?.let { doc.themes[it] } ?: doc.themes.values.firstOrNull()
-        val slides = doc.slides.filterNot { it.skipped }
+        // A reprise declares no nodes: it plays with its hub's, so pair those.
+        val slides = ZoomNavigation.resolveReprises(doc).slides.filterNot { it.skipped }
         var boundaries = 0
         for ((from, to) in slides.zipWithNext()) {
             val transition = from.transition ?: theme?.motion?.transition
