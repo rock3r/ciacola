@@ -182,7 +182,11 @@ internal fun DocumentZoomPayloadView(
         ctx.colorResolver.copy(slidePaletteSpec = target.palette?.let { doc.palettes[it] })
     }
     val palette = remember(target.palette, doc.palettes, resolver) { resolveSlidePalette(target, doc, resolver) }
-    val solidBg = remember(target.background, resolver) { resolveEffectiveSolidBackground(target, resolver) }
+    // Without a background of its own, the thumbnail draws on the hub: that is the colour behind its charts and loupes.
+    val hubBg = ctx.effectiveSolidBg
+    val solidBg = remember(target.background, resolver, payload.background, hubBg) {
+        if (payload.background == ZoomBackground.Target) resolveEffectiveSolidBackground(target, resolver) else hubBg
+    }
     val anchors = remember(target.id) { StageAnchorRegistry() }
     val stageRoot = remember(target.id) { StageRootCoordinatesHolder() }
     // Nothing inside a thumbnail is interactive: no keyboard capture, node clicks, clip scrubbing
